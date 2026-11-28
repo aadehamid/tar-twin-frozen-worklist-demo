@@ -389,3 +389,27 @@ def test_per_exercise_facilitator_cannot_claim_admin_act_as_in_twin(tmp_path: Pa
         ).status_code
         == 403
     )
+
+
+def test_admin_acting_as_viewer_cannot_mutate_facilitator_controls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """When a global admin explicitly acts as viewer, write-through, settings, clock, injects, and memberships return 403."""
+    iw, _ = _make_exe_stack(tmp_path, monkeypatch)
+    admin_viewer = {"X-Edge-Auth": "edge-pr-a", "X-ExeDev-Email": "tar.lead@demo.local", "X-Act-As-Role": "viewer"}
+    admin_all = {"X-Edge-Auth": "edge-pr-a", "X-ExeDev-Email": "tar.lead@demo.local", "X-Act-As-Role": "admin_all"}
+
+    assert iw.patch("/api/v1/exercises/EX-DEMO/write-through", json={"twin_write_through": False}, headers=admin_viewer).status_code == 403
+    assert iw.patch("/api/v1/exercises/EX-DEMO/settings", json={"allow_external_ai": False}, headers=admin_viewer).status_code == 403
+    assert iw.post("/api/v1/exercises/EX-DEMO/clock", json={"target_step": "fit_to_frame", "reason": "Test"}, headers=admin_viewer).status_code == 403
+    assert iw.post("/api/v1/exercises/EX-DEMO/injects", json={"inject_id": "INJ-01"}, headers=admin_viewer).status_code == 403
+    assert (
+        iw.post(
+            "/api/v1/exercises/EX-DEMO/memberships",
+            json={"email": "new.planner@demo.local", "role": "planner"},
+            headers=admin_viewer,
+        ).status_code
+        == 403
+    )
+
+    # Admin in admin_all mode can still perform those controls cleanly
+    assert iw.patch("/api/v1/exercises/EX-DEMO/write-through", json={"twin_write_through": False}, headers=admin_all).status_code == 200
+    assert iw.patch("/api/v1/exercises/EX-DEMO/settings", json={"allow_external_ai": True}, headers=admin_all).status_code == 200

@@ -197,18 +197,22 @@ export default function App() {
     return user.memberships.find((m) => m.exercise_id === exerciseId) ?? null;
   }, [user, exerciseId]);
 
-  const isAdmin = Boolean(user?.is_admin || membership?.role === "facilitator");
+  const isGlobalAdmin = Boolean(user?.is_admin);
+  const isExerciseFacilitator = membership?.role === "facilitator";
   const baseRole = membership?.role ?? "viewer";
   const parsedActAs = useMemo(() => {
-    if (!isAdmin) return { role: baseRole, sg: membership?.source_group ?? null };
+    if (!isGlobalAdmin) return { role: baseRole, sg: membership?.source_group ?? null };
     if (actAsValue.startsWith("source_group:")) {
       return { role: "source_group", sg: actAsValue.slice("source_group:".length) };
     }
     return { role: actAsValue || "admin_all", sg: null };
-  }, [isAdmin, baseRole, membership, actAsValue]);
+  }, [isGlobalAdmin, baseRole, membership, actAsValue]);
 
   const role = parsedActAs.role;
   const userSourceGroup = parsedActAs.sg;
+  const canUseTarControls = isGlobalAdmin
+    ? role === "admin_all" || role === "facilitator"
+    : isExerciseFacilitator;
   const isTarManagerCapable = role === "ta_manager" || role === "admin_all";
   const isPlannerCapable = role === "planner" || role === "ta_manager" || role === "admin_all";
   const isDrbCapable = role === "drb_member" || role === "admin_all";
@@ -228,7 +232,7 @@ export default function App() {
   };
   const canRaiseCr =
     Boolean(exercise?.frozen) && (role === "admin_all" || role === "ta_manager" || role === "planner" || role === "source_group");
-  const canToggleWriteThrough = isAdmin || role === "ta_manager";
+  const canToggleWriteThrough = canUseTarControls || role === "ta_manager";
 
   async function handleSwitchPersona(email: string) {
     setFeedback(null);
@@ -551,7 +555,7 @@ export default function App() {
               >
                 Change requests ({changeRequests.length})
               </button>
-              {isAdmin && (
+              {canUseTarControls && (
                 <button
                   type="button"
                   className={`nav-tab ${activeTab === "facilitator" ? "active" : ""}`}
@@ -581,7 +585,7 @@ export default function App() {
                 ))}
               </select>
             )}
-            {isAdmin && (
+            {isGlobalAdmin && (
               <select
                 aria-label="Acting as role"
                 className="persona-select"
@@ -615,7 +619,7 @@ export default function App() {
                 ))}
               </select>
             )}
-            {exeMode && user && !isAdmin && (
+            {exeMode && user && !isGlobalAdmin && (
               <span className="field-hint">
                 {user.full_name} ({labelize(role)})
               </span>
@@ -759,7 +763,19 @@ export default function App() {
                   </p>
                 </div>
                 <span className="status-text status-accepted">
-                  {exercise?.frozen ? "Frozen baseline locked" : "46 days to scope freeze target"}
+                  {(() => {
+                    if (exercise?.frozen) return "Frozen baseline locked";
+                    const freezeDate = exercise?.event?.freeze_date;
+                    if (!freezeDate) return "Scope freeze open";
+                    const targetMs = Date.parse(`${freezeDate}T00:00:00Z`);
+                    if (Number.isNaN(targetMs)) return `Freeze target: ${freezeDate}`;
+                    const nowDate = new Date();
+                    const todayUtcMs = Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth(), nowDate.getUTCDate());
+                    const diffDays = Math.round((targetMs - todayUtcMs) / 86_400_000);
+                    if (diffDays > 0) return `Freeze target: ${freezeDate} (${diffDays} days)`;
+                    if (diffDays === 0) return `Freeze target: ${freezeDate} (today)`;
+                    return `Freeze target: ${freezeDate} (${Math.abs(diffDays)} days past target)`;
+                  })()}
                 </span>
               </div>
               <div className="panel-body" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
@@ -1683,7 +1699,7 @@ export default function App() {
           </section>
         )}
 
-        {activeTab === "facilitator" && exercise && isAdmin && (
+        {activeTab === "facilitator" && exercise && canUseTarControls && (
           <FacilitatorConsole
             token={token}
             exercise={exercise}

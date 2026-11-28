@@ -532,10 +532,21 @@ def create_app(
         if mem is None or not is_active_persisted_membership(caller.user, mem, auth_mode=mode):
             raise HTTPException(status_code=403, detail="Not a member of this exercise")
 
-    def _require_facilitator(session: Session, caller: Caller, exercise_id: str | None = None) -> UserAccount:
+    def _require_facilitator(
+        session: Session,
+        caller: Caller,
+        exercise_id: str | None = None,
+        request: Request | None = None,
+    ) -> UserAccount:
         user = _require_user(caller)
         if not is_facilitator(session, user, exercise_id, auth_mode=mode):
             raise HTTPException(status_code=403, detail="Facilitator role required for this action")
+        act_role, _ = resolve_admin_act_as(request, user, auth_mode=mode)
+        if act_role is not None and act_role not in {"admin_all", "facilitator"}:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Acting as '{act_role}' does not allow TAR Lead / facilitator control actions",
+            )
         return user
 
     def _effective_role(
@@ -776,10 +787,11 @@ def create_app(
     @api.post("/api/v1/exercises", status_code=201)
     def create_exercise(
         body: CreateExerciseBody,
+        request: Request,
         caller: Caller = Depends(get_caller),
         session: Session = Depends(get_session),
     ) -> dict:
-        user = _require_facilitator(session, caller)
+        user = _require_facilitator(session, caller, request=request)
         try:
             assert_synthetic_text(body.name, body.id)
         except ValueError as exc:
@@ -877,8 +889,8 @@ def create_app(
         }
 
     @api.get("/api/v1/users")
-    def list_users(caller: Caller = Depends(get_caller), session: Session = Depends(get_session)) -> list[dict]:
-        _require_facilitator(session, caller)
+    def list_users(request: Request, caller: Caller = Depends(get_caller), session: Session = Depends(get_session)) -> list[dict]:
+        _require_facilitator(session, caller, request=request)
         users = session.exec(select(UserAccount).order_by(UserAccount.email)).all()
         return [{"id": u.id, "email": u.email, "full_name": u.full_name, "is_superuser": u.is_superuser} for u in users]
 
@@ -922,10 +934,11 @@ def create_app(
     def upsert_membership(
         exercise_id: str,
         body: UpsertMembershipBody,
+        request: Request,
         caller: Caller = Depends(get_caller),
         session: Session = Depends(get_session),
     ) -> dict:
-        actor = _require_facilitator(session, caller, exercise_id)
+        actor = _require_facilitator(session, caller, exercise_id, request=request)
         if body.role == "source_group" and not body.source_group:
             raise HTTPException(status_code=422, detail="source_group role requires a source_group code")
         norm_email = body.email.strip().lower()
@@ -982,10 +995,11 @@ def create_app(
     def delete_membership(
         exercise_id: str,
         user_id: str,
+        request: Request,
         caller: Caller = Depends(get_caller),
         session: Session = Depends(get_session),
     ) -> dict:
-        actor = _require_facilitator(session, caller, exercise_id)
+        actor = _require_facilitator(session, caller, exercise_id, request=request)
         with locks[exercise_id]:
             ex = session.get(Exercise, exercise_id)
             if ex is None:
@@ -1026,10 +1040,11 @@ def create_app(
     def update_exercise_settings(
         exercise_id: str,
         body: ExerciseSettingsBody,
+        request: Request,
         caller: Caller = Depends(get_caller),
         session: Session = Depends(get_session),
     ) -> dict:
-        actor = _require_facilitator(session, caller, exercise_id)
+        actor = _require_facilitator(session, caller, exercise_id, request=request)
         with locks[exercise_id]:
             ex = session.get(Exercise, exercise_id)
             if ex is None:
@@ -1066,7 +1081,7 @@ def create_app(
         caller: Caller = Depends(get_caller),
         session: Session = Depends(get_session),
     ) -> dict:
-        actor = _require_facilitator(session, caller, exercise_id)
+        actor = _require_facilitator(session, caller, exercise_id, request=request)
         try:
             assert_synthetic_text(body.reason)
         except ValueError as exc:
@@ -1156,7 +1171,7 @@ def create_app(
     ) -> dict:
         from fastapi.responses import JSONResponse
 
-        actor = _require_facilitator(session, caller, exercise_id)
+        actor = _require_facilitator(session, caller, exercise_id, request=request)
         if body.custom:
             try:
                 assert_synthetic_text(body.inject_id, body.title, body.description, body.equipment_text, body.area)
@@ -1350,10 +1365,11 @@ def create_app(
     @api.post("/api/v1/exercises/{exercise_id}/reset")
     def reset_exercise(
         exercise_id: str,
+        request: Request,
         caller: Caller = Depends(get_caller),
         session: Session = Depends(get_session),
     ) -> dict:
-        actor = _require_facilitator(session, caller, exercise_id)
+        actor = _require_facilitator(session, caller, exercise_id, request=request)
         with locks[exercise_id]:
             ex = session.get(Exercise, exercise_id)
             if ex is None:
@@ -1563,13 +1579,13 @@ def create_app(
     def toggle_write_through(
         exercise_id: str,
         body: WriteThroughToggleBody,
+        request: Request,
         caller: Caller = Depends(get_caller),
         session: Session = Depends(get_session),
     ) -> dict:
         user = _require_user(caller)
-        mem = get_membership(session, exercise_id, user.id)
-        is_ta = mem is not None and mem.role == "ta_manager"
-        if not is_facilitator(session, user, exercise_id, auth_mode=mode) and not is_ta:
+        eff_role, _ = _effective_role(request, session, exercise_id, user)
+        if eff_role not in {"admin_all", "facilitator", "ta_manager"}:
             raise HTTPException(status_code=403, detail="Only facilitator or TA manager can change write-through switch")
         with locks[exercise_id]:
             ex = session.get(Exercise, exercise_id)
