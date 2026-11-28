@@ -484,12 +484,19 @@ def _cache_key(kind: str, model: str, payload: Any) -> str:
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
+def evict_decider_cache(cfg: AiClientConfig, payload: dict[str, Any]) -> None:
+    """Evict a cached Decider entry if downstream check_decider_response rejects it."""
+    ck = _cache_key("decider", cfg.decider_model, payload)
+    with _AI_CACHE_LOCK:
+        _AI_CACHE.pop(ck, None)
+
+
 def call_live_decider(
     cfg: AiClientConfig,
     payload: dict[str, Any],
     timeout: float = 20.0,
 ) -> tuple[dict[str, Any] | None, str, float]:
-    """Call OpenRouter Decisions API (Jev Decider) with response caching on HTTP 200 only."""
+    """Call OpenRouter Decisions API (Jev Decider) with response caching on valid HTTP 200 answers only."""
     if not cfg.api_key:
         return None, "", 0.0
     ck = _cache_key("decider", cfg.decider_model, payload)
@@ -511,10 +518,12 @@ def call_live_decider(
         if r.status_code != 200:
             return None, cfg.decider_model, latency_ms
         data = r.json()
-        model_served = str(data.get("model") or cfg.decider_model)
-        with _AI_CACHE_LOCK:
-            _AI_CACHE[ck] = {"data": copy.deepcopy(data), "model": model_served}
-        return data, model_served, latency_ms
+        model_served = str(data.get("model") or cfg.decider_model) if isinstance(data, dict) else cfg.decider_model
+        if isinstance(data, dict) and isinstance(data.get("answers"), dict) and len(data["answers"]) > 0 and not data.get("error"):
+            with _AI_CACHE_LOCK:
+                _AI_CACHE[ck] = {"data": copy.deepcopy(data), "model": model_served}
+            return data, model_served, latency_ms
+        return None, model_served, latency_ms
     except Exception:
         return None, cfg.decider_model, round((time.monotonic() - t0) * 1000.0, 1)
 
@@ -876,6 +885,8 @@ class MatchingPipeline:
                     facts=facts_map,
                     compatible_by_tag=compat_map,
                 )
+                if verdict["outcome"] == "rejected" and live_ai and rid not in self.recorded_ai_responses:
+                    evict_decider_cache(self.ai_config, decider_req)
                 inkling_reason: str | None = None
                 if verdict["outcome"] == "proposal":
                     picked_tag = verdict["tag"]

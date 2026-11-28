@@ -193,6 +193,11 @@ def test_openrouter_response_cache_deduplicates_calls_and_skips_errors(monkeypat
             if call_count["decider"] == 1:
                 resp.status_code = 429
                 return resp
+            if call_count["decider"] == 2:
+                # Malformed HTTP 200 (missing answers) must NOT poison the cache
+                resp.status_code = 200
+                resp.json.return_value = {"error": "transient upstream parse issue"}
+                return resp
             resp.status_code = 200
             resp.json.return_value = {"model": "perplexity/pplx-decider-v1.3:free", "answers": {"tag": {"choice": "E-201B"}}}
             return resp
@@ -209,15 +214,26 @@ def test_openrouter_response_cache_deduplicates_calls_and_skips_errors(monkeypat
     assert r1 is None
     assert call_count["decider"] == 1
 
-    # Second call succeeds -> cached
-    r2, _, _ = m.call_live_decider(cfg, payload)
-    assert r2 is not None and r2["answers"]["tag"]["choice"] == "E-201B"
+    # Second call returns malformed HTTP 200 -> returns None and MUST NOT be cached
+    r_bad, _, _ = m.call_live_decider(cfg, payload)
+    assert r_bad is None
     assert call_count["decider"] == 2
 
-    # Third identical call returns cached result with ZERO additional HTTP call
+    # Third call succeeds -> cached
+    r2, _, _ = m.call_live_decider(cfg, payload)
+    assert r2 is not None and r2["answers"]["tag"]["choice"] == "E-201B"
+    assert call_count["decider"] == 3
+
+    # Fourth identical call returns cached result with ZERO additional HTTP call
     r3, _, _ = m.call_live_decider(cfg, payload)
     assert r3 == r2
-    assert call_count["decider"] == 2
+    assert call_count["decider"] == 3
+
+    # Evicting a rejected verdict removes the cache entry
+    m.evict_decider_cache(cfg, payload)
+    r4, _, _ = m.call_live_decider(cfg, payload)
+    assert r4 == r2
+    assert call_count["decider"] == 4
 
     # Inkling reason caching
     s1 = m.call_live_inkling_reason(cfg, request_text="middle exchanger", picked_tag="E-201B", tag_facts=[("F1", "E-201B is in 200-C")])
