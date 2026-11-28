@@ -328,10 +328,10 @@ def create_app(
                         edge_auth_secret=e_secret,
                         impactweb_client=iw_cli,
                     )
-                    if member.role not in {"facilitator", "ta_manager", "planner"}:
+                    if member.effective_role not in {"admin_all", "facilitator", "ta_manager", "planner"}:
                         raise HTTPException(
                             status_code=403,
-                            detail="Only facilitator, TA manager, or planner roles may run sync now in planning mode",
+                            detail="Only facilitator, TAR manager, or planner roles may run sync now in planning mode",
                         )
         try:
             return sync_engine.sync_exercise(
@@ -411,7 +411,19 @@ def create_app(
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @api.get("/api/v1/matching/featured-walkthrough")
-    def matching_featured_walkthrough(exercise_id: str = Query(default="EX-DEMO")) -> dict:
+    def matching_featured_walkthrough(
+        request: Request,
+        exercise_id: str = Query(default="EX-DEMO"),
+    ) -> dict:
+        if mode == "exe":
+            resolve_authenticated_member(
+                request,
+                exercise_id=exercise_id,
+                auth_mode=mode,
+                jwt_secret=j_secret,
+                edge_auth_secret=e_secret,
+                impactweb_client=iw_cli,
+            )
         return sync_engine.featured_walkthrough(exercise_id)
 
     @api.get("/api/v1/matching/lab/step/{request_id}")

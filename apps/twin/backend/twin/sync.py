@@ -614,11 +614,8 @@ class SyncEngine:
         }
 
     def featured_walkthrough(self, exercise_id: str) -> dict[str, Any]:
-        """Return a curated deterministic + Jev Decider AI example pair showing Free Text -> Tag -> Twin Location."""
+        """Read-only curated deterministic + Jev Decider AI example pair from already-synced scope."""
         state = self._get_state(exercise_id)
-        if not state.scope_items:
-            self.sync_exercise(exercise_id, use_ai=True)
-            state = self._get_state(exercise_id)
         pipeline = self._ensure_pipeline()
         items = sorted(state.scope_items.values(), key=lambda x: x["request_id"])
 

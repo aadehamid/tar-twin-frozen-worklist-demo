@@ -902,6 +902,7 @@ def create_app(
                 "role": m.role,
                 "source_group": m.source_group,
                 "managed_by_allowlist": False,
+                "is_global_admin": False,
             }
         for u in users.values():
             if is_global_facilitator(u, auth_mode=mode):
@@ -913,6 +914,7 @@ def create_app(
                     "role": "facilitator",
                     "source_group": None,
                     "managed_by_allowlist": True,
+                    "is_global_admin": True,
                 }
         return list(rows_by_uid.values())
 

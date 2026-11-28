@@ -231,8 +231,34 @@ def test_openrouter_response_cache_deduplicates_calls_and_skips_errors(monkeypat
 
 
 def test_featured_walkthrough_and_actionable_explorer_recommendations(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """Featured walkthrough returns a deterministic + Jev Decider pair and Explorer returns actionable guidance."""
+    """Featured walkthrough enforces exe auth, does not mutate/sync on GET, and Explorer returns actionable guidance."""
     iw, twin = _make_exe_stack(tmp_path, monkeypatch)
+    admin_all = {"X-Edge-Auth": "edge-pr-a", "X-ExeDev-Email": "tar.lead@demo.local", "X-Act-As-Role": "admin_all"}
+    admin_viewer = {"X-Edge-Auth": "edge-pr-a", "X-ExeDev-Email": "tar.lead@demo.local", "X-Act-As-Role": "viewer"}
+
+    # Unauthenticated GET to featured-walkthrough is refused in AUTH_MODE=exe
+    assert twin.get("/api/v1/matching/featured-walkthrough?exercise_id=EX-DEMO").status_code == 401
+
+    # Before sync, GET featured-walkthrough is strictly read-only and does NOT trigger a side-effect sync
+    fw_empty = twin.get("/api/v1/matching/featured-walkthrough?exercise_id=EX-DEMO", headers=admin_all)
+    assert fw_empty.status_code == 200
+    assert twin.get("/api/v1/scope-items?exercise_id=EX-DEMO").json() == []
+
+    # Planning-mode sync honors X-Act-As-Role: admin acting as viewer gets 403, admin_all & sync token succeed
+    r_plan = iw.post(
+        "/api/v1/exercises",
+        json={"name": "Planning Sync Gate Test", "mode": "planning", "starting_fixture": "partial"},
+        headers=admin_all,
+    )
+    assert r_plan.status_code == 201
+    plan_id = r_plan.json()["id"]
+    assert twin.post(f"/api/v1/sync?exercise_id={plan_id}", headers=admin_viewer).status_code == 403
+    assert twin.post(f"/api/v1/sync?exercise_id={plan_id}", headers=admin_all).status_code == 200
+    assert (
+        twin.post(f"/api/v1/sync?exercise_id={plan_id}", headers={"Authorization": "Bearer sync-pr-a"}).status_code
+        == 200
+    )
+
     assert twin.post("/api/v1/sync?exercise_id=EX-DEMO&use_ai=true").status_code == 200
 
     # Summary includes ai_cache stats
@@ -240,7 +266,7 @@ def test_featured_walkthrough_and_actionable_explorer_recommendations(tmp_path: 
     assert "ai_cache" in summary
 
     # Featured walkthrough endpoint provides curated deterministic + Jev Decider examples
-    fw = twin.get("/api/v1/matching/featured-walkthrough?exercise_id=EX-DEMO")
+    fw = twin.get("/api/v1/matching/featured-walkthrough?exercise_id=EX-DEMO", headers=admin_all)
     assert fw.status_code == 200, fw.text
     data = fw.json()
     assert data["deterministic"]["request_id"].startswith("WR-200-")
@@ -259,3 +285,76 @@ def test_featured_walkthrough_and_actionable_explorer_recommendations(tmp_path: 
     exp_json = exp.json()
     assert exp_json.get("recommended_action")
     assert "merge" in exp_json["recommended_action"].lower() or "streamline" in exp_json["recommended_action"].lower()
+
+
+def test_per_exercise_facilitator_cannot_claim_admin_act_as_in_twin(tmp_path: Path):
+    """A non-global user with only a persisted exercise facilitator role cannot use X-Act-As-Role in Twin."""
+    from impactweb.app import create_app as create_iw_app
+    from twin.app import create_app as create_twin_app
+    from twin.clients import CmmsClient, ImpactWebClient
+
+    db_path = tmp_path / "pr-a-local.db"
+    iw_app = create_iw_app(
+        database_url=f"sqlite:///{db_path}",
+        scenario_dir=REPO_ROOT / "data" / "scenario",
+        auth_mode="local",
+        jwt_secret="jwt-pr-a",
+        twin_sync_token="sync-pr-a",
+        twin_raise_token="raise-pr-a",
+    )
+    iw = TestClient(iw_app)
+    iw_cli = ImpactWebClient(
+        base_url="http://testserver",
+        sync_token="sync-pr-a",
+        raise_token="raise-pr-a",
+        http_client=iw,
+    )
+    cmms_cli = CmmsClient(base_url="http://testserver", sync_token="sync-pr-a", http_client=iw)
+    twin_app = create_twin_app(
+        scenario_dir=REPO_ROOT / "data" / "scenario",
+        shapes_path=REPO_ROOT / "specs" / "shapes.ttl",
+        impactweb_client=iw_cli,
+        cmms_client=cmms_cli,
+        twin_sync_token="sync-pr-a",
+        auth_mode="local",
+        jwt_secret="jwt-pr-a",
+    )
+    twin = TestClient(twin_app)
+
+    fac_tok = iw.post("/api/v1/auth/login", json={"email": "facilitator@demo.local", "password": "demo-pass-2028"}).json()["access_token"]
+    fac_hdr = {"Authorization": f"Bearer {fac_tok}"}
+    r_ex = iw.post(
+        "/api/v1/exercises",
+        json={"name": "Co-Fac Isolation", "mode": "demo", "starting_fixture": "partial"},
+        headers=fac_hdr,
+    )
+    assert r_ex.status_code == 201
+    ex_id = r_ex.json()["id"]
+
+    # Grant viewer@demo.local a persisted per-exercise facilitator role (NOT a global admin)
+    assert (
+        iw.post(
+            f"/api/v1/exercises/{ex_id}/memberships",
+            json={"email": "viewer@demo.local", "role": "facilitator"},
+            headers=fac_hdr,
+        ).status_code
+        == 201
+    )
+    cofac_tok = iw.post("/api/v1/auth/login", json={"email": "viewer@demo.local", "password": "demo-pass-2028"}).json()["access_token"]
+    cofac_spoof = {"Authorization": f"Bearer {cofac_tok}", "X-Act-As-Role": "admin_all"}
+
+    assert twin.post(f"/api/v1/sync?exercise_id={ex_id}&use_ai=true").status_code == 200
+    me = twin.get(f"/api/v1/auth/me?exercise_id={ex_id}", headers=cofac_spoof).json()
+    assert me["is_admin"] is False
+    assert me["act_as_role"] is None
+
+    queue = twin.get(f"/api/v1/matching/review-queue?exercise_id={ex_id}").json()
+    target_req = next(q["request_id"] for q in queue if q.get("proposal") and q["proposal"].get("tag"))
+    assert (
+        twin.post(
+            f"/api/v1/matching/review/{target_req}?exercise_id={ex_id}",
+            json={"action": "accept", "reason": "Non-global co-fac spoof"},
+            headers=cofac_spoof,
+        ).status_code
+        == 403
+    )

@@ -68,9 +68,17 @@ class AuthenticatedMember:
         return self.role
 
 
-def _with_admin_act_as(request: Request, member: AuthenticatedMember) -> AuthenticatedMember:
-    """Apply X-Act-As-Role ONLY when the verified IMPACT Web membership role is facilitator (TAR Lead Admin)."""
-    if member.role != "facilitator":
+def _with_admin_act_as(
+    request: Request,
+    member: AuthenticatedMember,
+    *,
+    is_global_admin: bool,
+) -> AuthenticatedMember:
+    """Apply X-Act-As-Role ONLY when IMPACT Web explicitly verifies the user as a global admin.
+
+    Per-exercise persisted facilitator memberships (is_global_admin=False) cannot claim acting-as roles.
+    """
+    if not is_global_admin:
         return member
     raw = request.headers.get("X-Act-As-Role", "").strip().lower()
     act = raw if raw in TWIN_ACT_AS_ROLES else None
@@ -121,6 +129,7 @@ def resolve_authenticated_member(
                             role=str(m.get("role", "viewer")),
                             exercise_id=exercise_id,
                         ),
+                        is_global_admin=bool(profile.get("is_admin")),
                     )
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Not a member of exercise {exercise_id}")
 
@@ -150,6 +159,7 @@ def resolve_authenticated_member(
                             role=str(m.get("role", "viewer")),
                             exercise_id=exercise_id,
                         ),
+                        is_global_admin=bool(m.get("is_global_admin") or m.get("managed_by_allowlist")),
                     )
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Not a member of exercise {exercise_id}")
 
@@ -167,6 +177,7 @@ def resolve_authenticated_member(
                 role=row["role"],
                 exercise_id=exercise_id,
             ),
+            is_global_admin=(row["id"] == "usr-facilitator"),
         )
 
     if auth_mode == "exe":
@@ -192,6 +203,7 @@ def resolve_authenticated_member(
                             role=str(m.get("role", "viewer")),
                             exercise_id=exercise_id,
                         ),
+                        is_global_admin=bool(m.get("is_global_admin") or m.get("managed_by_allowlist")),
                     )
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Not a member of exercise {exercise_id}")
         for row in STANDALONE_DEMO_USERS.values():
@@ -205,6 +217,7 @@ def resolve_authenticated_member(
                         role=row["role"],
                         exercise_id=exercise_id,
                     ),
+                    is_global_admin=(row["id"] == "usr-facilitator"),
                 )
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Not a member of exercise {exercise_id}")
 
