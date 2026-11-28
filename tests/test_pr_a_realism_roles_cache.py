@@ -245,6 +245,21 @@ def test_openrouter_response_cache_deduplicates_calls_and_skips_errors(monkeypat
     assert stats["entries"] == 2
     assert stats["hits"] >= 2
 
+    # Bounded LRU eviction prevents unbounded memory growth
+    monkeypatch.setattr(m, "AI_CACHE_MAX_ENTRIES", 3)
+    m.clear_ai_cache()
+    for i in range(5):
+        m._ai_cache_set(f"k-{i}", {"idx": i}, ttl_seconds=60.0)
+    bounded = m.ai_cache_stats()
+    assert bounded["entries"] == 3
+    assert bounded["evictions"] >= 2
+    assert m._ai_cache_get("k-0")[0] is False
+    assert m._ai_cache_get("k-4")[0] is True
+
+    # TTL expiry evicts stale entries automatically
+    m._ai_cache_set("k-expired", {"stale": True}, ttl_seconds=-1.0)
+    assert m._ai_cache_get("k-expired")[0] is False
+
 
 def test_featured_walkthrough_and_actionable_explorer_recommendations(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Featured walkthrough enforces exe auth, does not mutate/sync on GET, and Explorer returns actionable guidance."""
