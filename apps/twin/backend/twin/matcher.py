@@ -5,10 +5,13 @@ Implements docs/design.md sections 5.3, 5.4, 6 and docs/matching-showcase.md sec
 
 from __future__ import annotations
 
+import copy
+import hashlib
 import json
 import math
 import os
 import re
+import threading
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -453,14 +456,49 @@ class AiClientConfig:
         )
 
 
+_AI_CACHE_LOCK = threading.Lock()
+_AI_CACHE: dict[str, Any] = {}
+_AI_CACHE_STATS: dict[str, int] = {"hits": 0, "misses": 0}
+
+
+def clear_ai_cache() -> None:
+    """Clear the OpenRouter decision and explanation cache (used in tests and resets)."""
+    with _AI_CACHE_LOCK:
+        _AI_CACHE.clear()
+        _AI_CACHE_STATS["hits"] = 0
+        _AI_CACHE_STATS["misses"] = 0
+
+
+def ai_cache_stats() -> dict[str, int]:
+    """Return live cache entry count, hits, and misses."""
+    with _AI_CACHE_LOCK:
+        return {
+            "entries": len(_AI_CACHE),
+            "hits": _AI_CACHE_STATS["hits"],
+            "misses": _AI_CACHE_STATS["misses"],
+        }
+
+
+def _cache_key(kind: str, model: str, payload: Any) -> str:
+    body = json.dumps({"kind": kind, "model": model, "payload": payload}, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
 def call_live_decider(
     cfg: AiClientConfig,
     payload: dict[str, Any],
     timeout: float = 20.0,
 ) -> tuple[dict[str, Any] | None, str, float]:
-    """Call OpenRouter Decisions API (Perplexity Decider). Returns (response_json, model_served, latency_ms)."""
+    """Call OpenRouter Decisions API (Jev Decider) with response caching on HTTP 200 only."""
     if not cfg.api_key:
         return None, "", 0.0
+    ck = _cache_key("decider", cfg.decider_model, payload)
+    with _AI_CACHE_LOCK:
+        cached = _AI_CACHE.get(ck)
+        if cached is not None:
+            _AI_CACHE_STATS["hits"] += 1
+            return copy.deepcopy(cached["data"]), str(cached["model"]), 0.0
+        _AI_CACHE_STATS["misses"] += 1
     t0 = time.monotonic()
     try:
         r = httpx.post(
@@ -473,7 +511,10 @@ def call_live_decider(
         if r.status_code != 200:
             return None, cfg.decider_model, latency_ms
         data = r.json()
-        return data, str(data.get("model") or cfg.decider_model), latency_ms
+        model_served = str(data.get("model") or cfg.decider_model)
+        with _AI_CACHE_LOCK:
+            _AI_CACHE[ck] = {"data": copy.deepcopy(data), "model": model_served}
+        return data, model_served, latency_ms
     except Exception:
         return None, cfg.decider_model, round((time.monotonic() - t0) * 1000.0, 1)
 
@@ -486,9 +527,20 @@ def call_live_inkling_reason(
     tag_facts: list[tuple[str, str]],
     timeout: float = 12.0,
 ) -> str | None:
-    """Ask Inkling 2 Mini for a one-sentence reason from picked_tag's facts only (display only)."""
+    """Ask Inkling 2 Mini for a one-sentence reason from picked_tag's facts only (display only, cached on HTTP 200)."""
     if not cfg.api_key or not cfg.reason_model:
         return None
+    ck = _cache_key(
+        "inkling_reason",
+        cfg.reason_model,
+        {"request_text": request_text, "picked_tag": picked_tag, "facts": tag_facts},
+    )
+    with _AI_CACHE_LOCK:
+        cached = _AI_CACHE.get(ck)
+        if cached is not None:
+            _AI_CACHE_STATS["hits"] += 1
+            return str(cached)
+        _AI_CACHE_STATS["misses"] += 1
     facts_str = "\n".join(f"- {fid}: {txt}" for fid, txt in tag_facts)
     prompt = (
         f"Write exactly one plain sentence explaining why turnaround request {request_text!r} fits "
@@ -511,7 +563,11 @@ def call_live_inkling_reason(
         choices = r.json().get("choices") or []
         if not choices:
             return None
-        return str((choices[0].get("message") or {}).get("content") or "").strip()
+        text = str((choices[0].get("message") or {}).get("content") or "").strip()
+        if text:
+            with _AI_CACHE_LOCK:
+                _AI_CACHE[ck] = text
+        return text or None
     except Exception:
         return None
 

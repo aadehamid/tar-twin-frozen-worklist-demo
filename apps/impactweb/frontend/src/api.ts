@@ -8,6 +8,9 @@ export interface UserProfile {
   id: string;
   email: string;
   full_name: string;
+  is_admin?: boolean;
+  act_as_role?: string | null;
+  act_as_source_group?: string | null;
   memberships: Membership[];
 }
 
@@ -156,14 +159,41 @@ export interface ChangeRequestItem {
   decided_at: string | null;
 }
 
+export const ACT_AS_STORAGE_KEY = "tar_twin_act_as_role";
+
+export const ACT_AS_OPTIONS = [
+  { value: "admin_all", label: "Admin (All actions)" },
+  { value: "ta_manager", label: "TAR Manager" },
+  { value: "planner", label: "Discipline Planner" },
+  { value: "source_group:fixed_equipment", label: "Fixed Equipment Lead" },
+  { value: "drb_member", label: "DRB Member" },
+  { value: "viewer", label: "Viewer (Read-only)" },
+];
+
+export function getSavedActAs(): string {
+  try {
+    return localStorage.getItem(ACT_AS_STORAGE_KEY) || "admin_all";
+  } catch {
+    return "admin_all";
+  }
+}
+
+export function setSavedActAs(val: string): void {
+  try {
+    localStorage.setItem(ACT_AS_STORAGE_KEY, val);
+  } catch {
+    // ignore storage restrictions
+  }
+}
+
 export const DEMO_PERSONAS = [
-  { email: "ta.manager@demo.local", label: "M. Turnaround (TA Manager)" },
+  { email: "ta.manager@demo.local", label: "M. Turnaround (TAR Manager)" },
   { email: "j.planner@demo.local", label: "J. Planner (Planner)" },
   { email: "fixed.lead@demo.local", label: "R. Fixed-Equip (Fixed Equipment)" },
   { email: "rotating.lead@demo.local", label: "S. Rotating (Rotating)" },
   { email: "inspection.lead@demo.local", label: "K. Inspection (Inspection)" },
   { email: "drb.member@demo.local", label: "P. Review-Board (DRB Member)" },
-  { email: "facilitator@demo.local", label: "A. Facilitator (Facilitator)" },
+  { email: "facilitator@demo.local", label: "A. Lead (TAR Lead / Admin)" },
   { email: "viewer@demo.local", label: "V. Observer (Viewer)" },
 ];
 
@@ -202,6 +232,15 @@ export async function apiFetch<T>(
   const headers = new Headers(init.headers);
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);
+  }
+  const actAs = getSavedActAs();
+  if (actAs && !headers.has("X-Act-As-Role")) {
+    if (actAs.startsWith("source_group:")) {
+      headers.set("X-Act-As-Role", "source_group");
+      headers.set("X-Act-As-Source-Group", actAs.slice("source_group:".length));
+    } else {
+      headers.set("X-Act-As-Role", actAs);
+    }
   }
   if (init.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");

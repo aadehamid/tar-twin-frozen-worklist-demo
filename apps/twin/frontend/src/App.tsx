@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { twinApi } from "./api";
+import { ACT_AS_OPTIONS, getSavedActAs, setSavedActAs, twinApi } from "./api";
 import { BaselineKpisView } from "./components/BaselineKpisView";
 import { ClustersCutLineView } from "./components/ClustersCutLineView";
 import { DebriefView } from "./components/DebriefView";
@@ -11,6 +11,7 @@ import { MatchReviewView } from "./components/MatchReviewView";
 import { PidViewer } from "./components/PidViewer";
 import { PlotPlanView } from "./components/PlotPlanView";
 import { RaiseChangeRequestModal } from "./components/RaiseChangeRequestModal";
+import { TwinGuideModal } from "./components/TwinGuideModal";
 import type { NamedQueryId } from "./relateQueries";
 import type {
   ActiveTagOption,
@@ -40,10 +41,22 @@ const DEFAULT_EXERCISE_ID = "EX-DEMO";
 const TOKEN_KEY = "tar_twin_local_token";
 
 const DEMO_ACCOUNTS = [
-  { email: "j.planner@demo.local", label: "J. Planner (planner)" },
-  { email: "ta.manager@demo.local", label: "M. Turnaround (ta_manager)" },
-  { email: "facilitator@demo.local", label: "A. Facilitator (facilitator)" },
+  { email: "j.planner@demo.local", label: "J. Planner (Planner)" },
+  { email: "ta.manager@demo.local", label: "M. Turnaround (TAR Manager)" },
+  { email: "facilitator@demo.local", label: "A. Lead (TAR Lead / Admin)" },
 ];
+
+const VIEW_TIPS: Record<TwinView, string> = {
+  plot: "Click any Unit 200 equipment tag on the 2D plot plan to inspect active turnaround scope, switch map layers (match status, clusters, cut line, post-freeze changes), or jump directly to its P&ID or Graph.",
+  pid: "Pan and zoom across the five DEXPI P&ID sheets, click equipment or select an isolation envelope (ENV-200-01 to ENV-200-06) to highlight its boundary valves, then open the full subgraph in Graph.",
+  graph: "Traverse the live Unit 200 knowledge graph locally in WebAssembly (Relate WASM). Pick an equipment tag, work request, or isolation envelope to inspect connected assets and boundary valves.",
+  trace: "Audit how a single free-text IMPACT Web request resolved through normalization, CMMS/TLM lookup, DEXPI graph verification, and Jev Decider scoring.",
+  review: "Confirm or override ambiguous AI tag proposals here (typical owner: Discipline Planner or TAR Manager; Admins can act directly in Admin All mode) to pass the 95% baseline readiness gate.",
+  lab: "Walk through the side-by-side Deterministic vs Jev Decider featured pair and compare all three matching modes (Code only, Code then AI, AI on everything) across difficulty classes.",
+  clusters: "Inspect duplicate work requests across discipline teams, review shared scaffold/isolation/access clusters counted once, slide the budget cut line, and save DRB options.",
+  kpis: "Monitor frozen baseline readiness (95% match gate), track post-freeze scope growth in man-hours, and raise demo write-through change requests once the work list is frozen in IMPACT Web.",
+  debrief: "Review turnaround scope readiness, bundled vs missed shared costs, match quality progression, and saved DRB cut-line comparisons.",
+};
 
 export default function App() {
   const [exercises, setExercises] = useState<ExerciseSummary[]>([]);
@@ -91,6 +104,9 @@ export default function App() {
   const [authMode, setAuthMode] = useState<string>("local");
   const [token, setToken] = useState<string | null>(() => window.sessionStorage.getItem(TOKEN_KEY));
   const [authMember, setAuthMember] = useState<AuthMember | null>(null);
+  const [actAsValue, setActAsValue] = useState<string>(() => getSavedActAs());
+  const [guideOpen, setGuideOpen] = useState<boolean>(false);
+  const [showTips, setShowTips] = useState<boolean>(true);
   const [loginModalOpen, setLoginModalOpen] = useState<boolean>(false);
   const [loginEmail, setLoginEmail] = useState<string>("j.planner@demo.local");
   const [loginPassword, setLoginPassword] = useState<string>("demo-pass-2028");
@@ -278,7 +294,8 @@ export default function App() {
     setExploreLoading(true);
     setExploreError(null);
     try {
-      const res = await twinApi.exploreQuery(q, exerciseId);
+      const exAi = Boolean(exercises.find((e) => e.id === exerciseId)?.allow_external_ai);
+      const res = await twinApi.exploreQuery(q, exerciseId, exAi);
       setExploreResult(res);
       setExploreCollapsed(false);
 
@@ -377,7 +394,7 @@ export default function App() {
     { id: "lab", label: "Matching lab" },
     { id: "clusters", label: "Clusters & cut line" },
     { id: "kpis", label: "Baseline & KPIs" },
-    { id: "debrief", label: "Debrief" },
+    { id: "debrief", label: "Freeze audit" },
   ];
 
   const activeExMeta = exercises.find((e) => e.id === exerciseId);
@@ -393,7 +410,7 @@ export default function App() {
             <span className="brand-wordmark">Unit 200 Twin</span>
             {exercises.length > 0 ? (
               <select
-                aria-label="Active exercise"
+                aria-label="Active TAR event"
                 className="exercise-select"
                 value={exerciseId}
                 onChange={(e) => {
@@ -406,7 +423,7 @@ export default function App() {
               >
                 {exercises.map((ex) => (
                   <option key={ex.id} value={ex.id}>
-                    {ex.id}
+                    {ex.id === "EX-DEMO" ? "TAR-200-2028 Live" : ex.name || ex.id}
                   </option>
                 ))}
               </select>
@@ -440,6 +457,32 @@ export default function App() {
             )}
             <button type="button" className="btn-subtle" onClick={handleSyncNow} disabled={syncing}>
               {syncing ? "Syncing..." : "Sync now"}
+            </button>
+            {authMember?.is_admin && (
+              <select
+                aria-label="Acting as role"
+                className="exercise-select"
+                value={actAsValue}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setSavedActAs(next);
+                  setActAsValue(next);
+                  twinApi
+                    .authMe(token, exerciseId)
+                    .then((m) => setAuthMember(m))
+                    .catch(() => undefined);
+                }}
+                title="TAR Lead (Admin) can perform all actions or preview any turnaround role"
+              >
+                {ACT_AS_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    Acting as: {opt.label}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button type="button" className="btn-subtle" onClick={() => setGuideOpen(true)}>
+              ? Guide
             </button>
             <a className="header-link" href="/impactweb/">
               IMPACT Web
@@ -481,6 +524,33 @@ export default function App() {
       />
 
       <main className="twin-main">
+        {showTips && (
+          <div
+            className="surface-panel"
+            style={{
+              marginBottom: "0.85rem",
+              padding: "0.55rem 0.85rem",
+              borderLeft: "3px solid var(--accent-code, #38bdf8)",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "0.75rem",
+              fontSize: "var(--text-sm)",
+            }}
+          >
+            <span>
+              <strong>What to do here:</strong> {VIEW_TIPS[view]}
+            </span>
+            <div style={{ display: "flex", gap: "0.35rem", flexShrink: 0 }}>
+              <button type="button" className="btn-subtle" onClick={() => setGuideOpen(true)}>
+                Workflow guide
+              </button>
+              <button type="button" className="btn-subtle" onClick={() => setShowTips(false)}>
+                Hide tip
+              </button>
+            </div>
+          </div>
+        )}
         {bootError && (
           <div className="notice err" role="alert">
             {bootError}
@@ -613,6 +683,13 @@ export default function App() {
             exerciseId={exerciseId}
             scopeItems={scopeItems}
             initialRequestId={selectedRequestId}
+            onJumpToLocation={(tag, sheetNo, targetView) => {
+              setSelectedTag(tag);
+              setHighlightedTags([tag]);
+              if (sheetNo) setActiveSheet(sheetNo);
+              if (targetView === "graph") setGraphMode("equipment_neighborhood");
+              setView(targetView);
+            }}
           />
         )}
 
@@ -661,6 +738,13 @@ export default function App() {
           />
         )}
       </main>
+
+      {guideOpen && (
+        <TwinGuideModal
+          onClose={() => setGuideOpen(false)}
+          onJumpView={(v) => setView(v)}
+        />
+      )}
 
       {raiseModalTag && (
         <RaiseChangeRequestModal

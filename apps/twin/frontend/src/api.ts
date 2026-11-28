@@ -12,6 +12,7 @@ import type {
   ExerciseSummary,
   ExploreResponse,
   ExploreSuggestion,
+  FeaturedWalkthroughResponse,
   IsolationEnvelope,
   KpisSummary,
   LabCompareResponse,
@@ -32,6 +33,33 @@ function apiUrl(path: string): string {
   return `${apiPrefix()}${path}`;
 }
 
+export const ACT_AS_STORAGE_KEY = "tar_twin_act_as_role";
+
+export const ACT_AS_OPTIONS = [
+  { value: "admin_all", label: "Admin (All actions)" },
+  { value: "ta_manager", label: "TAR Manager" },
+  { value: "planner", label: "Discipline Planner" },
+  { value: "source_group:fixed_equipment", label: "Fixed Equipment Lead" },
+  { value: "drb_member", label: "DRB Member" },
+  { value: "viewer", label: "Viewer (Read-only)" },
+];
+
+export function getSavedActAs(): string {
+  try {
+    return localStorage.getItem(ACT_AS_STORAGE_KEY) || "admin_all";
+  } catch {
+    return "admin_all";
+  }
+}
+
+export function setSavedActAs(val: string): void {
+  try {
+    localStorage.setItem(ACT_AS_STORAGE_KEY, val);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export async function apiFetch<T>(
   path: string,
   options: { method?: string; body?: unknown; token?: string | null; extraHeaders?: Record<string, string> } = {}
@@ -42,6 +70,15 @@ export async function apiFetch<T>(
   }
   if (options.token) {
     headers["Authorization"] = `Bearer ${options.token}`;
+  }
+  const actAs = getSavedActAs();
+  if (actAs && !headers["X-Act-As-Role"]) {
+    if (actAs.startsWith("source_group:")) {
+      headers["X-Act-As-Role"] = "source_group";
+      headers["X-Act-As-Source-Group"] = actAs.slice("source_group:".length);
+    } else {
+      headers["X-Act-As-Role"] = actAs;
+    }
   }
   const resp = await fetch(apiUrl(path), {
     method: options.method ?? "GET",
@@ -114,6 +151,10 @@ export const twinApi = {
       }
     ),
 
+  featuredWalkthrough: (exerciseId = "EX-DEMO") =>
+    apiFetch<FeaturedWalkthroughResponse>(
+      `/api/v1/matching/featured-walkthrough?exercise_id=${encodeURIComponent(exerciseId)}`
+    ),
   labStep: (requestId: string, exerciseId = "EX-DEMO") =>
     apiFetch<LabStepResponse>(
       `/api/v1/matching/lab/step/${encodeURIComponent(requestId)}?exercise_id=${encodeURIComponent(exerciseId)}`
@@ -144,10 +185,10 @@ export const twinApi = {
     apiFetch<DebriefReport>(`/api/v1/debrief?exercise_id=${encodeURIComponent(exerciseId)}`),
 
   exploreSuggestions: () => apiFetch<ExploreSuggestion[]>("/api/v1/explore/suggestions"),
-  exploreQuery: (query: string, exerciseId = "EX-DEMO") =>
+  exploreQuery: (query: string, exerciseId = "EX-DEMO", allowExternalAi = false) =>
     apiFetch<ExploreResponse>("/api/v1/explore/query", {
       method: "POST",
-      body: { exercise_id: exerciseId, query, allow_external_ai: false },
+      body: { exercise_id: exerciseId, query, allow_external_ai: allowExternalAi },
     }),
 
   baseline: (exerciseId = "EX-DEMO") =>

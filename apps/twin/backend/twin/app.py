@@ -182,6 +182,9 @@ def create_app(
             "email": member.email,
             "full_name": member.full_name,
             "role": member.role,
+            "effective_role": member.effective_role,
+            "is_admin": member.is_admin,
+            "act_as_role": member.act_as_role,
             "exercise_id": member.exercise_id,
         }
 
@@ -378,10 +381,10 @@ def create_app(
             edge_auth_secret=e_secret,
             impactweb_client=iw_cli,
         )
-        if member.role not in {"planner", "ta_manager"}:
+        if member.effective_role not in {"admin_all", "planner", "ta_manager"}:
             raise HTTPException(
                 status_code=403,
-                detail="Only planner or TA manager roles may accept or reject equipment matches",
+                detail="Only planner or TAR manager roles may accept or reject equipment matches",
             )
         epoch_hdr = request.headers.get("X-Exercise-Epoch")
         expected_epoch: int | None = None
@@ -406,6 +409,10 @@ def create_app(
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @api.get("/api/v1/matching/featured-walkthrough")
+    def matching_featured_walkthrough(exercise_id: str = Query(default="EX-DEMO")) -> dict:
+        return sync_engine.featured_walkthrough(exercise_id)
 
     @api.get("/api/v1/matching/lab/step/{request_id}")
     def matching_lab_step(request_id: str, exercise_id: str = Query(default="EX-DEMO")) -> dict:
@@ -449,10 +456,10 @@ def create_app(
                     edge_auth_secret=e_secret,
                     impactweb_client=iw_cli,
                 )
-                if member.role not in {"planner", "ta_manager"}:
+                if member.effective_role not in {"admin_all", "planner", "ta_manager"}:
                     raise HTTPException(
                         status_code=403,
-                        detail="Only planner or TA manager may save cut-line options",
+                        detail="Only planner or TAR manager may save cut-line options",
                     )
                 if ex_meta.get("clock_step") not in {"candidate_list", "fit_to_frame", "challenge", "drb"}:
                     raise HTTPException(
@@ -527,7 +534,7 @@ def create_app(
             edge_auth_secret=e_secret,
             impactweb_client=iw_cli,
         )
-        if member.role != "planner":
+        if member.effective_role not in {"admin_all", "planner"}:
             raise HTTPException(
                 status_code=403,
                 detail="Delegated twin change requests require the planner role in the named exercise",
@@ -539,6 +546,8 @@ def create_app(
             **body.model_dump(),
             "on_behalf_of": member.user_id,
         }
+        if member.is_admin and member.act_as_role in {"admin_all", "planner"}:
+            delegate_payload["act_as_role"] = member.act_as_role
         cur_epoch = sync_engine._get_state(body.exercise_id).epoch
         try:
             return iw_cli.raise_twin_change_request(delegate_payload, epoch=cur_epoch)

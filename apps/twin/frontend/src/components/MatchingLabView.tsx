@@ -1,32 +1,38 @@
 import React, { useEffect, useState } from "react";
 import { twinApi } from "../api";
-import type { LabCompareResponse, LabStepResponse, ScopeItem } from "../types";
+import type { FeaturedWalkthroughResponse, LabCompareResponse, LabStepResponse, ScopeItem } from "../types";
 
 interface MatchingLabViewProps {
   exerciseId: string;
   scopeItems: ScopeItem[];
   initialRequestId: string;
+  onJumpToLocation?: (tag: string, sheetNo: string, view: "plot" | "pid" | "graph") => void;
 }
 
 export const MatchingLabView: React.FC<MatchingLabViewProps> = ({
   exerciseId,
   scopeItems,
   initialRequestId,
+  onJumpToLocation,
 }) => {
   const [selectedId, setSelectedId] = useState<string>(initialRequestId || "WR-200-0147");
   const [stepData, setStepData] = useState<LabStepResponse | null>(null);
   const [compareData, setCompareData] = useState<LabCompareResponse | null>(null);
+  const [walkthrough, setWalkthrough] = useState<FeaturedWalkthroughResponse | null>(null);
   const [loadingCompare, setLoadingCompare] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     setLoadingCompare(true);
-    twinApi
-      .labCompare(exerciseId)
-      .then((res) => {
+    Promise.all([
+      twinApi.labCompare(exerciseId),
+      twinApi.featuredWalkthrough(exerciseId).catch(() => null),
+    ])
+      .then(([cmp, fw]) => {
         if (!cancelled) {
-          setCompareData(res);
+          setCompareData(cmp);
+          setWalkthrough(fw);
           setLoadingCompare(false);
         }
       })
@@ -68,9 +74,9 @@ export const MatchingLabView: React.FC<MatchingLabViewProps> = ({
     <div>
       <div className="view-header">
         <div>
-          <h1 className="view-title">Matching lab</h1>
+          <h1 className="view-title">Matching lab: Free Text to Tag to Twin Location</h1>
           <p className="view-subtitle">
-            Read-only comparison of deterministic code (cyan) against Perplexity Decider AI proposals (amber) over all 200 Unit 200 work requests.
+            Side-by-side comparison of deterministic rules (cyan) against Jev Decider AI proposals (amber) over all Unit 200 turnaround work requests.
           </p>
         </div>
         <select
@@ -91,6 +97,109 @@ export const MatchingLabView: React.FC<MatchingLabViewProps> = ({
         <div className="notice err" role="alert">
           {error}
         </div>
+      )}
+
+      {/* Featured Walkthrough Pair: Deterministic vs Jev Decider */}
+      {walkthrough && (
+        <section className="surface-panel" style={{ marginBottom: "1rem" }}>
+          <h2 className="panel-heading">Featured walkthrough: how Free Text resolves to Equipment Tag and Physical Location</h2>
+          <div className="split-even">
+            <div className="surface-panel panel-code" style={{ margin: 0 }}>
+              <div style={{ fontWeight: 600, marginBottom: "0.35rem" }} className="tone-code">
+                Example 1: Deterministic rule match (zero AI calls)
+              </div>
+              <div style={{ fontSize: "var(--text-sm)", marginBottom: "0.45rem" }}>
+                <strong>1. IMPACT Web free text:</strong> <span className="mono">{walkthrough.deterministic.raw_equipment_text}</span>{" "}
+                ({walkthrough.deterministic.request_id})
+              </div>
+              <div style={{ fontSize: "var(--text-sm)", marginBottom: "0.45rem" }}>
+                <strong>2. Deterministic resolution:</strong> {walkthrough.deterministic.how_it_worked}
+              </div>
+              <div style={{ fontSize: "var(--text-sm)", marginBottom: "0.55rem" }}>
+                <strong>3. Physical Twin location:</strong>{" "}
+                <span className="mono tone-code">{walkthrough.deterministic.location.tag}</span> · Area{" "}
+                <span className="mono">{walkthrough.deterministic.location.area}</span> · Sheet{" "}
+                <span className="mono">{walkthrough.deterministic.location.sheet}</span> · Envelope{" "}
+                <span className="mono">{walkthrough.deterministic.location.envelopes.join(", ") || "none"}</span>
+              </div>
+              <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+                <button type="button" className="btn-subtle" onClick={() => setSelectedId(walkthrough.deterministic.request_id)}>
+                  Inspect trace below
+                </button>
+                {onJumpToLocation && walkthrough.deterministic.location.tag && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn-subtle"
+                      onClick={() =>
+                        onJumpToLocation(walkthrough.deterministic.location.tag!, walkthrough.deterministic.location.sheet, "plot")
+                      }
+                    >
+                      Show on Plot plan
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-subtle"
+                      onClick={() =>
+                        onJumpToLocation(walkthrough.deterministic.location.tag!, walkthrough.deterministic.location.sheet, "pid")
+                      }
+                    >
+                      Open P&amp;ID
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="surface-panel panel-ai" style={{ margin: 0 }}>
+              <div style={{ fontWeight: 600, marginBottom: "0.35rem" }} className="tone-ai">
+                Example 2: Jev Decider AI match + human review
+              </div>
+              <div style={{ fontSize: "var(--text-sm)", marginBottom: "0.45rem" }}>
+                <strong>1. IMPACT Web free text:</strong> <span className="mono">{walkthrough.ai_decider.raw_equipment_text}</span>{" "}
+                ({walkthrough.ai_decider.request_id})
+              </div>
+              <div style={{ fontSize: "var(--text-sm)", marginBottom: "0.45rem" }}>
+                <strong>2. Jev Decider resolution:</strong> {walkthrough.ai_decider.how_it_worked}
+                {walkthrough.ai_decider.inkling_rationale ? ` Rationale: ${walkthrough.ai_decider.inkling_rationale}` : ""}
+              </div>
+              <div style={{ fontSize: "var(--text-sm)", marginBottom: "0.55rem" }}>
+                <strong>3. Proposed Twin location:</strong>{" "}
+                <span className="mono tone-ai">{walkthrough.ai_decider.location.tag ?? "review"}</span> · Area{" "}
+                <span className="mono">{walkthrough.ai_decider.location.area}</span> · Sheet{" "}
+                <span className="mono">{walkthrough.ai_decider.location.sheet}</span> · Envelope{" "}
+                <span className="mono">{walkthrough.ai_decider.location.envelopes.join(", ") || "none"}</span>
+              </div>
+              <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+                <button type="button" className="btn-subtle" onClick={() => setSelectedId(walkthrough.ai_decider.request_id)}>
+                  Inspect trace below
+                </button>
+                {onJumpToLocation && walkthrough.ai_decider.location.tag && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn-subtle"
+                      onClick={() =>
+                        onJumpToLocation(walkthrough.ai_decider.location.tag!, walkthrough.ai_decider.location.sheet, "plot")
+                      }
+                    >
+                      Show on Plot plan
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-subtle"
+                      onClick={() =>
+                        onJumpToLocation(walkthrough.ai_decider.location.tag!, walkthrough.ai_decider.location.sheet, "graph")
+                      }
+                    >
+                      Open Graph
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
       )}
 
       {/* Single-request Code vs AI step-through */}
@@ -123,7 +232,7 @@ export const MatchingLabView: React.FC<MatchingLabViewProps> = ({
           </section>
 
           <section className="surface-panel panel-ai">
-            <h2 className="panel-heading tone-ai">What Perplexity Decider + checker did</h2>
+            <h2 className="panel-heading tone-ai">What Jev Decider + checker did</h2>
             {stepData.item.mapping_trace.ai_proposal ? (
               <dl className="kv-list">
                 <dt>Model</dt>

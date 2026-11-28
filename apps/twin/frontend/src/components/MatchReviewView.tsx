@@ -38,7 +38,8 @@ export const MatchReviewView: React.FC<MatchReviewViewProps> = ({
     return queue.find((q) => q.request_id === selectedId) ?? queue[0];
   }, [queue, selectedId]);
 
-  const canReview = authMember && (authMember.role === "planner" || authMember.role === "ta_manager");
+  const effRole = authMember?.effective_role ?? authMember?.role;
+  const canReview = Boolean(authMember && (effRole === "admin_all" || effRole === "planner" || effRole === "ta_manager"));
 
   const runDecision = async (action: "accept" | "reject" | "pick_another", tag?: string) => {
     if (!selected) return;
@@ -94,7 +95,13 @@ export const MatchReviewView: React.FC<MatchReviewViewProps> = ({
         )}
         {authMember && (
           <div style={{ fontSize: "var(--text-sm)", color: "var(--ink-secondary)" }}>
-            Signed in as <strong>{authMember.full_name}</strong> ({authMember.role})
+            Signed in as <strong>{authMember.full_name}</strong> ({effRole === "admin_all" ? "Admin (All)" : effRole})
+            {" · "}
+            <span className={canReview ? "tone-ok" : "tone-ai"}>
+              {canReview
+                ? "Can decide matches (typical owner: Discipline Planner / TAR Manager)"
+                : "Read-only role (match approval requires Planner, TAR Manager, or Admin All)"}
+            </span>
           </div>
         )}
       </div>

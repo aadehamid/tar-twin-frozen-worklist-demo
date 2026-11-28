@@ -1,0 +1,261 @@
+"""Validation-first tests for PR A: Admin Acting-As roles, OpenRouter cache, featured walkthrough, and actionable explorer."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+from fastapi.testclient import TestClient
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+for p in (REPO_ROOT / "apps" / "impactweb" / "backend", REPO_ROOT / "apps" / "twin" / "backend"):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+
+def _make_exe_stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from impactweb.app import create_app as create_iw_app
+    from twin.app import create_app as create_twin_app
+    from twin.clients import CmmsClient, ImpactWebClient
+
+    monkeypatch.setenv("FACILITATOR_EMAILS", "tar.lead@demo.local")
+    db_path = tmp_path / "pr-a.db"
+    iw_app = create_iw_app(
+        database_url=f"sqlite:///{db_path}",
+        scenario_dir=REPO_ROOT / "data" / "scenario",
+        auth_mode="exe",
+        edge_auth_secret="edge-pr-a",
+        twin_sync_token="sync-pr-a",
+        twin_raise_token="raise-pr-a",
+    )
+    iw = TestClient(iw_app)
+    iw_cli = ImpactWebClient(
+        base_url="http://testserver",
+        sync_token="sync-pr-a",
+        raise_token="raise-pr-a",
+        http_client=iw,
+    )
+    cmms_cli = CmmsClient(base_url="http://testserver", sync_token="sync-pr-a", http_client=iw)
+    twin_app = create_twin_app(
+        scenario_dir=REPO_ROOT / "data" / "scenario",
+        shapes_path=REPO_ROOT / "specs" / "shapes.ttl",
+        impactweb_client=iw_cli,
+        cmms_client=cmms_cli,
+        twin_sync_token="sync-pr-a",
+        auth_mode="exe",
+        edge_auth_secret="edge-pr-a",
+    )
+    twin = TestClient(twin_app)
+    return iw, twin
+
+
+def test_admin_act_as_role_end_to_end_and_non_admin_spoofing_blocked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """TAR Lead (Admin) can demonstrate every workflow via X-Act-As-Role while non-admins cannot spoof it."""
+    iw, twin = _make_exe_stack(tmp_path, monkeypatch)
+
+    admin_base = {"X-Edge-Auth": "edge-pr-a", "X-ExeDev-Email": "tar.lead@demo.local"}
+    admin_all = {**admin_base, "X-Act-As-Role": "admin_all"}
+    admin_viewer = {**admin_base, "X-Act-As-Role": "viewer"}
+    admin_fixed = {**admin_base, "X-Act-As-Role": "source_group", "X-Act-As-Source-Group": "fixed_equipment"}
+
+    viewer_spoof = {
+        "X-Edge-Auth": "edge-pr-a",
+        "X-ExeDev-Email": "viewer@demo.local",
+        "X-Act-As-Role": "admin_all",
+    }
+    planner_spoof = {
+        "X-Edge-Auth": "edge-pr-a",
+        "X-ExeDev-Email": "j.planner@demo.local",
+        "X-Act-As-Role": "ta_manager",
+    }
+
+    # /auth/me reports is_admin=True and effective_role for admin, is_admin=False for non-admin
+    r_me_admin = iw.get("/api/v1/auth/me", headers=admin_all)
+    assert r_me_admin.status_code == 200
+    assert r_me_admin.json()["is_admin"] is True
+    assert r_me_admin.json()["act_as_role"] == "admin_all"
+
+    r_me_viewer = iw.get("/api/v1/auth/me", headers=viewer_spoof)
+    assert r_me_viewer.status_code == 200
+    assert r_me_viewer.json()["is_admin"] is False
+    assert r_me_viewer.json()["act_as_role"] is None
+
+    wr_fixed = {
+        "exercise_id": "EX-DEMO",
+        "event_id": "TAR-200-2028",
+        "title": "Synthetic E-201B channel gasket check",
+        "description": "Synthetic demonstration work request",
+        "equipment_text": "E-201B channel head",
+        "category": "Exchanger bundle work",
+        "work_type_label": "BundlePull",
+        "driver": "inspection",
+        "source_group": "fixed_equipment",
+        "area": "200-C",
+        "ript_score": 18,
+        "mandatory": True,
+        "estimate_hours_by_craft": {"boilermaker": 40, "pipefitter": 20},
+    }
+    wr_rot = {**wr_fixed, "source_group": "rotating", "title": "Synthetic P-201A seal check", "equipment_text": "P-201A"}
+
+    # Non-admin spoofing X-Act-As-Role is strictly ignored -> 403
+    assert iw.post("/api/v1/work-requests", json=wr_fixed, headers=viewer_spoof).status_code == 403
+    assert iw.post("/api/v1/freezes", json={"exercise_id": "EX-DEMO", "event_id": "TAR-200-2028"}, headers=planner_spoof).status_code == 403
+
+    # Admin acting as viewer sees real viewer refusal -> 403
+    assert iw.post("/api/v1/work-requests", json=wr_fixed, headers=admin_viewer).status_code == 403
+
+    # Admin acting as fixed_equipment source_group can raise fixed_equipment, refused on rotating
+    assert iw.post("/api/v1/work-requests", json=wr_fixed, headers=admin_fixed).status_code == 201
+    assert iw.post("/api/v1/work-requests", json=wr_rot, headers=admin_fixed).status_code == 403
+
+    # Admin in admin_all mode can create, decide DRB, freeze, and approve post-freeze CR end-to-end
+    r_created = iw.post("/api/v1/work-requests", json=wr_rot, headers=admin_all)
+    assert r_created.status_code == 201
+    new_id = r_created.json()["id"]
+
+    r_dec = iw.post(
+        f"/api/v1/work-requests/{new_id}/decisions?exercise_id=EX-DEMO",
+        json={"stage": "drb", "kind": "final", "decision": "accept", "reason": "Admin walkthrough DRB accept"},
+        headers=admin_all,
+    )
+    assert r_dec.status_code == 201
+
+    r_frz = iw.post("/api/v1/freezes", json={"exercise_id": "EX-DEMO", "event_id": "TAR-200-2028"}, headers=admin_all)
+    assert r_frz.status_code == 201
+
+    # Sync Twin -> Admin in admin_all mode can review matches and raise delegated Twin change request
+    assert twin.post("/api/v1/sync?exercise_id=EX-DEMO&use_ai=true").status_code == 200
+    queue = twin.get("/api/v1/matching/review-queue?exercise_id=EX-DEMO").json()
+    target_req = next(q["request_id"] for q in queue if q.get("proposal") and q["proposal"].get("tag"))
+
+    # Viewer spoofing admin_all cannot review matches in Twin -> 403
+    assert (
+        twin.post(
+            f"/api/v1/matching/review/{target_req}?exercise_id=EX-DEMO",
+            json={"action": "accept", "reason": "Spoof attempt"},
+            headers=viewer_spoof,
+        ).status_code
+        == 403
+    )
+
+    # Admin in admin_all mode CAN review matches and raise delegated Twin change request
+    assert (
+        twin.post(
+            f"/api/v1/matching/review/{target_req}?exercise_id=EX-DEMO",
+            json={"action": "accept", "reason": "Verified during walkthrough"},
+            headers=admin_all,
+        ).status_code
+        == 200
+    )
+
+    r_cr = twin.post(
+        "/api/v1/change-requests/raise-from-twin",
+        json={
+            "exercise_id": "EX-DEMO",
+            "change_type": "add",
+            "mandatory": True,
+            "hours_delta": 80,
+            "cost_delta_usd": 18800,
+            "title": "Late UT thickness check on C-201 nozzle N3",
+            "equipment_text": "C-201 nozzle N3",
+            "area": "200-G",
+            "reason": "Simulated post-freeze integrity finding",
+        },
+        headers=admin_all,
+    )
+    assert r_cr.status_code == 201, r_cr.text
+    cr_id = r_cr.json()["id"]
+
+    # Admin in admin_all mode can approve the raised change request in IMPACT Web
+    r_app = iw.post(
+        f"/api/v1/change-requests/{cr_id}/decide?exercise_id=EX-DEMO",
+        json={"decision": "approved", "reason": "Approved in walkthrough"},
+        headers=admin_all,
+    )
+    assert r_app.status_code == 200
+
+
+def test_openrouter_response_cache_deduplicates_calls_and_skips_errors(monkeypatch: pytest.MonkeyPatch):
+    """OpenRouter Decider and Inkling calls cache successful responses and never cache transient errors."""
+    import twin.matcher as m
+
+    m.clear_ai_cache()
+    cfg = m.AiClientConfig(api_key="test-key-not-real")
+
+    call_count = {"decider": 0, "inkling": 0}
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        resp = MagicMock()
+        if "decisions" in url:
+            call_count["decider"] += 1
+            if call_count["decider"] == 1:
+                resp.status_code = 429
+                return resp
+            resp.status_code = 200
+            resp.json.return_value = {"model": "perplexity/pplx-decider-v1.3:free", "answers": {"tag": {"choice": "E-201B"}}}
+            return resp
+        call_count["inkling"] += 1
+        resp.status_code = 200
+        resp.json.return_value = {"choices": [{"message": {"content": "E-201B matches the middle feed-effluent exchanger."}}]}
+        return resp
+
+    monkeypatch.setattr(m.httpx, "post", fake_post)
+
+    payload = {"model": cfg.decider_model, "state": "middle feed-effluent exchanger", "questions": {"tag": {"type": "choice"}}}
+    # First call hits 429 -> returns None and MUST NOT be cached
+    r1, _, _ = m.call_live_decider(cfg, payload)
+    assert r1 is None
+    assert call_count["decider"] == 1
+
+    # Second call succeeds -> cached
+    r2, _, _ = m.call_live_decider(cfg, payload)
+    assert r2 is not None and r2["answers"]["tag"]["choice"] == "E-201B"
+    assert call_count["decider"] == 2
+
+    # Third identical call returns cached result with ZERO additional HTTP call
+    r3, _, _ = m.call_live_decider(cfg, payload)
+    assert r3 == r2
+    assert call_count["decider"] == 2
+
+    # Inkling reason caching
+    s1 = m.call_live_inkling_reason(cfg, request_text="middle exchanger", picked_tag="E-201B", tag_facts=[("F1", "E-201B is in 200-C")])
+    s2 = m.call_live_inkling_reason(cfg, request_text="middle exchanger", picked_tag="E-201B", tag_facts=[("F1", "E-201B is in 200-C")])
+    assert s1 == s2 and s1 is not None
+    assert call_count["inkling"] == 1
+
+    stats = m.ai_cache_stats()
+    assert stats["entries"] == 2
+    assert stats["hits"] >= 2
+
+
+def test_featured_walkthrough_and_actionable_explorer_recommendations(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Featured walkthrough returns a deterministic + Jev Decider pair and Explorer returns actionable guidance."""
+    iw, twin = _make_exe_stack(tmp_path, monkeypatch)
+    assert twin.post("/api/v1/sync?exercise_id=EX-DEMO&use_ai=true").status_code == 200
+
+    # Summary includes ai_cache stats
+    summary = twin.get("/api/v1/matching/summary?exercise_id=EX-DEMO").json()
+    assert "ai_cache" in summary
+
+    # Featured walkthrough endpoint provides curated deterministic + Jev Decider examples
+    fw = twin.get("/api/v1/matching/featured-walkthrough?exercise_id=EX-DEMO")
+    assert fw.status_code == 200, fw.text
+    data = fw.json()
+    assert data["deterministic"]["request_id"].startswith("WR-200-")
+    assert data["deterministic"]["resolved_tag"]
+    assert data["deterministic"]["location"]["sheet"]
+    assert data["ai_decider"]["request_id"].startswith("WR-200-")
+    assert data["ai_decider"]["ai_engine"] == "Jev Decider"
+    assert data["ai_decider"]["proposed_tag"]
+
+    # Explorer duplicate query includes actionable recommendation copy
+    exp = twin.post(
+        "/api/v1/explore/query",
+        json={"exercise_id": "EX-DEMO", "query": "Show all duplicate work requests and overlap hours"},
+    )
+    assert exp.status_code == 200
+    exp_json = exp.json()
+    assert exp_json.get("recommended_action")
+    assert "merge" in exp_json["recommended_action"].lower() or "streamline" in exp_json["recommended_action"].lower()

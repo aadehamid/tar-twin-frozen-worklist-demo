@@ -53,6 +53,7 @@ from impactweb.planning import (
     is_facilitator,
     is_global_facilitator,
     load_starting_fixture,
+    resolve_admin_act_as,
     seed_exercise_from_fixture,
 )
 from impactweb.seed import DEMO_PASSWORD, seed_demo_exercise, seed_facilitator_emails
@@ -167,6 +168,7 @@ class TwinChangeRequestBody(BaseModel):
     evidence: str = ""
     reason: str = Field(min_length=3, max_length=4000)
     on_behalf_of: str = Field(min_length=1)
+    act_as_role: Literal["admin_all", "planner"] | None = None
 
 
 class BulkDecisionBody(BaseModel):
@@ -536,6 +538,23 @@ def create_app(
             raise HTTPException(status_code=403, detail="Facilitator role required for this action")
         return user
 
+    def _effective_role(
+        request: Request | None,
+        session: Session,
+        exercise_id: str,
+        user: UserAccount,
+    ) -> tuple[str | None, str | None]:
+        """Resolve effective (role, source_group) honoring X-Act-As-Role ONLY for verified global admins."""
+        act_role, act_sg = resolve_admin_act_as(request, user, auth_mode=mode)
+        if act_role is not None:
+            return act_role, act_sg
+        mem = get_membership(session, exercise_id, user.id)
+        if mem is not None and is_active_persisted_membership(user, mem, auth_mode=mode):
+            return mem.role, mem.source_group
+        if is_global_facilitator(user, auth_mode=mode):
+            return "facilitator", None
+        return None, None
+
     def _is_frozen(session: Session, exercise_id: str) -> FreezeRecord | None:
         return session.exec(
             select(FreezeRecord).where(FreezeRecord.exercise_id == exercise_id).order_by(FreezeRecord.list_version.desc())
@@ -576,6 +595,7 @@ def create_app(
         raised_by_user: UserAccount,
         raised_via: Literal["iw", "twin"],
         delegate_token_id: str | None,
+        act_as_role: str | None = None,
     ) -> dict:
         if change_type == "add" and request_id is not None:
             raise HTTPException(status_code=422, detail="change_type='add' must omit request_id")
@@ -596,7 +616,10 @@ def create_app(
                 if not ex.twin_write_through:
                     raise HTTPException(status_code=403, detail="Exercise twin_write_through switch is off")
                 mem = get_membership(session, exercise_id, raised_by_user.id)
-                if mem is None or mem.role != "planner":
+                is_admin_act = act_as_role in {"admin_all", "planner"} and is_global_facilitator(
+                    raised_by_user, auth_mode=mode
+                )
+                if not is_admin_act and (mem is None or mem.role != "planner"):
                     raise HTTPException(
                         status_code=403,
                         detail="Delegated twin change requests require a member with the planner role in the named exercise",
@@ -686,8 +709,14 @@ def create_app(
         return {"access_token": token, "token_type": "bearer", "user": {"id": user.id, "email": user.email, "full_name": user.full_name}}
 
     @api.get("/api/v1/auth/me")
-    def auth_me(caller: Caller = Depends(get_caller), session: Session = Depends(get_session)) -> dict:
+    def auth_me(
+        request: Request,
+        caller: Caller = Depends(get_caller),
+        session: Session = Depends(get_session),
+    ) -> dict:
         user = _require_user(caller)
+        is_admin = is_global_facilitator(user, auth_mode=mode)
+        act_role, act_sg = resolve_admin_act_as(request, user, auth_mode=mode)
         mems_by_ex: dict[str, dict] = {}
         for m in session.exec(select(ExerciseMembership).where(ExerciseMembership.user_id == user.id)).all():
             if is_active_persisted_membership(user, m, auth_mode=mode):
@@ -696,13 +725,16 @@ def create_app(
                     "role": m.role,
                     "source_group": m.source_group,
                 }
-        if is_global_facilitator(user, auth_mode=mode):
+        if is_admin:
             for ex in session.exec(select(Exercise).order_by(Exercise.created_at)).all():
                 mems_by_ex[ex.id] = {"exercise_id": ex.id, "role": "facilitator", "source_group": None}
         return {
             "id": user.id,
             "email": user.email,
             "full_name": user.full_name,
+            "is_admin": is_admin,
+            "act_as_role": act_role,
+            "act_as_source_group": act_sg,
             "memberships": list(mems_by_ex.values()),
         }
 
@@ -1605,10 +1637,10 @@ def create_app(
         session: Session = Depends(get_session),
     ) -> dict:
         user = _require_user(caller)
-        mem = get_membership(session, body.exercise_id, user.id)
-        if mem is None or mem.role not in {"ta_manager", "planner", "source_group"}:
+        eff_role, eff_sg = _effective_role(request, session, body.exercise_id, user)
+        if eff_role not in {"admin_all", "ta_manager", "planner", "source_group"}:
             raise HTTPException(status_code=403, detail="Role not permitted to raise work requests")
-        if mem.role == "source_group" and mem.source_group != body.source_group:
+        if eff_role == "source_group" and eff_sg != body.source_group:
             raise HTTPException(status_code=403, detail="Source group lead can only raise requests for their own group")
 
         try:
@@ -1673,8 +1705,8 @@ def create_app(
         session: Session = Depends(get_session),
     ) -> dict:
         user = _require_user(caller)
-        mem = get_membership(session, exercise_id, user.id)
-        if mem is None or mem.role not in {"ta_manager", "planner", "source_group"}:
+        eff_role, eff_sg = _effective_role(request, session, exercise_id, user)
+        if eff_role not in {"admin_all", "ta_manager", "planner", "source_group"}:
             raise HTTPException(status_code=403, detail="Role not permitted to edit work requests")
 
         try:
@@ -1696,7 +1728,7 @@ def create_app(
             wr = session.get(WorkRequest, (request_id, exercise_id))
             if wr is None:
                 raise HTTPException(status_code=404, detail="Work request not found")
-            if mem.role == "source_group" and mem.source_group != wr.source_group:
+            if eff_role == "source_group" and eff_sg != wr.source_group:
                 raise HTTPException(status_code=403, detail="Source group lead can only edit own group's requests")
             if body.version != wr.version:
                 raise HTTPException(
@@ -1749,8 +1781,8 @@ def create_app(
         session: Session = Depends(get_session),
     ) -> dict:
         user = _require_user(caller)
-        mem = get_membership(session, exercise_id, user.id)
-        if mem is None or mem.role not in {"ta_manager", "planner", "source_group", "drb_member"}:
+        eff_role, eff_sg = _effective_role(request, session, exercise_id, user)
+        if eff_role not in {"admin_all", "ta_manager", "planner", "source_group", "drb_member"}:
             raise HTTPException(status_code=403, detail="Role not permitted to comment or defend requests")
         try:
             assert_synthetic_text(body.body)
@@ -1766,7 +1798,7 @@ def create_app(
             wr = session.get(WorkRequest, (request_id, exercise_id))
             if wr is None:
                 raise HTTPException(status_code=404, detail="Work request not found")
-            if mem.role == "source_group" and mem.source_group != wr.source_group:
+            if eff_role == "source_group" and eff_sg != wr.source_group:
                 raise HTTPException(status_code=403, detail="Source group lead can only comment on own group's requests")
             com = WorkRequestComment(
                 exercise_id=exercise_id,
@@ -1808,21 +1840,22 @@ def create_app(
         session: Session = Depends(get_session),
     ) -> dict:
         user = _require_user(caller)
-        mem = get_membership(session, exercise_id, user.id)
-        if mem is None:
+        eff_role, _eff_sg = _effective_role(request, session, exercise_id, user)
+        if eff_role is None:
             raise HTTPException(status_code=403, detail="Not a member of this exercise")
 
-        if body.stage == "fit_to_frame":
-            if mem.role not in {"ta_manager", "planner"}:
-                raise HTTPException(status_code=403, detail="Only planner or TA manager may make fit-to-frame decisions")
-        elif body.stage == "challenge":
-            if mem.role != "ta_manager":
-                raise HTTPException(status_code=403, detail="Only TA manager may record challenge decisions")
-        elif body.stage == "drb":
-            if body.kind == "recommendation" and mem.role != "drb_member":
-                raise HTTPException(status_code=403, detail="Only DRB members record DRB recommendations")
-            if body.kind == "final" and mem.role != "ta_manager":
-                raise HTTPException(status_code=403, detail="Only TA manager records final DRB decisions")
+        if eff_role != "admin_all":
+            if body.stage == "fit_to_frame":
+                if eff_role not in {"ta_manager", "planner"}:
+                    raise HTTPException(status_code=403, detail="Only planner or TAR manager may make fit-to-frame decisions")
+            elif body.stage == "challenge":
+                if eff_role != "ta_manager":
+                    raise HTTPException(status_code=403, detail="Only TAR manager may record challenge decisions")
+            elif body.stage == "drb":
+                if body.kind == "recommendation" and eff_role != "drb_member":
+                    raise HTTPException(status_code=403, detail="Only DRB members record DRB recommendations")
+                if body.kind == "final" and eff_role != "ta_manager":
+                    raise HTTPException(status_code=403, detail="Only TAR manager records final DRB decisions")
 
         try:
             assert_synthetic_text(body.reason)
@@ -1901,9 +1934,9 @@ def create_app(
         session: Session = Depends(get_session),
     ) -> dict:
         user = _require_user(caller)
-        mem = get_membership(session, body.exercise_id, user.id)
-        if mem is None or mem.role != "ta_manager":
-            raise HTTPException(status_code=403, detail="Only TA manager may record bulk final review decisions")
+        eff_role, _eff_sg = _effective_role(request, session, body.exercise_id, user)
+        if eff_role not in {"admin_all", "ta_manager"}:
+            raise HTTPException(status_code=403, detail="Only TAR manager may record bulk final review decisions")
         try:
             assert_synthetic_text(body.reason)
         except ValueError as exc:
@@ -1970,9 +2003,9 @@ def create_app(
         session: Session = Depends(get_session),
     ) -> dict:
         user = _require_user(caller)
-        mem = get_membership(session, body.exercise_id, user.id)
-        if mem is None or mem.role != "ta_manager":
-            raise HTTPException(status_code=403, detail="Only TA manager can freeze the work list")
+        eff_role, _eff_sg = _effective_role(request, session, body.exercise_id, user)
+        if eff_role not in {"admin_all", "ta_manager"}:
+            raise HTTPException(status_code=403, detail="Only TAR manager can freeze the work list")
 
         with locks[body.exercise_id]:
             ex = session.get(Exercise, body.exercise_id)
@@ -2104,21 +2137,21 @@ def create_app(
         session: Session = Depends(get_session),
     ) -> dict:
         user = _require_user(caller)
-        mem = get_membership(session, body.exercise_id, user.id)
-        if mem is None or mem.role not in {"ta_manager", "planner", "source_group"}:
+        eff_role, eff_sg = _effective_role(request, session, body.exercise_id, user)
+        if eff_role not in {"admin_all", "ta_manager", "planner", "source_group"}:
             raise HTTPException(status_code=403, detail="Role not permitted to raise change requests")
         effective_source_group = body.source_group
-        if mem.role == "source_group":
+        if eff_role == "source_group":
             if body.request_id:
                 wr = session.get(WorkRequest, (body.request_id, body.exercise_id))
-                if wr is not None and wr.source_group != mem.source_group:
+                if wr is not None and wr.source_group != eff_sg:
                     raise HTTPException(status_code=403, detail="Source group lead may only change own group's items")
             if body.change_type == "add":
                 if effective_source_group is None:
-                    effective_source_group = mem.source_group
-                elif effective_source_group != mem.source_group:
+                    effective_source_group = eff_sg
+                elif effective_source_group != eff_sg:
                     raise HTTPException(status_code=403, detail="Source group lead may only add scope for own group")
-            elif effective_source_group is not None and effective_source_group != mem.source_group:
+            elif effective_source_group is not None and effective_source_group != eff_sg:
                 raise HTTPException(status_code=403, detail="Source group lead may not reassign request to another group")
         return _raise_change_request_shared(
             session,
@@ -2181,6 +2214,7 @@ def create_app(
             raised_by_user=target_user,
             raised_via="twin",
             delegate_token_id=caller.token_id,
+            act_as_role=body.act_as_role,
         )
 
     @api.post("/api/v1/change-requests/{change_id}/decide")
@@ -2193,9 +2227,9 @@ def create_app(
         session: Session = Depends(get_session),
     ) -> dict:
         user = _require_user(caller)
-        mem = get_membership(session, exercise_id, user.id)
-        if mem is None or mem.role != "ta_manager":
-            raise HTTPException(status_code=403, detail="Only TA manager can approve or reject change requests")
+        eff_role, _eff_sg = _effective_role(request, session, exercise_id, user)
+        if eff_role not in {"admin_all", "ta_manager"}:
+            raise HTTPException(status_code=403, detail="Only TAR manager can approve or reject change requests")
         try:
             assert_synthetic_text(body.reason)
         except ValueError as exc:

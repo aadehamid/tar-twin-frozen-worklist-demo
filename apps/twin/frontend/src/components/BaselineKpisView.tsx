@@ -25,12 +25,19 @@ export const BaselineKpisView: React.FC<BaselineKpisViewProps> = ({
         <div>
           <h1 className="view-title">Baseline, KPIs, and value</h1>
           <p className="view-subtitle">
-            Immutable frozen baseline captured from IMPACT Web, post-freeze scope growth in man-hours, and focus-area brief assumptions separated from measured demo counts.
+            Tracks the immutable Frozen Work List snapshot from IMPACT Web, verifies whether frozen scope meets the 95% tag-match readiness gate, and monitors post-freeze scope growth in man-hours.
           </p>
         </div>
         <button type="button" className="btn-primary" onClick={() => onOpenRaiseModal("C-201")}>
           Raise change request (C-201 N3)
         </button>
+      </div>
+
+      <div className={`notice ${baseline?.frozen ? "ok" : "warn"}`} style={{ marginBottom: "1rem" }}>
+        <strong>What this screen does:</strong>{" "}
+        {baseline?.frozen
+          ? `Baseline ${baseline.freeze_id} is locked with ${baseline.baseline_item_count} frozen items (${baseline.baseline_hours.toLocaleString()} hrs). Any late discovery must enter as a Change Request (in IMPACT Web or via "Raise change request" above), and only approved changes add to net growth below.`
+          : "This TAR scenario is not frozen yet. Go to IMPACT Web -> Review queue -> Simulate DRB accept all -> Freeze work list, then click Sync now here to snapshot the baseline and watch post-freeze growth tracking activate."}
       </div>
 
       {/* Baseline & Growth Metrics Strip */}

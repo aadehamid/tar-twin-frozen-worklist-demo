@@ -13,7 +13,7 @@ from typing import Any
 
 from twin.clients import CmmsClient, ImpactWebClient
 from twin.clusters import compute_clusters_and_duplicates, evaluate_cut_line
-from twin.matcher import ALLOWED_WORK_TYPE_LABELS, AiClientConfig, MatchingPipeline
+from twin.matcher import ALLOWED_WORK_TYPE_LABELS, AiClientConfig, MatchingPipeline, ai_cache_stats
 
 
 class ExerciseSyncState:
@@ -610,6 +610,94 @@ class SyncEngine:
             "gate_passed": bool(rate is not None and rate >= self.match_rate_gate),
             "by_area": sorted(by_area.values(), key=lambda x: x["key"]),
             "by_source_group": sorted(by_source.values(), key=lambda x: x["key"]),
+            "ai_cache": ai_cache_stats(),
+        }
+
+    def featured_walkthrough(self, exercise_id: str) -> dict[str, Any]:
+        """Return a curated deterministic + Jev Decider AI example pair showing Free Text -> Tag -> Twin Location."""
+        state = self._get_state(exercise_id)
+        if not state.scope_items:
+            self.sync_exercise(exercise_id, use_ai=True)
+            state = self._get_state(exercise_id)
+        pipeline = self._ensure_pipeline()
+        items = sorted(state.scope_items.values(), key=lambda x: x["request_id"])
+
+        det_item = next(
+            (
+                it
+                for it in items
+                if it.get("match_status") == "accepted"
+                and it.get("resolved_tag") in pipeline.plant_by_tag
+                and not (it.get("mapping_trace") or {}).get("ai_proposal")
+            ),
+            items[0] if items else None,
+        )
+        ai_item = next(
+            (
+                it
+                for it in items
+                if (it.get("mapping_trace") or {}).get("ai_proposal")
+                and ((it.get("mapping_trace") or {}).get("ai_proposal") or {}).get("picked_tag") in pipeline.plant_by_tag
+            ),
+            next((it for it in items if (it.get("mapping_trace") or {}).get("ai_proposal")), det_item),
+        )
+
+        def _loc_for(tag: str | None) -> dict[str, Any]:
+            eq = pipeline.plant_by_tag.get(tag or "", {})
+            return {
+                "tag": tag,
+                "area": eq.get("area") or "",
+                "sheet": eq.get("sheet") or "",
+                "description": eq.get("description") or "",
+                "envelopes": pipeline.envelopes_by_tag.get(tag or "", []),
+                "plot_position": eq.get("plot_position"),
+            }
+
+        det_tag = det_item.get("resolved_tag") if det_item else None
+        det_trace = (det_item.get("mapping_trace") or {}) if det_item else {}
+        ai_prop = ((ai_item.get("mapping_trace") or {}).get("ai_proposal") or {}) if ai_item else {}
+        ai_tag = ai_prop.get("picked_tag") or (ai_item.get("proposal") or {}).get("tag") if ai_item else None
+        ai_trace = (ai_item.get("mapping_trace") or {}) if ai_item else {}
+
+        return {
+            "exercise_id": exercise_id,
+            "deterministic": {
+                "request_id": det_item["request_id"] if det_item else "",
+                "title": det_item["title"] if det_item else "",
+                "source_group": det_item["source_group"] if det_item else "",
+                "raw_equipment_text": det_item["equipment_text"] if det_item else "",
+                "normalized_text": det_trace.get("normalized_text", ""),
+                "match_method": det_item.get("match_method", "exact_tag") if det_item else "exact_tag",
+                "resolved_tag": det_tag,
+                "how_it_worked": (
+                    f"Deterministic normalization parsed '{det_item['equipment_text']}' directly against the CMMS/TLM "
+                    f"active Unit 200 registry and verified work-type compatibility on {det_tag} with zero AI calls."
+                    if det_item
+                    else "No deterministic example loaded."
+                ),
+                "location": _loc_for(det_tag),
+            },
+            "ai_decider": {
+                "request_id": ai_item["request_id"] if ai_item else "",
+                "title": ai_item["title"] if ai_item else "",
+                "source_group": ai_item["source_group"] if ai_item else "",
+                "raw_equipment_text": ai_item["equipment_text"] if ai_item else "",
+                "normalized_text": ai_trace.get("normalized_text", ""),
+                "ai_engine": "Jev Decider",
+                "model_version": ai_prop.get("model_version") or "perplexity/pplx-decider-v1.3:free",
+                "proposed_tag": ai_tag,
+                "confidence": (ai_item.get("proposal") or {}).get("confidence", 0.0) if ai_item else 0.0,
+                "evidence_fact": ai_prop.get("evidence_text") or "",
+                "inkling_rationale": ai_prop.get("inkling_reason") or "",
+                "how_it_worked": (
+                    f"Free text '{ai_item['equipment_text']}' had no direct Unit 200 tag. Deterministic code built a bounded "
+                    f"candidate list of compatible Unit 200 equipment, Jev Decider selected {ai_tag} using plant topology facts, "
+                    f"and the match waits in Review for planner confirmation."
+                    if ai_item
+                    else "No AI example loaded."
+                ),
+                "location": _loc_for(ai_tag),
+            },
         }
 
     def review_queue(self, exercise_id: str) -> list[dict[str, Any]]:
