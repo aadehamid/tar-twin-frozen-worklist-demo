@@ -266,16 +266,16 @@ export const FacilitatorConsole: React.FC<FacilitatorConsoleProps> = ({
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2 className="panel-title">Create exercise</h2>
+            <h2 className="panel-title">Create TAR scenario</h2>
             <p className="panel-subtitle">
-              Each exercise is isolated by exercise ID over the shared read-only Unit 200 plant graph ({exercises.length}{" "}
-              active exercise{exercises.length === 1 ? "" : "s"}).
+              Each TAR scenario is isolated over the shared read-only Unit 200 plant graph ({exercises.length}{" "}
+              active scenario{exercises.length === 1 ? "" : "s"}). Use separate scenarios for what-if rehearsals or fresh demonstrations without touching Live.
             </p>
           </div>
         </div>
         <form className="panel-body" onSubmit={handleCreateExercise} style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
           <div className="field" style={{ flex: "1 1 220px", margin: 0 }}>
-            <label htmlFor="new-ex-name">Exercise name</label>
+            <label htmlFor="new-ex-name">Scenario name</label>
             <input
               id="new-ex-name"
               className="input"
@@ -287,20 +287,20 @@ export const FacilitatorConsole: React.FC<FacilitatorConsoleProps> = ({
           <div className="field" style={{ width: 150, margin: 0 }}>
             <label htmlFor="new-ex-mode">Mode</label>
             <select id="new-ex-mode" className="select" value={newExMode} onChange={(e) => setNewExMode(e.target.value as "planning" | "demo")}>
-              <option value="planning">Planning</option>
-              <option value="demo">Demo</option>
+              <option value="planning">Phase-gated TAR</option>
+              <option value="demo">Open demo</option>
             </select>
           </div>
           <div className="field" style={{ width: 170, margin: 0 }}>
-            <label htmlFor="new-ex-fixture">Starting fixture</label>
+            <label htmlFor="new-ex-fixture">Starting scope</label>
             <select id="new-ex-fixture" className="select" value={newExFixture} onChange={(e) => setNewExFixture(e.target.value as "seeded" | "partial" | "blank")}>
-              <option value="seeded">Seeded (200)</option>
-              <option value="partial">Partial (100)</option>
-              <option value="blank">Blank (0)</option>
+              <option value="seeded">Full (200 requests)</option>
+              <option value="partial">Partial (100 requests)</option>
+              <option value="blank">Blank (0 requests)</option>
             </select>
           </div>
           <button type="submit" className="btn btn-primary">
-            Create exercise
+            Create scenario
           </button>
         </form>
       </section>
@@ -308,11 +308,10 @@ export const FacilitatorConsole: React.FC<FacilitatorConsoleProps> = ({
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2 className="panel-title">Exercise clock and governance switches</h2>
+            <h2 className="panel-title">Turnaround stage clock &amp; controls</h2>
             <p className="panel-subtitle">
-              Active exercise {exercise.id} is at {labelize(exercise.clock_step)} (epoch {exercise.epoch},{" "}
-              {exercise.frozen ? "frozen" : "unfrozen"}). The clock moves forward only and cannot pass Freeze until the
-              TA manager freezes the list.
+              Active scenario {exercise.id === "EX-DEMO" ? "TAR-200-2028 Live" : exercise.id} is at {labelize(exercise.clock_step)} (revision {exercise.epoch},{" "}
+              {exercise.frozen ? "frozen" : "unfrozen"}). The clock moves forward only and cannot pass Freeze until the TAR Manager freezes the list.
             </p>
           </div>
           <div className="action-row">
@@ -344,11 +343,11 @@ export const FacilitatorConsole: React.FC<FacilitatorConsoleProps> = ({
                 checked={Boolean(exercise.allow_external_ai)}
                 onChange={(e) => handleToggleSetting("allow_external_ai", e.target.checked)}
               />
-              Allow external AI matching (off by default in planning mode)
+              Allow external AI matching (Jev Decider + Inkling AI)
             </label>
           </div>
           <button type="button" className="btn btn-danger" onClick={handleResetExercise}>
-            Reset exercise (bump epoch)
+            Reset / Clear scenario (restore clean scope)
           </button>
         </div>
       </section>
@@ -356,7 +355,7 @@ export const FacilitatorConsole: React.FC<FacilitatorConsoleProps> = ({
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2 className="panel-title">Exercise memberships</h2>
+            <h2 className="panel-title">Team roles &amp; memberships</h2>
             <p className="panel-subtitle">
               Role assignments and revocations take effect immediately on the next request across IMPACT Web and the
               digital twin.
@@ -438,10 +437,9 @@ export const FacilitatorConsole: React.FC<FacilitatorConsoleProps> = ({
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2 className="panel-title">Library and custom injects</h2>
+            <h2 className="panel-title">Field events &amp; scope changes</h2>
             <p className="panel-subtitle">
-              Injects are phase-limited, logged, and idempotent. Custom inject text is checked by the synthetic-data
-              filter before storage.
+              Simulate real-world turnaround events (duplicate resubmissions, retired tags, budget cuts, post-freeze UT findings) to test how IMPACT Web and the Twin respond.
             </p>
           </div>
         </div>

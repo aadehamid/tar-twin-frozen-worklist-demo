@@ -297,6 +297,50 @@ export interface MatchingSummary {
   gate_passed: boolean;
   by_area: MatchingSummaryBucket[];
   by_source_group: MatchingSummaryBucket[];
+  ai_cache?: {
+    entries: number;
+    hits: number;
+    misses: number;
+  };
+}
+
+export interface FeaturedWalkthroughLocation {
+  tag: string | null;
+  area: string;
+  sheet: string;
+  description: string;
+  envelopes: string[];
+  plot_position: { x_m?: number; y_m?: number } | null;
+}
+
+export interface FeaturedWalkthroughResponse {
+  exercise_id: string;
+  deterministic: {
+    request_id: string;
+    title: string;
+    source_group: string;
+    raw_equipment_text: string;
+    normalized_text: string;
+    match_method: string;
+    resolved_tag: string | null;
+    how_it_worked: string;
+    location: FeaturedWalkthroughLocation;
+  };
+  ai_decider: {
+    request_id: string;
+    title: string;
+    source_group: string;
+    raw_equipment_text: string;
+    normalized_text: string;
+    ai_engine: string;
+    model_version: string;
+    proposed_tag: string | null;
+    confidence: number;
+    evidence_fact: string;
+    inkling_rationale: string;
+    how_it_worked: string;
+    location: FeaturedWalkthroughLocation;
+  };
 }
 
 export interface ClusterRecord {
@@ -409,6 +453,7 @@ export interface ExploreResponse {
   intent: string;
   routed_by: "code" | "decider";
   headline: string;
+  recommended_action?: string;
   cypher_name: string;
   cypher_params: Record<string, string | number>;
   cypher_query: string;
@@ -432,6 +477,9 @@ export interface AuthMember {
   email: string;
   full_name: string;
   role: string;
+  effective_role?: string;
+  is_admin?: boolean;
+  act_as_role?: string | null;
   exercise_id: string;
 }
 

@@ -201,6 +201,10 @@ def run_explore_query(
                 f"{env_id} ({env['name']}) isolates {len(eq_tags)} major equipment items behind "
                 f"{env['boundary_valve_count']} boundary valves with {len(matching_wrs)} matched active jobs ({total_hrs:,} hrs)."
             ),
+            "recommended_action": (
+                f"Bundle all {len(matching_wrs)} jobs inside {env_id} under a single blinding and isolation window "
+                f"so these {env['boundary_valve_count']} boundary valves are isolated and cleared once instead of per job."
+            ),
             "cypher_name": "envelope_scope",
             "cypher_params": {"envelope_id": env_id},
             "cypher_query": (
@@ -255,6 +259,11 @@ def run_explore_query(
                 f"Found {len(pairs)} duplicate scope pairs representing {tot_hrs:,} overlapping hours "
                 f"(${tot_cost:,}) across separate source groups."
             ),
+            "recommended_action": (
+                f"Recommended action: review these {len(pairs)} pairs with the submitting discipline teams and merge or "
+                f"screen out duplicate entries in IMPACT Web before DRB freeze to streamline scope and reclaim up to "
+                f"{tot_hrs:,} overlapping hours (${tot_cost:,})."
+            ),
             "cypher_name": "duplicate_scope_pairs",
             "cypher_params": {"area": area_code or "", "tag": tag or ""},
             "cypher_query": (
@@ -299,6 +308,12 @@ def run_explore_query(
             "intent": intent,
             "routed_by": routed_by,
             "headline": f"At ${target_budget:,} budget: {status_phrase} Shared clustering saves ${res['shared_cost_saved_usd']:,}.",
+            "recommended_action": (
+                f"Recommended action: protect mandatory scope (${res['mandatory_cost_usd']:,}), review the {res['below_count']} "
+                f"discretionary items below the line with DRB, and save this cut-line option for comparison before freeze."
+                if res["feasible"]
+                else f"Recommended action: mandatory scope exceeds ${target_budget:,} by ${res['shortfall_usd']:,}; challenge mandatory classifications or request a funding adjustment."
+            ),
             "cypher_name": "cut_line_budget",
             "cypher_params": {"budget_usd": target_budget},
             "cypher_query": (
@@ -354,6 +369,10 @@ def run_explore_query(
             "headline": (
                 f"Found {len(all_cl)} shared clusters covering {len(eq_tags)} equipment tags and {len(req_ids)} jobs "
                 f"({tot_shared_hrs:,} shared hours, ${tot_shared_cost:,} counted once)."
+            ),
+            "recommended_action": (
+                f"Recommended action: package these {len(all_cl)} co-located clusters together in DRB scope challenge "
+                f"so shared scaffold, isolation, and access setup (${tot_shared_cost:,}) is not double-counted across jobs."
             ),
             "cypher_name": "shared_clusters",
             "cypher_params": {"tag": tag or "", "area": area_code or ""},

@@ -5,11 +5,15 @@ Implements docs/design.md sections 5.3, 5.4, 6 and docs/matching-showcase.md sec
 
 from __future__ import annotations
 
+import copy
+import hashlib
 import json
 import math
 import os
 import re
+import threading
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any
 
@@ -453,14 +457,98 @@ class AiClientConfig:
         )
 
 
+AI_CACHE_MAX_ENTRIES = 512
+AI_CACHE_TTL_SECONDS = 86400.0
+
+_AI_CACHE_LOCK = threading.Lock()
+_AI_CACHE: OrderedDict[str, tuple[float, Any]] = OrderedDict()
+_AI_CACHE_STATS: dict[str, int] = {"hits": 0, "misses": 0, "evictions": 0}
+
+
+def clear_ai_cache() -> None:
+    """Clear the OpenRouter decision and explanation cache (used in tests and resets)."""
+    with _AI_CACHE_LOCK:
+        _AI_CACHE.clear()
+        _AI_CACHE_STATS["hits"] = 0
+        _AI_CACHE_STATS["misses"] = 0
+        _AI_CACHE_STATS["evictions"] = 0
+
+
+def ai_cache_stats() -> dict[str, int]:
+    """Return live cache entry count, hits, misses, and evictions."""
+    with _AI_CACHE_LOCK:
+        _purge_expired_locked(time.monotonic())
+        return {
+            "entries": len(_AI_CACHE),
+            "hits": _AI_CACHE_STATS["hits"],
+            "misses": _AI_CACHE_STATS["misses"],
+            "evictions": _AI_CACHE_STATS["evictions"],
+            "max_entries": AI_CACHE_MAX_ENTRIES,
+        }
+
+
+def _purge_expired_locked(now: float) -> None:
+    expired = [k for k, (expires_at, _) in _AI_CACHE.items() if expires_at <= now]
+    for k in expired:
+        _AI_CACHE.pop(k, None)
+        _AI_CACHE_STATS["evictions"] += 1
+
+
+def _ai_cache_get(ck: str) -> tuple[bool, Any]:
+    now = time.monotonic()
+    with _AI_CACHE_LOCK:
+        entry = _AI_CACHE.get(ck)
+        if entry is None:
+            _AI_CACHE_STATS["misses"] += 1
+            return False, None
+        expires_at, value = entry
+        if expires_at <= now:
+            _AI_CACHE.pop(ck, None)
+            _AI_CACHE_STATS["evictions"] += 1
+            _AI_CACHE_STATS["misses"] += 1
+            return False, None
+        _AI_CACHE.move_to_end(ck)
+        _AI_CACHE_STATS["hits"] += 1
+        return True, copy.deepcopy(value)
+
+
+def _ai_cache_set(ck: str, value: Any, ttl_seconds: float | None = None) -> None:
+    now = time.monotonic()
+    ttl = AI_CACHE_TTL_SECONDS if ttl_seconds is None else float(ttl_seconds)
+    with _AI_CACHE_LOCK:
+        _purge_expired_locked(now)
+        _AI_CACHE[ck] = (now + ttl, copy.deepcopy(value))
+        _AI_CACHE.move_to_end(ck)
+        while len(_AI_CACHE) > AI_CACHE_MAX_ENTRIES:
+            _AI_CACHE.popitem(last=False)
+            _AI_CACHE_STATS["evictions"] += 1
+
+
+def _cache_key(kind: str, model: str, payload: Any) -> str:
+    body = json.dumps({"kind": kind, "model": model, "payload": payload}, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+def evict_decider_cache(cfg: AiClientConfig, payload: dict[str, Any]) -> None:
+    """Evict a cached Decider entry if downstream check_decider_response rejects it."""
+    ck = _cache_key("decider", cfg.decider_model, payload)
+    with _AI_CACHE_LOCK:
+        if _AI_CACHE.pop(ck, None) is not None:
+            _AI_CACHE_STATS["evictions"] += 1
+
+
 def call_live_decider(
     cfg: AiClientConfig,
     payload: dict[str, Any],
     timeout: float = 20.0,
 ) -> tuple[dict[str, Any] | None, str, float]:
-    """Call OpenRouter Decisions API (Perplexity Decider). Returns (response_json, model_served, latency_ms)."""
+    """Call OpenRouter Decisions API (Jev Decider) with bounded LRU+TTL caching on valid HTTP 200 answers only."""
     if not cfg.api_key:
         return None, "", 0.0
+    ck = _cache_key("decider", cfg.decider_model, payload)
+    hit, cached = _ai_cache_get(ck)
+    if hit and isinstance(cached, dict):
+        return cached["data"], str(cached["model"]), 0.0
     t0 = time.monotonic()
     try:
         r = httpx.post(
@@ -473,7 +561,11 @@ def call_live_decider(
         if r.status_code != 200:
             return None, cfg.decider_model, latency_ms
         data = r.json()
-        return data, str(data.get("model") or cfg.decider_model), latency_ms
+        model_served = str(data.get("model") or cfg.decider_model) if isinstance(data, dict) else cfg.decider_model
+        if isinstance(data, dict) and isinstance(data.get("answers"), dict) and len(data["answers"]) > 0 and not data.get("error"):
+            _ai_cache_set(ck, {"data": data, "model": model_served})
+            return data, model_served, latency_ms
+        return None, model_served, latency_ms
     except Exception:
         return None, cfg.decider_model, round((time.monotonic() - t0) * 1000.0, 1)
 
@@ -486,9 +578,17 @@ def call_live_inkling_reason(
     tag_facts: list[tuple[str, str]],
     timeout: float = 12.0,
 ) -> str | None:
-    """Ask Inkling 2 Mini for a one-sentence reason from picked_tag's facts only (display only)."""
+    """Ask Inkling 2 Mini for a one-sentence reason from picked_tag's facts only (display only, bounded LRU+TTL cache)."""
     if not cfg.api_key or not cfg.reason_model:
         return None
+    ck = _cache_key(
+        "inkling_reason",
+        cfg.reason_model,
+        {"request_text": request_text, "picked_tag": picked_tag, "facts": tag_facts},
+    )
+    hit, cached = _ai_cache_get(ck)
+    if hit and isinstance(cached, str):
+        return cached
     facts_str = "\n".join(f"- {fid}: {txt}" for fid, txt in tag_facts)
     prompt = (
         f"Write exactly one plain sentence explaining why turnaround request {request_text!r} fits "
@@ -511,7 +611,10 @@ def call_live_inkling_reason(
         choices = r.json().get("choices") or []
         if not choices:
             return None
-        return str((choices[0].get("message") or {}).get("content") or "").strip()
+        text = str((choices[0].get("message") or {}).get("content") or "").strip()
+        if text:
+            _ai_cache_set(ck, text)
+        return text or None
     except Exception:
         return None
 
@@ -820,6 +923,8 @@ class MatchingPipeline:
                     facts=facts_map,
                     compatible_by_tag=compat_map,
                 )
+                if verdict["outcome"] == "rejected" and live_ai and rid not in self.recorded_ai_responses:
+                    evict_decider_cache(self.ai_config, decider_req)
                 inkling_reason: str | None = None
                 if verdict["outcome"] == "proposal":
                     picked_tag = verdict["tag"]

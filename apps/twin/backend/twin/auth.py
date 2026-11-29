@@ -48,6 +48,9 @@ def decode_jwt(token: str, secret: str) -> dict[str, Any] | None:
     return data
 
 
+TWIN_ACT_AS_ROLES: frozenset[str] = frozenset({"admin_all", "ta_manager", "planner", "source_group", "drb_member", "viewer"})
+
+
 @dataclass(frozen=True)
 class AuthenticatedMember:
     user_id: str
@@ -55,6 +58,39 @@ class AuthenticatedMember:
     full_name: str
     role: str
     exercise_id: str
+    is_admin: bool = False
+    act_as_role: str | None = None
+
+    @property
+    def effective_role(self) -> str:
+        if self.is_admin and self.act_as_role:
+            return self.act_as_role
+        return self.role
+
+
+def _with_admin_act_as(
+    request: Request,
+    member: AuthenticatedMember,
+    *,
+    is_global_admin: bool,
+) -> AuthenticatedMember:
+    """Apply X-Act-As-Role ONLY when IMPACT Web explicitly verifies the user as a global admin.
+
+    Per-exercise persisted facilitator memberships (is_global_admin=False) cannot claim acting-as roles.
+    """
+    if not is_global_admin:
+        return member
+    raw = request.headers.get("X-Act-As-Role", "").strip().lower()
+    act = raw if raw in TWIN_ACT_AS_ROLES else None
+    return AuthenticatedMember(
+        user_id=member.user_id,
+        email=member.email,
+        full_name=member.full_name,
+        role=member.role,
+        exercise_id=member.exercise_id,
+        is_admin=True,
+        act_as_role=act,
+    )
 
 
 def resolve_authenticated_member(
@@ -84,12 +120,16 @@ def resolve_authenticated_member(
             full_name = str(profile.get("full_name") or email)
             for m in profile.get("memberships", []):
                 if str(m.get("exercise_id")) == exercise_id:
-                    return AuthenticatedMember(
-                        user_id=uid,
-                        email=email,
-                        full_name=full_name,
-                        role=str(m.get("role", "viewer")),
-                        exercise_id=exercise_id,
+                    return _with_admin_act_as(
+                        request,
+                        AuthenticatedMember(
+                            user_id=uid,
+                            email=email,
+                            full_name=full_name,
+                            role=str(m.get("role", "viewer")),
+                            exercise_id=exercise_id,
+                        ),
+                        is_global_admin=bool(profile.get("is_admin")),
                     )
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Not a member of exercise {exercise_id}")
 
@@ -110,12 +150,16 @@ def resolve_authenticated_member(
                     m_email = str(m.get("email", "")).strip().lower()
                     if claim_email and m_email and claim_email != m_email:
                         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Token subject/email mismatch")
-                    return AuthenticatedMember(
-                        user_id=user_id,
-                        email=m_email,
-                        full_name=str(m.get("full_name") or m_email),
-                        role=str(m.get("role", "viewer")),
-                        exercise_id=exercise_id,
+                    return _with_admin_act_as(
+                        request,
+                        AuthenticatedMember(
+                            user_id=user_id,
+                            email=m_email,
+                            full_name=str(m.get("full_name") or m_email),
+                            role=str(m.get("role", "viewer")),
+                            exercise_id=exercise_id,
+                        ),
+                        is_global_admin=bool(m.get("is_global_admin") or m.get("managed_by_allowlist")),
                     )
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Not a member of exercise {exercise_id}")
 
@@ -124,12 +168,16 @@ def resolve_authenticated_member(
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Not a member of exercise {exercise_id}")
         if claim_email and claim_email != row["email"]:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Token subject/email mismatch")
-        return AuthenticatedMember(
-            user_id=row["id"],
-            email=row["email"],
-            full_name=row["full_name"],
-            role=row["role"],
-            exercise_id=exercise_id,
+        return _with_admin_act_as(
+            request,
+            AuthenticatedMember(
+                user_id=row["id"],
+                email=row["email"],
+                full_name=row["full_name"],
+                role=row["role"],
+                exercise_id=exercise_id,
+            ),
+            is_global_admin=(row["id"] == "usr-facilitator"),
         )
 
     if auth_mode == "exe":
@@ -146,22 +194,30 @@ def resolve_authenticated_member(
                 raise HTTPException(status_code=502, detail=f"Membership lookup failed: {exc}") from exc
             for m in mems:
                 if str(m.get("email", "")).strip().lower() == email:
-                    return AuthenticatedMember(
-                        user_id=str(m.get("user_id", "")),
-                        email=email,
-                        full_name=str(m.get("full_name") or email),
-                        role=str(m.get("role", "viewer")),
-                        exercise_id=exercise_id,
+                    return _with_admin_act_as(
+                        request,
+                        AuthenticatedMember(
+                            user_id=str(m.get("user_id", "")),
+                            email=email,
+                            full_name=str(m.get("full_name") or email),
+                            role=str(m.get("role", "viewer")),
+                            exercise_id=exercise_id,
+                        ),
+                        is_global_admin=bool(m.get("is_global_admin") or m.get("managed_by_allowlist")),
                     )
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Not a member of exercise {exercise_id}")
         for row in STANDALONE_DEMO_USERS.values():
             if row["email"] == email:
-                return AuthenticatedMember(
-                    user_id=row["id"],
-                    email=row["email"],
-                    full_name=row["full_name"],
-                    role=row["role"],
-                    exercise_id=exercise_id,
+                return _with_admin_act_as(
+                    request,
+                    AuthenticatedMember(
+                        user_id=row["id"],
+                        email=row["email"],
+                        full_name=row["full_name"],
+                        role=row["role"],
+                        exercise_id=exercise_id,
+                    ),
+                    is_global_admin=(row["id"] == "usr-facilitator"),
                 )
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Not a member of exercise {exercise_id}")
 

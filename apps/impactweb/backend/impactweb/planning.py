@@ -141,6 +141,31 @@ LIBRARY_INJECTS_BY_ID: dict[str, dict[str, Any]] = {row["inject_id"]: row for ro
 
 SSO_DISABLED_PASSWORD_HASH = "!sso-only-disabled"
 BOOTSTRAP_FACILITATOR_ID_PREFIX = "usr-fac-"
+ACT_AS_ROLES: frozenset[str] = frozenset({"admin_all", "ta_manager", "planner", "source_group", "drb_member", "viewer"})
+VALID_SOURCE_GROUPS: frozenset[str] = frozenset(
+    {"fixed_equipment", "rotating", "inspection", "operations", "projects", "instrumentation"}
+)
+
+
+def resolve_admin_act_as(
+    request: Request | None,
+    user: UserAccount,
+    *,
+    auth_mode: str = "local",
+) -> tuple[str | None, str | None]:
+    """Return (act_as_role, act_as_source_group) ONLY for verified global admins (TAR Leads).
+
+    Non-admin callers sending X-Act-As-Role or X-Act-As-Source-Group always receive (None, None).
+    """
+    if request is None or not is_global_facilitator(user, auth_mode=auth_mode):
+        return None, None
+    raw_role = request.headers.get("X-Act-As-Role", "").strip().lower()
+    if raw_role not in ACT_AS_ROLES:
+        return None, None
+    if raw_role == "source_group":
+        raw_sg = request.headers.get("X-Act-As-Source-Group", "").strip().lower()
+        return raw_role, (raw_sg if raw_sg in VALID_SOURCE_GROUPS else "fixed_equipment")
+    return raw_role, None
 
 
 def facilitator_email_allowlist() -> set[str]:

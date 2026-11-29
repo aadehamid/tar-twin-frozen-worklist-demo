@@ -63,7 +63,8 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
     };
   }, [tag, exerciseId]);
 
-  const isPlanner = authMember?.role === "planner";
+  const effRole = authMember?.effective_role ?? authMember?.role;
+  const isPlanner = effRole === "planner" || effRole === "admin_all";
   const writeThroughOn = prefill?.twin_write_through ?? false;
 
   const copyableBlock = [

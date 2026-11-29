@@ -116,10 +116,15 @@ export const ExploreBar: React.FC<ExploreBarProps> = ({
             <div className="explore-panel-head">
               <div>
                 <p className="explore-headline">{result.headline}</p>
+                {result.recommended_action && (
+                  <p style={{ margin: "0.3rem 0 0", fontSize: "var(--text-sm)", color: "var(--accent-ok, #34d399)" }}>
+                    {result.recommended_action}
+                  </p>
+                )}
                 {!collapsed && (
                   <div className="explore-meta">
                     Named query <span className="mono tone-code">{result.cypher_name}</span> via{" "}
-                    {result.routed_by === "decider" ? "Perplexity Decider + read-only template" : "deterministic planner rule"}
+                    {result.routed_by === "decider" ? "Jev Decider + read-only template" : "deterministic planner rule"}
                   </div>
                 )}
               </div>

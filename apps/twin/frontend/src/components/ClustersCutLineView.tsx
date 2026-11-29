@@ -68,13 +68,21 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
         <div>
           <h1 className="view-title">Clusters and cut line</h1>
           <p className="view-subtitle">
-            Shared scaffold, isolation, and crane access costs are counted once per cluster. Slide the budget target to see mandatory floor feasibility and deferred scope.
+            Shared scaffold, isolation, and crane access costs are counted once per cluster. Slide the budget target to test what-if cuts and review recommended actions to streamline duplicates and shared setups before DRB freeze.
           </p>
         </div>
         <button type="button" className="btn-primary" onClick={onColorCutLineOnPlot}>
           Color cut line on plot plan
         </button>
       </div>
+
+      {clusters && clusters.duplicate_pairs.length > 0 && (
+        <div className="notice ok" style={{ marginBottom: "1rem" }}>
+          <strong>Recommended planning action:</strong> Found {clusters.duplicate_pairs.length} duplicate scope pairs representing{" "}
+          {clusters.duplicate_pairs.reduce((s, p) => s + p.overlap_hours, 0).toLocaleString()} overlapping hours ($
+          {clusters.duplicate_pairs.reduce((s, p) => s + p.overlap_cost_usd, 0).toLocaleString()}) across separate discipline teams. Review the <strong>Duplicates</strong> tab below with the submitting discipline leads and merge or screen out duplicates in IMPACT Web before DRB freeze to reclaim those hours.
+        </div>
+      )}
 
       {/* Budget Cut Line Control */}
       <section className="surface-panel" style={{ marginBottom: "1rem" }}>

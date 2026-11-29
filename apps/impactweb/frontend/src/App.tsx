@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ACT_AS_OPTIONS,
   ApiError,
   CRAFT_RATES,
   ChangeRequestItem,
@@ -9,9 +10,12 @@ import {
   UserProfile,
   WorkRequestItem,
   apiFetch,
+  getSavedActAs,
   loginDemoPersona,
+  setSavedActAs,
 } from "./api";
 import { FacilitatorConsole } from "./FacilitatorConsole";
+import { WorkflowGuideModal } from "./WorkflowGuideModal";
 
 type TabId = "dashboard" | "work-requests" | "review-queue" | "change-requests" | "facilitator";
 type ReviewStage = "fit_to_frame" | "challenge" | "drb";
@@ -75,6 +79,9 @@ export default function App() {
   const [feedback, setFeedback] = useState<{ kind: "error" | "success"; text: string } | null>(null);
 
   const [activeTab, setActiveTab] = useState<TabId>("dashboard");
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [showInstructions, setShowInstructions] = useState(true);
+  const [actAsValue, setActAsValue] = useState<string>(() => getSavedActAs());
   const [searchText, setSearchText] = useState("");
   const [filterArea, setFilterArea] = useState("");
   const [filterDriver, setFilterDriver] = useState("");
@@ -190,8 +197,25 @@ export default function App() {
     return user.memberships.find((m) => m.exercise_id === exerciseId) ?? null;
   }, [user, exerciseId]);
 
-  const role = membership?.role ?? "viewer";
-  const userSourceGroup = membership?.source_group ?? null;
+  const isGlobalAdmin = Boolean(user?.is_admin);
+  const isExerciseFacilitator = membership?.role === "facilitator";
+  const baseRole = membership?.role ?? "viewer";
+  const parsedActAs = useMemo(() => {
+    if (!isGlobalAdmin) return { role: baseRole, sg: membership?.source_group ?? null };
+    if (actAsValue.startsWith("source_group:")) {
+      return { role: "source_group", sg: actAsValue.slice("source_group:".length) };
+    }
+    return { role: actAsValue || "admin_all", sg: null };
+  }, [isGlobalAdmin, baseRole, membership, actAsValue]);
+
+  const role = parsedActAs.role;
+  const userSourceGroup = parsedActAs.sg;
+  const canUseTarControls = isGlobalAdmin
+    ? role === "admin_all" || role === "facilitator"
+    : isExerciseFacilitator;
+  const isTarManagerCapable = role === "ta_manager" || role === "admin_all";
+  const isPlannerCapable = role === "planner" || role === "ta_manager" || role === "admin_all";
+  const isDrbCapable = role === "drb_member" || role === "admin_all";
 
   useEffect(() => {
     if (userSourceGroup) {
@@ -200,15 +224,15 @@ export default function App() {
   }, [userSourceGroup]);
 
   const canCreateWr =
-    !exercise?.frozen && (role === "ta_manager" || role === "planner" || role === "source_group");
+    !exercise?.frozen && (role === "admin_all" || role === "ta_manager" || role === "planner" || role === "source_group");
   const canEditWr = (wr: WorkRequestItem) => {
     if (exercise?.frozen) return false;
-    if (role === "ta_manager" || role === "planner") return true;
+    if (role === "admin_all" || role === "ta_manager" || role === "planner") return true;
     return role === "source_group" && userSourceGroup === wr.source_group;
   };
   const canRaiseCr =
-    Boolean(exercise?.frozen) && (role === "ta_manager" || role === "planner" || role === "source_group");
-  const canToggleWriteThrough = role === "facilitator" || role === "ta_manager";
+    Boolean(exercise?.frozen) && (role === "admin_all" || role === "ta_manager" || role === "planner" || role === "source_group");
+  const canToggleWriteThrough = canUseTarControls || role === "ta_manager";
 
   async function handleSwitchPersona(email: string) {
     setFeedback(null);
@@ -531,13 +555,13 @@ export default function App() {
               >
                 Change requests ({changeRequests.length})
               </button>
-              {role === "facilitator" && (
+              {canUseTarControls && (
                 <button
                   type="button"
                   className={`nav-tab ${activeTab === "facilitator" ? "active" : ""}`}
                   onClick={() => setActiveTab("facilitator")}
                 >
-                  Facilitator
+                  TAR Controls
                 </button>
               )}
             </nav>
@@ -545,7 +569,7 @@ export default function App() {
           <div className="user-controls">
             {exercises.length > 0 && (
               <select
-                aria-label="Active exercise"
+                aria-label="Active TAR event"
                 className="persona-select"
                 value={exerciseId}
                 onChange={(e) => {
@@ -556,7 +580,27 @@ export default function App() {
               >
                 {exercises.map((ex) => (
                   <option key={ex.id} value={ex.id}>
-                    {ex.id}
+                    {ex.id === "EX-DEMO" ? "TAR-200-2028 Live" : ex.name || ex.id}
+                  </option>
+                ))}
+              </select>
+            )}
+            {isGlobalAdmin && (
+              <select
+                aria-label="Acting as role"
+                className="persona-select"
+                value={actAsValue}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setSavedActAs(next);
+                  setActAsValue(next);
+                  void loadWorkspace(token, exerciseId);
+                }}
+                title="TAR Lead (Admin) can perform all actions or preview any turnaround role"
+              >
+                {ACT_AS_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    Acting as: {opt.label}
                   </option>
                 ))}
               </select>
@@ -575,11 +619,14 @@ export default function App() {
                 ))}
               </select>
             )}
-            {exeMode && user && (
+            {exeMode && user && !isGlobalAdmin && (
               <span className="field-hint">
                 {user.full_name} ({labelize(role)})
               </span>
             )}
+            <button type="button" className="btn btn-sm" onClick={() => setGuideOpen(true)}>
+              ? Guide
+            </button>
             <a className="twin-link" href={`/twin/?exercise=${encodeURIComponent(exerciseId)}`}>
               Open digital twin
             </a>
@@ -590,8 +637,8 @@ export default function App() {
       <div className="gov-strip">
         <div className="gov-inner">
           <span>
-            System of record for TAR-200-2028 ({exercise?.mode ?? "demo"} mode, clock:{" "}
-            {exercise ? labelize(exercise.clock_step) : "Candidate list"}, epoch {exercise?.epoch ?? 1}).
+            IMPACT Web system of record for TAR-200-2028 (stage:{" "}
+            {exercise ? labelize(exercise.clock_step) : "Candidate list"}, rev {exercise?.epoch ?? 1}).
           </span>
           <div className="gov-meta">
             <span>
@@ -609,11 +656,64 @@ export default function App() {
                 Turn {exercise?.twin_write_through ? "off" : "on"}
               </button>
             )}
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setShowInstructions((v) => !v)}
+            >
+              {showInstructions ? "Hide tips" : "Show tips"}
+            </button>
           </div>
         </div>
       </div>
 
       <main className="workspace">
+        {showInstructions && (
+          <div
+            className="panel"
+            style={{
+              marginBottom: 14,
+              background: "var(--surface-subtle, #f8fafc)",
+              borderLeft: "3px solid var(--accent, #0284c7)",
+            }}
+          >
+            <div
+              className="panel-body"
+              style={{ padding: "10px 14px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, fontSize: 13 }}
+            >
+              <span>
+                {activeTab === "dashboard" && (
+                  <>
+                    <strong>What to do here:</strong> Review total incoming scope across all six discipline teams, click any area or discipline row to filter the Work requests register, or jump to Review queue to approve scope and freeze the baseline.
+                  </>
+                )}
+                {activeTab === "work-requests" && (
+                  <>
+                    <strong>What to do here:</strong> Inspect or add free-text turnaround work requests submitted in IMPACT Web. Filter dropdowns only list categories with active items. Open the Digital Twin afterward to see how messy text resolves to Unit 200 equipment tags and physical locations.
+                  </>
+                )}
+                {activeTab === "review-queue" && (
+                  <>
+                    <strong>What to do here:</strong> Walk scope through Fit-to-Frame, Challenge, and DRB decisions (or click Simulate DRB review for a quick walkthrough), check the Freeze preview count, then click Freeze work list to lock the immutable baseline.
+                  </>
+                )}
+                {activeTab === "change-requests" && (
+                  <>
+                    <strong>What to do here:</strong> After freeze, direct edits close. Raise late discoveries here or from the Twin, then approve or reject pending change requests (typical owner: TAR Manager) to watch net growth update in the Twin.
+                  </>
+                )}
+                {activeTab === "facilitator" && (
+                  <>
+                    <strong>What to do here:</strong> Manage TAR scenarios, advance turnaround review stages, assign team roles, toggle AI matching and write-through, fire realistic field events, or click Reset / Clear scenario to start fresh.
+                  </>
+                )}
+              </span>
+              <button type="button" className="btn btn-sm" style={{ flexShrink: 0 }} onClick={() => setGuideOpen(true)}>
+                Full workflow guide
+              </button>
+            </div>
+          </div>
+        )}
         {feedback && (
           <div className={`feedback-bar ${feedback.kind}`} role="status">
             <span>{feedback.text}</span>
@@ -649,7 +749,155 @@ export default function App() {
               <div className="metric-cell">
                 <div className="metric-label">Post-freeze change requests</div>
                 <div className="metric-value">{fmtNum(changeRequests.length)}</div>
-                <div className="metric-sub">{stats.pendingCr} pending TA Manager approval</div>
+                <div className="metric-sub">{stats.pendingCr} pending TAR Manager approval</div>
+              </div>
+            </section>
+
+            {/* 5-Step Journey to Frozen Work List */}
+            <section className="panel">
+              <div className="panel-header">
+                <div>
+                  <h2 className="panel-title">Path to Frozen Work List (3.1 Lifecycle)</h2>
+                  <p className="panel-subtitle">
+                    Follow these five stages from raw discipline scope intake to a locked turnaround baseline and post-freeze governance.
+                  </p>
+                </div>
+                <span className="status-text status-accepted">
+                  {(() => {
+                    if (exercise?.frozen) return "Frozen baseline locked";
+                    const freezeDate = exercise?.event?.freeze_date;
+                    if (!freezeDate) return "Scope freeze open";
+                    const targetMs = Date.parse(`${freezeDate}T00:00:00Z`);
+                    if (Number.isNaN(targetMs)) return `Freeze target: ${freezeDate}`;
+                    const nowDate = new Date();
+                    const todayUtcMs = Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth(), nowDate.getUTCDate());
+                    const diffDays = Math.round((targetMs - todayUtcMs) / 86_400_000);
+                    if (diffDays > 0) return `Freeze target: ${freezeDate} (${diffDays} days)`;
+                    if (diffDays === 0) return `Freeze target: ${freezeDate} (today)`;
+                    return `Freeze target: ${freezeDate} (${Math.abs(diffDays)} days past target)`;
+                  })()}
+                </span>
+              </div>
+              <div className="panel-body" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
+                {[
+                  {
+                    step: "1. Capture scope",
+                    desc: `${workRequests.length} free-text entries from 6 discipline teams`,
+                    done: workRequests.length > 0,
+                    onClick: () => setActiveTab("work-requests"),
+                  },
+                  {
+                    step: "2. Fit-to-frame",
+                    desc: "Screen turnaround eligibility and check scope text",
+                    done: stats.acceptedCount > 0 || Boolean(exercise?.frozen),
+                    onClick: () => { setReviewStage("fit_to_frame"); setActiveTab("review-queue"); },
+                  },
+                  {
+                    step: "3. Map & bundle in Twin",
+                    desc: "Resolve tags (rules + Jev Decider), flag duplicates & shared setups",
+                    done: Boolean(exercise?.frozen),
+                    href: `/twin/?exercise=${encodeURIComponent(exerciseId)}`,
+                  },
+                  {
+                    step: "4. Challenge & DRB",
+                    desc: `${stats.acceptedCount} of ${workRequests.length} DRB accepted`,
+                    done: stats.acceptedCount > 0 && stats.acceptedCount === workRequests.length,
+                    onClick: () => { setReviewStage("drb"); setActiveTab("review-queue"); },
+                  },
+                  {
+                    step: "5. Freeze & govern",
+                    desc: exercise?.frozen ? `Locked as ${exercise.freeze_id}` : "Lock immutable snapshot; open change control",
+                    done: Boolean(exercise?.frozen),
+                    onClick: () => setActiveTab(exercise?.frozen ? "change-requests" : "review-queue"),
+                  },
+                ].map((s) =>
+                  "href" in s && s.href ? (
+                    <a
+                      key={s.step}
+                      href={s.href}
+                      style={{
+                        border: "1px solid var(--border-hairline)",
+                        borderRadius: 6,
+                        padding: "10px 12px",
+                        textDecoration: "none",
+                        color: "inherit",
+                        background: s.done ? "rgba(22, 163, 74, 0.06)" : "transparent",
+                      }}
+                    >
+                      <div style={{ fontWeight: 600, fontSize: 13 }}>{s.step}</div>
+                      <div className="field-hint" style={{ marginTop: 4 }}>{s.desc}</div>
+                    </a>
+                  ) : (
+                    <button
+                      key={s.step}
+                      type="button"
+                      onClick={s.onClick}
+                      style={{
+                        textAlign: "left",
+                        border: "1px solid var(--border-hairline)",
+                        borderRadius: 6,
+                        padding: "10px 12px",
+                        cursor: "pointer",
+                        background: s.done ? "rgba(22, 163, 74, 0.06)" : "transparent",
+                        color: "inherit",
+                      }}
+                    >
+                      <div style={{ fontWeight: 600, fontSize: 13 }}>{s.step}</div>
+                      <div className="field-hint" style={{ marginTop: 4 }}>{s.desc}</div>
+                    </button>
+                  ),
+                )}
+              </div>
+            </section>
+
+            {/* 6-Source Discipline Scope Intake Flow */}
+            <section className="panel">
+              <div className="panel-header">
+                <div>
+                  <h2 className="panel-title">Six-source scope intake into IMPACT Web</h2>
+                  <p className="panel-subtitle">
+                    Requests enter IMPACT Web from six discipline teams and merge into one candidate work list before DRB challenge and freeze. Click any discipline team to filter the Work requests table.
+                  </p>
+                </div>
+                <span className="field-hint">
+                  {workRequests.length - stats.acceptedCount} awaiting DRB approval
+                </span>
+              </div>
+              <div className="panel-body" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
+                {stats.bySource.map((row) => {
+                  const pct = workRequests.length > 0 ? Math.round((row.count / workRequests.length) * 100) : 0;
+                  return (
+                    <button
+                      key={row.sg}
+                      type="button"
+                      onClick={() => {
+                        setFilterSource(row.sg);
+                        setFilterArea("");
+                        setActiveTab("work-requests");
+                      }}
+                      style={{
+                        textAlign: "left",
+                        border: "1px solid var(--border-hairline)",
+                        borderRadius: 6,
+                        padding: "10px 12px",
+                        cursor: "pointer",
+                        background: "transparent",
+                        color: "inherit",
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 600, fontSize: 13 }}>
+                        <span>{labelize(row.sg)}</span>
+                        <span className="mono">{row.count} ({pct}%)</span>
+                      </div>
+                      <div style={{ height: 6, background: "var(--border-hairline)", borderRadius: 3, margin: "6px 0" }}>
+                        <div style={{ height: "100%", width: `${Math.max(4, pct)}%`, background: "var(--accent, #0284c7)", borderRadius: 3 }} />
+                      </div>
+                      <div className="field-hint">
+                        {fmtNum(row.hours)} hrs · {fmtUsd(row.cost)}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </section>
 
@@ -658,12 +906,11 @@ export default function App() {
                 <div>
                   <h2 className="panel-title">Scope freeze control</h2>
                   <p className="panel-subtitle">
-                    Freezing snapshots every request whose current version carries a final DRB accept
-                    decision. Direct edits close after freeze.
+                    Locking the work list creates an immutable Frozen Work List baseline from every request whose latest version holds a final DRB accept decision. Once frozen, direct edits close and all late scope must enter through Change requests (typical owner: TAR Manager).
                   </p>
                 </div>
                 <div className="action-row">
-                  {role === "ta_manager" && !exercise?.frozen && (
+                  {isTarManagerCapable && !exercise?.frozen && (
                     <>
                       <button
                         type="button"
@@ -671,7 +918,7 @@ export default function App() {
                         onClick={handleBulkAcceptCandidates}
                         disabled={workRequests.every((w) => w.drb_final_decision === "accept")}
                       >
-                        Accept all unreviewed at DRB
+                        Simulate DRB accept all
                       </button>
                       <button
                         type="button"
@@ -695,7 +942,10 @@ export default function App() {
             <div className="two-col">
               <section className="panel">
                 <div className="panel-header">
-                  <h2 className="panel-title">Scope by plant area</h2>
+                  <div>
+                    <h2 className="panel-title">Scope by plant area</h2>
+                    <p className="panel-subtitle">Click any area row to open Work requests filtered to that area.</p>
+                  </div>
                 </div>
                 <div className="table-wrap">
                   <table className="data-table">
@@ -731,7 +981,10 @@ export default function App() {
 
               <section className="panel">
                 <div className="panel-header">
-                  <h2 className="panel-title">Scope by source group</h2>
+                  <div>
+                    <h2 className="panel-title">Scope by discipline team</h2>
+                    <p className="panel-subtitle">Click any discipline team row to filter Work requests to that group.</p>
+                  </div>
                 </div>
                 <div className="table-wrap">
                   <table className="data-table">
@@ -774,8 +1027,7 @@ export default function App() {
               <div>
                 <h2 className="panel-title">Work requests</h2>
                 <p className="panel-subtitle">
-                  Equipment references are free text entered by source groups. Select a row to inspect or
-                  edit.
+                  Equipment references are free-text entries submitted in IMPACT Web by discipline teams (Fixed Equipment, Rotating, Inspection, Operations, Projects, Instrumentation). Select any row to inspect or edit.
                 </p>
               </div>
               <div className="action-row">
@@ -785,7 +1037,7 @@ export default function App() {
                     className="btn btn-primary"
                     onClick={() => setShowNewWrModal(true)}
                   >
-                    New work request
+                    + New work request
                   </button>
                 )}
               </div>
@@ -806,12 +1058,17 @@ export default function App() {
                 value={filterArea}
                 onChange={(e) => setFilterArea(e.target.value)}
               >
-                <option value="">All areas</option>
-                {AREAS.map((a) => (
-                  <option key={a} value={a}>
-                    {a}
-                  </option>
-                ))}
+                <option value="">All areas ({workRequests.length})</option>
+                {Array.from(new Set(workRequests.map((w) => w.area)))
+                  .sort()
+                  .map((a) => {
+                    const cnt = workRequests.filter((w) => w.area === a).length;
+                    return (
+                      <option key={a} value={a}>
+                        {a} ({cnt})
+                      </option>
+                    );
+                  })}
               </select>
               <select
                 aria-label="Filter by driver"
@@ -819,25 +1076,29 @@ export default function App() {
                 value={filterDriver}
                 onChange={(e) => setFilterDriver(e.target.value)}
               >
-                <option value="">All drivers</option>
-                {DRIVERS.map((d) => (
-                  <option key={d} value={d}>
-                    {labelize(d)}
-                  </option>
-                ))}
+                <option value="">All drivers ({workRequests.length})</option>
+                {DRIVERS.map((d) => ({ d, cnt: workRequests.filter((w) => w.driver === d).length }))
+                  .filter(({ d, cnt }) => cnt > 0 || filterDriver === d)
+                  .map(({ d, cnt }) => (
+                    <option key={d} value={d}>
+                      {labelize(d)} ({cnt})
+                    </option>
+                  ))}
               </select>
               <select
-                aria-label="Filter by source group"
+                aria-label="Filter by discipline team"
                 className="select"
                 value={filterSource}
                 onChange={(e) => setFilterSource(e.target.value)}
               >
-                <option value="">All source groups</option>
-                {SOURCE_GROUPS.map((sg) => (
-                  <option key={sg} value={sg}>
-                    {labelize(sg)}
-                  </option>
-                ))}
+                <option value="">All discipline teams ({workRequests.length})</option>
+                {SOURCE_GROUPS.map((sg) => ({ sg, cnt: workRequests.filter((w) => w.source_group === sg).length }))
+                  .filter(({ sg, cnt }) => cnt > 0 || filterSource === sg)
+                  .map(({ sg, cnt }) => (
+                    <option key={sg} value={sg}>
+                      {labelize(sg)} ({cnt})
+                    </option>
+                  ))}
               </select>
               <select
                 aria-label="Filter by status"
@@ -845,13 +1106,15 @@ export default function App() {
                 value={filterStatus}
                 onChange={(e) => setFilterStatus(e.target.value)}
               >
-                <option value="">All statuses</option>
-                <option value="candidate">Candidate</option>
-                <option value="accepted">Accepted</option>
-                <option value="deferred">Deferred</option>
-                <option value="rejected">Rejected</option>
-                <option value="screened_out">Screened out</option>
-                <option value="deleted">Deleted</option>
+                <option value="">All statuses ({workRequests.length})</option>
+                {(["candidate", "accepted", "deferred", "rejected", "screened_out", "deleted"] as const)
+                  .map((st) => ({ st, cnt: workRequests.filter((w) => w.status === st).length }))
+                  .filter(({ st, cnt }) => cnt > 0 || filterStatus === st)
+                  .map(({ st, cnt }) => (
+                    <option key={st} value={st}>
+                      {labelize(st)} ({cnt})
+                    </option>
+                  ))}
               </select>
               {(filterArea || filterDriver || filterSource || filterStatus || searchText) && (
                 <button
@@ -988,18 +1251,62 @@ export default function App() {
                 />
                 Needs re-review only ({stats.staleCount})
               </label>
-              {role === "ta_manager" && !exercise?.frozen && selectedReviewIds.length > 0 && (
+              {isTarManagerCapable && !exercise?.frozen && selectedReviewIds.length > 0 && (
                 <button type="button" className="btn btn-primary" onClick={handleBulkSelectedAccept}>
                   Accept selected ({selectedReviewIds.length})
                 </button>
               )}
+              {isTarManagerCapable && !exercise?.frozen && (
+                <>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={handleBulkAcceptCandidates}
+                    disabled={workRequests.every((w) => w.drb_final_decision === "accept")}
+                    title="Typical owner: TAR Manager"
+                  >
+                    Simulate DRB accept all
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={handleFreeze}
+                    disabled={stats.acceptedCount === 0}
+                    title="Typical owner: TAR Manager"
+                  >
+                    Freeze work list ({stats.acceptedCount} accepted)
+                  </button>
+                </>
+              )}
             </div>
+
+            {!exercise?.frozen && (
+              <div
+                style={{
+                  padding: "8px 16px",
+                  borderBottom: "1px solid var(--border-hairline)",
+                  fontSize: 13,
+                  color: "var(--ink-secondary)",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  gap: 12,
+                  flexWrap: "wrap",
+                }}
+              >
+                <span>
+                  <strong>Freeze preview:</strong> {stats.acceptedCount} of {workRequests.length} work requests hold a current-version final DRB accept decision and will lock into the immutable baseline when frozen.
+                </span>
+                <span className="field-hint">
+                  Typical owners: Fit-to-Frame (Planner/TAR Manager) · Challenge &amp; DRB Final / Freeze (TAR Manager) · DRB Rec. (DRB)
+                </span>
+              </div>
+            )}
 
             <div className="table-wrap">
               <table className="data-table">
                 <thead>
                   <tr>
-                    {role === "ta_manager" && !exercise?.frozen && <th style={{ width: 32 }}></th>}
+                    {isTarManagerCapable && !exercise?.frozen && <th style={{ width: 32 }}></th>}
                     <th>Request</th>
                     <th>Equipment text</th>
                     <th className="num">Ver</th>
@@ -1014,7 +1321,7 @@ export default function App() {
                     const checked = selectedReviewIds.includes(wr.id);
                     return (
                       <tr key={wr.id}>
-                        {role === "ta_manager" && !exercise?.frozen && (
+                        {isTarManagerCapable && !exercise?.frozen && (
                           <td>
                             <input
                               type="checkbox"
@@ -1073,7 +1380,7 @@ export default function App() {
                                 Recommend defer
                               </button>
                             </div>
-                          ) : reviewStage === "drb" && role === "ta_manager" ? (
+                          ) : reviewStage === "drb" && isTarManagerCapable ? (
                             <div className="action-row">
                               <button
                                 type="button"
@@ -1097,7 +1404,7 @@ export default function App() {
                                 Reject
                               </button>
                             </div>
-                          ) : reviewStage === "fit_to_frame" && (role === "ta_manager" || role === "planner") ? (
+                          ) : reviewStage === "fit_to_frame" && isPlannerCapable ? (
                             <div className="action-row">
                               <button
                                 type="button"
@@ -1114,7 +1421,7 @@ export default function App() {
                                 Screen out
                               </button>
                             </div>
-                          ) : reviewStage === "challenge" && role === "ta_manager" ? (
+                          ) : reviewStage === "challenge" && isTarManagerCapable ? (
                             <div className="action-row">
                               <button
                                 type="button"
@@ -1132,7 +1439,9 @@ export default function App() {
                               </button>
                             </div>
                           ) : (
-                            <span className="field-hint">View only for {labelize(role)}</span>
+                            <span className="field-hint">
+                              View only for {labelize(role)} {isDrbCapable ? "" : ""}
+                            </span>
                           )}
                         </td>
                       </tr>
@@ -1150,7 +1459,7 @@ export default function App() {
               <div>
                 <h2 className="panel-title">Post-freeze change requests</h2>
                 <p className="panel-subtitle">
-                  All scope changes after freeze land here as pending requests for TA Manager
+                  All scope changes after freeze land here as pending requests for TAR Manager
                   approval, showing whether raised directly in IMPACT Web or via the digital twin.
                 </p>
               </div>
@@ -1354,7 +1663,7 @@ export default function App() {
                         <span className={`status-text status-${cr.status}`}>{labelize(cr.status)}</span>
                       </td>
                       <td>
-                        {cr.status === "pending" && role === "ta_manager" ? (
+                        {cr.status === "pending" && isTarManagerCapable ? (
                           <div className="action-row">
                             <button
                               type="button"
@@ -1390,7 +1699,7 @@ export default function App() {
           </section>
         )}
 
-        {activeTab === "facilitator" && exercise && role === "facilitator" && (
+        {activeTab === "facilitator" && exercise && canUseTarControls && (
           <FacilitatorConsole
             token={token}
             exercise={exercise}
@@ -1404,6 +1713,14 @@ export default function App() {
           />
         )}
       </main>
+
+      {guideOpen && (
+        <WorkflowGuideModal
+          onClose={() => setGuideOpen(false)}
+          onJumpTab={(t) => setActiveTab(t)}
+          twinUrl={`/twin/?exercise=${encodeURIComponent(exerciseId)}`}
+        />
+      )}
 
       {selectedWr && (
         <WorkRequestDrawer
