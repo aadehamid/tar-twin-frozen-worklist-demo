@@ -787,6 +787,16 @@ export default function App() {
             }}
             onResetWhatIf={() => void evaluateCutLineWithOpts({ nextForceInclude: [], nextForceExclude: [] })}
             onSaveCutLineOption={handleSaveCutLineOption}
+            onValidateCluster={async (clusterId, decision, note) => {
+              const exEpoch = exercises.find((e) => e.id === exerciseId)?.epoch;
+              await twinApi.validateCluster(clusterId, decision, note ?? "", exerciseId, token, exEpoch);
+              const [cl, kp] = await Promise.all([
+                twinApi.clusters(exerciseId),
+                twinApi.kpis(exerciseId),
+              ]);
+              setClusters(cl);
+              setKpis(kp);
+            }}
             onColorCutLineOnPlot={() => {
               setPlotLayer("cut_line");
               setView("plot");

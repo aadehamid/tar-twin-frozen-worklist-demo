@@ -57,6 +57,13 @@ class ReviewDecisionPayload(BaseModel):
     reason: str = Field(default="", max_length=1000)
 
 
+class ClusterValidationPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decision: Literal["confirm", "reject", "reset"]
+    note: str = Field(default="", max_length=500)
+
+
 class CutLineEvaluatePayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -366,7 +373,7 @@ def create_app(
                 "mode": "demo",
                 "starting_fixture": "seeded",
                 "clock_step": "candidate_list",
-                "twin_write_through": True,
+                "twin_write_through": False,
                 "allow_external_ai": True,
                 "epoch": 1,
                 "frozen": False,
@@ -520,6 +527,52 @@ def create_app(
     @api.get("/api/v1/clusters")
     def get_clusters(exercise_id: str = Query(default="EX-DEMO")) -> dict:
         return sync_engine.clusters_and_duplicates(exercise_id)
+
+    @api.post("/api/v1/clusters/{cluster_id}/validate")
+    def validate_cluster(
+        cluster_id: str,
+        body: ClusterValidationPayload,
+        request: Request,
+        exercise_id: str = Query(default="EX-DEMO"),
+    ) -> dict:
+        member = resolve_authenticated_member(
+            request,
+            exercise_id=exercise_id,
+            auth_mode=mode,
+            jwt_secret=j_secret,
+            edge_auth_secret=e_secret,
+            impactweb_client=iw_cli,
+            demo_open_access=effective_open_access,
+        )
+        if member.effective_role not in {"admin_all", "planner", "ta_manager"}:
+            raise HTTPException(
+                status_code=403,
+                detail="Only planner or TAR manager roles may confirm or reject candidate shared-setup bundles",
+            )
+        epoch_hdr = request.headers.get("X-Exercise-Epoch")
+        expected_epoch: int | None = None
+        if epoch_hdr is not None and epoch_hdr.strip():
+            try:
+                expected_epoch = int(epoch_hdr.strip())
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail="X-Exercise-Epoch must be an integer") from exc
+        try:
+            return sync_engine.validate_cluster(
+                exercise_id=exercise_id,
+                cluster_id=cluster_id,
+                decision=body.decision,
+                validated_by=member.full_name,
+                note=body.note,
+                expected_epoch=expected_epoch,
+            )
+        except ConnectionError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @api.get("/api/v1/cut-line/runs")
     def list_cut_line_runs(exercise_id: str = Query(default="EX-DEMO")) -> list[dict]:

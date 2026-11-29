@@ -280,7 +280,7 @@ def seed_demo_exercise(session: Session, scenario_dir: Path, *, auth_mode: str =
                 mode="demo",
                 starting_fixture="seeded",
                 clock_step="candidate_list",
-                twin_write_through=True,
+                twin_write_through=False,
                 allow_external_ai=True,
                 epoch=1,
             )

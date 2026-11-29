@@ -282,6 +282,18 @@ def test_twin_phase6_baseline_kpis_and_writethrough_step7(tmp_path: Path):
                 exercise_id="EX-DEMO",
             )
             assert sim["adds_approved"] == 18 and sim["deletes_approved"] == 6 and sim["rejected"] == 5
+            # Turn demo write-through switch ON (defaults to False for release-one read-only alignment)
+            ta_tok_init = iw_cli.post(
+                "/api/v1/auth/login", json={"email": "ta.manager@demo.local", "password": "demo-pass-2028"}
+            ).json()["access_token"]
+            assert (
+                iw_cli.patch(
+                    "/api/v1/exercises/EX-DEMO/write-through",
+                    json={"twin_write_through": True},
+                    headers={"Authorization": f"Bearer {ta_tok_init}"},
+                ).status_code
+                == 200
+            )
 
         with sync_playwright() as p:
             browser = _launch_chromium(p)

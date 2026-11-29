@@ -6,6 +6,7 @@ import type {
   BaselineSummary,
   ChangeRequestPrefill,
   ChangeRequestRecord,
+  ClusterRecord,
   ClustersPayload,
   CutLineResult,
   CutLineRunRecord,
@@ -172,6 +173,23 @@ export const twinApi = {
 
   clusters: (exerciseId = "EX-DEMO") =>
     apiFetch<ClustersPayload>(`/api/v1/clusters?exercise_id=${encodeURIComponent(exerciseId)}`),
+  validateCluster: (
+    clusterId: string,
+    decision: "confirm" | "reject" | "reset",
+    note = "",
+    exerciseId = "EX-DEMO",
+    token?: string | null,
+    epoch?: number
+  ) =>
+    apiFetch<ClusterRecord>(
+      `/api/v1/clusters/${encodeURIComponent(clusterId)}/validate?exercise_id=${encodeURIComponent(exerciseId)}`,
+      {
+        method: "POST",
+        body: { decision, note },
+        token,
+        extraHeaders: epoch !== undefined ? { "X-Exercise-Epoch": String(epoch) } : undefined,
+      }
+    ),
   cutLineRuns: (exerciseId = "EX-DEMO") =>
     apiFetch<CutLineRunRecord[]>(`/api/v1/cut-line/runs?exercise_id=${encodeURIComponent(exerciseId)}`),
   evaluateCutLine: (

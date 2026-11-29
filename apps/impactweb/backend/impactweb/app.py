@@ -233,7 +233,7 @@ class CreateExerciseBody(BaseModel):
     name: str = Field(min_length=3, max_length=200)
     mode: Literal["demo", "planning"] = "planning"
     starting_fixture: Literal["seeded", "partial", "blank"] = "seeded"
-    twin_write_through: bool = True
+    twin_write_through: bool = False
     allow_external_ai: bool | None = None
 
 
@@ -464,6 +464,28 @@ def _ensure_additive_columns(engine) -> None:
             for col_name, col_ddl in cols:
                 if col_name not in existing:
                     conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_ddl}"))
+
+        # One-time idempotent data migrations for existing SQLite / Postgres databases
+        conn.execute(
+            text(
+                "CREATE TABLE IF NOT EXISTS schema_migration ("
+                "id VARCHAR(120) PRIMARY KEY, "
+                "applied_at VARCHAR(64) NOT NULL"
+                ")"
+            )
+        )
+        mig_id = "2026-11-28-default-twin-write-through-false"
+        already = conn.execute(
+            text("SELECT 1 FROM schema_migration WHERE id = :mid"),
+            {"mid": mig_id},
+        ).first()
+        if already is None:
+            if inspector.has_table("exercise"):
+                conn.execute(text("UPDATE exercise SET twin_write_through = FALSE WHERE twin_write_through = TRUE"))
+            conn.execute(
+                text("INSERT INTO schema_migration (id, applied_at) VALUES (:mid, :ts)"),
+                {"mid": mig_id, "ts": datetime.now(timezone.utc).isoformat()},
+            )
 
 
 def _validate_decision_rationale(decision: str, reason: str) -> None:

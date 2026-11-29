@@ -19,7 +19,7 @@ class Exercise(SQLModel, table=True):
     mode: str = Field(default="demo")  # demo | planning
     starting_fixture: str = Field(default="seeded")  # seeded | partial | blank
     clock_step: str = Field(default="candidate_list")
-    twin_write_through: bool = Field(default=True)
+    twin_write_through: bool = Field(default=False)
     allow_external_ai: bool = Field(default=False)
     epoch: int = Field(default=1)
     created_at: datetime = Field(default_factory=utcnow)

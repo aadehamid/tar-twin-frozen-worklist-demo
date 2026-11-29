@@ -48,7 +48,7 @@ def test_seeded_demo_exercise_and_cmms_master(tmp_path: Path):
     assert ex.status_code == 200, ex.text
     ex_data = ex.json()
     assert ex_data["mode"] == "demo"
-    assert ex_data["twin_write_through"] is True
+    assert ex_data["twin_write_through"] is False
 
     wrs = client.get("/api/v1/work-requests?exercise_id=EX-DEMO", headers=sync_hdr)
     assert wrs.status_code == 200
@@ -283,6 +283,16 @@ def test_write_through_contract_and_token_isolation(tmp_path: Path):
             headers=planner_hdr,
         ).status_code
         == 422
+    )
+
+    # Enable demo write-through switch (defaults to False for release-one read-only alignment)
+    assert (
+        client.patch(
+            "/api/v1/exercises/EX-DEMO/write-through",
+            json={"twin_write_through": True},
+            headers=ta_hdr,
+        ).status_code
+        == 200
     )
 
     # Delegated raise gets 403 for non-member, TA manager, or source lead (planner only!)

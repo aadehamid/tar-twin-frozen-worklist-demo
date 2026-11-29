@@ -17,6 +17,7 @@ interface ClustersCutLineViewProps {
   onToggleWhatIf: (requestId: string, action: "include" | "exclude" | "auto") => void;
   onResetWhatIf: () => void;
   onSaveCutLineOption: (name: string) => Promise<void>;
+  onValidateCluster: (clusterId: string, decision: "confirm" | "reject" | "reset", note?: string) => Promise<void>;
   onColorCutLineOnPlot: () => void;
   onHighlightTagsOnPlot: (tags: string[]) => void;
   onOpenTrace: (requestId: string) => void;
@@ -55,6 +56,7 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
   onToggleWhatIf,
   onResetWhatIf,
   onSaveCutLineOption,
+  onValidateCluster,
   onColorCutLineOnPlot,
   onHighlightTagsOnPlot,
   onOpenTrace,
@@ -64,6 +66,8 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState<boolean>(false);
   const [whatIfFilter, setWhatIfFilter] = useState<string>("");
+  const [validatingId, setValidatingId] = useState<string | null>(null);
+  const [valErr, setValErr] = useState<string | null>(null);
 
   const itemById = useMemo(() => {
     const m = new Map<string, ScopeItem>();
@@ -622,6 +626,33 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
           </div>
         ) : (
           <div className="table-wrap">
+            {valErr && (
+              <div className="notice err" role="alert" style={{ marginBottom: "0.65rem" }}>
+                {valErr}
+              </div>
+            )}
+            <div
+              className="notice ok"
+              style={{
+                marginBottom: "0.75rem",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: "0.5rem",
+              }}
+            >
+              <span>
+                <strong>Planner bundle validation:</strong>{" "}
+                {clusters?.confirmed_bundle_count ?? 0} of {clusters?.total_bundle_count ?? 0} candidate bundles confirmed
+                {" · "}
+                {(clusters?.confirmed_shared_hours_saved ?? 0).toLocaleString()} shared-setup hrs ($
+                {(clusters?.confirmed_shared_cost_saved_usd ?? 0).toLocaleString()}) planner-confirmed.
+              </span>
+              <span style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)" }}>
+                Confirm or reject candidate shared setups below; confirmed savings roll up to 3.1 Pilot Measures.
+              </span>
+            </div>
             <table className="data-table">
               <thead>
                 <tr>
@@ -631,30 +662,80 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
                   <th className="num">Jobs</th>
                   <th className="num">Shared hours</th>
                   <th className="num">Shared cost (once)</th>
-                  <th>Action</th>
+                  <th>Planner review</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {activeClusters.map((c) => (
-                  <tr key={c.id}>
-                    <td className="mono tone-code">{c.id}</td>
-                    <td>{c.name}</td>
-                    <td className="mono">{c.equipment_tags.join(", ")}</td>
-                    <td className="num mono">{c.request_ids.length}</td>
-                    <td className="num mono">{c.shared_hours.toLocaleString()}</td>
-                    <td className="num mono">${c.shared_cost_usd.toLocaleString()}</td>
-                    <td>
-                      <button
-                        type="button"
-                        className="btn-subtle"
-                        style={{ padding: "0.2rem 0.55rem" }}
-                        onClick={() => onHighlightTagsOnPlot(c.equipment_tags)}
-                      >
-                        Highlight
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {activeClusters.map((c) => {
+                  const status = c.validation_status ?? "pending";
+                  const busy = validatingId === c.id;
+                  const triggerValidate = async (decision: "confirm" | "reject" | "reset") => {
+                    setValErr(null);
+                    setValidatingId(c.id);
+                    try {
+                      await onValidateCluster(c.id, decision);
+                    } catch (err) {
+                      setValErr(err instanceof Error ? err.message : String(err));
+                    } finally {
+                      setValidatingId(null);
+                    }
+                  };
+                  return (
+                    <tr key={c.id}>
+                      <td className="mono tone-code">{c.id}</td>
+                      <td>
+                        <div>{c.name}</div>
+                        {c.validated_by && (
+                          <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-muted)" }}>
+                            {status === "confirmed" ? "Confirmed" : "Rejected"} by {c.validated_by}
+                          </div>
+                        )}
+                      </td>
+                      <td className="mono">{c.equipment_tags.join(", ")}</td>
+                      <td className="num mono">{c.request_ids.length}</td>
+                      <td className="num mono">{c.shared_hours.toLocaleString()}</td>
+                      <td className="num mono">${c.shared_cost_usd.toLocaleString()}</td>
+                      <td>
+                        <span
+                          className={`pill ${status === "confirmed" ? "ok" : status === "rejected" ? "err" : ""}`}
+                        >
+                          {status === "confirmed" ? "Confirmed" : status === "rejected" ? "Rejected" : "Pending"}
+                        </span>
+                      </td>
+                      <td>
+                        <div style={{ display: "flex", gap: "0.3rem", flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            className={status === "confirmed" ? "btn-primary" : "btn-subtle"}
+                            style={{ padding: "0.2rem 0.5rem", fontSize: "var(--text-xs)" }}
+                            disabled={busy}
+                            onClick={() => void triggerValidate(status === "confirmed" ? "reset" : "confirm")}
+                          >
+                            {status === "confirmed" ? "Confirmed" : "Confirm"}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-subtle"
+                            style={{ padding: "0.2rem 0.5rem", fontSize: "var(--text-xs)" }}
+                            disabled={busy}
+                            onClick={() => void triggerValidate(status === "rejected" ? "reset" : "reject")}
+                          >
+                            {status === "rejected" ? "Undo reject" : "Reject"}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-subtle"
+                            style={{ padding: "0.2rem 0.5rem", fontSize: "var(--text-xs)" }}
+                            onClick={() => onHighlightTagsOnPlot(c.equipment_tags)}
+                          >
+                            Plot
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

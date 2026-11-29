@@ -32,6 +32,7 @@ class ExerciseSyncState:
         self.change_events: dict[str, dict[str, Any]] = {}  # keyed by change_request_id (unique!)
         self.all_change_requests: list[dict[str, Any]] = []
         self.saved_cut_line_runs: list[dict[str, Any]] = []
+        self.cluster_validations: dict[str, dict[str, Any]] = {}  # cluster_id -> {status, validated_by, validated_at, note}
         self.match_rate_history: list[dict[str, Any]] = []
         self.last_synced_at: str | None = None
 
@@ -122,6 +123,7 @@ class SyncEngine:
             "change_events": state.change_events,
             "all_change_requests": state.all_change_requests,
             "saved_cut_line_runs": state.saved_cut_line_runs,
+            "cluster_validations": state.cluster_validations,
             "match_rate_history": state.match_rate_history,
             "last_synced_at": state.last_synced_at,
         }
@@ -141,6 +143,7 @@ class SyncEngine:
         st.change_events = dict(snap.get("change_events", {}))
         st.all_change_requests = list(snap.get("all_change_requests", []))
         st.saved_cut_line_runs = list(snap.get("saved_cut_line_runs", []))
+        st.cluster_validations = dict(snap.get("cluster_validations", {}))
         st.match_rate_history = list(snap.get("match_rate_history", []))
         st.last_synced_at = snap.get("last_synced_at")
         return st
@@ -303,7 +306,7 @@ class SyncEngine:
                     "mode": "demo",
                     "starting_fixture": "seeded",
                     "clock_step": "candidate_list",
-                    "twin_write_through": True,
+                    "twin_write_through": False,
                     "allow_external_ai": True,
                     "frozen": False,
                     "freeze_id": None,
@@ -736,10 +739,179 @@ class SyncEngine:
 
     def clusters_and_duplicates(self, exercise_id: str) -> dict[str, Any]:
         state = self._get_state(exercise_id)
-        return compute_clusters_and_duplicates(
+        data = compute_clusters_and_duplicates(
             scope_items=list(state.scope_items.values()),
             scenario_dir=self.scenario_dir,
         )
+        confirmed_count = 0
+        rejected_count = 0
+        pending_count = 0
+        confirmed_hours = 0
+        confirmed_cost = 0
+        active_epoch = max(state.epoch, int(state.exercise_meta.get("epoch", state.epoch)))
+        epoch_verified = True
+        if state.cluster_validations:
+            if self.impactweb_client is None:
+                # Fail closed when IMPACT Web is absent and cannot verify the live exercise epoch
+                epoch_verified = False
+            else:
+                try:
+                    live_meta = self.impactweb_client.get_exercise(exercise_id)
+                    state.exercise_meta = live_meta
+                    live_epoch = int(live_meta.get("epoch", state.epoch))
+                    active_epoch = max(active_epoch, live_epoch)
+                    if live_epoch != state.epoch:
+                        state.cluster_validations = {
+                            k: v for k, v in state.cluster_validations.items() if int(v.get("epoch", -1)) == live_epoch
+                        }
+                except Exception:
+                    # Fail closed on stale-validation exposure if IMPACT Web cannot confirm the live epoch
+                    epoch_verified = False
+        for key in ("isolation_clusters", "scaffold_clusters", "access_clusters"):
+            for cluster in data.get(key, []):
+                raw_rec = state.cluster_validations.get(cluster["id"])
+                # Ignore any validation record whose epoch does not match the verified live exercise epoch
+                rec = (
+                    raw_rec
+                    if (epoch_verified and raw_rec and int(raw_rec.get("epoch", -1)) == active_epoch)
+                    else None
+                )
+                status = rec["status"] if rec else "pending"
+                cluster["validation_status"] = status
+                cluster["validated_by"] = rec.get("validated_by") if rec else None
+                cluster["validated_at"] = rec.get("validated_at") if rec else None
+                cluster["validation_note"] = rec.get("note", "") if rec else ""
+                if status == "confirmed":
+                    confirmed_count += 1
+                    confirmed_hours += int(cluster.get("shared_hours", 0))
+                    confirmed_cost += int(cluster.get("shared_cost_usd", 0))
+                elif status == "rejected":
+                    rejected_count += 1
+                else:
+                    pending_count += 1
+        data["total_bundle_count"] = confirmed_count + rejected_count + pending_count
+        data["confirmed_bundle_count"] = confirmed_count
+        data["rejected_bundle_count"] = rejected_count
+        data["pending_bundle_count"] = pending_count
+        data["confirmed_shared_hours_saved"] = confirmed_hours
+        data["confirmed_shared_cost_saved_usd"] = confirmed_cost
+        return data
+
+    def validate_cluster(
+        self,
+        exercise_id: str,
+        cluster_id: str,
+        *,
+        decision: str,
+        validated_by: str,
+        note: str = "",
+        expected_epoch: int | None = None,
+    ) -> dict[str, Any]:
+        with self._locks[exercise_id]:
+            state = self._get_state(exercise_id)
+            if self.impactweb_client is not None:
+                try:
+                    ex_meta = self.impactweb_client.get_exercise(exercise_id)
+                except Exception as exc:
+                    raise ConnectionError(
+                        f"Failed to verify exercise state from IMPACT Web before validating bundle: {exc}"
+                    ) from exc
+                state.exercise_meta = ex_meta
+                live_epoch = int(ex_meta.get("epoch", 1))
+                if state.epoch != live_epoch:
+                    state.cluster_validations = {
+                        k: v for k, v in state.cluster_validations.items() if int(v.get("epoch", -1)) == live_epoch
+                    }
+                    try:
+                        self._push_scope_to_graph_store(state)
+                    except Exception:
+                        pass
+                    raise RuntimeError(
+                        f"Twin state is at stale epoch {state.epoch}; exercise {exercise_id} is now at epoch {live_epoch}. Run sync first."
+                    )
+                if ex_meta.get("mode") == "planning":
+                    if ex_meta.get("clock_step") not in {"candidate_list", "fit_to_frame", "challenge", "drb"}:
+                        raise RuntimeError(
+                            f"Bundle validation is closed in phase '{ex_meta.get('clock_step')}'"
+                        )
+                    if expected_epoch is None:
+                        raise RuntimeError(
+                            f"Missing required X-Exercise-Epoch header for planning-mode bundle validation (current epoch is {live_epoch})"
+                        )
+                if expected_epoch is not None and int(expected_epoch) != live_epoch:
+                    raise RuntimeError(
+                        f"Stale exercise epoch {expected_epoch}; exercise {exercise_id} is now at epoch {live_epoch}"
+                    )
+            elif expected_epoch is not None and int(expected_epoch) != state.epoch:
+                raise RuntimeError(
+                    f"Stale exercise epoch {expected_epoch}; exercise {exercise_id} is now at epoch {state.epoch}"
+                )
+
+            data = compute_clusters_and_duplicates(
+                scope_items=list(state.scope_items.values()),
+                scenario_dir=self.scenario_dir,
+            )
+            all_cl = data["isolation_clusters"] + data["scaffold_clusters"] + data["access_clusters"]
+            target = next((c for c in all_cl if c["id"] == cluster_id), None)
+            if target is None:
+                raise KeyError(f"Cluster {cluster_id} not found in exercise {exercise_id}")
+
+            prev_entry = copy.deepcopy(state.cluster_validations.get(cluster_id))
+            if decision == "reset":
+                state.cluster_validations.pop(cluster_id, None)
+            elif decision == "confirm":
+                state.cluster_validations[cluster_id] = {
+                    "status": "confirmed",
+                    "epoch": state.epoch,
+                    "validated_by": validated_by,
+                    "validated_at": datetime.now(timezone.utc).isoformat(),
+                    "note": note.strip(),
+                }
+            elif decision == "reject":
+                state.cluster_validations[cluster_id] = {
+                    "status": "rejected",
+                    "epoch": state.epoch,
+                    "validated_by": validated_by,
+                    "validated_at": datetime.now(timezone.utc).isoformat(),
+                    "note": note.strip(),
+                }
+            else:
+                raise ValueError(f"Unsupported bundle validation decision: {decision}")
+
+            self._push_scope_to_graph_store(state)
+
+            # Re-verify live epoch after durable Twin write (Twin stays read-only toward IMPACT Web per D9):
+            # if a concurrent IMPACT Web reset incremented the epoch mid-request, roll back and return 409.
+            if self.impactweb_client is not None:
+                try:
+                    post_ex = self.impactweb_client.get_exercise(exercise_id)
+                except Exception as exc:
+                    if prev_entry is None:
+                        state.cluster_validations.pop(cluster_id, None)
+                    else:
+                        state.cluster_validations[cluster_id] = prev_entry
+                    self._push_scope_to_graph_store(state)
+                    raise ConnectionError(
+                        f"Failed to re-verify exercise epoch from IMPACT Web after validating bundle: {exc}"
+                    ) from exc
+                post_epoch = int(post_ex.get("epoch", 1))
+                if post_epoch != state.epoch:
+                    state.exercise_meta = post_ex
+                    # Clear all validations from the superseded epoch so cluster/KPI reads never expose reset-era confirmations before sync
+                    state.cluster_validations = {
+                        k: v for k, v in state.cluster_validations.items() if int(v.get("epoch", -1)) == post_epoch
+                    }
+                    try:
+                        self._push_scope_to_graph_store(state)
+                    except Exception:
+                        pass
+                    raise RuntimeError(
+                        f"Concurrent reset detected during bundle validation: exercise {exercise_id} moved to epoch {post_epoch}. Sync and retry."
+                    )
+
+            updated = self.clusters_and_duplicates(exercise_id)
+            all_updated = updated["isolation_clusters"] + updated["scaffold_clusters"] + updated["access_clusters"]
+            return next(c for c in all_updated if c["id"] == cluster_id)
 
     def evaluate_cut_line(
         self,
@@ -1182,7 +1354,7 @@ class SyncEngine:
             "frozen": baseline["frozen"],
             "freeze_id": baseline["freeze_id"],
             "ready_for_use": baseline["ready_for_use"],
-            "twin_write_through": bool(ex_meta.get("twin_write_through", True)),
+            "twin_write_through": bool(ex_meta.get("twin_write_through", False)),
             "baseline_hours": baseline_hours,
             "baseline_item_count": baseline["baseline_item_count"],
             "growth_hours": growth_hours,
@@ -1198,7 +1370,15 @@ class SyncEngine:
             "change_events": events,
             "all_change_requests": all_crs,
             "tag_match_rate": matching["match_rate"],
+            "confirmed_match_count": matching["accepted_count"],
+            "unresolved_match_count": matching["needs_review_count"] + matching["rejected_count"],
+            "total_active_items": matching["total_active"],
             "hours_bundled": hours_bundled,
+            "confirmed_shared_hours_saved": clusters["confirmed_shared_hours_saved"],
+            "confirmed_shared_cost_saved_usd": clusters["confirmed_shared_cost_saved_usd"],
+            "confirmed_bundle_count": clusters["confirmed_bundle_count"],
+            "rejected_bundle_count": clusters["rejected_bundle_count"],
+            "total_bundle_count": clusters["total_bundle_count"],
             "duplicate_hours_flagged": duplicate_hours,
             "duplicate_pair_count": len(clusters["duplicate_pairs"]),
             "last_synced_at": state.last_synced_at,
@@ -1306,7 +1486,7 @@ class SyncEngine:
             "area": eq["area"],
             "sheet": eq["sheet"],
             "frozen": bool(ex_meta.get("frozen", state.baseline_freeze_id is not None)),
-            "twin_write_through": bool(ex_meta.get("twin_write_through", True)),
+            "twin_write_through": bool(ex_meta.get("twin_write_through", False)),
             "already_open_job_count": len(matching_jobs),
             "already_open_jobs": [{"request_id": j["request_id"], "title": j["title"]} for j in matching_jobs[:8]],
             "shared_envelopes": shared_envelopes,
