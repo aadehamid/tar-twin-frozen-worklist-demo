@@ -1,5 +1,6 @@
 import type {
   ActiveTagOption,
+  AssetContextResponse,
   AuthMember,
   BaselineSummary,
   ChangeRequestPrefill,
@@ -9,6 +10,7 @@ import type {
   CutLineRunRecord,
   DebriefReport,
   EquipmentDetail,
+  EquipmentImpactResponse,
   ExerciseSummary,
   ExploreResponse,
   ExploreSuggestion,
@@ -21,6 +23,7 @@ import type {
   PidSheet,
   PlotPlanData,
   ScopeItem,
+  TemporaryRepairRecord,
   ValuePanelData,
 } from "./types";
 
@@ -170,17 +173,39 @@ export const twinApi = {
     budgetUsd: number,
     exerciseId = "EX-DEMO",
     saveName?: string,
-    token?: string | null
+    token?: string | null,
+    options?: {
+      budgetMode?: "usd" | "hours";
+      hoursTarget?: number;
+      forceIncludeIds?: string[];
+      forceExcludeIds?: string[];
+    }
   ) =>
     apiFetch<CutLineResult>("/api/v1/cut-line/evaluate", {
       method: "POST",
       body: {
         exercise_id: exerciseId,
         budget_usd: budgetUsd,
+        budget_mode: options?.budgetMode ?? "usd",
+        ...(options?.hoursTarget !== undefined ? { hours_target: options.hoursTarget } : {}),
+        ...(options?.forceIncludeIds?.length ? { force_include_ids: options.forceIncludeIds } : {}),
+        ...(options?.forceExcludeIds?.length ? { force_exclude_ids: options.forceExcludeIds } : {}),
         ...(saveName ? { save_name: saveName } : {}),
       },
       token,
     }),
+  equipmentImpact: (tag: string, exerciseId = "EX-DEMO") =>
+    apiFetch<EquipmentImpactResponse>(
+      `/api/v1/plant/equipment/${encodeURIComponent(tag)}/impact?exercise_id=${encodeURIComponent(exerciseId)}`
+    ),
+  equipmentContext: (tag: string, exerciseId = "EX-DEMO") =>
+    apiFetch<AssetContextResponse>(
+      `/api/v1/plant/equipment/${encodeURIComponent(tag)}/context?exercise_id=${encodeURIComponent(exerciseId)}`
+    ),
+  temporaryRepairs: (exerciseId = "EX-DEMO", q = "") =>
+    apiFetch<TemporaryRepairRecord[]>(
+      `/api/v1/plant/temporary-repairs?exercise_id=${encodeURIComponent(exerciseId)}&q=${encodeURIComponent(q)}`
+    ),
   debrief: (exerciseId = "EX-DEMO") =>
     apiFetch<DebriefReport>(`/api/v1/debrief?exercise_id=${encodeURIComponent(exerciseId)}`),
 

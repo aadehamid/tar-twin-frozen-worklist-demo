@@ -82,6 +82,10 @@ export default function App() {
   const [debrief, setDebrief] = useState<DebriefReport | null>(null);
   const [raiseModalTag, setRaiseModalTag] = useState<string | null>(null);
   const [budgetUsd, setBudgetUsd] = useState<number>(22_000_000);
+  const [budgetMode, setBudgetMode] = useState<"usd" | "hours">("usd");
+  const [hoursTarget, setHoursTarget] = useState<number>(45_000);
+  const [forceIncludeIds, setForceIncludeIds] = useState<string[]>([]);
+  const [forceExcludeIds, setForceExcludeIds] = useState<string[]>([]);
 
   // Shared cross-view selection and highlights
   const [plotLayer, setPlotLayer] = useState<PlotLayer>("match_status");
@@ -231,18 +235,47 @@ export default function App() {
     };
   }, [exerciseId, authMode, refreshScopeData]);
 
-  const handleBudgetChange = async (newBudget: number) => {
-    setBudgetUsd(newBudget);
+  const evaluateCutLineWithOpts = async (opts: {
+    nextBudgetUsd?: number;
+    nextMode?: "usd" | "hours";
+    nextHoursTarget?: number;
+    nextForceInclude?: string[];
+    nextForceExclude?: string[];
+  }) => {
+    const b = opts.nextBudgetUsd ?? budgetUsd;
+    const m = opts.nextMode ?? budgetMode;
+    const h = opts.nextHoursTarget ?? hoursTarget;
+    const fi = opts.nextForceInclude ?? forceIncludeIds;
+    const fe = opts.nextForceExclude ?? forceExcludeIds;
+    setBudgetUsd(b);
+    setBudgetMode(m);
+    setHoursTarget(h);
+    setForceIncludeIds(fi);
+    setForceExcludeIds(fe);
     try {
-      const res = await twinApi.evaluateCutLine(newBudget, exerciseId);
+      const res = await twinApi.evaluateCutLine(b, exerciseId, undefined, undefined, {
+        budgetMode: m,
+        hoursTarget: h,
+        forceIncludeIds: fi,
+        forceExcludeIds: fe,
+      });
       setCutLine(res);
     } catch {
       // ignore transient eval error
     }
   };
 
+  const handleBudgetChange = async (newBudget: number) => {
+    await evaluateCutLineWithOpts({ nextBudgetUsd: newBudget });
+  };
+
   const handleSaveCutLineOption = async (saveName: string) => {
-    const res = await twinApi.evaluateCutLine(budgetUsd, exerciseId, saveName, token);
+    const res = await twinApi.evaluateCutLine(budgetUsd, exerciseId, saveName, token, {
+      budgetMode,
+      hoursTarget,
+      forceIncludeIds,
+      forceExcludeIds,
+    });
     setCutLine(res);
     const [runs, deb] = await Promise.all([twinApi.cutLineRuns(exerciseId), twinApi.debrief(exerciseId)]);
     setSavedCutLineRuns(runs);
@@ -559,6 +592,7 @@ export default function App() {
 
         {view === "plot" && (
           <PlotPlanView
+            exerciseId={exerciseId}
             plotPlan={plotPlan}
             equipment={equipment}
             scopeItems={scopeItems}
@@ -700,7 +734,21 @@ export default function App() {
             savedRuns={savedCutLineRuns}
             scopeItems={scopeItems}
             budgetUsd={budgetUsd}
+            budgetMode={budgetMode}
+            hoursTarget={hoursTarget}
+            forceIncludeIds={forceIncludeIds}
+            forceExcludeIds={forceExcludeIds}
             onBudgetChange={handleBudgetChange}
+            onBudgetModeChange={(m) => void evaluateCutLineWithOpts({ nextMode: m })}
+            onHoursTargetChange={(h) => void evaluateCutLineWithOpts({ nextHoursTarget: h })}
+            onToggleWhatIf={(reqId, action) => {
+              let nextInc = forceIncludeIds.filter((id) => id !== reqId);
+              let nextExc = forceExcludeIds.filter((id) => id !== reqId);
+              if (action === "include") nextInc = [...nextInc, reqId];
+              if (action === "exclude") nextExc = [...nextExc, reqId];
+              void evaluateCutLineWithOpts({ nextForceInclude: nextInc, nextForceExclude: nextExc });
+            }}
+            onResetWhatIf={() => void evaluateCutLineWithOpts({ nextForceInclude: [], nextForceExclude: [] })}
             onSaveCutLineOption={handleSaveCutLineOption}
             onColorCutLineOnPlot={() => {
               setPlotLayer("cut_line");

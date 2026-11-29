@@ -1,16 +1,21 @@
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { select } from "d3-selection";
 import { zoom, zoomIdentity, type ZoomBehavior } from "d3-zoom";
+import { twinApi } from "../api";
 import type {
+  AssetContextResponse,
   ClustersPayload,
   CutLineResult,
   EquipmentDetail,
+  EquipmentImpactResponse,
   PlotLayer,
   PlotPlanData,
   ScopeItem,
+  TemporaryRepairRecord,
 } from "../types";
 
 interface PlotPlanViewProps {
+  exerciseId: string;
   plotPlan: PlotPlanData | null;
   equipment: EquipmentDetail[];
   scopeItems: ScopeItem[];
@@ -30,6 +35,7 @@ interface PlotPlanViewProps {
 const SCALE = 8; // 120m x 80m -> 960 x 640 SVG units
 
 export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
+  exerciseId,
   plotPlan,
   equipment,
   scopeItems,
@@ -48,6 +54,43 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
   const svgRef = useRef<SVGSVGElement>(null);
   const gRef = useRef<SVGGElement>(null);
   const zoomBehaviorRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null);
+  const [impact, setImpact] = useState<EquipmentImpactResponse | null>(null);
+  const [assetCtx, setAssetCtx] = useState<AssetContextResponse | null>(null);
+  const [tempRepairs, setTempRepairs] = useState<TemporaryRepairRecord[]>([]);
+  const [tempSearch, setTempSearch] = useState<string>("");
+
+  useEffect(() => {
+    let cancelled = false;
+    twinApi
+      .temporaryRepairs(exerciseId, tempSearch)
+      .then((rows) => {
+        if (!cancelled) setTempRepairs(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setTempRepairs([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [exerciseId, tempSearch]);
+
+  useEffect(() => {
+    const tag = selectedTag ?? equipment[0]?.tag;
+    if (!tag) return;
+    let cancelled = false;
+    Promise.all([
+      twinApi.equipmentImpact(tag, exerciseId).catch(() => null),
+      twinApi.equipmentContext(tag, exerciseId).catch(() => null),
+    ]).then(([imp, ctx]) => {
+      if (!cancelled) {
+        setImpact(imp);
+        setAssetCtx(ctx);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedTag, equipment, exerciseId]);
 
   useEffect(() => {
     if (!svgRef.current || !gRef.current) return;
@@ -461,6 +504,88 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
 
               <hr className="section-divider" />
 
+              {impact && impact.tag === activeEq.tag && (
+                <div style={{ marginBottom: "0.85rem" }}>
+                  <h3 className="panel-heading">Upstream and downstream knock-on impact</h3>
+                  <p style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)", marginTop: 0, lineHeight: 1.45 }}>
+                    {impact.knock_on_summary}
+                  </p>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem", marginBottom: "0.5rem" }}>
+                    <div style={{ padding: "0.45rem", borderRadius: 6, background: "rgba(15, 23, 42, 0.45)", border: "1px solid var(--border-subtle)" }}>
+                      <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-muted)", marginBottom: 4 }}>Upstream feeds</div>
+                      <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                        {impact.upstream_tags.length > 0 ? (
+                          impact.upstream_tags.map((nb) => (
+                            <button
+                              key={nb.tag}
+                              type="button"
+                              className="btn-subtle"
+                              style={{ padding: "2px 6px", fontSize: "var(--text-xs)" }}
+                              onClick={() => onSelectTag(nb.tag)}
+                              title={`${nb.active_request_count} active jobs (${nb.total_hours}h) on ${nb.sheet}`}
+                            >
+                              {nb.tag} ({nb.active_request_count})
+                            </button>
+                          ))
+                        ) : (
+                          <span style={{ fontSize: "var(--text-xs)", color: "var(--ink-muted)" }}>Unit feed limit</span>
+                        )}
+                      </div>
+                    </div>
+                    <div style={{ padding: "0.45rem", borderRadius: 6, background: "rgba(15, 23, 42, 0.45)", border: "1px solid var(--border-subtle)" }}>
+                      <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-muted)", marginBottom: 4 }}>Downstream targets</div>
+                      <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                        {impact.downstream_tags.length > 0 ? (
+                          impact.downstream_tags.map((nb) => (
+                            <button
+                              key={nb.tag}
+                              type="button"
+                              className="btn-subtle"
+                              style={{ padding: "2px 6px", fontSize: "var(--text-xs)" }}
+                              onClick={() => onSelectTag(nb.tag)}
+                              title={`${nb.active_request_count} active jobs (${nb.total_hours}h) on ${nb.sheet}`}
+                            >
+                              {nb.tag} ({nb.active_request_count})
+                            </button>
+                          ))
+                        ) : (
+                          <span style={{ fontSize: "var(--text-xs)", color: "var(--ink-muted)" }}>Unit product limit</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {assetCtx && assetCtx.tag === activeEq.tag && (
+                <div style={{ marginBottom: "0.85rem", padding: "0.6rem", borderRadius: 6, background: "rgba(15, 23, 42, 0.45)", border: "1px solid var(--border-subtle)" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+                    <h3 className="panel-heading" style={{ margin: 0 }}>Asset context (remote estimating)</h3>
+                    <span className="pill" style={{ fontSize: "10px" }}>SYNTHETIC</span>
+                  </div>
+                  <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)", marginBottom: 6 }}>
+                    <strong>Condition:</strong> {assetCtx.inspection_summary.condition_grade} · RBI {assetCtx.inspection_summary.rbi_risk_tier} · Last insp. {assetCtx.inspection_summary.last_inspection_date}
+                  </div>
+                  {assetCtx.prior_tar_history.map((h) => (
+                    <div key={h.tar_event} style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)", marginBottom: 6 }}>
+                      <strong>{h.tar_event} actuals:</strong> {h.actual_hours}h actual vs {h.estimated_hours}h est ({h.variance_pct >= 0 ? "+" : ""}{h.variance_pct}%). {h.lesson_learned}
+                    </div>
+                  ))}
+                  <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-muted)", marginBottom: 4 }}>
+                    <strong>Norms benchmarks:</strong>{" "}
+                    {assetCtx.norms_benchmarks.map((n) => `${n.task} (${n.norm_hours}h ${n.primary_craft})`).join(" | ")}
+                  </div>
+                  {assetCtx.temporary_repairs.length > 0 && (
+                    <div className="notice warn" style={{ marginTop: 6, marginBottom: 0, padding: "0.45rem 0.6rem", fontSize: "var(--text-xs)" }}>
+                      <strong>Phase 7 open temporary repair:</strong>{" "}
+                      {assetCtx.temporary_repairs.map((t) => `${t.repair_id} (${t.repair_type}): ${t.summary}`).join(" ")}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <hr className="section-divider" />
+
               <h3 className="panel-heading">
                 Matched work requests ({activeJobs.length})
               </h3>
@@ -492,6 +617,71 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
           )}
         </aside>
       </div>
+
+      {/* Phase 7 Lookback: Searchable Open Temporary Repairs Register */}
+      <section className="surface-panel" style={{ marginTop: "1rem" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap", marginBottom: "0.6rem" }}>
+          <div>
+            <h2 className="panel-heading" style={{ marginBottom: "0.15rem" }}>
+              Phase 7 lookback: open temporary repairs ({tempRepairs.length})
+            </h2>
+            <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)" }}>
+              Search clamps, wraps, tube plugs, and temporary bypasses installed since the 2024 TAR to verify permanent scope coverage before freeze.
+            </div>
+          </div>
+          <input
+            type="search"
+            aria-label="Search temporary repairs"
+            placeholder="Filter by tag, clamp, wrap, plug..."
+            value={tempSearch}
+            onChange={(e) => setTempSearch(e.target.value)}
+            style={{ width: 240 }}
+          />
+        </div>
+        <div style={{ overflowX: "auto" }}>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Repair ID</th>
+                <th>Tag</th>
+                <th>Area</th>
+                <th>Repair type</th>
+                <th>Installed</th>
+                <th>Summary</th>
+                <th>TAR coverage</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tempRepairs.map((tr) => (
+                <tr
+                  key={tr.repair_id}
+                  style={{ cursor: "pointer" }}
+                  onClick={() => onSelectTag(tr.tag)}
+                >
+                  <td className="mono">{tr.repair_id}</td>
+                  <td className="mono"><strong>{tr.tag}</strong></td>
+                  <td className="mono">{tr.area}</td>
+                  <td>{tr.repair_type}</td>
+                  <td className="mono">{tr.installed_date}</td>
+                  <td style={{ fontSize: "var(--text-xs)" }}>{tr.summary}</td>
+                  <td>
+                    <span className={`pill ${tr.covered ? "ok" : "warn"}`}>
+                      {tr.covered ? `${tr.covered_by_request_ids.length} WR linked` : "Uncovered"}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+              {tempRepairs.length === 0 && (
+                <tr>
+                  <td colSpan={7} style={{ textAlign: "center", color: "var(--ink-muted)" }}>
+                    No temporary repairs match "{tempSearch}".
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </div>
   );
 };

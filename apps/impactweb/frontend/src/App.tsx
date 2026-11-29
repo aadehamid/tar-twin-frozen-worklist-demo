@@ -95,7 +95,7 @@ export default function App() {
   const [reviewSearch, setReviewSearch] = useState("");
   const [onlyStale, setOnlyStale] = useState(false);
   const [selectedReviewIds, setSelectedReviewIds] = useState<string[]>([]);
-  const [decisionReason, setDecisionReason] = useState("Reviewed against Unit 200 turnaround scope criteria");
+  const [decisionReason, setDecisionReason] = useState("");
 
   const [crFormOpen, setCrFormOpen] = useState(false);
   const [crTargetId, setCrTargetId] = useState<string>("");
@@ -340,6 +340,15 @@ export default function App() {
     decision: string,
   ) {
     setFeedback(null);
+    const requiresRationale = ["reject", "defer", "screen_out", "remove"].includes(decision);
+    const trimmedReason = decisionReason.trim();
+    if (requiresRationale && trimmedReason.length < 5) {
+      setFeedback({
+        kind: "error",
+        text: `Enter a written rationale (at least 5 characters) before recording '${decision}' on ${wr.id}.`,
+      });
+      return;
+    }
     try {
       await apiFetch(`/api/v1/work-requests/${wr.id}/decisions?exercise_id=${exerciseId}`, token, {
         method: "POST",
@@ -348,7 +357,7 @@ export default function App() {
           stage,
           kind,
           decision,
-          reason: decisionReason.trim() || "Recorded in review queue",
+          reason: requiresRationale ? trimmedReason : (trimmedReason || "Accepted in review queue"),
         }),
       });
       await loadWorkspace(token);
@@ -1162,9 +1171,16 @@ export default function App() {
                       <td className="mono mono-id">{wr.id}</td>
                       <td>
                         <div>{wr.title}</div>
-                        {wr.needs_re_review && (
-                          <span className="status-text status-stale">Needs re-review</span>
-                        )}
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 2 }}>
+                          {wr.requires_downtime === false && (
+                            <span className="status-text status-deferred" title="Can potentially execute online outside the TAR shutdown window">
+                              Online candidate (no downtime)
+                            </span>
+                          )}
+                          {wr.needs_re_review && (
+                            <span className="status-text status-stale">Needs re-review</span>
+                          )}
+                        </div>
                       </td>
                       <td className="mono">{wr.equipment_text}</td>
                       <td className="mono">{wr.area}</td>
@@ -1784,6 +1800,7 @@ function WorkRequestDrawer({
   const [area, setArea] = useState(wr.area);
   const [driver, setDriver] = useState(wr.driver);
   const [riptScore, setRiptScore] = useState(String(wr.ript_score));
+  const [requiresDowntime, setRequiresDowntime] = useState<boolean>(wr.requires_downtime !== false);
   const [crafts, setCrafts] = useState<Record<string, number>>(() => ({
     ...Object.fromEntries(Object.keys(CRAFT_RATES).map((k) => [k, 0])),
     ...wr.estimate_hours_by_craft,
@@ -1797,6 +1814,7 @@ function WorkRequestDrawer({
     setArea(wr.area);
     setDriver(wr.driver);
     setRiptScore(String(wr.ript_score));
+    setRequiresDowntime(wr.requires_downtime !== false);
     setCrafts({
       ...Object.fromEntries(Object.keys(CRAFT_RATES).map((k) => [k, 0])),
       ...wr.estimate_hours_by_craft,
@@ -1835,6 +1853,7 @@ function WorkRequestDrawer({
             area,
             driver,
             ript_score: Number(riptScore),
+            requires_downtime: requiresDowntime,
             estimate_hours_by_craft: nonZeroCrafts,
           }),
         },
@@ -1956,6 +1975,19 @@ function WorkRequestDrawer({
               />
             </div>
             <div className="field">
+              <label htmlFor="edit-downtime">Downtime test (Fit-to-Frame)</label>
+              <select
+                id="edit-downtime"
+                className="select"
+                disabled={!editable}
+                value={requiresDowntime ? "yes" : "no"}
+                onChange={(e) => setRequiresDowntime(e.target.value === "yes")}
+              >
+                <option value="yes">Requires TAR shutdown downtime</option>
+                <option value="no">Can execute online (screen-out candidate)</option>
+              </select>
+            </div>
+            <div className="field">
               <label>Calculated total</label>
               <div style={{ paddingTop: 6, fontWeight: 600 }} className="mono">
                 {fmtNum(previewTotals.hrs)} hrs · {fmtUsd(previewTotals.cost)}
@@ -2040,6 +2072,7 @@ function NewWorkRequestDrawer({
   const [sourceGroup, setSourceGroup] = useState(defaultSourceGroup);
   const [area, setArea] = useState("200-C");
   const [riptScore, setRiptScore] = useState("15");
+  const [requiresDowntime, setRequiresDowntime] = useState(true);
   const [boilermakerHrs, setBoilermakerHrs] = useState("120");
   const [pipefitterHrs, setPipefitterHrs] = useState("40");
   const [submitting, setSubmitting] = useState(false);
@@ -2065,6 +2098,7 @@ function NewWorkRequestDrawer({
           source_group: sourceGroup,
           area,
           ript_score: Number(riptScore),
+          requires_downtime: requiresDowntime,
           estimate_hours_by_craft: crafts,
         }),
       });
@@ -2197,6 +2231,18 @@ function NewWorkRequestDrawer({
                 value={riptScore}
                 onChange={(e) => setRiptScore(e.target.value)}
               />
+            </div>
+            <div className="field">
+              <label htmlFor="new-downtime">Downtime test</label>
+              <select
+                id="new-downtime"
+                className="select"
+                value={requiresDowntime ? "yes" : "no"}
+                onChange={(e) => setRequiresDowntime(e.target.value === "yes")}
+              >
+                <option value="yes">Requires TAR shutdown downtime</option>
+                <option value="no">Can execute online (no unit outage)</option>
+              </select>
             </div>
             <div className="field">
               <label htmlFor="new-bm">Boilermaker hours</label>

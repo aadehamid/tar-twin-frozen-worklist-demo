@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func
+from sqlalchemy import func, inspect, text
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from impactweb.auth import Caller, get_membership, hash_password, issue_jwt, resolve_caller, verify_password
@@ -90,6 +90,7 @@ class CreateWorkRequestBody(BaseModel):
     area: str
     ript_score: int = Field(ge=1, le=25)
     mandatory: bool = False
+    requires_downtime: bool = True
     estimate_hours_by_craft: dict[str, int]
 
 
@@ -104,6 +105,7 @@ class PatchWorkRequestBody(BaseModel):
     area: str | None = None
     ript_score: int | None = Field(default=None, ge=1, le=25)
     mandatory: bool | None = None
+    requires_downtime: bool | None = None
     estimate_hours_by_craft: dict[str, int] | None = None
 
 
@@ -344,6 +346,7 @@ def _serialize_wr(session: Session, wr: WorkRequest) -> dict:
         "area": wr.area,
         "ript_score": wr.ript_score,
         "mandatory": wr.mandatory,
+        "requires_downtime": bool(wr.requires_downtime),
         "estimate_hours": wr.estimate_hours,
         "estimate_hours_by_craft": json.loads(wr.estimate_hours_by_craft_json),
         "estimate_cost_usd": wr.estimate_cost_usd,
@@ -416,6 +419,32 @@ def _serialize_cr(cr: ChangeRequest, user_names: dict[str, str]) -> dict:
     }
 
 
+def _ensure_additive_columns(engine) -> None:
+    """Idempotently add expand-only columns to existing SQLite or Postgres tables (docs/hosting.md)."""
+    inspector = inspect(engine)
+    additive: dict[str, list[tuple[str, str]]] = {
+        "work_request": [("requires_downtime", "BOOLEAN NOT NULL DEFAULT TRUE")],
+        "freeze_item": [("requires_downtime", "BOOLEAN NOT NULL DEFAULT TRUE")],
+    }
+    with engine.begin() as conn:
+        for table_name, cols in additive.items():
+            if not inspector.has_table(table_name):
+                continue
+            existing = {c["name"] for c in inspector.get_columns(table_name)}
+            for col_name, col_ddl in cols:
+                if col_name not in existing:
+                    conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_ddl}"))
+
+
+def _validate_decision_rationale(decision: str, reason: str) -> None:
+    """Require a clear written rationale when rejecting, deferring, removing, or screening out scope."""
+    if decision in {"reject", "defer", "screen_out", "remove"} and len(reason.strip()) < 5:
+        raise HTTPException(
+            status_code=422,
+            detail=f"A written rationale (at least 5 characters) is required when recording a '{decision}' decision.",
+        )
+
+
 def create_app(
     *,
     database_url: str | None = None,
@@ -440,6 +469,7 @@ def create_app(
     connect_args = {"check_same_thread": False} if db_url.startswith("sqlite") else {}
     engine = create_engine(db_url, connect_args=connect_args)
     SQLModel.metadata.create_all(engine)
+    _ensure_additive_columns(engine)
     with Session(engine) as s:
         if (scen_dir / "work-requests.json").exists():
             seed_demo_exercise(s, scen_dir, auth_mode=mode)
@@ -1701,6 +1731,7 @@ def create_app(
                 area=body.area,
                 ript_score=body.ript_score,
                 mandatory=body.mandatory,
+                requires_downtime=body.requires_downtime,
                 estimate_hours=total_hrs,
                 estimate_hours_by_craft_json=json.dumps(body.estimate_hours_by_craft),
                 estimate_cost_usd=total_cost,
@@ -1768,6 +1799,8 @@ def create_app(
                 wr.ript_score = body.ript_score
             if body.mandatory is not None:
                 wr.mandatory = body.mandatory
+            if body.requires_downtime is not None:
+                wr.requires_downtime = body.requires_downtime
             if body.estimate_hours_by_craft is not None:
                 hrs, cost = _compute_hours_and_cost(body.estimate_hours_by_craft)
                 wr.estimate_hours = hrs
@@ -1879,6 +1912,7 @@ def create_app(
             assert_synthetic_text(body.reason)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        _validate_decision_rationale(body.decision, body.reason)
 
         with locks[exercise_id]:
             ex = session.get(Exercise, exercise_id)
@@ -1959,6 +1993,7 @@ def create_app(
             assert_synthetic_text(body.reason)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        _validate_decision_rationale(body.decision, body.reason)
 
         status_map = {
             "accept": "accepted",
@@ -2075,6 +2110,7 @@ def create_app(
                             area=wr.area,
                             ript_score=wr.ript_score,
                             mandatory=wr.mandatory,
+                            requires_downtime=bool(wr.requires_downtime),
                             estimate_hours=wr.estimate_hours,
                             estimate_hours_by_craft_json=wr.estimate_hours_by_craft_json,
                             estimate_cost_usd=wr.estimate_cost_usd,

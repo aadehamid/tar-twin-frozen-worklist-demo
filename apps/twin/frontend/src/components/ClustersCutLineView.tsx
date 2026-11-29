@@ -7,7 +7,15 @@ interface ClustersCutLineViewProps {
   savedRuns: CutLineRunRecord[];
   scopeItems: ScopeItem[];
   budgetUsd: number;
+  budgetMode: "usd" | "hours";
+  hoursTarget: number;
+  forceIncludeIds: string[];
+  forceExcludeIds: string[];
   onBudgetChange: (budgetUsd: number) => void;
+  onBudgetModeChange: (mode: "usd" | "hours") => void;
+  onHoursTargetChange: (hours: number) => void;
+  onToggleWhatIf: (requestId: string, action: "include" | "exclude" | "auto") => void;
+  onResetWhatIf: () => void;
   onSaveCutLineOption: (name: string) => Promise<void>;
   onColorCutLineOnPlot: () => void;
   onHighlightTagsOnPlot: (tags: string[]) => void;
@@ -24,13 +32,28 @@ const PRESETS = [
   { label: "$25M", value: 25_000_000 },
 ];
 
+const HOURS_PRESETS = [
+  { label: "35,000 h", value: 35_000 },
+  { label: "45,000 h", value: 45_000 },
+  { label: "55,000 h", value: 55_000 },
+  { label: "65,000 h", value: 65_000 },
+];
+
 export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
   clusters,
   cutLine,
   savedRuns,
   scopeItems,
   budgetUsd,
+  budgetMode,
+  hoursTarget,
+  forceIncludeIds,
+  forceExcludeIds,
   onBudgetChange,
+  onBudgetModeChange,
+  onHoursTargetChange,
+  onToggleWhatIf,
+  onResetWhatIf,
   onSaveCutLineOption,
   onColorCutLineOnPlot,
   onHighlightTagsOnPlot,
@@ -40,6 +63,7 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
   const [optionName, setOptionName] = useState<string>("DRB Option A");
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState<boolean>(false);
+  const [whatIfFilter, setWhatIfFilter] = useState<string>("");
 
   const itemById = useMemo(() => {
     const m = new Map<string, ScopeItem>();
@@ -84,41 +108,89 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
         </div>
       )}
 
-      {/* Budget Cut Line Control */}
+      {/* Budget & Man-Hours Cut Line Control */}
       <section className="surface-panel" style={{ marginBottom: "1rem" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap", marginBottom: "0.7rem" }}>
           <div>
+            <div style={{ display: "flex", gap: "0.4rem", marginBottom: "0.45rem" }}>
+              <button
+                type="button"
+                className={budgetMode === "usd" ? "btn-primary" : "btn-subtle"}
+                onClick={() => onBudgetModeChange("usd")}
+              >
+                Dollar budget ($)
+              </button>
+              <button
+                type="button"
+                className={budgetMode === "hours" ? "btn-primary" : "btn-subtle"}
+                onClick={() => onBudgetModeChange("hours")}
+              >
+                Man-hours & craft bottlenecks (h)
+              </button>
+            </div>
             <h2 className="panel-heading" style={{ marginBottom: "0.15rem" }}>
-              Budget target: <span className="mono tone-code">${(budgetUsd / 1_000_000).toFixed(2)}M</span>
+              {budgetMode === "hours" ? (
+                <>
+                  Man-hours target: <span className="mono tone-code">{hoursTarget.toLocaleString()} h</span>
+                </>
+              ) : (
+                <>
+                  Budget target: <span className="mono tone-code">${(budgetUsd / 1_000_000).toFixed(2)}M</span>
+                </>
+              )}
             </h2>
             <div style={{ fontSize: "var(--text-sm)", color: "var(--ink-secondary)" }}>
-              Mandatory drivers stay above the line first, followed by discretionary scope ranked by RIPT score and clustered cost per risk point.
+              Mandatory drivers stay above the line first, followed by discretionary scope ranked by RIPT score and direct execution efficiency. Shared setup (scaffold, blinding, crane access) is counted once per active cluster.
             </div>
           </div>
           <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
-            {PRESETS.map((p) => (
-              <button
-                key={p.label}
-                type="button"
-                className={budgetUsd === p.value ? "btn-primary" : "btn-subtle"}
-                onClick={() => onBudgetChange(p.value)}
-              >
-                {p.label}
-              </button>
-            ))}
+            {budgetMode === "hours"
+              ? HOURS_PRESETS.map((p) => (
+                  <button
+                    key={p.label}
+                    type="button"
+                    className={hoursTarget === p.value ? "btn-primary" : "btn-subtle"}
+                    onClick={() => onHoursTargetChange(p.value)}
+                  >
+                    {p.label}
+                  </button>
+                ))
+              : PRESETS.map((p) => (
+                  <button
+                    key={p.label}
+                    type="button"
+                    className={budgetUsd === p.value ? "btn-primary" : "btn-subtle"}
+                    onClick={() => onBudgetChange(p.value)}
+                  >
+                    {p.label}
+                  </button>
+                ))}
           </div>
         </div>
 
-        <input
-          type="range"
-          className="budget-slider"
-          aria-label="Turnaround budget target in USD"
-          min={8_000_000}
-          max={28_000_000}
-          step={250_000}
-          value={budgetUsd}
-          onChange={(e) => onBudgetChange(Number(e.target.value))}
-        />
+        {budgetMode === "hours" ? (
+          <input
+            type="range"
+            className="budget-slider"
+            aria-label="Turnaround man-hours target"
+            min={25_000}
+            max={85_000}
+            step={1_000}
+            value={hoursTarget}
+            onChange={(e) => onHoursTargetChange(Number(e.target.value))}
+          />
+        ) : (
+          <input
+            type="range"
+            className="budget-slider"
+            aria-label="Turnaround budget target in USD"
+            min={8_000_000}
+            max={28_000_000}
+            step={250_000}
+            value={budgetUsd}
+            onChange={(e) => onBudgetChange(Number(e.target.value))}
+          />
+        )}
 
         {cutLine && (
           <div className="metrics-strip" style={{ marginTop: "0.85rem", marginBottom: 0 }}>
@@ -128,9 +200,13 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
                 {cutLine.feasible ? "Feasible" : "Infeasible"}
               </div>
               <div className="metric-note">
-                {cutLine.feasible
-                  ? `Mandatory floor $${cutLine.mandatory_cost_usd.toLocaleString()}`
-                  : `Shortfall $${cutLine.shortfall_usd.toLocaleString()} vs mandatory floor`}
+                {budgetMode === "hours"
+                  ? cutLine.feasible
+                    ? `${(cutLine.above_total_hours ?? cutLine.above_hours).toLocaleString()} total h (direct + bundled setup) vs ${hoursTarget.toLocaleString()} h cap`
+                    : `Shortfall ${(cutLine.shortfall_hours ?? 0).toLocaleString()} h vs mandatory + setup floor`
+                  : cutLine.feasible
+                    ? `Mandatory floor $${cutLine.mandatory_cost_usd.toLocaleString()}`
+                    : `Shortfall $${cutLine.shortfall_usd.toLocaleString()} vs mandatory floor`}
               </div>
             </div>
             <div>
@@ -152,13 +228,79 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
               </div>
             </div>
             <div>
-              <div className="metric-label">Shared cost saved</div>
+              <div className="metric-label">Shared setup saved</div>
               <div className="metric-value tone-ok">
-                ${cutLine.shared_cost_saved_usd.toLocaleString()}
+                ${(cutLine.setup_cost_saved_usd ?? cutLine.shared_cost_saved_usd).toLocaleString()}
               </div>
               <div className="metric-note">
-                Unclustered ${cutLine.above_unclustered_cost_usd.toLocaleString()}
+                {(cutLine.setup_hours_saved ?? 0).toLocaleString()} setup hrs reclaimed by bundling
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* Separable Direct Job vs Shared Setup Breakdown */}
+        {cutLine && cutLine.direct_hours_above !== undefined && (
+          <div style={{ marginTop: "0.85rem", padding: "0.75rem", borderRadius: 6, background: "rgba(15, 23, 42, 0.45)", border: "1px solid var(--border-subtle)" }}>
+            <h3 className="panel-heading" style={{ marginBottom: "0.45rem" }}>
+              Direct execution vs shared setup (scaffold, blinding, access)
+            </h3>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: "0.6rem", fontSize: "var(--text-sm)" }}>
+              <div>
+                <div style={{ color: "var(--ink-muted)", fontSize: "var(--text-xs)" }}>Direct job execution</div>
+                <div className="mono"><strong>{cutLine.direct_hours_above.toLocaleString()} h</strong> · ${(cutLine.direct_cost_above_usd ?? 0).toLocaleString()}</div>
+              </div>
+              <div>
+                <div style={{ color: "var(--ink-muted)", fontSize: "var(--text-xs)" }}>Unclustered setup (double-counted)</div>
+                <div className="mono">{(cutLine.shared_setup_hours_unclustered ?? 0).toLocaleString()} h · ${(cutLine.shared_setup_cost_unclustered_usd ?? 0).toLocaleString()}</div>
+              </div>
+              <div>
+                <div style={{ color: "var(--ink-muted)", fontSize: "var(--text-xs)" }}>Bundled setup (counted once)</div>
+                <div className="mono tone-ok"><strong>{(cutLine.shared_setup_hours_clustered ?? 0).toLocaleString()} h</strong> · ${(cutLine.shared_setup_cost_clustered_usd ?? 0).toLocaleString()}</div>
+              </div>
+              <div>
+                <div style={{ color: "var(--ink-muted)", fontSize: "var(--text-xs)" }}>Double-counted setup removed</div>
+                <div className="mono tone-ok"><strong>-{(cutLine.setup_hours_saved ?? 0).toLocaleString()} h</strong> · -${(cutLine.setup_cost_saved_usd ?? 0).toLocaleString()}</div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Craft Bottleneck Monitor */}
+        {cutLine && cutLine.craft_hours_above && Object.keys(cutLine.craft_hours_above).length > 0 && (
+          <div style={{ marginTop: "0.85rem", padding: "0.75rem", borderRadius: 6, background: "rgba(15, 23, 42, 0.45)", border: "1px solid var(--border-subtle)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.45rem", flexWrap: "wrap", gap: 6 }}>
+              <h3 className="panel-heading" style={{ margin: 0 }}>
+                Craft man-hours & bottleneck monitor (synthetic Unit 200 craft caps)
+              </h3>
+              {(cutLine.craft_bottlenecks?.length ?? 0) > 0 && (
+                <span className="pill warn">
+                  {cutLine.craft_bottlenecks!.length} craft bottleneck(s) &ge; 85% cap
+                </span>
+              )}
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "0.5rem" }}>
+              {Object.entries(cutLine.craft_hours_above)
+                .sort((a, b) => b[1] - a[1])
+                .map(([craft, hrs]) => {
+                  const cap = cutLine.craft_caps_hours?.[craft] ?? 5000;
+                  const pct = Math.round((hrs / Math.max(1, cap)) * 100);
+                  const over = hrs > cap;
+                  const near = pct >= 85;
+                  return (
+                    <div key={craft} style={{ padding: "0.45rem 0.55rem", borderRadius: 5, border: `1px solid ${over ? "#f87171" : near ? "#f59e0b" : "var(--border-subtle)"}` }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--text-xs)", marginBottom: 4 }}>
+                        <span style={{ textTransform: "capitalize" }}>{craft.replace(/_/g, " ")}</span>
+                        <span className="mono" style={{ color: over ? "#f87171" : near ? "#f59e0b" : "var(--ink-secondary)" }}>
+                          {hrs.toLocaleString()} / {cap.toLocaleString()} h ({pct}%)
+                        </span>
+                      </div>
+                      <div style={{ height: 6, borderRadius: 3, background: "rgba(255,255,255,0.08)", overflow: "hidden" }}>
+                        <div style={{ width: `${Math.min(100, pct)}%`, height: "100%", background: over ? "#f87171" : near ? "#f59e0b" : "#34d399" }} />
+                      </div>
+                    </div>
+                  );
+                })}
             </div>
           </div>
         )}
@@ -231,9 +373,17 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
                 {savedRuns.map((run) => (
                   <tr key={run.id}>
                     <td>{run.name}</td>
-                    <td className="mono">${run.budget_usd.toLocaleString()}</td>
+                    <td className="mono">
+                      {run.budget_mode === "hours"
+                        ? `${(run.hours_target ?? 0).toLocaleString()} h`
+                        : `$${run.budget_usd.toLocaleString()}`}
+                    </td>
                     <td className={run.feasible ? "tone-ok" : "tone-danger"}>
-                      {run.feasible ? "Feasible" : `Shortfall $${run.shortfall_usd.toLocaleString()}`}
+                      {run.feasible
+                        ? "Feasible"
+                        : run.budget_mode === "hours"
+                          ? `Shortfall ${(run.shortfall_hours ?? 0).toLocaleString()} h`
+                          : `Shortfall $${run.shortfall_usd.toLocaleString()}`}
                     </td>
                     <td className="mono">
                       {run.above_count} / {run.below_count}
@@ -246,6 +396,149 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
           </div>
         )}
       </section>
+
+      {/* Interactive Set-Based What-If Borderline Job Toggles */}
+      {cutLine && cutLine.item_breakdowns && cutLine.item_breakdowns.length > 0 && (
+        <section className="surface-panel" style={{ marginBottom: "1rem" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap", marginBottom: "0.6rem" }}>
+            <div>
+              <h2 className="panel-heading" style={{ marginBottom: "0.15rem" }}>
+                Interactive set-based what-if job toggles
+              </h2>
+              <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)" }}>
+                Force-keep or force-cut specific borderline jobs as a combined set to see net hours, net cost, broken-bundle savings loss, and upstream/downstream knock-on warnings.
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
+              <input
+                type="search"
+                aria-label="Filter borderline jobs"
+                placeholder="Search WR ID, tag, or title..."
+                value={whatIfFilter}
+                onChange={(e) => setWhatIfFilter(e.target.value)}
+                style={{ width: 220 }}
+              />
+              {(forceIncludeIds.length > 0 || forceExcludeIds.length > 0) && (
+                <button type="button" className="btn-subtle" onClick={onResetWhatIf}>
+                  Reset set ({forceIncludeIds.length} kept, {forceExcludeIds.length} cut)
+                </button>
+              )}
+            </div>
+          </div>
+
+          {(forceIncludeIds.length > 0 || forceExcludeIds.length > 0) && (
+            <div className="notice ok" style={{ marginBottom: "0.65rem", fontSize: "var(--text-xs)" }}>
+              <strong>Active what-if set delta vs baseline cut line:</strong>{" "}
+              {(cutLine.set_delta_hours ?? 0) >= 0 ? "+" : ""}{(cutLine.set_delta_hours ?? 0).toLocaleString()} hours ·{" "}
+              {(cutLine.set_delta_cost_usd ?? 0) >= 0 ? "+" : "-"}${Math.abs(cutLine.set_delta_cost_usd ?? 0).toLocaleString()}
+            </div>
+          )}
+
+          {(cutLine.mandatory_override_warnings?.length ?? 0) > 0 && (
+            <div className="notice err" style={{ marginBottom: "0.65rem", fontSize: "var(--text-xs)" }}>
+              <strong>Mandatory driver override warnings:</strong>
+              <ul style={{ margin: "0.3rem 0 0", paddingLeft: "1.1rem" }}>
+                {cutLine.mandatory_override_warnings!.map((w, i) => (
+                  <li key={i}>{w}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {(cutLine.broken_bundle_warnings?.length ?? 0) > 0 && (
+            <div className="notice warn" style={{ marginBottom: "0.65rem", fontSize: "var(--text-xs)" }}>
+              <strong>Broken-bundle savings loss ({cutLine.broken_bundle_warnings!.length}):</strong>
+              <ul style={{ margin: "0.3rem 0 0", paddingLeft: "1.1rem" }}>
+                {cutLine.broken_bundle_warnings!.slice(0, 5).map((w, i) => (
+                  <li key={`${w.request_id}-${w.cluster_id}-${i}`}>{w.message}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {(cutLine.knock_on_warnings?.length ?? 0) > 0 && (
+            <div className="notice warn" style={{ marginBottom: "0.65rem", fontSize: "var(--text-xs)" }}>
+              <strong>Upstream/downstream and isolation knock-on warnings ({cutLine.knock_on_warnings!.length}):</strong>
+              <ul style={{ margin: "0.3rem 0 0", paddingLeft: "1.1rem" }}>
+                {cutLine.knock_on_warnings!.slice(0, 5).map((w, i) => (
+                  <li key={`${w.request_id}-${i}`}>{w.message}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div style={{ overflowX: "auto", maxHeight: 320, overflowY: "auto" }}>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Request</th>
+                  <th>Tag</th>
+                  <th>Title</th>
+                  <th>RIPT</th>
+                  <th>Direct h</th>
+                  <th>Setup h (raw to bundled)</th>
+                  <th>Status</th>
+                  <th>What-if toggle</th>
+                </tr>
+              </thead>
+              <tbody>
+                {cutLine.item_breakdowns
+                  .filter((it) => {
+                    const q = whatIfFilter.trim().toLowerCase();
+                    if (!q) return !it.mandatory || it.forced !== null;
+                    return `${it.request_id} ${it.resolved_tag ?? ""} ${it.title}`.toLowerCase().includes(q);
+                  })
+                  .slice(0, 30)
+                  .map((it) => (
+                    <tr key={it.request_id}>
+                      <td className="mono">
+                        <button type="button" className="btn-link" onClick={() => onOpenTrace(it.request_id)}>
+                          {it.request_id}
+                        </button>
+                      </td>
+                      <td className="mono">{it.resolved_tag ?? "Area"}</td>
+                      <td style={{ fontSize: "var(--text-xs)" }}>
+                        {it.title} {it.mandatory && <span className="pill warn" style={{ marginLeft: 4 }}>Mandatory</span>}
+                      </td>
+                      <td className="mono">{it.ript_score}</td>
+                      <td className="mono">{it.direct_hours.toLocaleString()}</td>
+                      <td className="mono" style={{ fontSize: "var(--text-xs)" }}>
+                        {it.shared_setup_hours_unclustered > 0
+                          ? `${it.shared_setup_hours_unclustered}h to ${it.shared_setup_hours_bundled}h`
+                          : "0h"}
+                      </td>
+                      <td>
+                        <span className={`pill ${it.above_line ? "ok" : "warn"}`}>
+                          {it.above_line ? "Above" : "Cut"}
+                        </span>
+                      </td>
+                      <td>
+                        <div style={{ display: "flex", gap: 4 }}>
+                          <button
+                            type="button"
+                            className={it.forced === "include" ? "btn-primary" : "btn-subtle"}
+                            style={{ padding: "2px 6px", fontSize: "var(--text-xs)" }}
+                            onClick={() => onToggleWhatIf(it.request_id, it.forced === "include" ? "auto" : "include")}
+                          >
+                            Keep
+                          </button>
+                          <button
+                            type="button"
+                            className={it.forced === "exclude" ? "btn-primary" : "btn-subtle"}
+                            style={{ padding: "2px 6px", fontSize: "var(--text-xs)" }}
+                            onClick={() => onToggleWhatIf(it.request_id, it.forced === "exclude" ? "auto" : "exclude")}
+                          >
+                            Cut
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {/* Clusters & Duplicates Tabs */}
       <section className="surface-panel" style={{ marginBottom: "1rem" }}>

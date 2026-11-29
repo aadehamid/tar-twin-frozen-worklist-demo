@@ -76,6 +76,7 @@ class WorkRequest(SQLModel, table=True):
     area: str
     ript_score: int
     mandatory: bool = Field(default=False)
+    requires_downtime: bool = Field(default=True)
     estimate_hours: int
     estimate_hours_by_craft_json: str
     estimate_cost_usd: int
@@ -145,6 +146,7 @@ class FreezeItem(SQLModel, table=True):
     area: str
     ript_score: int
     mandatory: bool
+    requires_downtime: bool = Field(default=True)
     estimate_hours: int
     estimate_hours_by_craft_json: str
     estimate_cost_usd: int

@@ -114,6 +114,7 @@ export interface WorkRequestItem {
   area: string;
   ript_score: number;
   mandatory: boolean;
+  requires_downtime?: boolean;
   estimate_hours: number;
   estimate_hours_by_craft: Record<string, number>;
   estimate_cost_usd: number;
