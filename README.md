@@ -44,7 +44,7 @@ docker compose -f compose.yml -f compose.local.yml up --build
 
 ### Demo accounts (local mode)
 
-Non-admin local demo accounts share password `demo-pass-2028` (when `DISABLE_DEMO_LOGINS=false`). The `facilitator@demo.local` admin account uses `FACILITATOR_PASSWORD` from `.env.local` when set (falling back to `demo-pass-2028` only when `FACILITATOR_PASSWORD` is unset):
+Non-admin local demo accounts share password `demo-pass-2028` (when `DISABLE_DEMO_LOGINS=false`). The `facilitator@demo.local` admin account uses `FACILITATOR_PASSWORD` from your env file (`.env` or `.env.local`) when set, falling back to `demo-pass-2028` only when `FACILITATOR_PASSWORD` is unset:
 
 | Account | Role | Purpose |
 |---|---|---|

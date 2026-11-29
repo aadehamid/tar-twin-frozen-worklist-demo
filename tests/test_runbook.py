@@ -140,8 +140,8 @@ def test_runbook_wired_into_readme_landing_and_compose() -> None:
 def test_runbook_security_and_accuracy_guards() -> None:
     env_local_example = _read_lf_text(REPO_ROOT / ".env.local.example")
     assert "FACILITATOR_PASSWORD=" in env_local_example
-    compose_local = _read_lf_text(COMPOSE_LOCAL_YML)
-    assert "FACILITATOR_PASSWORD:" in compose_local
+    assert "FACILITATOR_PASSWORD:" in _read_lf_text(COMPOSE_YML)
+    assert "FACILITATOR_PASSWORD:" in _read_lf_text(COMPOSE_LOCAL_YML)
 
     for path in (RUNBOOK_MD, RUNBOOK_HTML):
         text = _read_lf_text(path)
@@ -166,6 +166,14 @@ def test_runbook_security_and_accuracy_guards() -> None:
     assert "brew install cloudflared python uv" in html_mac_prereq
     assert "winget install --id Python.Python.3.12" in html_win_prereq
     assert "winget install --id astral-sh.uv" in html_win_prereq
+
+    # Section 4 exe.dev panel must not tell operators to run local-only password/bearer scripts against AUTH_MODE=exe
+    html_predemo = html.split('<section id="predemo">', 1)[1].split("</section>", 1)[0]
+    assert 'data-env-panel="macos,exedev"' not in html_predemo
+    html_exedev_predemo = html_predemo.split('data-env-panel="exedev"', 1)[1].split('<div class="env-block"', 1)[0]
+    assert "TWIN_SYNC_TOKEN" in html_exedev_predemo
+    assert "ADMIN_TOKEN" not in html_exedev_predemo
+    assert "simulate_late_scope.py" not in html_exedev_predemo
 
     readme = _read_lf_text(README_MD)
     assert "FACILITATOR_PASSWORD" in readme

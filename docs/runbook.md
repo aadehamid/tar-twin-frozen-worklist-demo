@@ -332,15 +332,17 @@ Run these checks 15 minutes before every live presentation or team workshop.
 
 Warning: resetting `EX-DEMO` archives the current log and restores the initial 200 synthetic Unit 200 work requests (unfrozen). Do not run this during an active workshop unless you intend to start over.
 
-In IMPACT Web, open **TAR Controls** (as `facilitator@demo.local`) and click **Reset exercise**, or run via API:
+In IMPACT Web (both local laptop and hosted exe.dev), sign in as a TAR admin (`facilitator@demo.local` locally, or an email in `FACILITATOR_EMAILS` via exe.dev SSO), open **TAR Controls**, and click **Reset exercise**.
 
-**macOS / Linux (bash):**
+On a local laptop (`AUTH_MODE=local`), you can also reset via API with `$ADMIN_TOKEN`:
+
+**macOS / Linux (bash, local mode):**
 ```bash
 curl -fsS -X POST -H "Authorization: Bearer ${ADMIN_TOKEN}" \
   http://127.0.0.1:8000/impactweb/api/v1/exercises/EX-DEMO/reset
 ```
 
-**Windows PowerShell:**
+**Windows PowerShell (local mode):**
 ```powershell
 Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/impactweb/api/v1/exercises/EX-DEMO/reset `
   -Headers @{ Authorization = "Bearer $ADMIN_TOKEN" }
@@ -348,19 +350,25 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/impactweb/api/v1/exerc
 
 ### Step 2: Sync the Digital Twin and warm the AI cache
 
-Run [scripts/warmup_ai_cache.py](../scripts/warmup_ai_cache.py) to sync IMPACT Web into Neo4j and pre-fill the 512-entry LRU+TTL OpenRouter response cache.
+- **Local laptop (`AUTH_MODE=local`):** Run [scripts/warmup_ai_cache.py](../scripts/warmup_ai_cache.py) to sync IMPACT Web into Neo4j and pre-fill the 512-entry LRU+TTL OpenRouter response cache.
 
-**macOS / Linux (bash):**
+**macOS / Linux (bash, local mode):**
 ```bash
 python3 scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO
 ```
 
-**Windows PowerShell:**
+**Windows PowerShell (local mode):**
 ```powershell
 python scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO
 ```
 
-If hardened sign-in (`DEMO_OPEN_ACCESS=false`) is enabled, pass `--token "${ADMIN_TOKEN}"` (bash) or `--token $ADMIN_TOKEN` (PowerShell). Look for `Cache warm-up complete: 9/9 calls succeeded.`
+If hardened sign-in (`DEMO_OPEN_ACCESS=false`) is enabled locally, pass `--token "${ADMIN_TOKEN}"` (bash) or `--token $ADMIN_TOKEN` (PowerShell). Look for `Cache warm-up complete: 9/9 calls succeeded.`
+
+- **Hosted exe.dev VM (`AUTH_MODE=exe`):** `scripts/warmup_ai_cache.py` uses local guest or bearer auth and does not send exe.dev SSO identity headers, so it does not run against `AUTH_MODE=exe`. Instead, open `https://tar-frozen-work-list.exe.xyz/twin/` while signed in through exe.dev SSO, click **Sync now** (or trigger sync over SSH on the VM with `TWIN_SYNC_TOKEN`), and click the starter Explore queries in the UI once to warm the OpenRouter cache:
+
+```bash
+ssh tar-frozen-work-list.exe.xyz 'set -a && source /opt/tar-twin/.env && set +a && curl -fsS -X POST -H "Authorization: Bearer ${TWIN_SYNC_TOKEN}" "http://127.0.0.1:18002/api/v1/sync?exercise_id=EX-DEMO&use_ai=true"'
+```
 
 ### Step 3: Verify readiness numbers before sharing your screen
 
@@ -374,18 +382,18 @@ Open `http://127.0.0.1:8000/twin/` (or `https://tar-frozen-work-list.exe.xyz/twi
 6. **Baseline & KPIs** shows match-rate readiness separately from freeze status and displays unvalidated value labels clearly.
 7. **TAR Controls** confirms `twin_write_through` is **OFF** (read-only Release One default) unless you plan to demonstrate delegated raising after freeze.
 
-### Step 4: Run the scripted post-freeze late-scope simulation (optional)
+### Step 4: Run the scripted post-freeze late-scope simulation (local laptop only)
 
-After freezing `TAR-200-2028` in IMPACT Web, run [jobs/simulate_late_scope.py](../jobs/simulate_late_scope.py) to replay 29 scripted post-freeze change requests (18 approved adds, 6 approved deletes, 5 rejected; +4,020 net man-hours) through IMPACT Web's public API and sync the Twin. This script signs in with seeded local accounts (`DISABLE_DEMO_LOGINS=false`).
+After freezing `TAR-200-2028` in IMPACT Web on a local laptop (`AUTH_MODE=local` and `DISABLE_DEMO_LOGINS=false`), run [jobs/simulate_late_scope.py](../jobs/simulate_late_scope.py) to replay 29 scripted post-freeze change requests (18 approved adds, 6 approved deletes, 5 rejected; +4,020 net man-hours) through IMPACT Web's public API and sync the Twin. This script uses local password login and does not run against `AUTH_MODE=exe` (where password login returns HTTP 404).
 
-**macOS / Linux (bash):**
+**macOS / Linux (bash, local mode):**
 ```bash
 uv run --no-project --with httpx python jobs/simulate_late_scope.py \
   --impactweb-url http://127.0.0.1:18001 \
   --twin-url http://127.0.0.1:18002
 ```
 
-**Windows PowerShell:**
+**Windows PowerShell (local mode):**
 ```powershell
 uv run --no-project --with httpx python jobs/simulate_late_scope.py `
   --impactweb-url http://127.0.0.1:18001 `

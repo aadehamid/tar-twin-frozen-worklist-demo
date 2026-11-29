@@ -1160,7 +1160,7 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/impactweb/api/v1/admi
             <li>
               <label class="check-item">
                 <input type="checkbox" data-check-id="warmup" />
-                <span>Ran <code>scripts/warmup_ai_cache.py</code> and verified <code>9/9 calls succeeded</code> so Explore and Inkling graph narratives answer immediately.</span>
+                <span>Synced the Digital Twin and warmed the OpenRouter cache (on a laptop run <code>scripts/warmup_ai_cache.py</code> for <code>9/9 calls succeeded</code>; on exe.dev click Sync now and run the starter Explore queries while signed in via SSO).</span>
               </label>
             </li>
             <li>
@@ -1193,10 +1193,10 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/impactweb/api/v1/admi
           <div class="callout warn">
             <p><strong>Resetting archives the current log and restores the initial 200 unfrozen requests.</strong> Skip the reset call if a workshop is already in progress.</p>
           </div>
-          <div class="env-block" data-env-panel="macos,exedev">
+          <div class="env-block" data-env-panel="macos">
             <div class="code-wrap">
               <div class="code-head">
-                <span class="code-lang">bash (macOS / Linux): reset and cache warm-up</span>
+                <span class="code-lang">bash (macOS local mode): reset and cache warm-up</span>
                 <button type="button" class="copy-btn">Copy</button>
               </div>
               <pre><code># Optional: reset EX-DEMO to initial 200 unfrozen work requests (requires ADMIN_TOKEN)
@@ -1211,7 +1211,7 @@ python3 scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-i
           <div class="env-block" data-env-panel="windows">
             <div class="code-wrap">
               <div class="code-head">
-                <span class="code-lang">PowerShell (Windows): reset and cache warm-up</span>
+                <span class="code-lang">PowerShell (Windows local mode): reset and cache warm-up</span>
                 <button type="button" class="copy-btn">Copy</button>
               </div>
               <pre><code># Optional: reset EX-DEMO to initial 200 unfrozen work requests (requires $ADMIN_TOKEN)
@@ -1223,14 +1223,29 @@ python scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id
             </div>
           </div>
 
-          <h3>Run the scripted post-freeze late-scope simulation (optional)</h3>
-          <p>
-            After freezing <code>TAR-200-2028</code> in IMPACT Web, replay 29 scripted change requests (18 approved adds, 6 approved deletes, 5 rejected; +4,020 net man-hours) through IMPACT Web's public API and sync the Twin. Requires <code>DISABLE_DEMO_LOGINS=false</code>.
-          </p>
-          <div class="env-block" data-env-panel="macos,exedev">
+          <div class="env-block" data-env-panel="exedev">
+            <p>
+              On the hosted exe.dev VM (<code>AUTH_MODE=exe</code>), password login returns HTTP 404 and <code>scripts/warmup_ai_cache.py</code> does not send exe.dev SSO headers. To reset <code>EX-DEMO</code>, sign in to <code>https://tar-frozen-work-list.exe.xyz/impactweb/</code> as an email in <code>FACILITATOR_EMAILS</code> and click Reset exercise in TAR Controls. To sync the Twin over SSH with the machine token (then click starter Explore queries in the signed-in UI to warm the AI cache):
+            </p>
             <div class="code-wrap">
               <div class="code-head">
-                <span class="code-lang">bash (macOS / Linux): late-scope simulation</span>
+                <span class="code-lang">bash (exe.dev VM): trigger Twin sync with TWIN_SYNC_TOKEN</span>
+                <button type="button" class="copy-btn">Copy</button>
+              </div>
+              <pre><code>ssh tar-frozen-work-list.exe.xyz 'set -a &amp;&amp; source /opt/tar-twin/.env &amp;&amp; set +a &amp;&amp; curl -fsS -X POST -H "Authorization: Bearer ${TWIN_SYNC_TOKEN}" "http://127.0.0.1:18002/api/v1/sync?exercise_id=EX-DEMO&amp;use_ai=true"'</code></pre>
+            </div>
+          </div>
+
+          <div class="env-block" data-env-panel="macos,windows">
+            <h3>Run the scripted post-freeze late-scope simulation (local laptop only)</h3>
+            <p>
+              After freezing <code>TAR-200-2028</code> in IMPACT Web on a local laptop (<code>AUTH_MODE=local</code> and <code>DISABLE_DEMO_LOGINS=false</code>), replay 29 scripted change requests (18 approved adds, 6 approved deletes, 5 rejected; +4,020 net man-hours) through IMPACT Web's public API and sync the Twin. This script uses local password login and does not run against <code>AUTH_MODE=exe</code>.
+            </p>
+          </div>
+          <div class="env-block" data-env-panel="macos">
+            <div class="code-wrap">
+              <div class="code-head">
+                <span class="code-lang">bash (macOS local mode): late-scope simulation</span>
                 <button type="button" class="copy-btn">Copy</button>
               </div>
               <pre><code>uv run --no-project --with httpx python jobs/simulate_late_scope.py \
@@ -1242,7 +1257,7 @@ python scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id
           <div class="env-block" data-env-panel="windows">
             <div class="code-wrap">
               <div class="code-head">
-                <span class="code-lang">PowerShell (Windows): late-scope simulation</span>
+                <span class="code-lang">PowerShell (Windows local mode): late-scope simulation</span>
                 <button type="button" class="copy-btn">Copy</button>
               </div>
               <pre><code>uv run --no-project --with httpx python jobs/simulate_late_scope.py `
