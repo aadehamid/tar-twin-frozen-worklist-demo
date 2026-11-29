@@ -390,12 +390,26 @@ def test_local_profile_files_and_additive_user_migration_exist_without_secrets(t
     caddy_laptop = REPO_ROOT / "deploy" / "caddy" / "Caddyfile.laptop"
     env_example = REPO_ROOT / ".env.local.example"
     warmup_script = REPO_ROOT / "scripts" / "warmup_ai_cache.py"
+    win_smoke = REPO_ROOT / "scripts" / "windows_native_smoke.py"
+    gitattributes = REPO_ROOT / ".gitattributes"
+    win_workflow = REPO_ROOT / ".github" / "workflows" / "laptop-windows-smoke.yml"
     hosting_doc = REPO_ROOT / "docs" / "hosting.md"
 
     assert compose_local.is_file(), "Missing compose.local.yml"
     assert caddy_laptop.is_file(), "Missing deploy/caddy/Caddyfile.laptop"
     assert env_example.is_file(), "Missing .env.local.example"
     assert warmup_script.is_file(), "Missing scripts/warmup_ai_cache.py"
+    assert win_smoke.is_file(), "Missing scripts/windows_native_smoke.py"
+    assert gitattributes.is_file(), "Missing .gitattributes for Windows LF safety"
+    assert win_workflow.is_file(), "Missing .github/workflows/laptop-windows-smoke.yml"
+
+    ga_txt = gitattributes.read_text(encoding="utf-8")
+    assert "eol=lf" in ga_txt
+    assert "Caddyfile*" in ga_txt and ".env*" in ga_txt
+
+    wf_txt = win_workflow.read_text(encoding="utf-8")
+    assert "windows-latest" in wf_txt
+    assert "compose.local.yml" in wf_txt
 
     cl_txt = compose_local.read_text(encoding="utf-8")
     assert "DEMO_OPEN_ACCESS" in cl_txt
