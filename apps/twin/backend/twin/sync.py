@@ -748,11 +748,12 @@ class SyncEngine:
         pending_count = 0
         confirmed_hours = 0
         confirmed_cost = 0
+        active_epoch = max(state.epoch, int(state.exercise_meta.get("epoch", state.epoch)))
         for key in ("isolation_clusters", "scaffold_clusters", "access_clusters"):
             for cluster in data.get(key, []):
                 raw_rec = state.cluster_validations.get(cluster["id"])
-                # Ignore any validation record whose epoch does not match the current synced Twin epoch
-                rec = raw_rec if (raw_rec and int(raw_rec.get("epoch", state.epoch)) == state.epoch) else None
+                # Ignore any validation record whose epoch does not match the latest known exercise epoch
+                rec = raw_rec if (raw_rec and int(raw_rec.get("epoch", -1)) == active_epoch) else None
                 status = rec["status"] if rec else "pending"
                 cluster["validation_status"] = status
                 cluster["validated_by"] = rec.get("validated_by") if rec else None
@@ -809,6 +810,10 @@ class SyncEngine:
                         f"Stale exercise epoch {expected_epoch}; exercise {exercise_id} is now at epoch {live_epoch}"
                     )
                 if state.epoch != live_epoch:
+                    state.cluster_validations = {
+                        k: v for k, v in state.cluster_validations.items() if int(v.get("epoch", -1)) == live_epoch
+                    }
+                    self._push_scope_to_graph_store(state)
                     raise RuntimeError(
                         f"Twin state is at stale epoch {state.epoch}; exercise {exercise_id} is now at epoch {live_epoch}. Run sync first."
                     )
@@ -866,10 +871,11 @@ class SyncEngine:
                     ) from exc
                 post_epoch = int(post_ex.get("epoch", 1))
                 if post_epoch != state.epoch:
-                    if prev_entry is None:
-                        state.cluster_validations.pop(cluster_id, None)
-                    else:
-                        state.cluster_validations[cluster_id] = prev_entry
+                    state.exercise_meta = post_ex
+                    # Clear all validations from the superseded epoch so cluster/KPI reads never expose reset-era confirmations before sync
+                    state.cluster_validations = {
+                        k: v for k, v in state.cluster_validations.items() if int(v.get("epoch", -1)) == post_epoch
+                    }
                     self._push_scope_to_graph_store(state)
                     raise RuntimeError(
                         f"Concurrent reset detected during bundle validation: exercise {exercise_id} moved to epoch {post_epoch}. Sync and retry."

@@ -302,14 +302,16 @@ def test_bundle_validation_rejects_missing_stale_epoch_and_unresynced_reset_in_p
         headers={**planner_hdr, "X-Exercise-Epoch": "2"},
     )
     assert r_race.status_code == 409
-    # Verify rollback preserved the prior epoch-2 confirmed status instead of leaving "rejected"
+    # Verify reset-era validations are invalidated immediately so neither clusters nor KPIs expose stale confirmations before sync
     monkeypatch.setattr(twin.app.state.sync_engine.impactweb_client, "get_exercise", orig_get_ex)
     cl_after_race = twin.get("/api/v1/clusters?exercise_id=EX-PLAN-BUNDLE").json()
     target_after_race = next(
         c for c in (cl_after_race["isolation_clusters"] + cl_after_race["scaffold_clusters"] + cl_after_race["access_clusters"])
         if c["id"] == cid
     )
-    assert target_after_race["validation_status"] == "confirmed"
+    assert target_after_race["validation_status"] == "pending"
+    assert cl_after_race["confirmed_shared_hours_saved"] == 0
+    assert twin.get("/api/v1/kpis?exercise_id=EX-PLAN-BUNDLE").json()["confirmed_shared_hours_saved"] == 0
 
 
 def test_existing_database_with_write_through_true_migrates_once_to_false_and_preserves_later_toggle(
