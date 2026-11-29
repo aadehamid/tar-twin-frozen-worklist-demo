@@ -395,6 +395,45 @@ def build_asset_context(
         "statutory_window_due": "2028-Q1 TAR window",
     }
 
+    # Deterministic synthetic prior-TAR P6 schedule and EPCC cost history
+    planned_days = max(2.0, round(est_2024 / 96.0, 1))
+    actual_days = round(planned_days * (1.2 if temp_repairs else 1.05), 1)
+    critical_float = 0.0 if eq_class in {"reactor", "heater", "column"} or temp_repairs else 1.5
+    p6_schedule_history = {
+        "provenance": "SYNTHETIC",
+        "prior_tar": "TAR-200-2024",
+        "activity_id": f"P6-200-{tag.replace('-', '')}",
+        "wbs_phase": "Mechanical Execution & Inspection",
+        "planned_duration_days": planned_days,
+        "actual_duration_days": actual_days,
+        "total_float_days": critical_float,
+        "critical_path": critical_float <= 0.5,
+        "note": (
+            f"Ran {round(actual_days - planned_days, 1)}d over P6 baseline in 2024 due to discovery findings; float was {critical_float}d."
+            if actual_days > planned_days
+            else f"Finished on P6 baseline ({actual_days}d) with {critical_float}d float."
+        ),
+    }
+
+    blended_rate = 235
+    epcc_est_usd = int(est_2024 * blended_rate)
+    epcc_act_usd = int(actual_2024 * blended_rate)
+    epcc_var_pct = round(((epcc_act_usd - epcc_est_usd) / max(1, epcc_est_usd)) * 100.0, 1)
+    epcc_cost_history = {
+        "provenance": "SYNTHETIC",
+        "prior_tar": "TAR-200-2024",
+        "cost_code": f"EPCC-200-{str(equipment_detail.get('area', '200')).replace('-', '')}",
+        "estimated_cost_usd": epcc_est_usd,
+        "actual_cost_usd": epcc_act_usd,
+        "actual_hours": actual_2024,
+        "variance_pct": epcc_var_pct,
+        "variance_driver": (
+            "Unplanned bolting/corrosion repair plus extra scaffold hold days"
+            if temp_repairs
+            else "Minor craft overtime offset by shared area setup"
+        ),
+    }
+
     return {
         "tag": tag,
         "description": equipment_detail.get("description", ""),
@@ -405,6 +444,8 @@ def build_asset_context(
         "operating_temp_c": equipment_detail.get("operating_temp_c"),
         "provenance": "SYNTHETIC",
         "prior_tar_history": prior_tar_history,
+        "p6_schedule_history": p6_schedule_history,
+        "epcc_cost_history": epcc_cost_history,
         "norms_benchmarks": norms,
         "inspection_summary": inspection_summary,
         "temporary_repairs": temp_repairs,

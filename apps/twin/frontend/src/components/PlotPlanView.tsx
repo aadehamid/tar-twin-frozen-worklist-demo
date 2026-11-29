@@ -571,6 +571,20 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
                       <strong>{h.tar_event} actuals:</strong> {h.actual_hours}h actual vs {h.estimated_hours}h est ({h.variance_pct >= 0 ? "+" : ""}{h.variance_pct}%). {h.lesson_learned}
                     </div>
                   ))}
+                  {assetCtx.p6_schedule_history && (
+                    <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)", marginBottom: 4 }}>
+                      <strong>P6 schedule ({assetCtx.p6_schedule_history.activity_id}):</strong>{" "}
+                      {assetCtx.p6_schedule_history.actual_duration_days}d actual vs {assetCtx.p6_schedule_history.planned_duration_days}d plan
+                      {" · "}Float {assetCtx.p6_schedule_history.total_float_days}d
+                      {assetCtx.p6_schedule_history.critical_path ? " (Critical path)" : ""}. {assetCtx.p6_schedule_history.note}
+                    </div>
+                  )}
+                  {assetCtx.epcc_cost_history && (
+                    <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)", marginBottom: 6 }}>
+                      <strong>EPCC cost ({assetCtx.epcc_cost_history.cost_code}):</strong>{" "}
+                      ${assetCtx.epcc_cost_history.actual_cost_usd.toLocaleString()} actual vs ${assetCtx.epcc_cost_history.estimated_cost_usd.toLocaleString()} est ({assetCtx.epcc_cost_history.variance_pct >= 0 ? "+" : ""}{assetCtx.epcc_cost_history.variance_pct}%) · {assetCtx.epcc_cost_history.variance_driver}.
+                    </div>
+                  )}
                   <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-muted)", marginBottom: 4 }}>
                     <strong>Norms benchmarks:</strong>{" "}
                     {assetCtx.norms_benchmarks.map((n) => `${n.task} (${n.norm_hours}h ${n.primary_craft})`).join(" | ")}

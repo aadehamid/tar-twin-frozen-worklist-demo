@@ -125,6 +125,15 @@ def test_admin_act_as_role_end_to_end_and_non_admin_spoofing_blocked(tmp_path: P
     r_frz = iw.post("/api/v1/freezes", json={"exercise_id": "EX-DEMO", "event_id": "TAR-200-2028"}, headers=admin_all)
     assert r_frz.status_code == 201
 
+    assert (
+        iw.patch(
+            "/api/v1/exercises/EX-DEMO/write-through",
+            json={"twin_write_through": True},
+            headers=admin_all,
+        ).status_code
+        == 200
+    )
+
     # Sync Twin -> Admin in admin_all mode can review matches and raise delegated Twin change request
     assert twin.post("/api/v1/sync?exercise_id=EX-DEMO&use_ai=true").status_code == 200
     queue = twin.get("/api/v1/matching/review-queue?exercise_id=EX-DEMO").json()

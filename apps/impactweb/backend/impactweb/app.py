@@ -233,7 +233,7 @@ class CreateExerciseBody(BaseModel):
     name: str = Field(min_length=3, max_length=200)
     mode: Literal["demo", "planning"] = "planning"
     starting_fixture: Literal["seeded", "partial", "blank"] = "seeded"
-    twin_write_through: bool = True
+    twin_write_through: bool = False
     allow_external_ai: bool | None = None
 
 

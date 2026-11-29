@@ -89,6 +89,43 @@ export const BaselineKpisView: React.FC<BaselineKpisViewProps> = ({
         </div>
       </div>
 
+      {/* 3.1 Pilot Measures Panel */}
+      <section className="surface-panel" style={{ marginBottom: "1rem" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "0.75rem", flexWrap: "wrap", marginBottom: "0.65rem" }}>
+          <h2 className="panel-heading" style={{ margin: 0 }}>3.1 Pilot measures</h2>
+          <span style={{ fontSize: "var(--text-xs)", color: "var(--ink-muted)" }}>
+            Measured directly from synced IMPACT Web scope, review queue, and planner-confirmed bundles
+          </span>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "0.75rem" }}>
+          <div style={{ padding: "0.7rem", borderRadius: 6, background: "rgba(15, 23, 42, 0.45)", border: "1px solid var(--border-subtle)" }}>
+            <div className="metric-label">1. Confirmed equipment &amp; location coverage</div>
+            <div className="metric-value tone-ok">{siteRatePct}</div>
+            <div className="metric-note">
+              {kpis?.confirmed_match_count ?? 0} confirmed · {kpis?.unresolved_match_count ?? 0} unresolved items
+            </div>
+          </div>
+          <div style={{ padding: "0.7rem", borderRadius: 6, background: "rgba(15, 23, 42, 0.45)", border: "1px solid var(--border-subtle)" }}>
+            <div className="metric-label">2. Post-freeze additions &amp; removals</div>
+            <div className="metric-value">
+              +{kpis?.adds_approved ?? 0} adds / -{kpis?.deletes_approved ?? 0} removals
+            </div>
+            <div className="metric-note">
+              {kpis ? `${kpis.growth_hours >= 0 ? "+" : ""}${kpis.growth_hours.toLocaleString()} net hrs (${kpis.growth_pct_of_baseline.toFixed(1)}% of baseline)` : "0 net hrs"}
+            </div>
+          </div>
+          <div style={{ padding: "0.7rem", borderRadius: 6, background: "rgba(15, 23, 42, 0.45)", border: "1px solid var(--border-subtle)" }}>
+            <div className="metric-label">3. Planner-confirmed shared-setup reduction</div>
+            <div className="metric-value tone-code">
+              {(kpis?.confirmed_shared_hours_saved ?? 0).toLocaleString()} hrs
+            </div>
+            <div className="metric-note">
+              {kpis?.confirmed_bundle_count ?? 0} / {kpis?.total_bundle_count ?? 0} bundles confirmed · ${(kpis?.confirmed_shared_cost_saved_usd ?? 0).toLocaleString()} confirmed (of {(kpis?.hours_bundled ?? 0).toLocaleString()} candidate hrs)
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Post-freeze Change Log */}
       <section className="surface-panel" style={{ marginBottom: "1rem" }}>
         <h2 className="panel-heading">

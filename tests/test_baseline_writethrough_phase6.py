@@ -278,7 +278,19 @@ def test_twin_delegated_write_through_full_contract_and_walkthrough_step7(tmp_pa
     assert "ENV-200-06" in pre["shared_envelopes"]
     assert "C-201" in pre["prefilled_reason"] and "ENV-200-06" in pre["prefilled_reason"]
     assert pre["frozen"] is False
-    assert pre["twin_write_through"] is True
+    assert pre["twin_write_through"] is False
+
+    # Enable demo write-through switch before testing delegated raise flow
+    assert (
+        iw.patch(
+            "/api/v1/exercises/EX-DEMO/write-through",
+            json={"twin_write_through": True},
+            headers=ta_hdr,
+        ).status_code
+        == 200
+    )
+    pre_on = twin.get("/api/v1/change-requests/prefill?exercise_id=EX-DEMO&tag=C-201").json()
+    assert pre_on["twin_write_through"] is True
 
     c201_body = {
         "exercise_id": "EX-DEMO",

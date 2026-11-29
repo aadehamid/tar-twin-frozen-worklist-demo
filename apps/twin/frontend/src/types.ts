@@ -359,6 +359,10 @@ export interface ClusterRecord {
   request_ids: string[];
   shared_hours: number;
   shared_cost_usd: number;
+  validation_status?: "pending" | "confirmed" | "rejected";
+  validated_by?: string | null;
+  validated_at?: string | null;
+  validation_note?: string;
 }
 
 export interface DuplicatePair {
@@ -376,6 +380,12 @@ export interface ClustersPayload {
   scaffold_clusters: ClusterRecord[];
   access_clusters: ClusterRecord[];
   duplicate_pairs: DuplicatePair[];
+  total_bundle_count?: number;
+  confirmed_bundle_count?: number;
+  rejected_bundle_count?: number;
+  pending_bundle_count?: number;
+  confirmed_shared_hours_saved?: number;
+  confirmed_shared_cost_saved_usd?: number;
 }
 
 export interface CraftBottleneck {
@@ -560,6 +570,27 @@ export interface AssetContextResponse {
     variance_pct: number;
     lesson_learned: string;
   }[];
+  p6_schedule_history?: {
+    provenance: string;
+    prior_tar: string;
+    activity_id: string;
+    wbs_phase: string;
+    planned_duration_days: number;
+    actual_duration_days: number;
+    total_float_days: number;
+    critical_path: boolean;
+    note: string;
+  };
+  epcc_cost_history?: {
+    provenance: string;
+    prior_tar: string;
+    cost_code: string;
+    estimated_cost_usd: number;
+    actual_cost_usd: number;
+    actual_hours: number;
+    variance_pct: number;
+    variance_driver: string;
+  };
   norms_benchmarks: {
     task: string;
     norm_hours: number;
@@ -732,7 +763,15 @@ export interface KpisSummary {
   change_events: Record<string, unknown>[];
   all_change_requests: ChangeRequestRecord[];
   tag_match_rate: number | null;
+  confirmed_match_count?: number;
+  unresolved_match_count?: number;
+  total_active_items?: number;
   hours_bundled: number;
+  confirmed_shared_hours_saved?: number;
+  confirmed_shared_cost_saved_usd?: number;
+  confirmed_bundle_count?: number;
+  rejected_bundle_count?: number;
+  total_bundle_count?: number;
   duplicate_hours_flagged: number;
   duplicate_pair_count: number;
   last_synced_at: string | null;
