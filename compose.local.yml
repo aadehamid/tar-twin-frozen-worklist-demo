@@ -17,6 +17,7 @@ services:
       AUTH_MODE: local
       DEMO_OPEN_ACCESS: ${DEMO_OPEN_ACCESS:-true}
       DISABLE_DEMO_LOGINS: ${DISABLE_DEMO_LOGINS:-false}
+      FACILITATOR_PASSWORD: ${FACILITATOR_PASSWORD:-}
 
   twin:
     environment:
@@ -30,3 +31,4 @@ services:
     volumes:
       - ./deploy/caddy/Caddyfile.laptop:/etc/caddy/Caddyfile:ro
       - ./deploy/caddy/index.html:/srv/landing/index.html:ro
+      - ./docs/runbook.html:/srv/landing/runbook.html:ro

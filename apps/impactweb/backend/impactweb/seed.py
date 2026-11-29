@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 from sqlalchemy import func
@@ -156,17 +157,23 @@ def seed_cmms(session: Session, scenario_dir: Path) -> None:
 
 def seed_users(session: Session) -> None:
     pw_hash = hash_password(DEMO_PASSWORD)
+    fac_override = os.environ.get("FACILITATOR_PASSWORD", "").strip()
+    fac_hash = hash_password(fac_override) if fac_override else pw_hash
     for uid, email, name, role, _sg in DEMO_USERS:
-        if session.get(UserAccount, uid) is None:
+        existing = session.get(UserAccount, uid)
+        if existing is None:
             session.add(
                 UserAccount(
                     id=uid,
                     email=email,
                     full_name=name,
-                    password_hash=pw_hash,
+                    password_hash=(fac_hash if uid == "usr-facilitator" else pw_hash),
                     is_superuser=(role == "facilitator"),
                 )
             )
+        elif uid == "usr-facilitator" and fac_override:
+            existing.password_hash = fac_hash
+            session.add(existing)
     session.commit()
 
 

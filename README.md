@@ -14,6 +14,8 @@ The 3.1 MVP ships five capabilities in release one. The demo walks through each 
 
 ## Running the demo with one command
 
+For complete step-by-step instructions across macOS, Windows PowerShell (WSL2), Cloudflare tunnels, access control, pre-demo checks, backups, and troubleshooting, open the [operator runbook (Markdown)](docs/runbook.md) or the standalone [interactive HTML runbook](docs/runbook.html) (also served at `/runbook.html`).
+
 Prerequisites: Docker Desktop (or OrbStack) with Docker Compose v2.
 
 1. Copy the example environment file (optional, defaults work locally):
@@ -42,7 +44,7 @@ docker compose -f compose.yml -f compose.local.yml up --build
 
 ### Demo accounts (local mode)
 
-All local demo accounts share password `demo-pass-2028`:
+Non-admin local demo accounts share password `demo-pass-2028` (when `DISABLE_DEMO_LOGINS=false`). The `facilitator@demo.local` admin account uses `FACILITATOR_PASSWORD` from `.env.local` when set (falling back to `demo-pass-2028` only when `FACILITATOR_PASSWORD` is unset):
 
 | Account | Role | Purpose |
 |---|---|---|
@@ -100,6 +102,7 @@ See [docs/hosting.md](docs/hosting.md) for the 4 GB exe.dev VM layout, security 
 | Variable | Purpose | Default |
 |---|---|---|
 | `AUTH_MODE` | `local` (JWT login) or `exe` (edge headers) | `local` |
+| `FACILITATOR_PASSWORD` | Local admin password override for `facilitator@demo.local` | `demo-pass-2028` when unset |
 | `EDGE_AUTH_SECRET` | Shared secret between Caddy edge and backend services | local dev value |
 | `TWIN_SYNC_TOKEN` | Read-only machine token for twin sync and CMMS reads | local dev value |
 | `TWIN_RAISE_TOKEN` | Delegated machine token restricted to `POST /api/v1/twin/change-requests` | local dev value |
@@ -120,6 +123,7 @@ See [docs/hosting.md](docs/hosting.md) for the 4 GB exe.dev VM layout, security 
 
 ## Documents
 
+- [docs/runbook.md](docs/runbook.md) (and standalone [docs/runbook.html](docs/runbook.html))
 - [docs/design.md](docs/design.md)
 - [docs/scenario-spec.md](docs/scenario-spec.md)
 - [docs/verification.md](docs/verification.md)

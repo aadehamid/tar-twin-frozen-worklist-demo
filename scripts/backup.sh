@@ -3,12 +3,15 @@
 set -euo pipefail
 
 BACKUP_DIR="${1:-/opt/tar-twin/backups}"
+REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 ENV_FILE="${ENV_FILE:-.env}"
+COMPOSE_ARGS=(-f "${REPO_ROOT}/compose.yml")
 if [[ -f "$ENV_FILE" ]]; then
   set -a
   # shellcheck disable=SC1090
   source "$ENV_FILE"
   set +a
+  COMPOSE_ARGS+=(--env-file "$ENV_FILE")
 fi
 IMPACTWEB_URL="${IMPACTWEB_URL:-http://127.0.0.1:18001}"
 TWIN_URL="${TWIN_URL:-http://127.0.0.1:18002}"
@@ -74,7 +77,7 @@ for ex_id in $EXERCISES; do
 done
 
 # 4. Dump Postgres and export twin-only state
-docker compose exec -T postgres pg_dump -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" --clean --if-exists </dev/null > "${OUT_DIR}/impactweb.sql"
+docker compose "${COMPOSE_ARGS[@]}" exec -T postgres pg_dump -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" --clean --if-exists </dev/null > "${OUT_DIR}/impactweb.sql"
 curl -fsS -H "Authorization: Bearer ${TWIN_SYNC_TOKEN}" "${TWIN_URL}/api/v1/backup/export" > "${OUT_DIR}/twin-only.json"
 
 # 5. Verify both files carry matching per-exercise cutoffs

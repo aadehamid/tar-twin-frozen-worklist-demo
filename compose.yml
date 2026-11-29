@@ -118,6 +118,7 @@ services:
     volumes:
       - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ./deploy/caddy/index.html:/srv/landing/index.html:ro
+      - ./docs/runbook.html:/srv/landing/runbook.html:ro
     mem_limit: 128m
 
 volumes:
