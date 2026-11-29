@@ -373,9 +373,17 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
                 {savedRuns.map((run) => (
                   <tr key={run.id}>
                     <td>{run.name}</td>
-                    <td className="mono">${run.budget_usd.toLocaleString()}</td>
+                    <td className="mono">
+                      {run.budget_mode === "hours"
+                        ? `${(run.hours_target ?? 0).toLocaleString()} h`
+                        : `$${run.budget_usd.toLocaleString()}`}
+                    </td>
                     <td className={run.feasible ? "tone-ok" : "tone-danger"}>
-                      {run.feasible ? "Feasible" : `Shortfall $${run.shortfall_usd.toLocaleString()}`}
+                      {run.feasible
+                        ? "Feasible"
+                        : run.budget_mode === "hours"
+                          ? `Shortfall ${(run.shortfall_hours ?? 0).toLocaleString()} h`
+                          : `Shortfall $${run.shortfall_usd.toLocaleString()}`}
                     </td>
                     <td className="mono">
                       {run.above_count} / {run.below_count}

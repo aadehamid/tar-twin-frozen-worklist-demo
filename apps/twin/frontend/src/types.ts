@@ -26,10 +26,13 @@ export interface CutLineRunRecord {
   id: string;
   name: string;
   budget_usd: number;
+  budget_mode?: "usd" | "hours";
+  hours_target?: number;
   saved_by: string;
   at: string;
   feasible: boolean;
   shortfall_usd: number;
+  shortfall_hours?: number;
   above_count: number;
   below_count: number;
   shared_cost_saved_usd?: number;
@@ -64,10 +67,13 @@ export interface DebriefReport {
     id: string;
     name: string;
     budget_usd: number;
+    budget_mode?: "usd" | "hours";
+    hours_target?: number;
     saved_by: string;
     at: string;
     feasible: boolean;
     shortfall_usd: number;
+    shortfall_hours?: number;
     above_count: number;
     below_count: number;
     drb_accepted_total: number;

@@ -192,9 +192,17 @@ export const DebriefView: React.FC<DebriefViewProps> = ({ debrief, onRefresh }) 
                 {debrief.cut_line_vs_drb.map((run) => (
                   <tr key={run.id}>
                     <td>{run.name}</td>
-                    <td className="mono">{fmtUsd(run.budget_usd)}</td>
+                    <td className="mono">
+                      {run.budget_mode === "hours"
+                        ? `${(run.hours_target ?? 0).toLocaleString()} h`
+                        : fmtUsd(run.budget_usd)}
+                    </td>
                     <td className={run.feasible ? "tone-ok" : "tone-danger"}>
-                      {run.feasible ? "Feasible" : `Shortfall ${fmtUsd(run.shortfall_usd)}`}
+                      {run.feasible
+                        ? "Feasible"
+                        : run.budget_mode === "hours"
+                          ? `Shortfall ${(run.shortfall_hours ?? 0).toLocaleString()} h`
+                          : `Shortfall ${fmtUsd(run.shortfall_usd)}`}
                     </td>
                     <td className="mono">{run.above_count}</td>
                     <td className="mono">{run.drb_accepted_total}</td>

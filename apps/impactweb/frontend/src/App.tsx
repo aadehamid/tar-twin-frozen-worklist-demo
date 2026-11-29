@@ -95,7 +95,7 @@ export default function App() {
   const [reviewSearch, setReviewSearch] = useState("");
   const [onlyStale, setOnlyStale] = useState(false);
   const [selectedReviewIds, setSelectedReviewIds] = useState<string[]>([]);
-  const [decisionReason, setDecisionReason] = useState("Reviewed against Unit 200 turnaround scope criteria");
+  const [decisionReason, setDecisionReason] = useState("");
 
   const [crFormOpen, setCrFormOpen] = useState(false);
   const [crTargetId, setCrTargetId] = useState<string>("");
@@ -340,6 +340,15 @@ export default function App() {
     decision: string,
   ) {
     setFeedback(null);
+    const requiresRationale = ["reject", "defer", "screen_out", "remove"].includes(decision);
+    const trimmedReason = decisionReason.trim();
+    if (requiresRationale && trimmedReason.length < 5) {
+      setFeedback({
+        kind: "error",
+        text: `Enter a written rationale (at least 5 characters) before recording '${decision}' on ${wr.id}.`,
+      });
+      return;
+    }
     try {
       await apiFetch(`/api/v1/work-requests/${wr.id}/decisions?exercise_id=${exerciseId}`, token, {
         method: "POST",
@@ -348,7 +357,7 @@ export default function App() {
           stage,
           kind,
           decision,
-          reason: decisionReason.trim() || "Recorded in review queue",
+          reason: requiresRationale ? trimmedReason : (trimmedReason || "Accepted in review queue"),
         }),
       });
       await loadWorkspace(token);

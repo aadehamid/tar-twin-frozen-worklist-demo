@@ -120,15 +120,33 @@ def test_cut_line_hours_mode_craft_bottlenecks_what_if_toggles_and_setup_breakdo
     assert hrs["feasible"] is True
     assert hrs["above_total_hours"] <= 75_000
 
-    # Tight hours_target below mandatory + required setup floor reports infeasible with exact shortfall_hours
+    # Tight hours_target below mandatory + required setup floor reports infeasible with exact shortfall_hours and persists in saved runs & debrief
     r_tight = twin.post(
         "/api/v1/cut-line/evaluate",
-        json={"exercise_id": "EX-DEMO", "budget_usd": 20_000_000, "budget_mode": "hours", "hours_target": 10_000},
+        json={
+            "exercise_id": "EX-DEMO",
+            "budget_usd": 20_000_000,
+            "budget_mode": "hours",
+            "hours_target": 10_000,
+            "save_name": "Tight Hours Option",
+        },
     )
     assert r_tight.status_code == 200
     tight = r_tight.json()
     assert tight["feasible"] is False
     assert tight["shortfall_hours"] == tight["above_total_hours"] - 10_000
+
+    saved_runs = twin.get("/api/v1/cut-line/runs?exercise_id=EX-DEMO").json()
+    saved_hrs = next(r for r in saved_runs if r["name"] == "Tight Hours Option")
+    assert saved_hrs["budget_mode"] == "hours"
+    assert saved_hrs["hours_target"] == 10_000
+    assert saved_hrs["shortfall_hours"] == tight["shortfall_hours"]
+
+    debrief = twin.get("/api/v1/debrief?exercise_id=EX-DEMO").json()
+    deb_hrs = next(r for r in debrief["cut_line_vs_drb"] if r["name"] == "Tight Hours Option")
+    assert deb_hrs["budget_mode"] == "hours"
+    assert deb_hrs["hours_target"] == 10_000
+    assert deb_hrs["shortfall_hours"] == tight["shortfall_hours"]
 
     # 3. Interactive set-based what-if job toggles: force-exclude a discretionary job inside an active cluster
     clusters = twin.get("/api/v1/clusters?exercise_id=EX-DEMO").json()
