@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import cytoscape, { type Core, type ElementDefinition } from "cytoscape";
-import { apiPrefix } from "../api";
+import { InteractiveNvlWrapper } from "@neo4j-nvl/react";
+import type { Node as NvlNode, Relationship as NvlRel } from "@neo4j-nvl/base";
+import { apiPrefix, twinApi } from "../api";
 import type { NamedQueryId } from "../relateQueries";
-import type { EquipmentDetail, IsolationEnvelope, ScopeItem } from "../types";
+import type { EquipmentDetail, GraphExplainResponse, IsolationEnvelope, ScopeItem } from "../types";
 
 interface GraphPanelProps {
   exerciseId: string;
@@ -10,9 +11,12 @@ interface GraphPanelProps {
   envelopes: IsolationEnvelope[];
   scopeItems: ScopeItem[];
   initialMode?: NamedQueryId;
+  originView?: string;
   selectedTag: string;
   selectedEnvelopeId: string;
   selectedRequestId: string;
+  adhocCypher?: { question: string; cypher: string; nonce: number } | null;
+  onAdhocTagsFound?: (tags: string[]) => void;
   onSelectTag: (tag: string) => void;
   onSelectEnvelope: (envId: string) => void;
   onSelectRequest: (reqId: string) => void;
@@ -37,19 +41,64 @@ interface QueryRunOutput {
   ms: number;
 }
 
-function buildGraphElements(output: QueryRunOutput): ElementDefinition[] {
-  const nodes = new Map<string, ElementDefinition>();
-  const edges = new Map<string, ElementDefinition>();
+interface AdhocRunOutput {
+  question: string;
+  cypher: string;
+  rows: Record<string, unknown>[];
+  ms: number;
+}
+
+interface GraphNodeMeta {
+  id: string;
+  label: string;
+  kind: string;
+}
+
+// Color-coded circle palette (all nodes rendered as NVL circles with distinct colors and sizes)
+const NODE_STYLE: Record<string, { color: string; size: number; label: string }> = {
+  equipment: { color: "#38bdf8", size: 26, label: "Equipment" },
+  peer_equipment: { color: "#60a5fa", size: 21, label: "Peer equipment" },
+  envelope: { color: "#f59e0b", size: 28, label: "Isolation envelope" },
+  valve: { color: "#fbbf24", size: 15, label: "Boundary valve" },
+  scope: { color: "#34d399", size: 21, label: "Scope item" },
+  peer_scope: { color: "#2dd4bf", size: 17, label: "Peer scope" },
+  nozzle: { color: "#a78bfa", size: 13, label: "Nozzle" },
+};
+
+const TAG_EXTRACT_RE = /\b(?:FL|D|P|R|E|H|A|C|K|PSV|HV|XV)-2\d{2,3}[A-Z]?\b/g;
+
+function buildNvlGraph(output: QueryRunOutput): {
+  nodes: NvlNode[];
+  rels: NvlRel[];
+  metaById: Map<string, GraphNodeMeta>;
+} {
+  const nodesMap = new Map<string, NvlNode>();
+  const relsMap = new Map<string, NvlRel>();
+  const metaById = new Map<string, GraphNodeMeta>();
 
   const addNode = (id: string, label: string, kind: string) => {
-    if (!nodes.has(id)) {
-      nodes.set(id, { data: { id, label, kind } });
+    if (!nodesMap.has(id)) {
+      const style = NODE_STYLE[kind] ?? { color: "#38bdf8", size: 20, label: kind };
+      nodesMap.set(id, {
+        id,
+        caption: label,
+        color: style.color,
+        size: style.size,
+      });
+      metaById.set(id, { id, label, kind });
     }
   };
-  const addEdge = (source: string, target: string, label: string) => {
-    const eid = `${source}__${label}__${target}`;
-    if (!edges.has(eid)) {
-      edges.set(eid, { data: { id: eid, source, target, label } });
+
+  const addEdge = (from: string, to: string, caption: string) => {
+    const eid = `${from}__${caption}__${to}`;
+    if (!relsMap.has(eid)) {
+      relsMap.set(eid, {
+        id: eid,
+        from,
+        to,
+        caption,
+        color: "#64748b",
+      });
     }
   };
 
@@ -153,7 +202,24 @@ function buildGraphElements(output: QueryRunOutput): ElementDefinition[] {
     }
   }
 
-  return [...nodes.values(), ...edges.values()];
+  return {
+    nodes: [...nodesMap.values()],
+    rels: [...relsMap.values()],
+    metaById,
+  };
+}
+
+function inlineCypherParams(
+  displayCypher: string,
+  mode: NamedQueryId,
+  tag: string,
+  envelopeId: string,
+  requestId: string
+): string {
+  const esc = (v: string) => `'${v.replace(/'/g, "\\'")}'`;
+  if (mode === "equipment_neighborhood") return displayCypher.replace(/\$tag\b/g, esc(tag));
+  if (mode === "envelope_subgraph") return displayCypher.replace(/\$envelope_id\b/g, esc(envelopeId));
+  return displayCypher.replace(/\$request_id\b/g, esc(requestId));
 }
 
 export const GraphPanel: React.FC<GraphPanelProps> = ({
@@ -162,9 +228,12 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
   envelopes,
   scopeItems,
   initialMode = "equipment_neighborhood",
+  originView = "graph",
   selectedTag,
   selectedEnvelopeId,
   selectedRequestId,
+  adhocCypher = null,
+  onAdhocTagsFound,
   onSelectTag,
   onSelectEnvelope,
   onSelectRequest,
@@ -176,17 +245,37 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
   const [workerError, setWorkerError] = useState<string | null>(null);
   const [seedNonce, setSeedNonce] = useState<number>(0);
   const [queryOutput, setQueryOutput] = useState<QueryRunOutput | null>(null);
-  const [clickedNode, setClickedNode] = useState<{ id: string; label: string; kind: string } | null>(null);
+  const [adhocOutput, setAdhocOutput] = useState<AdhocRunOutput | null>(null);
+  const [clickedNode, setClickedNode] = useState<GraphNodeMeta | null>(null);
+  const [fullScreen, setFullScreen] = useState<boolean>(false);
+  const [neo4jDrawerOpen, setNeo4jDrawerOpen] = useState<boolean>(false);
+  const [copiedMsg, setCopiedMsg] = useState<string | null>(null);
+  const [explain, setExplain] = useState<GraphExplainResponse | null>(null);
+  const [explainAiLoading, setExplainAiLoading] = useState<boolean>(false);
 
   const workerRef = useRef<Worker | null>(null);
   const reqSeqRef = useRef<number>(1);
   const pendingRef = useRef<Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>>(new Map());
-  const cyHostRef = useRef<HTMLDivElement>(null);
-  const cyRef = useRef<Core | null>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const nvlRef = useRef<any>(null);
+  const metaRef = useRef<Map<string, GraphNodeMeta>>(new Map());
+
+  const isLocalHost =
+    typeof window !== "undefined" &&
+    (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
 
   useEffect(() => {
     setMode(initialMode);
   }, [initialMode]);
+
+  useEffect(() => {
+    if (!fullScreen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFullScreen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [fullScreen]);
 
   const callWorker = (payload: Record<string, unknown>): Promise<unknown> => {
     return new Promise((resolve, reject) => {
@@ -282,152 +371,149 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
     };
   }, [stats, mode, selectedTag, selectedEnvelopeId, effectiveRequestId]);
 
-  // Render Cytoscape graph whenever queryOutput updates
+  // Execute validated ad-hoc read-only Cypher inside local Relate WASM worker when triggered from Explore bar
   useEffect(() => {
-    if (!cyHostRef.current || !queryOutput) return;
-    const elements = buildGraphElements(queryOutput);
+    if (!stats || !adhocCypher?.cypher) return;
+    let cancelled = false;
+    callWorker({ type: "adhoc_readonly", cypher: adhocCypher.cypher })
+      .then((res) => {
+        if (cancelled) return;
+        const r = res as { cypher: string; rows: Record<string, unknown>[]; ms: number };
+        setAdhocOutput({ question: adhocCypher.question, cypher: r.cypher, rows: r.rows, ms: r.ms });
+        setWorkerError(null);
 
-    if (cyRef.current) {
-      cyRef.current.destroy();
-      cyRef.current = null;
-    }
-
-    const cy = cytoscape({
-      container: cyHostRef.current,
-      elements,
-      layout: {
-        name: "cose",
-        animate: false,
-        padding: 28,
-        nodeRepulsion: () => 8500,
-        idealEdgeLength: () => 85,
-      },
-      style: [
-        {
-          selector: "node",
-          style: {
-            label: "data(label)",
-            color: "#edf3fb",
-            "font-family": "JetBrains Mono, monospace",
-            "font-size": 11,
-            "text-valign": "bottom",
-            "text-margin-y": 5,
-            "background-color": "#1d4ed8",
-            "border-width": 1.5,
-            "border-color": "#93c5fd",
-            width: 28,
-            height: 28,
-          },
-        },
-        {
-          selector: "node[kind='equipment']",
-          style: {
-            shape: "round-rectangle",
-            "background-color": "#0c4a6e",
-            "border-color": "#38bdf8",
-            width: 38,
-            height: 30,
-          },
-        },
-        {
-          selector: "node[kind='peer_equipment']",
-          style: {
-            shape: "round-rectangle",
-            "background-color": "#162a45",
-            "border-color": "#64748b",
-            width: 34,
-            height: 26,
-          },
-        },
-        {
-          selector: "node[kind='envelope']",
-          style: {
-            shape: "hexagon",
-            "background-color": "#78350f",
-            "border-color": "#f59e0b",
-            width: 38,
-            height: 34,
-          },
-        },
-        {
-          selector: "node[kind='valve']",
-          style: {
-            shape: "diamond",
-            "background-color": "#451a03",
-            "border-color": "#fbbf24",
-            width: 22,
-            height: 22,
-          },
-        },
-        {
-          selector: "node[kind='scope']",
-          style: {
-            shape: "ellipse",
-            "background-color": "#064e3b",
-            "border-color": "#34d399",
-            width: 28,
-            height: 28,
-          },
-        },
-        {
-          selector: "node[kind='peer_scope']",
-          style: {
-            shape: "ellipse",
-            "background-color": "#11302a",
-            "border-color": "#10b981",
-            width: 24,
-            height: 24,
-          },
-        },
-        {
-          selector: "node[kind='nozzle']",
-          style: {
-            shape: "rectangle",
-            "background-color": "#1e293b",
-            "border-color": "#94a3b8",
-            width: 18,
-            height: 18,
-          },
-        },
-        {
-          selector: "edge",
-          style: {
-            width: 1.5,
-            "line-color": "#38527a",
-            "target-arrow-color": "#38527a",
-            "target-arrow-shape": "triangle",
-            "curve-style": "bezier",
-            label: "data(label)",
-            "font-size": 9,
-            color: "#8fa7c5",
-            "text-background-color": "#0b1525",
-            "text-background-opacity": 0.85,
-            "text-background-padding": "2px",
-          },
-        },
-      ],
-    });
-
-    cy.on("tap", "node", (evt) => {
-      const d = evt.target.data() as { id: string; label: string; kind: string };
-      setClickedNode(d);
-    });
-
-    cyRef.current = cy;
-
+        // Extract any returned Unit 200 equipment tags so Plot Plan / P&ID / Graph stay synced
+        const knownTags = new Set(equipment.map((e) => e.tag));
+        const foundTags = new Set<string>();
+        for (const row of r.rows) {
+          for (const v of Object.values(row)) {
+            if (typeof v === "string") {
+              const matches = v.match(TAG_EXTRACT_RE) ?? [];
+              for (const m of matches) {
+                if (knownTags.has(m)) foundTags.add(m);
+              }
+            }
+          }
+        }
+        if (foundTags.size > 0 && onAdhocTagsFound) {
+          onAdhocTagsFound([...foundTags]);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setWorkerError(err instanceof Error ? err.message : String(err));
+      });
     return () => {
-      cy.destroy();
-      cyRef.current = null;
+      cancelled = true;
     };
+  }, [stats, adhocCypher?.nonce]);
+
+  const nvlData = useMemo(() => {
+    if (!queryOutput) return { nodes: [] as NvlNode[], rels: [] as NvlRel[], metaById: new Map<string, GraphNodeMeta>() };
+    return buildNvlGraph(queryOutput);
   }, [queryOutput]);
+
+  useEffect(() => {
+    metaRef.current = nvlData.metaById;
+  }, [nvlData.metaById]);
+
+  const activeTargetId =
+    mode === "equipment_neighborhood"
+      ? selectedTag
+      : mode === "envelope_subgraph"
+        ? selectedEnvelopeId
+        : effectiveRequestId;
+
+  // Fetch instant deterministic "What you are seeing" banner whenever subgraph changes
+  useEffect(() => {
+    if (!queryOutput) return;
+    let cancelled = false;
+    twinApi
+      .explainGraph({
+        exercise_id: exerciseId,
+        mode,
+        target_id: activeTargetId,
+        origin_view: originView,
+        node_count: nvlData.nodes.length,
+        edge_count: nvlData.rels.length,
+        use_ai: false,
+      })
+      .then((res) => {
+        if (!cancelled) setExplain(res);
+      })
+      .catch(() => {
+        // non-fatal
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [exerciseId, mode, activeTargetId, originView, nvlData.nodes.length, nvlData.rels.length, queryOutput]);
+
+  const handleExplainWithAi = async () => {
+    setExplainAiLoading(true);
+    try {
+      const res = await twinApi.explainGraph({
+        exercise_id: exerciseId,
+        mode,
+        target_id: activeTargetId,
+        origin_view: originView,
+        node_count: nvlData.nodes.length,
+        edge_count: nvlData.rels.length,
+        use_ai: true,
+      });
+      setExplain(res);
+    } catch {
+      // keep existing deterministic summary
+    } finally {
+      setExplainAiLoading(false);
+    }
+  };
+
+  const runnableCypher = useMemo(() => {
+    if (adhocOutput?.cypher) return adhocOutput.cypher;
+    if (!queryOutput?.displayCypher) return "";
+    return inlineCypherParams(queryOutput.displayCypher, mode, selectedTag, selectedEnvelopeId, effectiveRequestId);
+  }, [adhocOutput, queryOutput, mode, selectedTag, selectedEnvelopeId, effectiveRequestId]);
+
+  const copyText = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedMsg(`${label} copied to clipboard.`);
+      setTimeout(() => setCopiedMsg(null), 2500);
+    } catch {
+      setCopiedMsg("Copy failed; select and copy the text manually.");
+    }
+  };
+
+  const nvlOptions = useMemo(
+    () => ({
+      renderer: "canvas" as const,
+      layout: "forceDirected" as const,
+      initialZoom: 1.0,
+      disableTelemetry: true,
+    }),
+    []
+  );
+
+  const mouseEventCallbacks = useMemo(
+    () => ({
+      onNodeClick: (node: NvlNode) => {
+        const meta = metaRef.current.get(node.id);
+        setClickedNode(meta ?? { id: node.id, label: String(node.caption ?? node.id), kind: "node" });
+      },
+      onDrag: true,
+      onPan: true,
+      onZoomAndPan: true,
+    }),
+    []
+  );
 
   return (
     <div>
       <div className="view-header">
         <div>
-          <h1 className="view-title">In-browser plant graph</h1>
+          <h1 className="view-title">In-browser plant graph (Neo4j NVL)</h1>
           <p className="view-subtitle">
-            Relate WASM running locally in a dedicated Web Worker seeded from the Twin Cypher export. Runs named read-only queries only; Neo4j remains master.
+            Relate WASM running locally in a dedicated Web Worker with Neo4j Visualization Library circle nodes. Neo4j remains the master store.
           </p>
         </div>
         <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
@@ -486,8 +572,44 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
               ))}
             </select>
           )}
+
+          <button type="button" className="btn-subtle" onClick={() => setNeo4jDrawerOpen(true)}>
+            Explore in Neo4j
+          </button>
+          <button type="button" className="btn-primary" onClick={() => setFullScreen((v) => !v)}>
+            {fullScreen ? "Exit full screen" : "Full screen"}
+          </button>
         </div>
       </div>
+
+      {/* Instant deterministic "What you are seeing" banner + optional cached Inkling AI explanation */}
+      {explain && (
+        <section className="surface-panel" style={{ marginBottom: "0.9rem", borderLeft: "3px solid #38bdf8" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.75rem", flexWrap: "wrap" }}>
+            <div style={{ flex: 1, minWidth: 260 }}>
+              <div style={{ fontSize: "var(--text-xs)", color: "#38bdf8", fontWeight: 600, marginBottom: 4 }}>
+                What you are seeing · {explain.origin_label}
+              </div>
+              <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ink-primary)", lineHeight: 1.45 }}>
+                {explain.deterministic_summary}
+              </p>
+              {explain.ai_narrative && (
+                <div className="notice ok" style={{ marginTop: "0.55rem", marginBottom: 0, fontSize: "var(--text-xs)" }}>
+                  <strong>Inkling AI turnaround note{explain.ai_cached ? " (cached)" : ""}:</strong> {explain.ai_narrative}
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              className="btn-subtle"
+              disabled={explainAiLoading}
+              onClick={() => void handleExplainWithAi()}
+            >
+              {explainAiLoading ? "Asking Inkling AI..." : explain.ai_narrative ? "Refresh Inkling AI note" : "Explain with Inkling AI"}
+            </button>
+          </div>
+        </section>
+      )}
 
       {workerError && (
         <div className="notice err" role="alert" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem" }}>
@@ -496,6 +618,53 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
             Retry graph load
           </button>
         </div>
+      )}
+
+      {adhocOutput && (
+        <section className="surface-panel" style={{ marginBottom: "0.9rem", borderLeft: "3px solid #34d399" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", marginBottom: "0.5rem" }}>
+            <div>
+              <h2 className="panel-heading" style={{ margin: 0 }}>
+                Ad-hoc Relate WASM query result ({adhocOutput.rows.length} rows in {adhocOutput.ms} ms)
+              </h2>
+              <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)" }}>
+                Question: &ldquo;{adhocOutput.question}&rdquo; · Executed read-only in local browser WASM store
+              </div>
+            </div>
+            <button type="button" className="btn-subtle" onClick={() => setAdhocOutput(null)}>
+              Clear ad-hoc result
+            </button>
+          </div>
+          <pre className="cypher-code" style={{ marginBottom: "0.6rem" }}>{adhocOutput.cypher}</pre>
+          {adhocOutput.rows.length > 0 ? (
+            <div style={{ overflowX: "auto", maxHeight: 240, overflowY: "auto" }}>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    {Object.keys(adhocOutput.rows[0]).map((col) => (
+                      <th key={col}>{col}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {adhocOutput.rows.slice(0, 25).map((row, i) => (
+                    <tr key={i}>
+                      {Object.entries(row).map(([k, v]) => (
+                        <td key={k} className="mono" style={{ fontSize: "var(--text-xs)" }}>
+                          {typeof v === "object" && v !== null ? JSON.stringify(v) : String(v ?? "")}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p style={{ fontSize: "var(--text-xs)", color: "var(--ink-muted)", margin: 0 }}>
+              Query executed cleanly and returned 0 matching rows in the local Unit 200 Relate WASM graph.
+            </p>
+          )}
+        </section>
       )}
 
       <div className="metrics-strip">
@@ -515,12 +684,12 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
           <div className="metric-value" style={{ fontSize: "var(--text-body)" }}>
             {queryOutput ? `${queryOutput.ms} ms (local WASM)` : "Waiting"}
           </div>
-          <div className="metric-note">Named queries only; arbitrary Cypher refused</div>
+          <div className="metric-note">Read-only Relate WASM; write Cypher strictly blocked</div>
         </div>
         <div>
           <div className="metric-label">Selected node</div>
           <div className="metric-value" style={{ fontSize: "var(--text-body)" }}>
-            {clickedNode ? `${clickedNode.label} (${clickedNode.kind})` : "Click any node in graph"}
+            {clickedNode ? `${clickedNode.label} (${clickedNode.kind})` : "Click any circle node"}
           </div>
           {clickedNode && (clickedNode.kind === "equipment" || clickedNode.kind === "peer_equipment") && (
             <button
@@ -545,59 +714,234 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
         </div>
       </div>
 
-      <div className="split-workspace">
-        <div className="surface-panel" style={{ padding: "0.75rem" }}>
+      <div
+        className={fullScreen ? "" : "split-workspace"}
+        style={
+          fullScreen
+            ? {
+                position: "fixed",
+                inset: 0,
+                zIndex: 900,
+                background: "#07101f",
+                padding: "1rem",
+                display: "flex",
+                flexDirection: "column",
+              }
+            : undefined
+        }
+      >
+        <div
+          className="surface-panel"
+          style={{
+            padding: "0.75rem",
+            ...(fullScreen ? { flex: 1, display: "flex", flexDirection: "column", minHeight: 0 } : {}),
+          }}
+        >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.55rem", flexWrap: "wrap", gap: "0.5rem" }}>
             <div className="plot-legend">
-              <span className="legend-item">
-                <span className="legend-swatch" style={{ background: "#38bdf8" }} /> Equipment
-              </span>
-              <span className="legend-item">
-                <span className="legend-swatch" style={{ background: "#f59e0b" }} /> Isolation envelope
-              </span>
-              <span className="legend-item">
-                <span className="legend-swatch" style={{ background: "#fbbf24" }} /> Boundary valve
-              </span>
-              <span className="legend-item">
-                <span className="legend-swatch" style={{ background: "#34d399" }} /> Scope item
-              </span>
+              {[
+                { key: "equipment", label: "Equipment", color: "#38bdf8" },
+                { key: "peer_equipment", label: "Peer equip", color: "#60a5fa" },
+                { key: "envelope", label: "Envelope", color: "#f59e0b" },
+                { key: "valve", label: "Boundary valve", color: "#fbbf24" },
+                { key: "scope", label: "Scope item", color: "#34d399" },
+                { key: "nozzle", label: "Nozzle", color: "#a78bfa" },
+              ].map((item) => (
+                <span key={item.key} className="legend-item">
+                  <span className="legend-swatch" style={{ background: item.color, borderRadius: "50%" }} /> {item.label}
+                </span>
+              ))}
             </div>
-            <button type="button" className="btn-subtle" onClick={() => cyRef.current?.fit(undefined, 28)}>
-              Fit graph
-            </button>
+            <div style={{ display: "flex", gap: "0.45rem" }}>
+              <button
+                type="button"
+                className="btn-subtle"
+                onClick={() => nvlRef.current?.fit?.(nvlData.nodes.map((n) => n.id))}
+              >
+                Fit graph
+              </button>
+              <button type="button" className="btn-subtle" onClick={() => setNeo4jDrawerOpen(true)}>
+                Explore in Neo4j
+              </button>
+              <button type="button" className="btn-subtle" onClick={() => setFullScreen((v) => !v)}>
+                {fullScreen ? "Exit full screen (Esc)" : "Full screen"}
+              </button>
+            </div>
           </div>
-          <div ref={cyHostRef} className="cytoscape-canvas" aria-label="Interactive Cytoscape plant graph" />
+
+          <div
+            className="cytoscape-canvas nvl-graph-canvas"
+            aria-label="Interactive Neo4j NVL plant graph"
+            style={{
+              position: "relative",
+              background: "#0b1525",
+              borderRadius: 6,
+              overflow: "hidden",
+              ...(fullScreen ? { flex: 1, height: "auto", minHeight: 420 } : { height: 500 }),
+            }}
+          >
+            {nvlData.nodes.length > 0 ? (
+              <InteractiveNvlWrapper
+                ref={nvlRef}
+                nodes={nvlData.nodes}
+                rels={nvlData.rels}
+                nvlOptions={nvlOptions}
+                mouseEventCallbacks={mouseEventCallbacks}
+              />
+            ) : (
+              <div style={{ padding: "2rem", textAlign: "center", color: "var(--ink-muted)" }}>
+                {stats ? "No matching nodes in this subgraph." : "Loading Relate WASM graph..."}
+              </div>
+            )}
+          </div>
         </div>
 
-        <aside className="surface-panel" aria-label="Named Cypher query">
-          <h2 className="panel-heading">Executed named Cypher</h2>
-          <pre className="cypher-code">
-            {queryOutput?.displayCypher ?? "Waiting for Relate WASM query..."}
-          </pre>
-          <hr className="section-divider" />
-          <h3 className="panel-heading">Parameters</h3>
-          <dl className="kv-list">
-            {mode === "equipment_neighborhood" && (
-              <>
-                <dt>$tag</dt>
-                <dd className="mono">{selectedTag}</dd>
-              </>
+        {!fullScreen && (
+          <aside className="surface-panel" aria-label="Named Cypher query">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, marginBottom: 6 }}>
+              <h2 className="panel-heading" style={{ margin: 0 }}>Executed named Cypher</h2>
+              <button
+                type="button"
+                className="btn-subtle"
+                style={{ padding: "2px 8px", fontSize: "var(--text-xs)" }}
+                onClick={() => void copyText(runnableCypher, "Cypher query")}
+              >
+                Copy Cypher
+              </button>
+            </div>
+            {copiedMsg && (
+              <div className="notice ok" style={{ padding: "0.35rem 0.55rem", fontSize: "var(--text-xs)", marginBottom: 6 }}>
+                {copiedMsg}
+              </div>
             )}
-            {mode === "envelope_subgraph" && (
-              <>
-                <dt>$envelope_id</dt>
-                <dd className="mono">{selectedEnvelopeId}</dd>
-              </>
-            )}
-            {mode === "work_request_chain" && (
-              <>
-                <dt>$request_id</dt>
-                <dd className="mono">{effectiveRequestId}</dd>
-              </>
-            )}
-          </dl>
-        </aside>
+            <pre className="cypher-code">
+              {queryOutput?.displayCypher ?? "Waiting for Relate WASM query..."}
+            </pre>
+            <hr className="section-divider" />
+            <h3 className="panel-heading">Parameters</h3>
+            <dl className="kv-list">
+              {mode === "equipment_neighborhood" && (
+                <>
+                  <dt>$tag</dt>
+                  <dd className="mono">{selectedTag}</dd>
+                </>
+              )}
+              {mode === "envelope_subgraph" && (
+                <>
+                  <dt>$envelope_id</dt>
+                  <dd className="mono">{selectedEnvelopeId}</dd>
+                </>
+              )}
+              {mode === "work_request_chain" && (
+                <>
+                  <dt>$request_id</dt>
+                  <dd className="mono">{effectiveRequestId}</dd>
+                </>
+              )}
+            </dl>
+          </aside>
+        )}
       </div>
+
+      {/* Explore in Neo4j Modal Drawer */}
+      {neo4jDrawerOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Explore in Neo4j"
+          onClick={() => setNeo4jDrawerOpen(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1000,
+            background: "rgba(3, 8, 18, 0.72)",
+            display: "flex",
+            justifyContent: "flex-end",
+          }}
+        >
+          <div
+            className="surface-panel"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "min(540px, 95vw)",
+              height: "100%",
+              overflowY: "auto",
+              borderRadius: 0,
+              padding: "1.25rem",
+              display: "flex",
+              flexDirection: "column",
+              gap: "0.85rem",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <h2 className="view-title" style={{ margin: 0 }}>Explore in master Neo4j graph</h2>
+              <button type="button" className="btn-subtle" onClick={() => setNeo4jDrawerOpen(false)}>
+                Close
+              </button>
+            </div>
+            <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ink-secondary)", lineHeight: 1.5 }}>
+              The browser view runs on a read-only Relate WASM snapshot. Copy the ready-to-run Cypher query below to inspect the full master Neo4j 5.26 graph in Neo4j Browser.
+            </p>
+            <div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                <strong style={{ fontSize: "var(--text-sm)" }}>Ready-to-paste Cypher (parameters inlined)</strong>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => void copyText(runnableCypher, "Runnable Cypher")}
+                >
+                  Copy Cypher
+                </button>
+              </div>
+              <pre className="cypher-code">{runnableCypher || "MATCH (e:Equipment) RETURN e LIMIT 25"}</pre>
+            </div>
+            {copiedMsg && <div className="notice ok" style={{ margin: 0, fontSize: "var(--text-xs)" }}>{copiedMsg}</div>}
+            <div style={{ padding: "0.75rem", borderRadius: 6, background: "rgba(15, 23, 42, 0.55)", border: "1px solid var(--border-subtle)" }}>
+              <strong style={{ fontSize: "var(--text-sm)", display: "block", marginBottom: 6 }}>
+                {isLocalHost ? "Local laptop connection" : "Hosted exe.dev SSH tunnel (port 7474 stays private)"}
+              </strong>
+              {isLocalHost ? (
+                <>
+                  <p style={{ margin: "0 0 0.6rem", fontSize: "var(--text-xs)", color: "var(--ink-secondary)" }}>
+                    When running the local laptop profile with Neo4j Browser enabled on localhost, open Neo4j Browser directly and paste the Cypher above.
+                  </p>
+                  <a
+                    href="http://localhost:7474"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn-primary"
+                    style={{ display: "inline-block", textDecoration: "none" }}
+                  >
+                    Open Neo4j Browser (localhost:7474)
+                  </a>
+                </>
+              ) : (
+                <>
+                  <p style={{ margin: "0 0 0.5rem", fontSize: "var(--text-xs)", color: "var(--ink-secondary)" }}>
+                    Neo4j Browser port 7474 is intentionally closed on the public network. Run this SSH tunnel on your laptop, then open{" "}
+                    <span className="mono">http://localhost:7474</span> and paste the Cypher above:
+                  </p>
+                  <pre className="cypher-code" style={{ marginBottom: "0.5rem" }}>
+                    ssh -L 7474:127.0.0.1:7474 -L 7687:127.0.0.1:7687 tar-frozen-work-list.exe.xyz
+                  </pre>
+                  <button
+                    type="button"
+                    className="btn-subtle"
+                    onClick={() =>
+                      void copyText(
+                        "ssh -L 7474:127.0.0.1:7474 -L 7687:127.0.0.1:7687 tar-frozen-work-list.exe.xyz",
+                        "SSH tunnel command"
+                      )
+                    }
+                  >
+                    Copy SSH tunnel command
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

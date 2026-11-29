@@ -22,7 +22,12 @@ from twin.asset_context import (
 )
 from twin.auth import resolve_authenticated_member
 from twin.clients import CmmsClient, ImpactWebClient
-from twin.explorer import STARTER_PROMPTS, run_explore_query
+from twin.explorer import (
+    STARTER_PROMPTS,
+    explain_graph_view,
+    generate_adhoc_cypher,
+    run_explore_query,
+)
 from twin.graph_store import MemoryPlantStore
 from twin.matcher import AiClientConfig
 from twin.plant_loader import build_plant_graph
@@ -90,6 +95,26 @@ class RaiseFromTwinPayload(BaseModel):
     area: str | None = None
     evidence: str = Field(default="", max_length=2000)
     reason: str = Field(min_length=3, max_length=4000)
+
+
+class AdhocCypherPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    exercise_id: str = "EX-DEMO"
+    question: str = Field(min_length=3, max_length=400)
+    allow_external_ai: bool = False
+
+
+class GraphExplainPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    exercise_id: str = "EX-DEMO"
+    mode: Literal["equipment_neighborhood", "work_request_chain", "envelope_subgraph", "adhoc_cypher"] = "equipment_neighborhood"
+    target_id: str = Field(min_length=1, max_length=120)
+    origin_view: str = Field(default="graph", max_length=40)
+    node_count: int = Field(default=0, ge=0)
+    edge_count: int = Field(default=0, ge=0)
+    use_ai: bool = False
 
 
 def create_app(
@@ -177,6 +202,7 @@ def create_app(
         return {
             "auth_mode": mode,
             "impactweb_connected": iw_cli is not None,
+            "ai_configured": bool(AiClientConfig.from_env().api_key),
         }
 
     @api.get("/api/v1/auth/me")
@@ -556,6 +582,64 @@ def create_app(
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @api.post("/api/v1/explore/adhoc-cypher")
+    def post_adhoc_cypher(body: AdhocCypherPayload, request: Request) -> dict:
+        if mode == "exe":
+            resolve_authenticated_member(
+                request,
+                exercise_id=body.exercise_id,
+                auth_mode=mode,
+                jwt_secret=j_secret,
+                edge_auth_secret=e_secret,
+                impactweb_client=iw_cli,
+            )
+        effective_ai = body.allow_external_ai
+        if effective_ai and iw_cli is not None:
+            try:
+                ex_meta = iw_cli.get_exercise(body.exercise_id)
+                if ex_meta and ex_meta.get("allow_external_ai") is False:
+                    effective_ai = False
+            except Exception:
+                pass
+        try:
+            return generate_adhoc_cypher(
+                question=body.question,
+                allow_external_ai=effective_ai,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @api.post("/api/v1/graph/explain")
+    def post_graph_explain(body: GraphExplainPayload, request: Request) -> dict:
+        if mode == "exe":
+            resolve_authenticated_member(
+                request,
+                exercise_id=body.exercise_id,
+                auth_mode=mode,
+                jwt_secret=j_secret,
+                edge_auth_secret=e_secret,
+                impactweb_client=iw_cli,
+            )
+        effective_use_ai = body.use_ai
+        if effective_use_ai and iw_cli is not None:
+            try:
+                ex_meta = iw_cli.get_exercise(body.exercise_id)
+                if ex_meta and ex_meta.get("allow_external_ai") is False:
+                    effective_use_ai = False
+            except Exception:
+                pass
+        return explain_graph_view(
+            mode=body.mode,
+            target_id=body.target_id,
+            origin_view=body.origin_view,
+            node_count=body.node_count,
+            edge_count=body.edge_count,
+            plant_store=store,
+            sync_engine=sync_engine,
+            exercise_id=body.exercise_id,
+            use_ai=effective_use_ai,
+        )
 
     # --- Baseline, KPIs, Value Panel, and Delegated Write-Through (Phase 6) ---
 

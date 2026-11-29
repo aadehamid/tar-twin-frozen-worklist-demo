@@ -508,6 +508,27 @@ export interface EquipmentImpactResponse {
   knock_on_summary: string;
 }
 
+export interface AdhocCypherResponse {
+  question: string;
+  cypher: string | null;
+  validated: boolean;
+  ai_required: boolean;
+  cached?: boolean;
+  execution_target: string;
+  model: string | null;
+  rejected_reason: string | null;
+}
+
+export interface GraphExplainResponse {
+  mode: string;
+  target_id: string;
+  origin_view: string;
+  origin_label: string;
+  deterministic_summary: string;
+  ai_narrative: string | null;
+  ai_cached: boolean;
+}
+
 export interface TemporaryRepairRecord {
   repair_id: string;
   tag: string;

@@ -93,3 +93,51 @@ export function runNamedQuery(
     return parsed.rows ?? [];
   });
 }
+
+const FORBIDDEN_CYPHER_RE =
+  /\b(CREATE|MERGE|SET|DELETE|DETACH|REMOVE|DROP|ALTER|CALL|LOAD|FOREACH|SHOW|USE|GRANT|REVOKE|DENY|START|INDEX|CONSTRAINT|PERIODIC|TRANSACTIONS|APOC|PROFILE|EXPLAIN|TERMINATE)\b/i;
+const STRING_LITERAL_RE = /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g;
+const LIMIT_TAIL_RE = /\bLIMIT\s+(\d+)\s*$/i;
+
+export function validateReadonlyCypher(raw: string): string {
+  const cleaned = (raw || "").trim();
+  if (!cleaned) throw new Error("Read-only Cypher query cannot be empty");
+  if (cleaned.length > 1200) throw new Error("Read-only Cypher query exceeds 1,200 character limit");
+  if (cleaned.includes("//") || cleaned.includes("/*") || cleaned.includes("*/")) {
+    throw new Error("Comments are not allowed in ad-hoc Cypher");
+  }
+  const skeleton = cleaned.replace(STRING_LITERAL_RE, " '' ");
+  if (skeleton.includes(";")) throw new Error("Multiple Cypher statements are not allowed");
+  const collapsed = skeleton.replace(/\s+/g, " ").trim();
+  if (!/^(OPTIONAL\s+)?MATCH\b/i.test(collapsed)) {
+    throw new Error("Ad-hoc Cypher must start with MATCH or OPTIONAL MATCH");
+  }
+  if (!/\bRETURN\b/i.test(collapsed)) {
+    throw new Error("Ad-hoc Cypher must include RETURN");
+  }
+  const forb = FORBIDDEN_CYPHER_RE.exec(skeleton);
+  if (forb) throw new Error(`Disallowed Cypher keyword: ${forb[1].toUpperCase()}`);
+  if (/\bdb\./i.test(skeleton)) throw new Error("Database procedure calls are not allowed");
+
+  let normalized = cleaned.replace(/\r?\n/g, " ").trim();
+  const lim = LIMIT_TAIL_RE.exec(normalized);
+  if (lim) {
+    const val = Math.max(1, Math.min(100, Number(lim[1])));
+    normalized = normalized.replace(LIMIT_TAIL_RE, `LIMIT ${val}`);
+  } else {
+    normalized = `${normalized} LIMIT 50`;
+  }
+  return normalized;
+}
+
+export function runAdhocReadonlyQuery(
+  db: { execute: (cypher: string, params: string | null) => string },
+  rawCypher: string
+): { cypher: string; rows: Record<string, unknown>[] } {
+  const safeCypher = validateReadonlyCypher(rawCypher);
+  const parsed = JSON.parse(db.execute(safeCypher, null)) as { error?: string | null; rows?: Record<string, unknown>[] };
+  if (parsed.error != null) {
+    throw new Error(`Relate WASM query error: ${parsed.error}`);
+  }
+  return { cypher: safeCypher, rows: parsed.rows ?? [] };
+}
