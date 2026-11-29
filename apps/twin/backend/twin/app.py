@@ -14,6 +14,12 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
+from twin.asset_context import (
+    build_asset_context,
+    build_equipment_adjacency,
+    compute_equipment_knock_on_impact,
+    list_temporary_repairs,
+)
 from twin.auth import resolve_authenticated_member
 from twin.clients import CmmsClient, ImpactWebClient
 from twin.explorer import STARTER_PROMPTS, run_explore_query
@@ -51,6 +57,10 @@ class CutLineEvaluatePayload(BaseModel):
 
     exercise_id: str = "EX-DEMO"
     budget_usd: int = Field(ge=0)
+    budget_mode: Literal["usd", "hours"] = "usd"
+    hours_target: int | None = Field(default=None, ge=0)
+    force_include_ids: list[str] = Field(default_factory=list)
+    force_exclude_ids: list[str] = Field(default_factory=list)
     save_name: str | None = None
     saved_by: str = ""
 
@@ -133,6 +143,8 @@ def create_app(
         iw_cli = ImpactWebClient(base_url=iw_url, sync_token=sync_tok, raise_token=raise_tok)
     if cmms_cli is None and iw_url:
         cmms_cli = CmmsClient(base_url=iw_url, sync_token=sync_tok)
+
+    equipment_adjacency = build_equipment_adjacency(scen_dir)
 
     sync_engine = SyncEngine(
         plant_store=store,
@@ -232,6 +244,39 @@ def create_app(
         if eq is None:
             raise HTTPException(status_code=404, detail=f"Equipment {tag} not found")
         return eq
+
+    @api.get("/api/v1/plant/equipment/{tag}/impact")
+    def get_equipment_impact(tag: str, exercise_id: str = Query(default="EX-DEMO")) -> dict:
+        eq = store.get_equipment(tag)
+        if eq is None:
+            raise HTTPException(status_code=404, detail=f"Equipment {tag} not found")
+        scope_items = sync_engine.list_scope_items(exercise_id)
+        clusters = sync_engine.clusters_and_duplicates(exercise_id)
+        return compute_equipment_knock_on_impact(
+            tag=tag,
+            equipment_detail=eq,
+            envelopes=store.list_envelopes(),
+            scope_items=scope_items,
+            clusters_payload=clusters,
+            adjacency=equipment_adjacency,
+        )
+
+    @api.get("/api/v1/plant/equipment/{tag}/context")
+    def get_equipment_context(tag: str, exercise_id: str = Query(default="EX-DEMO")) -> dict:
+        eq = store.get_equipment(tag)
+        if eq is None:
+            raise HTTPException(status_code=404, detail=f"Equipment {tag} not found")
+        scope_items = sync_engine.list_scope_items(exercise_id)
+        return build_asset_context(
+            tag=tag,
+            equipment_detail=eq,
+            scope_items=scope_items,
+        )
+
+    @api.get("/api/v1/plant/temporary-repairs")
+    def get_temporary_repairs(exercise_id: str = Query(default="EX-DEMO"), q: str = Query(default="")) -> list[dict]:
+        scope_items = sync_engine.list_scope_items(exercise_id)
+        return list_temporary_repairs(scope_items, q=q)
 
     @api.get("/api/v1/plant/plot-plan")
     def get_plot_plan() -> dict:
@@ -484,6 +529,11 @@ def create_app(
             budget_usd=body.budget_usd,
             save_name=body.save_name,
             saved_by=saved_by,
+            budget_mode=body.budget_mode,
+            hours_target=body.hours_target,
+            force_include_ids=body.force_include_ids,
+            force_exclude_ids=body.force_exclude_ids,
+            equipment_adjacency=equipment_adjacency,
         )
 
     @api.get("/api/v1/debrief")

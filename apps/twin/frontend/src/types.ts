@@ -372,10 +372,59 @@ export interface ClustersPayload {
   duplicate_pairs: DuplicatePair[];
 }
 
+export interface CraftBottleneck {
+  craft: string;
+  hours_required: number;
+  capacity_hours: number;
+  utilization_pct: number;
+  excess_hours: number;
+  severity: "over_capacity" | "near_capacity";
+}
+
+export interface BrokenBundleWarning {
+  request_id: string;
+  cluster_id: string;
+  cluster_name: string;
+  cluster_type: string;
+  remaining_above_count: number;
+  unrecovered_shared_hours: number;
+  unrecovered_shared_cost_usd: number;
+  message: string;
+}
+
+export interface KnockOnWarning {
+  request_id: string;
+  tag: string;
+  connected_above_tags: string[];
+  shared_envelope_ids: string[];
+  message: string;
+}
+
+export interface CutLineItemBreakdown {
+  request_id: string;
+  title: string;
+  resolved_tag: string | null;
+  source_group: string;
+  mandatory: boolean;
+  ript_score: number;
+  direct_hours: number;
+  shared_setup_hours_unclustered: number;
+  shared_setup_hours_bundled: number;
+  direct_cost_usd: number;
+  shared_setup_cost_unclustered_usd: number;
+  shared_setup_cost_bundled_usd: number;
+  cluster_ids: string[];
+  above_line: boolean;
+  forced: "include" | "exclude" | null;
+}
+
 export interface CutLineResult {
   budget_usd: number;
+  budget_mode?: "usd" | "hours";
+  hours_target?: number;
   feasible: boolean;
   shortfall_usd: number;
+  shortfall_hours?: number;
   mandatory_cost_usd: number;
   above_count: number;
   below_count: number;
@@ -385,9 +434,122 @@ export interface CutLineResult {
   below_cost_usd: number;
   above_hours: number;
   below_hours: number;
+  direct_hours_above?: number;
+  shared_setup_hours_unclustered?: number;
+  shared_setup_hours_clustered?: number;
+  setup_hours_saved?: number;
+  direct_cost_above_usd?: number;
+  shared_setup_cost_unclustered_usd?: number;
+  shared_setup_cost_clustered_usd?: number;
+  setup_cost_saved_usd?: number;
+  craft_hours_above?: Record<string, number>;
+  craft_caps_hours?: Record<string, number>;
+  craft_bottlenecks?: CraftBottleneck[];
+  force_include_ids?: string[];
+  force_exclude_ids?: string[];
+  set_delta_hours?: number;
+  set_delta_cost_usd?: number;
+  broken_bundle_warnings?: BrokenBundleWarning[];
+  knock_on_warnings?: KnockOnWarning[];
+  mandatory_override_warnings?: string[];
+  item_breakdowns?: CutLineItemBreakdown[];
   active_clusters: string[];
   above_ids: string[];
   below_ids: string[];
+}
+
+export interface EquipmentImpactNeighbor {
+  tag: string;
+  line_number: string;
+  sheet: string;
+  active_request_count: number;
+  active_request_ids: string[];
+  total_hours: number;
+}
+
+export interface EquipmentImpactResponse {
+  tag: string;
+  description: string;
+  area: string;
+  sheet: string;
+  upstream_tags: EquipmentImpactNeighbor[];
+  downstream_tags: EquipmentImpactNeighbor[];
+  shared_envelopes: {
+    id: string;
+    name: string;
+    peer_equipment_tags: string[];
+    peer_request_ids: string[];
+    boundary_valve_count: number;
+  }[];
+  shared_clusters: {
+    id: string;
+    type: string;
+    name: string;
+    shared_hours: number;
+    shared_cost_usd: number;
+    request_count: number;
+    request_ids: string[];
+  }[];
+  active_requests_on_tag: {
+    request_id: string;
+    title: string;
+    estimate_hours: number;
+    estimate_cost_usd: number;
+    mandatory: boolean;
+    ript_score: number;
+  }[];
+  knock_on_summary: string;
+}
+
+export interface TemporaryRepairRecord {
+  repair_id: string;
+  tag: string;
+  area: string;
+  installed_date: string;
+  repair_type: string;
+  expiry_target: string;
+  summary: string;
+  status: string;
+  provenance: string;
+  covered_by_request_ids: string[];
+  covered: boolean;
+}
+
+export interface AssetContextResponse {
+  tag: string;
+  description: string;
+  equipment_class: string;
+  area: string;
+  sheet: string;
+  operating_pressure_barg?: number;
+  operating_temp_c?: number;
+  provenance: string;
+  prior_tar_history: {
+    tar_event: string;
+    work_summary: string;
+    estimated_hours: number;
+    actual_hours: number;
+    variance_pct: number;
+    lesson_learned: string;
+  }[];
+  norms_benchmarks: {
+    task: string;
+    norm_hours: number;
+    primary_craft: string;
+    basis: string;
+  }[];
+  inspection_summary: {
+    condition_grade: string;
+    rbi_risk_tier: string;
+    last_inspection_date: string;
+    corrosion_mechanism: string;
+    remaining_life_years: number;
+    statutory_window_due: string;
+  };
+  temporary_repairs: TemporaryRepairRecord[];
+  active_request_count: number;
+  active_total_hours: number;
+  active_total_cost_usd: number;
 }
 
 export interface LabModeTotals {

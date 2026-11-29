@@ -116,21 +116,47 @@ def compute_clusters_and_duplicates(
     }
 
 
+CRAFT_CAPACITY_HOURS: dict[str, int] = {
+    "boilermaker": 14000,
+    "pipefitter": 12000,
+    "scaffolder": 6500,
+    "millwright": 4500,
+    "instrument_tech": 4000,
+    "inspector_nde": 3500,
+    "crane_rigging": 2500,
+    "catalyst_specialist": 3000,
+}
+
+
 def evaluate_cut_line(
     *,
     scope_items: list[dict[str, Any]],
     clusters_payload: dict[str, Any],
     budget_usd: int,
+    budget_mode: str = "usd",
+    hours_target: int | None = None,
+    force_include_ids: list[str] | None = None,
+    force_exclude_ids: list[str] | None = None,
+    equipment_adjacency: dict[str, dict[str, list[dict[str, str]]]] | None = None,
+    envelopes: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Rank active scope (mandatory first, then RIPT desc, then incremental cost per RIPT asc) using clustered shared costs."""
+    """Rank active scope by USD or man-hours with craft bottlenecks, set-based what-if toggles, and direct vs shared setup breakdown."""
+    mode = "hours" if budget_mode == "hours" else "usd"
+    eff_hours_target = int(hours_target) if hours_target is not None else 45000
+    f_inc = set(force_include_ids or [])
+    f_exc = set(force_exclude_ids or [])
+
     active = [it for it in scope_items if it.get("status") not in {"deleted", "rejected", "screened_out"}]
+    by_id = {it["request_id"]: it for it in active}
 
     all_clusters = (
         clusters_payload["scaffold_clusters"]
         + clusters_payload["isolation_clusters"]
         + clusters_payload["access_clusters"]
     )
+    cluster_by_id: dict[str, dict[str, Any]] = {c["id"]: c for c in all_clusters}
     cluster_cost: dict[str, int] = {c["id"]: int(c["shared_cost_usd"]) for c in all_clusters}
+    cluster_hours: dict[str, int] = {c["id"]: int(c["shared_hours"]) for c in all_clusters}
     clusters_of_req: dict[str, list[str]] = defaultdict(list)
     for cl in all_clusters:
         for rid in cl["request_ids"]:
@@ -141,6 +167,7 @@ def evaluate_cut_line(
     # Unclustered cost adds each cluster's shared setup cost to every job in that cluster;
     # clustered cost counts each active cluster's shared setup cost once.
     direct_cost: dict[str, int] = {it["request_id"]: int(it["estimate_cost_usd"]) for it in active}
+    direct_hours: dict[str, int] = {it["request_id"]: int(it["estimate_hours"]) for it in active}
     unclustered_cost: dict[str, int] = {
         it["request_id"]: direct_cost[it["request_id"]]
         + sum(cluster_cost[cid] for cid in clusters_of_req.get(it["request_id"], []))
@@ -150,69 +177,301 @@ def evaluate_cut_line(
     def _rank_key(it: dict[str, Any]) -> tuple[int, int, float, str]:
         rid = it["request_id"]
         ript = max(1, int(it.get("ript_score", 1)))
+        metric = direct_hours[rid] if mode == "hours" else direct_cost[rid]
         return (
             0 if it.get("mandatory") else 1,
             -ript,
-            direct_cost[rid] / float(ript),
+            metric / float(ript),
             rid,
         )
 
     ordered = sorted(active, key=_rank_key)
 
-    above_ids: list[str] = []
-    below_ids: list[str] = []
-    paid_clusters: set[str] = set()
-    running_cost = 0
-    mandatory_cost = 0
-    above_hours = 0
-    below_hours = 0
-    above_unclustered = 0
+    def _run_selection(inc_set: set[str], exc_set: set[str]) -> tuple[list[str], list[str], set[str], int, int, int, int, int, bool, int, list[str]]:
+        above_ids: list[str] = []
+        below_ids: list[str] = []
+        paid_clusters: set[str] = set()
+        running_cost = 0
+        mandatory_cost = 0
+        running_hours = 0
+        below_hours = 0
+        above_unclustered = 0
+        mand_warnings: list[str] = []
 
-    # First pass: include all mandatory items
-    mandatory_items = [it for it in ordered if it.get("mandatory")]
-    discretionary_items = [it for it in ordered if not it.get("mandatory")]
+        mandatory_items = [it for it in ordered if it.get("mandatory")]
+        discretionary_items = [it for it in ordered if not it.get("mandatory")]
 
-    for it in mandatory_items:
-        rid = it["request_id"]
-        new_clusters = [cid for cid in clusters_of_req.get(rid, []) if cid not in paid_clusters]
-        inc = direct_cost[rid] + sum(cluster_cost[cid] for cid in new_clusters)
-        paid_clusters.update(new_clusters)
-        running_cost += inc
-        mandatory_cost = running_cost
-        above_ids.append(rid)
-        above_hours += int(it["estimate_hours"])
-        above_unclustered += unclustered_cost[rid]
-
-    feasible = running_cost <= budget_usd
-    shortfall = max(0, running_cost - budget_usd)
-
-    if feasible:
-        for it in discretionary_items:
+        def _add_above(it: dict[str, Any]) -> None:
+            nonlocal running_cost, running_hours, above_unclustered
             rid = it["request_id"]
             new_clusters = [cid for cid in clusters_of_req.get(rid, []) if cid not in paid_clusters]
             inc = direct_cost[rid] + sum(cluster_cost[cid] for cid in new_clusters)
-            if running_cost + inc <= budget_usd:
-                paid_clusters.update(new_clusters)
-                running_cost += inc
-                above_ids.append(rid)
-                above_hours += int(it["estimate_hours"])
-                above_unclustered += unclustered_cost[rid]
-            else:
-                below_ids.append(rid)
-                below_hours += int(it["estimate_hours"])
-    else:
-        for it in discretionary_items:
-            below_ids.append(it["request_id"])
-            below_hours += int(it["estimate_hours"])
+            paid_clusters.update(new_clusters)
+            running_cost += inc
+            above_ids.append(rid)
+            running_hours += direct_hours[rid]
+            above_unclustered += unclustered_cost[rid]
 
+        # First pass: mandatory items (unless explicitly forced out in what-if exploration)
+        for it in mandatory_items:
+            rid = it["request_id"]
+            if rid in exc_set:
+                below_ids.append(rid)
+                below_hours += direct_hours[rid]
+                mand_warnings.append(
+                    f"{rid} ({it.get('title', '')}) is marked mandatory ({it.get('driver', 'regulatory')}); deferring it requires formal TAR Manager and safety/regulatory sign-off."
+                )
+                continue
+            _add_above(it)
+            mandatory_cost = running_cost
+
+        # Second pass: explicitly force-included discretionary items
+        forced_in_items = [it for it in discretionary_items if it["request_id"] in inc_set and it["request_id"] not in exc_set]
+        for it in forced_in_items:
+            _add_above(it)
+
+        if mode == "hours":
+            feasible = running_hours <= eff_hours_target
+            shortfall = max(0, running_hours - eff_hours_target)
+        else:
+            feasible = running_cost <= budget_usd
+            shortfall = max(0, running_cost - budget_usd)
+
+        remaining_disc = [it for it in discretionary_items if it["request_id"] not in inc_set]
+        if feasible:
+            for it in remaining_disc:
+                rid = it["request_id"]
+                if rid in exc_set:
+                    below_ids.append(rid)
+                    below_hours += direct_hours[rid]
+                    continue
+                new_clusters = [cid for cid in clusters_of_req.get(rid, []) if cid not in paid_clusters]
+                inc_cost = direct_cost[rid] + sum(cluster_cost[cid] for cid in new_clusters)
+                inc_hrs = direct_hours[rid]
+                fits = (running_hours + inc_hrs <= eff_hours_target) if mode == "hours" else (running_cost + inc_cost <= budget_usd)
+                if fits:
+                    paid_clusters.update(new_clusters)
+                    running_cost += inc_cost
+                    above_ids.append(rid)
+                    running_hours += inc_hrs
+                    above_unclustered += unclustered_cost[rid]
+                else:
+                    below_ids.append(rid)
+                    below_hours += inc_hrs
+        else:
+            for it in remaining_disc:
+                below_ids.append(it["request_id"])
+                below_hours += direct_hours[it["request_id"]]
+
+        return (
+            above_ids,
+            below_ids,
+            paid_clusters,
+            running_cost,
+            mandatory_cost,
+            running_hours,
+            below_hours,
+            above_unclustered,
+            feasible,
+            shortfall,
+            mand_warnings,
+        )
+
+    base_res = _run_selection(set(), set())
+    if f_inc or f_exc:
+        sel = _run_selection(f_inc, f_exc)
+    else:
+        sel = base_res
+
+    (
+        above_ids,
+        below_ids,
+        paid_clusters,
+        running_cost,
+        mandatory_cost,
+        above_hours,
+        below_hours,
+        above_unclustered,
+        feasible,
+        shortfall,
+        mandatory_override_warnings,
+    ) = sel
+
+    above_set = set(above_ids)
     below_cost = sum(direct_cost[rid] for rid in below_ids)
     shared_saved = above_unclustered - running_cost
     assert shared_saved >= 0
 
+    # Separable direct vs shared setup (scaffold, blinding, access) hours & cost
+    direct_hours_above = sum(direct_hours[rid] for rid in above_ids)
+    direct_cost_above_usd = sum(direct_cost[rid] for rid in above_ids)
+    shared_setup_hours_unclustered = sum(
+        sum(cluster_hours[cid] for cid in clusters_of_req.get(rid, []))
+        for rid in above_ids
+    )
+    shared_setup_hours_clustered = sum(cluster_hours[cid] for cid in paid_clusters)
+    setup_hours_saved = max(0, shared_setup_hours_unclustered - shared_setup_hours_clustered)
+
+    shared_setup_cost_unclustered_usd = sum(
+        sum(cluster_cost[cid] for cid in clusters_of_req.get(rid, []))
+        for rid in above_ids
+    )
+    shared_setup_cost_clustered_usd = sum(cluster_cost[cid] for cid in paid_clusters)
+    setup_cost_saved_usd = max(0, shared_setup_cost_unclustered_usd - shared_setup_cost_clustered_usd)
+
+    # Active count per cluster (for pro-rata bundled setup display)
+    active_in_cluster: dict[str, int] = defaultdict(int)
+    for rid in above_ids:
+        for cid in clusters_of_req.get(rid, []):
+            active_in_cluster[cid] += 1
+
+    # Craft bottleneck rollup across above-the-line jobs
+    craft_hours_above: dict[str, int] = defaultdict(int)
+    for rid in above_ids:
+        it = by_id[rid]
+        by_craft = it.get("estimate_hours_by_craft") or {}
+        if isinstance(by_craft, dict) and by_craft:
+            for craft, hrs in by_craft.items():
+                craft_hours_above[str(craft)] += int(hrs)
+        else:
+            craft_hours_above["boilermaker"] += direct_hours[rid]
+
+    craft_bottlenecks: list[dict[str, Any]] = []
+    for craft, hrs in sorted(craft_hours_above.items(), key=lambda kv: kv[1], reverse=True):
+        cap = CRAFT_CAPACITY_HOURS.get(craft, 5000)
+        util_pct = round((hrs / max(1, cap)) * 100.0, 1)
+        if util_pct >= 85.0:
+            craft_bottlenecks.append(
+                {
+                    "craft": craft,
+                    "hours_required": int(hrs),
+                    "capacity_hours": int(cap),
+                    "utilization_pct": util_pct,
+                    "excess_hours": max(0, int(hrs) - int(cap)),
+                    "severity": "over_capacity" if hrs > cap else "near_capacity",
+                }
+            )
+    craft_bottlenecks.sort(key=lambda x: (-x["utilization_pct"], x["craft"]))
+
+    # Broken-bundle warnings for any excluded job whose cluster still remains active above the line
+    broken_bundle_warnings: list[dict[str, Any]] = []
+    for rid in below_ids:
+        if f_exc and rid not in f_exc:
+            continue
+        for cid in clusters_of_req.get(rid, []):
+            rem = active_in_cluster.get(cid, 0)
+            if rem > 0:
+                cl = cluster_by_id[cid]
+                broken_bundle_warnings.append(
+                    {
+                        "request_id": rid,
+                        "cluster_id": cid,
+                        "cluster_name": cl["name"],
+                        "cluster_type": cl["type"],
+                        "remaining_above_count": rem,
+                        "unrecovered_shared_hours": int(cl["shared_hours"]),
+                        "unrecovered_shared_cost_usd": int(cl["shared_cost_usd"]),
+                        "message": (
+                            f"Dropping {rid} does not save {cl['shared_hours']}h (${cl['shared_cost_usd']:,}) on {cid} ({cl['name']}) "
+                            f"because {rem} peer job(s) in that bundle stay above the cut line."
+                        ),
+                    }
+                )
+        if not f_exc and len(broken_bundle_warnings) >= 12:
+            break
+
+    # Knock-on warnings when an excluded job sits on equipment connected to active above-line equipment or shared envelopes
+    knock_on_warnings: list[dict[str, Any]] = []
+    above_tags: set[str] = set()
+    for rid in above_ids:
+        it = by_id[rid]
+        t = it.get("resolved_tag") or (it.get("proposal") or {}).get("tag")
+        if t:
+            above_tags.add(str(t))
+
+    envs_by_tag: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for env in envelopes or []:
+        for t in env.get("equipment_tags", []):
+            envs_by_tag[str(t)].append(env)
+
+    check_below = [rid for rid in below_ids if (rid in f_exc if f_exc else True)][:15]
+    for rid in check_below:
+        it = by_id[rid]
+        tag = it.get("resolved_tag") or (it.get("proposal") or {}).get("tag")
+        if not tag:
+            continue
+        topo = (equipment_adjacency or {}).get(str(tag), {"upstream": [], "downstream": []})
+        neighbor_tags = sorted(
+            {nb["tag"] for nb in topo.get("upstream", []) + topo.get("downstream", []) if nb["tag"] in above_tags and nb["tag"] != tag}
+        )
+        shared_env_ids = sorted(
+            {
+                env["id"]
+                for env in envs_by_tag.get(str(tag), [])
+                if any(pt in above_tags and pt != tag for pt in env.get("equipment_tags", []))
+            }
+        )
+        if neighbor_tags or shared_env_ids:
+            parts = []
+            if neighbor_tags:
+                parts.append(f"connected DEXPI equipment ({', '.join(neighbor_tags[:4])}) still has active TAR work")
+            if shared_env_ids:
+                parts.append(f"shared isolation envelope {', '.join(shared_env_ids)} still requires full blinding")
+            knock_on_warnings.append(
+                {
+                    "request_id": rid,
+                    "tag": str(tag),
+                    "connected_above_tags": neighbor_tags,
+                    "shared_envelope_ids": shared_env_ids,
+                    "message": f"Cutting {rid} on {tag}: " + "; ".join(parts) + ".",
+                }
+            )
+
+    # Per-item direct vs shared setup breakdown (ordered by cut-line rank)
+    item_breakdowns: list[dict[str, Any]] = []
+    for it in ordered:
+        rid = it["request_id"]
+        cids = clusters_of_req.get(rid, [])
+        is_above = rid in above_set
+        setup_uncl_h = sum(cluster_hours[cid] for cid in cids)
+        setup_uncl_c = sum(cluster_cost[cid] for cid in cids)
+        setup_bund_h = (
+            round(sum(cluster_hours[cid] / max(1, active_in_cluster[cid]) for cid in cids), 1)
+            if is_above and cids
+            else 0.0
+        )
+        setup_bund_c = (
+            int(round(sum(cluster_cost[cid] / max(1, active_in_cluster[cid]) for cid in cids)))
+            if is_above and cids
+            else 0
+        )
+        item_breakdowns.append(
+            {
+                "request_id": rid,
+                "title": it.get("title", ""),
+                "resolved_tag": it.get("resolved_tag") or (it.get("proposal") or {}).get("tag"),
+                "source_group": it.get("source_group", ""),
+                "mandatory": bool(it.get("mandatory")),
+                "ript_score": int(it.get("ript_score", 0)),
+                "direct_hours": direct_hours[rid],
+                "shared_setup_hours_unclustered": setup_uncl_h,
+                "shared_setup_hours_bundled": setup_bund_h,
+                "direct_cost_usd": direct_cost[rid],
+                "shared_setup_cost_unclustered_usd": setup_uncl_c,
+                "shared_setup_cost_bundled_usd": setup_bund_c,
+                "cluster_ids": cids,
+                "above_line": is_above,
+                "forced": "exclude" if rid in f_exc else ("include" if rid in f_inc else None),
+            }
+        )
+
     return {
         "budget_usd": int(budget_usd),
+        "budget_mode": mode,
+        "hours_target": eff_hours_target,
         "feasible": feasible,
-        "shortfall_usd": int(shortfall),
+        "shortfall_usd": int(shortfall) if mode == "usd" else 0,
+        "shortfall_hours": int(shortfall) if mode == "hours" else 0,
         "mandatory_cost_usd": int(mandatory_cost),
         "above_count": len(above_ids),
         "below_count": len(below_ids),
@@ -222,6 +481,25 @@ def evaluate_cut_line(
         "below_cost_usd": int(below_cost),
         "above_hours": int(above_hours),
         "below_hours": int(below_hours),
+        "direct_hours_above": int(direct_hours_above),
+        "shared_setup_hours_unclustered": int(shared_setup_hours_unclustered),
+        "shared_setup_hours_clustered": int(shared_setup_hours_clustered),
+        "setup_hours_saved": int(setup_hours_saved),
+        "direct_cost_above_usd": int(direct_cost_above_usd),
+        "shared_setup_cost_unclustered_usd": int(shared_setup_cost_unclustered_usd),
+        "shared_setup_cost_clustered_usd": int(shared_setup_cost_clustered_usd),
+        "setup_cost_saved_usd": int(setup_cost_saved_usd),
+        "craft_hours_above": dict(craft_hours_above),
+        "craft_caps_hours": dict(CRAFT_CAPACITY_HOURS),
+        "craft_bottlenecks": craft_bottlenecks,
+        "force_include_ids": sorted(f_inc),
+        "force_exclude_ids": sorted(f_exc),
+        "set_delta_hours": int(above_hours - base_res[5]),
+        "set_delta_cost_usd": int(running_cost - base_res[3]),
+        "broken_bundle_warnings": broken_bundle_warnings,
+        "knock_on_warnings": knock_on_warnings,
+        "mandatory_override_warnings": mandatory_override_warnings,
+        "item_breakdowns": item_breakdowns,
         "active_clusters": sorted(paid_clusters),
         "above_ids": above_ids,
         "below_ids": below_ids,

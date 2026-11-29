@@ -285,6 +285,7 @@ class SyncEngine:
                         "area": r["area"],
                         "ript_score": r["ript_score"],
                         "mandatory": r["mandatory"],
+                        "requires_downtime": r.get("requires_downtime", True),
                         "estimate_hours": r["estimate_hours"],
                         "estimate_hours_by_craft": r["estimate_hours_by_craft"],
                         "estimate_cost_usd": r["estimate_cost_usd"],
@@ -347,6 +348,7 @@ class SyncEngine:
                     "area": wr["area"],
                     "ript_score": wr["ript_score"],
                     "mandatory": wr.get("mandatory", False),
+                    "requires_downtime": bool(wr.get("requires_downtime", True)),
                     "estimate_hours": wr["estimate_hours"],
                     "estimate_hours_by_craft": wr.get("estimate_hours_by_craft", {}),
                     "estimate_cost_usd": wr["estimate_cost_usd"],
@@ -739,7 +741,19 @@ class SyncEngine:
             scenario_dir=self.scenario_dir,
         )
 
-    def evaluate_cut_line(self, exercise_id: str, budget_usd: int, save_name: str | None = None, saved_by: str = "") -> dict[str, Any]:
+    def evaluate_cut_line(
+        self,
+        exercise_id: str,
+        budget_usd: int,
+        save_name: str | None = None,
+        saved_by: str = "",
+        *,
+        budget_mode: str = "usd",
+        hours_target: int | None = None,
+        force_include_ids: list[str] | None = None,
+        force_exclude_ids: list[str] | None = None,
+        equipment_adjacency: dict[str, dict[str, list[dict[str, str]]]] | None = None,
+    ) -> dict[str, Any]:
         with self._locks[exercise_id]:
             state = self._get_state(exercise_id)
             clusters = self.clusters_and_duplicates(exercise_id)
@@ -747,20 +761,28 @@ class SyncEngine:
                 scope_items=list(state.scope_items.values()),
                 clusters_payload=clusters,
                 budget_usd=budget_usd,
+                budget_mode=budget_mode,
+                hours_target=hours_target,
+                force_include_ids=force_include_ids,
+                force_exclude_ids=force_exclude_ids,
+                equipment_adjacency=equipment_adjacency,
+                envelopes=self.plant_store.list_envelopes(),
             )
             if save_name:
                 run_rec = {
                     "id": f"CLR-{len(state.saved_cut_line_runs) + 1:03d}",
                     "name": save_name,
                     "budget_usd": budget_usd,
+                    "budget_mode": result.get("budget_mode", "usd"),
+                    "hours_target": result.get("hours_target"),
                     "saved_by": saved_by or "planner",
                     "at": datetime.now(timezone.utc).isoformat(),
                     "feasible": result["feasible"],
                     "shortfall_usd": result["shortfall_usd"],
                     "above_count": result["above_count"],
                     "below_count": result["below_count"],
-                    "above_request_ids": [r["request_id"] for r in result.get("above_line", [])],
-                    "below_request_ids": [r["request_id"] for r in result.get("below_line", [])],
+                    "above_request_ids": list(result.get("above_ids", [])),
+                    "below_request_ids": list(result.get("below_ids", [])),
                     "shared_cost_saved_usd": result.get("shared_cost_saved_usd", 0),
                 }
                 state.saved_cut_line_runs.append(run_rec)
