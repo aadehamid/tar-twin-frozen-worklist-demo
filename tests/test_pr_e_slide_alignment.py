@@ -253,7 +253,8 @@ def test_bundle_validation_rejects_missing_stale_epoch_and_unresynced_reset_in_p
     assert r_reset.status_code == 200, r_reset.text
     assert r_reset.json()["epoch"] == 2
 
-    # Both stale epoch 1 AND new epoch 2 are rejected (409) until Twin syncs epoch 2
+    # Both stale epoch 1 AND new epoch 2 are rejected (409) until Twin syncs epoch 2,
+    # and stale epoch 1 already durably clears prior confirmations even across a Twin state re-hydration.
     assert (
         twin.post(
             f"/api/v1/clusters/{cid}/validate?exercise_id=EX-PLAN-BUNDLE",
@@ -262,6 +263,10 @@ def test_bundle_validation_rejects_missing_stale_epoch_and_unresynced_reset_in_p
         ).status_code
         == 409
     )
+    # Simulate Twin restart by clearing in-memory state cache so _get_state re-hydrates from persisted snapshot
+    twin.app.state.sync_engine._states.pop("EX-PLAN-BUNDLE", None)
+    assert twin.get("/api/v1/clusters?exercise_id=EX-PLAN-BUNDLE").json()["confirmed_shared_hours_saved"] == 0
+    assert twin.get("/api/v1/kpis?exercise_id=EX-PLAN-BUNDLE").json()["confirmed_shared_hours_saved"] == 0
     assert (
         twin.post(
             f"/api/v1/clusters/{cid}/validate?exercise_id=EX-PLAN-BUNDLE",

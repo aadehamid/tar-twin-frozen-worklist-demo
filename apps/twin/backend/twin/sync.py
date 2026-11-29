@@ -796,6 +796,14 @@ class SyncEngine:
                     ) from exc
                 state.exercise_meta = ex_meta
                 live_epoch = int(ex_meta.get("epoch", 1))
+                if state.epoch != live_epoch:
+                    state.cluster_validations = {
+                        k: v for k, v in state.cluster_validations.items() if int(v.get("epoch", -1)) == live_epoch
+                    }
+                    self._push_scope_to_graph_store(state)
+                    raise RuntimeError(
+                        f"Twin state is at stale epoch {state.epoch}; exercise {exercise_id} is now at epoch {live_epoch}. Run sync first."
+                    )
                 if ex_meta.get("mode") == "planning":
                     if ex_meta.get("clock_step") not in {"candidate_list", "fit_to_frame", "challenge", "drb"}:
                         raise RuntimeError(
@@ -808,14 +816,6 @@ class SyncEngine:
                 if expected_epoch is not None and int(expected_epoch) != live_epoch:
                     raise RuntimeError(
                         f"Stale exercise epoch {expected_epoch}; exercise {exercise_id} is now at epoch {live_epoch}"
-                    )
-                if state.epoch != live_epoch:
-                    state.cluster_validations = {
-                        k: v for k, v in state.cluster_validations.items() if int(v.get("epoch", -1)) == live_epoch
-                    }
-                    self._push_scope_to_graph_store(state)
-                    raise RuntimeError(
-                        f"Twin state is at stale epoch {state.epoch}; exercise {exercise_id} is now at epoch {live_epoch}. Run sync first."
                     )
             elif expected_epoch is not None and int(expected_epoch) != state.epoch:
                 raise RuntimeError(
