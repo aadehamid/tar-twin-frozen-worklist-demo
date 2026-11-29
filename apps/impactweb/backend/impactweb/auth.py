@@ -8,12 +8,31 @@ import hmac
 import json
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 from fastapi import HTTPException, Request, status
 from sqlmodel import Session, select
 
 from impactweb.models import ExerciseMembership, UserAccount
 from impactweb.planning import is_active_persisted_membership, is_global_facilitator
+
+
+def as_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def is_user_account_active(user: UserAccount) -> bool:
+    """Return False if the user account has been revoked or passed its expiry timestamp."""
+    if getattr(user, "is_revoked", False):
+        return False
+    exp = as_utc(getattr(user, "expires_at", None))
+    if exp is not None and exp <= datetime.now(timezone.utc):
+        return False
+    return True
 
 
 def hash_password(password: str, salt: str = "tar-twin-demo-salt") -> str:
@@ -72,6 +91,7 @@ def resolve_caller(
     edge_auth_secret: str,
     twin_sync_token: str,
     twin_raise_token: str,
+    demo_open_access: bool = False,
 ) -> Caller:
     auth_hdr = request.headers.get("Authorization", "")
     if auth_hdr.startswith("Bearer "):
@@ -84,9 +104,15 @@ def resolve_caller(
             claims = decode_jwt(token, jwt_secret)
             if claims and claims.get("sub"):
                 user = session.get(UserAccount, claims["sub"])
-                if user is not None:
+                if user is not None and is_user_account_active(user):
                     return Caller(kind="user", user=user)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
+
+    if auth_mode == "local" and demo_open_access:
+        # Frictionless local laptop exploration: resolve to interactive non-admin demo planner (TAR Controls stay 403).
+        guest = session.exec(select(UserAccount).where(UserAccount.email == "j.planner@demo.local")).first()
+        if guest is not None and is_user_account_active(guest):
+            return Caller(kind="user", user=guest)
 
     if auth_mode == "exe":
         edge_secret = request.headers.get("X-Edge-Auth", "")
@@ -96,7 +122,7 @@ def resolve_caller(
         if not email:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing X-ExeDev-Email header")
         user = session.exec(select(UserAccount).where(UserAccount.email == email)).first()
-        if user is None:
+        if user is None or not is_user_account_active(user):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No membership for this exe.dev account")
         if not is_global_facilitator(user, auth_mode="exe"):
             mems = session.exec(select(ExerciseMembership).where(ExerciseMembership.user_id == user.id)).all()

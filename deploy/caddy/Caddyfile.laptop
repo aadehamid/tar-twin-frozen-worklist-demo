@@ -1,0 +1,30 @@
+{
+	admin off
+	auto_https off
+}
+
+:8000 {
+	# Local laptop edge on Docker bridge network (127.0.0.1:8000 -> container :8000).
+	# Strips exe.dev identity headers so local laptop mode never trusts client-supplied edge headers.
+	route {
+		request_header -X-Edge-Auth
+		request_header -X-ExeDev-Email
+		request_header -X-ExeDev-UserID
+
+		redir /impactweb /impactweb/ 308
+		redir /twin /twin/ 308
+
+		handle /impactweb/* {
+			reverse_proxy impactweb:8000
+		}
+
+		handle /twin/* {
+			reverse_proxy twin:8000
+		}
+
+		handle {
+			root * /srv/landing
+			file_server
+		}
+	}
+}

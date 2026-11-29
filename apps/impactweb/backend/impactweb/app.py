@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import threading
+import time
 import uuid
-from collections import defaultdict
-from datetime import datetime, timezone
+from collections import defaultdict, deque
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -19,7 +21,16 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, inspect, text
 from sqlmodel import Session, SQLModel, create_engine, select
 
-from impactweb.auth import Caller, get_membership, hash_password, issue_jwt, resolve_caller, verify_password
+from impactweb.auth import (
+    Caller,
+    as_utc,
+    get_membership,
+    hash_password,
+    is_user_account_active,
+    issue_jwt,
+    resolve_caller,
+    verify_password,
+)
 from impactweb.filter import assert_synthetic_text
 from impactweb.models import (
     ArchivedEventLog,
@@ -35,6 +46,7 @@ from impactweb.models import (
     ReviewDecision,
     TurnaroundEvent,
     UserAccount,
+    UserActivityLog,
     WorkRequest,
     WorkRequestComment,
 )
@@ -73,6 +85,17 @@ DEFAULT_CRAFT_RATES: dict[str, int] = {
 class LoginBody(BaseModel):
     email: str
     password: str
+
+
+class CreateLocalUserBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=3, max_length=200)
+    full_name: str = Field(min_length=2, max_length=200)
+    role: Literal["facilitator", "ta_manager", "planner", "source_group", "drb_member", "viewer"] = "planner"
+    source_group: Literal["fixed_equipment", "rotating", "inspection", "operations", "projects", "instrumentation"] | None = None
+    exercise_id: str = "EX-DEMO"
+    expires_in_hours: int | None = Field(default=72, ge=0, le=720)
 
 
 class CreateWorkRequestBody(BaseModel):
@@ -425,6 +448,13 @@ def _ensure_additive_columns(engine) -> None:
     additive: dict[str, list[tuple[str, str]]] = {
         "work_request": [("requires_downtime", "BOOLEAN NOT NULL DEFAULT TRUE")],
         "freeze_item": [("requires_downtime", "BOOLEAN NOT NULL DEFAULT TRUE")],
+        "user_account": [
+            ("is_revoked", "BOOLEAN NOT NULL DEFAULT FALSE"),
+            ("expires_at", "TIMESTAMP NULL"),
+            ("failed_login_attempts", "INTEGER NOT NULL DEFAULT 0"),
+            ("locked_until", "TIMESTAMP NULL"),
+            ("last_login_at", "TIMESTAMP NULL"),
+        ],
     }
     with engine.begin() as conn:
         for table_name, cols in additive.items():
@@ -464,7 +494,13 @@ def create_app(
     e_secret = edge_auth_secret or os.environ.get("EDGE_AUTH_SECRET", "")
     sync_tok = twin_sync_token or os.environ.get("TWIN_SYNC_TOKEN", "demo-twin-sync-token")
     raise_tok = twin_raise_token or os.environ.get("TWIN_RAISE_TOKEN", "demo-twin-raise-token")
+    open_access_raw = os.environ.get("DEMO_OPEN_ACCESS", "false").strip().lower() in {"1", "true", "yes"}
+    effective_open_access = bool(mode == "local" and open_access_raw)
+    disable_demo_logins = os.environ.get("DISABLE_DEMO_LOGINS", "false").strip().lower() in {"1", "true", "yes"}
     dist_dir = frontend_dist_dir or (Path(__file__).resolve().parent / "frontend")
+
+    login_attempts_lock = threading.Lock()
+    login_attempts_by_key: dict[str, deque[float]] = defaultdict(deque)
 
     connect_args = {"check_same_thread": False} if db_url.startswith("sqlite") else {}
     engine = create_engine(db_url, connect_args=connect_args)
@@ -532,6 +568,7 @@ def create_app(
             edge_auth_secret=e_secret,
             twin_sync_token=sync_tok,
             twin_raise_token=raise_tok,
+            demo_open_access=effective_open_access,
         )
 
     def _forbid_delegate_token(caller: Caller) -> None:
@@ -736,18 +773,189 @@ def create_app(
         return True
 
     @api.get("/api/v1/auth/mode")
-    def auth_mode_info() -> dict[str, str]:
-        return {"auth_mode": mode}
+    def auth_mode_info() -> dict:
+        return {
+            "auth_mode": mode,
+            "demo_open_access": effective_open_access,
+            "disable_demo_logins": disable_demo_logins,
+        }
+
+    def _log_activity(session: Session, *, user_id: str | None, email: str, action: str, detail: str = "") -> None:
+        session.add(UserActivityLog(user_id=user_id, email=email, action=action, detail=detail))
 
     @api.post("/api/v1/auth/login")
-    def login(body: LoginBody, session: Session = Depends(get_session)) -> dict:
+    def login(body: LoginBody, request: Request, session: Session = Depends(get_session)) -> dict:
         if mode == "exe":
             raise HTTPException(status_code=404, detail="Password login is disabled in AUTH_MODE=exe")
-        user = session.exec(select(UserAccount).where(UserAccount.email == body.email.strip().lower())).first()
-        if user is None or not verify_password(body.password, user.password_hash):
+        norm_email = body.email.strip().lower()
+        client_ip = request.client.host if request.client else "unknown"
+        rl_key = f"{client_ip}:{norm_email}"
+        now_mono = time.monotonic()
+        with login_attempts_lock:
+            bucket = login_attempts_by_key[rl_key]
+            while bucket and now_mono - bucket[0] > 60.0:
+                bucket.popleft()
+            if len(bucket) >= 15:
+                raise HTTPException(status_code=429, detail="Too many sign-in attempts. Please wait one minute.")
+            bucket.append(now_mono)
+            if len(login_attempts_by_key) > 512:
+                # Bound memory by dropping oldest empty/stale buckets
+                stale_keys = [k for k, dq in list(login_attempts_by_key.items()) if not dq or now_mono - dq[-1] > 60.0]
+                for k in stale_keys:
+                    login_attempts_by_key.pop(k, None)
+
+        user = session.exec(select(UserAccount).where(UserAccount.email == norm_email)).first()
+        if user is None:
             raise HTTPException(status_code=401, detail="Invalid email or password")
+
+        if disable_demo_logins and norm_email.endswith("@demo.local") and not is_global_facilitator(user, auth_mode=mode):
+            raise HTTPException(status_code=403, detail="Seeded demo logins are disabled; use your issued account.")
+
+        now_utc = datetime.now(timezone.utc)
+        if user.is_revoked:
+            raise HTTPException(status_code=403, detail="This account has been revoked.")
+        exp_utc = as_utc(user.expires_at)
+        if exp_utc is not None and exp_utc <= now_utc:
+            raise HTTPException(status_code=403, detail="This account has expired.")
+        locked_utc = as_utc(user.locked_until)
+        if locked_utc is not None and locked_utc > now_utc:
+            raise HTTPException(status_code=429, detail="Account temporarily locked after repeated failed sign-in attempts.")
+
+        if not verify_password(body.password, user.password_hash):
+            user.failed_login_attempts = int(user.failed_login_attempts or 0) + 1
+            if user.failed_login_attempts >= 5:
+                user.locked_until = now_utc + timedelta(minutes=15)
+                _log_activity(session, user_id=user.id, email=user.email, action="login_locked", detail="Locked for 15 minutes after 5 failed attempts")
+                session.add(user)
+                session.commit()
+                raise HTTPException(status_code=429, detail="Account temporarily locked after repeated failed sign-in attempts.")
+            session.add(user)
+            session.commit()
+            raise HTTPException(status_code=401, detail="Invalid email or password")
+
+        user.failed_login_attempts = 0
+        user.locked_until = None
+        user.last_login_at = now_utc
+        session.add(user)
+        _log_activity(session, user_id=user.id, email=user.email, action="login_success", detail="Local sign-in")
+        session.commit()
         token = issue_jwt(user.id, user.email, j_secret)
         return {"access_token": token, "token_type": "bearer", "user": {"id": user.id, "email": user.email, "full_name": user.full_name}}
+
+    @api.post("/api/v1/admin/local-users", status_code=201)
+    def create_local_user(
+        body: CreateLocalUserBody,
+        request: Request,
+        caller: Caller = Depends(get_caller),
+        session: Session = Depends(get_session),
+    ) -> dict:
+        actor = _require_facilitator(session, caller, body.exercise_id, request=request)
+        if body.role == "source_group" and not body.source_group:
+            raise HTTPException(status_code=422, detail="source_group role requires a source_group code")
+        try:
+            assert_synthetic_text(body.full_name)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        norm_email = body.email.strip().lower()
+        generated_password = secrets.token_urlsafe(12)
+        now_utc = datetime.now(timezone.utc)
+        expires_at = (now_utc + timedelta(hours=body.expires_in_hours)) if body.expires_in_hours is not None else None
+        if body.expires_in_hours == 0:
+            expires_at = now_utc - timedelta(seconds=1)
+
+        with locks[body.exercise_id]:
+            user = session.exec(select(UserAccount).where(UserAccount.email == norm_email)).first()
+            if user is None:
+                user = UserAccount(
+                    id=f"usr-{uuid.uuid4().hex[:8]}",
+                    email=norm_email,
+                    full_name=body.full_name.strip(),
+                    password_hash=hash_password(generated_password),
+                    is_superuser=False,
+                    is_revoked=False,
+                    expires_at=expires_at,
+                    failed_login_attempts=0,
+                    locked_until=None,
+                )
+                session.add(user)
+                session.flush()
+            else:
+                user.full_name = body.full_name.strip()
+                user.password_hash = hash_password(generated_password)
+                user.is_revoked = False
+                user.expires_at = expires_at
+                user.failed_login_attempts = 0
+                user.locked_until = None
+                session.add(user)
+
+            mem = get_membership(session, body.exercise_id, user.id)
+            sg = body.source_group if body.role == "source_group" else None
+            if mem is None:
+                session.add(ExerciseMembership(exercise_id=body.exercise_id, user_id=user.id, role=body.role, source_group=sg))
+            else:
+                mem.role = body.role
+                mem.source_group = sg
+                session.add(mem)
+
+            _log_activity(
+                session,
+                user_id=user.id,
+                email=user.email,
+                action="user_created",
+                detail=f"Issued by {actor.email} with role {body.role} on {body.exercise_id}",
+            )
+            session.commit()
+            return {
+                "user_id": user.id,
+                "email": user.email,
+                "full_name": user.full_name,
+                "role": body.role,
+                "source_group": sg,
+                "exercise_id": body.exercise_id,
+                "expires_at": expires_at.isoformat() if expires_at else None,
+                "generated_password": generated_password,
+            }
+
+    @api.post("/api/v1/admin/local-users/{user_id}/revoke")
+    def revoke_local_user(
+        user_id: str,
+        request: Request,
+        caller: Caller = Depends(get_caller),
+        session: Session = Depends(get_session),
+    ) -> dict:
+        actor = _require_facilitator(session, caller, request=request)
+        user = session.get(UserAccount, user_id)
+        if user is None:
+            raise HTTPException(status_code=404, detail="User not found")
+        if is_global_facilitator(user, auth_mode=mode):
+            raise HTTPException(status_code=409, detail="Cannot revoke a global admin account here")
+        user.is_revoked = True
+        session.add(user)
+        _log_activity(session, user_id=user.id, email=user.email, action="user_revoked", detail=f"Revoked by {actor.email}")
+        session.commit()
+        return {"user_id": user.id, "email": user.email, "is_revoked": True}
+
+    @api.get("/api/v1/admin/activity")
+    def list_user_activity(
+        request: Request,
+        limit: int = Query(default=100, ge=1, le=500),
+        caller: Caller = Depends(get_caller),
+        session: Session = Depends(get_session),
+    ) -> list[dict]:
+        _require_facilitator(session, caller, request=request)
+        rows = session.exec(select(UserActivityLog).order_by(UserActivityLog.id.desc()).limit(limit)).all()
+        return [
+            {
+                "id": r.id,
+                "user_id": r.user_id,
+                "email": r.email,
+                "action": r.action,
+                "detail": r.detail,
+                "created_at": r.created_at.isoformat(),
+            }
+            for r in rows
+        ]
 
     @api.get("/api/v1/auth/me")
     def auth_me(
@@ -934,7 +1142,7 @@ def create_app(
         rows_by_uid: dict[str, dict] = {}
         for m in mems:
             u = users.get(m.user_id)
-            if u is not None and not is_active_persisted_membership(u, m, auth_mode=mode):
+            if u is not None and (not is_user_account_active(u) or not is_active_persisted_membership(u, m, auth_mode=mode)):
                 continue
             rows_by_uid[m.user_id] = {
                 "exercise_id": m.exercise_id,

@@ -101,11 +101,22 @@ def resolve_authenticated_member(
     jwt_secret: str,
     edge_auth_secret: str,
     impactweb_client: ImpactWebClient | None,
+    demo_open_access: bool = False,
 ) -> AuthenticatedMember:
     """Authenticate caller and resolve exercise membership strictly bound to verified principal identity."""
     if auth_mode == "local":
         auth_hdr = request.headers.get("Authorization", "")
         if not auth_hdr.startswith("Bearer "):
+            if demo_open_access:
+                return AuthenticatedMember(
+                    user_id="usr-planner",
+                    email="j.planner@demo.local",
+                    full_name="J. Planner (Demo Guest)",
+                    role="planner",
+                    exercise_id=exercise_id,
+                    is_admin=False,
+                    act_as_role=None,
+                )
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
         token = auth_hdr[len("Bearer ") :].strip()
 

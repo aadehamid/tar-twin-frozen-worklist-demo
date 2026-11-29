@@ -139,3 +139,51 @@ The data lives in two places, and both are backed up:
 - **Phase 0.** Create the VM, check Docker and the proxy ports, run the forged-header spike, and run Neo4j and Postgres together to measure idle memory.
 - **Phase 7.** Edge, deploy script, CI image builds, machine token, the post-deploy port checks, backups with restore test, and the first soak test. The VM stays shared with Hamid only.
 - **Phase 8.** `AUTH_MODE=exe`, membership by email, the facilitator list, the identity-header checks, and the 15-user soak test. Only after these pass is the VM shared with the team.
+
+## 8. Local laptop hosting profile
+
+When you want to run the full Unit 200 demo on a laptop (Windows Docker Desktop, macOS Docker Desktop, or Linux) and share a temporary URL with colleagues, use `compose.local.yml` alongside `compose.yml`. Never apply `compose.local.yml` on the hosted exe.dev VM.
+
+### Starting the local laptop stack
+
+1. Copy `.env.local.example` to `.env.local` and set local passwords and tokens. Keep `.env.local` out of Git.
+2. Start all five containers bound to `127.0.0.1:8000` (plus Neo4j Browser on `127.0.0.1:7474` and Bolt on `127.0.0.1:7687`):
+   ```bash
+   docker compose -f compose.yml -f compose.local.yml --env-file .env.local up -d
+   ```
+3. Optional: pre-warm the bounded OpenRouter cache before sharing the link so repeated visitor clicks return instantly without hitting free-tier limits:
+   ```bash
+   python3 scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO
+   ```
+
+### Frictionless sharing vs hardened per-person sign-in
+
+- **Frictionless default (`DEMO_OPEN_ACCESS=true`, `AUTH_MODE=local`).** Visitors open the shared URL with no sign-in wall and land directly in IMPACT Web and the Digital Twin as an interactive non-admin planner guest (`j.planner@demo.local`). TAR Controls (`/api/v1/exercises/*/reset`, settings, clock, injects, memberships, and `/api/v1/admin/*`) stay admin-protected and return HTTP 403 until an admin signs in.
+- **Hardened per-person mode (`DEMO_OPEN_ACCESS=false`, `DISABLE_DEMO_LOGINS=true`).** Seeded `@demo.local` non-admin passwords are disabled. Admins issue per-person accounts with random passwords and expiry windows through `POST /api/v1/admin/local-users`, revoke accounts immediately through `POST /api/v1/admin/local-users/{user_id}/revoke`, and monitor logins and lockouts through `GET /api/v1/admin/activity`. Five consecutive failed sign-ins trigger a 15-minute lockout (HTTP 429).
+- **Zero impact on exe.dev.** When `AUTH_MODE=exe`, `DEMO_OPEN_ACCESS` is unconditionally ignored and anonymous requests always receive HTTP 401.
+
+### Sharing options (tunnel-agnostic `127.0.0.1:8000`)
+
+- **Cloudflare Quick Tunnel (open frictionless link, no account needed):**
+  ```bash
+  cloudflared tunnel --url http://localhost:8000
+  ```
+- **Cloudflare Protected Quick Tunnel (email one-time PIN gate, no account needed):**
+  ```bash
+  cloudflared tunnel --url http://localhost:8000 --allowed-mail "colleague@example.com"
+  ```
+- **Microsoft Dev Tunnels (Windows or macOS corporate laptops):**
+  ```bash
+  devtunnel host -p 8000 --allow-anonymous
+  ```
+  Omit `--allow-anonymous` to require Microsoft account sign-in before reaching port 8000.
+
+### Optional read-only Neo4j MCP on laptop
+
+Because `compose.local.yml` binds Bolt to `127.0.0.1:7687` on your laptop only, you can attach Neo4j's official `neo4j/mcp` server strictly in read-only mode (`--read-only`) against `bolt://127.0.0.1:7687` for local agent exploration of the Unit 200 graph:
+
+```bash
+NEO4J_URI=bolt://127.0.0.1:7687 NEO4J_USERNAME=neo4j NEO4J_PASSWORD=<local-pass> neo4j-mcp --read-only
+```
+
+Do not expose port 7687 or run Neo4j MCP against the public network on exe.dev.
