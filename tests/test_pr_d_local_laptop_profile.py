@@ -25,8 +25,6 @@ def _make_local_stack(
     auth_mode: str = "local",
     demo_open_access: bool = False,
     disable_demo_logins: bool = False,
-    trusted_proxy_hops: int = 0,
-    trusted_proxy_cidrs: str = "",
     name: str = "pr_d.db",
 ) -> tuple[TestClient, TestClient]:
     monkeypatch.setenv("AUTH_MODE", auth_mode)
@@ -34,8 +32,6 @@ def _make_local_stack(
     monkeypatch.setenv("EDGE_AUTH_SECRET", "edge-pr-d-test")
     monkeypatch.setenv("DEMO_OPEN_ACCESS", "true" if demo_open_access else "false")
     monkeypatch.setenv("DISABLE_DEMO_LOGINS", "true" if disable_demo_logins else "false")
-    monkeypatch.setenv("TRUSTED_PROXY_HOPS", str(trusted_proxy_hops))
-    monkeypatch.setenv("TRUSTED_PROXY_CIDRS", trusted_proxy_cidrs)
     monkeypatch.setenv("FACILITATOR_EMAILS", "tar.lead@demo.local,facilitator@demo.local")
     db_path = tmp_path / name
     iw_app = create_impactweb_app(
@@ -258,27 +254,52 @@ def test_hardened_local_auth_disables_demo_logins_and_enforces_expiry_revoke_loc
     assert r_lock_u.status_code == 201
     lock_uid = r_lock_u.json()["user_id"]
     lock_pw = r_lock_u.json()["generated_password"]
-    # With default TRUSTED_PROXY_HOPS=0, rotating forged X-Forwarded-For headers CANNOT evade the 5-attempt throttle
+    # Rotating ANY X-Forwarded-For slot (leading, client slot, or CF-Connecting-IP) CANNOT evade the 15-minute throttle
     for idx in range(5):
         r_bad = iw.post(
             "/api/v1/auth/login",
             json={"email": "lockout.guest@example.test", "password": "wrong-password"},
-            headers={"X-Forwarded-For": f"198.51.100.{idx + 1}, 172.18.0.1"},
+            headers={
+                "X-Forwarded-For": f"198.51.100.{idx + 1}, 203.0.113.{55 + idx}, 172.18.0.1",
+                "CF-Connecting-IP": f"203.0.113.{55 + idx}",
+            },
         )
         assert r_bad.status_code in {401, 429}
-    # 6th attempt even with a new forged X-Forwarded-For and the correct password is throttled with 429
+    # 6th attempt even with brand-new X-Forwarded-For client slot and the real password is throttled with 429
     r_locked = iw.post(
         "/api/v1/auth/login",
         json={"email": "lockout.guest@example.test", "password": lock_pw},
-        headers={"X-Forwarded-For": "198.51.100.99, 172.18.0.1"},
+        headers={
+            "X-Forwarded-For": "198.51.100.99, 203.0.113.200, 172.18.0.1",
+            "CF-Connecting-IP": "203.0.113.200",
+        },
     )
     assert r_locked.status_code == 429
+    assert int(r_locked.headers.get("Retry-After", "0")) > 60
 
-    # Global admin can explicitly unlock the throttled client immediately
+    # Global admin can explicitly unlock the throttled account immediately
     r_unlock = iw.post(f"/api/v1/admin/local-users/{lock_uid}/unlock", headers=fac_hdr)
     assert r_unlock.status_code == 200
     assert r_unlock.json()["cleared_clients"] >= 1
     assert iw.post("/api/v1/auth/login", json={"email": "lockout.guest@example.test", "password": lock_pw}).status_code == 200
+
+    # Global facilitator accounts throttle failed attempts regardless of rotated headers using a short bounded
+    # progressive cooldown (<= 30s Retry-After) instead of a 15-minute lockout, and unlock clears immediately.
+    for idx in range(5):
+        r_fac_bad = iw.post(
+            "/api/v1/auth/login",
+            json={"email": "facilitator@demo.local", "password": "bad-guess"},
+            headers={"X-Forwarded-For": f"198.51.100.{idx + 1}, 203.0.113.{55 + idx}, 172.18.0.1"},
+        )
+        assert r_fac_bad.status_code in {401, 429}
+    r_fac_throttled = iw.post(
+        "/api/v1/auth/login",
+        json={"email": "facilitator@demo.local", "password": "demo-pass-2028"},
+        headers={"X-Forwarded-For": "198.51.100.9, 203.0.113.56, 172.18.0.1"},
+    )
+    assert r_fac_throttled.status_code == 429
+    retry_after = int(r_fac_throttled.headers.get("Retry-After", "0"))
+    assert 1 <= retry_after <= 30
 
     # Activity log records logins, creations, revocations, lockouts, and unlocks
     act = iw.get("/api/v1/admin/activity", headers=fac_hdr).json()
@@ -286,133 +307,80 @@ def test_hardened_local_auth_disables_demo_logins_and_enforces_expiry_revoke_loc
     assert {"user_created", "login_success", "user_revoked", "login_locked", "user_unlocked"} <= actions
 
 
-def test_trusted_proxy_hops_blocks_forged_xff_and_isolates_remote_attackers_from_facilitator(
+def test_demo_open_access_enforces_impactweb_membership_and_revocation_in_twin_planning_mode(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """Strict TRUSTED_PROXY_CIDRS + TRUSTED_PROXY_HOPS ignores untrusted peers and forged leading XFF hops while isolating remote attackers."""
-    # Case 0: Untrusted peer (even with TRUSTED_PROXY_HOPS=2) when peer is NOT in TRUSTED_PROXY_CIDRS MUST ignore XFF completely
-    iw0, _ = _make_local_stack(
+    """In DEMO_OPEN_ACCESS=true, Twin verifies real IMPACT Web membership and revocation on planning exercises across sync, review, and cut-line."""
+    iw, twin = _make_local_stack(
         tmp_path,
         monkeypatch,
         auth_mode="local",
-        demo_open_access=False,
+        demo_open_access=True,
         disable_demo_logins=False,
-        trusted_proxy_hops=2,
-        trusted_proxy_cidrs="172.18.0.1/32",  # does NOT allowlist TestClient peer ("testclient") or 192.168.1.50
-        name="untrusted_peer.db",
+        name="twin_planning_open.db",
     )
-    for idx in range(5):
-        r_bad = iw0.post(
-            "/api/v1/auth/login",
-            json={"email": "j.planner@demo.local", "password": "wrong-password"},
-            headers={"X-Forwarded-For": f"203.0.113.{idx + 10}, 172.18.0.1"},
-        )
-        assert r_bad.status_code in {401, 429}
+    fac_tok = iw.post("/api/v1/auth/login", json={"email": "facilitator@demo.local", "password": "demo-pass-2028"}).json()["access_token"]
+    fac_hdr = {"Authorization": f"Bearer {fac_tok}"}
+
+    # Create a planning-mode exercise where j.planner@demo.local is NOT yet a member
+    r_ex = iw.post(
+        "/api/v1/exercises",
+        json={"id": "EX-PLAN-OPEN", "name": "Planning Isolation Test", "mode": "planning"},
+        headers=fac_hdr,
+    )
+    assert r_ex.status_code == 201, r_ex.text
+
+    # Anonymous DEMO_OPEN_ACCESS visitor MUST get 403 (not member) on auth/me, sync, matching review, and cut-line save!
+    assert twin.get("/api/v1/auth/me?exercise_id=EX-PLAN-OPEN").status_code == 403
+    assert twin.post("/api/v1/sync?exercise_id=EX-PLAN-OPEN").status_code == 403
     assert (
-        iw0.post(
-            "/api/v1/auth/login",
-            json={"email": "j.planner@demo.local", "password": "demo-pass-2028"},
-            headers={"X-Forwarded-For": "203.0.113.99, 172.18.0.1"},
+        twin.post(
+            "/api/v1/matching/review/WR-001?exercise_id=EX-PLAN-OPEN",
+            json={"action": "accept", "reason": "unauthorized"},
         ).status_code
-        == 429
+        == 403
+    )
+    assert (
+        twin.post(
+            "/api/v1/cut-line/evaluate",
+            json={"exercise_id": "EX-PLAN-OPEN", "budget_usd": 4500000, "save_name": "unauth-opt"},
+        ).status_code
+        == 403
     )
 
-    # Case 1: Explicitly allowlisted proxy with TRUSTED_PROXY_HOPS=1 MUST NOT fall back to forged leading public IPs
-    iw1, _ = _make_local_stack(
-        tmp_path,
-        monkeypatch,
-        auth_mode="local",
-        demo_open_access=False,
-        disable_demo_logins=False,
-        trusted_proxy_hops=1,
-        trusted_proxy_cidrs="testclient,172.18.0.1/32",
-        name="hops1.db",
+    # Now add j.planner@demo.local as a planner member to EX-PLAN-OPEN (starts in candidate_list)
+    r_add = iw.post(
+        "/api/v1/exercises/EX-PLAN-OPEN/memberships",
+        json={"email": "j.planner@demo.local", "role": "planner"},
+        headers=fac_hdr,
     )
-    for idx in range(5):
-        r_bad = iw1.post(
-            "/api/v1/auth/login",
-            json={"email": "j.planner@demo.local", "password": "wrong-password"},
-            headers={"X-Forwarded-For": f"198.51.100.{idx + 10}, 172.18.0.1"},
-        )
-        assert r_bad.status_code in {401, 429}
-    assert (
-        iw1.post(
-            "/api/v1/auth/login",
-            json={"email": "j.planner@demo.local", "password": "demo-pass-2028"},
-            headers={"X-Forwarded-For": "198.51.100.77, 172.18.0.1"},
-        ).status_code
-        == 429
-    )
+    assert r_add.status_code in {200, 201}, r_add.text
 
-    # Case 2: Explicitly allowlisted 2-hop proxy chain (Tunnel appending client IP -> local Caddy appending 172.18.0.1)
-    iw2, _ = _make_local_stack(
-        tmp_path,
-        monkeypatch,
-        auth_mode="local",
-        demo_open_access=False,
-        disable_demo_logins=True,
-        trusted_proxy_hops=2,
-        trusted_proxy_cidrs="testclient,172.18.0.1/32",
-        name="hops2.db",
+    # Now anonymous DEMO_OPEN_ACCESS visitor IS verified as a real planner member on EX-PLAN-OPEN:
+    # auth/me, sync, and cut-line save all succeed (never 401!)
+    me = twin.get("/api/v1/auth/me?exercise_id=EX-PLAN-OPEN")
+    assert me.status_code == 200, me.text
+    assert me.json()["role"] == "planner"
+    assert me.json()["is_admin"] is False
+    r_sync = twin.post("/api/v1/sync?exercise_id=EX-PLAN-OPEN")
+    assert r_sync.status_code == 200, r_sync.text
+    r_cut = twin.post(
+        "/api/v1/cut-line/evaluate",
+        json={"exercise_id": "EX-PLAN-OPEN", "budget_usd": 4500000, "save_name": "open-planner-opt"},
     )
-    for idx in range(5):
-        r_att = iw2.post(
-            "/api/v1/auth/login",
-            json={"email": "facilitator@demo.local", "password": "bad-guess"},
-            headers={"X-Forwarded-For": f"198.51.100.{idx + 1}, 203.0.113.55, 172.18.0.1"},
-        )
-        assert r_att.status_code in {401, 429}
-    # Even with a brand-new forged leading IP, 203.0.113.55 remains throttled (429)
-    assert (
-        iw2.post(
-            "/api/v1/auth/login",
-            json={"email": "facilitator@demo.local", "password": "demo-pass-2028"},
-            headers={"X-Forwarded-For": "198.51.100.250, 203.0.113.55, 172.18.0.1"},
-        ).status_code
-        == 429
-    )
-    # Local laptop presenter (direct or via local Caddy only) is unaffected and signs in cleanly (200)
-    assert (
-        iw2.post(
-            "/api/v1/auth/login",
-            json={"email": "facilitator@demo.local", "password": "demo-pass-2028"},
-            headers={"X-Forwarded-For": "172.18.0.1"},
-        ).status_code
-        == 200
-    )
-    assert iw2.post("/api/v1/auth/login", json={"email": "facilitator@demo.local", "password": "demo-pass-2028"}).status_code == 200
+    assert r_cut.status_code == 200, r_cut.text
 
-    # Underspecified chain (<2 hops) or untrusted trailing hop under TRUSTED_PROXY_HOPS=2 MUST fall back to direct peer
-    # so rotating forged XFF values cannot evade throttling.
-    iw2_short, _ = _make_local_stack(
-        tmp_path,
-        monkeypatch,
-        auth_mode="local",
-        demo_open_access=False,
-        disable_demo_logins=False,
-        trusted_proxy_hops=2,
-        trusted_proxy_cidrs="testclient,172.18.0.1/32",
-        name="hops2_short.db",
-    )
-    for idx in range(5):
-        hdr = (
-            {"X-Forwarded-For": f"203.0.113.{idx + 1}"}
-            if idx < 3
-            else {"X-Forwarded-For": f"198.51.100.{idx + 1}, 203.0.113.{idx + 20}"}
-        )
-        r_bad = iw2_short.post(
-            "/api/v1/auth/login",
-            json={"email": "j.planner@demo.local", "password": "wrong-password"},
-            headers=hdr,
-        )
-        assert r_bad.status_code in {401, 429}
+    # Revoking usr-planner immediately blocks anonymous DEMO_OPEN_ACCESS calls in Twin with 403!
+    r_rev = iw.post("/api/v1/admin/local-users/usr-planner/revoke", headers=fac_hdr)
+    assert r_rev.status_code == 200, r_rev.text
+    assert twin.get("/api/v1/auth/me?exercise_id=EX-PLAN-OPEN").status_code == 403
+    assert twin.post("/api/v1/sync?exercise_id=EX-PLAN-OPEN").status_code == 403
     assert (
-        iw2_short.post(
-            "/api/v1/auth/login",
-            json={"email": "j.planner@demo.local", "password": "demo-pass-2028"},
-            headers={"X-Forwarded-For": "203.0.113.222"},
+        twin.post(
+            "/api/v1/cut-line/evaluate",
+            json={"exercise_id": "EX-PLAN-OPEN", "budget_usd": 4500000, "save_name": "revoked-opt"},
         ).status_code
-        == 429
+        == 403
     )
 
 

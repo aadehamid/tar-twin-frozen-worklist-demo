@@ -402,6 +402,7 @@ def create_app(
                         jwt_secret=j_secret,
                         edge_auth_secret=e_secret,
                         impactweb_client=iw_cli,
+                        demo_open_access=effective_open_access,
                     )
                     if member.effective_role not in {"admin_all", "facilitator", "ta_manager", "planner"}:
                         raise HTTPException(
@@ -543,6 +544,7 @@ def create_app(
                     jwt_secret=j_secret,
                     edge_auth_secret=e_secret,
                     impactweb_client=iw_cli,
+                    demo_open_access=effective_open_access,
                 )
                 if member.effective_role not in {"admin_all", "planner", "ta_manager"}:
                     raise HTTPException(
