@@ -144,14 +144,16 @@ The data lives in two places, and both are backed up:
 
 When you want to run the full Unit 200 demo on a laptop (Windows Docker Desktop, macOS Docker Desktop, or Linux) and share a temporary URL with colleagues, use `compose.local.yml` alongside `compose.yml`. Never apply `compose.local.yml` on the hosted exe.dev VM.
 
-### Starting the local laptop stack
+### Starting the local laptop stack (Windows, macOS, or Linux)
 
-1. Copy `.env.local.example` to `.env.local` and set local passwords and tokens. Keep `.env.local` out of Git.
-2. Start all five containers bound to `127.0.0.1:8000` (plus Neo4j Browser on `127.0.0.1:7474` and Bolt on `127.0.0.1:7687`):
+1. Ensure Docker Desktop is running (on Windows, use the default WSL2 Linux container backend). `.gitattributes` keeps `Caddyfile.laptop`, `.env.local.example`, and Compose files LF-clean on Windows checkouts.
+2. Copy `.env.local.example` to `.env.local` (`Copy-Item .env.local.example .env.local` in Windows PowerShell, or `cp .env.local.example .env.local` in bash) and replace the placeholder local passwords and tokens. Keep `.env.local` out of Git.
+3. Build and start all five containers bound to `127.0.0.1:8000` (plus Neo4j Browser on `127.0.0.1:7474` and Bolt on `127.0.0.1:7687`). Passing `--build` on the first run builds locally from source without needing a GitHub Container Registry login:
    ```bash
-   docker compose -f compose.yml -f compose.local.yml --env-file .env.local up -d
+   docker compose -f compose.yml -f compose.local.yml --env-file .env.local up -d --build
    ```
-3. Optional: pre-warm the bounded OpenRouter cache before sharing the link so repeated visitor clicks return instantly without hitting free-tier limits:
+   After the first `--build`, the images live in Docker Desktop's local cache. With `DECIDER_API_KEY` left blank, the stack starts and runs completely offline (rules-only matching plus the in-browser Relate WASM graph) using `docker compose -f compose.yml -f compose.local.yml --env-file .env.local up -d`.
+4. Optional: pre-warm the bounded OpenRouter cache before sharing the link so repeated visitor clicks return instantly without hitting free-tier limits (use `python` instead of `python3` on Windows PowerShell):
    ```bash
    python3 scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO
    ```

@@ -1,0 +1,263 @@
+name: Laptop and Windows Smoke
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-native-smoke:
+    name: Windows native, Compose config & Cloudflare tunnel (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Verify LF line endings on Windows checkout
+        shell: pwsh
+        run: |
+          foreach ($path in @("deploy/caddy/Caddyfile.laptop", ".env.local.example", "compose.local.yml")) {
+            $bytes = [System.IO.File]::ReadAllBytes($path)
+            $hasCr = $bytes -contains 13
+            if ($hasCr) { throw "$path contains CR bytes after Windows checkout" }
+            Write-Host "[ok] $path has clean LF line endings"
+          }
+
+      - name: Validate local Docker Compose config on Windows PowerShell
+        shell: pwsh
+        run: |
+          Copy-Item .env.local.example .env.local
+          $cfg = docker compose --env-file .env.local -f compose.yml -f compose.local.yml config
+          if ($LASTEXITCODE -ne 0) { throw "docker compose config failed" }
+          $cfgText = $cfg -join "`n"
+          if ($cfgText -notmatch "Caddyfile\.laptop") { throw "Caddyfile.laptop missing from merged config" }
+          if ($cfgText -notmatch "DEMO_OPEN_ACCESS") { throw "DEMO_OPEN_ACCESS missing from merged config" }
+          if ($cfgText -notmatch 'published:\s*"8000"') { throw "Port 8000 missing from merged config" }
+          Remove-Item .env.local
+          Write-Host "[ok] Windows docker compose local config validated"
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build IMPACT Web frontend on Windows
+        working-directory: apps/impactweb/frontend
+        shell: pwsh
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+
+      - name: Build Twin frontend on Windows
+        working-directory: apps/twin/frontend
+        shell: pwsh
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Run core backend pytest suites natively on Windows
+        shell: pwsh
+        run: |
+          uv run --no-project --python 3.12 `
+            --with pydexpi==2.1.0 --with lxml --with pydantic --with pyshacl --with rdflib `
+            --with fastapi --with sqlmodel --with httpx --with rapidfuzz --with hypothesis --with pytest `
+            python -m pytest -p no:cacheprovider -v `
+            tests/test_pr_d_local_laptop_profile.py `
+            tests/test_pr_e_slide_alignment.py `
+            tests/test_pr_a_realism_roles_cache.py `
+            tests/test_pr_b_workshop_capabilities.py `
+            tests/test_pr_c_graph_and_adhoc_cypher.py
+
+      - name: Download cloudflared for Windows Quick Tunnel check
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -OutFile "$env:RUNNER_TEMP\cloudflared.exe"
+          & "$env:RUNNER_TEMP\cloudflared.exe" --version
+
+      - name: Run live offline IMPACT Web + Twin + Cloudflare Quick Tunnel smoke test on Windows
+        shell: pwsh
+        run: |
+          uv run --no-project --python 3.12 `
+            --with pydexpi==2.1.0 --with lxml --with pydantic --with pyshacl --with rdflib `
+            --with fastapi --with "uvicorn[standard]" --with sqlmodel --with httpx --with rapidfuzz `
+            python scripts/windows_native_smoke.py --cloudflared-bin "$env:RUNNER_TEMP\cloudflared.exe"
+
+  laptop-compose-stack-smoke:
+    name: Full 5-container local laptop stack & Cloudflare tunnel (Linux Docker / WSL2 parity)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Prepare secret-free offline .env.local and boot full 5-container stack
+        run: |
+          cp .env.local.example .env.local
+          docker compose -f compose.yml -f compose.local.yml --env-file .env.local up -d --build
+          docker compose -f compose.yml -f compose.local.yml --env-file .env.local ps
+
+      - name: Install cloudflared for ephemeral Quick Tunnel verification
+        run: |
+          curl -fsSL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64" -o "$RUNNER_TEMP/cloudflared"
+          chmod +x "$RUNNER_TEMP/cloudflared"
+          "$RUNNER_TEMP/cloudflared" --version
+
+      - name: Verify full offline 5-container flow and Cloudflare Quick Tunnel end-to-end
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess, tempfile, time, urllib.error, urllib.request
+          from pathlib import Path
+
+          def req(url, method="GET", payload=None, headers=None, timeout=20.0):
+              data = json.dumps(payload).encode("utf-8") if payload is not None else None
+              hdrs = dict(headers or {})
+              if data is not None:
+                  hdrs["Content-Type"] = "application/json"
+              r = urllib.request.Request(url, data=data, headers=hdrs, method=method)
+              try:
+                  with urllib.request.urlopen(r, timeout=timeout) as resp:
+                      return resp.status, resp.read().decode("utf-8")
+              except urllib.error.HTTPError as exc:
+                  return exc.code, exc.read().decode("utf-8", errors="replace")
+
+          deadline = time.monotonic() + 120
+          while time.monotonic() < deadline:
+              try:
+                  s1, _ = req("http://127.0.0.1:8000/impactweb/api/v1/utils/health-check/")
+                  s2, _ = req("http://127.0.0.1:8000/twin/api/v1/utils/health-check/")
+                  if s1 == 200 and s2 == 200:
+                      break
+              except Exception:
+                  pass
+              time.sleep(2)
+          else:
+              raise TimeoutError("Local laptop stack did not become healthy on 127.0.0.1:8000")
+
+          # 1. Landing page + SPAs through Caddyfile.laptop
+          assert req("http://127.0.0.1:8000/")[0] == 200
+          assert req("http://127.0.0.1:8000/impactweb/")[0] == 200
+          assert req("http://127.0.0.1:8000/twin/")[0] == 200
+          assert req("http://127.0.0.1:7474/")[0] == 200
+
+          # 2. Frictionless local open access + spoofed exe.dev headers stripped by Caddyfile.laptop
+          s_mode, mode_txt = req("http://127.0.0.1:8000/impactweb/api/v1/auth/mode")
+          assert s_mode == 200 and json.loads(mode_txt)["demo_open_access"] is True
+          s_me, me_txt = req(
+              "http://127.0.0.1:8000/impactweb/api/v1/auth/me",
+              headers={"X-ExeDev-Email": "facilitator@demo.local", "X-Edge-Auth": "change-me-local-edge-secret"},
+          )
+          me = json.loads(me_txt)
+          assert s_me == 200 and me["email"] == "j.planner@demo.local" and me["is_admin"] is False
+          assert req("http://127.0.0.1:8000/impactweb/api/v1/admin/activity")[0] == 403
+
+          # 3. Read-only default + live Neo4j sync + bundle validation + Pilot Measures + P6/EPCC context
+          s_ex, ex_txt = req("http://127.0.0.1:8000/impactweb/api/v1/exercises/EX-DEMO")
+          assert s_ex == 200 and json.loads(ex_txt)["twin_write_through"] is False
+          assert req("http://127.0.0.1:8000/twin/api/v1/sync?exercise_id=EX-DEMO", method="POST")[0] == 200
+
+          s_cl, cl_txt = req("http://127.0.0.1:8000/twin/api/v1/clusters?exercise_id=EX-DEMO")
+          cl = json.loads(cl_txt)
+          first = (cl["isolation_clusters"] + cl["scaffold_clusters"] + cl["access_clusters"])[0]
+          assert s_cl == 200 and first["validation_status"] == "pending"
+
+          s_val, val_txt = req(
+              f"http://127.0.0.1:8000/twin/api/v1/clusters/{first['id']}/validate?exercise_id=EX-DEMO",
+              method="POST",
+              payload={"decision": "confirm", "note": "Compose laptop smoke"},
+          )
+          assert s_val == 200 and json.loads(val_txt)["validation_status"] == "confirmed"
+
+          s_kpi, kpi_txt = req("http://127.0.0.1:8000/twin/api/v1/kpis?exercise_id=EX-DEMO")
+          kpi = json.loads(kpi_txt)
+          assert s_kpi == 200 and kpi["twin_write_through"] is False
+          assert kpi["confirmed_shared_hours_saved"] == int(first["shared_hours"])
+
+          s_ctx, ctx_txt = req("http://127.0.0.1:8000/twin/api/v1/plant/equipment/E-201B/context?exercise_id=EX-DEMO")
+          ctx = json.loads(ctx_txt)
+          assert s_ctx == 200 and ctx["p6_schedule_history"]["provenance"] == "SYNTHETIC"
+
+          # 4. Warmup script against live Caddy edge
+          subprocess.run(
+              ["python3", "scripts/warmup_ai_cache.py", "--base-url", "http://127.0.0.1:8000", "--exercise-id", "EX-DEMO"],
+              check=True,
+          )
+
+          # 5. Ephemeral Cloudflare Quick Tunnel end-to-end test against Caddy :8000
+          cf_bin = str(Path(os.environ["RUNNER_TEMP"]) / "cloudflared")
+          with tempfile.TemporaryDirectory(prefix="cf_compose_") as td:
+              cf_log = Path(td) / "cloudflared.log"
+              with cf_log.open("wb") as cf_fh:
+                  cf_proc = subprocess.Popen(
+                      [cf_bin, "tunnel", "--no-autoupdate", "--protocol", "http2", "--url", "http://127.0.0.1:8000"],
+                      stdout=cf_fh,
+                      stderr=subprocess.STDOUT,
+                  )
+                  try:
+                      url_re = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
+                      tunnel_url = None
+                      t_deadline = time.monotonic() + 45
+                      while time.monotonic() < t_deadline:
+                          if cf_proc.poll() is not None:
+                              raise RuntimeError(f"cloudflared exited early ({cf_proc.returncode})")
+                          m = url_re.search(cf_log.read_text(encoding="utf-8", errors="replace"))
+                          if m:
+                              tunnel_url = m.group(0)
+                              break
+                          time.sleep(0.5)
+                      assert tunnel_url, "cloudflared did not publish a trycloudflare.com URL"
+                      print(f"[ok] Ephemeral Cloudflare Quick Tunnel URL: {tunnel_url}")
+
+                      prop_deadline = time.monotonic() + 45
+                      last_err = ""
+                      while time.monotonic() < prop_deadline:
+                          try:
+                              code, _ = req(f"{tunnel_url}/", timeout=10.0)
+                              if code == 200:
+                                  break
+                              last_err = f"HTTP {code}"
+                          except Exception as exc:
+                              last_err = str(exc)
+                          time.sleep(2.0)
+                      else:
+                          raise TimeoutError(f"Cloudflare Quick Tunnel did not become reachable: {last_err}")
+
+                      assert req(f"{tunnel_url}/impactweb/")[0] == 200
+                      assert req(f"{tunnel_url}/twin/")[0] == 200
+                      s_rm, rm_txt = req(f"{tunnel_url}/impactweb/api/v1/auth/me")
+                      rm = json.loads(rm_txt)
+                      assert s_rm == 200 and rm["email"] == "j.planner@demo.local" and rm["is_admin"] is False
+                      assert req(f"{tunnel_url}/impactweb/api/v1/admin/activity")[0] == 403
+                      s_rk, rk_txt = req(f"{tunnel_url}/twin/api/v1/kpis?exercise_id=EX-DEMO")
+                      assert s_rk == 200 and json.loads(rk_txt)["confirmed_shared_hours_saved"] == int(first["shared_hours"])
+                      print("CLOUDFLARE_QUICK_TUNNEL_5CONTAINER_PASSED")
+                  finally:
+                      if cf_proc.poll() is None:
+                          cf_proc.terminate()
+                          try:
+                              cf_proc.wait(timeout=10)
+                          except subprocess.TimeoutExpired:
+                              cf_proc.kill()
+
+          print("FULL_LAPTOP_COMPOSE_SMOKE_PASSED")
+          PY
+
+      - name: Tear down stack and capture logs on failure
+        if: always()
+        run: |
+          if [ "${{ job.status }}" != "success" ]; then
+            docker compose -f compose.yml -f compose.local.yml --env-file .env.local logs --tail=80 || true
+          fi
+          docker compose -f compose.yml -f compose.local.yml --env-file .env.local down -v || true
+          rm -f .env.local
