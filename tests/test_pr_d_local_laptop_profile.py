@@ -382,6 +382,39 @@ def test_trusted_proxy_hops_blocks_forged_xff_and_isolates_remote_attackers_from
     )
     assert iw2.post("/api/v1/auth/login", json={"email": "facilitator@demo.local", "password": "demo-pass-2028"}).status_code == 200
 
+    # Underspecified chain (<2 hops) or untrusted trailing hop under TRUSTED_PROXY_HOPS=2 MUST fall back to direct peer
+    # so rotating forged XFF values cannot evade throttling.
+    iw2_short, _ = _make_local_stack(
+        tmp_path,
+        monkeypatch,
+        auth_mode="local",
+        demo_open_access=False,
+        disable_demo_logins=False,
+        trusted_proxy_hops=2,
+        trusted_proxy_cidrs="testclient,172.18.0.1/32",
+        name="hops2_short.db",
+    )
+    for idx in range(5):
+        hdr = (
+            {"X-Forwarded-For": f"203.0.113.{idx + 1}"}
+            if idx < 3
+            else {"X-Forwarded-For": f"198.51.100.{idx + 1}, 203.0.113.{idx + 20}"}
+        )
+        r_bad = iw2_short.post(
+            "/api/v1/auth/login",
+            json={"email": "j.planner@demo.local", "password": "wrong-password"},
+            headers=hdr,
+        )
+        assert r_bad.status_code in {401, 429}
+    assert (
+        iw2_short.post(
+            "/api/v1/auth/login",
+            json={"email": "j.planner@demo.local", "password": "demo-pass-2028"},
+            headers={"X-Forwarded-For": "203.0.113.222"},
+        ).status_code
+        == 429
+    )
+
 
 def test_local_profile_files_and_additive_user_migration_exist_without_secrets(tmp_path: Path):
     """compose.local.yml, .env.local.example, and scripts/warmup_ai_cache.py exist, stay secret-free, and legacy user_account migrates cleanly."""

@@ -550,16 +550,15 @@ def create_app(
                 hops.append(ipaddress.ip_address(raw_hop))
             except ValueError:
                 return f"peer:{peer_ip}"
-        if not hops:
+        if len(hops) < trusted_proxy_hops:
             return f"peer:{peer_ip}"
-        # Walk strictly at most trusted_proxy_hops from the right: discard at most (trusted_proxy_hops - 1)
-        # explicitly allowlisted proxy hops and stop at the first untrusted address so forged entries are ignored.
-        idx = len(hops) - 1
-        hops_walked = 1
-        while idx > 0 and hops_walked < trusted_proxy_hops and _is_trusted_proxy_ip(hops[idx]):
-            idx -= 1
-            hops_walked += 1
-        return f"xff:{hops[idx]}"
+        # Require the exact configured trailing trusted proxy chain before trusting hops[-trusted_proxy_hops].
+        # If the chain is underspecified or any trailing hop is untrusted, fall back to the direct peer identity.
+        if trusted_proxy_hops > 1:
+            trailing_proxies = hops[-(trusted_proxy_hops - 1) :]
+            if not all(_is_trusted_proxy_ip(addr) for addr in trailing_proxies):
+                return f"peer:{peer_ip}"
+        return f"xff:{hops[-trusted_proxy_hops]}"
 
     connect_args = {"check_same_thread": False} if db_url.startswith("sqlite") else {}
     engine = create_engine(db_url, connect_args=connect_args)
