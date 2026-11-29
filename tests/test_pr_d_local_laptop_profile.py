@@ -410,6 +410,9 @@ def test_local_profile_files_and_additive_user_migration_exist_without_secrets(t
     wf_txt = win_workflow.read_text(encoding="utf-8")
     assert "windows-latest" in wf_txt
     assert "compose.local.yml" in wf_txt
+    import re
+    for test_rel in re.findall(r"tests/[A-Za-z0-9_./-]+\.py", wf_txt):
+        assert (REPO_ROOT / test_rel).is_file(), f"Workflow references missing test file: {test_rel}"
 
     cl_txt = compose_local.read_text(encoding="utf-8")
     assert "DEMO_OPEN_ACCESS" in cl_txt

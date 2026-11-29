@@ -76,7 +76,7 @@ jobs:
             tests/test_pr_e_slide_alignment.py `
             tests/test_pr_a_realism_roles_cache.py `
             tests/test_pr_b_workshop_capabilities.py `
-            tests/test_pr_c_nvl_and_adhoc.py
+            tests/test_pr_c_graph_and_adhoc_cypher.py
 
       - name: Download cloudflared for Windows Quick Tunnel check
         shell: pwsh
