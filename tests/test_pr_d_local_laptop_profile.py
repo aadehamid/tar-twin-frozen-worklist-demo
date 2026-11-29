@@ -26,6 +26,7 @@ def _make_local_stack(
     demo_open_access: bool = False,
     disable_demo_logins: bool = False,
     trusted_proxy_hops: int = 0,
+    trusted_proxy_cidrs: str = "",
     name: str = "pr_d.db",
 ) -> tuple[TestClient, TestClient]:
     monkeypatch.setenv("AUTH_MODE", auth_mode)
@@ -34,6 +35,7 @@ def _make_local_stack(
     monkeypatch.setenv("DEMO_OPEN_ACCESS", "true" if demo_open_access else "false")
     monkeypatch.setenv("DISABLE_DEMO_LOGINS", "true" if disable_demo_logins else "false")
     monkeypatch.setenv("TRUSTED_PROXY_HOPS", str(trusted_proxy_hops))
+    monkeypatch.setenv("TRUSTED_PROXY_CIDRS", trusted_proxy_cidrs)
     monkeypatch.setenv("FACILITATOR_EMAILS", "tar.lead@demo.local,facilitator@demo.local")
     db_path = tmp_path / name
     iw_app = create_impactweb_app(
@@ -287,8 +289,35 @@ def test_hardened_local_auth_disables_demo_logins_and_enforces_expiry_revoke_loc
 def test_trusted_proxy_hops_blocks_forged_xff_and_isolates_remote_attackers_from_facilitator(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """Strict right-to-left TRUSTED_PROXY_HOPS ignores forged leading XFF hops and isolates remote attackers from the local facilitator."""
-    # Case 1: TRUSTED_PROXY_HOPS=1 (single proxy appending internal hop) MUST NOT fall back to forged leading public IPs
+    """Strict TRUSTED_PROXY_CIDRS + TRUSTED_PROXY_HOPS ignores untrusted peers and forged leading XFF hops while isolating remote attackers."""
+    # Case 0: Untrusted peer (even with TRUSTED_PROXY_HOPS=2) when peer is NOT in TRUSTED_PROXY_CIDRS MUST ignore XFF completely
+    iw0, _ = _make_local_stack(
+        tmp_path,
+        monkeypatch,
+        auth_mode="local",
+        demo_open_access=False,
+        disable_demo_logins=False,
+        trusted_proxy_hops=2,
+        trusted_proxy_cidrs="172.18.0.1/32",  # does NOT allowlist TestClient peer ("testclient") or 192.168.1.50
+        name="untrusted_peer.db",
+    )
+    for idx in range(5):
+        r_bad = iw0.post(
+            "/api/v1/auth/login",
+            json={"email": "j.planner@demo.local", "password": "wrong-password"},
+            headers={"X-Forwarded-For": f"203.0.113.{idx + 10}, 172.18.0.1"},
+        )
+        assert r_bad.status_code in {401, 429}
+    assert (
+        iw0.post(
+            "/api/v1/auth/login",
+            json={"email": "j.planner@demo.local", "password": "demo-pass-2028"},
+            headers={"X-Forwarded-For": "203.0.113.99, 172.18.0.1"},
+        ).status_code
+        == 429
+    )
+
+    # Case 1: Explicitly allowlisted proxy with TRUSTED_PROXY_HOPS=1 MUST NOT fall back to forged leading public IPs
     iw1, _ = _make_local_stack(
         tmp_path,
         monkeypatch,
@@ -296,6 +325,7 @@ def test_trusted_proxy_hops_blocks_forged_xff_and_isolates_remote_attackers_from
         demo_open_access=False,
         disable_demo_logins=False,
         trusted_proxy_hops=1,
+        trusted_proxy_cidrs="testclient,172.18.0.1/32",
         name="hops1.db",
     )
     for idx in range(5):
@@ -314,7 +344,7 @@ def test_trusted_proxy_hops_blocks_forged_xff_and_isolates_remote_attackers_from
         == 429
     )
 
-    # Case 2: TRUSTED_PROXY_HOPS=2 (Tunnel appending client IP -> local Caddy appending Docker bridge IP)
+    # Case 2: Explicitly allowlisted 2-hop proxy chain (Tunnel appending client IP -> local Caddy appending 172.18.0.1)
     iw2, _ = _make_local_stack(
         tmp_path,
         monkeypatch,
@@ -322,6 +352,7 @@ def test_trusted_proxy_hops_blocks_forged_xff_and_isolates_remote_attackers_from
         demo_open_access=False,
         disable_demo_logins=True,
         trusted_proxy_hops=2,
+        trusted_proxy_cidrs="testclient,172.18.0.1/32",
         name="hops2.db",
     )
     for idx in range(5):

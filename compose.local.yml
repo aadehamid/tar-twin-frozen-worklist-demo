@@ -18,6 +18,7 @@ services:
       DEMO_OPEN_ACCESS: ${DEMO_OPEN_ACCESS:-true}
       DISABLE_DEMO_LOGINS: ${DISABLE_DEMO_LOGINS:-false}
       TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-0}
+      TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}
 
   twin:
     environment:
@@ -26,6 +27,8 @@ services:
 
   edge:
     network_mode: !reset null
+    environment:
+      CADDY_TRUSTED_PROXIES: ${CADDY_TRUSTED_PROXIES:-127.0.0.1/32}
     ports:
       - "127.0.0.1:8000:8000"
     volumes:

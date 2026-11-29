@@ -502,6 +502,18 @@ def create_app(
         trusted_proxy_hops = max(0, int(os.environ.get("TRUSTED_PROXY_HOPS", "0").strip() or "0"))
     except ValueError:
         trusted_proxy_hops = 0
+    trusted_proxy_raw = os.environ.get("TRUSTED_PROXY_CIDRS", "").strip()
+    trusted_proxy_networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+    trusted_proxy_literals: set[str] = set()
+    for raw_entry in trusted_proxy_raw.split(","):
+        entry = raw_entry.strip()
+        if not entry:
+            continue
+        try:
+            trusted_proxy_networks.append(ipaddress.ip_network(entry, strict=False))
+        except ValueError:
+            # Allow explicit non-IP test harness peer labels (e.g. "testclient") only when explicitly allowlisted.
+            trusted_proxy_literals.add(entry)
     dist_dir = frontend_dist_dir or (Path(__file__).resolve().parent / "frontend")
 
     login_attempts_lock = threading.Lock()
@@ -509,32 +521,22 @@ def create_app(
     # Per-(client_id, email) failure tracker: (consecutive_failures, locked_until_monotonic, last_seen_monotonic)
     login_failures_by_key: dict[tuple[str, str], tuple[int, float, float]] = {}
 
-    _PRIVATE_PROXY_NETWORKS = (
-        ipaddress.ip_network("127.0.0.0/8"),
-        ipaddress.ip_network("10.0.0.0/8"),
-        ipaddress.ip_network("172.16.0.0/12"),
-        ipaddress.ip_network("192.168.0.0/16"),
-        ipaddress.ip_network("169.254.0.0/16"),
-        ipaddress.ip_network("100.64.0.0/10"),
-        ipaddress.ip_network("::1/128"),
-        ipaddress.ip_network("fc00::/7"),
-        ipaddress.ip_network("fe80::/10"),
-    )
-
-    def _is_internal_ip(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-        return any(addr in net for net in _PRIVATE_PROXY_NETWORKS)
+    def _is_trusted_proxy_ip(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+        return any(addr in net for net in trusted_proxy_networks)
 
     def _is_trusted_proxy_peer(peer_ip: str) -> bool:
-        if peer_ip in {"testclient", "localhost"}:
+        if peer_ip in trusted_proxy_literals:
             return True
         try:
-            return _is_internal_ip(ipaddress.ip_address(peer_ip))
+            return _is_trusted_proxy_ip(ipaddress.ip_address(peer_ip))
         except ValueError:
             return False
 
     def _login_client_id(request: Request) -> str:
         peer_ip = request.client.host if request.client else "unknown"
-        if trusted_proxy_hops <= 0 or not _is_trusted_proxy_peer(peer_ip):
+        if trusted_proxy_hops <= 0 or (not trusted_proxy_networks and not trusted_proxy_literals):
+            return f"peer:{peer_ip}"
+        if not _is_trusted_proxy_peer(peer_ip):
             return f"peer:{peer_ip}"
         xff = (request.headers.get("x-forwarded-for") or "").strip()
         if not xff:
@@ -551,10 +553,10 @@ def create_app(
         if not hops:
             return f"peer:{peer_ip}"
         # Walk strictly at most trusted_proxy_hops from the right: discard at most (trusted_proxy_hops - 1)
-        # trusted internal proxy hops and stop at the first untrusted address so forged leading entries are ignored.
+        # explicitly allowlisted proxy hops and stop at the first untrusted address so forged entries are ignored.
         idx = len(hops) - 1
         hops_walked = 1
-        while idx > 0 and hops_walked < trusted_proxy_hops and _is_internal_ip(hops[idx]):
+        while idx > 0 and hops_walked < trusted_proxy_hops and _is_trusted_proxy_ip(hops[idx]):
             idx -= 1
             hops_walked += 1
         return f"xff:{hops[idx]}"
