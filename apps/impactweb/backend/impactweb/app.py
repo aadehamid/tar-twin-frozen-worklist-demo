@@ -849,15 +849,18 @@ def create_app(
         caller: Caller = Depends(get_caller),
         session: Session = Depends(get_session),
     ) -> dict:
-        actor = _require_facilitator(session, caller, body.exercise_id, request=request)
+        actor = _require_facilitator(session, caller, request=request)
+        if session.get(Exercise, body.exercise_id) is None:
+            raise HTTPException(status_code=404, detail="Exercise not found")
         if body.role == "source_group" and not body.source_group:
             raise HTTPException(status_code=422, detail="source_group role requires a source_group code")
+        norm_email = body.email.strip().lower()
         try:
             assert_synthetic_text(body.full_name)
+            assert_synthetic_text(norm_email)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-        norm_email = body.email.strip().lower()
         generated_password = secrets.token_urlsafe(12)
         now_utc = datetime.now(timezone.utc)
         expires_at = (now_utc + timedelta(hours=body.expires_in_hours)) if body.expires_in_hours is not None else None
@@ -865,38 +868,26 @@ def create_app(
             expires_at = now_utc - timedelta(seconds=1)
 
         with locks[body.exercise_id]:
-            user = session.exec(select(UserAccount).where(UserAccount.email == norm_email)).first()
-            if user is None:
-                user = UserAccount(
-                    id=f"usr-{uuid.uuid4().hex[:8]}",
-                    email=norm_email,
-                    full_name=body.full_name.strip(),
-                    password_hash=hash_password(generated_password),
-                    is_superuser=False,
-                    is_revoked=False,
-                    expires_at=expires_at,
-                    failed_login_attempts=0,
-                    locked_until=None,
-                )
-                session.add(user)
-                session.flush()
-            else:
-                user.full_name = body.full_name.strip()
-                user.password_hash = hash_password(generated_password)
-                user.is_revoked = False
-                user.expires_at = expires_at
-                user.failed_login_attempts = 0
-                user.locked_until = None
-                session.add(user)
+            existing = session.exec(select(UserAccount).where(UserAccount.email == norm_email)).first()
+            if existing is not None:
+                raise HTTPException(status_code=409, detail="An account with that email already exists")
 
-            mem = get_membership(session, body.exercise_id, user.id)
+            user = UserAccount(
+                id=f"usr-{uuid.uuid4().hex[:8]}",
+                email=norm_email,
+                full_name=body.full_name.strip(),
+                password_hash=hash_password(generated_password),
+                is_superuser=False,
+                is_revoked=False,
+                expires_at=expires_at,
+                failed_login_attempts=0,
+                locked_until=None,
+            )
+            session.add(user)
+            session.flush()
+
             sg = body.source_group if body.role == "source_group" else None
-            if mem is None:
-                session.add(ExerciseMembership(exercise_id=body.exercise_id, user_id=user.id, role=body.role, source_group=sg))
-            else:
-                mem.role = body.role
-                mem.source_group = sg
-                session.add(mem)
+            session.add(ExerciseMembership(exercise_id=body.exercise_id, user_id=user.id, role=body.role, source_group=sg))
 
             _log_activity(
                 session,

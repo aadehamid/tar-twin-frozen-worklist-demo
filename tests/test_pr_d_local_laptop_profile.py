@@ -166,11 +166,62 @@ def test_hardened_local_auth_disables_demo_logins_and_enforces_expiry_revoke_loc
     user_hdr = {"Authorization": f"Bearer {user_tok}"}
     assert iw.get("/api/v1/auth/me", headers=user_hdr).status_code == 200
 
+    # Re-provisioning an active ordinary account MUST fail with 409 without changing password, expiry, or membership
+    r_dup_active = iw.post(
+        "/api/v1/admin/local-users",
+        json={
+            "email": "colleague.one@example.test",
+            "full_name": "Overwrite Active",
+            "role": "viewer",
+            "exercise_id": "EX-DEMO",
+            "expires_in_hours": 1,
+        },
+        headers=fac_hdr,
+    )
+    assert r_dup_active.status_code == 409
+    assert iw.post("/api/v1/auth/login", json={"email": "colleague.one@example.test", "password": gen_pw}).status_code == 200
+    mems = iw.get("/api/v1/exercises/EX-DEMO/memberships", headers=fac_hdr).json()
+    colleague_mem = [m for m in mems if m["email"] == "colleague.one@example.test"]
+    assert len(colleague_mem) == 1 and colleague_mem[0]["role"] == "planner"
+
     # Revoking the user immediately invalidates BOTH future logins AND the existing JWT!
     r_rev = iw.post(f"/api/v1/admin/local-users/{uid}/revoke", headers=fac_hdr)
     assert r_rev.status_code == 200
     assert iw.get("/api/v1/auth/me", headers=user_hdr).status_code == 401
     assert iw.post("/api/v1/auth/login", json={"email": "colleague.one@example.test", "password": gen_pw}).status_code == 403
+
+    # Re-provisioning an existing ordinary account (even revoked) MUST fail with 409 without resetting credentials or revocation
+    r_dup_ord = iw.post(
+        "/api/v1/admin/local-users",
+        json={
+            "email": "colleague.one@example.test",
+            "full_name": "Takeover Attempt",
+            "role": "facilitator",
+            "exercise_id": "EX-DEMO",
+            "expires_in_hours": 48,
+        },
+        headers=fac_hdr,
+    )
+    assert r_dup_ord.status_code == 409
+    assert iw.post("/api/v1/auth/login", json={"email": "colleague.one@example.test", "password": gen_pw}).status_code == 403
+
+    # Provisioning a global facilitator email MUST fail with 409 without resetting its password or role
+    r_dup_fac = iw.post(
+        "/api/v1/admin/local-users",
+        json={
+            "email": "facilitator@demo.local",
+            "full_name": "Facilitator Takeover",
+            "role": "viewer",
+            "exercise_id": "EX-DEMO",
+            "expires_in_hours": 24,
+        },
+        headers=fac_hdr,
+    )
+    assert r_dup_fac.status_code == 409
+    # Original global facilitator credentials and admin access remain intact
+    r_fac_relogin = iw.post("/api/v1/auth/login", json={"email": "facilitator@demo.local", "password": "demo-pass-2028"})
+    assert r_fac_relogin.status_code == 200
+    assert iw.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {r_fac_relogin.json()['access_token']}"}).json()["is_admin"] is True
 
     # Expired user is refused immediately
     r_exp_u = iw.post(
