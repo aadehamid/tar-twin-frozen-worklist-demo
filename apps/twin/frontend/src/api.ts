@@ -178,7 +178,8 @@ export const twinApi = {
     decision: "confirm" | "reject" | "reset",
     note = "",
     exerciseId = "EX-DEMO",
-    token?: string | null
+    token?: string | null,
+    epoch?: number
   ) =>
     apiFetch<ClusterRecord>(
       `/api/v1/clusters/${encodeURIComponent(clusterId)}/validate?exercise_id=${encodeURIComponent(exerciseId)}`,
@@ -186,6 +187,7 @@ export const twinApi = {
         method: "POST",
         body: { decision, note },
         token,
+        extraHeaders: epoch !== undefined ? { "X-Exercise-Epoch": String(epoch) } : undefined,
       }
     ),
   cutLineRuns: (exerciseId = "EX-DEMO") =>

@@ -549,20 +549,13 @@ def create_app(
                 status_code=403,
                 detail="Only planner or TAR manager roles may confirm or reject candidate shared-setup bundles",
             )
-        if iw_cli is not None:
+        epoch_hdr = request.headers.get("X-Exercise-Epoch")
+        expected_epoch: int | None = None
+        if epoch_hdr is not None and epoch_hdr.strip():
             try:
-                ex_meta = iw_cli.get_exercise(exercise_id)
-            except Exception as exc:
-                raise HTTPException(
-                    status_code=502,
-                    detail=f"Failed to verify exercise state from IMPACT Web before validating bundle: {exc}",
-                ) from exc
-            if ex_meta.get("mode") == "planning":
-                if ex_meta.get("clock_step") not in {"candidate_list", "fit_to_frame", "challenge", "drb"}:
-                    raise HTTPException(
-                        status_code=409,
-                        detail=f"Bundle validation is closed in phase '{ex_meta.get('clock_step')}'",
-                    )
+                expected_epoch = int(epoch_hdr.strip())
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail="X-Exercise-Epoch must be an integer") from exc
         try:
             return sync_engine.validate_cluster(
                 exercise_id=exercise_id,
@@ -570,7 +563,12 @@ def create_app(
                 decision=body.decision,
                 validated_by=member.full_name,
                 note=body.note,
+                expected_epoch=expected_epoch,
             )
+        except ConnectionError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ValueError as exc:

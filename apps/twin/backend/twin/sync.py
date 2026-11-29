@@ -780,9 +780,41 @@ class SyncEngine:
         decision: str,
         validated_by: str,
         note: str = "",
+        expected_epoch: int | None = None,
     ) -> dict[str, Any]:
         with self._locks[exercise_id]:
             state = self._get_state(exercise_id)
+            if self.impactweb_client is not None:
+                try:
+                    ex_meta = self.impactweb_client.get_exercise(exercise_id)
+                except Exception as exc:
+                    raise ConnectionError(
+                        f"Failed to verify exercise state from IMPACT Web before validating bundle: {exc}"
+                    ) from exc
+                state.exercise_meta = ex_meta
+                live_epoch = int(ex_meta.get("epoch", 1))
+                if ex_meta.get("mode") == "planning":
+                    if ex_meta.get("clock_step") not in {"candidate_list", "fit_to_frame", "challenge", "drb"}:
+                        raise RuntimeError(
+                            f"Bundle validation is closed in phase '{ex_meta.get('clock_step')}'"
+                        )
+                    if expected_epoch is None:
+                        raise RuntimeError(
+                            f"Missing required X-Exercise-Epoch header for planning-mode bundle validation (current epoch is {live_epoch})"
+                        )
+                if expected_epoch is not None and int(expected_epoch) != live_epoch:
+                    raise RuntimeError(
+                        f"Stale exercise epoch {expected_epoch}; exercise {exercise_id} is now at epoch {live_epoch}"
+                    )
+                if state.epoch != live_epoch:
+                    raise RuntimeError(
+                        f"Twin state is at stale epoch {state.epoch}; exercise {exercise_id} is now at epoch {live_epoch}. Run sync first."
+                    )
+            elif expected_epoch is not None and int(expected_epoch) != state.epoch:
+                raise RuntimeError(
+                    f"Stale exercise epoch {expected_epoch}; exercise {exercise_id} is now at epoch {state.epoch}"
+                )
+
             data = compute_clusters_and_duplicates(
                 scope_items=list(state.scope_items.values()),
                 scenario_dir=self.scenario_dir,

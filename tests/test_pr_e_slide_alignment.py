@@ -187,3 +187,157 @@ def test_twin_write_through_defaults_to_false_for_release_one_read_only_alignmen
     assert twin.post("/api/v1/sync?exercise_id=EX-DEMO").status_code == 200
     assert twin.get("/api/v1/kpis?exercise_id=EX-DEMO").json()["twin_write_through"] is False
     assert twin.get("/api/v1/change-requests/prefill?tag=C-201&exercise_id=EX-DEMO").json()["twin_write_through"] is False
+
+
+def test_bundle_validation_rejects_missing_stale_epoch_and_unresynced_reset_in_planning_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Planning-mode bundle validation enforces X-Exercise-Epoch inside the exercise lock and refuses stale post-reset Twin state."""
+    iw, twin = _make_stack(tmp_path, monkeypatch, name="bundle_epoch.db")
+    fac_hdr = _login(iw, "facilitator@demo.local")
+    planner_hdr = _login(iw, "j.planner@demo.local")
+
+    assert (
+        iw.post(
+            "/api/v1/exercises",
+            json={"id": "EX-PLAN-BUNDLE", "name": "Bundle Epoch Guard", "mode": "planning"},
+            headers=fac_hdr,
+        ).status_code
+        == 201
+    )
+    assert (
+        iw.post(
+            "/api/v1/exercises/EX-PLAN-BUNDLE/memberships",
+            json={"email": "j.planner@demo.local", "role": "planner"},
+            headers=fac_hdr,
+        ).status_code
+        in {200, 201}
+    )
+    assert twin.post("/api/v1/sync?exercise_id=EX-PLAN-BUNDLE", headers=planner_hdr).status_code == 200
+    cl = twin.get("/api/v1/clusters?exercise_id=EX-PLAN-BUNDLE").json()
+    cid = (cl["isolation_clusters"] + cl["scaffold_clusters"] + cl["access_clusters"])[0]["id"]
+
+    # Missing X-Exercise-Epoch in planning mode -> 409
+    assert (
+        twin.post(
+            f"/api/v1/clusters/{cid}/validate?exercise_id=EX-PLAN-BUNDLE",
+            json={"decision": "confirm"},
+            headers=planner_hdr,
+        ).status_code
+        == 409
+    )
+    # Wrong epoch -> 409
+    assert (
+        twin.post(
+            f"/api/v1/clusters/{cid}/validate?exercise_id=EX-PLAN-BUNDLE",
+            json={"decision": "confirm"},
+            headers={**planner_hdr, "X-Exercise-Epoch": "99"},
+        ).status_code
+        == 409
+    )
+    # Current epoch 1 -> 200
+    assert (
+        twin.post(
+            f"/api/v1/clusters/{cid}/validate?exercise_id=EX-PLAN-BUNDLE",
+            json={"decision": "confirm", "note": "Epoch 1 confirmed"},
+            headers={**planner_hdr, "X-Exercise-Epoch": "1"},
+        ).status_code
+        == 200
+    )
+
+    # Reset exercise in IMPACT Web (bumps epoch to 2) WITHOUT syncing Twin
+    r_reset = iw.post(
+        "/api/v1/exercises/EX-PLAN-BUNDLE/reset",
+        headers={**fac_hdr, "X-Exercise-Epoch": "1"},
+    )
+    assert r_reset.status_code == 200, r_reset.text
+    assert r_reset.json()["epoch"] == 2
+
+    # Both stale epoch 1 AND new epoch 2 are rejected (409) until Twin syncs epoch 2
+    assert (
+        twin.post(
+            f"/api/v1/clusters/{cid}/validate?exercise_id=EX-PLAN-BUNDLE",
+            json={"decision": "confirm"},
+            headers={**planner_hdr, "X-Exercise-Epoch": "1"},
+        ).status_code
+        == 409
+    )
+    assert (
+        twin.post(
+            f"/api/v1/clusters/{cid}/validate?exercise_id=EX-PLAN-BUNDLE",
+            json={"decision": "confirm"},
+            headers={**planner_hdr, "X-Exercise-Epoch": "2"},
+        ).status_code
+        == 409
+    )
+
+    # After syncing Twin to epoch 2, old epoch 1 validation is cleared and epoch 2 validation succeeds
+    assert twin.post("/api/v1/sync?exercise_id=EX-PLAN-BUNDLE", headers=planner_hdr).status_code == 200
+    assert twin.get("/api/v1/kpis?exercise_id=EX-PLAN-BUNDLE").json()["confirmed_shared_hours_saved"] == 0
+    assert (
+        twin.post(
+            f"/api/v1/clusters/{cid}/validate?exercise_id=EX-PLAN-BUNDLE",
+            json={"decision": "confirm", "note": "Epoch 2 confirmed"},
+            headers={**planner_hdr, "X-Exercise-Epoch": "2"},
+        ).status_code
+        == 200
+    )
+
+
+def test_existing_database_with_write_through_true_migrates_once_to_false_and_preserves_later_toggle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Upgrading a pre-existing DB where EX-DEMO had twin_write_through=True migrates once to False without clobbering later explicit toggles."""
+    import sqlite3
+
+    monkeypatch.setenv("AUTH_MODE", "local")
+    monkeypatch.setenv("JWT_SECRET", "jwt-pr-e-mig")
+    monkeypatch.setenv("EDGE_AUTH_SECRET", "edge-pr-e-mig")
+    monkeypatch.setenv("FACILITATOR_EMAILS", "facilitator@demo.local")
+    db_path = tmp_path / "upgrade_wt.db"
+
+    # Initial boot creates schema and seeds EX-DEMO
+    create_impactweb_app(
+        database_url=f"sqlite:///{db_path}",
+        scenario_dir=REPO_ROOT / "data" / "scenario",
+        auth_mode="local",
+        jwt_secret="jwt-pr-e-mig",
+        edge_auth_secret="edge-pr-e-mig",
+    )
+    # Simulate a pre-upgrade DB that had EX-DEMO with twin_write_through=1 and no migration record
+    conn = sqlite3.connect(db_path)
+    conn.execute("UPDATE exercise SET twin_write_through = 1 WHERE id = 'EX-DEMO'")
+    conn.execute("DELETE FROM schema_migration")
+    conn.commit()
+    conn.close()
+
+    # First startup after upgrade migrates EX-DEMO to False
+    app_v2 = create_impactweb_app(
+        database_url=f"sqlite:///{db_path}",
+        scenario_dir=REPO_ROOT / "data" / "scenario",
+        auth_mode="local",
+        jwt_secret="jwt-pr-e-mig",
+        edge_auth_secret="edge-pr-e-mig",
+    )
+    iw2 = TestClient(app_v2)
+    fac_hdr = _login(iw2, "facilitator@demo.local")
+    assert iw2.get("/api/v1/exercises/EX-DEMO", headers=fac_hdr).json()["twin_write_through"] is False
+
+    # Facilitator explicitly enables write-through; subsequent restart MUST preserve True
+    assert (
+        iw2.patch(
+            "/api/v1/exercises/EX-DEMO/write-through",
+            json={"twin_write_through": True},
+            headers=fac_hdr,
+        ).status_code
+        == 200
+    )
+    app_v3 = create_impactweb_app(
+        database_url=f"sqlite:///{db_path}",
+        scenario_dir=REPO_ROOT / "data" / "scenario",
+        auth_mode="local",
+        jwt_secret="jwt-pr-e-mig",
+        edge_auth_secret="edge-pr-e-mig",
+    )
+    iw3 = TestClient(app_v3)
+    assert iw3.get("/api/v1/exercises/EX-DEMO", headers=fac_hdr).json()["twin_write_through"] is True
