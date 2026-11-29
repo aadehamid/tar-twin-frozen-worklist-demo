@@ -749,11 +749,29 @@ class SyncEngine:
         confirmed_hours = 0
         confirmed_cost = 0
         active_epoch = max(state.epoch, int(state.exercise_meta.get("epoch", state.epoch)))
+        epoch_verified = True
+        if state.cluster_validations and self.impactweb_client is not None:
+            try:
+                live_meta = self.impactweb_client.get_exercise(exercise_id)
+                state.exercise_meta = live_meta
+                live_epoch = int(live_meta.get("epoch", state.epoch))
+                active_epoch = max(active_epoch, live_epoch)
+                if live_epoch != state.epoch:
+                    state.cluster_validations = {
+                        k: v for k, v in state.cluster_validations.items() if int(v.get("epoch", -1)) == live_epoch
+                    }
+            except Exception:
+                # Fail closed on stale-validation exposure if IMPACT Web cannot confirm the live epoch
+                epoch_verified = False
         for key in ("isolation_clusters", "scaffold_clusters", "access_clusters"):
             for cluster in data.get(key, []):
                 raw_rec = state.cluster_validations.get(cluster["id"])
-                # Ignore any validation record whose epoch does not match the latest known exercise epoch
-                rec = raw_rec if (raw_rec and int(raw_rec.get("epoch", -1)) == active_epoch) else None
+                # Ignore any validation record whose epoch does not match the verified live exercise epoch
+                rec = (
+                    raw_rec
+                    if (epoch_verified and raw_rec and int(raw_rec.get("epoch", -1)) == active_epoch)
+                    else None
+                )
                 status = rec["status"] if rec else "pending"
                 cluster["validation_status"] = status
                 cluster["validated_by"] = rec.get("validated_by") if rec else None
@@ -800,7 +818,10 @@ class SyncEngine:
                     state.cluster_validations = {
                         k: v for k, v in state.cluster_validations.items() if int(v.get("epoch", -1)) == live_epoch
                     }
-                    self._push_scope_to_graph_store(state)
+                    try:
+                        self._push_scope_to_graph_store(state)
+                    except Exception:
+                        pass
                     raise RuntimeError(
                         f"Twin state is at stale epoch {state.epoch}; exercise {exercise_id} is now at epoch {live_epoch}. Run sync first."
                     )
@@ -876,7 +897,10 @@ class SyncEngine:
                     state.cluster_validations = {
                         k: v for k, v in state.cluster_validations.items() if int(v.get("epoch", -1)) == post_epoch
                     }
-                    self._push_scope_to_graph_store(state)
+                    try:
+                        self._push_scope_to_graph_store(state)
+                    except Exception:
+                        pass
                     raise RuntimeError(
                         f"Concurrent reset detected during bundle validation: exercise {exercise_id} moved to epoch {post_epoch}. Sync and retry."
                     )

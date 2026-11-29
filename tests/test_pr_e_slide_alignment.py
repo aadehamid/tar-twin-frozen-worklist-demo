@@ -253,8 +253,18 @@ def test_bundle_validation_rejects_missing_stale_epoch_and_unresynced_reset_in_p
     assert r_reset.status_code == 200, r_reset.text
     assert r_reset.json()["epoch"] == 2
 
+    # Simulate a graph-store persistence failure during mismatch cleanup (preserving the old epoch-1 snapshot),
+    # then clear in-memory state to force re-hydration: must still return 409 and hide stale confirmations on reads!
+    plant_store = twin.app.state.sync_engine.plant_store
+    orig_set_scope = getattr(plant_store, "set_scope_graph", None)
+    if orig_set_scope is not None:
+        def _failing_set_scope(*_args, **_kwargs):
+            raise OSError("Simulated Neo4j transient write failure during cleanup")
+
+        monkeypatch.setattr(plant_store, "set_scope_graph", _failing_set_scope)
+
     # Both stale epoch 1 AND new epoch 2 are rejected (409) until Twin syncs epoch 2,
-    # and stale epoch 1 already durably clears prior confirmations even across a Twin state re-hydration.
+    # and stale confirmations stay hidden even if cleanup persistence failed and Twin restarts/re-hydrates.
     assert (
         twin.post(
             f"/api/v1/clusters/{cid}/validate?exercise_id=EX-PLAN-BUNDLE",
@@ -263,9 +273,17 @@ def test_bundle_validation_rejects_missing_stale_epoch_and_unresynced_reset_in_p
         ).status_code
         == 409
     )
+    if orig_set_scope is not None:
+        monkeypatch.setattr(plant_store, "set_scope_graph", orig_set_scope)
     # Simulate Twin restart by clearing in-memory state cache so _get_state re-hydrates from persisted snapshot
     twin.app.state.sync_engine._states.pop("EX-PLAN-BUNDLE", None)
-    assert twin.get("/api/v1/clusters?exercise_id=EX-PLAN-BUNDLE").json()["confirmed_shared_hours_saved"] == 0
+    cl_rehydrated = twin.get("/api/v1/clusters?exercise_id=EX-PLAN-BUNDLE").json()
+    assert cl_rehydrated["confirmed_shared_hours_saved"] == 0
+    rehydrated_target = next(
+        c for c in (cl_rehydrated["isolation_clusters"] + cl_rehydrated["scaffold_clusters"] + cl_rehydrated["access_clusters"])
+        if c["id"] == cid
+    )
+    assert rehydrated_target["validation_status"] == "pending"
     assert twin.get("/api/v1/kpis?exercise_id=EX-PLAN-BUNDLE").json()["confirmed_shared_hours_saved"] == 0
     assert (
         twin.post(
