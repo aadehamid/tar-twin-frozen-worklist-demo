@@ -3,12 +3,15 @@
 set -euo pipefail
 
 PAIR_DIR="${1:?Usage: scripts/restore.sh <backup-pair-dir>}"
+REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 ENV_FILE="${ENV_FILE:-.env}"
+COMPOSE_ARGS=(-f "${REPO_ROOT}/compose.yml")
 if [[ -f "$ENV_FILE" ]]; then
   set -a
   # shellcheck disable=SC1090
   source "$ENV_FILE"
   set +a
+  COMPOSE_ARGS+=(--env-file "$ENV_FILE")
 fi
 IMPACTWEB_URL="${IMPACTWEB_URL:-http://127.0.0.1:18001}"
 TWIN_URL="${TWIN_URL:-http://127.0.0.1:18002}"
@@ -73,7 +76,7 @@ MAINT_RESP=$(curl -fsS -X POST "${IMPACTWEB_URL}/api/v1/admin/maintenance" \
   -d '{"enabled": true}')
 python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d.get("maintenance_mode") is True and d.get("in_flight_writes", 0) == 0, d' "$MAINT_RESP"
 
-docker compose exec -T postgres psql -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" < "${PAIR_DIR}/impactweb.sql"
+docker compose "${COMPOSE_ARGS[@]}" exec -T postgres psql -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" < "${PAIR_DIR}/impactweb.sql"
 
 # 3. Reset Twin exercise scope to seq 0 before replaying each restored feed from start
 EXERCISES=$(python3 -c 'import json,sys; print("\n".join(sorted(json.load(open(sys.argv[1]))["cutoffs"].keys())))' "${PAIR_DIR}/watermarks.json")

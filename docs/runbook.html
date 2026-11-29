@@ -1,0 +1,1584 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Operator runbook: Unit 200 3.1 Frozen Work List demo</title>
+    <style>
+      :root {
+        --bg: #f3f5f8;
+        --surface: #ffffff;
+        --surface-alt: #f7f9fb;
+        --border: #d4dce4;
+        --border-strong: #b6c4d1;
+        --ink: #111827;
+        --muted: #475467;
+        --accent: #0b5d78;
+        --accent-hover: #08485e;
+        --accent-tint: #eaf4f8;
+        --warn-ink: #7c2d12;
+        --warn-bg: #fff7ed;
+        --warn-border: #e5b899;
+        --code-bg: #111926;
+        --code-ink: #eaf1fa;
+        --code-border: #253349;
+        --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        --text-h2: 1.375rem;
+        --text-body: 0.96875rem;
+        --text-sm: 0.84375rem;
+        --radius: 6px;
+        --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        scroll-behavior: auto;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: var(--font-sans);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      body {
+        margin: 0;
+        font-size: var(--text-body);
+        line-height: 1.62;
+        color: var(--ink);
+        background: var(--bg);
+      }
+
+      /* Top single-line masthead bar */
+      .topbar {
+        position: sticky;
+        top: 0;
+        z-index: 40;
+        background: rgba(255, 255, 255, 0.96);
+        border-bottom: 1px solid var(--border);
+        backdrop-filter: blur(8px);
+      }
+
+      .topbar-inner {
+        max-width: 1240px;
+        margin: 0 auto;
+        padding: 0.72rem 1.5rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+      }
+
+      .brand {
+        font-size: 1.05rem;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        color: var(--ink);
+        text-decoration: none;
+        white-space: nowrap;
+      }
+
+      .top-links {
+        display: flex;
+        align-items: center;
+        gap: 1.25rem;
+        font-size: var(--text-sm);
+      }
+
+      .top-links a {
+        color: var(--muted);
+        text-decoration: none;
+        font-weight: 500;
+        transition: color 160ms var(--ease);
+        white-space: nowrap;
+      }
+
+      .top-links a:hover {
+        color: var(--accent);
+      }
+
+      .print-btn {
+        appearance: none;
+        border: 1px solid var(--border-strong);
+        background: var(--surface);
+        color: var(--ink);
+        font-family: var(--font-sans);
+        font-size: var(--text-sm);
+        font-weight: 500;
+        padding: 0.35rem 0.75rem;
+        border-radius: var(--radius);
+        cursor: pointer;
+        transition: border-color 160ms var(--ease), color 160ms var(--ease), background-color 160ms var(--ease);
+        white-space: nowrap;
+      }
+
+      .print-btn:hover {
+        border-color: var(--accent);
+        color: var(--accent);
+        background: var(--accent-tint);
+      }
+
+      /* Main two-column documentation shell */
+      .shell {
+        max-width: 1240px;
+        margin: 0 auto;
+        padding: 1.75rem 1.5rem 4rem;
+        display: grid;
+        grid-template-columns: 248px minmax(0, 1fr);
+        gap: 2.25rem;
+        align-items: start;
+      }
+
+      /* Left sticky table of contents */
+      .sidebar {
+        position: sticky;
+        top: 4.5rem;
+        font-size: var(--text-sm);
+      }
+
+      .toc-title {
+        font-size: var(--text-sm);
+        font-weight: 600;
+        color: var(--ink);
+        margin: 0 0 0.65rem;
+        padding-left: 0.75rem;
+      }
+
+      .toc-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        border-left: 1px solid var(--border);
+      }
+
+      .toc-list a {
+        display: block;
+        padding: 0.42rem 0.75rem;
+        color: var(--muted);
+        text-decoration: none;
+        border-left: 2px solid transparent;
+        margin-left: -1px;
+        transition: color 160ms var(--ease), border-color 160ms var(--ease), background-color 160ms var(--ease);
+      }
+
+      .toc-list a:hover {
+        color: var(--ink);
+      }
+
+      .toc-list a.active {
+        color: var(--accent);
+        border-left-color: var(--accent);
+        background: var(--accent-tint);
+        font-weight: 600;
+      }
+
+      .sidebar-note {
+        margin-top: 1.5rem;
+        padding: 0.85rem 0.9rem;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        color: var(--muted);
+        font-size: var(--text-sm);
+        line-height: 1.5;
+      }
+
+      .sidebar-note strong {
+        color: var(--ink);
+        display: block;
+        margin-bottom: 0.25rem;
+      }
+
+      /* Document sheet */
+      .sheet {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 2.25rem 2.75rem 3rem;
+        min-width: 0;
+      }
+
+      .doc-header {
+        padding-bottom: 1.5rem;
+        border-bottom: 1px solid var(--border);
+        margin-bottom: 1.75rem;
+      }
+
+      h1 {
+        margin: 0 0 0.65rem;
+        font-size: clamp(1.8rem, 2.8vw, 2.3rem);
+        line-height: 1.15;
+        letter-spacing: -0.03em;
+        font-weight: 700;
+        color: var(--ink);
+      }
+
+      .doc-summary {
+        margin: 0 0 1.25rem;
+        color: var(--muted);
+        max-width: 65ch;
+        font-size: var(--text-body);
+      }
+
+      /* Connected segmented platform switcher */
+      .platform-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem 1.25rem;
+        padding-top: 0.4rem;
+      }
+
+      .platform-label {
+        font-size: var(--text-sm);
+        font-weight: 600;
+        color: var(--ink);
+      }
+
+      .segmented {
+        display: inline-flex;
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius);
+        overflow: hidden;
+        background: var(--surface-alt);
+      }
+
+      .seg-tab {
+        appearance: none;
+        border: 0;
+        border-right: 1px solid var(--border);
+        background: transparent;
+        color: var(--muted);
+        font-family: var(--font-sans);
+        font-size: var(--text-sm);
+        font-weight: 500;
+        padding: 0.46rem 0.95rem;
+        cursor: pointer;
+        transition: background-color 160ms var(--ease), color 160ms var(--ease);
+      }
+
+      .seg-tab:last-child {
+        border-right: 0;
+      }
+
+      .seg-tab:hover {
+        color: var(--ink);
+        background: #edf2f6;
+      }
+
+      .seg-tab[aria-selected="true"] {
+        background: var(--accent);
+        color: #ffffff;
+        font-weight: 600;
+      }
+
+      /* Content typography */
+      section {
+        padding-top: 2rem;
+        margin-top: 2rem;
+        border-top: 1px solid var(--border);
+      }
+
+      section:first-of-type {
+        padding-top: 0;
+        margin-top: 0;
+        border-top: 0;
+      }
+
+      h2 {
+        margin: 0 0 0.75rem;
+        font-size: var(--text-h2);
+        line-height: 1.28;
+        letter-spacing: -0.02em;
+        font-weight: 700;
+        color: var(--ink);
+        scroll-margin-top: 5.25rem;
+      }
+
+      h3 {
+        margin: 1.5rem 0 0.55rem;
+        font-size: var(--text-body);
+        line-height: 1.4;
+        font-weight: 700;
+        color: var(--ink);
+      }
+
+      p {
+        margin: 0 0 0.9rem;
+        max-width: 68ch;
+      }
+
+      ol,
+      ul {
+        margin: 0 0 1.1rem;
+        padding-left: 1.35rem;
+        max-width: 68ch;
+      }
+
+      li {
+        margin-bottom: 0.5rem;
+      }
+
+      li:last-child {
+        margin-bottom: 0;
+      }
+
+      a {
+        color: var(--accent);
+      }
+
+      a:hover {
+        color: var(--accent-hover);
+      }
+
+      code {
+        font-family: var(--font-mono);
+        font-size: 0.875em;
+        background: var(--surface-alt);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        padding: 0.08rem 0.34rem;
+        color: var(--ink);
+      }
+
+      /* Warning and note callouts */
+      .callout {
+        margin: 1.1rem 0 1.25rem;
+        padding: 0.9rem 1.05rem;
+        border-radius: var(--radius);
+        border-left: 3px solid var(--accent);
+        background: var(--accent-tint);
+        max-width: 72ch;
+      }
+
+      .callout.warn {
+        border-left-color: var(--warn-ink);
+        background: var(--warn-bg);
+        border-top: 1px solid var(--warn-border);
+        border-right: 1px solid var(--warn-border);
+        border-bottom: 1px solid var(--warn-border);
+        color: var(--warn-ink);
+      }
+
+      .callout.warn strong {
+        font-weight: 700;
+      }
+
+      .callout.warn code {
+        background: rgba(124, 45, 18, 0.08);
+        border-color: rgba(124, 45, 18, 0.22);
+        color: var(--warn-ink);
+      }
+
+      .callout p:last-child {
+        margin-bottom: 0;
+      }
+
+      /* Terminal code blocks with copy button */
+      .code-wrap {
+        position: relative;
+        margin: 0.7rem 0 1.15rem;
+        border-radius: var(--radius);
+        background: var(--code-bg);
+        border: 1px solid var(--code-border);
+        overflow: hidden;
+      }
+
+      .code-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0.42rem 0.85rem;
+        border-bottom: 1px solid var(--code-border);
+        background: #172233;
+        font-size: var(--text-sm);
+        color: #b7c7db;
+      }
+
+      .code-lang {
+        font-family: var(--font-mono);
+        font-size: var(--text-sm);
+      }
+
+      .copy-btn {
+        appearance: none;
+        border: 1px solid #354966;
+        background: #1d2b40;
+        color: #e2ecf8;
+        font-family: var(--font-sans);
+        font-size: var(--text-sm);
+        font-weight: 500;
+        padding: 0.2rem 0.6rem;
+        border-radius: 4px;
+        cursor: pointer;
+        transition: background-color 150ms var(--ease), border-color 150ms var(--ease);
+      }
+
+      .copy-btn:hover {
+        background: #273954;
+        border-color: #5b7aa3;
+      }
+
+      .copy-btn[data-copied="true"] {
+        background: #0b5d78;
+        border-color: #38bdf8;
+        color: #ffffff;
+      }
+
+      pre {
+        margin: 0;
+        padding: 0.9rem 1rem;
+        overflow-x: auto;
+        color: var(--code-ink);
+        font-family: var(--font-mono);
+        font-size: var(--text-sm);
+        line-height: 1.55;
+      }
+
+      pre code {
+        background: transparent;
+        border: 0;
+        padding: 0;
+        color: inherit;
+        font-size: inherit;
+      }
+
+      /* Clean data tables */
+      .table-wrap {
+        width: 100%;
+        overflow-x: auto;
+        margin: 1rem 0 1.25rem;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: var(--text-sm);
+        text-align: left;
+      }
+
+      th,
+      td {
+        padding: 0.68rem 0.85rem;
+        border-bottom: 1px solid var(--border);
+        vertical-align: top;
+      }
+
+      thead th {
+        background: var(--surface-alt);
+        font-weight: 600;
+        color: var(--ink);
+      }
+
+      tbody tr:last-child td {
+        border-bottom: 0;
+      }
+
+      /* Platform visibility */
+      [data-env-panel][hidden] {
+        display: none;
+      }
+
+      .env-block {
+        margin-top: 1.15rem;
+        padding-top: 0.25rem;
+      }
+
+      /* Interactive pre-demo checklist */
+      .checklist-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        margin: 1rem 0 0.75rem;
+      }
+
+      .checklist-progress {
+        font-size: var(--text-sm);
+        font-weight: 600;
+        color: var(--accent);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .text-link-btn {
+        appearance: none;
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+        font-family: var(--font-sans);
+        font-size: var(--text-sm);
+        text-decoration: underline;
+        cursor: pointer;
+        padding: 0.2rem 0.3rem;
+      }
+
+      .text-link-btn:hover {
+        color: var(--ink);
+      }
+
+      .checklist {
+        list-style: none;
+        margin: 0 0 1.25rem;
+        padding: 0;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        max-width: none;
+      }
+
+      .checklist li {
+        margin: 0;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .checklist li:last-child {
+        border-bottom: 0;
+      }
+
+      .check-item {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.75rem;
+        padding: 0.72rem 0.95rem;
+        cursor: pointer;
+        transition: background-color 150ms var(--ease);
+      }
+
+      .check-item:hover {
+        background: var(--surface-alt);
+      }
+
+      .check-item input[type="checkbox"] {
+        margin-top: 0.22rem;
+        width: 1.05rem;
+        height: 1.05rem;
+        accent-color: var(--accent);
+        flex-shrink: 0;
+        cursor: pointer;
+      }
+
+      .check-item input[type="checkbox"]:checked + span {
+        color: var(--muted);
+        text-decoration: line-through;
+      }
+
+      .footer-meta {
+        margin-top: 2.25rem;
+        padding-top: 1.25rem;
+        border-top: 1px solid var(--border);
+        color: var(--muted);
+        font-size: var(--text-sm);
+      }
+
+      @media (max-width: 960px) {
+        .shell {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 1.25rem;
+          padding: 1.15rem 1rem 3rem;
+        }
+
+        .sidebar {
+          position: static;
+          background: var(--surface);
+          border: 1px solid var(--border);
+          border-radius: var(--radius);
+          padding: 0.9rem 1rem;
+        }
+
+        .toc-title {
+          padding-left: 0;
+        }
+
+        .toc-list {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 0.35rem 0.75rem;
+          border-left: 0;
+        }
+
+        .toc-list a {
+          padding: 0.25rem 0;
+          border-left: 0;
+          margin-left: 0;
+        }
+
+        .toc-list a.active {
+          background: transparent;
+          text-decoration: underline;
+        }
+
+        .sidebar-note {
+          display: none;
+        }
+
+        .sheet {
+          padding: 1.5rem 1.25rem 2.25rem;
+        }
+
+        .top-links {
+          gap: 0.75rem;
+        }
+      }
+
+      @media (max-width: 600px) {
+        .topbar-inner {
+          padding: 0.65rem 1rem;
+        }
+
+        .top-links a.hide-xs {
+          display: none;
+        }
+
+        .platform-bar {
+          flex-direction: column;
+          align-items: stretch;
+        }
+
+        .segmented {
+          display: grid;
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+          width: 100%;
+        }
+
+        .seg-tab {
+          padding: 0.48rem 0.35rem;
+          text-align: center;
+          white-space: nowrap;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          transition-duration: 0.01ms !important;
+          animation-duration: 0.01ms !important;
+        }
+      }
+
+      @media print {
+        body,
+        html {
+          background: #ffffff;
+        }
+
+        .topbar,
+        .sidebar,
+        .platform-bar,
+        .copy-btn,
+        .text-link-btn {
+          display: none !important;
+        }
+
+        .shell {
+          display: block;
+          padding: 0;
+          max-width: none;
+        }
+
+        .sheet {
+          border: 0;
+          padding: 0;
+        }
+
+        [data-env-panel][hidden] {
+          display: block !important;
+        }
+
+        .code-wrap {
+          border: 1px solid #cbd5e1;
+          background: #f8fafc;
+          break-inside: avoid;
+        }
+
+        .code-head {
+          background: #eef2f6;
+          color: #111827;
+          border-bottom: 1px solid #cbd5e1;
+        }
+
+        pre {
+          color: #111827;
+          white-space: pre-wrap;
+          word-break: break-word;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="#top">Unit 200 TAR Runbook</a>
+        <nav class="top-links" aria-label="Quick navigation">
+          <a class="hide-xs" href="/">Landing</a>
+          <a class="hide-xs" href="/impactweb/">IMPACT Web</a>
+          <a class="hide-xs" href="/twin/">Digital Twin</a>
+          <button type="button" class="print-btn" id="print-btn">Print / PDF</button>
+        </nav>
+      </div>
+    </header>
+
+    <div class="shell" id="top">
+      <aside class="sidebar" aria-label="Runbook sections">
+        <p class="toc-title">On this page</p>
+        <ul class="toc-list" id="toc-list">
+          <li><a href="#modes" class="active">Choose a mode</a></li>
+          <li><a href="#prerequisites">1. Prerequisites</a></li>
+          <li><a href="#startup">2. Start and run</a></li>
+          <li><a href="#access">3. Access and sharing</a></li>
+          <li><a href="#predemo">4. Pre-demo checklist</a></li>
+          <li><a href="#operations">5. Backup and fixes</a></li>
+        </ul>
+
+        <div class="sidebar-note">
+          <strong>Offline standalone file</strong>
+          Open <code>docs/runbook.html</code> directly in any browser with zero internet access, or browse <code>/runbook.html</code> while the stack runs.
+        </div>
+      </aside>
+
+      <main class="sheet">
+        <header class="doc-header">
+          <h1>Operator runbook: Unit 200 3.1 Frozen Work List demo</h1>
+          <p class="doc-summary">
+            Complete setup, startup, sharing, pre-demo verification, backup, and troubleshooting instructions for macOS laptops, Windows laptops, and the hosted exe.dev VM. Every tag, persona, hour estimate, and cost in this demo is synthetic.
+          </p>
+
+          <div class="platform-bar">
+            <span class="platform-label" id="platform-switch-label">Target environment</span>
+            <div class="segmented" role="tablist" aria-labelledby="platform-switch-label">
+              <button type="button" class="seg-tab" role="tab" aria-selected="true" data-platform="all">All</button>
+              <button type="button" class="seg-tab" role="tab" aria-selected="false" data-platform="macos">macOS</button>
+              <button type="button" class="seg-tab" role="tab" aria-selected="false" data-platform="windows">Windows</button>
+              <button type="button" class="seg-tab" role="tab" aria-selected="false" data-platform="exedev">exe.dev</button>
+            </div>
+          </div>
+        </header>
+
+        <section id="modes">
+          <h2>Choose your deployment mode</h2>
+          <p>
+            Use the local laptop profile (<code>compose.yml</code> plus <code>compose.local.yml</code>) for offline demos or temporary colleague sharing. Use <code>compose.yml</code> alone on the hosted exe.dev VM.
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Goal</th>
+                  <th>Host</th>
+                  <th>Compose files</th>
+                  <th>Auth mode</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Offline laptop demo</td>
+                  <td>macOS or Windows</td>
+                  <td><code>compose.yml</code> + <code>compose.local.yml</code></td>
+                  <td><code>AUTH_MODE=local</code>, <code>DEMO_OPEN_ACCESS=true</code></td>
+                </tr>
+                <tr>
+                  <td>Shared laptop link</td>
+                  <td>macOS or Windows + tunnel</td>
+                  <td><code>compose.yml</code> + <code>compose.local.yml</code></td>
+                  <td>Open guest link or <code>DISABLE_DEMO_LOGINS=true</code></td>
+                </tr>
+                <tr>
+                  <td>Hosted team workshop</td>
+                  <td>exe.dev VM (<code>tar-frozen-work-list.exe.xyz</code>)</td>
+                  <td><code>compose.yml</code> only</td>
+                  <td><code>AUTH_MODE=exe</code> (exe.dev SSO headers)</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="callout warn">
+            <p><strong>Never apply <code>compose.local.yml</code> on the exe.dev VM.</strong> That override exposes Neo4j on loopback ports inside exe.dev's forwarded range and switches authentication to local mode.</p>
+          </div>
+        </section>
+
+        <section id="prerequisites">
+          <h2>1. Prerequisites and first-time setup</h2>
+          <p>Complete the one-time setup for your target host before starting the containers.</p>
+
+          <div class="env-block" data-env-panel="macos">
+            <h3>macOS laptop prerequisites</h3>
+            <ol>
+              <li>Install Git and Docker Desktop for Mac (or OrbStack) with Docker Compose v2 enabled.</li>
+              <li>Allocate at least 4 GB of RAM to Docker Desktop in Settings, then Resources. The five-container stack peaks around 2.5 to 3.0 GB.</li>
+              <li>Optional: install <code>cloudflared</code> (to share a live URL), Python 3 (for <code>scripts/warmup_ai_cache.py</code>), and <code>uv</code> (for <code>jobs/simulate_late_scope.py</code>):</li>
+            </ol>
+            <div class="code-wrap">
+              <div class="code-head">
+                <span class="code-lang">bash (macOS)</span>
+                <button type="button" class="copy-btn">Copy</button>
+              </div>
+              <pre><code>brew install cloudflared python uv</code></pre>
+            </div>
+            <ol start="4">
+              <li>Clone the repository and verify Docker Compose responds:</li>
+            </ol>
+            <div class="code-wrap">
+              <div class="code-head">
+                <span class="code-lang">bash (macOS)</span>
+                <button type="button" class="copy-btn">Copy</button>
+              </div>
+              <pre><code>git clone https://github.com/aadehamid/tar-twin-frozen-worklist-demo.git
+cd tar-twin-frozen-worklist-demo
+docker compose version</code></pre>
+            </div>
+          </div>
+
+          <div class="env-block" data-env-panel="windows">
+            <h3>Windows laptop prerequisites (PowerShell and WSL2)</h3>
+            <ol>
+              <li>Install Git for Windows and Docker Desktop for Windows.</li>
+              <li>Keep Docker Desktop on its default <strong>WSL2 Linux container backend</strong> (Settings, then General, then Use the WSL 2 based engine). Do not switch to Windows containers.</li>
+              <li>Allocate at least 4 GB of RAM to Docker Desktop and WSL2.</li>
+              <li>Optional: install <code>cloudflared</code> (to share your local URL), Python 3.12 (for <code>scripts/warmup_ai_cache.py</code>), and <code>uv</code> (for <code>jobs/simulate_late_scope.py</code>):</li>
+            </ol>
+            <div class="code-wrap">
+              <div class="code-head">
+                <span class="code-lang">PowerShell (Windows)</span>
+                <button type="button" class="copy-btn">Copy</button>
+              </div>
+              <pre><code>winget install --id Cloudflare.cloudflared
+winget install --id Python.Python.3.12
+winget install --id astral-sh.uv</code></pre>
+            </div>
+            <ol start="5">
+              <li>Clone the repository in PowerShell. The repository's <code>.gitattributes</code> enforces LF endings on <code>deploy/caddy/Caddyfile.laptop</code>, <code>.env.local.example</code>, scripts, and Compose files so Linux container bind mounts work cleanly:</li>
+            </ol>
+            <div class="code-wrap">
+              <div class="code-head">
+                <span class="code-lang">PowerShell (Windows)</span>
+                <button type="button" class="copy-btn">Copy</button>
+              </div>
+              <pre><code>git clone https://github.com/aadehamid/tar-twin-frozen-worklist-demo.git
+Set-Location tar-twin-frozen-worklist-demo
+docker compose version</code></pre>
+            </div>
+          </div>
+
+          <div class="env-block" data-env-panel="exedev">
+            <h3>exe.dev VM prerequisites</h3>
+            <p>The hosted workshop runs on one 2 vCPU, 4 GB RAM exe.dev VM (<code>tar-frozen-work-list.exe.xyz</code>). Never build Docker or Vite assets on the VM; GitHub Actions pushes prebuilt tagged images to <code>ghcr.io</code>.</p>
+            <ol>
+              <li>Confirm SSH access to <code>tar-frozen-work-list.exe.xyz</code> and exe.dev management CLI access.</li>
+              <li>Set port 8000 as the single forwarded web port and keep the VM private:</li>
+            </ol>
+            <div class="code-wrap">
+              <div class="code-head">
+                <span class="code-lang">bash (exe.dev CLI)</span>
+                <button type="button" class="copy-btn">Copy</button>
+              </div>
+              <pre><code>ssh exe.dev share port tar-frozen-work-list 8000
+ssh exe.dev share add tar-frozen-work-list colleague@example.com</code></pre>
+            </div>
+            <ol start="3">
+              <li>Verify <code>/opt/tar-twin/.env</code> exists on the VM with <code>AUTH_MODE=exe</code>, random secrets, <code>FACILITATOR_EMAILS</code>, and permissions locked to <code>600</code>.</li>
+            </ol>
+          </div>
+        </section>
+
+        <section id="startup">
+          <h2>2. Start and run the system</h2>
+          <p>Follow the steps for your target environment to boot PostgreSQL, Neo4j, IMPACT Web, the Digital Twin, and the Caddy edge proxy.</p>
+
+          <div class="env-block" data-env-panel="macos">
+            <h3>macOS: start locally and run offline</h3>
+            <ol>
+              <li>Copy <code>.env.local.example</code> to <code>.env.local</code>. Replace all seven <code>change-me-*</code> passwords and tokens, especially <code>FACILITATOR_PASSWORD</code>, before sharing externally. Leave <code>DECIDER_API_KEY</code> empty for 100% offline rules-only matching, or supply an OpenRouter key for live Jev Decider AI matching.</li>
+            </ol>
+            <div class="code-wrap">
+              <div class="code-head">
+                <span class="code-lang">bash (macOS)</span>
+                <button type="button" class="copy-btn">Copy</button>
+              </div>
+              <pre><code>cp .env.local.example .env.local
+docker compose -f compose.yml -f compose.local.yml --env-file .env.local up -d --build</code></pre>
+            </div>
+            <ol start="2">
+              <li>Wait about 30 seconds, then verify all five containers are healthy and both APIs answer on <code>127.0.0.1:8000</code>:</li>
+            </ol>
+            <div class="code-wrap">
+              <div class="code-head">
+                <span class="code-lang">bash (macOS)</span>
+                <button type="button" class="copy-btn">Copy</button>
+              </div>
+              <pre><code>docker compose -f compose.yml -f compose.local.yml --env-file .env.local ps
+curl -fsS http://127.0.0.1:8000/impactweb/api/v1/utils/health-check/
+curl -fsS http://127.0.0.1:8000/twin/api/v1/utils/health-check/</code></pre>
+            </div>
+            <ol start="3">
+              <li>Open <code>http://127.0.0.1:8000/</code> in your browser (IMPACT Web is at <code>/impactweb/</code>, Digital Twin at <code>/twin/</code>, Neo4j Browser at <code>http://127.0.0.1:7474</code>).</li>
+              <li>On subsequent offline starts (images already cached in Docker Desktop), omit <code>--build</code>. Use <code>down</code> to stop containers while keeping volumes:</li>
+            </ol>
+            <div class="code-wrap">
+              <div class="code-head">
+                <span class="code-lang">bash (macOS)</span>
+                <button type="button" class="copy-btn">Copy</button>
+              </div>
+              <pre><code># Restart offline without rebuilding
+docker compose -f compose.yml -f compose.local.yml --env-file .env.local up -d
+
+# Stop containers (keeps data volumes)
+docker compose -f compose.yml -f compose.local.yml --env-file .env.local down</code></pre>
+            </div>
+          </div>
+
+          <div class="env-block" data-env-panel="windows">
+            <h3>Windows PowerShell: start locally and run offline</h3>
+            <ol>
+              <li>Copy <code>.env.local.example</code> to <code>.env.local</code>, replace all seven <code>change-me-*</code> secrets (including <code>FACILITATOR_PASSWORD</code>) before sharing externally, and build all five containers on the first run:</li>
+            </ol>
+            <div class="code-wrap">
+              <div class="code-head">
+                <span class="code-lang">PowerShell (Windows)</span>
+                <button type="button" class="copy-btn">Copy</button>
+              </div>
+              <pre><code>Copy-Item .env.local.example .env.local
+docker compose -f compose.yml -f compose.local.yml --env-file .env.local up -d --build</code></pre>
+            </div>
+            <ol start="2">
+              <li>Wait about 30 seconds and verify both services answer through Caddy:</li>
+            </ol>
+            <div class="code-wrap">
+              <div class="code-head">
+                <span class="code-lang">PowerShell (Windows)</span>
+                <button type="button" class="copy-btn">Copy</button>
+              </div>
+              <pre><code>docker compose -f compose.yml -f compose.local.yml --env-file .env.local ps
+Invoke-RestMethod http://127.0.0.1:8000/impactweb/api/v1/utils/health-check/
+Invoke-RestMethod http://127.0.0.1:8000/twin/api/v1/utils/health-check/</code></pre>
+            </div>
+            <ol start="3">
+              <li>Open <code>http://127.0.0.1:8000/</code> in Edge or Chrome. For later offline launches, run <code>up -d</code> without <code>--build</code>.</li>
+            </ol>
+          </div>
+
+          <div class="env-block" data-env-panel="exedev">
+            <h3>exe.dev VM: deploy prebuilt images</h3>
+            <ol>
+              <li>Confirm <code>/opt/tar-twin/.env</code> has mode <code>600</code> and wait for GitHub Actions to publish tagged container images after your PR merges to <code>main</code> (the image build workflow runs on pushes to <code>main</code> and publishes <code>main</code>, <code>latest</code>, and <code>&lt;git-sha&gt;</code> tags).</li>
+              <li>Run <code>scripts/deploy.sh</code> from your laptop. It creates a paired pre-deploy backup, pulls tagged images with <code>--no-build</code>, restarts containers, runs health checks, and verifies the port and isolation gates in <code>docs/hosting.md</code> section 6:</li>
+            </ol>
+            <div class="code-wrap">
+              <div class="code-head">
+                <span class="code-lang">bash (deploy to exe.dev)</span>
+                <button type="button" class="copy-btn">Copy</button>
+              </div>
+              <pre><code>ssh tar-frozen-work-list.exe.xyz 'chmod 600 /opt/tar-twin/.env && ls -l /opt/tar-twin/.env'
+scripts/deploy.sh main</code></pre>
+            </div>
+            <p>To pin a specific commit tag, pass both ref and tag: <code>scripts/deploy.sh main &lt;git-sha-tag&gt;</code>.</p>
+          </div>
+        </section>
+
+        <section id="access">
+          <h2>3. Access control and sharing modes</h2>
+          <p>
+            On a laptop, Caddy listens only on <code>127.0.0.1:8000</code> and strips any spoofed <code>X-ExeDev-*</code> or <code>X-Edge-Auth</code> headers. Choose how you share the link and whether visitors sign in.
+          </p>
+
+          <div class="env-block" data-env-panel="macos,windows">
+            <h3>Tunnel sharing options (macOS and Windows)</h3>
+            <ol>
+              <li><strong>Cloudflare Quick Tunnel (open link, no account needed).</strong> Add <code>--protocol http2</code> if a corporate firewall blocks UDP/QUIC. Press <code>Ctrl+C</code> to close the tunnel immediately.</li>
+              <li><strong>Cloudflare Protected Quick Tunnel (email one-time PIN gate).</strong> Restricts access to listed email addresses with no Cloudflare account needed.</li>
+              <li><strong>Microsoft Dev Tunnels.</strong> Remove <code>--allow-anonymous</code> to require Microsoft account sign-in before reaching port 8000.</li>
+            </ol>
+            <div class="code-wrap">
+              <div class="code-head">
+                <span class="code-lang">Tunnel commands (macOS or Windows)</span>
+                <button type="button" class="copy-btn">Copy</button>
+              </div>
+              <pre><code># 1. Frictionless Cloudflare Quick Tunnel
+cloudflared tunnel --url http://127.0.0.1:8000
+
+# 1b. Corporate firewall fallback (HTTP/2 over TCP)
+cloudflared tunnel --no-autoupdate --protocol http2 --url http://127.0.0.1:8000
+
+# 2. Cloudflare Protected Quick Tunnel (email PIN gate)
+cloudflared tunnel --url http://127.0.0.1:8000 --allowed-mail "colleague@example.com"
+
+# 3. Microsoft Dev Tunnel
+devtunnel host -p 8000 --allow-anonymous</code></pre>
+            </div>
+
+            <h3>Mode A: frictionless guest exploration (default)</h3>
+            <p>
+              With <code>DEMO_OPEN_ACCESS=true</code> and <code>DISABLE_DEMO_LOGINS=false</code>, colleagues open the tunnel URL directly as an interactive planner (<code>j.planner@demo.local</code>). All admin and reset endpoints stay blocked with HTTP 403 until an admin signs in.
+            </p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Seeded local account (non-admin default: <code>demo-pass-2028</code>; admin uses <code>FACILITATOR_PASSWORD</code>)</th>
+                    <th>Role</th>
+                    <th>Capabilities</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>facilitator@demo.local</code></td>
+                    <td><code>facilitator</code></td>
+                    <td>TAR Controls admin, reset, write-through toggle, guest account management</td>
+                  </tr>
+                  <tr>
+                    <td><code>ta.manager@demo.local</code></td>
+                    <td><code>ta_manager</code></td>
+                    <td>Challenge, DRB decisions, freeze work list, approve or reject change requests</td>
+                  </tr>
+                  <tr>
+                    <td><code>j.planner@demo.local</code></td>
+                    <td><code>planner</code></td>
+                    <td>Review equipment matches, validate shared-setup bundles, raise change requests</td>
+                  </tr>
+                  <tr>
+                    <td><code>fixed.lead@demo.local</code>, <code>rotating.lead@demo.local</code></td>
+                    <td><code>source_group</code></td>
+                    <td>Create and edit discipline work requests</td>
+                  </tr>
+                  <tr>
+                    <td><code>drb.member@demo.local</code></td>
+                    <td><code>drb_member</code></td>
+                    <td>Record DRB recommendations</td>
+                  </tr>
+                  <tr>
+                    <td><code>viewer@demo.local</code></td>
+                    <td><code>viewer</code></td>
+                    <td>Read-only view</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3>Mode B: hardened per-person accounts</h3>
+            <p>
+              When you want individual temporary passwords, expiry timers, and login logs, set <code>DEMO_OPEN_ACCESS=false</code> and <code>DISABLE_DEMO_LOGINS=true</code> in <code>.env.local</code>, restart the stack with <code>up -d</code>, and issue per-person accounts through the admin API.
+            </p>
+          </div>
+
+          <div class="env-block" data-env-panel="macos">
+            <div class="code-wrap">
+              <div class="code-head">
+                <span class="code-lang">bash (macOS: issue, monitor, unlock, and revoke guest accounts)</span>
+                <button type="button" class="copy-btn">Copy</button>
+              </div>
+              <pre><code># 1. Sign in as global admin using FACILITATOR_PASSWORD from .env.local
+ADMIN_TOKEN=$(curl -fsS -X POST http://127.0.0.1:8000/impactweb/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"facilitator@demo.local","password":"&lt;your-facilitator-password&gt;"}' \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+
+# 2. Issue a 48-hour guest planner account (prints generated_password and user_id)
+curl -fsS -X POST http://127.0.0.1:8000/impactweb/api/v1/admin/local-users \
+  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"guest.planner@demo.local","full_name":"Guest Planner","role":"planner","exercise_id":"EX-DEMO","expires_in_hours":48}'
+
+# 3. Inspect recent login and lockout activity
+curl -fsS -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+  "http://127.0.0.1:8000/impactweb/api/v1/admin/activity?limit=50"
+
+# 4. Unlock a locked account (HTTP 429) or revoke access immediately
+curl -fsS -X POST -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+  "http://127.0.0.1:8000/impactweb/api/v1/admin/local-users/&lt;user_id&gt;/unlock"
+
+curl -fsS -X POST -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+  "http://127.0.0.1:8000/impactweb/api/v1/admin/local-users/&lt;user_id&gt;/revoke"</code></pre>
+            </div>
+          </div>
+
+          <div class="env-block" data-env-panel="windows">
+            <div class="code-wrap">
+              <div class="code-head">
+                <span class="code-lang">PowerShell (Windows: issue, monitor, unlock, and revoke guest accounts)</span>
+                <button type="button" class="copy-btn">Copy</button>
+              </div>
+              <pre><code># 1. Sign in as global admin using FACILITATOR_PASSWORD from .env.local
+$login = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/impactweb/api/v1/auth/login `
+  -ContentType "application/json" `
+  -Body '{"email":"facilitator@demo.local","password":"&lt;your-facilitator-password&gt;"}'
+$ADMIN_TOKEN = $login.access_token
+
+# 2. Issue a 48-hour guest planner account (prints generated_password and user_id)
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/impactweb/api/v1/admin/local-users `
+  -Headers @{ Authorization = "Bearer $ADMIN_TOKEN" } `
+  -ContentType "application/json" `
+  -Body '{"email":"guest.planner@demo.local","full_name":"Guest Planner","role":"planner","exercise_id":"EX-DEMO","expires_in_hours":48}'
+
+# 3. Inspect recent login and lockout activity
+Invoke-RestMethod -Uri "http://127.0.0.1:8000/impactweb/api/v1/admin/activity?limit=50" `
+  -Headers @{ Authorization = "Bearer $ADMIN_TOKEN" }
+
+# 4. Unlock a locked account (HTTP 429) or revoke access immediately
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/impactweb/api/v1/admin/local-users/&lt;user_id&gt;/unlock" `
+  -Headers @{ Authorization = "Bearer $ADMIN_TOKEN" }
+
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/impactweb/api/v1/admin/local-users/&lt;user_id&gt;/revoke" `
+  -Headers @{ Authorization = "Bearer $ADMIN_TOKEN" }</code></pre>
+            </div>
+          </div>
+
+          <div class="env-block" data-env-panel="exedev">
+            <h3>Mode C: exe.dev SSO (<code>AUTH_MODE=exe</code>)</h3>
+            <ul>
+              <li>Password login is turned off (returns HTTP 404) and <code>DEMO_OPEN_ACCESS</code> is ignored unconditionally.</li>
+              <li>Operators are listed in <code>FACILITATOR_EMAILS</code> inside <code>/opt/tar-twin/.env</code>.</li>
+              <li>Grant participant access in two steps: add the email with <code>ssh exe.dev share add tar-frozen-work-list &lt;email&gt;</code>, then assign their TAR role in IMPACT Web under TAR Controls.</li>
+            </ul>
+          </div>
+        </section>
+
+        <section id="predemo">
+          <h2>4. Pre-demo checklist and live operations</h2>
+          <p>Run this checklist 15 minutes before every demo or workshop. Your checkmarks save locally in this browser.</p>
+
+          <div class="checklist-head">
+            <span class="checklist-progress" id="checklist-progress">0 of 7 checked</span>
+            <button type="button" class="text-link-btn" id="reset-checks-btn">Reset checklist</button>
+          </div>
+          <ul class="checklist" id="predemo-checklist">
+            <li>
+              <label class="check-item">
+                <input type="checkbox" data-check-id="health" />
+                <span>All five containers report healthy and both <code>/impactweb/</code> and <code>/twin/</code> health checks return HTTP 200.</span>
+              </label>
+            </li>
+            <li>
+              <label class="check-item">
+                <input type="checkbox" data-check-id="clean-baseline" />
+                <span>Reset <code>EX-DEMO</code> if starting fresh (200 unfrozen work requests loaded) and confirmed <code>twin_write_through</code> is OFF for Release One read-only default.</span>
+              </label>
+            </li>
+            <li>
+              <label class="check-item">
+                <input type="checkbox" data-check-id="warmup" />
+                <span>Synced the Digital Twin and warmed the OpenRouter cache (on a laptop run <code>scripts/warmup_ai_cache.py</code> for <code>9/9 calls succeeded</code>; on exe.dev click Sync now and run the starter Explore queries while signed in via SSO).</span>
+              </label>
+            </li>
+            <li>
+              <label class="check-item">
+                <input type="checkbox" data-check-id="plot-pid" />
+                <span>Opened Plot Plan &amp; Map and P&amp;ID Viewer (sheets <code>200-PID-001</code> through <code>200-PID-005</code>) and confirmed Unit 200 tags highlight cleanly.</span>
+              </label>
+            </li>
+            <li>
+              <label class="check-item">
+                <input type="checkbox" data-check-id="graph-lab" />
+                <span>Checked Plant Graph (color-coded circle nodes, full-screen expand, Explore in Neo4j copy button) and Matching Lab (deterministic vs Jev Decider trace).</span>
+              </label>
+            </li>
+            <li>
+              <label class="check-item">
+                <input type="checkbox" data-check-id="clusters-kpi" />
+                <span>Verified Clusters &amp; Cut Line bundles, what-if budget controls, and Baseline &amp; KPIs unvalidated value labels.</span>
+              </label>
+            </li>
+            <li>
+              <label class="check-item">
+                <input type="checkbox" data-check-id="share-guard" />
+                <span>If sharing a laptop tunnel, verified placeholder secrets in <code>.env.local</code> were replaced and tested the public URL in a private browser window.</span>
+              </label>
+            </li>
+          </ul>
+
+          <h3>Reset exercise and warm the AI cache</h3>
+          <div class="callout warn">
+            <p><strong>Resetting archives the current log and restores the initial 200 unfrozen requests.</strong> Skip the reset call if a workshop is already in progress.</p>
+          </div>
+          <div class="env-block" data-env-panel="macos">
+            <div class="code-wrap">
+              <div class="code-head">
+                <span class="code-lang">bash (macOS local mode): reset and cache warm-up</span>
+                <button type="button" class="copy-btn">Copy</button>
+              </div>
+              <pre><code># Optional: reset EX-DEMO to initial 200 unfrozen work requests (requires ADMIN_TOKEN)
+curl -fsS -X POST -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+  http://127.0.0.1:8000/impactweb/api/v1/exercises/EX-DEMO/reset
+
+# Sync Neo4j and pre-warm the 512-entry OpenRouter AI cache
+python3 scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO</code></pre>
+            </div>
+          </div>
+
+          <div class="env-block" data-env-panel="windows">
+            <div class="code-wrap">
+              <div class="code-head">
+                <span class="code-lang">PowerShell (Windows local mode): reset and cache warm-up</span>
+                <button type="button" class="copy-btn">Copy</button>
+              </div>
+              <pre><code># Optional: reset EX-DEMO to initial 200 unfrozen work requests (requires $ADMIN_TOKEN)
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/impactweb/api/v1/exercises/EX-DEMO/reset `
+  -Headers @{ Authorization = "Bearer $ADMIN_TOKEN" }
+
+# Sync Neo4j and pre-warm the 512-entry OpenRouter AI cache
+python scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO</code></pre>
+            </div>
+          </div>
+
+          <div class="env-block" data-env-panel="exedev">
+            <p>
+              On the hosted exe.dev VM (<code>AUTH_MODE=exe</code>), password login returns HTTP 404 and <code>scripts/warmup_ai_cache.py</code> does not send exe.dev SSO headers. To reset <code>EX-DEMO</code>, sign in to <code>https://tar-frozen-work-list.exe.xyz/impactweb/</code> as an email in <code>FACILITATOR_EMAILS</code> and click Reset exercise in TAR Controls. To sync the Twin over SSH with the machine token (then click starter Explore queries in the signed-in UI to warm the AI cache):
+            </p>
+            <div class="code-wrap">
+              <div class="code-head">
+                <span class="code-lang">bash (exe.dev VM): trigger Twin sync with TWIN_SYNC_TOKEN</span>
+                <button type="button" class="copy-btn">Copy</button>
+              </div>
+              <pre><code>ssh tar-frozen-work-list.exe.xyz 'set -a &amp;&amp; source /opt/tar-twin/.env &amp;&amp; set +a &amp;&amp; curl -fsS -X POST -H "Authorization: Bearer ${TWIN_SYNC_TOKEN}" "http://127.0.0.1:18002/api/v1/sync?exercise_id=EX-DEMO&amp;use_ai=true"'</code></pre>
+            </div>
+          </div>
+
+          <div class="env-block" data-env-panel="macos,windows">
+            <h3>Run the scripted post-freeze late-scope simulation (local laptop only)</h3>
+            <p>
+              After freezing <code>TAR-200-2028</code> in IMPACT Web on a local laptop (<code>AUTH_MODE=local</code> and <code>DISABLE_DEMO_LOGINS=false</code>), replay 29 scripted change requests (18 approved adds, 6 approved deletes, 5 rejected; +4,020 net man-hours) through IMPACT Web's public API and sync the Twin. This script uses local password login and does not run against <code>AUTH_MODE=exe</code>.
+            </p>
+          </div>
+          <div class="env-block" data-env-panel="macos">
+            <div class="code-wrap">
+              <div class="code-head">
+                <span class="code-lang">bash (macOS local mode): late-scope simulation</span>
+                <button type="button" class="copy-btn">Copy</button>
+              </div>
+              <pre><code>uv run --no-project --with httpx python jobs/simulate_late_scope.py \
+  --impactweb-url http://127.0.0.1:18001 \
+  --twin-url http://127.0.0.1:18002</code></pre>
+            </div>
+          </div>
+
+          <div class="env-block" data-env-panel="windows">
+            <div class="code-wrap">
+              <div class="code-head">
+                <span class="code-lang">PowerShell (Windows local mode): late-scope simulation</span>
+                <button type="button" class="copy-btn">Copy</button>
+              </div>
+              <pre><code>uv run --no-project --with httpx python jobs/simulate_late_scope.py `
+  --impactweb-url http://127.0.0.1:18001 `
+  --twin-url http://127.0.0.1:18002</code></pre>
+            </div>
+          </div>
+
+          <div class="env-block" data-env-panel="macos,windows">
+            <h3>Neo4j Browser and optional read-only Neo4j MCP (laptop only)</h3>
+            <p>
+              Open <code>http://127.0.0.1:7474</code>, connect to <code>bolt://127.0.0.1:7687</code> with username <code>neo4j</code> and your <code>NEO4J_PASSWORD</code> from <code>.env.local</code>, and run Cypher queries copied from the Twin's Explore in Neo4j panel. To attach Neo4j's official MCP server read-only on loopback:
+            </p>
+          </div>
+
+          <div class="env-block" data-env-panel="macos">
+            <div class="code-wrap">
+              <div class="code-head">
+                <span class="code-lang">bash (macOS): read-only Neo4j MCP</span>
+                <button type="button" class="copy-btn">Copy</button>
+              </div>
+              <pre><code>NEO4J_URI=bolt://127.0.0.1:7687 NEO4J_USERNAME=neo4j NEO4J_PASSWORD=&lt;local-pass&gt; neo4j-mcp --read-only</code></pre>
+            </div>
+          </div>
+
+          <div class="env-block" data-env-panel="windows">
+            <div class="code-wrap">
+              <div class="code-head">
+                <span class="code-lang">PowerShell (Windows): read-only Neo4j MCP</span>
+                <button type="button" class="copy-btn">Copy</button>
+              </div>
+              <pre><code>$env:NEO4J_URI="bolt://127.0.0.1:7687"; $env:NEO4J_USERNAME="neo4j"; $env:NEO4J_PASSWORD="&lt;local-pass&gt;"; neo4j-mcp --read-only</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="operations">
+          <h2>5. Backup, restore, and troubleshooting</h2>
+          <p>
+            PostgreSQL (IMPACT Web) and Neo4j (Twin-only reviews, AI proposals, findings, saved cut-line runs, readiness flags) are backed up and restored as a matched watermark pair. The restore script refuses any pair whose cutoffs disagree. Because these helpers are bash scripts, run them in Git Bash or WSL2 bash on Windows rather than PowerShell.
+          </p>
+
+          <div class="code-wrap">
+            <div class="code-head">
+              <span class="code-lang">bash (macOS / Linux, or Git Bash / WSL2 on Windows): paired backup and restore</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code># 1. Take a paired watermark backup locally
+ENV_FILE=.env.local bash scripts/backup.sh ./backups
+
+# 2. Copy exe.dev VM backups off the VM to your laptop
+scripts/pull-backup.sh ./backups/vm-snapshot
+
+# 3. Restore a verified backup pair (refuses mismatched cutoffs)
+ENV_FILE=.env.local bash scripts/restore.sh ./backups/&lt;timestamp&gt;</code></pre>
+          </div>
+
+          <div class="env-block" data-env-panel="exedev">
+            <div class="code-wrap">
+              <div class="code-head">
+                <span class="code-lang">bash (on the exe.dev VM): paired backup and pre-workshop VM copy</span>
+                <button type="button" class="copy-btn">Copy</button>
+              </div>
+              <pre><code>cd /opt/tar-twin/repo &amp;&amp; ENV_FILE=/opt/tar-twin/.env bash scripts/backup.sh /opt/tar-twin/backups</code></pre>
+            </div>
+            <p>
+              Before a major team workshop, stop the stack on the VM, copy the VM with <code>ssh exe.dev cp tar-frozen-work-list tar-frozen-work-list-backup</code>, restart the stack, and confirm the copy boots.
+            </p>
+          </div>
+
+          <h3>Troubleshooting common issues</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Symptom</th>
+                  <th>Likely cause</th>
+                  <th>Fix</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Port <code>127.0.0.1:8000</code> already allocated</td>
+                  <td>Another local server or earlier Compose project holds port 8000</td>
+                  <td>Find the process (<code>lsof -i :8000</code> on macOS, <code>netstat -ano | findstr :8000</code> on Windows) or stop the old stack with <code>docker compose -f compose.yml -f compose.local.yml down</code>.</td>
+                </tr>
+                <tr>
+                  <td>Neo4j exits with code 137 (OOM)</td>
+                  <td>Docker Desktop RAM allocation is below 4 GB</td>
+                  <td>Raise Docker Desktop memory to at least 4 GB (6 GB recommended) and run <code>up -d</code> again.</td>
+                </tr>
+                <tr>
+                  <td>Caddy syntax error on Windows</td>
+                  <td>Checkout converted <code>deploy/caddy/Caddyfile.laptop</code> to CRLF</td>
+                  <td>Run <code>git add --renormalize .</code> or re-clone from current <code>main</code> so <code>.gitattributes</code> keeps LF endings, then restart <code>edge</code>.</td>
+                </tr>
+                <tr>
+                  <td>Docker Desktop on Windows rejects Linux images</td>
+                  <td>Docker Desktop switched to Windows containers</td>
+                  <td>Right-click the Docker tray icon and choose Switch to Linux containers (WSL2 backend).</td>
+                </tr>
+                <tr>
+                  <td>Sign-in returns HTTP 429</td>
+                  <td>Five failed passwords triggered a 15-minute lockout (or 5s to 30s progressive cooldown on admin)</td>
+                  <td>Call <code>POST /api/v1/admin/local-users/&lt;user_id&gt;/unlock</code>, or clear in-memory throttles on a laptop with <code>docker compose -f compose.yml -f compose.local.yml restart impactweb</code>.</td>
+                </tr>
+                <tr>
+                  <td>Twin shows empty or stale work requests</td>
+                  <td>Initial sync has not finished</td>
+                  <td>Click Sync now in the Twin header. On a local laptop (<code>AUTH_MODE=local</code>), you can also run <code>python3 scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO</code> (use <code>python</code> on Windows). On exe.dev (<code>AUTH_MODE=exe</code>), trigger sync over SSH using <code>TWIN_SYNC_TOKEN</code> against <code>http://127.0.0.1:18002/api/v1/sync?exercise_id=EX-DEMO&amp;use_ai=true</code>.</td>
+                </tr>
+                <tr>
+                  <td>Cloudflare Quick Tunnel hangs on corporate Wi-Fi</td>
+                  <td>Firewall blocks UDP/QUIC</td>
+                  <td>Run with HTTP/2 over TCP: <code>cloudflared tunnel --no-autoupdate --protocol http2 --url http://127.0.0.1:8000</code>, or use <code>devtunnel host -p 8000 --allow-anonymous</code>.</td>
+                </tr>
+                <tr>
+                  <td>Need a clean factory wipe on a laptop</td>
+                  <td>Corrupted volumes or changed DB passwords in <code>.env.local</code></td>
+                  <td>Warning: deletes local Postgres and Neo4j data. Run <code>docker compose -f compose.yml -f compose.local.yml --env-file .env.local down -v</code>, then start fresh with <code>up -d --build</code>.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <footer class="footer-meta">
+          Source documentation: <code>docs/runbook.md</code>, <code>docs/hosting.md</code>, <code>docs/scenario-spec.md</code>, <code>docs/interactive-planning.md</code>, and <code>docs/decisions.md</code>. All Unit 200 data is synthetic.
+        </footer>
+      </main>
+    </div>
+
+    <script>
+      (function () {
+        var STORAGE_PLATFORM = "tar-runbook-platform-v1";
+        var STORAGE_CHECKS = "tar-runbook-checks-v1";
+
+        function safeGet(key) {
+          try {
+            return window.localStorage.getItem(key);
+          } catch (err) {
+            return null;
+          }
+        }
+
+        function safeSet(key, value) {
+          try {
+            window.localStorage.setItem(key, value);
+          } catch (err) {
+            /* Ignore storage errors under restricted file:// origins */
+          }
+        }
+
+        // 1. Segmented platform switcher
+        var tabs = Array.prototype.slice.call(document.querySelectorAll(".seg-tab"));
+        var panels = Array.prototype.slice.call(document.querySelectorAll("[data-env-panel]"));
+
+        function applyPlatform(platform) {
+          tabs.forEach(function (tab) {
+            tab.setAttribute("aria-selected", tab.dataset.platform === platform ? "true" : "false");
+          });
+          panels.forEach(function (panel) {
+            var targets = (panel.dataset.envPanel || "").split(",");
+            var visible = platform === "all" || targets.indexOf(platform) !== -1;
+            panel.hidden = !visible;
+          });
+          safeSet(STORAGE_PLATFORM, platform);
+        }
+
+        tabs.forEach(function (tab) {
+          tab.addEventListener("click", function () {
+            applyPlatform(tab.dataset.platform);
+          });
+        });
+
+        var savedPlatform = safeGet(STORAGE_PLATFORM);
+        if (savedPlatform && ["all", "macos", "windows", "exedev"].indexOf(savedPlatform) !== -1) {
+          applyPlatform(savedPlatform);
+        }
+
+        // 2. Copy buttons on command blocks
+        var copyButtons = Array.prototype.slice.call(document.querySelectorAll(".copy-btn"));
+
+        function fallbackCopy(text) {
+          return new Promise(function (resolve, reject) {
+            var ta = document.createElement("textarea");
+            ta.value = text;
+            ta.setAttribute("readonly", "");
+            ta.style.position = "fixed";
+            ta.style.left = "-9999px";
+            document.body.appendChild(ta);
+            ta.select();
+            try {
+              var ok = document.execCommand("copy");
+              document.body.removeChild(ta);
+              if (ok) {
+                resolve();
+              } else {
+                reject(new Error("execCommand returned false"));
+              }
+            } catch (err) {
+              document.body.removeChild(ta);
+              reject(err);
+            }
+          });
+        }
+
+        function copyText(text) {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            return navigator.clipboard.writeText(text).catch(function () {
+              return fallbackCopy(text);
+            });
+          }
+          return fallbackCopy(text);
+        }
+
+        copyButtons.forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var wrap = btn.closest(".code-wrap");
+            var codeEl = wrap ? wrap.querySelector("pre code") : null;
+            if (!codeEl) return;
+            copyText(codeEl.textContent || "")
+              .then(function () {
+                btn.textContent = "Copied";
+                btn.dataset.copied = "true";
+                window.setTimeout(function () {
+                  btn.textContent = "Copy";
+                  delete btn.dataset.copied;
+                }, 1600);
+              })
+              .catch(function () {
+                btn.textContent = "Copy failed";
+                window.setTimeout(function () {
+                  btn.textContent = "Copy";
+                }, 1800);
+              });
+          });
+        });
+
+        // 3. Interactive pre-demo checklist
+        var checkboxes = Array.prototype.slice.call(
+          document.querySelectorAll('#predemo-checklist input[type="checkbox"]')
+        );
+        var progressEl = document.getElementById("checklist-progress");
+        var resetBtn = document.getElementById("reset-checks-btn");
+
+        function loadChecks() {
+          var raw = safeGet(STORAGE_CHECKS);
+          if (!raw) return {};
+          try {
+            return JSON.parse(raw) || {};
+          } catch (err) {
+            return {};
+          }
+        }
+
+        function updateProgress() {
+          var checkedCount = 0;
+          var state = {};
+          checkboxes.forEach(function (cb) {
+            state[cb.dataset.checkId] = cb.checked;
+            if (cb.checked) checkedCount += 1;
+          });
+          if (progressEl) {
+            progressEl.textContent = checkedCount + " of " + checkboxes.length + " checked";
+          }
+          safeSet(STORAGE_CHECKS, JSON.stringify(state));
+        }
+
+        var initialChecks = loadChecks();
+        checkboxes.forEach(function (cb) {
+          if (initialChecks[cb.dataset.checkId]) {
+            cb.checked = true;
+          }
+          cb.addEventListener("change", updateProgress);
+        });
+        updateProgress();
+
+        if (resetBtn) {
+          resetBtn.addEventListener("click", function () {
+            checkboxes.forEach(function (cb) {
+              cb.checked = false;
+            });
+            updateProgress();
+          });
+        }
+
+        // 4. Print button
+        var printBtn = document.getElementById("print-btn");
+        if (printBtn) {
+          printBtn.addEventListener("click", function () {
+            window.print();
+          });
+        }
+
+        // 5. Sidebar scroll-spy
+        var tocLinks = Array.prototype.slice.call(document.querySelectorAll("#toc-list a"));
+        var sections = tocLinks
+          .map(function (a) {
+            return document.querySelector(a.getAttribute("href"));
+          })
+          .filter(Boolean);
+
+        if ("IntersectionObserver" in window && sections.length > 0) {
+          var observer = new IntersectionObserver(
+            function (entries) {
+              entries.forEach(function (entry) {
+                if (!entry.isIntersecting) return;
+                var id = "#" + entry.target.id;
+                tocLinks.forEach(function (link) {
+                  link.classList.toggle("active", link.getAttribute("href") === id);
+                });
+              });
+            },
+            { rootMargin: "-18% 0px -70% 0px", threshold: 0 }
+          );
+          sections.forEach(function (sec) {
+            observer.observe(sec);
+          });
+        }
+      })();
+    </script>
+  </body>
+</html>

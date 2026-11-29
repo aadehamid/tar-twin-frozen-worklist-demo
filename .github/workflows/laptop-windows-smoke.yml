@@ -197,58 +197,75 @@ jobs:
           # 5. Ephemeral Cloudflare Quick Tunnel end-to-end test against Caddy :8000
           cf_bin = str(Path(os.environ["RUNNER_TEMP"]) / "cloudflared")
           with tempfile.TemporaryDirectory(prefix="cf_compose_") as td:
-              cf_log = Path(td) / "cloudflared.log"
-              with cf_log.open("wb") as cf_fh:
-                  cf_proc = subprocess.Popen(
-                      [cf_bin, "tunnel", "--no-autoupdate", "--protocol", "http2", "--url", "http://127.0.0.1:8000"],
-                      stdout=cf_fh,
-                      stderr=subprocess.STDOUT,
-                  )
-                  try:
-                      url_re = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
-                      tunnel_url = None
-                      t_deadline = time.monotonic() + 45
-                      while time.monotonic() < t_deadline:
-                          if cf_proc.poll() is not None:
-                              raise RuntimeError(f"cloudflared exited early ({cf_proc.returncode})")
-                          m = url_re.search(cf_log.read_text(encoding="utf-8", errors="replace"))
-                          if m:
-                              tunnel_url = m.group(0)
-                              break
-                          time.sleep(0.5)
-                      assert tunnel_url, "cloudflared did not publish a trycloudflare.com URL"
-                      print(f"[ok] Ephemeral Cloudflare Quick Tunnel URL: {tunnel_url}")
-
-                      prop_deadline = time.monotonic() + 45
-                      last_err = ""
-                      while time.monotonic() < prop_deadline:
-                          try:
-                              code, _ = req(f"{tunnel_url}/", timeout=10.0)
-                              if code == 200:
+              url_re = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
+              last_cf_err = ""
+              tunnel_ok = False
+              for attempt in range(1, 4):
+                  cf_log = Path(td) / f"cloudflared-{attempt}.log"
+                  with cf_log.open("wb") as cf_fh:
+                      cf_proc = subprocess.Popen(
+                          [cf_bin, "tunnel", "--no-autoupdate", "--protocol", "http2", "--url", "http://127.0.0.1:8000"],
+                          stdout=cf_fh,
+                          stderr=subprocess.STDOUT,
+                      )
+                      try:
+                          tunnel_url = None
+                          t_deadline = time.monotonic() + 45
+                          exited_early = False
+                          while time.monotonic() < t_deadline:
+                              if cf_proc.poll() is not None:
+                                  exited_early = True
                                   break
-                              last_err = f"HTTP {code}"
-                          except Exception as exc:
-                              last_err = str(exc)
-                          time.sleep(2.0)
-                      else:
-                          raise TimeoutError(f"Cloudflare Quick Tunnel did not become reachable: {last_err}")
+                              m = url_re.search(cf_log.read_text(encoding="utf-8", errors="replace"))
+                              if m:
+                                  tunnel_url = m.group(0)
+                                  break
+                              time.sleep(0.5)
+                          if exited_early or not tunnel_url:
+                              log_tail = "\n".join(
+                                  cf_log.read_text(encoding="utf-8", errors="replace").splitlines()[-15:]
+                              )
+                              last_cf_err = f"attempt {attempt} rc={cf_proc.poll()} log:\n{log_tail}"
+                              print(f"[warn] cloudflared {last_cf_err}")
+                              time.sleep(5 * attempt)
+                              continue
+                          print(f"[ok] Ephemeral Cloudflare Quick Tunnel URL: {tunnel_url}")
 
-                      assert req(f"{tunnel_url}/impactweb/")[0] == 200
-                      assert req(f"{tunnel_url}/twin/")[0] == 200
-                      s_rm, rm_txt = req(f"{tunnel_url}/impactweb/api/v1/auth/me")
-                      rm = json.loads(rm_txt)
-                      assert s_rm == 200 and rm["email"] == "j.planner@demo.local" and rm["is_admin"] is False
-                      assert req(f"{tunnel_url}/impactweb/api/v1/admin/activity")[0] == 403
-                      s_rk, rk_txt = req(f"{tunnel_url}/twin/api/v1/kpis?exercise_id=EX-DEMO")
-                      assert s_rk == 200 and json.loads(rk_txt)["confirmed_shared_hours_saved"] == int(first["shared_hours"])
-                      print("CLOUDFLARE_QUICK_TUNNEL_5CONTAINER_PASSED")
-                  finally:
-                      if cf_proc.poll() is None:
-                          cf_proc.terminate()
-                          try:
-                              cf_proc.wait(timeout=10)
-                          except subprocess.TimeoutExpired:
-                              cf_proc.kill()
+                          prop_deadline = time.monotonic() + 45
+                          last_err = ""
+                          while time.monotonic() < prop_deadline:
+                              try:
+                                  code, _ = req(f"{tunnel_url}/", timeout=10.0)
+                                  if code == 200:
+                                      break
+                                  last_err = f"HTTP {code}"
+                              except Exception as exc:
+                                  last_err = str(exc)
+                              time.sleep(2.0)
+                          else:
+                              raise TimeoutError(f"Cloudflare Quick Tunnel did not become reachable: {last_err}")
+
+                          assert req(f"{tunnel_url}/runbook.html")[0] == 200
+                          assert req(f"{tunnel_url}/impactweb/")[0] == 200
+                          assert req(f"{tunnel_url}/twin/")[0] == 200
+                          s_rm, rm_txt = req(f"{tunnel_url}/impactweb/api/v1/auth/me")
+                          rm = json.loads(rm_txt)
+                          assert s_rm == 200 and rm["email"] == "j.planner@demo.local" and rm["is_admin"] is False
+                          assert req(f"{tunnel_url}/impactweb/api/v1/admin/activity")[0] == 403
+                          s_rk, rk_txt = req(f"{tunnel_url}/twin/api/v1/kpis?exercise_id=EX-DEMO")
+                          assert s_rk == 200 and json.loads(rk_txt)["confirmed_shared_hours_saved"] == int(first["shared_hours"])
+                          print("CLOUDFLARE_QUICK_TUNNEL_5CONTAINER_PASSED")
+                          tunnel_ok = True
+                          break
+                      finally:
+                          if cf_proc.poll() is None:
+                              cf_proc.terminate()
+                              try:
+                                  cf_proc.wait(timeout=10)
+                              except subprocess.TimeoutExpired:
+                                  cf_proc.kill()
+              if not tunnel_ok:
+                  raise RuntimeError(f"cloudflared failed after 3 attempts: {last_cf_err}")
 
           print("FULL_LAPTOP_COMPOSE_SMOKE_PASSED")
           PY
