@@ -1367,7 +1367,7 @@ ENV_FILE=.env.local bash scripts/restore.sh ./backups/&lt;timestamp&gt;</code></
                 <tr>
                   <td>Twin shows empty or stale work requests</td>
                   <td>Initial sync has not finished</td>
-                  <td>Click Sync now in the Twin header or run <code>python3 scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO</code>.</td>
+                  <td>Click Sync now in the Twin header. On a local laptop (<code>AUTH_MODE=local</code>), you can also run <code>python3 scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO</code> (use <code>python</code> on Windows). On exe.dev (<code>AUTH_MODE=exe</code>), trigger sync over SSH using <code>TWIN_SYNC_TOKEN</code> against <code>http://127.0.0.1:18002/api/v1/sync?exercise_id=EX-DEMO&amp;use_ai=true</code>.</td>
                 </tr>
                 <tr>
                   <td>Cloudflare Quick Tunnel hangs on corporate Wi-Fi</td>

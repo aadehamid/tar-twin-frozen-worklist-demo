@@ -175,6 +175,12 @@ def test_runbook_security_and_accuracy_guards() -> None:
     assert "ADMIN_TOKEN" not in html_exedev_predemo
     assert "simulate_late_scope.py" not in html_exedev_predemo
 
+    # Troubleshooting table must scope warmup_ai_cache.py to AUTH_MODE=local and document TWIN_SYNC_TOKEN for exe.dev
+    md_trouble = md_text.split("### Troubleshooting", 1)[1]
+    assert "AUTH_MODE=local" in md_trouble and "TWIN_SYNC_TOKEN" in md_trouble
+    html_trouble = html.split("<h3>Troubleshooting common issues</h3>", 1)[1]
+    assert "AUTH_MODE=local" in html_trouble and "TWIN_SYNC_TOKEN" in html_trouble
+
     readme = _read_lf_text(README_MD)
     assert "FACILITATOR_PASSWORD" in readme
     assert "All local demo accounts share password" not in readme
