@@ -1,9 +1,32 @@
-# Optional local development override exposing Neo4j Browser on loopback only.
-# Usage: docker compose -f compose.yml -f compose.local.yml up
-# Never use on the hosted exe.dev VM.
+# Local laptop hosting override (Windows Docker Desktop, macOS Docker Desktop, and Linux).
+# Usage: docker compose -f compose.yml -f compose.local.yml --env-file .env.local up -d
+# Never use this override on the hosted exe.dev VM (docs/hosting.md section 6 and section 8).
+#
+# Defaults to frictionless local exploration (DEMO_OPEN_ACCESS=true, AUTH_MODE=local) on 127.0.0.1:8000,
+# ready for Cloudflare Quick Tunnels, Cloudflare Protected Quick Tunnels, or Microsoft Dev Tunnels.
+# Neo4j Browser (7474) and Bolt (7687) bind to 127.0.0.1 only for local Neo4j Browser and read-only neo4j/mcp.
 
 services:
   neo4j:
     ports:
       - "127.0.0.1:7474:7474"
       - "127.0.0.1:7687:7687"
+
+  impactweb:
+    environment:
+      AUTH_MODE: local
+      DEMO_OPEN_ACCESS: ${DEMO_OPEN_ACCESS:-true}
+      DISABLE_DEMO_LOGINS: ${DISABLE_DEMO_LOGINS:-false}
+
+  twin:
+    environment:
+      AUTH_MODE: local
+      DEMO_OPEN_ACCESS: ${DEMO_OPEN_ACCESS:-true}
+
+  edge:
+    network_mode: !reset null
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./deploy/caddy/Caddyfile.laptop:/etc/caddy/Caddyfile:ro
+      - ./deploy/caddy/index.html:/srv/landing/index.html:ro

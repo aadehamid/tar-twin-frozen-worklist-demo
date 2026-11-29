@@ -146,6 +146,8 @@ def create_app(
     mode = auth_mode or os.environ.get("AUTH_MODE", "local")
     j_secret = jwt_secret if jwt_secret is not None else os.environ.get("JWT_SECRET", "")
     e_secret = edge_auth_secret or os.environ.get("EDGE_AUTH_SECRET", "")
+    open_access_raw = os.environ.get("DEMO_OPEN_ACCESS", "false").strip().lower() in {"1", "true", "yes"}
+    effective_open_access = bool(mode == "local" and open_access_raw)
     dist_dir = frontend_dist_dir or (Path(__file__).resolve().parent / "frontend")
 
     if n_uri:
@@ -203,6 +205,7 @@ def create_app(
             "auth_mode": mode,
             "impactweb_connected": iw_cli is not None,
             "ai_configured": bool(AiClientConfig.from_env().api_key),
+            "demo_open_access": effective_open_access,
         }
 
     @api.get("/api/v1/auth/me")
@@ -214,6 +217,7 @@ def create_app(
             jwt_secret=j_secret,
             edge_auth_secret=e_secret,
             impactweb_client=iw_cli,
+            demo_open_access=effective_open_access,
         )
         return {
             "user_id": member.user_id,
@@ -398,6 +402,7 @@ def create_app(
                         jwt_secret=j_secret,
                         edge_auth_secret=e_secret,
                         impactweb_client=iw_cli,
+                        demo_open_access=effective_open_access,
                     )
                     if member.effective_role not in {"admin_all", "facilitator", "ta_manager", "planner"}:
                         raise HTTPException(
@@ -451,6 +456,7 @@ def create_app(
             jwt_secret=j_secret,
             edge_auth_secret=e_secret,
             impactweb_client=iw_cli,
+            demo_open_access=effective_open_access,
         )
         if member.effective_role not in {"admin_all", "planner", "ta_manager"}:
             raise HTTPException(
@@ -538,6 +544,7 @@ def create_app(
                     jwt_secret=j_secret,
                     edge_auth_secret=e_secret,
                     impactweb_client=iw_cli,
+                    demo_open_access=effective_open_access,
                 )
                 if member.effective_role not in {"admin_all", "planner", "ta_manager"}:
                     raise HTTPException(
@@ -675,6 +682,7 @@ def create_app(
             jwt_secret=j_secret,
             edge_auth_secret=e_secret,
             impactweb_client=iw_cli,
+            demo_open_access=effective_open_access,
         )
         if member.effective_role not in {"admin_all", "planner"}:
             raise HTTPException(
@@ -720,6 +728,7 @@ def create_app(
             jwt_secret=j_secret,
             edge_auth_secret=e_secret,
             impactweb_client=iw_cli,
+            demo_open_access=effective_open_access,
         )
         if member.role != "facilitator":
             raise HTTPException(status_code=403, detail="Backup endpoints require sync token or facilitator role")

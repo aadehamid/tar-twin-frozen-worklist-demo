@@ -109,6 +109,7 @@ export default function App() {
 
   // Auth & sync state
   const [authMode, setAuthMode] = useState<string>("local");
+  const [demoOpenAccess, setDemoOpenAccess] = useState<boolean>(false);
   const [token, setToken] = useState<string | null>(() => window.sessionStorage.getItem(TOKEN_KEY));
   const [authMember, setAuthMember] = useState<AuthMember | null>(null);
   const [actAsValue, setActAsValue] = useState<string>(() => getSavedActAs());
@@ -173,6 +174,7 @@ export default function App() {
         ]);
         if (cancelled) return;
         setAuthMode(modeInfo.auth_mode);
+        setDemoOpenAccess(Boolean(modeInfo.demo_open_access));
         setExercises(exList);
         setPlotPlan(pp);
         setEquipment(eq);
@@ -196,7 +198,7 @@ export default function App() {
     (async () => {
       try {
         const savedToken = window.sessionStorage.getItem(TOKEN_KEY);
-        if (authMode === "exe") {
+        if (authMode === "exe" || (demoOpenAccess && !savedToken)) {
           twinApi
             .authMe(null, exerciseId)
             .then((m) => {
@@ -236,7 +238,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [exerciseId, authMode, refreshScopeData]);
+  }, [exerciseId, authMode, demoOpenAccess, refreshScopeData]);
 
   const evaluateCutLineWithOpts = async (opts: {
     nextBudgetUsd?: number;

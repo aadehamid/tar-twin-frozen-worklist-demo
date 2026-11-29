@@ -153,7 +153,11 @@ export default function App() {
     async function bootstrap() {
       setLoading(true);
       try {
-        const modeInfo = await apiFetch<{ auth_mode: string }>("/api/v1/auth/mode", null);
+        const modeInfo = await apiFetch<{
+          auth_mode: string;
+          demo_open_access?: boolean;
+          disable_demo_logins?: boolean;
+        }>("/api/v1/auth/mode", null);
         if (cancelled) return;
         if (modeInfo.auth_mode === "exe") {
           setExeMode(true);
@@ -168,6 +172,17 @@ export default function App() {
           } catch {
             localStorage.removeItem("impactweb_token");
           }
+        }
+        if (modeInfo.demo_open_access) {
+          await loadWorkspace(null, "EX-DEMO");
+          return;
+        }
+        if (modeInfo.disable_demo_logins) {
+          setFeedback({
+            kind: "error",
+            text: "Sign in with your issued per-person local account to access IMPACT Web.",
+          });
+          return;
         }
         const res = await loginDemoPersona("ta.manager@demo.local");
         if (cancelled) return;

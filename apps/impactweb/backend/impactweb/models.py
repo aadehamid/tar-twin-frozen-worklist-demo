@@ -34,6 +34,22 @@ class UserAccount(SQLModel, table=True):
     password_hash: str
     is_superuser: bool = Field(default=False)
     is_service_account: bool = Field(default=False)
+    is_revoked: bool = Field(default=False)
+    expires_at: datetime | None = Field(default=None)
+    failed_login_attempts: int = Field(default=0)
+    locked_until: datetime | None = Field(default=None)
+    last_login_at: datetime | None = Field(default=None)
+
+
+class UserActivityLog(SQLModel, table=True):
+    __tablename__ = "user_activity_log"
+
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: str | None = Field(default=None, index=True)
+    email: str = Field(index=True)
+    action: str = Field(index=True)
+    detail: str = Field(default="")
+    created_at: datetime = Field(default_factory=utcnow)
 
 
 class ExerciseMembership(SQLModel, table=True):

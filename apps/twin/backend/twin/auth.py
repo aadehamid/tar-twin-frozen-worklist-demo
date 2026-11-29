@@ -101,11 +101,48 @@ def resolve_authenticated_member(
     jwt_secret: str,
     edge_auth_secret: str,
     impactweb_client: ImpactWebClient | None,
+    demo_open_access: bool = False,
 ) -> AuthenticatedMember:
     """Authenticate caller and resolve exercise membership strictly bound to verified principal identity."""
     if auth_mode == "local":
         auth_hdr = request.headers.get("Authorization", "")
         if not auth_hdr.startswith("Bearer "):
+            if demo_open_access:
+                guest_email = "j.planner@demo.local"
+                if impactweb_client is not None:
+                    try:
+                        mems = impactweb_client.list_memberships(exercise_id)
+                    except Exception as exc:
+                        raise HTTPException(status_code=502, detail=f"Membership lookup failed: {exc}") from exc
+                    for m in mems:
+                        if str(m.get("email", "")).strip().lower() == guest_email:
+                            return AuthenticatedMember(
+                                user_id=str(m.get("user_id", "usr-planner")),
+                                email=guest_email,
+                                full_name=str(m.get("full_name") or "J. Planner"),
+                                role=str(m.get("role", "planner")),
+                                exercise_id=exercise_id,
+                                is_admin=False,
+                                act_as_role=None,
+                            )
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail=f"Demo guest is not an active member of exercise {exercise_id}",
+                    )
+                if exercise_id != "EX-DEMO":
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail=f"Demo guest is not a member of exercise {exercise_id}",
+                    )
+                return AuthenticatedMember(
+                    user_id="usr-planner",
+                    email=guest_email,
+                    full_name="J. Planner",
+                    role="planner",
+                    exercise_id=exercise_id,
+                    is_admin=False,
+                    act_as_role=None,
+                )
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
         token = auth_hdr[len("Bearer ") :].strip()
 

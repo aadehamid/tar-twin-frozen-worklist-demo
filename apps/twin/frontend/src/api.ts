@@ -110,7 +110,10 @@ export async function fetchSvgText(sheetNo: string): Promise<string> {
 }
 
 export const twinApi = {
-  authMode: () => apiFetch<{ auth_mode: string; impactweb_connected: boolean }>("/api/v1/auth/mode"),
+  authMode: () =>
+    apiFetch<{ auth_mode: string; impactweb_connected: boolean; ai_configured?: boolean; demo_open_access?: boolean }>(
+      "/api/v1/auth/mode"
+    ),
   authMe: (token: string | null, exerciseId = "EX-DEMO") =>
     apiFetch<AuthMember>(`/api/v1/auth/me?exercise_id=${encodeURIComponent(exerciseId)}`, { token }),
   authLogin: (email: string, password: string) =>
