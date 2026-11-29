@@ -187,13 +187,14 @@ def evaluate_cut_line(
 
     ordered = sorted(active, key=_rank_key)
 
-    def _run_selection(inc_set: set[str], exc_set: set[str]) -> tuple[list[str], list[str], set[str], int, int, int, int, int, bool, int, list[str]]:
+    def _run_selection(inc_set: set[str], exc_set: set[str]) -> tuple[list[str], list[str], set[str], int, int, int, int, int, int, bool, int, list[str]]:
         above_ids: list[str] = []
         below_ids: list[str] = []
         paid_clusters: set[str] = set()
         running_cost = 0
         mandatory_cost = 0
-        running_hours = 0
+        running_direct_hours = 0
+        running_total_hours = 0
         below_hours = 0
         above_unclustered = 0
         mand_warnings: list[str] = []
@@ -202,14 +203,16 @@ def evaluate_cut_line(
         discretionary_items = [it for it in ordered if not it.get("mandatory")]
 
         def _add_above(it: dict[str, Any]) -> None:
-            nonlocal running_cost, running_hours, above_unclustered
+            nonlocal running_cost, running_direct_hours, running_total_hours, above_unclustered
             rid = it["request_id"]
             new_clusters = [cid for cid in clusters_of_req.get(rid, []) if cid not in paid_clusters]
-            inc = direct_cost[rid] + sum(cluster_cost[cid] for cid in new_clusters)
+            inc_cost = direct_cost[rid] + sum(cluster_cost[cid] for cid in new_clusters)
+            inc_total_hrs = direct_hours[rid] + sum(cluster_hours[cid] for cid in new_clusters)
             paid_clusters.update(new_clusters)
-            running_cost += inc
+            running_cost += inc_cost
             above_ids.append(rid)
-            running_hours += direct_hours[rid]
+            running_direct_hours += direct_hours[rid]
+            running_total_hours += inc_total_hrs
             above_unclustered += unclustered_cost[rid]
 
         # First pass: mandatory items (unless explicitly forced out in what-if exploration)
@@ -231,8 +234,8 @@ def evaluate_cut_line(
             _add_above(it)
 
         if mode == "hours":
-            feasible = running_hours <= eff_hours_target
-            shortfall = max(0, running_hours - eff_hours_target)
+            feasible = running_total_hours <= eff_hours_target
+            shortfall = max(0, running_total_hours - eff_hours_target)
         else:
             feasible = running_cost <= budget_usd
             shortfall = max(0, running_cost - budget_usd)
@@ -247,17 +250,22 @@ def evaluate_cut_line(
                     continue
                 new_clusters = [cid for cid in clusters_of_req.get(rid, []) if cid not in paid_clusters]
                 inc_cost = direct_cost[rid] + sum(cluster_cost[cid] for cid in new_clusters)
-                inc_hrs = direct_hours[rid]
-                fits = (running_hours + inc_hrs <= eff_hours_target) if mode == "hours" else (running_cost + inc_cost <= budget_usd)
+                inc_total_hrs = direct_hours[rid] + sum(cluster_hours[cid] for cid in new_clusters)
+                fits = (
+                    (running_total_hours + inc_total_hrs <= eff_hours_target)
+                    if mode == "hours"
+                    else (running_cost + inc_cost <= budget_usd)
+                )
                 if fits:
                     paid_clusters.update(new_clusters)
                     running_cost += inc_cost
                     above_ids.append(rid)
-                    running_hours += inc_hrs
+                    running_direct_hours += direct_hours[rid]
+                    running_total_hours += inc_total_hrs
                     above_unclustered += unclustered_cost[rid]
                 else:
                     below_ids.append(rid)
-                    below_hours += inc_hrs
+                    below_hours += direct_hours[rid]
         else:
             for it in remaining_disc:
                 below_ids.append(it["request_id"])
@@ -269,7 +277,8 @@ def evaluate_cut_line(
             paid_clusters,
             running_cost,
             mandatory_cost,
-            running_hours,
+            running_direct_hours,
+            running_total_hours,
             below_hours,
             above_unclustered,
             feasible,
@@ -290,6 +299,7 @@ def evaluate_cut_line(
         running_cost,
         mandatory_cost,
         above_hours,
+        above_total_hours,
         below_hours,
         above_unclustered,
         feasible,
@@ -325,7 +335,7 @@ def evaluate_cut_line(
         for cid in clusters_of_req.get(rid, []):
             active_in_cluster[cid] += 1
 
-    # Craft bottleneck rollup across above-the-line jobs
+    # Craft bottleneck rollup across above-the-line direct work + active clustered shared setup (charged once per cluster)
     craft_hours_above: dict[str, int] = defaultdict(int)
     for rid in above_ids:
         it = by_id[rid]
@@ -335,6 +345,11 @@ def evaluate_cut_line(
                 craft_hours_above[str(craft)] += int(hrs)
         else:
             craft_hours_above["boilermaker"] += direct_hours[rid]
+    cluster_craft_map = {"scaffold": "scaffolder", "isolation": "pipefitter", "access": "crane_rigging"}
+    for cid in paid_clusters:
+        cl = cluster_by_id[cid]
+        craft_key = cluster_craft_map.get(str(cl.get("type", "")), "scaffolder")
+        craft_hours_above[craft_key] += int(cl["shared_hours"])
 
     craft_bottlenecks: list[dict[str, Any]] = []
     for craft, hrs in sorted(craft_hours_above.items(), key=lambda kv: kv[1], reverse=True):
@@ -480,6 +495,7 @@ def evaluate_cut_line(
         "shared_cost_saved_usd": int(shared_saved),
         "below_cost_usd": int(below_cost),
         "above_hours": int(above_hours),
+        "above_total_hours": int(above_total_hours),
         "below_hours": int(below_hours),
         "direct_hours_above": int(direct_hours_above),
         "shared_setup_hours_unclustered": int(shared_setup_hours_unclustered),
@@ -494,7 +510,7 @@ def evaluate_cut_line(
         "craft_bottlenecks": craft_bottlenecks,
         "force_include_ids": sorted(f_inc),
         "force_exclude_ids": sorted(f_exc),
-        "set_delta_hours": int(above_hours - base_res[5]),
+        "set_delta_hours": int(above_total_hours - base_res[6]),
         "set_delta_cost_usd": int(running_cost - base_res[3]),
         "broken_bundle_warnings": broken_bundle_warnings,
         "knock_on_warnings": knock_on_warnings,

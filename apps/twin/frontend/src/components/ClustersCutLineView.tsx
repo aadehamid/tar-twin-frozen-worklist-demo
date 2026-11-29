@@ -202,8 +202,8 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
               <div className="metric-note">
                 {budgetMode === "hours"
                   ? cutLine.feasible
-                    ? `${cutLine.above_hours.toLocaleString()} h vs ${hoursTarget.toLocaleString()} h cap`
-                    : `Shortfall ${(cutLine.shortfall_hours ?? 0).toLocaleString()} h vs mandatory floor`
+                    ? `${(cutLine.above_total_hours ?? cutLine.above_hours).toLocaleString()} total h (direct + bundled setup) vs ${hoursTarget.toLocaleString()} h cap`
+                    : `Shortfall ${(cutLine.shortfall_hours ?? 0).toLocaleString()} h vs mandatory + setup floor`
                   : cutLine.feasible
                     ? `Mandatory floor $${cutLine.mandatory_cost_usd.toLocaleString()}`
                     : `Shortfall $${cutLine.shortfall_usd.toLocaleString()} vs mandatory floor`}

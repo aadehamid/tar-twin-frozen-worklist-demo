@@ -106,18 +106,29 @@ def test_cut_line_hours_mode_craft_bottlenecks_what_if_toggles_and_setup_breakdo
     first_item = usd["item_breakdowns"][0]
     assert {"request_id", "direct_hours", "shared_setup_hours_unclustered", "shared_setup_hours_bundled", "direct_cost_usd", "above_line"} <= set(first_item.keys())
 
-    # 2. Man-hours cut-line mode with tight hours_target triggers craft bottleneck & cuts discretionary items
+    # 2. Man-hours cut-line mode counts direct + clustered shared setup hours once per cluster against hours_target
     r_hrs = twin.post(
         "/api/v1/cut-line/evaluate",
-        json={"exercise_id": "EX-DEMO", "budget_usd": 20_000_000, "budget_mode": "hours", "hours_target": 35_000},
+        json={"exercise_id": "EX-DEMO", "budget_usd": 20_000_000, "budget_mode": "hours", "hours_target": 75_000},
     )
     assert r_hrs.status_code == 200, r_hrs.text
     hrs = r_hrs.json()
     assert hrs["budget_mode"] == "hours"
-    assert hrs["hours_target"] == 35_000
+    assert hrs["hours_target"] == 75_000
     assert hrs["above_count"] > 0 and hrs["below_count"] > 0
-    if hrs["feasible"]:
-        assert hrs["above_hours"] <= 35_000
+    assert hrs["above_total_hours"] == hrs["direct_hours_above"] + hrs["shared_setup_hours_clustered"]
+    assert hrs["feasible"] is True
+    assert hrs["above_total_hours"] <= 75_000
+
+    # Tight hours_target below mandatory + required setup floor reports infeasible with exact shortfall_hours
+    r_tight = twin.post(
+        "/api/v1/cut-line/evaluate",
+        json={"exercise_id": "EX-DEMO", "budget_usd": 20_000_000, "budget_mode": "hours", "hours_target": 10_000},
+    )
+    assert r_tight.status_code == 200
+    tight = r_tight.json()
+    assert tight["feasible"] is False
+    assert tight["shortfall_hours"] == tight["above_total_hours"] - 10_000
 
     # 3. Interactive set-based what-if job toggles: force-exclude a discretionary job inside an active cluster
     clusters = twin.get("/api/v1/clusters?exercise_id=EX-DEMO").json()

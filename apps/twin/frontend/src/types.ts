@@ -433,6 +433,7 @@ export interface CutLineResult {
   shared_cost_saved_usd: number;
   below_cost_usd: number;
   above_hours: number;
+  above_total_hours?: number;
   below_hours: number;
   direct_hours_above?: number;
   shared_setup_hours_unclustered?: number;
