@@ -86,6 +86,7 @@ def test_validate_readonly_cypher_blocks_writes_and_normalizes_limits():
         "LOAD CSV FROM 'http://evil' AS row RETURN row",
         "MATCH (n) FOREACH (x IN [1] | CREATE (:Bad)) RETURN n",
         "MATCH (n) UNWIND range(0, 100000000) AS i RETURN i",
+        "MATCH (n) RETURN `range`(0, 100000000)",
         "MATCH (n:Equipment) RETURN n.tag UNION MATCH (m:Valve) RETURN m.tag",
         "MATCH (n:Equipment) RETURN n.tag LIMIT 10*1000",
         "MATCH (e:Equipment) RETURN e.tag; MATCH (n) DELETE n",

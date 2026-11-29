@@ -96,7 +96,7 @@ export function runNamedQuery(
 
 const FORBIDDEN_CYPHER_RE =
   /\b(CREATE|MERGE|SET|DELETE|DETACH|REMOVE|DROP|ALTER|CALL|LOAD|FOREACH|UNWIND|UNION|USING|YIELD|FINISH|SUBQUERY|SHOW|USE|GRANT|REVOKE|DENY|START|INDEX|CONSTRAINT|PERIODIC|TRANSACTIONS|APOC|PROFILE|EXPLAIN|TERMINATE)\b/i;
-const STRING_LITERAL_RE = /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g;
+const STRING_LITERAL_RE = /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"/g;
 const LIMIT_ANY_RE = /\bLIMIT\s+([^\s,]+)/gi;
 const LIMIT_TAIL_RE = /\bLIMIT\s+(\d+)\s*$/i;
 const RANGE_CALL_RE = /\brange\s*\(/i;
@@ -128,6 +128,7 @@ export function validateReadonlyCypher(raw: string): string {
     throw new Error("Comments are not allowed in ad-hoc Cypher");
   }
   const skeleton = cleaned.replace(STRING_LITERAL_RE, " '' ");
+  if (skeleton.includes("`")) throw new Error("Backtick-escaped identifiers are not allowed in ad-hoc Cypher");
   if (skeleton.includes(";")) throw new Error("Multiple Cypher statements are not allowed");
   const collapsed = skeleton.replace(/\s+/g, " ").trim();
   if (!/^(OPTIONAL\s+)?MATCH\b/i.test(collapsed)) {

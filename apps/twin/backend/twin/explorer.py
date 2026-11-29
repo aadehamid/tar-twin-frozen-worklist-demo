@@ -677,7 +677,7 @@ _FORBIDDEN_CYPHER_RE = re.compile(
     r")\b",
     re.IGNORECASE,
 )
-_STRING_LITERAL_RE = re.compile(r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"|`(?:\\.|[^`\\])*`")
+_STRING_LITERAL_RE = re.compile(r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"")
 _LIMIT_ANY_RE = re.compile(r"\bLIMIT\s+([^\s,]+)", re.IGNORECASE)
 _LIMIT_TAIL_RE = re.compile(r"\bLIMIT\s+(\d+)\s*$", re.IGNORECASE)
 _RANGE_CALL_RE = re.compile(r"\brange\s*\(", re.IGNORECASE)
@@ -712,6 +712,8 @@ def validate_readonly_cypher(raw: str) -> str:
 
     # Remove string literals before structural and keyword checks so e.g. WHERE s.title CONTAINS 'remove' works safely
     skeleton = _STRING_LITERAL_RE.sub(" '' ", cleaned)
+    if "`" in skeleton:
+        raise ValueError("Backtick-escaped identifiers are not allowed in ad-hoc queries.")
     if ";" in skeleton:
         raise ValueError("Multiple statements or semicolons are not allowed.")
 
