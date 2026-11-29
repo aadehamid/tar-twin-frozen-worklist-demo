@@ -1,5 +1,6 @@
 import type {
   ActiveTagOption,
+  AdhocCypherResponse,
   AssetContextResponse,
   AuthMember,
   BaselineSummary,
@@ -15,6 +16,7 @@ import type {
   ExploreResponse,
   ExploreSuggestion,
   FeaturedWalkthroughResponse,
+  GraphExplainResponse,
   IsolationEnvelope,
   KpisSummary,
   LabCompareResponse,
@@ -214,6 +216,24 @@ export const twinApi = {
     apiFetch<ExploreResponse>("/api/v1/explore/query", {
       method: "POST",
       body: { exercise_id: exerciseId, query, allow_external_ai: allowExternalAi },
+    }),
+  adhocCypher: (question: string, exerciseId = "EX-DEMO", allowExternalAi = true) =>
+    apiFetch<AdhocCypherResponse>("/api/v1/explore/adhoc-cypher", {
+      method: "POST",
+      body: { exercise_id: exerciseId, question, allow_external_ai: allowExternalAi },
+    }),
+  explainGraph: (payload: {
+    exercise_id: string;
+    mode: "equipment_neighborhood" | "work_request_chain" | "envelope_subgraph" | "adhoc_cypher";
+    target_id: string;
+    origin_view: string;
+    node_count: number;
+    edge_count: number;
+    use_ai: boolean;
+  }) =>
+    apiFetch<GraphExplainResponse>("/api/v1/graph/explain", {
+      method: "POST",
+      body: payload,
     }),
 
   baseline: (exerciseId = "EX-DEMO") =>

@@ -619,6 +619,58 @@ def call_live_inkling_reason(
         return None
 
 
+def call_live_inkling_chat(
+    cfg: AiClientConfig,
+    *,
+    cache_kind: str,
+    cache_payload: Any,
+    system_prompt: str,
+    user_prompt: str,
+    max_tokens: int = 240,
+    timeout: float = 14.0,
+    cache_result: bool = True,
+) -> tuple[str | None, bool]:
+    """Call Inkling chat completion via bounded LRU+TTL cache. Returns (text, from_cache)."""
+    if not cfg.api_key or not cfg.reason_model:
+        return None, False
+    ck = _cache_key(cache_kind, cfg.reason_model, cache_payload)
+    hit, cached = _ai_cache_get(ck)
+    if hit and isinstance(cached, str):
+        return cached, True
+    try:
+        r = httpx.post(
+            cfg.chat_url,
+            headers={"Authorization": f"Bearer {cfg.api_key}", "Content-Type": "application/json"},
+            json={
+                "model": cfg.reason_model,
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                "max_tokens": max_tokens,
+                "temperature": 0.1,
+            },
+            timeout=timeout,
+        )
+        if r.status_code != 200:
+            return None, False
+        choices = r.json().get("choices") or []
+        if not choices:
+            return None, False
+        text = str((choices[0].get("message") or {}).get("content") or "").strip()
+        if text and cache_result:
+            _ai_cache_set(ck, text)
+        return (text or None), False
+    except Exception:
+        return None, False
+
+
+def store_validated_inkling_cache(cfg: AiClientConfig, *, cache_kind: str, cache_payload: Any, value: str) -> None:
+    """Persist a validated Inkling output into the bounded LRU+TTL cache."""
+    ck = _cache_key(cache_kind, cfg.reason_model, cache_payload)
+    _ai_cache_set(ck, value)
+
+
 class MatchingPipeline:
     """Runs the 7-step deterministic + AI matching pipeline for Unit 200 work requests."""
 

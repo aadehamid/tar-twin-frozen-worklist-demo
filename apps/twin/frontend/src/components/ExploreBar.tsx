@@ -5,6 +5,8 @@ interface ExploreBarProps {
   query: string;
   onQueryChange: (q: string) => void;
   onSubmit: (q: string) => void;
+  onAdhocAiSubmit?: (q: string) => void;
+  adhocLoading?: boolean;
   loading: boolean;
   suggestions: ExploreSuggestion[];
   result: ExploreResponse | null;
@@ -20,6 +22,8 @@ export const ExploreBar: React.FC<ExploreBarProps> = ({
   query,
   onQueryChange,
   onSubmit,
+  onAdhocAiSubmit,
+  adhocLoading = false,
   loading,
   suggestions,
   result,
@@ -81,6 +85,17 @@ export const ExploreBar: React.FC<ExploreBarProps> = ({
           <button type="submit" className="btn-primary" disabled={loading || query.trim().length < 2}>
             {loading ? "Exploring..." : "Explore"}
           </button>
+          {onAdhocAiSubmit && (
+            <button
+              type="button"
+              className="btn-subtle"
+              disabled={adhocLoading || query.trim().length < 3}
+              onClick={() => onAdhocAiSubmit(query.trim())}
+              title="Translate broader English questions into a read-only Cypher query via Inkling AI and execute locally in the browser Relate WASM graph"
+            >
+              {adhocLoading ? "Generating Cypher..." : "Ask AI (Ad-Hoc Cypher)"}
+            </button>
+          )}
           {result && (
             <button type="button" className="btn-subtle" onClick={onClear}>
               Clear

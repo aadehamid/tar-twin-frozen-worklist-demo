@@ -3,7 +3,7 @@
 // and refuses any arbitrary Cypher text (docs/design.md section 5.7).
 
 import init, { RelateDb } from "@relate/relate-wasm";
-import { NAMED_QUERIES, runNamedQuery } from "./relateQueries";
+import { NAMED_QUERIES, runAdhocReadonlyQuery, runNamedQuery } from "./relateQueries";
 
 let db: RelateDb | null = null;
 let seeded = false;
@@ -109,6 +109,19 @@ function doQuery(name: string, params: Record<string, unknown>) {
   };
 }
 
+function doAdhocReadonly(cypher: string) {
+  if (db === null) {
+    throw new Error("Relate store not seeded");
+  }
+  const t0 = performance.now();
+  const out = runAdhocReadonlyQuery(db, cypher);
+  return {
+    cypher: out.cypher,
+    rows: out.rows,
+    ms: Math.round((performance.now() - t0) * 10) / 10,
+  };
+}
+
 self.onmessage = async (event: MessageEvent) => {
   const { id, type } = event.data as { id: number; type: string; [k: string]: unknown };
   try {
@@ -117,6 +130,8 @@ self.onmessage = async (event: MessageEvent) => {
       result = await doSeed(String(event.data.prefix ?? ""), String(event.data.exerciseId ?? "EX-DEMO"));
     } else if (type === "query") {
       result = doQuery(String(event.data.name ?? ""), (event.data.params as Record<string, unknown>) ?? {});
+    } else if (type === "adhoc_readonly") {
+      result = doAdhocReadonly(String(event.data.cypher ?? ""));
     } else if (type === "texts") {
       result = Object.fromEntries(Object.entries(NAMED_QUERIES).map(([k, v]) => [k, v.displayCypher]));
     } else {

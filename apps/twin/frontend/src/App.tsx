@@ -95,6 +95,9 @@ export default function App() {
   const [activeEnvelopeId, setActiveEnvelopeId] = useState<string | null>("ENV-200-02");
   const [selectedRequestId, setSelectedRequestId] = useState<string>("WR-200-0147");
   const [graphMode, setGraphMode] = useState<NamedQueryId>("equipment_neighborhood");
+  const [graphOrigin, setGraphOrigin] = useState<string>("graph");
+  const [adhocCypher, setAdhocCypher] = useState<{ question: string; cypher: string; nonce: number } | null>(null);
+  const [adhocLoading, setAdhocLoading] = useState<boolean>(false);
 
   // Native natural-language Explore bar state
   const [exploreQuery, setExploreQuery] = useState<string>("");
@@ -347,12 +350,34 @@ export default function App() {
         await handleBudgetChange(hl.budget_usd);
       }
       if (hl.view && (["plot", "pid", "graph", "trace", "review", "lab", "clusters", "kpis"] as string[]).includes(hl.view)) {
+        if (hl.view === "graph") setGraphOrigin("explore");
         setView(hl.view as TwinView);
       }
     } catch (err) {
       setExploreError(err instanceof Error ? err.message : String(err));
     } finally {
       setExploreLoading(false);
+    }
+  };
+
+  const handleAdhocAiExplore = async (q: string) => {
+    setAdhocLoading(true);
+    setExploreError(null);
+    try {
+      const activeEx = exercises.find((e) => e.id === exerciseId);
+      const exAi = activeEx ? Boolean(activeEx.allow_external_ai) : true;
+      const res = await twinApi.adhocCypher(q, exerciseId, exAi);
+      if (!res.validated || !res.cypher) {
+        setExploreError(res.rejected_reason ?? "Could not generate a validated read-only Cypher query for that question.");
+        return;
+      }
+      setAdhocCypher({ question: q, cypher: res.cypher, nonce: Date.now() });
+      setGraphOrigin("explore");
+      setView("graph");
+    } catch (err) {
+      setExploreError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAdhocLoading(false);
     }
   };
 
@@ -537,6 +562,8 @@ export default function App() {
         query={exploreQuery}
         onQueryChange={setExploreQuery}
         onSubmit={handleExploreSubmit}
+        onAdhocAiSubmit={(q) => void handleAdhocAiExplore(q)}
+        adhocLoading={adhocLoading}
         loading={exploreLoading}
         suggestions={exploreSuggestions}
         result={exploreResult}
@@ -612,6 +639,7 @@ export default function App() {
             onOpenGraph={(tag) => {
               setSelectedTag(tag);
               setGraphMode("equipment_neighborhood");
+              setGraphOrigin("plot");
               setView("graph");
             }}
             onOpenTrace={(reqId) => {
@@ -640,6 +668,7 @@ export default function App() {
             onOpenGraphForEnvelope={(envId) => {
               setActiveEnvelopeId(envId);
               setGraphMode("envelope_subgraph");
+              setGraphOrigin("pid");
               setView("graph");
             }}
           />
@@ -652,9 +681,15 @@ export default function App() {
             envelopes={envelopes}
             scopeItems={scopeItems}
             initialMode={graphMode}
+            originView={graphOrigin}
             selectedTag={selectedTag}
             selectedEnvelopeId={activeEnvelopeId ?? "ENV-200-02"}
             selectedRequestId={selectedRequestId}
+            adhocCypher={adhocCypher}
+            onAdhocTagsFound={(tags) => {
+              setHighlightedTags(tags);
+              if (tags[0]) setSelectedTag(tags[0]);
+            }}
             onSelectTag={setSelectedTag}
             onSelectEnvelope={(envId) => setActiveEnvelopeId(envId)}
             onSelectRequest={setSelectedRequestId}

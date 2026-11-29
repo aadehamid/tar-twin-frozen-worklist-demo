@@ -10,7 +10,12 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from twin.matcher import AiClientConfig, call_live_decider
+from twin.matcher import (
+    AiClientConfig,
+    call_live_decider,
+    call_live_inkling_chat,
+    store_validated_inkling_cache,
+)
 
 ENV_RE = re.compile(r"\b(ENV-200-0[1-6])\b", re.IGNORECASE)
 AREA_RE = re.compile(r"\b(200-[A-G])\b", re.IGNORECASE)
@@ -636,4 +641,327 @@ def run_explore_query(
             {"label": "Check duplicate scope pairs", "query": "Show all duplicate work requests"},
             {"label": "Test $22M budget cut line", "query": "Test $22M budget cut line"},
         ],
+    }
+
+
+# ---------------------------------------------------------------------------
+# PR C: Strict read-only Cypher validator, Inkling ad-hoc Cypher, & graph narrative
+# ---------------------------------------------------------------------------
+
+UNIT200_RELATE_SCHEMA = """Unit 200 Relate WASM graph schema (read-only):
+Node labels and key properties:
+- Equipment: tag, description, area (200-A..200-G), sheet (200-PID-001..005), equipment_class
+- Nozzle: sub_tag, chamber
+- IsolationEnvelope: id (ENV-200-01..06), name
+- Valve: tag
+- ScopeItem: request_id (WR-200-xxxx), title, area, source_group, driver, ript (int 1..25), estimate_hours (int), estimate_cost_usd (int), mandatory (bool), status, match_status
+- PidSheet: number, title
+- Area: code
+
+Relationships:
+- (s:ScopeItem)-[:RESOLVES_TO]->(e:Equipment)
+- (env:IsolationEnvelope)-[:CONTAINS]->(e:Equipment)
+- (env:IsolationEnvelope)-[:BOUNDED_BY]->(v:Valve)
+- (e:Equipment)-[:HAS_NOZZLE]->(nz:Nozzle)
+- (e:Equipment)-[:ON_SHEET]->(sh:PidSheet)
+- (e:Equipment)-[:LOCATED_IN]->(a:Area)
+- (a)-[:CONNECTED_TO]->(b)
+"""
+
+_FORBIDDEN_CYPHER_RE = re.compile(
+    r"\b("
+    r"CREATE|MERGE|SET|DELETE|DETACH|REMOVE|DROP|ALTER|CALL|LOAD|FOREACH|"
+    r"UNWIND|UNION|USING|YIELD|FINISH|SUBQUERY|"
+    r"SHOW|USE|GRANT|REVOKE|DENY|START|INDEX|CONSTRAINT|PERIODIC|TRANSACTIONS|"
+    r"APOC|PROFILE|EXPLAIN|TERMINATE"
+    r")\b",
+    re.IGNORECASE,
+)
+_STRING_LITERAL_RE = re.compile(r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"")
+_LIMIT_ANY_RE = re.compile(r"\bLIMIT\s+([^\s,]+)", re.IGNORECASE)
+_LIMIT_TAIL_RE = re.compile(r"\bLIMIT\s+(\d+)\s*$", re.IGNORECASE)
+_RANGE_CALL_RE = re.compile(r"\brange\s*\(", re.IGNORECASE)
+
+
+def _strip_cypher_fences(raw: str) -> str:
+    txt = (raw or "").strip()
+    if txt.startswith("```"):
+        lines = txt.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip().startswith("```"):
+            lines = lines[:-1]
+        txt = "\n".join(lines).strip()
+    return txt
+
+
+def validate_readonly_cypher(raw: str) -> str:
+    """Strictly validate a single read-only openCypher query for execution inside the browser Relate WASM worker.
+
+    Allows ONLY MATCH / OPTIONAL MATCH / WHERE / WITH / RETURN / ORDER BY / SKIP / LIMIT.
+    Refuses every write, DDL, UNWIND, UNION, range(), procedure call, comment-smuggling, or multi-statement query.
+    Requires integer literal LIMITs and caps EVERY LIMIT anywhere in the query to <= 100 (defaulting to LIMIT 50 at end).
+    """
+    cleaned = _strip_cypher_fences(raw)
+    if not cleaned:
+        raise ValueError("Cypher query cannot be empty.")
+    if len(cleaned) > 1200:
+        raise ValueError("Cypher query exceeds 1,200 character safety limit.")
+    if "//" in cleaned or "/*" in cleaned or "*/" in cleaned:
+        raise ValueError("Cypher comments are not allowed in ad-hoc queries.")
+
+    # Remove string literals before structural and keyword checks so e.g. WHERE s.title CONTAINS 'remove' works safely
+    skeleton = _STRING_LITERAL_RE.sub(" '' ", cleaned)
+    if "`" in skeleton:
+        raise ValueError("Backtick-escaped identifiers are not allowed in ad-hoc queries.")
+    if ";" in skeleton:
+        raise ValueError("Multiple statements or semicolons are not allowed.")
+
+    collapsed = " ".join(skeleton.split())
+    if not re.match(r"^(OPTIONAL\s+)?MATCH\b", collapsed, re.IGNORECASE):
+        raise ValueError("Read-only ad-hoc queries must start with MATCH or OPTIONAL MATCH.")
+    if not re.search(r"\bRETURN\b", collapsed, re.IGNORECASE):
+        raise ValueError("Read-only ad-hoc queries must include a RETURN clause.")
+    m_forb = _FORBIDDEN_CYPHER_RE.search(skeleton)
+    if m_forb:
+        raise ValueError(f"Disallowed Cypher keyword: {m_forb.group(1).upper()}.")
+    if _RANGE_CALL_RE.search(skeleton):
+        raise ValueError("range() generator expressions are not allowed in ad-hoc queries.")
+    if re.search(r"\bdb\.", skeleton, re.IGNORECASE):
+        raise ValueError("Database procedure calls (db.*) are not allowed.")
+
+    # Validate every LIMIT clause anywhere in the query (must be a plain integer literal)
+    for m_lim in _LIMIT_ANY_RE.finditer(skeleton):
+        tok = m_lim.group(1)
+        if not re.fullmatch(r"\d+", tok):
+            raise ValueError(f"Non-literal LIMIT expression is not allowed: {tok!r}.")
+
+    # Cap EVERY LIMIT clause anywhere in the query (outside string literals) to <= 100
+    normalized = " ".join(cleaned.splitlines()).strip()
+
+    def _cap_limit_outside_literals(text: str) -> str:
+        out_parts: list[str] = []
+        last = 0
+        for lit in _STRING_LITERAL_RE.finditer(text):
+            chunk = text[last : lit.start()]
+            chunk = re.sub(
+                r"\bLIMIT\s+(\d+)\b",
+                lambda m: f"LIMIT {max(1, min(100, int(m.group(1))))}",
+                chunk,
+                flags=re.IGNORECASE,
+            )
+            out_parts.append(chunk)
+            out_parts.append(lit.group(0))
+            last = lit.end()
+        tail = re.sub(
+            r"\bLIMIT\s+(\d+)\b",
+            lambda m: f"LIMIT {max(1, min(100, int(m.group(1))))}",
+            text[last:],
+            flags=re.IGNORECASE,
+        )
+        out_parts.append(tail)
+        return "".join(out_parts)
+
+    normalized = _cap_limit_outside_literals(normalized)
+    if not _LIMIT_TAIL_RE.search(normalized):
+        normalized = f"{normalized} LIMIT 50"
+    return normalized
+
+
+def generate_adhoc_cypher(
+    *,
+    question: str,
+    allow_external_ai: bool,
+    ai_cfg: AiClientConfig | None = None,
+) -> dict[str, Any]:
+    """Translate a plain-English TAR question into a strictly validated read-only Cypher query for browser Relate WASM."""
+    q_clean = (question or "").strip()
+    if len(q_clean) < 3:
+        raise ValueError("Question must be at least 3 characters.")
+
+    if not allow_external_ai:
+        return {
+            "question": q_clean,
+            "cypher": None,
+            "validated": False,
+            "ai_required": True,
+            "execution_target": "browser_relate_wasm",
+            "model": None,
+            "rejected_reason": "External AI is disabled for this scenario. Enable external AI in TAR Controls or use the built-in quick queries.",
+        }
+
+    cfg = ai_cfg or AiClientConfig.from_env()
+    if not cfg.api_key:
+        return {
+            "question": q_clean,
+            "cypher": None,
+            "validated": False,
+            "ai_required": True,
+            "execution_target": "browser_relate_wasm",
+            "model": None,
+            "rejected_reason": "No OpenRouter API key is configured on this Twin instance.",
+        }
+
+    cache_payload = {"question": q_clean.lower()}
+    system_prompt = (
+        "You translate turnaround planning questions into a SINGLE read-only openCypher query for an in-browser Relate WASM graph.\n"
+        f"{UNIT200_RELATE_SCHEMA}\n"
+        "Rules:\n"
+        "1. Output ONLY raw Cypher (no explanation). Start with MATCH and include RETURN and LIMIT <= 50.\n"
+        "2. Use ONLY read-only clauses (MATCH, OPTIONAL MATCH, WHERE, WITH, RETURN, ORDER BY, LIMIT).\n"
+        "3. Never use CREATE, MERGE, SET, DELETE, DETACH, REMOVE, DROP, CALL, LOAD, FOREACH, or semicolons.\n"
+        "4. Prefer returning e.tag AS tag and s.request_id AS request_id when relevant so the UI can highlight equipment."
+    )
+    raw_text, from_cache = call_live_inkling_chat(
+        cfg,
+        cache_kind="adhoc_cypher",
+        cache_payload=cache_payload,
+        system_prompt=system_prompt,
+        user_prompt=f"Write one read-only Cypher query to answer: {q_clean}",
+        max_tokens=220,
+        timeout=14.0,
+        cache_result=False,  # Only cache AFTER strict read-only validation succeeds!
+    )
+    if not raw_text:
+        return {
+            "question": q_clean,
+            "cypher": None,
+            "validated": False,
+            "ai_required": False,
+            "execution_target": "browser_relate_wasm",
+            "model": cfg.reason_model,
+            "rejected_reason": "Inkling AI did not return a query (transient error or rate limit).",
+        }
+
+    try:
+        safe_cypher = validate_readonly_cypher(raw_text)
+    except ValueError as exc:
+        return {
+            "question": q_clean,
+            "cypher": None,
+            "validated": False,
+            "ai_required": False,
+            "execution_target": "browser_relate_wasm",
+            "model": cfg.reason_model,
+            "rejected_reason": f"Generated query failed read-only safety validation: {exc}",
+        }
+
+    if not from_cache:
+        store_validated_inkling_cache(cfg, cache_kind="adhoc_cypher", cache_payload=cache_payload, value=safe_cypher)
+
+    return {
+        "question": q_clean,
+        "cypher": safe_cypher,
+        "validated": True,
+        "ai_required": False,
+        "cached": from_cache,
+        "execution_target": "browser_relate_wasm",
+        "model": cfg.reason_model,
+        "rejected_reason": None,
+    }
+
+
+ORIGIN_LABELS: dict[str, str] = {
+    "plot": "Navigated from Plot Plan",
+    "pid": "Navigated from P&ID Viewer",
+    "trace": "Navigated from Mapping Trace",
+    "review": "Navigated from Match Review Queue",
+    "lab": "Navigated from Matching Lab",
+    "clusters": "Navigated from Clusters & Cut Line",
+    "explore": "Navigated from Explore Bar",
+    "graph": "Direct Graph Explorer",
+}
+
+
+def explain_graph_view(
+    *,
+    mode: str,
+    target_id: str,
+    origin_view: str,
+    node_count: int,
+    edge_count: int,
+    plant_store: Any,
+    sync_engine: Any,
+    exercise_id: str,
+    use_ai: bool = False,
+    ai_cfg: AiClientConfig | None = None,
+) -> dict[str, Any]:
+    """Return an instant deterministic 'What you are seeing' narrative and optional cached Inkling AI explanation."""
+    origin_label = ORIGIN_LABELS.get(origin_view, "Direct Graph Explorer")
+    items = sync_engine.list_scope_items(exercise_id)
+    envelopes = {e["id"]: e for e in plant_store.list_envelopes()}
+    facts: list[str] = [f"Origin: {origin_label}", f"Visible subgraph: {node_count} nodes and {edge_count} relationships"]
+
+    if mode == "equipment_neighborhood":
+        eq = plant_store.get_equipment(target_id)
+        eq_jobs = [it for it in items if it.get("resolved_tag") == target_id and it.get("status") not in {"deleted", "rejected", "screened_out"}]
+        if eq:
+            env_list = eq.get("envelopes", [])
+            facts.append(f"Equipment {target_id}: {eq.get('description', '')} in area {eq.get('area', '')}, P&ID {eq.get('sheet', '')}")
+            facts.append(f"Isolation envelopes: {', '.join(env_list) or 'None'}")
+            facts.append(f"Active matched work requests on {target_id}: {len(eq_jobs)} ({sum(int(j.get('estimate_hours', 0)) for j in eq_jobs):,} hours)")
+            det = (
+                f"Showing the physical and scope neighborhood around {target_id} ({eq.get('description', '')}) in area {eq.get('area', '')}. "
+                f"Blue circles mark {target_id} and peer equipment sharing isolation envelope {', '.join(env_list) or 'none'}, "
+                f"amber circles mark isolation envelopes and boundary valves, and green circles mark {len(eq_jobs)} active turnaround work requests resolved to this tag."
+            )
+        else:
+            det = f"Showing equipment neighborhood around {target_id} ({node_count} nodes, {edge_count} edges)."
+    elif mode == "envelope_subgraph":
+        env = envelopes.get(target_id)
+        if env:
+            tags = env.get("equipment_tags", [])
+            env_jobs = [it for it in items if it.get("resolved_tag") in set(tags) and it.get("status") not in {"deleted", "rejected", "screened_out"}]
+            facts.append(f"Envelope {target_id}: {env.get('name', '')}, {len(tags)} equipment tags, {len(env.get('boundary_valves', []))} boundary valves")
+            facts.append(f"Active jobs sharing this blinding boundary: {len(env_jobs)}")
+            det = (
+                f"Showing isolation envelope {target_id} ({env.get('name', '')}) with {len(tags)} contained equipment items "
+                f"({', '.join(tags[:5])}{'...' if len(tags) > 5 else ''}), {len(env.get('boundary_valves', []))} boundary valves, and {len(env_jobs)} active work requests. "
+                f"Bundling these jobs under one blind-list setup avoids double-counting isolation labor."
+            )
+        else:
+            det = f"Showing isolation envelope closure for {target_id} ({node_count} nodes, {edge_count} edges)."
+    elif mode == "work_request_chain":
+        wr = next((it for it in items if it.get("request_id") == target_id), None)
+        if wr:
+            rtag = wr.get("resolved_tag") or (wr.get("proposal") or {}).get("tag") or "unmatched"
+            facts.append(f"Work request {target_id}: {wr.get('title', '')} ({wr.get('estimate_hours', 0)}h, RIPT {wr.get('ript_score', 0)}) -> {rtag}")
+            det = (
+                f"Tracing work request {target_id} ({wr.get('title', '')}) from its free-text discipline entry to equipment {rtag}, "
+                f"its nozzles, shared isolation envelope, boundary valves, and peer jobs sharing the same shutdown window."
+            )
+        else:
+            det = f"Tracing work request chain for {target_id} ({node_count} nodes, {edge_count} edges)."
+    else:
+        det = f"Showing ad-hoc read-only Relate WASM query results ({node_count} nodes, {edge_count} edges) executed locally in the browser."
+
+    ai_narrative: str | None = None
+    ai_cached = False
+    if use_ai:
+        cfg = ai_cfg or AiClientConfig.from_env()
+        if cfg.api_key:
+            sys_prompt = (
+                "You explain Unit 200 turnaround digital twin subgraphs to refinery turnaround planners. "
+                "Write exactly two plain sentences (no em dashes, no bullet lists) grounded ONLY in the provided facts, "
+                "highlighting the practical bundling, isolation, or scope-freeze takeaway."
+            )
+            ai_narrative, ai_cached = call_live_inkling_chat(
+                cfg,
+                cache_kind="graph_narrative",
+                cache_payload={"mode": mode, "target_id": target_id, "origin_view": origin_view, "facts": facts},
+                system_prompt=sys_prompt,
+                user_prompt="Facts:\n" + "\n".join(f"- {f}" for f in facts),
+                max_tokens=150,
+                timeout=12.0,
+                cache_result=True,
+            )
+
+    return {
+        "mode": mode,
+        "target_id": target_id,
+        "origin_view": origin_view,
+        "origin_label": origin_label,
+        "deterministic_summary": det,
+        "ai_narrative": ai_narrative,
+        "ai_cached": ai_cached,
     }
