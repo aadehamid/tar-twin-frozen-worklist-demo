@@ -336,6 +336,23 @@ def test_bundle_validation_rejects_missing_stale_epoch_and_unresynced_reset_in_p
     assert cl_after_race["confirmed_shared_hours_saved"] == 0
     assert twin.get("/api/v1/kpis?exercise_id=EX-PLAN-BUNDLE").json()["confirmed_shared_hours_saved"] == 0
 
+    # With persisted validations and no IMPACT Web client, reads MUST fail closed (0 confirmed bundles/hours)
+    st_unverified = twin.app.state.sync_engine._get_state("EX-PLAN-BUNDLE")
+    st_unverified.cluster_validations[cid] = {
+        "status": "confirmed",
+        "epoch": st_unverified.epoch,
+        "validated_by": "J. Planner",
+        "validated_at": "2026-11-28T00:00:00+00:00",
+        "note": "Persisted snapshot",
+    }
+    monkeypatch.setattr(twin.app.state.sync_engine, "impactweb_client", None)
+    cl_no_iw = twin.get("/api/v1/clusters?exercise_id=EX-PLAN-BUNDLE").json()
+    assert cl_no_iw["confirmed_bundle_count"] == 0
+    assert cl_no_iw["confirmed_shared_hours_saved"] == 0
+    kpi_no_iw = twin.get("/api/v1/kpis?exercise_id=EX-PLAN-BUNDLE").json()
+    assert kpi_no_iw["confirmed_bundle_count"] == 0
+    assert kpi_no_iw["confirmed_shared_hours_saved"] == 0
+
 
 def test_existing_database_with_write_through_true_migrates_once_to_false_and_preserves_later_toggle(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

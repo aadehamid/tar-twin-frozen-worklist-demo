@@ -750,19 +750,23 @@ class SyncEngine:
         confirmed_cost = 0
         active_epoch = max(state.epoch, int(state.exercise_meta.get("epoch", state.epoch)))
         epoch_verified = True
-        if state.cluster_validations and self.impactweb_client is not None:
-            try:
-                live_meta = self.impactweb_client.get_exercise(exercise_id)
-                state.exercise_meta = live_meta
-                live_epoch = int(live_meta.get("epoch", state.epoch))
-                active_epoch = max(active_epoch, live_epoch)
-                if live_epoch != state.epoch:
-                    state.cluster_validations = {
-                        k: v for k, v in state.cluster_validations.items() if int(v.get("epoch", -1)) == live_epoch
-                    }
-            except Exception:
-                # Fail closed on stale-validation exposure if IMPACT Web cannot confirm the live epoch
+        if state.cluster_validations:
+            if self.impactweb_client is None:
+                # Fail closed when IMPACT Web is absent and cannot verify the live exercise epoch
                 epoch_verified = False
+            else:
+                try:
+                    live_meta = self.impactweb_client.get_exercise(exercise_id)
+                    state.exercise_meta = live_meta
+                    live_epoch = int(live_meta.get("epoch", state.epoch))
+                    active_epoch = max(active_epoch, live_epoch)
+                    if live_epoch != state.epoch:
+                        state.cluster_validations = {
+                            k: v for k, v in state.cluster_validations.items() if int(v.get("epoch", -1)) == live_epoch
+                        }
+                except Exception:
+                    # Fail closed on stale-validation exposure if IMPACT Web cannot confirm the live epoch
+                    epoch_verified = False
         for key in ("isolation_clusters", "scaffold_clusters", "access_clusters"):
             for cluster in data.get(key, []):
                 raw_rec = state.cluster_validations.get(cluster["id"])
