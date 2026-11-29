@@ -283,6 +283,34 @@ def test_bundle_validation_rejects_missing_stale_epoch_and_unresynced_reset_in_p
         == 200
     )
 
+    # Simulate a concurrent reset occurring between pre-check and post-write re-verification:
+    # must roll back the validation and return 409 with zero stale validation left behind.
+    orig_get_ex = twin.app.state.sync_engine.impactweb_client.get_exercise
+    calls = {"n": 0}
+
+    def _racy_get_ex(ex_id: str) -> dict:
+        calls["n"] += 1
+        meta = dict(orig_get_ex(ex_id))
+        if calls["n"] >= 2:
+            meta["epoch"] = int(meta.get("epoch", 2)) + 1
+        return meta
+
+    monkeypatch.setattr(twin.app.state.sync_engine.impactweb_client, "get_exercise", _racy_get_ex)
+    r_race = twin.post(
+        f"/api/v1/clusters/{cid}/validate?exercise_id=EX-PLAN-BUNDLE",
+        json={"decision": "reject", "note": "Racy concurrent reset"},
+        headers={**planner_hdr, "X-Exercise-Epoch": "2"},
+    )
+    assert r_race.status_code == 409
+    # Verify rollback preserved the prior epoch-2 confirmed status instead of leaving "rejected"
+    monkeypatch.setattr(twin.app.state.sync_engine.impactweb_client, "get_exercise", orig_get_ex)
+    cl_after_race = twin.get("/api/v1/clusters?exercise_id=EX-PLAN-BUNDLE").json()
+    target_after_race = next(
+        c for c in (cl_after_race["isolation_clusters"] + cl_after_race["scaffold_clusters"] + cl_after_race["access_clusters"])
+        if c["id"] == cid
+    )
+    assert target_after_race["validation_status"] == "confirmed"
+
 
 def test_existing_database_with_write_through_true_migrates_once_to_false_and_preserves_later_toggle(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

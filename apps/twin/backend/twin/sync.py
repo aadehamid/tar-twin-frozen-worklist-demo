@@ -750,7 +750,9 @@ class SyncEngine:
         confirmed_cost = 0
         for key in ("isolation_clusters", "scaffold_clusters", "access_clusters"):
             for cluster in data.get(key, []):
-                rec = state.cluster_validations.get(cluster["id"])
+                raw_rec = state.cluster_validations.get(cluster["id"])
+                # Ignore any validation record whose epoch does not match the current synced Twin epoch
+                rec = raw_rec if (raw_rec and int(raw_rec.get("epoch", state.epoch)) == state.epoch) else None
                 status = rec["status"] if rec else "pending"
                 cluster["validation_status"] = status
                 cluster["validated_by"] = rec.get("validated_by") if rec else None
@@ -824,11 +826,13 @@ class SyncEngine:
             if target is None:
                 raise KeyError(f"Cluster {cluster_id} not found in exercise {exercise_id}")
 
+            prev_entry = copy.deepcopy(state.cluster_validations.get(cluster_id))
             if decision == "reset":
                 state.cluster_validations.pop(cluster_id, None)
             elif decision == "confirm":
                 state.cluster_validations[cluster_id] = {
                     "status": "confirmed",
+                    "epoch": state.epoch,
                     "validated_by": validated_by,
                     "validated_at": datetime.now(timezone.utc).isoformat(),
                     "note": note.strip(),
@@ -836,6 +840,7 @@ class SyncEngine:
             elif decision == "reject":
                 state.cluster_validations[cluster_id] = {
                     "status": "rejected",
+                    "epoch": state.epoch,
                     "validated_by": validated_by,
                     "validated_at": datetime.now(timezone.utc).isoformat(),
                     "note": note.strip(),
@@ -844,6 +849,32 @@ class SyncEngine:
                 raise ValueError(f"Unsupported bundle validation decision: {decision}")
 
             self._push_scope_to_graph_store(state)
+
+            # Re-verify live epoch after durable Twin write (Twin stays read-only toward IMPACT Web per D9):
+            # if a concurrent IMPACT Web reset incremented the epoch mid-request, roll back and return 409.
+            if self.impactweb_client is not None:
+                try:
+                    post_ex = self.impactweb_client.get_exercise(exercise_id)
+                except Exception as exc:
+                    if prev_entry is None:
+                        state.cluster_validations.pop(cluster_id, None)
+                    else:
+                        state.cluster_validations[cluster_id] = prev_entry
+                    self._push_scope_to_graph_store(state)
+                    raise ConnectionError(
+                        f"Failed to re-verify exercise epoch from IMPACT Web after validating bundle: {exc}"
+                    ) from exc
+                post_epoch = int(post_ex.get("epoch", 1))
+                if post_epoch != state.epoch:
+                    if prev_entry is None:
+                        state.cluster_validations.pop(cluster_id, None)
+                    else:
+                        state.cluster_validations[cluster_id] = prev_entry
+                    self._push_scope_to_graph_store(state)
+                    raise RuntimeError(
+                        f"Concurrent reset detected during bundle validation: exercise {exercise_id} moved to epoch {post_epoch}. Sync and retry."
+                    )
+
             updated = self.clusters_and_duplicates(exercise_id)
             all_updated = updated["isolation_clusters"] + updated["scaffold_clusters"] + updated["access_clusters"]
             return next(c for c in all_updated if c["id"] == cluster_id)
