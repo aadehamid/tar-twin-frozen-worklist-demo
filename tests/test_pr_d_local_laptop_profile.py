@@ -25,6 +25,7 @@ def _make_local_stack(
     auth_mode: str = "local",
     demo_open_access: bool = False,
     disable_demo_logins: bool = False,
+    trusted_proxy_hops: int = 0,
     name: str = "pr_d.db",
 ) -> tuple[TestClient, TestClient]:
     monkeypatch.setenv("AUTH_MODE", auth_mode)
@@ -32,6 +33,7 @@ def _make_local_stack(
     monkeypatch.setenv("EDGE_AUTH_SECRET", "edge-pr-d-test")
     monkeypatch.setenv("DEMO_OPEN_ACCESS", "true" if demo_open_access else "false")
     monkeypatch.setenv("DISABLE_DEMO_LOGINS", "true" if disable_demo_logins else "false")
+    monkeypatch.setenv("TRUSTED_PROXY_HOPS", str(trusted_proxy_hops))
     monkeypatch.setenv("FACILITATOR_EMAILS", "tar.lead@demo.local,facilitator@demo.local")
     db_path = tmp_path / name
     iw_app = create_impactweb_app(
@@ -254,20 +256,21 @@ def test_hardened_local_auth_disables_demo_logins_and_enforces_expiry_revoke_loc
     assert r_lock_u.status_code == 201
     lock_uid = r_lock_u.json()["user_id"]
     lock_pw = r_lock_u.json()["generated_password"]
-    for _ in range(5):
-        r_bad = iw.post("/api/v1/auth/login", json={"email": "lockout.guest@example.test", "password": "wrong-password"})
+    # With default TRUSTED_PROXY_HOPS=0, rotating forged X-Forwarded-For headers CANNOT evade the 5-attempt throttle
+    for idx in range(5):
+        r_bad = iw.post(
+            "/api/v1/auth/login",
+            json={"email": "lockout.guest@example.test", "password": "wrong-password"},
+            headers={"X-Forwarded-For": f"198.51.100.{idx + 1}, 172.18.0.1"},
+        )
         assert r_bad.status_code in {401, 429}
-    # 6th attempt from the same client even with correct password is throttled with 429
-    r_locked = iw.post("/api/v1/auth/login", json={"email": "lockout.guest@example.test", "password": lock_pw})
-    assert r_locked.status_code == 429
-
-    # A different client IP is NOT locked out by the first client's failures
-    r_other_ip = iw.post(
+    # 6th attempt even with a new forged X-Forwarded-For and the correct password is throttled with 429
+    r_locked = iw.post(
         "/api/v1/auth/login",
         json={"email": "lockout.guest@example.test", "password": lock_pw},
-        headers={"X-Forwarded-For": "198.51.100.44, 172.18.0.1"},
+        headers={"X-Forwarded-For": "198.51.100.99, 172.18.0.1"},
     )
-    assert r_other_ip.status_code == 200
+    assert r_locked.status_code == 429
 
     # Global admin can explicitly unlock the throttled client immediately
     r_unlock = iw.post(f"/api/v1/admin/local-users/{lock_uid}/unlock", headers=fac_hdr)
@@ -275,40 +278,78 @@ def test_hardened_local_auth_disables_demo_logins_and_enforces_expiry_revoke_loc
     assert r_unlock.json()["cleared_clients"] >= 1
     assert iw.post("/api/v1/auth/login", json={"email": "lockout.guest@example.test", "password": lock_pw}).status_code == 200
 
-    # Unauthenticated remote attacker failing 5 logins against global facilitator@demo.local gets throttled on THEIR IP
-    # (even if they spoof leading X-Forwarded-For entries), while the local facilitator signs in cleanly without lockout!
-    attacker_hdr = {"X-Forwarded-For": "203.0.113.55, 172.18.0.1"}
-    for _ in range(5):
-        r_att = iw.post(
-            "/api/v1/auth/login",
-            json={"email": "facilitator@demo.local", "password": "bad-guess"},
-            headers=attacker_hdr,
-        )
-        assert r_att.status_code in {401, 429}
-    assert (
-        iw.post(
-            "/api/v1/auth/login",
-            json={"email": "facilitator@demo.local", "password": "demo-pass-2028"},
-            headers=attacker_hdr,
-        ).status_code
-        == 429
-    )
-    # Spoofing a leading X-Forwarded-For entry cannot bypass the rightmost-public-IP throttle
-    assert (
-        iw.post(
-            "/api/v1/auth/login",
-            json={"email": "facilitator@demo.local", "password": "demo-pass-2028"},
-            headers={"X-Forwarded-For": "198.51.100.9, 203.0.113.55, 172.18.0.1"},
-        ).status_code
-        == 429
-    )
-    # Local laptop facilitator is completely unaffected and signs in with 200 OK
-    assert iw.post("/api/v1/auth/login", json={"email": "facilitator@demo.local", "password": "demo-pass-2028"}).status_code == 200
-
     # Activity log records logins, creations, revocations, lockouts, and unlocks
     act = iw.get("/api/v1/admin/activity", headers=fac_hdr).json()
     actions = {entry["action"] for entry in act}
     assert {"user_created", "login_success", "user_revoked", "login_locked", "user_unlocked"} <= actions
+
+
+def test_trusted_proxy_hops_blocks_forged_xff_and_isolates_remote_attackers_from_facilitator(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Strict right-to-left TRUSTED_PROXY_HOPS ignores forged leading XFF hops and isolates remote attackers from the local facilitator."""
+    # Case 1: TRUSTED_PROXY_HOPS=1 (single proxy appending internal hop) MUST NOT fall back to forged leading public IPs
+    iw1, _ = _make_local_stack(
+        tmp_path,
+        monkeypatch,
+        auth_mode="local",
+        demo_open_access=False,
+        disable_demo_logins=False,
+        trusted_proxy_hops=1,
+        name="hops1.db",
+    )
+    for idx in range(5):
+        r_bad = iw1.post(
+            "/api/v1/auth/login",
+            json={"email": "j.planner@demo.local", "password": "wrong-password"},
+            headers={"X-Forwarded-For": f"198.51.100.{idx + 10}, 172.18.0.1"},
+        )
+        assert r_bad.status_code in {401, 429}
+    assert (
+        iw1.post(
+            "/api/v1/auth/login",
+            json={"email": "j.planner@demo.local", "password": "demo-pass-2028"},
+            headers={"X-Forwarded-For": "198.51.100.77, 172.18.0.1"},
+        ).status_code
+        == 429
+    )
+
+    # Case 2: TRUSTED_PROXY_HOPS=2 (Tunnel appending client IP -> local Caddy appending Docker bridge IP)
+    iw2, _ = _make_local_stack(
+        tmp_path,
+        monkeypatch,
+        auth_mode="local",
+        demo_open_access=False,
+        disable_demo_logins=True,
+        trusted_proxy_hops=2,
+        name="hops2.db",
+    )
+    for idx in range(5):
+        r_att = iw2.post(
+            "/api/v1/auth/login",
+            json={"email": "facilitator@demo.local", "password": "bad-guess"},
+            headers={"X-Forwarded-For": f"198.51.100.{idx + 1}, 203.0.113.55, 172.18.0.1"},
+        )
+        assert r_att.status_code in {401, 429}
+    # Even with a brand-new forged leading IP, 203.0.113.55 remains throttled (429)
+    assert (
+        iw2.post(
+            "/api/v1/auth/login",
+            json={"email": "facilitator@demo.local", "password": "demo-pass-2028"},
+            headers={"X-Forwarded-For": "198.51.100.250, 203.0.113.55, 172.18.0.1"},
+        ).status_code
+        == 429
+    )
+    # Local laptop presenter (direct or via local Caddy only) is unaffected and signs in cleanly (200)
+    assert (
+        iw2.post(
+            "/api/v1/auth/login",
+            json={"email": "facilitator@demo.local", "password": "demo-pass-2028"},
+            headers={"X-Forwarded-For": "172.18.0.1"},
+        ).status_code
+        == 200
+    )
+    assert iw2.post("/api/v1/auth/login", json={"email": "facilitator@demo.local", "password": "demo-pass-2028"}).status_code == 200
 
 
 def test_local_profile_files_and_additive_user_migration_exist_without_secrets(tmp_path: Path):

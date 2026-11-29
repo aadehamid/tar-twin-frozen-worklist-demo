@@ -498,6 +498,10 @@ def create_app(
     open_access_raw = os.environ.get("DEMO_OPEN_ACCESS", "false").strip().lower() in {"1", "true", "yes"}
     effective_open_access = bool(mode == "local" and open_access_raw)
     disable_demo_logins = os.environ.get("DISABLE_DEMO_LOGINS", "false").strip().lower() in {"1", "true", "yes"}
+    try:
+        trusted_proxy_hops = max(0, int(os.environ.get("TRUSTED_PROXY_HOPS", "0").strip() or "0"))
+    except ValueError:
+        trusted_proxy_hops = 0
     dist_dir = frontend_dist_dir or (Path(__file__).resolve().parent / "frontend")
 
     login_attempts_lock = threading.Lock()
@@ -528,26 +532,32 @@ def create_app(
         except ValueError:
             return False
 
-    def _login_client_id(request: Request) -> tuple[str, str]:
+    def _login_client_id(request: Request) -> str:
         peer_ip = request.client.host if request.client else "unknown"
-        if _is_trusted_proxy_peer(peer_ip):
-            xff = (request.headers.get("x-forwarded-for") or "").strip()
-            if xff:
-                # Take the rightmost non-internal valid IP so client-spoofed leading entries are ignored.
-                for raw_hop in reversed([h.strip() for h in xff.split(",") if h.strip()]):
-                    try:
-                        hop_addr = ipaddress.ip_address(raw_hop)
-                    except ValueError:
-                        continue
-                    if not _is_internal_ip(hop_addr):
-                        return f"xff:{hop_addr}", peer_ip
-            cf_ip = (request.headers.get("cf-connecting-ip") or "").strip()
-            if cf_ip:
-                try:
-                    return f"cf:{ipaddress.ip_address(cf_ip)}", peer_ip
-                except ValueError:
-                    pass
-        return f"peer:{peer_ip}", peer_ip
+        if trusted_proxy_hops <= 0 or not _is_trusted_proxy_peer(peer_ip):
+            return f"peer:{peer_ip}"
+        xff = (request.headers.get("x-forwarded-for") or "").strip()
+        if not xff:
+            return f"peer:{peer_ip}"
+        hops: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
+        for raw_hop in xff.split(","):
+            raw_hop = raw_hop.strip()
+            if not raw_hop:
+                continue
+            try:
+                hops.append(ipaddress.ip_address(raw_hop))
+            except ValueError:
+                return f"peer:{peer_ip}"
+        if not hops:
+            return f"peer:{peer_ip}"
+        # Walk strictly at most trusted_proxy_hops from the right: discard at most (trusted_proxy_hops - 1)
+        # trusted internal proxy hops and stop at the first untrusted address so forged leading entries are ignored.
+        idx = len(hops) - 1
+        hops_walked = 1
+        while idx > 0 and hops_walked < trusted_proxy_hops and _is_internal_ip(hops[idx]):
+            idx -= 1
+            hops_walked += 1
+        return f"xff:{hops[idx]}"
 
     connect_args = {"check_same_thread": False} if db_url.startswith("sqlite") else {}
     engine = create_engine(db_url, connect_args=connect_args)
@@ -835,7 +845,7 @@ def create_app(
         if mode == "exe":
             raise HTTPException(status_code=404, detail="Password login is disabled in AUTH_MODE=exe")
         norm_email = body.email.strip().lower()
-        client_id, _peer_ip = _login_client_id(request)
+        client_id = _login_client_id(request)
         rl_key = f"{client_id}:{norm_email}"
         fail_key = (client_id, norm_email)
         now_mono = time.monotonic()

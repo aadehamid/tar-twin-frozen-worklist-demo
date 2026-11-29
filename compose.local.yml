@@ -17,6 +17,7 @@ services:
       AUTH_MODE: local
       DEMO_OPEN_ACCESS: ${DEMO_OPEN_ACCESS:-true}
       DISABLE_DEMO_LOGINS: ${DISABLE_DEMO_LOGINS:-false}
+      TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-0}
 
   twin:
     environment:
