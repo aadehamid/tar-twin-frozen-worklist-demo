@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import secrets
@@ -501,6 +502,52 @@ def create_app(
 
     login_attempts_lock = threading.Lock()
     login_attempts_by_key: dict[str, deque[float]] = defaultdict(deque)
+    # Per-(client_id, email) failure tracker: (consecutive_failures, locked_until_monotonic, last_seen_monotonic)
+    login_failures_by_key: dict[tuple[str, str], tuple[int, float, float]] = {}
+
+    _PRIVATE_PROXY_NETWORKS = (
+        ipaddress.ip_network("127.0.0.0/8"),
+        ipaddress.ip_network("10.0.0.0/8"),
+        ipaddress.ip_network("172.16.0.0/12"),
+        ipaddress.ip_network("192.168.0.0/16"),
+        ipaddress.ip_network("169.254.0.0/16"),
+        ipaddress.ip_network("100.64.0.0/10"),
+        ipaddress.ip_network("::1/128"),
+        ipaddress.ip_network("fc00::/7"),
+        ipaddress.ip_network("fe80::/10"),
+    )
+
+    def _is_internal_ip(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+        return any(addr in net for net in _PRIVATE_PROXY_NETWORKS)
+
+    def _is_trusted_proxy_peer(peer_ip: str) -> bool:
+        if peer_ip in {"testclient", "localhost"}:
+            return True
+        try:
+            return _is_internal_ip(ipaddress.ip_address(peer_ip))
+        except ValueError:
+            return False
+
+    def _login_client_id(request: Request) -> tuple[str, str]:
+        peer_ip = request.client.host if request.client else "unknown"
+        if _is_trusted_proxy_peer(peer_ip):
+            xff = (request.headers.get("x-forwarded-for") or "").strip()
+            if xff:
+                # Take the rightmost non-internal valid IP so client-spoofed leading entries are ignored.
+                for raw_hop in reversed([h.strip() for h in xff.split(",") if h.strip()]):
+                    try:
+                        hop_addr = ipaddress.ip_address(raw_hop)
+                    except ValueError:
+                        continue
+                    if not _is_internal_ip(hop_addr):
+                        return f"xff:{hop_addr}", peer_ip
+            cf_ip = (request.headers.get("cf-connecting-ip") or "").strip()
+            if cf_ip:
+                try:
+                    return f"cf:{ipaddress.ip_address(cf_ip)}", peer_ip
+                except ValueError:
+                    pass
+        return f"peer:{peer_ip}", peer_ip
 
     connect_args = {"check_same_thread": False} if db_url.startswith("sqlite") else {}
     engine = create_engine(db_url, connect_args=connect_args)
@@ -788,8 +835,9 @@ def create_app(
         if mode == "exe":
             raise HTTPException(status_code=404, detail="Password login is disabled in AUTH_MODE=exe")
         norm_email = body.email.strip().lower()
-        client_ip = request.client.host if request.client else "unknown"
-        rl_key = f"{client_ip}:{norm_email}"
+        client_id, _peer_ip = _login_client_id(request)
+        rl_key = f"{client_id}:{norm_email}"
+        fail_key = (client_id, norm_email)
         now_mono = time.monotonic()
         with login_attempts_lock:
             bucket = login_attempts_by_key[rl_key]
@@ -799,10 +847,15 @@ def create_app(
                 raise HTTPException(status_code=429, detail="Too many sign-in attempts. Please wait one minute.")
             bucket.append(now_mono)
             if len(login_attempts_by_key) > 512:
-                # Bound memory by dropping oldest empty/stale buckets
                 stale_keys = [k for k, dq in list(login_attempts_by_key.items()) if not dq or now_mono - dq[-1] > 60.0]
                 for k in stale_keys:
                     login_attempts_by_key.pop(k, None)
+            fail_rec = login_failures_by_key.get(fail_key)
+            if fail_rec is not None and fail_rec[1] > now_mono:
+                raise HTTPException(
+                    status_code=429,
+                    detail="Too many failed sign-in attempts from this client. Please wait before trying again.",
+                )
 
         user = session.exec(select(UserAccount).where(UserAccount.email == norm_email)).first()
         if user is None:
@@ -817,22 +870,45 @@ def create_app(
         exp_utc = as_utc(user.expires_at)
         if exp_utc is not None and exp_utc <= now_utc:
             raise HTTPException(status_code=403, detail="This account has expired.")
-        locked_utc = as_utc(user.locked_until)
-        if locked_utc is not None and locked_utc > now_utc:
-            raise HTTPException(status_code=429, detail="Account temporarily locked after repeated failed sign-in attempts.")
 
         if not verify_password(body.password, user.password_hash):
+            with login_attempts_lock:
+                prev_count, prev_lock, _ = login_failures_by_key.get(fail_key, (0, 0.0, now_mono))
+                if prev_lock and prev_lock <= now_mono:
+                    prev_count = 0
+                new_count = prev_count + 1
+                # Progressive per-client cooldown: 5+ failures locks only this (client_id, email) pair so an
+                # unauthenticated caller cannot lock out a facilitator or colleague signing in from another client.
+                locked_until_mono = (now_mono + 900.0) if new_count >= 5 else 0.0
+                login_failures_by_key[fail_key] = (new_count, locked_until_mono, now_mono)
+                if len(login_failures_by_key) > 512:
+                    stale_fail_keys = [
+                        k for k, (_, lock_t, last_t) in list(login_failures_by_key.items())
+                        if lock_t <= now_mono and (now_mono - last_t) > 900.0
+                    ]
+                    for k in stale_fail_keys:
+                        login_failures_by_key.pop(k, None)
             user.failed_login_attempts = int(user.failed_login_attempts or 0) + 1
-            if user.failed_login_attempts >= 5:
-                user.locked_until = now_utc + timedelta(minutes=15)
-                _log_activity(session, user_id=user.id, email=user.email, action="login_locked", detail="Locked for 15 minutes after 5 failed attempts")
+            if new_count >= 5:
+                _log_activity(
+                    session,
+                    user_id=user.id,
+                    email=user.email,
+                    action="login_locked",
+                    detail=f"Client {client_id} throttled for 15 minutes after 5 failed attempts",
+                )
                 session.add(user)
                 session.commit()
-                raise HTTPException(status_code=429, detail="Account temporarily locked after repeated failed sign-in attempts.")
+                raise HTTPException(
+                    status_code=429,
+                    detail="Too many failed sign-in attempts from this client. Please wait before trying again.",
+                )
             session.add(user)
             session.commit()
             raise HTTPException(status_code=401, detail="Invalid email or password")
 
+        with login_attempts_lock:
+            login_failures_by_key.pop(fail_key, None)
         user.failed_login_attempts = 0
         user.locked_until = None
         user.last_login_at = now_utc
@@ -926,6 +1002,32 @@ def create_app(
         _log_activity(session, user_id=user.id, email=user.email, action="user_revoked", detail=f"Revoked by {actor.email}")
         session.commit()
         return {"user_id": user.id, "email": user.email, "is_revoked": True}
+
+    @api.post("/api/v1/admin/local-users/{user_id}/unlock")
+    def unlock_local_user(
+        user_id: str,
+        request: Request,
+        caller: Caller = Depends(get_caller),
+        session: Session = Depends(get_session),
+    ) -> dict:
+        actor = _require_facilitator(session, caller, request=request)
+        user = session.get(UserAccount, user_id)
+        if user is None:
+            raise HTTPException(status_code=404, detail="User not found")
+        norm_email = user.email.strip().lower()
+        cleared_clients = 0
+        with login_attempts_lock:
+            for k in [key for key in list(login_failures_by_key.keys()) if key[1] == norm_email]:
+                login_failures_by_key.pop(k, None)
+                cleared_clients += 1
+            for k in [key for key in list(login_attempts_by_key.keys()) if key.endswith(f":{norm_email}")]:
+                login_attempts_by_key.pop(k, None)
+        user.failed_login_attempts = 0
+        user.locked_until = None
+        session.add(user)
+        _log_activity(session, user_id=user.id, email=user.email, action="user_unlocked", detail=f"Unlocked by {actor.email}")
+        session.commit()
+        return {"user_id": user.id, "email": user.email, "cleared_clients": cleared_clients}
 
     @api.get("/api/v1/admin/activity")
     def list_user_activity(

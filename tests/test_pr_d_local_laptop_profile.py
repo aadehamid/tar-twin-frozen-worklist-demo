@@ -252,18 +252,63 @@ def test_hardened_local_auth_disables_demo_logins_and_enforces_expiry_revoke_loc
         headers=fac_hdr,
     )
     assert r_lock_u.status_code == 201
+    lock_uid = r_lock_u.json()["user_id"]
     lock_pw = r_lock_u.json()["generated_password"]
     for _ in range(5):
         r_bad = iw.post("/api/v1/auth/login", json={"email": "lockout.guest@example.test", "password": "wrong-password"})
         assert r_bad.status_code in {401, 429}
-    # 6th attempt even with correct password is locked out with 429
+    # 6th attempt from the same client even with correct password is throttled with 429
     r_locked = iw.post("/api/v1/auth/login", json={"email": "lockout.guest@example.test", "password": lock_pw})
     assert r_locked.status_code == 429
 
-    # Activity log records logins, creations, revocations, and lockouts
+    # A different client IP is NOT locked out by the first client's failures
+    r_other_ip = iw.post(
+        "/api/v1/auth/login",
+        json={"email": "lockout.guest@example.test", "password": lock_pw},
+        headers={"X-Forwarded-For": "198.51.100.44, 172.18.0.1"},
+    )
+    assert r_other_ip.status_code == 200
+
+    # Global admin can explicitly unlock the throttled client immediately
+    r_unlock = iw.post(f"/api/v1/admin/local-users/{lock_uid}/unlock", headers=fac_hdr)
+    assert r_unlock.status_code == 200
+    assert r_unlock.json()["cleared_clients"] >= 1
+    assert iw.post("/api/v1/auth/login", json={"email": "lockout.guest@example.test", "password": lock_pw}).status_code == 200
+
+    # Unauthenticated remote attacker failing 5 logins against global facilitator@demo.local gets throttled on THEIR IP
+    # (even if they spoof leading X-Forwarded-For entries), while the local facilitator signs in cleanly without lockout!
+    attacker_hdr = {"X-Forwarded-For": "203.0.113.55, 172.18.0.1"}
+    for _ in range(5):
+        r_att = iw.post(
+            "/api/v1/auth/login",
+            json={"email": "facilitator@demo.local", "password": "bad-guess"},
+            headers=attacker_hdr,
+        )
+        assert r_att.status_code in {401, 429}
+    assert (
+        iw.post(
+            "/api/v1/auth/login",
+            json={"email": "facilitator@demo.local", "password": "demo-pass-2028"},
+            headers=attacker_hdr,
+        ).status_code
+        == 429
+    )
+    # Spoofing a leading X-Forwarded-For entry cannot bypass the rightmost-public-IP throttle
+    assert (
+        iw.post(
+            "/api/v1/auth/login",
+            json={"email": "facilitator@demo.local", "password": "demo-pass-2028"},
+            headers={"X-Forwarded-For": "198.51.100.9, 203.0.113.55, 172.18.0.1"},
+        ).status_code
+        == 429
+    )
+    # Local laptop facilitator is completely unaffected and signs in with 200 OK
+    assert iw.post("/api/v1/auth/login", json={"email": "facilitator@demo.local", "password": "demo-pass-2028"}).status_code == 200
+
+    # Activity log records logins, creations, revocations, lockouts, and unlocks
     act = iw.get("/api/v1/admin/activity", headers=fac_hdr).json()
     actions = {entry["action"] for entry in act}
-    assert {"user_created", "login_success", "user_revoked", "login_locked"} <= actions
+    assert {"user_created", "login_success", "user_revoked", "login_locked", "user_unlocked"} <= actions
 
 
 def test_local_profile_files_and_additive_user_migration_exist_without_secrets(tmp_path: Path):
