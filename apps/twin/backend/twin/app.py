@@ -570,6 +570,16 @@ def create_app(
     def explore_suggestions() -> list[dict]:
         return STARTER_PROMPTS
 
+    def _resolve_external_ai_allowed(exercise_id: str, requested: bool) -> bool:
+        """Fail closed: allow external AI only when exercise policy is successfully read and explicitly permits it."""
+        if not requested or iw_cli is None:
+            return False
+        try:
+            ex_meta = iw_cli.get_exercise(exercise_id)
+            return bool(isinstance(ex_meta, dict) and ex_meta.get("allow_external_ai") is True)
+        except Exception:
+            return False
+
     @api.post("/api/v1/explore/query")
     def post_explore_query(body: ExploreQueryPayload) -> dict:
         try:
@@ -578,7 +588,7 @@ def create_app(
                 exercise_id=body.exercise_id,
                 plant_store=store,
                 sync_engine=sync_engine,
-                allow_external_ai=body.allow_external_ai,
+                allow_external_ai=_resolve_external_ai_allowed(body.exercise_id, body.allow_external_ai),
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -594,14 +604,7 @@ def create_app(
                 edge_auth_secret=e_secret,
                 impactweb_client=iw_cli,
             )
-        effective_ai = body.allow_external_ai
-        if effective_ai and iw_cli is not None:
-            try:
-                ex_meta = iw_cli.get_exercise(body.exercise_id)
-                if ex_meta and ex_meta.get("allow_external_ai") is False:
-                    effective_ai = False
-            except Exception:
-                pass
+        effective_ai = _resolve_external_ai_allowed(body.exercise_id, body.allow_external_ai)
         try:
             return generate_adhoc_cypher(
                 question=body.question,
@@ -621,14 +624,7 @@ def create_app(
                 edge_auth_secret=e_secret,
                 impactweb_client=iw_cli,
             )
-        effective_use_ai = body.use_ai
-        if effective_use_ai and iw_cli is not None:
-            try:
-                ex_meta = iw_cli.get_exercise(body.exercise_id)
-                if ex_meta and ex_meta.get("allow_external_ai") is False:
-                    effective_use_ai = False
-            except Exception:
-                pass
+        effective_use_ai = _resolve_external_ai_allowed(body.exercise_id, body.use_ai)
         return explain_graph_view(
             mode=body.mode,
             target_id=body.target_id,

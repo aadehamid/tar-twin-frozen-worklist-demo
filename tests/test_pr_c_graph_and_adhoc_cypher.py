@@ -235,3 +235,55 @@ def test_graph_explain_returns_deterministic_context_and_cached_inkling_narrativ
     assert r_ai2.status_code == 200
     assert r_ai2.json()["ai_narrative"] == ai1["ai_narrative"]
     assert calls["n"] == 1
+
+
+def test_ai_endpoints_fail_closed_when_exercise_policy_unavailable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """If exercise policy cannot be fetched or IMPACT Web is disconnected, external AI fails closed with zero HTTP calls."""
+    import twin.matcher as m
+
+    m.clear_ai_cache()
+    monkeypatch.setenv("DECIDER_API_KEY", "test-key-not-real")
+    monkeypatch.setenv("REASON_MODEL", "thinkingmachines/inkling-2-mini")
+
+    # Standalone twin with no IMPACT Web client -> policy cannot be verified -> fail closed
+    twin_app = create_twin_app(
+        scenario_dir=REPO_ROOT / "data" / "scenario",
+        shapes_path=REPO_ROOT / "specs" / "shapes.ttl",
+        impactweb_client=None,
+        cmms_client=None,
+        auth_mode="local",
+        jwt_secret="jwt-pr-c-closed",
+    )
+    twin = TestClient(twin_app)
+
+    calls = {"n": 0}
+
+    def boom_post(*args, **kwargs):
+        calls["n"] += 1
+        raise AssertionError("External AI must NOT be called when policy lookup is unavailable")
+
+    monkeypatch.setattr(m.httpx, "post", boom_post)
+
+    r_adhoc = twin.post(
+        "/api/v1/explore/adhoc-cypher",
+        json={"exercise_id": "EX-DEMO", "question": "List exchangers in 200-C", "allow_external_ai": True},
+    )
+    assert r_adhoc.status_code == 200
+    assert r_adhoc.json()["cypher"] is None
+    assert r_adhoc.json()["ai_required"] is True
+
+    r_exp = twin.post(
+        "/api/v1/graph/explain",
+        json={
+            "exercise_id": "EX-DEMO",
+            "mode": "equipment_neighborhood",
+            "target_id": "E-201B",
+            "origin_view": "plot",
+            "node_count": 10,
+            "edge_count": 12,
+            "use_ai": True,
+        },
+    )
+    assert r_exp.status_code == 200
+    assert r_exp.json()["ai_narrative"] is None
+    assert calls["n"] == 0
