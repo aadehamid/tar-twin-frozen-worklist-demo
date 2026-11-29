@@ -918,18 +918,18 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
               ) : (
                 <>
                   <p style={{ margin: "0 0 0.5rem", fontSize: "var(--text-xs)", color: "var(--ink-secondary)" }}>
-                    Neo4j Browser port 7474 is intentionally closed on the public network. Run this SSH tunnel on your laptop, then open{" "}
+                    Neo4j publishes zero host ports on exe.dev (`docs/hosting.md`). Run this command on your laptop to resolve the Neo4j container address on the Docker bridge network and open an SSH tunnel, then open{" "}
                     <span className="mono">http://localhost:7474</span> and paste the Cypher above:
                   </p>
-                  <pre className="cypher-code" style={{ marginBottom: "0.5rem" }}>
-                    ssh -L 7474:127.0.0.1:7474 -L 7687:127.0.0.1:7687 tar-frozen-work-list.exe.xyz
+                  <pre className="cypher-code" style={{ marginBottom: "0.5rem", whiteSpace: "pre-wrap", wordBreak: "break-all" }}>
+                    {`NEO4J_IP=$(ssh tar-frozen-work-list.exe.xyz "docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' \\$(docker compose -f /opt/tar-twin/repo/compose.yml ps -q neo4j)") && ssh -L 7474:\${NEO4J_IP}:7474 -L 7687:\${NEO4J_IP}:7687 tar-frozen-work-list.exe.xyz`}
                   </pre>
                   <button
                     type="button"
                     className="btn-subtle"
                     onClick={() =>
                       void copyText(
-                        "ssh -L 7474:127.0.0.1:7474 -L 7687:127.0.0.1:7687 tar-frozen-work-list.exe.xyz",
+                        `NEO4J_IP=$(ssh tar-frozen-work-list.exe.xyz "docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' \\$(docker compose -f /opt/tar-twin/repo/compose.yml ps -q neo4j)") && ssh -L 7474:\${NEO4J_IP}:7474 -L 7687:\${NEO4J_IP}:7687 tar-frozen-work-list.exe.xyz`,
                         "SSH tunnel command"
                       )
                     }

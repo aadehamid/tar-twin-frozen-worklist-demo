@@ -671,13 +671,16 @@ Relationships:
 _FORBIDDEN_CYPHER_RE = re.compile(
     r"\b("
     r"CREATE|MERGE|SET|DELETE|DETACH|REMOVE|DROP|ALTER|CALL|LOAD|FOREACH|"
+    r"UNWIND|UNION|USING|YIELD|FINISH|SUBQUERY|"
     r"SHOW|USE|GRANT|REVOKE|DENY|START|INDEX|CONSTRAINT|PERIODIC|TRANSACTIONS|"
     r"APOC|PROFILE|EXPLAIN|TERMINATE"
     r")\b",
     re.IGNORECASE,
 )
 _STRING_LITERAL_RE = re.compile(r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"|`(?:\\.|[^`\\])*`")
+_LIMIT_ANY_RE = re.compile(r"\bLIMIT\s+([^\s,]+)", re.IGNORECASE)
 _LIMIT_TAIL_RE = re.compile(r"\bLIMIT\s+(\d+)\s*$", re.IGNORECASE)
+_RANGE_CALL_RE = re.compile(r"\brange\s*\(", re.IGNORECASE)
 
 
 def _strip_cypher_fences(raw: str) -> str:
@@ -696,8 +699,8 @@ def validate_readonly_cypher(raw: str) -> str:
     """Strictly validate a single read-only openCypher query for execution inside the browser Relate WASM worker.
 
     Allows ONLY MATCH / OPTIONAL MATCH / WHERE / WITH / RETURN / ORDER BY / SKIP / LIMIT.
-    Refuses every write, DDL, procedure call, comment-smuggling, or multi-statement query.
-    Normalizes LIMIT to <= 100 (defaulting to LIMIT 50 if omitted).
+    Refuses every write, DDL, UNWIND, UNION, range(), procedure call, comment-smuggling, or multi-statement query.
+    Requires integer literal LIMITs and caps EVERY LIMIT anywhere in the query to <= 100 (defaulting to LIMIT 50 at end).
     """
     cleaned = _strip_cypher_fences(raw)
     if not cleaned:
@@ -720,16 +723,45 @@ def validate_readonly_cypher(raw: str) -> str:
     m_forb = _FORBIDDEN_CYPHER_RE.search(skeleton)
     if m_forb:
         raise ValueError(f"Disallowed Cypher keyword: {m_forb.group(1).upper()}.")
+    if _RANGE_CALL_RE.search(skeleton):
+        raise ValueError("range() generator expressions are not allowed in ad-hoc queries.")
     if re.search(r"\bdb\.", skeleton, re.IGNORECASE):
         raise ValueError("Database procedure calls (db.*) are not allowed.")
 
-    # Normalize trailing LIMIT (cap to 100, default 50)
+    # Validate every LIMIT clause anywhere in the query (must be a plain integer literal)
+    for m_lim in _LIMIT_ANY_RE.finditer(skeleton):
+        tok = m_lim.group(1)
+        if not re.fullmatch(r"\d+", tok):
+            raise ValueError(f"Non-literal LIMIT expression is not allowed: {tok!r}.")
+
+    # Cap EVERY LIMIT clause anywhere in the query (outside string literals) to <= 100
     normalized = " ".join(cleaned.splitlines()).strip()
-    m_lim = _LIMIT_TAIL_RE.search(normalized)
-    if m_lim:
-        lim_val = max(1, min(100, int(m_lim.group(1))))
-        normalized = _LIMIT_TAIL_RE.sub(f"LIMIT {lim_val}", normalized)
-    else:
+
+    def _cap_limit_outside_literals(text: str) -> str:
+        out_parts: list[str] = []
+        last = 0
+        for lit in _STRING_LITERAL_RE.finditer(text):
+            chunk = text[last : lit.start()]
+            chunk = re.sub(
+                r"\bLIMIT\s+(\d+)\b",
+                lambda m: f"LIMIT {max(1, min(100, int(m.group(1))))}",
+                chunk,
+                flags=re.IGNORECASE,
+            )
+            out_parts.append(chunk)
+            out_parts.append(lit.group(0))
+            last = lit.end()
+        tail = re.sub(
+            r"\bLIMIT\s+(\d+)\b",
+            lambda m: f"LIMIT {max(1, min(100, int(m.group(1))))}",
+            text[last:],
+            flags=re.IGNORECASE,
+        )
+        out_parts.append(tail)
+        return "".join(out_parts)
+
+    normalized = _cap_limit_outside_literals(normalized)
+    if not _LIMIT_TAIL_RE.search(normalized):
         normalized = f"{normalized} LIMIT 50"
     return normalized
 

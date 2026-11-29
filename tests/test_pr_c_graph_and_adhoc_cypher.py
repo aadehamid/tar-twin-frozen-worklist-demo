@@ -61,9 +61,12 @@ def test_validate_readonly_cypher_blocks_writes_and_normalizes_limits():
     assert "LIMIT 50" in q1
     assert q1.startswith("MATCH ")
 
-    # Excessive LIMIT gets capped to 100
+    # Excessive LIMIT gets capped to 100 (both trailing and mid-query WITH ... LIMIT)
     q2 = validate_readonly_cypher("MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e:Equipment) RETURN s.request_id, e.tag LIMIT 5000")
     assert "LIMIT 100" in q2 and "5000" not in q2
+
+    q2_mid = validate_readonly_cypher("MATCH (n:Equipment) WITH n LIMIT 999999 RETURN n.tag")
+    assert "999999" not in q2_mid and "WITH n LIMIT 100" in q2_mid and q2_mid.endswith("LIMIT 50")
 
     # String literal containing keyword-like word is allowed if statement is strictly read-only
     q3 = validate_readonly_cypher("MATCH (s:ScopeItem) WHERE s.title CONTAINS 'remove' RETURN s.request_id LIMIT 10")
@@ -82,6 +85,9 @@ def test_validate_readonly_cypher_blocks_writes_and_normalizes_limits():
         "CALL db.labels() YIELD label RETURN label",
         "LOAD CSV FROM 'http://evil' AS row RETURN row",
         "MATCH (n) FOREACH (x IN [1] | CREATE (:Bad)) RETURN n",
+        "MATCH (n) UNWIND range(0, 100000000) AS i RETURN i",
+        "MATCH (n:Equipment) RETURN n.tag UNION MATCH (m:Valve) RETURN m.tag",
+        "MATCH (n:Equipment) RETURN n.tag LIMIT 10*1000",
         "MATCH (e:Equipment) RETURN e.tag; MATCH (n) DELETE n",
         "MATCH (e:Equipment) WHERE e.tag = 'E-201B'",  # missing RETURN
     ]

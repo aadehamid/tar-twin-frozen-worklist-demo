@@ -95,9 +95,30 @@ export function runNamedQuery(
 }
 
 const FORBIDDEN_CYPHER_RE =
-  /\b(CREATE|MERGE|SET|DELETE|DETACH|REMOVE|DROP|ALTER|CALL|LOAD|FOREACH|SHOW|USE|GRANT|REVOKE|DENY|START|INDEX|CONSTRAINT|PERIODIC|TRANSACTIONS|APOC|PROFILE|EXPLAIN|TERMINATE)\b/i;
+  /\b(CREATE|MERGE|SET|DELETE|DETACH|REMOVE|DROP|ALTER|CALL|LOAD|FOREACH|UNWIND|UNION|USING|YIELD|FINISH|SUBQUERY|SHOW|USE|GRANT|REVOKE|DENY|START|INDEX|CONSTRAINT|PERIODIC|TRANSACTIONS|APOC|PROFILE|EXPLAIN|TERMINATE)\b/i;
 const STRING_LITERAL_RE = /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g;
+const LIMIT_ANY_RE = /\bLIMIT\s+([^\s,]+)/gi;
 const LIMIT_TAIL_RE = /\bLIMIT\s+(\d+)\s*$/i;
+const RANGE_CALL_RE = /\brange\s*\(/i;
+
+function capLimitsOutsideLiterals(text: string): string {
+  const parts: string[] = [];
+  let last = 0;
+  for (const match of text.matchAll(STRING_LITERAL_RE)) {
+    const start = match.index ?? 0;
+    const chunk = text
+      .slice(last, start)
+      .replace(/\bLIMIT\s+(\d+)\b/gi, (_, digits: string) => `LIMIT ${Math.max(1, Math.min(100, Number(digits)))}`);
+    parts.push(chunk, match[0]);
+    last = start + match[0].length;
+  }
+  parts.push(
+    text
+      .slice(last)
+      .replace(/\bLIMIT\s+(\d+)\b/gi, (_, digits: string) => `LIMIT ${Math.max(1, Math.min(100, Number(digits)))}`)
+  );
+  return parts.join("");
+}
 
 export function validateReadonlyCypher(raw: string): string {
   const cleaned = (raw || "").trim();
@@ -117,14 +138,17 @@ export function validateReadonlyCypher(raw: string): string {
   }
   const forb = FORBIDDEN_CYPHER_RE.exec(skeleton);
   if (forb) throw new Error(`Disallowed Cypher keyword: ${forb[1].toUpperCase()}`);
+  if (RANGE_CALL_RE.test(skeleton)) throw new Error("range() expressions are not allowed in ad-hoc Cypher");
   if (/\bdb\./i.test(skeleton)) throw new Error("Database procedure calls are not allowed");
 
-  let normalized = cleaned.replace(/\r?\n/g, " ").trim();
-  const lim = LIMIT_TAIL_RE.exec(normalized);
-  if (lim) {
-    const val = Math.max(1, Math.min(100, Number(lim[1])));
-    normalized = normalized.replace(LIMIT_TAIL_RE, `LIMIT ${val}`);
-  } else {
+  for (const m of skeleton.matchAll(LIMIT_ANY_RE)) {
+    if (!/^\d+$/.test(m[1])) {
+      throw new Error(`Non-literal LIMIT expression is not allowed: ${m[1]}`);
+    }
+  }
+
+  let normalized = capLimitsOutsideLiterals(cleaned.replace(/\r?\n/g, " ").trim());
+  if (!LIMIT_TAIL_RE.test(normalized)) {
     normalized = `${normalized} LIMIT 50`;
   }
   return normalized;
