@@ -188,8 +188,28 @@ def test_kimi_svgs_valid_xml_and_complete_highlight_ids():
             expected_id = vtag.replace("-", "_")
             assert expected_id in g_ids, f"{sheet}.svg missing boundary valve highlight group <g id='{expected_id}'>"
 
+        # Verify every SVG text node passes strict filter.py (stripping only exact Unit 5A DEXPI pipe-size tokens on lineLabel nodes)
+        import re
+        from impactweb.filter import assert_synthetic_text
+
+        pipe_token_pat = re.compile(r'\b\d{1,2}"-[PGWS]-(?:[1-5]0\d{2}|51\d{2})(?:\s*/\s*\d{4})?(?:-(?:1A1|3A1|6A1|15A1))?\b')
+        for el in root.iter():
+            local = el.tag.split("}")[-1]
+            if local not in {"text", "title", "desc"}:
+                continue
+            txt = "".join(el.itertext()).strip()
+            if not txt:
+                continue
+            if el.attrib.get("class") == "lineLabel":
+                cleaned = pipe_token_pat.sub("", txt).strip()
+                if cleaned:
+                    assert_synthetic_text(cleaned)
+            else:
+                assert_synthetic_text(txt)
+
 
 def test_supporting_documents_pack_indexed_hashed_and_synthetic_clean():
+    from pypdf import PdfReader
     from impactweb.filter import assert_synthetic_text
 
     idx_path = DOCS_DIR / "index.json"
@@ -215,11 +235,15 @@ def test_supporting_documents_pack_indexed_hashed_and_synthetic_clean():
             assert rel in kimi_manifest["files"]
             assert kimi_manifest["files"][rel] == doc["sha256"]
 
-        # Verify every text-bearing artifact passes filter.py with zero real companies/sites/PII
+        # Verify every text-bearing artifact (including extracted PDF bodies) passes filter.py
         if fpath.suffix.lower() in {".eml", ".csv"}:
             assert_synthetic_text(fpath.read_text(encoding="utf-8"))
         elif fpath.suffix.lower() == ".pdf":
             assert fpath.read_bytes().startswith(b"%PDF-"), f"Invalid PDF header in {fpath}"
+            reader = PdfReader(str(fpath))
+            extracted = "\n".join((page.extract_text() or "") for page in reader.pages)
+            assert len(extracted.strip()) > 500, f"PDF text extraction unexpectedly empty for {fpath}"
+            assert_synthetic_text(extracted)
         if doc.get("preview_text"):
             assert_synthetic_text(doc["preview_text"])
 
@@ -310,7 +334,7 @@ def test_synthetic_filter_allows_all_unit_5a_work_requests_and_blocks_adversaria
     # Unit-prefixed synthetic tags such as 510-HV-5103 and 510-P-0412 must pass
     assert_synthetic_text("510-HV-5103", "510-P-0412", "E-5101B", "ENV-510-02")
 
-    # Adversarial real-company, hyphenated site, and email-domain inputs must be blocked
+    # Adversarial real-company, hyphenated site, email-domain, and quote-prefixed tag inputs must be blocked
     blocked_samples = [
         "Deer-Park hydrotreater inspection",
         "Port-Arthur unit turnaround",
@@ -319,6 +343,10 @@ def test_synthetic_filter_allows_all_unit_5a_work_requests_and_blocks_adversaria
         "Marathon refinery scope add",
         "Texas_City compressor seal",
         "CDU-101 real tag",
+        'x"-P-4001',
+        'bad"-P-1001',
+        '8"-P-2014',
+        "&quot;-P-4001",
     ]
     for sample in blocked_samples:
         with pytest.raises(ValueError):

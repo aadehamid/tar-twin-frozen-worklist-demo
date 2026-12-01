@@ -21,7 +21,7 @@ jobs:
       - name: Verify LF line endings on Windows checkout
         shell: pwsh
         run: |
-          foreach ($path in @("deploy/caddy/Caddyfile.laptop", ".env.local.example", "compose.local.yml")) {
+          foreach ($path in @("deploy/caddy/Caddyfile.laptop", ".env.local.example", "compose.local.yml", "data/scenario/dexpi/510-PID-001.svg", "data/scenario/documents/email-01-c5101-nozzle-n3-late-add.eml")) {
             $bytes = [System.IO.File]::ReadAllBytes($path)
             $hasCr = $bytes -contains 13
             if ($hasCr) { throw "$path contains CR bytes after Windows checkout" }
@@ -70,7 +70,7 @@ jobs:
         run: |
           uv run --no-project --python 3.12 `
             --with pydexpi==2.1.0 --with lxml --with pydantic --with pyshacl --with rdflib `
-            --with fastapi --with sqlmodel --with httpx --with rapidfuzz --with hypothesis --with pytest `
+            --with fastapi --with sqlmodel --with httpx --with rapidfuzz --with hypothesis --with pypdf --with pytest `
             python -m pytest -p no:cacheprovider -v `
             tests/test_ppc_unit5a_alignment.py `
             tests/test_pr_d_local_laptop_profile.py `

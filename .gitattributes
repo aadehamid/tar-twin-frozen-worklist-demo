@@ -12,9 +12,13 @@
 *.html text eol=lf
 *.ttl text eol=lf
 *.xml text eol=lf
+*.svg text eol=lf
+*.eml text eol=lf
+*.csv text eol=lf
 Dockerfile* text eol=lf
 Caddyfile* text eol=lf
 .env* text eol=lf
 *.wasm binary
 *.png binary
 *.jpg binary
+*.pdf binary

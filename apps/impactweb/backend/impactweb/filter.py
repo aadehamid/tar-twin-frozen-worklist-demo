@@ -35,7 +35,7 @@ NON_SYNTHETIC_TAG_PATTERN = re.compile(
 # Synthetic Pearland Refinery A Unit 5A (510-series) allowlist shapes plus planted neighbor traps (4A/4B/5C)
 SYNTHETIC_TAG_ALLOWLIST = re.compile(
     r"^(?:"
-    r"(?:FL|D|P|R|E|H|A|C|K|KT)-51\d{2}[A-Z]?|"
+    r"(?:FL|D|P|R|E|H|A|C|K|KT|G|W|S)-51\d{2}[A-Z]?|"
     r"(?:PSV|HV|XV|FV|LV|PV|PT|TT|FT|LT|AT|BV|CV|TV|PI|TI|FI|LI|AIT|PDT)-5[1-5]\d{2}[A-Z]?|"
     r"510-[A-Z]{1,3}-5[1-5]\d{2}[A-Z]?|"
     r"E-4101B|P-5301A|PSV-5099|E-5099|K-201|"
@@ -61,12 +61,6 @@ def assert_synthetic_text(*texts: str | None) -> None:
             for match in NON_SYNTHETIC_TAG_PATTERN.finditer(raw):
                 token = match.group(0)
                 if SYNTHETIC_TAG_ALLOWLIST.match(token):
-                    continue
-                # Allow Unit 5A DEXPI pipe-size line labels like 8"-P-1001-3A1, 6"-G-5102-15A1, 3"-W-3007
-                prefix = raw[max(0, match.start() - 10) : match.start()]
-                if re.fullmatch(r"[PGWS]-(?:[1-5]0\d{2}|51\d{2})", token) and (
-                    prefix.endswith('"-') or prefix.endswith("&quot;-")
-                ):
                     continue
                 raise ValueError(
                     f"Synthetic-data filter blocked non-synthetic plant tag pattern '{token}'. "
