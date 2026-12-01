@@ -72,9 +72,9 @@ def test_summary_pins_current_repo_figures():
         "docs/scenario-spec.md",
         "docs/matching-showcase.md",
     }
-    assert data["decisions"]["count"] == 17
+    assert data["decisions"]["count"] == 18
     assert data["decisions"]["ids"][0] == "D1"
-    assert data["decisions"]["ids"][-1] == "D17"
+    assert data["decisions"]["ids"][-1] == "D18"
     assert "D7" in data["decisions"]["superseded"]
 
     assert data["spikes"]["count"] == 8
@@ -124,7 +124,7 @@ def test_check_survives_reformatting_whitespace_and_citations(tmp_path: Path):
     spec_path = repo / "docs" / "scenario-spec.md"
     text = spec_path.read_text(encoding="utf-8")
     # Reformat table padding and wrap prose lines without altering figures
-    reformatted = text.replace("| FL-201A, FL-201B |", "|  FL-201A ,   FL-201B  |")
+    reformatted = text.replace("| FL-5101A, FL-5101B |", "|  FL-5101A ,   FL-5101B  |")
     reformatted = reformatted.replace("| 14 |", "|   14   |")
     spec_path.write_text(reformatted, encoding="utf-8")
 
@@ -152,13 +152,13 @@ def test_check_fails_when_agents_decision_range_drifts(tmp_path: Path):
     repo = _copy_minimal_repo(tmp_path)
     agents_path = repo / "AGENTS.md"
     text = agents_path.read_text(encoding="utf-8")
-    broken = text.replace("D1 to D17", "D1 to D16", 1)
+    broken = text.replace("D1 to D18", "D1 to D17", 1)
     assert broken != text
     agents_path.write_text(broken, encoding="utf-8")
 
     res = _run_facts(repo, "check")
     assert res.returncode != 0
-    assert "D17" in (res.stdout + res.stderr)
+    assert "D18" in (res.stdout + res.stderr)
 
 
 def test_check_fails_when_spike_dir_missing_writeup(tmp_path: Path):
@@ -238,6 +238,6 @@ def test_repo_facts_never_mutates_repo(tmp_path: Path):
     before = tree_guard.snapshot(repo)
     assert _run_facts(repo, "summary", "--json").returncode == 0
     assert _run_facts(repo, "check").returncode == 0
-    assert _run_facts(repo, "find", "Unit 200", "--json").returncode == 0
+    assert _run_facts(repo, "find", "Unit 5A", "--json").returncode == 0
     after = tree_guard.snapshot(repo)
     assert tree_guard.diff_snapshots(before, after) == []

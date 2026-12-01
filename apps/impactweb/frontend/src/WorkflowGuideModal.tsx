@@ -22,7 +22,7 @@ export const WorkflowGuideModal: React.FC<WorkflowGuideModalProps> = ({
     },
     {
       num: "2",
-      title: "Resolve free text to Unit 200 tags & physical location",
+      title: "Resolve free text to Unit 5A tags and physical location",
       owner: "Discipline Planner + Jev Decider AI",
       detail:
         "Open the Digital Twin to see how deterministic rules resolve clean tags instantly while Jev Decider proposes matches for messy descriptions. Confirm uncertain matches in Review to cross the 95% baseline readiness gate.",
@@ -78,7 +78,7 @@ export const WorkflowGuideModal: React.FC<WorkflowGuideModalProps> = ({
           <div>
             <h2 className="panel-title">3.1 Frozen Work List workflow guide</h2>
             <p className="panel-subtitle">
-              How IMPACT Web (system of record) and the Unit 200 Digital Twin work together from initial scope intake to frozen baseline and late-change governance.
+              How IMPACT Web (system of record) and the Unit 5A Digital Twin work together from initial scope intake to frozen baseline and late-change governance.
             </p>
           </div>
           <button type="button" className="btn btn-sm" onClick={onClose}>

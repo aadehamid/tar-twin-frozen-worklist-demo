@@ -48,6 +48,25 @@ def test_full_11_minute_demo_walkthrough_against_compose(tmp_path: Path):
     console_errors: list[str] = []
     page_errors: list[str] = []
 
+    # Ensure EX-DEMO starts fresh (idempotent across repeated runs against a live stack)
+    fac_pw = (
+        os.environ.get("LIVE_FACILITATOR_PASSWORD")
+        or os.environ.get("FACILITATOR_PASSWORD")
+        or os.environ.get("DEMO_USER_PASSWORD")
+        or "demo-pass-2028"
+    )
+    sync_tok = os.environ.get("LIVE_TWIN_SYNC_TOKEN") or os.environ.get("TWIN_SYNC_TOKEN") or ""
+    with httpx.Client(base_url=LIVE_BASE_URL, timeout=30.0) as client:
+        login_res = client.post(
+            "/impactweb/api/v1/auth/login",
+            json={"email": "facilitator@demo.local", "password": fac_pw},
+        )
+        if login_res.status_code == 200:
+            tok = login_res.json()["access_token"]
+            client.post("/impactweb/api/v1/exercises/EX-DEMO/reset", headers={"Authorization": f"Bearer {tok}"})
+            sync_hdrs = {"X-Sync-Token": sync_tok} if sync_tok else {}
+            client.post("/twin/api/v1/sync?exercise_id=EX-DEMO", headers=sync_hdrs)
+
     with sync_playwright() as p:
         browser = _launch_chromium(p)
         ctx = browser.new_context(viewport={"width": 1440, "height": 900})
@@ -57,23 +76,36 @@ def test_full_11_minute_demo_walkthrough_against_compose(tmp_path: Path):
 
         # Step 0: Landing page at /
         page.goto(f"{LIVE_BASE_URL}/", wait_until="networkidle")
-        page.get_by_role("heading", name="Unit 200 Frozen Work List Demo").wait_for(timeout=10_000)
+        page.get_by_role("heading", name="Unit 5A Frozen Work List Demo").wait_for(timeout=10_000)
         page.screenshot(path=str(shot_dir / "compose-landing.png"))
 
         # Step 1: IMPACT Web at /impactweb/
         page.get_by_role("link", name="IMPACT Web", exact=False).click()
         page.get_by_text("Work requests (200)").wait_for(timeout=15_000)
-        assert page.get_by_text("System of record for TAR-200-2028").is_visible()
+        assert page.get_by_text("system of record for TAR-5A-2028", exact=False).is_visible()
+
+        # Verify Supporting Documents viewer in IMPACT Web
+        page.get_by_role("button", name="Documents", exact=True).click()
+        page.get_by_role("dialog", name="Supporting documents viewer").wait_for(timeout=10_000)
+        page.get_by_text("C-5101 Nozzle N3", exact=False).first.wait_for(timeout=10_000)
+        page.get_by_role("button", name="Close", exact=True).click()
 
         # Step 2: Digital Twin at /twin/ -> Sync, Match review, Trace, Matching lab
         page.goto(f"{LIVE_BASE_URL}/twin/", wait_until="networkidle")
-        page.get_by_role("heading", name="Unit 200 plot plan").wait_for(timeout=15_000)
+        page.get_by_role("heading", name="Unit 5A plot plan").wait_for(timeout=15_000)
 
-        # Step 3: Native Explore bar -> ENV-200-02 -> P&ID -> Relate WASM Graph
-        page.get_by_label("Explore Unit 200 in plain English").fill("What shares isolation envelope ENV-200-02 with E-201B?")
+        # Verify Supporting Documents viewer in Digital Twin
+        page.get_by_role("button", name="Documents", exact=True).click()
+        page.get_by_role("dialog", name="Unit 5A supporting documents").wait_for(timeout=10_000)
+        page.get_by_text("Master Blinds", exact=False).first.wait_for(timeout=10_000)
+        page.get_by_role("button", name="Close", exact=True).click()
+
+        # Step 3: Native Explore bar -> ENV-510-02 -> P&ID -> Relate WASM Graph
+        page.get_by_label("Explore Unit 5A in plain English").fill("What shares isolation envelope ENV-510-02 with E-5101B?")
         page.get_by_role("button", name="Explore", exact=True).click()
-        page.locator(".explore-followups button", has_text="200-PID-002").first.click()
-        page.locator(".pid-svg-host svg g#E_201B").wait_for(timeout=10_000)
+        page.locator(".explore-followups button", has_text="510-PID-002").first.click()
+        page.locator(".pid-svg-host svg g#E_5101B.pid-hl-equipment").wait_for(timeout=10_000)
+        assert page.locator(".pid-svg-host svg g.pid-hl-valve").count() >= 1
 
         page.get_by_role("tab", name="Graph").click()
         page.get_by_text("Relate WASM ready", exact=False).wait_for(timeout=20_000)
@@ -112,7 +144,7 @@ def test_full_11_minute_demo_walkthrough_against_compose(tmp_path: Path):
                 assert (
                     iw_cli.post(
                         "/api/v1/freezes",
-                        json={"exercise_id": "EX-DEMO", "event_id": "TAR-200-2028"},
+                        json={"exercise_id": "EX-DEMO", "event_id": "TAR-5A-2028"},
                         headers=ta_hdr,
                     ).status_code
                     == 201
@@ -126,7 +158,7 @@ def test_full_11_minute_demo_walkthrough_against_compose(tmp_path: Path):
                 exercise_id="EX-DEMO",
             )
 
-        # Step 7 & 8: Baseline & KPIs, Value Panel, C-201 N3 Write-Through
+        # Step 7 & 8: Baseline & KPIs, Value Panel, C-5101 N3 Write-Through
         page.get_by_role("tab", name="Baseline & KPIs").click()
         page.get_by_role("button", name="Sync now").click()
         page.locator("[data-testid='growth-hours-value']", has_text="+4,").wait_for(timeout=15_000)

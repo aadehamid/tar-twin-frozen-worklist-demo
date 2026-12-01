@@ -153,7 +153,33 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
                   Shared entry, scaffold, and isolation avoid ~{prefill.shared_setup_hours_saved} duplicate setup hours; only direct work hours are incremental.
                 </div>
               )}
+              {prefill.is_critical_path && (
+                <div style={{ marginTop: "0.3rem", color: "var(--accent-danger)" }}>
+                  <strong>Critical-path alert:</strong> {prefill.equipment_tag} sits on the R-5101/R-5102 catalyst reload critical path (PPC LP LPO exposure ${(prefill.ppc_lp_lpo_usd_per_day ?? 1_979_059).toLocaleString()}/day).
+                </div>
+              )}
             </div>
+
+            {prefill.one_in_one_out_offsets && prefill.one_in_one_out_offsets.length > 0 && (
+              <div className="surface-panel" style={{ marginBottom: "0.85rem", padding: "0.65rem 0.8rem" }}>
+                <div style={{ fontWeight: 600, fontSize: "var(--text-sm)", marginBottom: "0.35rem" }}>
+                  One-In, One-Out discretionary offset candidates (to stay hours-neutral)
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.3rem", fontSize: "var(--text-xs)" }}>
+                  {prefill.one_in_one_out_offsets.slice(0, 3).map((off) => (
+                    <div key={off.request_id} style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem" }}>
+                      <span>
+                        <span className="mono tone-code">{off.request_id}</span> ({off.tag}): {off.title}{" "}
+                        <span className="tone-muted">({off.rationale})</span>
+                      </span>
+                      <span className="mono tone-ok" style={{ whiteSpace: "nowrap" }}>
+                        -{off.estimate_hours} h
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {!writeThroughOn ? (
               <div>

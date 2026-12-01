@@ -15,7 +15,7 @@ export const MatchingLabView: React.FC<MatchingLabViewProps> = ({
   initialRequestId,
   onJumpToLocation,
 }) => {
-  const [selectedId, setSelectedId] = useState<string>(initialRequestId || "WR-200-0147");
+  const [selectedId, setSelectedId] = useState<string>(initialRequestId || "WR-5A-0147");
   const [stepData, setStepData] = useState<LabStepResponse | null>(null);
   const [compareData, setCompareData] = useState<LabCompareResponse | null>(null);
   const [walkthrough, setWalkthrough] = useState<FeaturedWalkthroughResponse | null>(null);
@@ -76,7 +76,7 @@ export const MatchingLabView: React.FC<MatchingLabViewProps> = ({
         <div>
           <h1 className="view-title">Matching lab: Free Text to Tag to Twin Location</h1>
           <p className="view-subtitle">
-            Side-by-side comparison of deterministic rules (cyan) against Jev Decider AI proposals (amber) over all Unit 200 turnaround work requests.
+            Side-by-side comparison of deterministic rules (cyan) against Jev Decider AI proposals (amber) over all Unit 5A turnaround work requests.
           </p>
         </div>
         <select
@@ -215,7 +215,7 @@ export const MatchingLabView: React.FC<MatchingLabViewProps> = ({
               <dt>Normalized</dt>
               <dd className="mono">{stepData.item.mapping_trace.normalized_text || "(none)"}</dd>
               <dt>Candidates built</dt>
-              <dd className="mono">{stepData.item.mapping_trace.candidates.length} eligible Unit 200 tags</dd>
+              <dd className="mono">{stepData.item.mapping_trace.candidates.length} eligible Unit 5A tags</dd>
               <dt>Code findings</dt>
               <dd>
                 {stepData.item.mapping_trace.findings.length > 0

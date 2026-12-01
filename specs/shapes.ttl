@@ -1,4 +1,4 @@
-# Production SHACL shapes for Unit 200 plant and scope validation.
+# Production SHACL shapes for Pearland Refinery A Unit 5A (510-series) plant and scope validation.
 # Uses only constructs supported identically by Neo4j neosemantics (n10s 5.26)
 # and standard SHACL Core (pySHACL). See docs/spikes/shacl-n10s.md section 1.
 
@@ -14,7 +14,7 @@ neo4j:EquipmentShape a sh:NodeShape ;
     sh:minCount 1 ;
     sh:maxCount 1 ;
     sh:datatype xsd:string ;
-    sh:pattern "^(FL|D|P|R|E|H|A|C|K|KT)-2[0-9]{2}[A-Z]?$" ;
+    sh:pattern "^(FL|D|P|R|E|H|A|C|K|KT)-51[0-9]{2}[A-Z]?$" ;
   ] ;
   sh:property [
     sh:path neo4j:ON_SHEET ;
@@ -78,7 +78,7 @@ neo4j:ValveShape a sh:NodeShape ;
     sh:minCount 1 ;
     sh:maxCount 1 ;
     sh:datatype xsd:string ;
-    sh:pattern "^(HV|XV|FV|LV|PV|PSV)-2[0-9]{3}$" ;
+    sh:pattern "^(HV|XV|FV|LV|PV|PSV)-5[1-5][0-9]{2}$" ;
   ] ;
   sh:property [
     sh:path neo4j:role ;
@@ -95,7 +95,7 @@ neo4j:ReliefValveShape a sh:NodeShape ;
     sh:minCount 1 ;
     sh:maxCount 1 ;
     sh:datatype xsd:string ;
-    sh:pattern "^PSV-2[0-9]{3}$" ;
+    sh:pattern "^PSV-51[0-9]{2}$" ;
   ] ;
   sh:property [
     sh:path neo4j:PROTECTS ;
@@ -112,7 +112,7 @@ neo4j:InstrumentShape a sh:NodeShape ;
     sh:minCount 1 ;
     sh:maxCount 1 ;
     sh:datatype xsd:string ;
-    sh:pattern "^(PT|TT|FT|LT|AT)-2[0-9]{3}$" ;
+    sh:pattern "^(PT|TT|FT|LT|AT)-5[1-5][0-9]{2}$" ;
   ] ;
   sh:property [
     sh:path neo4j:MEASURES ;
@@ -129,7 +129,7 @@ neo4j:ScopeItemShape a sh:NodeShape ;
     sh:minCount 1 ;
     sh:maxCount 1 ;
     sh:datatype xsd:string ;
-    sh:pattern "^WR-200-[0-9]{4}$" ;
+    sh:pattern "^WR-5A-[0-9]{4}$" ;
   ] ;
   sh:property [
     sh:path neo4j:exercise_id ;

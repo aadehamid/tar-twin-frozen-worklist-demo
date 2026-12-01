@@ -102,7 +102,7 @@ class CreateWorkRequestBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     exercise_id: str = "EX-DEMO"
-    event_id: str = "TAR-200-2028"
+    event_id: str = "TAR-5A-2028"
     title: str = Field(min_length=3, max_length=240)
     description: str = Field(min_length=3, max_length=4000)
     equipment_text: str = Field(min_length=1, max_length=240)
@@ -114,6 +114,13 @@ class CreateWorkRequestBody(BaseModel):
     ript_score: int = Field(ge=1, le=25)
     mandatory: bool = False
     requires_downtime: bool = True
+    damage_mechanism: str = "API 571 General corrosion / mechanical wear"
+    rbi_tier: Literal["High", "Medium-High", "Medium", "Low"] = "Medium"
+    nii_candidate: bool = False
+    critical_path: bool = False
+    ifc_gate_status: Literal["not_applicable", "ifc_verified", "missing_ifc_warning"] = "not_applicable"
+    lookback_temp_repair_id: str | None = None
+    prior_tar_2025_hours: int | None = None
     estimate_hours_by_craft: dict[str, int]
 
 
@@ -145,7 +152,7 @@ class FreezeBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     exercise_id: str = "EX-DEMO"
-    event_id: str = "TAR-200-2028"
+    event_id: str = "TAR-5A-2028"
 
 
 class DirectChangeRequestBody(BaseModel):
@@ -370,6 +377,13 @@ def _serialize_wr(session: Session, wr: WorkRequest) -> dict:
         "ript_score": wr.ript_score,
         "mandatory": wr.mandatory,
         "requires_downtime": bool(wr.requires_downtime),
+        "damage_mechanism": wr.damage_mechanism,
+        "rbi_tier": wr.rbi_tier,
+        "nii_candidate": bool(wr.nii_candidate),
+        "critical_path": bool(wr.critical_path),
+        "ifc_gate_status": wr.ifc_gate_status,
+        "lookback_temp_repair_id": wr.lookback_temp_repair_id,
+        "prior_tar_2025_hours": wr.prior_tar_2025_hours,
         "estimate_hours": wr.estimate_hours,
         "estimate_hours_by_craft": json.loads(wr.estimate_hours_by_craft_json),
         "estimate_cost_usd": wr.estimate_cost_usd,
@@ -445,9 +459,19 @@ def _serialize_cr(cr: ChangeRequest, user_names: dict[str, str]) -> dict:
 def _ensure_additive_columns(engine) -> None:
     """Idempotently add expand-only columns to existing SQLite or Postgres tables (docs/hosting.md)."""
     inspector = inspect(engine)
+    wr_additive = [
+        ("requires_downtime", "BOOLEAN NOT NULL DEFAULT TRUE"),
+        ("damage_mechanism", "VARCHAR(240) NOT NULL DEFAULT 'API 571 General corrosion / mechanical wear'"),
+        ("rbi_tier", "VARCHAR(32) NOT NULL DEFAULT 'Medium'"),
+        ("nii_candidate", "BOOLEAN NOT NULL DEFAULT FALSE"),
+        ("critical_path", "BOOLEAN NOT NULL DEFAULT FALSE"),
+        ("ifc_gate_status", "VARCHAR(40) NOT NULL DEFAULT 'not_applicable'"),
+        ("lookback_temp_repair_id", "VARCHAR(40) NULL"),
+        ("prior_tar_2025_hours", "INTEGER NULL"),
+    ]
     additive: dict[str, list[tuple[str, str]]] = {
-        "work_request": [("requires_downtime", "BOOLEAN NOT NULL DEFAULT TRUE")],
-        "freeze_item": [("requires_downtime", "BOOLEAN NOT NULL DEFAULT TRUE")],
+        "work_request": wr_additive,
+        "freeze_item": wr_additive,
         "user_account": [
             ("is_revoked", "BOOLEAN NOT NULL DEFAULT FALSE"),
             ("expires_at", "TIMESTAMP NULL"),
@@ -743,7 +767,7 @@ def create_app(
             if current_hours + hours_delta < 0:
                 raise HTTPException(status_code=422, detail="Target hours cannot be negative")
 
-            cr_id = f"CR-200-{uuid.uuid4().hex[:8].upper()}"
+            cr_id = f"CR-5A-{uuid.uuid4().hex[:8].upper()}"
             cr = ChangeRequest(
                 id=cr_id,
                 exercise_id=exercise_id,
@@ -1507,8 +1531,8 @@ def create_app(
                 "action_kind": body.action_kind,
                 "source_group": body.source_group or "operations",
                 "driver": body.driver or "operations",
-                "area": body.area or "200-A",
-                "equipment_text": body.equipment_text or "Unit 200 general area",
+                "area": body.area or "510-A",
+                "equipment_text": body.equipment_text or "Unit 5A general area",
                 "category": "General piping and valves",
                 "work_type_label": "GeneralCleanup",
                 "mandatory": body.mandatory,
@@ -1568,14 +1592,14 @@ def create_app(
                 if _is_frozen(session, exercise_id) is not None:
                     raise HTTPException(status_code=409, detail="Cannot inject a candidate work request after freeze")
                 existing_ids = session.exec(select(WorkRequest.id).where(WorkRequest.exercise_id == exercise_id)).all()
-                max_num = max((int(rid.split("-")[-1]) for rid in existing_ids if rid.startswith("WR-200-")), default=0)
-                new_id = f"WR-200-{max_num + 1:04d}"
+                max_num = max((int(rid.split("-")[-1]) for rid in existing_ids if rid.startswith("WR-5A-")), default=0)
+                new_id = f"WR-5A-{max_num + 1:04d}"
                 by_craft = spec.get("estimate_hours_by_craft", {"boilermaker": 80})
                 hrs, cost = _compute_hours_and_cost(by_craft)
                 wr = WorkRequest(
                     id=new_id,
                     exercise_id=exercise_id,
-                    event_id="TAR-200-2028",
+                    event_id="TAR-5A-2028",
                     title=spec["title"],
                     description=spec["description"],
                     equipment_text=spec["equipment_text"],
@@ -1583,7 +1607,7 @@ def create_app(
                     work_type_label=spec.get("work_type_label", "GeneralCleanup"),
                     driver=spec.get("driver", "operations"),
                     source_group=spec.get("source_group", "operations"),
-                    area=spec.get("area", "200-A"),
+                    area=spec.get("area", "510-A"),
                     ript_score=int(spec.get("ript_score", 14)),
                     mandatory=bool(spec.get("mandatory", False)),
                     estimate_hours=hrs,
@@ -1596,7 +1620,7 @@ def create_app(
                 _append_feed(session, ex, "work_request", new_id, "created", {"request_id": new_id, "version": 1, "inject_id": spec["inject_id"]})
                 effect["request_id"] = new_id
             elif kind == "change_request":
-                cr_id = f"CR-200-{uuid.uuid4().hex[:8].upper()}"
+                cr_id = f"CR-5A-{uuid.uuid4().hex[:8].upper()}"
                 cr = ChangeRequest(
                     id=cr_id,
                     exercise_id=exercise_id,
@@ -1613,7 +1637,7 @@ def create_app(
                     category=spec.get("category"),
                     driver=spec.get("driver", "inspection"),
                     source_group=spec.get("source_group", "inspection"),
-                    area=spec.get("area", "200-A"),
+                    area=spec.get("area", "510-A"),
                     evidence=f"Inject {spec['inject_id']} ({spec.get('source_group', 'inspection')})",
                     reason=spec["description"],
                     raised_by=f"sys-inject-{spec.get('source_group', 'inspection')}",
@@ -2004,8 +2028,8 @@ def create_app(
                 raise HTTPException(status_code=409, detail="Work list is frozen; submit a change request instead")
 
             existing = session.exec(select(WorkRequest.id).where(WorkRequest.exercise_id == body.exercise_id)).all()
-            max_num = max((int(rid.split("-")[-1]) for rid in existing if rid.startswith("WR-200-")), default=0)
-            new_id = f"WR-200-{max_num + 1:04d}"
+            max_num = max((int(rid.split("-")[-1]) for rid in existing if rid.startswith("WR-5A-")), default=0)
+            new_id = f"WR-5A-{max_num + 1:04d}"
             wr = WorkRequest(
                 id=new_id,
                 exercise_id=body.exercise_id,
@@ -2021,6 +2045,13 @@ def create_app(
                 ript_score=body.ript_score,
                 mandatory=body.mandatory,
                 requires_downtime=body.requires_downtime,
+                damage_mechanism=body.damage_mechanism,
+                rbi_tier=body.rbi_tier,
+                nii_candidate=body.nii_candidate,
+                critical_path=body.critical_path,
+                ifc_gate_status=body.ifc_gate_status,
+                lookback_temp_repair_id=body.lookback_temp_repair_id,
+                prior_tar_2025_hours=body.prior_tar_2025_hours,
                 estimate_hours=total_hrs,
                 estimate_hours_by_craft_json=json.dumps(body.estimate_hours_by_craft),
                 estimate_cost_usd=total_cost,
@@ -2400,6 +2431,13 @@ def create_app(
                             ript_score=wr.ript_score,
                             mandatory=wr.mandatory,
                             requires_downtime=bool(wr.requires_downtime),
+                            damage_mechanism=wr.damage_mechanism,
+                            rbi_tier=wr.rbi_tier,
+                            nii_candidate=bool(wr.nii_candidate),
+                            critical_path=bool(wr.critical_path),
+                            ifc_gate_status=wr.ifc_gate_status,
+                            lookback_temp_repair_id=wr.lookback_temp_repair_id,
+                            prior_tar_2025_hours=wr.prior_tar_2025_hours,
                             estimate_hours=wr.estimate_hours,
                             estimate_hours_by_craft_json=wr.estimate_hours_by_craft_json,
                             estimate_cost_usd=wr.estimate_cost_usd,
@@ -2451,6 +2489,14 @@ def create_app(
                 "area": it.area,
                 "ript_score": it.ript_score,
                 "mandatory": it.mandatory,
+                "requires_downtime": bool(it.requires_downtime),
+                "damage_mechanism": it.damage_mechanism,
+                "rbi_tier": it.rbi_tier,
+                "nii_candidate": bool(it.nii_candidate),
+                "critical_path": bool(it.critical_path),
+                "ifc_gate_status": it.ifc_gate_status,
+                "lookback_temp_repair_id": it.lookback_temp_repair_id,
+                "prior_tar_2025_hours": it.prior_tar_2025_hours,
                 "estimate_hours": it.estimate_hours,
                 "estimate_hours_by_craft": json.loads(it.estimate_hours_by_craft_json),
                 "estimate_cost_usd": it.estimate_cost_usd,
@@ -2644,15 +2690,15 @@ def create_app(
                     )
                 elif cr.change_type == "add":
                     existing = session.exec(select(WorkRequest.id).where(WorkRequest.exercise_id == exercise_id)).all()
-                    max_num = max((int(rid.split("-")[-1]) for rid in existing if rid.startswith("WR-200-")), default=200)
-                    new_id = f"WR-200-{max_num + 1:04d}"
+                    max_num = max((int(rid.split("-")[-1]) for rid in existing if rid.startswith("WR-5A-")), default=200)
+                    new_id = f"WR-5A-{max_num + 1:04d}"
                     ev = session.exec(select(TurnaroundEvent).where(TurnaroundEvent.exercise_id == exercise_id)).first()
                     hrs = max(1, cr.hours_delta)
                     cost = max(0, cr.cost_delta_usd)
                     new_wr = WorkRequest(
                         id=new_id,
                         exercise_id=exercise_id,
-                        event_id=ev.id if ev else "TAR-200-2028",
+                        event_id=ev.id if ev else "TAR-5A-2028",
                         title=cr.title,
                         description=cr.reason,
                         equipment_text=cr.equipment_text or cr.title,
@@ -2660,7 +2706,7 @@ def create_app(
                         work_type_label="LateScopeAdd",
                         driver=cr.driver or "inspection",
                         source_group=cr.source_group or "fixed_equipment",
-                        area=cr.area or "200-A",
+                        area=cr.area or "510-A",
                         ript_score=20 if cr.mandatory else 12,
                         mandatory=cr.mandatory,
                         estimate_hours=hrs,
@@ -2793,6 +2839,62 @@ def create_app(
             ).one()
             cutoffs[ex.id] = int(max_seq or 0)
         return {"maintenance_mode": app.state.maintenance_mode, "cutoffs": cutoffs}
+
+    # --- Read-only Scenario Config & Supporting Documents endpoints (Option 2) ---
+
+    @api.get("/api/v1/scenario/config")
+    def get_scenario_config() -> dict:
+        cfg_path = scen_dir / "scenario-config.json"
+        if cfg_path.is_file():
+            return json.loads(cfg_path.read_text(encoding="utf-8"))
+        return {"event_id": "TAR-5A-2028", "unit": "Unit 5A Diesel Hydrotreater", "unit_id": "5A"}
+
+    @api.get("/api/v1/documents")
+    def list_supporting_documents(
+        tag: str | None = Query(default=None),
+        request_id: str | None = Query(default=None),
+        doc_type: str | None = Query(default=None),
+    ) -> list[dict]:
+        idx_path = scen_dir / "documents" / "index.json"
+        if not idx_path.is_file():
+            return []
+        docs = json.loads(idx_path.read_text(encoding="utf-8")).get("documents", [])
+        out = []
+        tag_u = tag.strip().upper() if tag else None
+        rid_u = request_id.strip().upper() if request_id else None
+        dtype_l = doc_type.strip().lower() if doc_type else None
+        for d in docs:
+            if dtype_l and str(d.get("doc_type", "")).lower() != dtype_l:
+                continue
+            if tag_u and tag_u not in {t.upper() for t in d.get("equipment_tags", [])}:
+                continue
+            if rid_u and rid_u not in {r.upper() for r in d.get("work_request_ids", [])}:
+                continue
+            out.append(d)
+        return out
+
+    @api.get("/api/v1/documents/{filename}")
+    def get_supporting_document(filename: str):
+        safe = Path(filename).name
+        if safe != filename or "/" in filename or "\\" in filename or ".." in filename:
+            raise HTTPException(status_code=400, detail="Invalid document filename")
+        idx_path = scen_dir / "documents" / "index.json"
+        if not idx_path.is_file():
+            raise HTTPException(status_code=404, detail="Supporting documents index not found")
+        allowed = {d["filename"]: d for d in json.loads(idx_path.read_text(encoding="utf-8")).get("documents", [])}
+        meta = allowed.get(safe)
+        if meta is None:
+            raise HTTPException(status_code=404, detail=f"Document {safe} not found")
+        fpath = (scen_dir / "documents" / safe).resolve()
+        docs_root = (scen_dir / "documents").resolve()
+        if docs_root not in fpath.parents or not fpath.is_file():
+            raise HTTPException(status_code=404, detail=f"Document file {safe} missing")
+        media_map = {
+            ".pdf": "application/pdf",
+            ".eml": "text/plain; charset=utf-8",
+            ".csv": "text/csv; charset=utf-8",
+        }
+        return FileResponse(fpath, media_type=media_map.get(fpath.suffix.lower(), "application/octet-stream"))
 
     app.include_router(api)
     app.include_router(api, prefix="/impactweb")

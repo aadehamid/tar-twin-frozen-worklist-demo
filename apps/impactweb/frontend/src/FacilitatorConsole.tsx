@@ -61,7 +61,7 @@ export const FacilitatorConsole: React.FC<FacilitatorConsoleProps> = ({
   const [archives, setArchives] = useState<ArchiveRecord[]>([]);
 
   // New exercise form
-  const [newExName, setNewExName] = useState("Unit 200 Planning Rehearsal");
+  const [newExName, setNewExName] = useState("Unit 5A Planning Rehearsal");
   const [newExMode, setNewExMode] = useState<"planning" | "demo">("planning");
   const [newExFixture, setNewExFixture] = useState<"seeded" | "partial" | "blank">("partial");
 
@@ -268,7 +268,7 @@ export const FacilitatorConsole: React.FC<FacilitatorConsoleProps> = ({
           <div>
             <h2 className="panel-title">Create TAR scenario</h2>
             <p className="panel-subtitle">
-              Each TAR scenario is isolated over the shared read-only Unit 200 plant graph ({exercises.length}{" "}
+              Each TAR scenario is isolated over the shared read-only Unit 5A plant graph ({exercises.length}{" "}
               active scenario{exercises.length === 1 ? "" : "s"}). Use separate scenarios for what-if rehearsals or fresh demonstrations without touching Live.
             </p>
           </div>
@@ -310,7 +310,7 @@ export const FacilitatorConsole: React.FC<FacilitatorConsoleProps> = ({
           <div>
             <h2 className="panel-title">Turnaround stage clock &amp; controls</h2>
             <p className="panel-subtitle">
-              Active scenario {exercise.id === "EX-DEMO" ? "TAR-200-2028 Live" : exercise.id} is at {labelize(exercise.clock_step)} (revision {exercise.epoch},{" "}
+              Active scenario {exercise.id === "EX-DEMO" ? "TAR-5A-2028 Live" : exercise.id} is at {labelize(exercise.clock_step)} (revision {exercise.epoch},{" "}
               {exercise.frozen ? "frozen" : "unfrozen"}). The clock moves forward only and cannot pass Freeze until the TAR Manager freezes the list.
             </p>
           </div>

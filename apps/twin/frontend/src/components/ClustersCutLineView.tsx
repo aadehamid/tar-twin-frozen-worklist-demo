@@ -275,7 +275,7 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
           <div style={{ marginTop: "0.85rem", padding: "0.75rem", borderRadius: 6, background: "rgba(15, 23, 42, 0.45)", border: "1px solid var(--border-subtle)" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.45rem", flexWrap: "wrap", gap: 6 }}>
               <h3 className="panel-heading" style={{ margin: 0 }}>
-                Craft man-hours & bottleneck monitor (synthetic Unit 200 craft caps)
+                Craft man-hours &amp; bottleneck monitor (synthetic Unit 5A craft caps)
               </h3>
               {(cutLine.craft_bottlenecks?.length ?? 0) > 0 && (
                 <span className="pill warn">
@@ -460,6 +460,28 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
             </div>
           )}
 
+          {(cutLine.critical_path_warnings?.length ?? 0) > 0 && (
+            <div className="notice err" style={{ marginBottom: "0.65rem", fontSize: "var(--text-xs)" }}>
+              <strong>Critical-path protection alerts ({cutLine.critical_path_warnings!.length}):</strong>
+              <ul style={{ margin: "0.3rem 0 0", paddingLeft: "1.1rem" }}>
+                {cutLine.critical_path_warnings!.map((w, i) => (
+                  <li key={`${w.request_id}-${i}`}>{w.message}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {(cutLine.lookback_expiry_warnings?.length ?? 0) > 0 && (
+            <div className="notice err" style={{ marginBottom: "0.65rem", fontSize: "var(--text-xs)" }}>
+              <strong>2025 Phase 7 Lookback temporary repair expiry locks ({cutLine.lookback_expiry_warnings!.length}):</strong>
+              <ul style={{ margin: "0.3rem 0 0", paddingLeft: "1.1rem" }}>
+                {cutLine.lookback_expiry_warnings!.map((w, i) => (
+                  <li key={`${w.request_id}-${w.temp_repair_id}-${i}`}>{w.message}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {(cutLine.knock_on_warnings?.length ?? 0) > 0 && (
             <div className="notice warn" style={{ marginBottom: "0.65rem", fontSize: "var(--text-xs)" }}>
               <strong>Upstream/downstream and isolation knock-on warnings ({cutLine.knock_on_warnings!.length}):</strong>
@@ -502,7 +524,17 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
                       </td>
                       <td className="mono">{it.resolved_tag ?? "Area"}</td>
                       <td style={{ fontSize: "var(--text-xs)" }}>
-                        {it.title} {it.mandatory && <span className="pill warn" style={{ marginLeft: 4 }}>Mandatory</span>}
+                        <div>{it.title}</div>
+                        <div className="inline-flags-row">
+                          {it.mandatory && <span className="pill warn">Mandatory</span>}
+                          {it.critical_path && <span className="pill danger">Critical path</span>}
+                          {it.lookback_temp_repair_id && <span className="pill danger">Lookback {it.lookback_temp_repair_id}</span>}
+                          {it.ifc_gate_status === "missing_ifc_warning" && <span className="pill warn">Missing T-18 IFC</span>}
+                          {it.ifc_gate_status === "ifc_verified" && <span className="pill ok">T-18 IFC</span>}
+                          {it.nii_candidate && <span className="pill info">NII deferral</span>}
+                          {it.requires_downtime === false && <span className="pill warn">Online candidate</span>}
+                          {it.damage_mechanism && <span className="tone-muted">{it.damage_mechanism}</span>}
+                        </div>
                       </td>
                       <td className="mono">{it.ript_score}</td>
                       <td className="mono">{it.direct_hours.toLocaleString()}</td>

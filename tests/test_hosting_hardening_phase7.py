@@ -139,7 +139,7 @@ def test_paired_watermark_maintenance_export_import_and_mismatch_rejection(tmp_p
     assert r_m_on.status_code == 200 and r_m_on.json()["maintenance_mode"] is True
 
     r_blocked = iw.post(
-        "/api/v1/work-requests/WR-200-0001/decisions?exercise_id=EX-DEMO",
+        "/api/v1/work-requests/WR-5A-0001/decisions?exercise_id=EX-DEMO",
         json={"stage": "challenge", "kind": "recommendation", "decision": "accept", "reason": "Should fail in maintenance"},
         headers=ta_hdr,
     )
@@ -263,7 +263,7 @@ def test_paired_watermark_maintenance_export_import_and_mismatch_rejection(tmp_p
     # 6. Restore onto a NON-EMPTY Twin whose cursor moved ahead of the backup cutoff:
     #    calling reset-scope rewinds cursor to 0 so replaying the older feed and importing succeeds cleanly.
     r_post = iw.post(
-        "/api/v1/work-requests/WR-200-0002/decisions?exercise_id=EX-DEMO",
+        "/api/v1/work-requests/WR-5A-0002/decisions?exercise_id=EX-DEMO",
         json={"stage": "challenge", "kind": "recommendation", "decision": "accept", "reason": "Post-backup write"},
         headers=ta_hdr,
     )

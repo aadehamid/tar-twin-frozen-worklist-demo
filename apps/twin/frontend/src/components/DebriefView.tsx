@@ -135,7 +135,7 @@ export const DebriefView: React.FC<DebriefViewProps> = ({ debrief, onRefresh }) 
           <p style={{ margin: "0 0 0.7rem", color: "var(--ink-secondary)", fontSize: "var(--text-sm)" }}>
             Reference:{" "}
             {sc.answer_key_source === "planted_answer_key"
-              ? "planted Unit 200 cluster answer key"
+              ? "planted Unit 5A cluster answer key"
               : "computed reference clusters from the final list"}
             . Bundled savings: {fmtUsd(sc.shared_cost_saved_usd)}.
           </p>

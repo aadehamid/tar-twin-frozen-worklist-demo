@@ -65,9 +65,9 @@ async function doSeed(prefix: string, exerciseId: string) {
 
     // Warm up named queries (docs/design.md section 5.7)
     try {
-      runNamedQuery(candidateDb, "equipment_neighborhood", { tag: "E-201B" });
-      runNamedQuery(candidateDb, "envelope_subgraph", { envelope_id: "ENV-200-02" });
-      runNamedQuery(candidateDb, "work_request_chain", { request_id: "WR-200-0001" });
+      runNamedQuery(candidateDb, "equipment_neighborhood", { tag: "E-5101B" });
+      runNamedQuery(candidateDb, "envelope_subgraph", { envelope_id: "ENV-510-02" });
+      runNamedQuery(candidateDb, "work_request_chain", { request_id: "WR-5A-0001" });
     } catch {
       // Warmup ignores missing sample keys on empty exercises
     }

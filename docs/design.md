@@ -65,7 +65,7 @@ Kept close to how a turnaround work list is managed, and deliberately limited wh
 
 - `exercise`: id, name, mode (demo or planning), starting fixture, clock step. Every table below carries `exercise_id`. Demo mode is one fixed exercise.
 - `turnaround_event`: id, site, unit, name, planned start, duration days, freeze date, budget target.
-- `work_request`: id (for example `WR-200-0147`), event id, title, description (free text), equipment text (free text, no tag lookup), driver (inspection, reliability, regulatory, capital, operations), source group, RIPT score, estimate hours by craft, estimate cost, status (candidate, screened out, accepted, rejected, deferred, deleted), version (raised on every edit, used for optimistic locking), decision reason, submitted at, updated at.
+- `work_request`: id (for example `WR-5A-0147`), event id, title, description (free text), equipment text (free text, no tag lookup), driver (inspection, reliability, regulatory, capital, operations), source group, RIPT score, estimate hours by craft, estimate cost, status (candidate, screened out, accepted, rejected, deferred, deleted), version (raised on every edit, used for optimistic locking), decision reason, submitted at, updated at.
 - `review_decision`: request id, request version, stage (fit to frame, challenge, DRB), kind (recommendation or final), decision, reason, decided by, decided at. A decision goes stale when the request moves past its version.
 - `freeze`: event id, frozen at, frozen by, list version.
 - `freeze_item`: freeze id, request id, request version, and a copy of the request's fields at freeze. Written once, never changed.
@@ -77,7 +77,7 @@ The equipment field stays free text on purpose. It mirrors the IMPACT Web code f
 
 ### 4.2 CMMS / TLM (Postgres, separate schema)
 
-- `equipment`: tag (for example `E-201A`), description, class (exchanger, vessel, column, heater, reactor, pump, compressor, air cooler, PSV, valve, instrument), functional location, area, parent tag, status.
+- `equipment`: tag (for example `E-5101A`), description, class (exchanger, vessel, column, heater, reactor, pump, compressor, air cooler, PSV, valve, instrument), functional location, area, parent tag, status.
 - `functional_location`: code, description, parent.
 
 ### 4.3 Twin graph (Neo4j)
@@ -134,10 +134,10 @@ DEXPI describes process connectivity, not where equipment sits on the plot. A se
 ### 5.3 Matching
 
 1. **Exact.** A tag pattern in the equipment text or description that matches a CMMS tag.
-2. **Rules.** Known aliases and patterns, for example "feed/eff exch A" to `E-201A`, or "charge pump south" to `P-201B`, from a small alias table.
+2. **Rules.** Known aliases and patterns, for example "feed/eff exch A" to `E-5101A`, or "charge pump south" to `P-5101B`, from a small alias table.
 3. **Fuzzy.** rapidfuzz scoring against tag descriptions within the work request's area, if one is given.
 4. **AI.** Anything left below the confidence threshold goes to the AI matcher (section 6). Code gathers the candidates and their DEXPI facts first, and code checks the AI's answer afterwards. The split, and how the demo shows it, is in [matching-showcase.md](matching-showcase.md).
-5. **Review.** A tag is eligible as a candidate only if it is active, in Unit 200 (a unit prefix in the text counts) and passes the compatibility check (work type against equipment class). An ineligible tag gets a `Finding` in the trace and is left out of the candidates. Code accepts a match on its own only when the text yields exactly one eligible tag and, for an alias, the rule scores above the auto-accept threshold. The trace says so. Eligible tags that miss this stay candidates. Every other match, and every AI proposal however confident, lands in the review queue. A planner accepts, rejects or picks another tag. The decision is stored on `RESOLVES_TO`.
+5. **Review.** A tag is eligible as a candidate only if it is active, in Unit 5A (a unit prefix in the text counts) and passes the compatibility check (work type against equipment class). An ineligible tag gets a `Finding` in the trace and is left out of the candidates. Code accepts a match on its own only when the text yields exactly one eligible tag and, for an alias, the rule scores above the auto-accept threshold. The trace says so. Eligible tags that miss this stay candidates. Every other match, and every AI proposal however confident, lands in the review queue. A planner accepts, rejects or picks another tag. The decision is stored on `RESOLVES_TO`.
 6. **Match rate.** The share of active scope items with an accepted match, reported per site, per area and per source group. The gate threshold (default 95 percent) is a setting.
 
 ### 5.4 Mapping trace
@@ -145,7 +145,7 @@ DEXPI describes process connectivity, not where equipment sits on the plot. A se
 Every work request keeps a full record of how it got to its equipment, so anyone can see exactly how an IMPACT Web entry maps to the twin:
 
 1. The raw equipment text and description as they stand in IMPACT Web, with the IMPACT Web request ID and last-updated time.
-2. The normalized text, for example `200-E-201 B` to `E-201B`.
+2. The normalized text, for example `510-E-5101 B` to `E-5101B`.
 3. Each method that ran (exact, rules, fuzzy, AI), what it found and its score.
 4. The candidate tags it considered, with class, area and DEXPI neighbours.
 5. For AI proposals, the model version, question version, the probability for each candidate and the evidence fact it picked.
@@ -171,7 +171,7 @@ The trace is stored on the `RESOLVES_TO` relationship and its `MatchProposal`, s
 
 - `GET /api/v1/graph/export.cypher?event_id=…` on the twin returns a Cypher script for the plant graph and the event's scope.
 - The twin UI loads Relate WASM in a module worker, creates an in-memory store and runs the script.
-- The graph panel then runs Cypher locally. Example: click `WR-200-0147` and the page runs a fixed query that returns the work request, its resolved equipment, the connected piping and block valves, the isolation envelope and the other scope items inside it. The panel shows the query text next to the drawing.
+- The graph panel then runs Cypher locally. Example: click `WR-5A-0147` and the page runs a fixed query that returns the work request, its resolved equipment, the connected piping and block valves, the isolation envelope and the other scope items inside it. The panel shows the query text next to the drawing.
 - Relate's read-only mode starts empty and refuses every write, so the browser copy can't be seeded and then switched to read-only. Instead the store stays private to the worker. The worker seeds once, from the twin's own export endpoint, and after that runs only the panel's named queries with string parameters, refusing any other Cypher text. Neo4j stays the master. The worker has no connection to it ([spike](spikes/relate-wasm.md)).
 - After seeding, the worker should run each named query once to warm it up. The first run of a query took about 110 ms in the spike, and later runs about 25 ms.
 
@@ -190,7 +190,7 @@ How the mock identifies and limits the caller:
 
 The rest of the flow:
 
-- The reason field is prefilled with the twin's evidence and the matched tag, for example "add nozzle N3 on C-201; the column is already open for tray work, so entry, scaffold and isolation ENV-200-06 are shared". The planner can edit it before sending. The tag appears only as text in the reason. The normalized tag link stays in the twin, and IMPACT Web's equipment field is still free text.
+- The reason field is prefilled with the twin's evidence and the matched tag, for example "add nozzle N3 on C-5101; the column is already open for tray work, so entry, scaffold and isolation ENV-510-06 are shared". The planner can edit it before sending. The tag appears only as text in the reason. The normalized tag link stays in the twin, and IMPACT Web's equipment field is still free text.
 - The DRB approves or rejects it in IMPACT Web. The next sync picks up the decision, and an approved request counts toward growth like any other.
 - Each exercise has a `twin_write_through` switch, off (read-only) by default in both demo and planning modes so the Twin aligns with no IMPACT Web write-back in release one, and toggleable by the facilitator or TA manager. When it is off, IMPACT Web refuses delegated raises with a 403, and the twin only flags the issue and shows the prefilled text for the planner to enter in IMPACT Web. The planner's own form works whatever the switch says. Turning the switch off blocks new raises only. Requests already raised from the twin stay pending, approved or rejected as they were.
 
@@ -199,7 +199,7 @@ The Quint spec checks this as the `WorkflowOnly` and `ReadOnlyMode` rules ([veri
 ## 6. AI matcher
 
 - **Model.** Perplexity Decider v1.3 through OpenRouter's Decisions API (`POST /api/alpha/decisions`), set by `DECIDER_MODEL`. Decider is a decision model. It returns a probability for each option in a list instead of writing text ([Perplexity Decisions docs](https://docs.perplexity.ai/docs/decisions/decisions)). The weights are on Hugging Face under Apache 2.0, so a client could host it. The phase 0 spike measured about 0.3 seconds median per call ([spike](spikes/decider-matcher.md)).
-- **Input.** The work request text, the area if known, and up to 20 candidate tags from the fuzzy step, each with its class, description, area and DEXPI neighbours (for example "downstream of R-201, upstream of A-201").
+- **Input.** The work request text, the area if known, and up to 20 candidate tags from the fuzzy step, each with its class, description, area and DEXPI neighbours (for example "downstream of R-5101, upstream of A-5101").
 - **Output.** Two choice answers per request. `tag` is one of the candidates or none, with a probability for each and a confidence. `evidence` is the ID of the fact that best identifies the equipment. "None" is an abstention and creates no proposal. For a picked tag, code checks that the response is well formed (choices from the options sent, probabilities summing to 1), that the evidence fact belongs to the picked tag, and the compatibility rule. A pick that fails any check counts as "no proposal". Decider writes no reason, so the review queue shows the candidate probabilities and the text of the evidence fact.
 - **Reason writer.** After the checker passes a pick, Inkling 2 Mini (`REASON_MODEL`, OpenRouter chat completions with a JSON schema) writes one sentence explaining it from the picked tag's facts. It runs in the background, sees only the pick and its facts, and can't change the outcome. Code drops a reason that names any tag other than the pick. The queue labels it as an AI summary of the selected facts. Each reason is stored against the exact proposal ID and version it explains, so a late reason for a superseded proposal is discarded. With no reason, the queue still shows probabilities and evidence.
 - **Guardrails.** The model can only choose from the candidate list. It never creates tags. Every proposal goes to the review queue, however confident. Question wording is versioned, and each proposal records the model version served, question version and latency.
@@ -219,7 +219,7 @@ Built to look like an enterprise system of record, plain and dense, so it reads 
 
 ### 7.2 Twin UI
 
-- **Plot plan.** Unit 200 in 2D, with areas, equipment footprints and job markers. Layers for match status, clusters, cut line and changes after freeze.
+- **Plot plan.** Unit 5A in 2D, with areas, equipment footprints and job markers. Layers for match status, clusters, cut line and changes after freeze.
 - **P&ID viewer.** DEXPI sheets as SVG, with the selected job's equipment and envelope boundary valves highlighted.
 - **Graph panel.** Relate in the browser, Cytoscape.js drawing and the Cypher text.
 - **Mapping trace.** Pick any IMPACT Web request and see each step from raw text to equipment (section 5.4). The plot plan, P&ID and graph panel highlight the result together. A side-by-side mode shows the IMPACT Web record on the left and the twin equipment on the right.
@@ -240,7 +240,7 @@ See [verification.md](verification.md) for the full plan: schemas, SHACL enginee
 
 - **Backend.** Pytest for both services, with a Neo4j test container or local instance for the twin.
 - **Contract tests.** Twin to IMPACT Web, for section 5.8. The sync token gets a 403 on every write, including the delegated raise. The delegate token gets a 403 on every endpoint but `POST /api/v1/twin/change-requests`. A delegated raise is stored as pending, with `raised_via = twin`, the named user as `raised_by` and the current version as its base, and its pending row appears on the feed with no change event or growth. A body that sets `raised_via` gets a 422. A delegated raise gets a 403 before freeze, for a user who isn't a member or doesn't have the planner role in that exercise (including a TA manager or source lead who could raise one in IMPACT Web), and with the switch off, and a 422 for a negative target. The same planner raising the same request through their own session succeeds with the switch off and is marked `raised_via = iw`. Turning the switch off part way through blocks the next delegated raise and leaves earlier twin-raised requests unchanged, and the DRB can still approve them.
-- **Scenario tests.** The seeded Unit 200 data produces the expected match rate before and after review, the expected clusters, and the expected scope growth after the simulation runs.
+- **Scenario tests.** The seeded Unit 5A data produces the expected match rate before and after review, the expected clusters, and the expected scope growth after the simulation runs.
 - **Front end.** Playwright end-to-end tests that follow the demo script.
 - **CI.** GitHub Actions on each push.
 
@@ -251,7 +251,7 @@ Each phase ends with a check-in before the next starts. Within each phase, the c
 | Phase | Work | Exit check |
 |---|---|---|
 | 0. Spikes | Build and render one DEXPI sheet with pyDEXPI (done, see [spike](spikes/dexpi-sheet.md)). Seed Relate WASM from a Cypher script and run a traversal in a browser page (done, see [spike](spikes/relate-wasm.md)). Call Perplexity Decider on OpenRouter's Decisions API (done, see [spike](spikes/decider-matcher.md)). Run the template without Docker (done, see [spike](spikes/template-no-docker.md)). Run SHACL through n10s on a small graph (done, see [spike](spikes/shacl-n10s.md)). Model-check a first Quint spec of freeze and sync (done, see [spike](spikes/quint-worklist.md)). Optional: prove one cost rule in Bend 2 (done, see [spike](spikes/bend-cost.md)) | Each spike works or has a named fallback |
-| 1. Scenario data | Generate the Unit 200 DEXPI sheets, plot plan, equipment master and work list from the scenario spec, with schema and SHACL checks on every write | All engineering rules pass, the counts match the spec, and Hamid signs off the scenario |
+| 1. Scenario data | Generate the Unit 5A DEXPI sheets, plot plan, equipment master and work list from the scenario spec, with schema and SHACL checks on every write | All engineering rules pass, the counts match the spec, and Hamid signs off the scenario |
 | 2. IMPACT Web | Service and UI, including review and freeze, plus the `raised_via` field and the per-exercise `twin_write_through` switch on change requests | Source groups and planners raise requests, the TA manager runs the challenge and DRB and freezes the list, and changes after freeze go through change requests. Permission and freeze-race tests pass |
 | 3. Twin plant graph | DEXPI load, plot plan, isolation envelopes | Envelopes match the scenario spec |
 | 4. Sync and matching | Sync, matching pipeline, AI matcher, review queue, match rate, mapping trace | Match rate before and after review matches the spec. Every request has a complete trace. The Quint workflow spec passes. Its sync and matching traces replay cleanly against the APIs. Baseline and change traces replay in phase 6. Planning-mode parts are checked as a model only until phase 8 |

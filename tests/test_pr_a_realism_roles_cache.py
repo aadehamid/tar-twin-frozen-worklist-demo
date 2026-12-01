@@ -84,24 +84,24 @@ def test_admin_act_as_role_end_to_end_and_non_admin_spoofing_blocked(tmp_path: P
 
     wr_fixed = {
         "exercise_id": "EX-DEMO",
-        "event_id": "TAR-200-2028",
-        "title": "Synthetic E-201B channel gasket check",
+        "event_id": "TAR-5A-2028",
+        "title": "Synthetic E-5101B channel gasket check",
         "description": "Synthetic demonstration work request",
-        "equipment_text": "E-201B channel head",
+        "equipment_text": "E-5101B channel head",
         "category": "Exchanger bundle work",
         "work_type_label": "BundlePull",
         "driver": "inspection",
         "source_group": "fixed_equipment",
-        "area": "200-C",
+        "area": "510-C",
         "ript_score": 18,
         "mandatory": True,
         "estimate_hours_by_craft": {"boilermaker": 40, "pipefitter": 20},
     }
-    wr_rot = {**wr_fixed, "source_group": "rotating", "title": "Synthetic P-201A seal check", "equipment_text": "P-201A"}
+    wr_rot = {**wr_fixed, "source_group": "rotating", "title": "Synthetic P-5101A seal check", "equipment_text": "P-5101A"}
 
     # Non-admin spoofing X-Act-As-Role is strictly ignored -> 403
     assert iw.post("/api/v1/work-requests", json=wr_fixed, headers=viewer_spoof).status_code == 403
-    assert iw.post("/api/v1/freezes", json={"exercise_id": "EX-DEMO", "event_id": "TAR-200-2028"}, headers=planner_spoof).status_code == 403
+    assert iw.post("/api/v1/freezes", json={"exercise_id": "EX-DEMO", "event_id": "TAR-5A-2028"}, headers=planner_spoof).status_code == 403
 
     # Admin acting as viewer sees real viewer refusal -> 403
     assert iw.post("/api/v1/work-requests", json=wr_fixed, headers=admin_viewer).status_code == 403
@@ -122,7 +122,7 @@ def test_admin_act_as_role_end_to_end_and_non_admin_spoofing_blocked(tmp_path: P
     )
     assert r_dec.status_code == 201
 
-    r_frz = iw.post("/api/v1/freezes", json={"exercise_id": "EX-DEMO", "event_id": "TAR-200-2028"}, headers=admin_all)
+    r_frz = iw.post("/api/v1/freezes", json={"exercise_id": "EX-DEMO", "event_id": "TAR-5A-2028"}, headers=admin_all)
     assert r_frz.status_code == 201
 
     assert (
@@ -167,9 +167,9 @@ def test_admin_act_as_role_end_to_end_and_non_admin_spoofing_blocked(tmp_path: P
             "mandatory": True,
             "hours_delta": 80,
             "cost_delta_usd": 18800,
-            "title": "Late UT thickness check on C-201 nozzle N3",
-            "equipment_text": "C-201 nozzle N3",
-            "area": "200-G",
+            "title": "Late UT thickness check on C-5101 nozzle N3",
+            "equipment_text": "C-5101 nozzle N3",
+            "area": "510-G",
             "reason": "Simulated post-freeze integrity finding",
         },
         headers=admin_all,
@@ -208,11 +208,11 @@ def test_openrouter_response_cache_deduplicates_calls_and_skips_errors(monkeypat
                 resp.json.return_value = {"error": "transient upstream parse issue"}
                 return resp
             resp.status_code = 200
-            resp.json.return_value = {"model": "perplexity/pplx-decider-v1.3:free", "answers": {"tag": {"choice": "E-201B"}}}
+            resp.json.return_value = {"model": "perplexity/pplx-decider-v1.3:free", "answers": {"tag": {"choice": "E-5101B"}}}
             return resp
         call_count["inkling"] += 1
         resp.status_code = 200
-        resp.json.return_value = {"choices": [{"message": {"content": "E-201B matches the middle feed-effluent exchanger."}}]}
+        resp.json.return_value = {"choices": [{"message": {"content": "E-5101B matches the middle feed-effluent exchanger."}}]}
         return resp
 
     monkeypatch.setattr(m.httpx, "post", fake_post)
@@ -230,7 +230,7 @@ def test_openrouter_response_cache_deduplicates_calls_and_skips_errors(monkeypat
 
     # Third call succeeds -> cached
     r2, _, _ = m.call_live_decider(cfg, payload)
-    assert r2 is not None and r2["answers"]["tag"]["choice"] == "E-201B"
+    assert r2 is not None and r2["answers"]["tag"]["choice"] == "E-5101B"
     assert call_count["decider"] == 3
 
     # Fourth identical call returns cached result with ZERO additional HTTP call
@@ -245,8 +245,8 @@ def test_openrouter_response_cache_deduplicates_calls_and_skips_errors(monkeypat
     assert call_count["decider"] == 4
 
     # Inkling reason caching
-    s1 = m.call_live_inkling_reason(cfg, request_text="middle exchanger", picked_tag="E-201B", tag_facts=[("F1", "E-201B is in 200-C")])
-    s2 = m.call_live_inkling_reason(cfg, request_text="middle exchanger", picked_tag="E-201B", tag_facts=[("F1", "E-201B is in 200-C")])
+    s1 = m.call_live_inkling_reason(cfg, request_text="middle exchanger", picked_tag="E-5101B", tag_facts=[("F1", "E-5101B is in 510-C")])
+    s2 = m.call_live_inkling_reason(cfg, request_text="middle exchanger", picked_tag="E-5101B", tag_facts=[("F1", "E-5101B is in 510-C")])
     assert s1 == s2 and s1 is not None
     assert call_count["inkling"] == 1
 
@@ -309,10 +309,10 @@ def test_featured_walkthrough_and_actionable_explorer_recommendations(tmp_path: 
     fw = twin.get("/api/v1/matching/featured-walkthrough?exercise_id=EX-DEMO", headers=admin_all)
     assert fw.status_code == 200, fw.text
     data = fw.json()
-    assert data["deterministic"]["request_id"].startswith("WR-200-")
+    assert data["deterministic"]["request_id"].startswith("WR-5A-")
     assert data["deterministic"]["resolved_tag"]
     assert data["deterministic"]["location"]["sheet"]
-    assert data["ai_decider"]["request_id"].startswith("WR-200-")
+    assert data["ai_decider"]["request_id"].startswith("WR-5A-")
     assert data["ai_decider"]["ai_engine"] == "Jev Decider"
     assert data["ai_decider"]["proposed_tag"]
 

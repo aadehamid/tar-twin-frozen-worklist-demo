@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Load all 5 Unit 200 DEXPI sheets, plot plan, and isolation envelopes into the twin store (or Neo4j).
+"""Load all 5 Unit 5A DEXPI sheets, plot plan, and isolation envelopes into the twin store (or Neo4j).
 
 Usage:
   python jobs/load_dexpi.py --scenario-dir data/scenario --shapes specs/shapes.ttl --export-snapshot /tmp/snap.json
@@ -23,7 +23,7 @@ from twin.plant_loader import build_plant_graph, verify_plant_graph  # noqa: E40
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Load Unit 200 DEXPI sheets, plot plan, and isolation envelopes.")
+    parser = argparse.ArgumentParser(description="Load Unit 5A DEXPI sheets, plot plan, and isolation envelopes.")
     parser.add_argument("--scenario-dir", type=Path, default=REPO_ROOT / "data" / "scenario")
     parser.add_argument("--shapes", type=Path, default=REPO_ROOT / "specs" / "shapes.ttl")
     parser.add_argument("--neo4j-uri", type=str, default="")

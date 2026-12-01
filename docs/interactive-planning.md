@@ -5,13 +5,13 @@ Version 0.3, for review. Revised after two cross-model reviews on PR #1.
 The system runs in two modes on the same code:
 
 - **Demo mode.** The 11-minute scripted walkthrough in the scenario spec. Seeded data, the same result every time.
-- **Planning mode.** A team rehearses getting Unit 200 ready for a turnaround. People log in with their own roles, raise and challenge synthetic work requests in IMPACT Web, watch the twin respond, and take the list through DRB and freeze. A facilitator runs the clock and drops in events.
+- **Planning mode.** A team rehearses getting Unit 5A ready for a turnaround. People log in with their own roles, raise and challenge synthetic work requests in IMPACT Web, watch the twin respond, and take the list through DRB and freeze. A facilitator runs the clock and drops in events.
 
 Planning mode is a rehearsal and training tool on a synthetic unit. It is not a planning system for a real turnaround.
 
 ## 1. Premise
 
-Unit 200's catalyst is near end of run. The site has set a 28-day turnaround, TAR-200-2028, with feed out in 18 months. The team owns the work list from the first candidate requests to the months after freeze. Their goal is a frozen list that fits the budget, has every item tied to equipment, bundles shared setups, and grows as little as possible after freeze, without cutting work that has to be done.
+Unit 5A's catalyst is near end of run. The site has set a 28-day turnaround, TAR-5A-2028, with feed out in 18 months. The team owns the work list from the first candidate requests to the months after freeze. Their goal is a frozen list that fits the budget, has every item tied to equipment, bundles shared setups, and grows as little as possible after freeze, without cutting work that has to be done.
 
 ## 2. Roles and authority
 
@@ -58,7 +58,7 @@ The facilitator creates an exercise from one of three starting points. Each star
 - **Partial.** 100 of them, plus briefing packs per source group listing the rest of their area's needs.
 - **Blank.** No requests, just the briefing packs.
 
-Every exercise-owned row and node carries an `exercise_id`. The read-only plant graph from DEXPI is shared by all exercises. Request IDs are unique within an exercise, so two exercises can both hold `WR-200-0147` without clashing.
+Every exercise-owned row and node carries an `exercise_id`. The read-only plant graph from DEXPI is shared by all exercises. Request IDs are unique within an exercise, so two exercises can both hold `WR-5A-0147` without clashing.
 
 ### 3.2 Membership
 
@@ -92,7 +92,7 @@ The facilitator drops events in from a library, or writes a custom one. Each inj
 
 An inject creates a starting fact or a pending request. It never makes the decision. Library examples:
 
-- "UT shows thinning on line 200-P-0412 near E-201C." Creates a pending mandatory change request from the inspection group. The TA manager still decides.
+- "UT shows thinning on line 510-P-0412 near E-5101C." Creates a pending mandatory change request from the inspection group. The TA manager still decides.
 - A 10% budget cut before DRB.
 - A source group resubmitting a duplicate under a different description.
 - A request naming a retired tag.

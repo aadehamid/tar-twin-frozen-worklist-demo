@@ -1,7 +1,7 @@
 [project]
 name = "tar-twin-backend"
 version = "0.1.0"
-description = "Unit 200 turnaround digital twin service (plant graph, sync, matching, clusters, baseline, KPIs)"
+description = "Unit 5A turnaround digital twin service (plant graph, sync, matching, clusters, baseline, KPIs)"
 requires-python = ">=3.12"
 dependencies = [
   "fastapi>=0.115.0",

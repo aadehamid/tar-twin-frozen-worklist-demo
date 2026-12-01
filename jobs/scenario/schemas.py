@@ -1,4 +1,4 @@
-"""Pydantic v2 Layer-1 schemas for Unit 200 scenario artifacts (docs/verification.md section 1)."""
+"""Pydantic v2 Layer-1 schemas for Pearland Refinery A Unit 5A (510-series) scenario artifacts."""
 
 from __future__ import annotations
 
@@ -9,7 +9,50 @@ from pydantic import BaseModel, Field, model_validator
 Provenance = Literal["SYNTHETIC"]
 
 
+class ApNetworksBenchmarks(BaseModel):
+    industry_avg_scope_growth_pct: float = Field(gt=0)
+    top_quartile_scope_growth_pct: float = Field(gt=0)
+    source_note: str
+
+
+class BatteryLimits(BaseModel):
+    upstream_srgo: str
+    upstream_lco: str
+    hydrogen_supply: str
+    sour_gas_sink: str
+    product_sink: str
+
+
+class ScenarioConfig(BaseModel):
+    enterprise: str
+    facility_id: str
+    site: str
+    unit_id: str
+    unit_code: str
+    unit: str
+    event_id: str
+    prior_event_id: str
+    event_name: str
+    functional_location_prefix: str
+    work_request_prefix: str
+    change_request_prefix: str
+    envelope_prefix: str
+    sheet_prefix: str
+    ot_h2_tag: str
+    planned_duration_days: int = Field(gt=0)
+    budget_target_usd: int = Field(gt=0)
+    ppc_lp_lpo_usd_per_day: int = Field(gt=0)
+    workshop_default_lpo_usd_per_day: int = Field(gt=0)
+    ap_networks_benchmarks: ApNetworksBenchmarks
+    battery_limits: BatteryLimits
+    sheets: list[str]
+    areas: list[str]
+    data_generation_split: dict[str, str]
+    provenance: Provenance = "SYNTHETIC"
+
+
 class FeedBasis(BaseModel):
+    capacity_bbl_day: float = Field(gt=0)
     rate_bbl_day: float = Field(gt=0)
     api_gravity: float = Field(gt=10, lt=60)
     sg_60_60: float = Field(gt=0.5, lt=1.2)
@@ -22,6 +65,8 @@ class FeedBasis(BaseModel):
 
 
 class HydrogenBasis(BaseModel):
+    ot_tag: str
+    ot_eu_range_t_day: list[float]
     c_h2_sr_wt_fraction: float = Field(gt=0)
     c_h2_lco_wt_fraction: float = Field(gt=0)
     chemical_h2_t_day: float = Field(gt=0)
@@ -30,6 +75,30 @@ class HydrogenBasis(BaseModel):
     recycle_gas_h2_mol_fraction: float = Field(gt=0.5, lt=1.0)
     recycle_to_feed_kg_s: float = Field(gt=0)
     recycle_to_quench_kg_s: float = Field(gt=0)
+
+
+class CatalystAgingBasis(BaseModel):
+    model_id: str
+    unit_id: str
+    sor_wabt_c: float
+    eor_wabt_c: float
+    base_aging_c_per_1000h: float = Field(gt=0)
+    ref_sulfur_wt_pct: float = Field(gt=0)
+    sulfur_sensitivity: float = Field(ge=0)
+    current_run_hours: int = Field(gt=0)
+    current_wabt_c: float
+    cycle_length_hours_at_ref: int = Field(gt=0)
+    remaining_run_hours: int = Field(ge=0)
+
+
+class LpoEconomicsBasis(BaseModel):
+    ppc_lp_baseline_margin_usd_day: int = Field(gt=0)
+    ppc_lp_u5a_outage_margin_usd_day: int = Field(ge=0)
+    ppc_lp_lpo_usd_per_day: int = Field(gt=0)
+    workshop_default_lpo_usd_per_day: int = Field(gt=0)
+    planned_duration_days: int = Field(gt=0)
+    planned_outage_lpo_usd: int = Field(gt=0)
+    lp_basis_note: str
 
 
 class UlsdProduct(BaseModel):
@@ -48,6 +117,8 @@ class LightProduct(BaseModel):
 class SourOffgasProduct(BaseModel):
     mass_rate_t_day: float = Field(gt=0)
     h2s_t_day: float = Field(gt=0)
+    sru_unit: str = "Unit 9 SRU"
+    sru_capacity_t_day: float = 250.0
 
 
 class ProductsBasis(BaseModel):
@@ -70,12 +141,12 @@ class ExchangerThermalBasis(BaseModel):
 
 
 class ReactorThermalBasis(BaseModel):
-    r201_in_c: float
-    r201_out_c: float
-    r202_bed1_in_c: float
-    r202_bed1_out_c: float
-    r202_bed2_in_c: float
-    r202_bed2_out_c: float
+    r5101_in_c: float
+    r5101_out_c: float
+    r5102_bed1_in_c: float
+    r5102_bed1_out_c: float
+    r5102_bed2_in_c: float
+    r5102_bed2_out_c: float
     bed1_out_mass_kg_s: float = Field(gt=0)
     process_cp_kj_kg_k: float = Field(gt=0)
     quench_mass_kg_s: float = Field(gt=0)
@@ -109,10 +180,14 @@ class RecycleCompressorBasis(BaseModel):
 
 class ProcessBasis(BaseModel):
     event_id: str
+    facility_id: str
+    unit_id: str
     unit: str
     provenance: Provenance = "SYNTHETIC"
     feed: FeedBasis
     hydrogen: HydrogenBasis
+    catalyst_aging: CatalystAgingBasis
+    lpo_economics: LpoEconomicsBasis
     products: ProductsBasis
     feed_effluent_exchangers: list[ExchangerThermalBasis]
     reactors: ReactorThermalBasis
@@ -206,12 +281,14 @@ class InactiveTagRecord(BaseModel):
     unit: str
     status: Literal["retired", "other_unit"]
     description: str
-    intended_unit200_tag: str
+    intended_unit5a_tag: str
     provenance: Provenance = "SYNTHETIC"
 
 
 class EquipmentMaster(BaseModel):
     unit: str
+    unit_id: str
+    facility_id: str
     site: str
     provenance: Provenance = "SYNTHETIC"
     major_equipment: list[MajorEquipment]
@@ -269,7 +346,7 @@ class IsolationEnvelopesDoc(BaseModel):
 
 
 class WorkRequestRecord(BaseModel):
-    request_id: str = Field(pattern=r"^WR-200-[0-9]{4}$")
+    request_id: str = Field(pattern=r"^WR-5A-[0-9]{4}$")
     event_id: str
     title: str
     description: str
@@ -283,6 +360,14 @@ class WorkRequestRecord(BaseModel):
     area: str
     ript_score: int = Field(ge=1, le=25)
     mandatory: bool
+    requires_downtime: bool = True
+    damage_mechanism: str = "API 571 General corrosion / mechanical wear"
+    rbi_tier: Literal["High", "Medium-High", "Medium", "Low"] = "Medium"
+    nii_candidate: bool = False
+    critical_path: bool = False
+    ifc_gate_status: Literal["not_applicable", "ifc_verified", "missing_ifc_warning"] = "not_applicable"
+    lookback_temp_repair_id: str | None = None
+    prior_tar_2025_hours: int | None = None
     estimate_hours: int = Field(gt=0)
     estimate_hours_by_craft: dict[str, int]
     estimate_cost_usd: int = Field(gt=0)
@@ -394,5 +479,6 @@ class ManifestDoc(BaseModel):
     seed: int
     event_id: str
     unit: str
+    generator: str = "deterministic-python"
     provenance: Provenance = "SYNTHETIC"
     files: dict[str, str]

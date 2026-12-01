@@ -1,0 +1,29 @@
+From: S. Rotating <rotating.lead@pearland-refinery.demo>
+To: M. Turnaround <ta.manager@pearland-refinery.demo>; J. Planner <j.planner@pearland-refinery.demo>
+Date: Tue, 15 Feb 2028 08:42:00 -0600
+Subject: Mandatory T-6 Late Scope Addition: K-5101 Dry Gas Seal Secondary Vent Filter Skid (CR-5A-007)
+Message-ID: <CR-5A-007-20280215084200@pearland-refinery.demo>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="us-ascii"
+Content-Transfer-Encoding: 7bit
+X-Mailer: Microsoft Outlook 16.0
+X-Pearland-Event: TAR-5A-2028
+X-Scenario-Provenance: SYNTHETIC
+
+M., J.,
+
+The seal vendor reliability bulletin requires a duplex secondary vent filter on recycle gas compressor K-5101. Rotating Equipment requests approval of CR-5A-007 at the T-6 review as mandatory late scope.
+
+K-5101 is in Area 510-F and is already isolated within ENV-510-03. The change adds 290 hours and $68,150 for the dry gas seal secondary vent filter skid. The scripted change record shows no schedule impact.
+
+The reliability exposure is not limited to the skid cost. A dry-gas seal trip that forces an unscheduled Unit 5A outage carries a PPC Pyomo LP loss-of-profit opportunity value of $1,979,059 per day. This LP value is an unvalidated planning assumption for scope prioritization, not an accounting forecast.
+
+Please keep CR-5A-007 visible as a mandatory reliability addition during One-In/One-Out review. Any proposed offset must come from discretionary scope and must not remove another mandatory integrity or reliability repair.
+
+Rotating Equipment will include the duplex filter changeover, isolation, vent routing, and functional checks in the execution pack before work starts.
+
+Regards,
+S. Rotating
+Rotating Equipment Lead
+
+Synthetic record for Pearland Petroleum Corporation (fictional), SITE-REF-A, Unit 5A.

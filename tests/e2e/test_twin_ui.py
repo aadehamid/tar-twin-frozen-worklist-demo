@@ -1,4 +1,4 @@
-"""End-to-end Playwright interaction and visual audit tests for the Unit 200 Digital Twin UI."""
+"""End-to-end Playwright interaction and visual audit tests for the Unit 5A Digital Twin UI."""
 
 from __future__ import annotations
 
@@ -111,37 +111,39 @@ def test_twin_all_frontend_interactions(tmp_path: Path):
 
             # 1. Open directly into live Plot Plan workspace (no marketing hero!)
             page.goto(twin_url, wait_until="networkidle")
-            page.get_by_role("heading", name="Unit 200 plot plan").wait_for(timeout=12_000)
-            assert page.get_by_label("Explore Unit 200 in plain English").is_visible()
-            assert page.locator("svg[aria-label='Unit 200 2D plot plan'] g[data-tag='E-201B']").is_visible()
+            page.get_by_role("heading", name="Unit 5A plot plan").wait_for(timeout=12_000)
+            assert page.get_by_label("Explore Unit 5A in plain English").is_visible()
+            assert page.locator("svg[aria-label='Unit 5A 2D plot plan'] g[data-tag='E-5101B']").is_visible()
             page.screenshot(path=str(screenshot_dir / "twin-desktop-open.png"))
 
-            # Switch plot plan layers and click equipment E-201B
+            # Switch plot plan layers and click equipment E-5101B
             page.get_by_role("radio", name="Clusters").click()
             page.get_by_role("radio", name="Cut line").click()
             page.get_by_role("radio", name="Match status").click()
-            page.locator("svg[aria-label='Unit 200 2D plot plan'] g[data-tag='E-201B']").click()
-            page.get_by_role("heading", name="E-201B").wait_for()
+            page.locator("svg[aria-label='Unit 5A 2D plot plan'] g[data-tag='E-5101B']").click()
+            page.get_by_role("heading", name="E-5101B").wait_for()
             page.screenshot(path=str(screenshot_dir / "twin-desktop-scrolled.png"))
 
             # 2. Native Natural-Language Explore bar (NOT a chatbot: drives live workspace!)
-            explore_input = page.get_by_label("Explore Unit 200 in plain English")
-            explore_input.fill("What shares isolation envelope ENV-200-02 with E-201B?")
+            explore_input = page.get_by_label("Explore Unit 5A in plain English")
+            explore_input.fill("What shares isolation envelope ENV-510-02 with E-5101B?")
             page.get_by_role("button", name="Explore", exact=True).click()
             page.locator(".explore-cypher").wait_for(timeout=10_000)
-            assert page.get_by_text("ENV-200-02", exact=False).first.is_visible()
+            assert page.get_by_text("ENV-510-02", exact=False).first.is_visible()
             assert page.locator(".explore-cypher").is_visible()
             page.screenshot(path=str(screenshot_dir / "twin-explore-active.png"))
 
-            # Click follow-up pivot to open P&ID sheet 200-PID-002
-            page.locator(".explore-followups button", has_text="200-PID-002").first.click()
+            # Click follow-up pivot to open P&ID sheet 510-PID-002
+            page.locator(".explore-followups button", has_text="510-PID-002").first.click()
             page.get_by_role("heading", name="P&ID sheet viewer").wait_for(timeout=10_000)
-            page.locator(".pid-svg-host svg g#E_201B").wait_for(timeout=10_000)
+            page.locator(".pid-svg-host svg g#E_5101B").wait_for(timeout=10_000)
+            page.locator(".pid-svg-host svg g#E_5101B.pid-hl-equipment").wait_for(timeout=10_000)
+            assert page.locator(".pid-svg-host svg g.pid-hl-valve").count() >= 1
             page.screenshot(path=str(screenshot_dir / "twin-pid-viewer.png"))
 
             # Switch to another P&ID sheet
-            page.get_by_role("tab", name="200-PID-005").click()
-            page.locator(".pid-svg-host svg g#C_201").wait_for(timeout=10_000)
+            page.get_by_role("tab", name="510-PID-005").click()
+            page.locator(".pid-svg-host svg g#C_5101").wait_for(timeout=10_000)
 
             # 3. Graph panel (real Relate WASM worker + Cytoscape.js + Cypher text!)
             page.get_by_role("tab", name="Graph").click()
@@ -158,9 +160,9 @@ def test_twin_all_frontend_interactions(tmp_path: Path):
             page.get_by_text("RESOLVES_TO", exact=False).first.wait_for(timeout=10_000)
 
             # 4. Mapping trace + deep link + Side-by-side IMPACT Web vs Twin view
-            page.goto(f"{twin_url}/twin/?request=WR-200-0147", wait_until="networkidle")
+            page.goto(f"{twin_url}/twin/?request=WR-5A-0147", wait_until="networkidle")
             page.get_by_role("heading", name="Mapping trace").wait_for(timeout=10_000)
-            page.get_by_role("heading", name="WR-200-0147", exact=False).wait_for(timeout=10_000)
+            page.get_by_role("heading", name="WR-5A-0147", exact=False).wait_for(timeout=10_000)
             page.get_by_role("checkbox", name="Side-by-side IMPACT Web vs Twin").check()
             assert page.get_by_text("IMPACT Web record", exact=False).is_visible()
             assert page.get_by_text("Twin equipment context", exact=False).is_visible()
@@ -182,13 +184,13 @@ def test_twin_all_frontend_interactions(tmp_path: Path):
             page.get_by_text("Code then AI").first.wait_for(timeout=15_000)
             assert page.get_by_text("Code only").first.is_visible()
             assert page.get_by_text("AI on everything").first.is_visible()
-            assert page.get_by_text("100.0%").first.is_visible()
+            page.get_by_text("100.0%").first.wait_for(timeout=15_000)
 
             # 7. Clusters & cut line: test natural-language $20M cut line + slider + duplicate pairs
-            page.get_by_label("Explore Unit 200 in plain English").fill("What drops below a $20M cut line?")
+            page.get_by_label("Explore Unit 5A in plain English").fill("What drops below a $20M cut line?")
             page.get_by_role("button", name="Explore", exact=True).click()
             page.get_by_role("heading", name="Clusters and cut line").wait_for(timeout=10_000)
-            page.get_by_text("Shared cost saved", exact=False).wait_for(timeout=10_000)
+            page.get_by_text("Shared setup saved", exact=False).wait_for(timeout=10_000)
             # Test infeasible budget preset ($10M)
             page.get_by_role("button", name="$10M", exact=True).click()
             page.get_by_text("Shortfall", exact=False).wait_for(timeout=10_000)
@@ -201,13 +203,26 @@ def test_twin_all_frontend_interactions(tmp_path: Path):
             page.get_by_role("tab", name="Duplicate pairs (9)").click()
             page.get_by_text("DUP-01", exact=False).wait_for(timeout=10_000)
 
+            # 7b. Supporting Documents drawer + Baseline & KPIs governance panels (Cold Eyes, AP-Networks, PPC LP LPO)
+            page.get_by_role("button", name="Documents", exact=True).click()
+            docs_dlg = page.get_by_role("dialog", name="Unit 5A supporting documents")
+            docs_dlg.wait_for(timeout=10_000)
+            docs_dlg.get_by_text("C-5101 Nozzle N3", exact=False).first.wait_for(timeout=10_000)
+            page.screenshot(path=str(screenshot_dir / "twin-documents-drawer.png"))
+            docs_dlg.get_by_role("button", name="Close", exact=True).click()
+
+            page.get_by_role("tab", name="Baseline & KPIs").click()
+            page.get_by_text("Cold Eyes readiness", exact=False).first.wait_for(timeout=10_000)
+            page.get_by_text("1,979,059", exact=False).first.wait_for(timeout=10_000)
+            page.screenshot(path=str(screenshot_dir / "twin-kpis-full.png"), full_page=True)
+
             # 8. Mobile viewport check (390x844, zero horizontal overflow)
             mobile_ctx = browser.new_context(viewport={"width": 390, "height": 844})
             m_page = mobile_ctx.new_page()
             m_page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
             m_page.on("pageerror", lambda err: page_errors.append(str(err)))
             m_page.goto(twin_url, wait_until="networkidle")
-            m_page.get_by_role("heading", name="Unit 200 plot plan").wait_for(timeout=12_000)
+            m_page.get_by_role("heading", name="Unit 5A plot plan").wait_for(timeout=12_000)
             overflow = m_page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
             assert overflow <= 1, f"Mobile horizontal overflow detected: {overflow}px"
             m_page.screenshot(path=str(screenshot_dir / "twin-mobile-390.png"))
@@ -226,7 +241,7 @@ def test_twin_all_frontend_interactions(tmp_path: Path):
 
 @pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Built Twin frontend not present")
 def test_twin_phase6_baseline_kpis_and_writethrough_step7(tmp_path: Path):
-    """End-to-end walkthrough steps 6-8: freeze, late-scope sim, C-201 N3 write-through, and switch-off fallback."""
+    """End-to-end walkthrough steps 6-8: freeze, late-scope sim, C-5101 N3 write-through, and switch-off fallback."""
     from playwright.sync_api import sync_playwright
 
     jobs_dir = str(REPO_ROOT / "jobs")
@@ -269,7 +284,7 @@ def test_twin_phase6_baseline_kpis_and_writethrough_step7(tmp_path: Path):
             assert (
                 iw_cli.post(
                     "/api/v1/freezes",
-                    json={"exercise_id": "EX-DEMO", "event_id": "TAR-200-2028"},
+                    json={"exercise_id": "EX-DEMO", "event_id": "TAR-5A-2028"},
                     headers=ta_hdr,
                 ).status_code
                 == 201
@@ -313,13 +328,13 @@ def test_twin_phase6_baseline_kpis_and_writethrough_step7(tmp_path: Path):
             assert page.get_by_text("4.2 Execution plan and logistics").is_visible()
             page.screenshot(path=str(screenshot_dir / "twin-baseline-kpis.png"))
 
-            # Walkthrough step 7: Click C-201 on Plot Plan -> Raise change request -> submit N3 from Twin
+            # Walkthrough step 7: Click C-5101 on Plot Plan -> Raise change request -> submit N3 from Twin
             page.get_by_role("tab", name="Plot plan").click()
-            page.locator("svg[aria-label='Unit 200 2D plot plan'] g[data-tag='C-201']").click()
+            page.locator("svg[aria-label='Unit 5A 2D plot plan'] g[data-tag='C-5101']").click()
             page.get_by_role("button", name="Raise change request").click()
-            dlg = page.get_by_role("dialog", name="Raise change request for C-201")
+            dlg = page.get_by_role("dialog", name="Raise change request for C-5101")
             dlg.wait_for(timeout=10_000)
-            dlg.get_by_text("ENV-200-06", exact=False).first.wait_for(timeout=10_000)
+            dlg.get_by_text("ENV-510-06", exact=False).first.wait_for(timeout=10_000)
             dlg.get_by_role("button", name="Sign in as J. Planner").click()
             page.screenshot(path=str(screenshot_dir / "twin-raise-cr-modal.png"))
             dlg.get_by_role("button", name="Submit to IMPACT Web").click()
@@ -364,8 +379,8 @@ def test_twin_phase6_baseline_kpis_and_writethrough_step7(tmp_path: Path):
                     == 200
                 )
 
-            page.get_by_role("button", name="Raise change request (C-201 N3)").click()
-            dlg_off = page.get_by_role("dialog", name="Raise change request for C-201")
+            page.get_by_role("button", name="Raise change request (C-5101 N3)").click()
+            dlg_off = page.get_by_role("dialog", name="Raise change request for C-5101")
             dlg_off.get_by_text("Write-through is off for this exercise", exact=False).wait_for(timeout=10_000)
             assert dlg_off.get_by_role("button", name="Copy prefilled text").is_visible()
             dlg_off.get_by_role("button", name="Close").click()

@@ -1,0 +1,54 @@
+{
+  "enterprise": "Pearland Petroleum Corporation",
+  "facility_id": "SITE-REF-A",
+  "site": "Pearland Refinery A (SITE-REF-A, synthetic)",
+  "unit_id": "5A",
+  "unit_code": "510",
+  "unit": "Unit 5A Diesel Hydrotreater",
+  "event_id": "TAR-5A-2028",
+  "prior_event_id": "TAR-5A-2025",
+  "event_name": "Unit 5A Diesel Hydrotreater Turnaround 2028",
+  "functional_location_prefix": "REFA-U5A",
+  "work_request_prefix": "WR-5A",
+  "change_request_prefix": "CR-5A",
+  "envelope_prefix": "ENV-510",
+  "sheet_prefix": "510-PID",
+  "ot_h2_tag": "REFA.DHT.FI_5101.PV",
+  "planned_duration_days": 28,
+  "budget_target_usd": 22000000,
+  "ppc_lp_lpo_usd_per_day": 1979059,
+  "workshop_default_lpo_usd_per_day": 2000000,
+  "ap_networks_benchmarks": {
+    "industry_avg_scope_growth_pct": 19.0,
+    "top_quartile_scope_growth_pct": 7.0,
+    "source_note": "AP-Networks refining turnaround benchmark bands for post-freeze scope growth."
+  },
+  "battery_limits": {
+    "upstream_srgo": "Unit 1A/1B Crude Distillation Units (SRGO)",
+    "upstream_lco": "Unit 4A FCC Unit (LCO, <= 20 wt%)",
+    "hydrogen_supply": "Unit 6 SMR & H2 Header (REFA.DHT.FI_5101.PV, 0-80 t/day)",
+    "sour_gas_sink": "Unit 9 Sulfur Recovery Unit (SRU, 250 t/day cap)",
+    "product_sink": "SITE-REF-A ULSD Tankage (< 15 ppmw S)"
+  },
+  "sheets": [
+    "510-PID-001",
+    "510-PID-002",
+    "510-PID-003",
+    "510-PID-004",
+    "510-PID-005"
+  ],
+  "areas": [
+    "510-A",
+    "510-B",
+    "510-C",
+    "510-D",
+    "510-E",
+    "510-F",
+    "510-G"
+  ],
+  "data_generation_split": {
+    "structured_deterministic": "Python (jobs/scenario/): process physics, PPC EQ-07/WM-3/LP parameters, equipment master, plot plan, 6 isolation envelopes (112 boundary valves), 200 work requests, 29 late changes, 5 pyDEXPI 2.0.1 XML sheets, Master Blinds List CSV, fixtures, and SHA-256 manifest.json.",
+    "unstructured_and_visual": "Kimi K3.1 Pro (kimi-code/k3.1-pro): 5 interactive ISA 5.1 / ISO 10628-2 P&ID SVGs (510-PID-001.svg..005.svg) preserving exact <g id> highlight wrappers, 4 Outlook .eml emails, and 5 engineering/inspection/lookback PDFs grounded in the deterministic JSON facts."
+  },
+  "provenance": "SYNTHETIC"
+}

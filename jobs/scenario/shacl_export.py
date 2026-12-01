@@ -11,7 +11,7 @@ from collections import defaultdict
 from pathlib import Path
 
 VOCAB = "neo4j://graph.schema#"
-INTERNAL_SHEETS = {f"200-PID-00{i}" for i in range(1, 6)}
+INTERNAL_SHEETS = {f"510-PID-00{i}" for i in range(1, 6)}
 
 
 def node_iri(key: str) -> str:
@@ -318,7 +318,7 @@ def verify_engineering_rules(scenario_dir: Path, graph_override: dict | None = N
             env_bv[rel["from"]].add(rel["to"])
 
     all_env_eq = set().union(*env_eq.values()) if env_eq else set()
-    # Split-boundary equipment (P-201A/B) span ENV-200-01 (suction) and ENV-200-02 (discharge)
+    # Split-boundary equipment (P-5101A/B) span ENV-510-01 (suction) and ENV-510-02 (discharge)
     shared_eq = {ek for ek in all_env_eq if sum(1 for eqs in env_eq.values() if ek in eqs) > 1}
     suct_of: dict[str, set[str]] = defaultdict(set)
     disch_of: dict[str, set[str]] = defaultdict(set)

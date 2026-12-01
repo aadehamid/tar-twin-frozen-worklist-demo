@@ -25,7 +25,9 @@ import type {
   MatchingSummary,
   PidSheet,
   PlotPlanData,
+  ScenarioConfig,
   ScopeItem,
+  SupportingDocumentItem,
   TemporaryRepairRecord,
   ValuePanelData,
 } from "./types";
@@ -104,6 +106,10 @@ export async function apiFetch<T>(
   return (await resp.json()) as T;
 }
 
+export function twinDocumentFileUrl(filename: string): string {
+  return apiUrl(`/api/v1/documents/${encodeURIComponent(filename)}`);
+}
+
 export async function fetchSvgText(sheetNo: string): Promise<string> {
   const resp = await fetch(apiUrl(`/api/v1/plant/sheets/${encodeURIComponent(sheetNo)}.svg`));
   if (!resp.ok) throw new Error(`Unable to load P&ID sheet ${sheetNo}`);
@@ -124,6 +130,15 @@ export const twinApi = {
     }),
 
   plotPlan: () => apiFetch<PlotPlanData>("/api/v1/plant/plot-plan"),
+  scenarioConfig: () => apiFetch<ScenarioConfig>("/api/v1/scenario/config"),
+  documents: (params?: { tag?: string; requestId?: string; docType?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.tag) qs.set("tag", params.tag);
+    if (params?.requestId) qs.set("request_id", params.requestId);
+    if (params?.docType) qs.set("doc_type", params.docType);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiFetch<SupportingDocumentItem[]>(`/api/v1/documents${suffix}`);
+  },
   equipment: () => apiFetch<EquipmentDetail[]>("/api/v1/plant/equipment"),
   activeTags: () => apiFetch<ActiveTagOption[]>("/api/v1/plant/active-tags"),
   sheets: () => apiFetch<PidSheet[]>("/api/v1/plant/sheets"),

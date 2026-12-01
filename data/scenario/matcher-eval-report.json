@@ -1,5 +1,5 @@
 {
-  "event_id": "TAR-200-2028",
+  "event_id": "TAR-5A-2028",
   "provenance": "SYNTHETIC",
   "decider_model_requested": "perplexity/pplx-decider-v1.3:free",
   "decider_models_served": [
@@ -14,8 +14,8 @@
         "totals": {
           "total": 200,
           "auto_accepted": 146,
-          "correct": 192,
-          "wrong": 1,
+          "correct": 191,
+          "wrong": 2,
           "sent_to_review": 54,
           "abstained": 14,
           "rejected_by_checker": 0,
@@ -142,8 +142,8 @@
             "difficulty_class": "Wrong unit or retired",
             "count": 4,
             "auto_accepted": 0,
-            "correct": 3,
-            "wrong": 1,
+            "correct": 2,
+            "wrong": 2,
             "sent_to_review": 4,
             "abstained": 0,
             "rejected_by_checker": 0,
@@ -166,7 +166,7 @@
           "candidate_recall_hits": 193,
           "resolvable_total": 193,
           "ai_calls": 54,
-          "latency_ms": 17296.3,
+          "latency_ms": 18548.7,
           "candidate_recall": 1.0
         },
         "by_class": [
@@ -310,7 +310,7 @@
           "candidate_recall_hits": 193,
           "resolvable_total": 193,
           "ai_calls": 200,
-          "latency_ms": 17296.3,
+          "latency_ms": 18548.7,
           "candidate_recall": 1.0
         },
         "by_class": [

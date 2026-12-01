@@ -35,9 +35,9 @@ POST_FREEZE_CHANGE_STEPS: frozenset[str] = frozenset({"freeze", "t_minus_9", "t_
 LIBRARY_INJECTS: list[dict[str, Any]] = [
     {
         "inject_id": "INJ-UT-THINNING",
-        "title": "UT shows thinning on line 200-P-0412 near E-201C",
+        "title": "UT shows thinning on line 510-P-0412 near E-5101C",
         "description": (
-            "On-stream UT thickness scan found localized corrosion on line 200-P-0412 near E-201C. "
+            "On-stream UT thickness scan found localized corrosion on line 510-P-0412 near E-5101C. "
             "Creates a pending mandatory post-freeze change request from the inspection group."
         ),
         "allowed_phases": ["freeze", "t_minus_9", "t_minus_6", "t_minus_3", "t_minus_1"],
@@ -45,8 +45,8 @@ LIBRARY_INJECTS: list[dict[str, Any]] = [
         "action_kind": "change_request",
         "source_group": "inspection",
         "driver": "inspection",
-        "area": "200-A",
-        "equipment_text": "200-P-0412 near E-201C",
+        "area": "510-C",
+        "equipment_text": "510-P-0412 near E-5101C",
         "category": "Corrosion and thickness inspection",
         "mandatory": True,
         "hours_delta": 260,
@@ -57,7 +57,7 @@ LIBRARY_INJECTS: list[dict[str, Any]] = [
     {
         "inject_id": "INJ-BUDGET-CUT-10",
         "title": "10% budget cut before DRB",
-        "description": "Site leadership lowers the TAR-200-2028 turnaround budget target by 10% ahead of DRB.",
+        "description": "Site leadership lowers the TAR-5A-2028 turnaround budget target by 10% ahead of DRB.",
         "allowed_phases": ["challenge", "drb"],
         "requires_frozen": False,
         "action_kind": "budget_cut",
@@ -65,9 +65,9 @@ LIBRARY_INJECTS: list[dict[str, Any]] = [
     },
     {
         "inject_id": "INJ-RESUBMIT-DUP",
-        "title": "Source group resubmits duplicate E-201B work under new wording",
+        "title": "Source group resubmits duplicate E-5101B work under new wording",
         "description": (
-            "Fixed equipment submits a duplicate tube bundle cleaning request for E-201B phrased as "
+            "Fixed equipment submits a duplicate tube bundle cleaning request for E-5101B phrased as "
             "'middle feed-effluent heat exchanger shell and tube wash'."
         ),
         "allowed_phases": ["candidate_list", "fit_to_frame", "challenge"],
@@ -75,8 +75,8 @@ LIBRARY_INJECTS: list[dict[str, Any]] = [
         "action_kind": "work_request",
         "source_group": "fixed_equipment",
         "driver": "reliability",
-        "area": "200-A",
-        "equipment_text": "middle feed-effluent heat exchanger E201B",
+        "area": "510-C",
+        "equipment_text": "middle feed-effluent heat exchanger E5101B",
         "category": "Exchanger bundle work",
         "work_type_label": "BundlePull",
         "ript_score": 16,
@@ -85,15 +85,15 @@ LIBRARY_INJECTS: list[dict[str, Any]] = [
     },
     {
         "inject_id": "INJ-RETIRED-TAG",
-        "title": "Request naming retired tag E-200X",
-        "description": "Operations submits a cleaning request that names retired tag E-200X, which must not auto-match.",
+        "title": "Request naming retired tag E-5099",
+        "description": "Operations submits a cleaning request that names retired tag E-5099, which must not auto-match.",
         "allowed_phases": ["candidate_list", "fit_to_frame", "challenge"],
         "requires_frozen": False,
         "action_kind": "work_request",
         "source_group": "operations",
         "driver": "operations",
-        "area": "200-A",
-        "equipment_text": "E-200X retired preheat exchanger",
+        "area": "510-C",
+        "equipment_text": "E-5099 retired product cooler",
         "category": "Exchanger bundle work",
         "work_type_label": "BundlePull",
         "ript_score": 11,
@@ -102,35 +102,35 @@ LIBRARY_INJECTS: list[dict[str, Any]] = [
     },
     {
         "inject_id": "INJ-DEFER-STRIPPER",
-        "title": "Operations asks to defer C-201 stripper tray work",
+        "title": "Operations asks to defer C-5101 stripper tray work",
         "description": (
-            "Operations posts a challenge note asking whether C-201 stripper tray maintenance can be deferred "
+            "Operations posts a challenge note asking whether C-5101 stripper tray maintenance can be deferred "
             "to reduce critical-path column duration."
         ),
         "allowed_phases": ["challenge", "drb"],
         "requires_frozen": False,
         "action_kind": "comment",
-        "target_tag_hint": "C-201",
+        "target_tag_hint": "C-5101",
         "source_group": "operations",
         "comment_body": (
-            "Inject from Operations: request review of deferring C-201 stripper tray work to shorten column "
+            "Inject from Operations: request review of deferring C-5101 stripper tray work to shorten column "
             "critical path if integrity inspection confirms acceptable tray margin."
         ),
     },
     {
         "inject_id": "INJ-HOTWORK-CLASH",
-        "title": "Hot-work clash prevents shared setup near E-201B",
+        "title": "Hot-work clash prevents shared setup near E-5101B",
         "description": (
-            "Two co-located jobs near E-201B cannot share a setup because one needs hot work while the "
+            "Two co-located jobs near E-5101B cannot share a setup because one needs hot work while the "
             "adjacent line is open to hydrocarbon. The team must overrule the twin cluster suggestion."
         ),
         "allowed_phases": ["challenge", "drb"],
         "requires_frozen": False,
         "action_kind": "comment",
-        "target_tag_hint": "E-201B",
+        "target_tag_hint": "E-5101B",
         "source_group": "operations",
         "comment_body": (
-            "Inject safety clash: co-located jobs near E-201B cannot share a single setup because hot work "
+            "Inject safety clash: co-located jobs near E-5101B cannot share a single setup because hot work "
             "conflicts with open hydrocarbon line break; overrule shared-setup bundling here."
         ),
     },
@@ -291,7 +291,7 @@ def seed_exercise_from_fixture(
                 exercise_id=exercise_id,
                 site=wl["site"],
                 unit=wl["unit"],
-                name="Unit 200 Diesel Hydrotreater Turnaround 2028",
+                name="Unit 5A Diesel Hydrotreater Turnaround 2028",
                 planned_start="2028-10-01",
                 duration_days=wl["planned_duration_days"],
                 freeze_date="2027-10-01",
@@ -323,6 +323,14 @@ def seed_exercise_from_fixture(
                 area=wr["area"],
                 ript_score=wr["ript_score"],
                 mandatory=wr["mandatory"],
+                requires_downtime=bool(wr.get("requires_downtime", True)),
+                damage_mechanism=wr.get("damage_mechanism", "API 571 General corrosion / mechanical wear"),
+                rbi_tier=wr.get("rbi_tier", "Medium"),
+                nii_candidate=bool(wr.get("nii_candidate", False)),
+                critical_path=bool(wr.get("critical_path", False)),
+                ifc_gate_status=wr.get("ifc_gate_status", "not_applicable"),
+                lookback_temp_repair_id=wr.get("lookback_temp_repair_id"),
+                prior_tar_2025_hours=wr.get("prior_tar_2025_hours"),
                 estimate_hours=wr["estimate_hours"],
                 estimate_hours_by_craft_json=json.dumps(wr["estimate_hours_by_craft"]),
                 estimate_cost_usd=wr["estimate_cost_usd"],

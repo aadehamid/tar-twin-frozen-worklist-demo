@@ -17,25 +17,25 @@ from twin.matcher import (
     store_validated_inkling_cache,
 )
 
-ENV_RE = re.compile(r"\b(ENV-200-0[1-6])\b", re.IGNORECASE)
-AREA_RE = re.compile(r"\b(200-[A-G])\b", re.IGNORECASE)
-WR_RE = re.compile(r"\b(WR-200-\d{4})\b", re.IGNORECASE)
-TAG_RE = re.compile(r"\b((?:PSV|FL|KT|HV|XV|FV|LV|PV|PT|TT|FT|LT|AT|D|P|R|E|H|A|C|K)-2\d{2,3}[A-Z]?)\b", re.IGNORECASE)
+ENV_RE = re.compile(r"\b(ENV-510-0[1-6])\b", re.IGNORECASE)
+AREA_RE = re.compile(r"\b(510-[A-G])\b", re.IGNORECASE)
+WR_RE = re.compile(r"\b(WR-5A-\d{4})\b", re.IGNORECASE)
+TAG_RE = re.compile(r"\b((?:PSV|FL|KT|HV|XV|FV|LV|PV|PT|TT|FT|LT|AT|D|P|R|E|H|A|C|K)-5\d{3}[A-Z]?)\b", re.IGNORECASE)
 BUDGET_M_RE = re.compile(r"\$?\s*(\d+(?:\.\d+)?)\s*(?:m|million)\b", re.IGNORECASE)
 BUDGET_RAW_RE = re.compile(r"\$\s*(\d{1,3}(?:,\d{3})+|\d{6,9})\b")
 
 AREA_NAME_HINTS: dict[str, str] = {
-    "feed": "200-A",
-    "reactor structure": "200-B",
-    "reactor": "200-B",
-    "exchanger bay": "200-C",
-    "heater": "200-D",
-    "separator": "200-E",
-    "air cooler": "200-E",
-    "gas compression": "200-F",
-    "compressor": "200-F",
-    "stripping": "200-G",
-    "stripper": "200-G",
+    "feed": "510-A",
+    "reactor structure": "510-B",
+    "reactor": "510-B",
+    "exchanger bay": "510-C",
+    "heater": "510-D",
+    "separator": "510-E",
+    "air cooler": "510-E",
+    "gas compression": "510-F",
+    "compressor": "510-F",
+    "stripping": "510-G",
+    "stripper": "510-G",
 }
 
 EXPLORE_INTENTS: list[str] = [
@@ -51,12 +51,12 @@ EXPLORE_INTENTS: list[str] = [
 ]
 
 STARTER_PROMPTS: list[dict[str, str]] = [
-    {"label": "Shared isolation on E-201B", "query": "What shares isolation envelope ENV-200-02 with E-201B?"},
+    {"label": "Shared isolation on E-5101B", "query": "What shares isolation envelope ENV-510-02 with E-5101B?"},
     {"label": "Duplicates across source groups", "query": "Show all duplicate work requests and overlap hours"},
     {"label": "Test $20M cut line", "query": "What drops below a $20M budget cut line?"},
     {"label": "Wrong-unit and review findings", "query": "Show unmatched work requests and wrong-unit findings"},
-    {"label": "C-201 bundle opportunities", "query": "Where is C-201 and what scaffold or isolation bundles with it?"},
-    {"label": "Area 200-C scope breakdown", "query": "Summarize work requests, hours, and cost in area 200-C"},
+    {"label": "C-5101 bundle opportunities", "query": "Where is C-5101 and what scaffold or isolation bundles with it?"},
+    {"label": "Area 510-C scope breakdown", "query": "Summarize work requests, hours, and cost in area 510-C"},
 ]
 
 
@@ -99,7 +99,7 @@ def _classify_intent_with_decider(query: str, ai_cfg: AiClientConfig) -> str | N
         return None
     payload = {
         "model": ai_cfg.decider_model,
-        "state": f"Turnaround planner question about Unit 200 digital twin: {query}",
+        "state": f"Turnaround planner question about Unit 5A digital twin: {query}",
         "questions": {
             "intent": {
                 "type": "choice",
@@ -111,9 +111,9 @@ def _classify_intent_with_decider(query: str, ai_cfg: AiClientConfig) -> str | N
                     "cut_line_what_if": "Budget cut line, deferring scope, mandatory floor, or cost target scenarios",
                     "clusters_and_bundling": "Shared scaffold, access, crane, laydown, or bundling opportunities",
                     "unmatched_or_findings": "Unmatched requests, review queue, wrong-unit/retired findings, or match rate gaps",
-                    "area_scope": "Summary of work, hours, and equipment in a specific plant area (200-A to 200-G)",
+                    "area_scope": "Summary of work, hours, and equipment in a specific plant area (510-A to 510-G)",
                     "post_freeze_changes": "Post-freeze change requests, late scope additions, or scope growth hours",
-                    "equipment_search": "Searching or listing equipment by class or type across Unit 200",
+                    "equipment_search": "Searching or listing equipment by class or type across Unit 5A",
                 },
             }
         },
@@ -187,7 +187,7 @@ def run_explore_query(
         if env_id is None and tag and tag in eq_by_tag and eq_by_tag[tag]["envelopes"]:
             env_id = eq_by_tag[tag]["envelopes"][0]
         if env_id is None:
-            env_id = "ENV-200-02"
+            env_id = "ENV-510-02"
         env = env_by_id.get(env_id) or envelopes[0]
         env_id = env["id"]
         eq_tags = env["equipment_tags"]
@@ -196,7 +196,7 @@ def run_explore_query(
         first_sheet = (
             eq_by_tag[tag]["sheet"]
             if tag and tag in eq_by_tag and tag in eq_tags
-            else (eq_by_tag[eq_tags[0]]["sheet"] if eq_tags and eq_tags[0] in eq_by_tag else "200-PID-002")
+            else (eq_by_tag[eq_tags[0]]["sheet"] if eq_tags and eq_tags[0] in eq_by_tag else "510-PID-002")
         )
         return {
             "query": q_clean,
@@ -533,13 +533,13 @@ def run_explore_query(
         }
 
     if intent == "equipment_neighborhood" and (tag or wr_id):
-        target_tag = tag or "E-201B"
+        target_tag = tag or "E-5101B"
         eq = eq_by_tag.get(target_tag)
         wrs = [it for it in active_items if it.get("resolved_tag") == target_tag or it["request_id"] == wr_id]
         if eq is None and wrs and wrs[0].get("resolved_tag") in eq_by_tag:
             target_tag = wrs[0]["resolved_tag"]
             eq = eq_by_tag[target_tag]
-        sheet_no = eq["sheet"] if eq else "200-PID-002"
+        sheet_no = eq["sheet"] if eq else "510-PID-002"
         env_ids = eq["envelopes"] if eq else []
         hrs = sum(w["estimate_hours"] for w in wrs)
         return {
@@ -547,7 +547,7 @@ def run_explore_query(
             "intent": intent,
             "routed_by": routed_by,
             "headline": (
-                f"{target_tag} ({eq['description'] if eq else 'Unit 200 asset'}) sits in area {eq['area'] if eq else ''}, "
+                f"{target_tag} ({eq['description'] if eq else 'Unit 5A asset'}) sits in area {eq['area'] if eq else ''}, "
                 f"sheet {sheet_no}, envelope {', '.join(env_ids) or 'none'}, with {len(wrs)} active work requests ({hrs:,} hrs)."
             ),
             "cypher_name": "equipment_context",
@@ -588,7 +588,7 @@ def run_explore_query(
             ],
         }
 
-    # Default: equipment_search by class/keyword across Unit 200
+    # Default: equipment_search by class/keyword across Unit 5A
     q_low = q_clean.lower()
     class_filter = None
     for kw, cls in (
@@ -613,7 +613,7 @@ def run_explore_query(
         "query": q_clean,
         "intent": "equipment_search",
         "routed_by": routed_by,
-        "headline": f"Found {len(matched_eq)} matching Unit 200 major equipment tags" + (f" ({class_filter})." if class_filter else "."),
+        "headline": f"Found {len(matched_eq)} matching Unit 5A major equipment tags" + (f" ({class_filter})." if class_filter else "."),
         "cypher_name": "equipment_list",
         "cypher_params": {"equipment_class": class_filter or ""},
         "cypher_query": (
@@ -648,13 +648,13 @@ def run_explore_query(
 # PR C: Strict read-only Cypher validator, Inkling ad-hoc Cypher, & graph narrative
 # ---------------------------------------------------------------------------
 
-UNIT200_RELATE_SCHEMA = """Unit 200 Relate WASM graph schema (read-only):
+UNIT5A_RELATE_SCHEMA = """Unit 5A Relate WASM graph schema (read-only):
 Node labels and key properties:
-- Equipment: tag, description, area (200-A..200-G), sheet (200-PID-001..005), equipment_class
+- Equipment: tag, description, area (510-A..510-G), sheet (510-PID-001..005), equipment_class
 - Nozzle: sub_tag, chamber
-- IsolationEnvelope: id (ENV-200-01..06), name
+- IsolationEnvelope: id (ENV-510-01..06), name
 - Valve: tag
-- ScopeItem: request_id (WR-200-xxxx), title, area, source_group, driver, ript (int 1..25), estimate_hours (int), estimate_cost_usd (int), mandatory (bool), status, match_status
+- ScopeItem: request_id (WR-5A-xxxx), title, area, source_group, driver, ript (int 1..25), estimate_hours (int), estimate_cost_usd (int), mandatory (bool), status, match_status
 - PidSheet: number, title
 - Area: code
 
@@ -667,6 +667,7 @@ Relationships:
 - (e:Equipment)-[:LOCATED_IN]->(a:Area)
 - (a)-[:CONNECTED_TO]->(b)
 """
+UNIT200_RELATE_SCHEMA = UNIT5A_RELATE_SCHEMA
 
 _FORBIDDEN_CYPHER_RE = re.compile(
     r"\b("
@@ -805,7 +806,7 @@ def generate_adhoc_cypher(
     cache_payload = {"question": q_clean.lower()}
     system_prompt = (
         "You translate turnaround planning questions into a SINGLE read-only openCypher query for an in-browser Relate WASM graph.\n"
-        f"{UNIT200_RELATE_SCHEMA}\n"
+        f"{UNIT5A_RELATE_SCHEMA}\n"
         "Rules:\n"
         "1. Output ONLY raw Cypher (no explanation). Start with MATCH and include RETURN and LIMIT <= 50.\n"
         "2. Use ONLY read-only clauses (MATCH, OPTIONAL MATCH, WHERE, WITH, RETURN, ORDER BY, LIMIT).\n"
@@ -941,7 +942,7 @@ def explain_graph_view(
         cfg = ai_cfg or AiClientConfig.from_env()
         if cfg.api_key:
             sys_prompt = (
-                "You explain Unit 200 turnaround digital twin subgraphs to refinery turnaround planners. "
+                "You explain Unit 5A turnaround digital twin subgraphs to refinery turnaround planners. "
                 "Write exactly two plain sentences (no em dashes, no bullet lists) grounded ONLY in the provided facts, "
                 "highlighting the practical bundling, isolation, or scope-freeze takeaway."
             )

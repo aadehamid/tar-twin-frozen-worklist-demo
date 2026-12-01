@@ -316,7 +316,7 @@ class Neo4jPlantStore:
                 for r in s.run("MATCH (p:PlotPosition) RETURN properties(p) AS props ORDER BY p.tag")
             ]
         return {
-            "unit": meta.get("unit", "Unit 200 Diesel Hydrotreater"),
+            "unit": meta.get("unit", "Unit 5A Diesel Hydrotreater"),
             "width_m": float(meta.get("width_m", 120.0)),
             "height_m": float(meta.get("height_m", 80.0)),
             "pipe_rack_y_range_m": json.loads(meta.get("pipe_rack_y_range_json", "[36.0, 44.0]")),

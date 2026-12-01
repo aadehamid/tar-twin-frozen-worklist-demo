@@ -1,8 +1,9 @@
-"""Unit 200 Digital Twin FastAPI service (plant graph, sync, matching, clusters, cut line)."""
+"""Unit 5A Digital Twin FastAPI service (plant graph, sync, matching, clusters, cut line)."""
 
 from __future__ import annotations
 
 import hmac
+import json
 import os
 from pathlib import Path
 from typing import Literal
@@ -188,7 +189,7 @@ def create_app(
         ai_config=AiClientConfig.from_env(),
     )
 
-    app = FastAPI(title="Unit 200 Turnaround Digital Twin API", version="0.2.0")
+    app = FastAPI(title="Unit 5A Turnaround Digital Twin API", version="0.3.0")
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -248,13 +249,72 @@ def create_app(
             raise HTTPException(status_code=401, detail="Invalid email or password")
         return result
 
+    @api.get("/api/v1/scenario/config")
+    def get_scenario_config() -> dict:
+        cfg_path = scen_dir / "scenario-config.json"
+        if not cfg_path.is_file():
+            raise HTTPException(status_code=404, detail="scenario-config.json not found")
+        return json.loads(cfg_path.read_text(encoding="utf-8"))
+
+    @api.get("/api/v1/process-basis")
+    def get_process_basis() -> dict:
+        pb_path = scen_dir / "process-basis.json"
+        if not pb_path.is_file():
+            raise HTTPException(status_code=404, detail="process-basis.json not found")
+        return json.loads(pb_path.read_text(encoding="utf-8"))
+
+    def _load_documents_index() -> list[dict]:
+        idx_path = scen_dir / "documents" / "index.json"
+        if not idx_path.is_file():
+            return []
+        payload = json.loads(idx_path.read_text(encoding="utf-8"))
+        return list(payload.get("documents", []))
+
+    @api.get("/api/v1/documents")
+    def list_documents(
+        tag: str | None = Query(default=None),
+        request_id: str | None = Query(default=None),
+        doc_type: str | None = Query(default=None),
+    ) -> list[dict]:
+        docs = _load_documents_index()
+        if tag:
+            t_up = tag.strip().upper()
+            docs = [d for d in docs if t_up in {x.upper() for x in d.get("equipment_tags", [])}]
+        if request_id:
+            r_up = request_id.strip().upper()
+            docs = [d for d in docs if r_up in {x.upper() for x in d.get("work_request_ids", [])}]
+        if doc_type:
+            dt = doc_type.strip().lower()
+            docs = [d for d in docs if str(d.get("doc_type", "")).lower() == dt]
+        return docs
+
+    @api.get("/api/v1/documents/{filename}")
+    def get_document_file(filename: str):
+        if "/" in filename or "\\" in filename or ".." in filename:
+            raise HTTPException(status_code=400, detail="Invalid document filename")
+        docs = _load_documents_index()
+        entry = next((d for d in docs if d.get("filename") == filename), None)
+        if entry is None:
+            raise HTTPException(status_code=404, detail=f"Document {filename} not found")
+        docs_root = (scen_dir / "documents").resolve()
+        target = (docs_root / filename).resolve()
+        if docs_root not in target.parents or not target.is_file():
+            raise HTTPException(status_code=404, detail=f"Document {filename} missing on disk")
+        ext = target.suffix.lower()
+        media = (
+            "application/pdf"
+            if ext == ".pdf"
+            else ("text/plain; charset=utf-8" if ext == ".eml" else ("text/csv; charset=utf-8" if ext == ".csv" else "text/plain; charset=utf-8"))
+        )
+        return FileResponse(target, media_type=media, headers={"Content-Disposition": f'inline; filename="{filename}"'})
+
     # --- Plant Graph Endpoints (Phase 3) ---
 
     @api.get("/api/v1/plant/active-tags")
     def list_active_tags() -> list[dict]:
         pipeline = sync_engine._ensure_pipeline()
         out = []
-        for tag in sorted(pipeline.active_u200_tags):
+        for tag in sorted(pipeline.active_u5a_tags):
             row = pipeline.cmms_by_tag.get(tag, {})
             out.append(
                 {
@@ -351,7 +411,7 @@ def create_app(
         exercise_id: str = Query(default="EX-DEMO"),
         event_id: str | None = Query(default=None),
     ) -> str:
-        if event_id is not None and event_id != "TAR-200-2028":
+        if event_id is not None and event_id != "TAR-5A-2028":
             raise HTTPException(status_code=404, detail=f"Unknown event_id {event_id}")
         if not store.has_exercise(exercise_id):
             raise HTTPException(status_code=404, detail=f"Unknown exercise_id {exercise_id}")
@@ -369,7 +429,7 @@ def create_app(
         return [
             {
                 "id": "EX-DEMO",
-                "name": "TAR-200-2028 Scripted Demo",
+                "name": "TAR-5A-2028 Scripted Demo",
                 "mode": "demo",
                 "starting_fixture": "seeded",
                 "clock_step": "candidate_list",

@@ -1,5 +1,5 @@
 {
-  "unit": "Unit 200 Diesel Hydrotreater",
+  "unit": "Unit 5A Diesel Hydrotreater",
   "width_m": 120.0,
   "height_m": 80.0,
   "pipe_rack_y_range_m": [
@@ -14,7 +14,7 @@
   "provenance": "SYNTHETIC",
   "areas": [
     {
-      "code": "200-A",
+      "code": "510-A",
       "name": "Feed",
       "x_min_m": 2.0,
       "x_max_m": 34.0,
@@ -22,7 +22,7 @@
       "y_max_m": 34.0
     },
     {
-      "code": "200-B",
+      "code": "510-B",
       "name": "Reactor structure",
       "x_min_m": 36.0,
       "x_max_m": 62.0,
@@ -30,7 +30,7 @@
       "y_max_m": 34.0
     },
     {
-      "code": "200-C",
+      "code": "510-C",
       "name": "Exchanger bay",
       "x_min_m": 26.0,
       "x_max_m": 62.0,
@@ -38,7 +38,7 @@
       "y_max_m": 76.0
     },
     {
-      "code": "200-D",
+      "code": "510-D",
       "name": "Heater",
       "x_min_m": 2.0,
       "x_max_m": 22.0,
@@ -46,7 +46,7 @@
       "y_max_m": 76.0
     },
     {
-      "code": "200-E",
+      "code": "510-E",
       "name": "Separation",
       "x_min_m": 64.0,
       "x_max_m": 92.0,
@@ -54,7 +54,7 @@
       "y_max_m": 76.0
     },
     {
-      "code": "200-F",
+      "code": "510-F",
       "name": "Gas compression",
       "x_min_m": 94.0,
       "x_max_m": 118.0,
@@ -62,7 +62,7 @@
       "y_max_m": 76.0
     },
     {
-      "code": "200-G",
+      "code": "510-G",
       "name": "Stripping",
       "x_min_m": 64.0,
       "x_max_m": 92.0,
@@ -72,8 +72,8 @@
   ],
   "equipment": [
     {
-      "tag": "FL-201A",
-      "area": "200-A",
+      "tag": "FL-5101A",
+      "area": "510-A",
       "x_m": 8.0,
       "y_m": 12.0,
       "elevation_m": 0.0,
@@ -81,8 +81,8 @@
       "depth_m": 3.0
     },
     {
-      "tag": "FL-201B",
-      "area": "200-A",
+      "tag": "FL-5101B",
+      "area": "510-A",
       "x_m": 8.0,
       "y_m": 24.0,
       "elevation_m": 0.0,
@@ -90,8 +90,8 @@
       "depth_m": 3.0
     },
     {
-      "tag": "D-201",
-      "area": "200-A",
+      "tag": "D-5101",
+      "area": "510-A",
       "x_m": 18.0,
       "y_m": 18.0,
       "elevation_m": 3.0,
@@ -99,8 +99,8 @@
       "depth_m": 10.0
     },
     {
-      "tag": "P-201A",
-      "area": "200-A",
+      "tag": "P-5101A",
+      "area": "510-A",
       "x_m": 28.0,
       "y_m": 12.0,
       "elevation_m": 0.0,
@@ -108,8 +108,8 @@
       "depth_m": 3.0
     },
     {
-      "tag": "P-201B",
-      "area": "200-A",
+      "tag": "P-5101B",
+      "area": "510-A",
       "x_m": 28.0,
       "y_m": 24.0,
       "elevation_m": 0.0,
@@ -117,8 +117,8 @@
       "depth_m": 3.0
     },
     {
-      "tag": "R-201",
-      "area": "200-B",
+      "tag": "R-5101",
+      "area": "510-B",
       "x_m": 44.0,
       "y_m": 18.0,
       "elevation_m": 0.0,
@@ -126,8 +126,8 @@
       "depth_m": 5.0
     },
     {
-      "tag": "R-202",
-      "area": "200-B",
+      "tag": "R-5102",
+      "area": "510-B",
       "x_m": 55.0,
       "y_m": 18.0,
       "elevation_m": 0.0,
@@ -135,8 +135,8 @@
       "depth_m": 6.0
     },
     {
-      "tag": "E-201A",
-      "area": "200-C",
+      "tag": "E-5101A",
+      "area": "510-C",
       "x_m": 32.0,
       "y_m": 54.0,
       "elevation_m": 1.5,
@@ -144,8 +144,8 @@
       "depth_m": 3.0
     },
     {
-      "tag": "E-201B",
-      "area": "200-C",
+      "tag": "E-5101B",
+      "area": "510-C",
       "x_m": 44.0,
       "y_m": 54.0,
       "elevation_m": 1.5,
@@ -153,8 +153,8 @@
       "depth_m": 3.0
     },
     {
-      "tag": "E-201C",
-      "area": "200-C",
+      "tag": "E-5101C",
+      "area": "510-C",
       "x_m": 56.0,
       "y_m": 54.0,
       "elevation_m": 1.5,
@@ -162,8 +162,8 @@
       "depth_m": 3.0
     },
     {
-      "tag": "E-202",
-      "area": "200-C",
+      "tag": "E-5102",
+      "area": "510-C",
       "x_m": 36.0,
       "y_m": 68.0,
       "elevation_m": 1.5,
@@ -171,8 +171,8 @@
       "depth_m": 3.0
     },
     {
-      "tag": "E-204",
-      "area": "200-C",
+      "tag": "E-5104",
+      "area": "510-C",
       "x_m": 52.0,
       "y_m": 68.0,
       "elevation_m": 1.5,
@@ -180,8 +180,8 @@
       "depth_m": 3.0
     },
     {
-      "tag": "H-201",
-      "area": "200-D",
+      "tag": "H-5101",
+      "area": "510-D",
       "x_m": 12.0,
       "y_m": 60.0,
       "elevation_m": 0.0,
@@ -189,8 +189,8 @@
       "depth_m": 12.0
     },
     {
-      "tag": "A-201",
-      "area": "200-E",
+      "tag": "A-5101",
+      "area": "510-E",
       "x_m": 78.0,
       "y_m": 69.0,
       "elevation_m": 6.0,
@@ -198,8 +198,8 @@
       "depth_m": 8.0
     },
     {
-      "tag": "D-202",
-      "area": "200-E",
+      "tag": "D-5102",
+      "area": "510-E",
       "x_m": 71.0,
       "y_m": 54.0,
       "elevation_m": 2.0,
@@ -207,8 +207,8 @@
       "depth_m": 6.0
     },
     {
-      "tag": "D-203",
-      "area": "200-E",
+      "tag": "D-5103",
+      "area": "510-E",
       "x_m": 85.0,
       "y_m": 54.0,
       "elevation_m": 2.0,
@@ -216,8 +216,8 @@
       "depth_m": 6.0
     },
     {
-      "tag": "P-204A",
-      "area": "200-E",
+      "tag": "P-5104A",
+      "area": "510-E",
       "x_m": 68.0,
       "y_m": 68.0,
       "elevation_m": 0.0,
@@ -225,8 +225,8 @@
       "depth_m": 3.0
     },
     {
-      "tag": "P-204B",
-      "area": "200-E",
+      "tag": "P-5104B",
+      "area": "510-E",
       "x_m": 88.0,
       "y_m": 68.0,
       "elevation_m": 0.0,
@@ -234,8 +234,8 @@
       "depth_m": 3.0
     },
     {
-      "tag": "D-204",
-      "area": "200-F",
+      "tag": "D-5104",
+      "area": "510-F",
       "x_m": 100.0,
       "y_m": 14.0,
       "elevation_m": 1.0,
@@ -243,8 +243,8 @@
       "depth_m": 4.0
     },
     {
-      "tag": "C-202",
-      "area": "200-F",
+      "tag": "C-5102",
+      "area": "510-F",
       "x_m": 111.0,
       "y_m": 14.0,
       "elevation_m": 0.0,
@@ -252,8 +252,8 @@
       "depth_m": 4.5
     },
     {
-      "tag": "K-201",
-      "area": "200-F",
+      "tag": "K-5101",
+      "area": "510-F",
       "x_m": 101.0,
       "y_m": 28.0,
       "elevation_m": 1.5,
@@ -261,8 +261,8 @@
       "depth_m": 4.0
     },
     {
-      "tag": "KT-201",
-      "area": "200-F",
+      "tag": "KT-5101",
+      "area": "510-F",
       "x_m": 111.0,
       "y_m": 28.0,
       "elevation_m": 1.5,
@@ -270,8 +270,8 @@
       "depth_m": 4.0
     },
     {
-      "tag": "D-206",
-      "area": "200-F",
+      "tag": "D-5106",
+      "area": "510-F",
       "x_m": 100.0,
       "y_m": 54.0,
       "elevation_m": 1.0,
@@ -279,8 +279,8 @@
       "depth_m": 4.0
     },
     {
-      "tag": "K-202A",
-      "area": "200-F",
+      "tag": "K-5102A",
+      "area": "510-F",
       "x_m": 111.0,
       "y_m": 54.0,
       "elevation_m": 1.5,
@@ -288,8 +288,8 @@
       "depth_m": 4.0
     },
     {
-      "tag": "K-202B",
-      "area": "200-F",
+      "tag": "K-5102B",
+      "area": "510-F",
       "x_m": 111.0,
       "y_m": 67.0,
       "elevation_m": 1.5,
@@ -297,8 +297,8 @@
       "depth_m": 4.0
     },
     {
-      "tag": "C-201",
-      "area": "200-G",
+      "tag": "C-5101",
+      "area": "510-G",
       "x_m": 70.0,
       "y_m": 12.0,
       "elevation_m": 0.0,
@@ -306,8 +306,8 @@
       "depth_m": 5.0
     },
     {
-      "tag": "E-203",
-      "area": "200-G",
+      "tag": "E-5103",
+      "area": "510-G",
       "x_m": 79.0,
       "y_m": 12.0,
       "elevation_m": 3.0,
@@ -315,8 +315,8 @@
       "depth_m": 3.0
     },
     {
-      "tag": "D-205",
-      "area": "200-G",
+      "tag": "D-5105",
+      "area": "510-G",
       "x_m": 87.0,
       "y_m": 12.0,
       "elevation_m": 3.0,
@@ -324,8 +324,8 @@
       "depth_m": 6.0
     },
     {
-      "tag": "P-202A",
-      "area": "200-G",
+      "tag": "P-5102A",
+      "area": "510-G",
       "x_m": 68.0,
       "y_m": 26.0,
       "elevation_m": 0.0,
@@ -333,8 +333,8 @@
       "depth_m": 3.0
     },
     {
-      "tag": "P-202B",
-      "area": "200-G",
+      "tag": "P-5102B",
+      "area": "510-G",
       "x_m": 75.0,
       "y_m": 26.0,
       "elevation_m": 0.0,
@@ -342,8 +342,8 @@
       "depth_m": 3.0
     },
     {
-      "tag": "P-203A",
-      "area": "200-G",
+      "tag": "P-5103A",
+      "area": "510-G",
       "x_m": 82.0,
       "y_m": 26.0,
       "elevation_m": 0.0,
@@ -351,8 +351,8 @@
       "depth_m": 3.0
     },
     {
-      "tag": "P-203B",
-      "area": "200-G",
+      "tag": "P-5103B",
+      "area": "510-G",
       "x_m": 88.0,
       "y_m": 26.0,
       "elevation_m": 0.0,

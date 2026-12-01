@@ -74,26 +74,26 @@ def _seed_synthetic_data_scenario(repo: Path) -> Path:
     assert len(major_tags) == 32
 
     sheet_map = {
-        "FL-201A": "200-PID-001", "FL-201B": "200-PID-001", "D-201": "200-PID-001",
-        "P-201A": "200-PID-001", "P-201B": "200-PID-001",
-        "E-201A": "200-PID-002", "E-201B": "200-PID-002", "E-201C": "200-PID-002",
-        "H-201": "200-PID-002", "R-201": "200-PID-002", "R-202": "200-PID-002",
-        "A-201": "200-PID-003", "E-202": "200-PID-003", "D-202": "200-PID-003",
-        "D-203": "200-PID-003", "P-204A": "200-PID-003", "P-204B": "200-PID-003",
-        "D-204": "200-PID-004", "C-202": "200-PID-004", "K-201": "200-PID-004",
-        "KT-201": "200-PID-004", "D-206": "200-PID-004", "K-202A": "200-PID-004",
-        "K-202B": "200-PID-004",
-        "C-201": "200-PID-005", "E-203": "200-PID-005", "D-205": "200-PID-005",
-        "P-202A": "200-PID-005", "P-202B": "200-PID-005", "P-203A": "200-PID-005",
-        "P-203B": "200-PID-005", "E-204": "200-PID-005",
+        "FL-5101A": "510-PID-001", "FL-5101B": "510-PID-001", "D-5101": "510-PID-001",
+        "P-5101A": "510-PID-001", "P-5101B": "510-PID-001",
+        "E-5101A": "510-PID-002", "E-5101B": "510-PID-002", "E-5101C": "510-PID-002",
+        "H-5101": "510-PID-002", "R-5101": "510-PID-002", "R-5102": "510-PID-002",
+        "A-5101": "510-PID-003", "E-5102": "510-PID-003", "D-5102": "510-PID-003",
+        "D-5103": "510-PID-003", "P-5104A": "510-PID-003", "P-5104B": "510-PID-003",
+        "D-5104": "510-PID-004", "C-5102": "510-PID-004", "K-5101": "510-PID-004",
+        "KT-5101": "510-PID-004", "D-5106": "510-PID-004", "K-5102A": "510-PID-004",
+        "K-5102B": "510-PID-004",
+        "C-5101": "510-PID-005", "E-5103": "510-PID-005", "D-5105": "510-PID-005",
+        "P-5102A": "510-PID-005", "P-5102B": "510-PID-005", "P-5103A": "510-PID-005",
+        "P-5103B": "510-PID-005", "E-5104": "510-PID-005",
     }
     env_defs = [
-        ("ENV-200-01", "Feed", ["FL-201A", "FL-201B", "D-201", "P-201A", "P-201B"], 14),
-        ("ENV-200-02", "HP reaction loop", ["P-201A", "P-201B", "E-201A", "E-201B", "E-201C", "H-201", "R-201", "R-202", "A-201", "E-202", "D-202"], 38),
-        ("ENV-200-03", "Recycle gas", ["D-204", "C-202", "K-201"], 16),
-        ("ENV-200-04", "Makeup gas", ["D-206", "K-202A", "K-202B"], 12),
-        ("ENV-200-05", "LP separation", ["D-203", "P-204A", "P-204B"], 10),
-        ("ENV-200-06", "Stripper", ["C-201", "E-203", "D-205", "P-202A", "P-202B", "P-203A", "P-203B", "E-204"], 22),
+        ("ENV-510-01", "Feed", ["FL-5101A", "FL-5101B", "D-5101", "P-5101A", "P-5101B"], 14),
+        ("ENV-510-02", "HP reaction loop", ["P-5101A", "P-5101B", "E-5101A", "E-5101B", "E-5101C", "H-5101", "R-5101", "R-5102", "A-5101", "E-5102", "D-5102"], 38),
+        ("ENV-510-03", "Recycle gas", ["D-5104", "C-5102", "K-5101"], 16),
+        ("ENV-510-04", "Makeup gas", ["D-5106", "K-5102A", "K-5102B"], 12),
+        ("ENV-510-05", "LP separation", ["D-5103", "P-5104A", "P-5104B"], 10),
+        ("ENV-510-06", "Stripper", ["C-5101", "E-5103", "D-5105", "P-5102A", "P-5102B", "P-5103A", "P-5103B", "E-5104"], 22),
     ]
 
     valves = []
@@ -115,17 +115,17 @@ def _seed_synthetic_data_scenario(repo: Path) -> Path:
         })
 
     categories = [
-        ("Catalyst change-out and reactor internals", 14, "R-202"),
-        ("Exchanger bundle work", 22, "E-201B"),
-        ("Air cooler", 8, "A-201"),
-        ("Heater", 12, "H-201"),
-        ("Columns and vessels", 24, "C-201"),
-        ("Rotating equipment", 20, "K-201"),
-        ("Relief valves", 28, "D-202"),
-        ("Valve overhauls", 30, "R-201"),
-        ("Thickness, CUI and piping inspection", 26, "E-201A"),
-        ("Instruments and analyzers", 10, "D-202"),
-        ("Capital tie-in", 4, "E-201A"),
+        ("Catalyst change-out and reactor internals", 14, "R-5102"),
+        ("Exchanger bundle work", 22, "E-5101B"),
+        ("Air cooler", 8, "A-5101"),
+        ("Heater", 12, "H-5101"),
+        ("Columns and vessels", 24, "C-5101"),
+        ("Rotating equipment", 20, "K-5101"),
+        ("Relief valves", 28, "D-5102"),
+        ("Valve overhauls", 30, "R-5101"),
+        ("Thickness, CUI and piping inspection", 26, "E-5101A"),
+        ("Instruments and analyzers", 10, "D-5102"),
+        ("Capital tie-in", 4, "E-5101A"),
         ("General prep", 2, "none"),
     ]
     diff_classes = (
@@ -145,13 +145,13 @@ def _seed_synthetic_data_scenario(repo: Path) -> Path:
     for cat_name, count, default_tag in categories:
         for _ in range(count):
             idx += 1
-            rid = f"WR-200-{idx:04d}"
+            rid = f"WR-5A-{idx:04d}"
             dcls = diff_classes[idx - 1]
-            true_tag = "none" if (dcls == "Area or unit general" and idx > 193) else (default_tag if default_tag != "none" else "E-201A")
+            true_tag = "none" if (dcls == "Area or unit general" and idx > 193) else (default_tag if default_tag != "none" else "E-5101A")
             work_requests.append({
                 "request_id": rid,
                 "category": cat_name,
-                "equipment_text": true_tag if true_tag != "none" else "Unit 200 general",
+                "equipment_text": true_tag if true_tag != "none" else "Unit 5A general",
                 "estimate_hours": 600,
                 "estimate_cost_usd": 140000,
             })
@@ -184,13 +184,13 @@ def _seed_synthetic_data_scenario(repo: Path) -> Path:
     )
     (data_dir / "clusters-and-duplicates.json").write_text(
         json.dumps({
-            "duplicate_pairs": [{"request_ids": [f"WR-200-{i:04d}", f"WR-200-{i+1:04d}"]} for i in range(1, 18, 2)],
-            "scaffold_clusters": [{"id": f"SCF-{i}", "equipment_tags": ["C-201"]} for i in range(1, 8)],
+            "duplicate_pairs": [{"request_ids": [f"WR-5A-{i:04d}", f"WR-5A-{i+1:04d}"]} for i in range(1, 18, 2)],
+            "scaffold_clusters": [{"id": f"SCF-{i}", "equipment_tags": ["C-5101"]} for i in range(1, 8)],
             "isolation_clusters": [{"id": e["id"], "equipment_tags": e["equipment_tags"]} for e in envelopes],
             "access_clusters": [
-                {"id": "ACC-1", "equipment_tags": ["E-201A", "E-201B", "E-201C"]},
-                {"id": "ACC-2", "equipment_tags": ["R-201", "R-202"]},
-                {"id": "ACC-3", "equipment_tags": ["K-201", "K-202A", "K-202B"]},
+                {"id": "ACC-1", "equipment_tags": ["E-5101A", "E-5101B", "E-5101C"]},
+                {"id": "ACC-2", "equipment_tags": ["R-5101", "R-5102"]},
+                {"id": "ACC-3", "equipment_tags": ["K-5101", "K-5102A", "K-5102B"]},
             ],
         }, indent=2),
         encoding="utf-8",
@@ -198,15 +198,15 @@ def _seed_synthetic_data_scenario(repo: Path) -> Path:
     (data_dir / "late-scope.json").write_text(
         json.dumps({
             "scripted_changes": (
-                [{"id": f"CR-A{i}", "type": "add", "decision": "approved", "equipment_tag": "E-201B", "hours_delta": 250} for i in range(1, 19)]
-                + [{"id": f"CR-D{i}", "type": "delete", "decision": "approved", "equipment_tag": "E-201B", "hours_delta": -100} for i in range(1, 7)]
-                + [{"id": f"CR-R{i}", "type": "add", "decision": "rejected", "equipment_tag": "E-201B", "hours_delta": 100} for i in range(1, 6)]
+                [{"id": f"CR-A{i}", "type": "add", "decision": "approved", "equipment_tag": "E-5101B", "hours_delta": 250} for i in range(1, 19)]
+                + [{"id": f"CR-D{i}", "type": "delete", "decision": "approved", "equipment_tag": "E-5101B", "hours_delta": -100} for i in range(1, 7)]
+                + [{"id": f"CR-R{i}", "type": "add", "decision": "rejected", "equipment_tag": "E-5101B", "hours_delta": 100} for i in range(1, 6)]
             ),
             "live_walkthrough_add": {
                 "id": "CR-LIVE-N3",
-                "equipment_tag": "C-201",
-                "envelope_id": "ENV-200-06",
-                "title": "Add nozzle N3 on C-201",
+                "equipment_tag": "C-5101",
+                "envelope_id": "ENV-510-06",
+                "title": "Add nozzle N3 on C-5101",
                 "in_late_scope_simulation": False,
             },
         }, indent=2),
@@ -235,7 +235,7 @@ def test_check_passes_on_current_repo_in_docs_mode_and_matches_repo_facts():
     assert payload["counts"]["work_requests_target"] == 200
     assert payload["counts"]["work_requests"] == 200
     assert payload["counts"]["work_request_categories"] == 12
-    assert payload["counts"]["decisions"] == 17
+    assert payload["counts"]["decisions"] == 18
     assert payload["counts"]["rules"] >= 20
 
 
@@ -253,28 +253,28 @@ def test_rebuilt_relate_graph_has_all_five_edge_types():
         rows = json.loads(res.stdout)["rows"]
         assert rows and rows[0]["n"] >= min_expected, (cypher, rows)
 
-    # Split-boundary pumps P-201A and P-201B carry suction/discharge edges across ENV-200-01 and ENV-200-02
+    # Split-boundary pumps P-5101A and P-5101B carry suction/discharge edges across ENV-510-01 and ENV-510-02
     res = _run_tg(
         REPO_ROOT,
         "query",
-        "MATCH (env:Envelope)-[r:ISOLATES]->(e:Equipment {tag: 'P-201A'}) RETURN env.id AS env, r.boundary_side AS side ORDER BY env.id",
+        "MATCH (env:Envelope)-[r:ISOLATES]->(e:Equipment {tag: 'P-5101A'}) RETURN env.id AS env, r.boundary_side AS side ORDER BY env.id",
         "--json",
     )
     assert res.returncode == 0, res.stderr
     rows = json.loads(res.stdout)["rows"]
     assert rows == [
-        {"env": "ENV-200-01", "side": "suction"},
-        {"env": "ENV-200-02", "side": "discharge"},
+        {"env": "ENV-510-01", "side": "suction"},
+        {"env": "ENV-510-02", "side": "discharge"},
     ]
 
 
 def test_impact_traverses_connected_elements():
-    res = _run_tg(REPO_ROOT, "impact", "C-201", "--json")
+    res = _run_tg(REPO_ROOT, "impact", "C-5101", "--json")
     assert res.returncode == 0, res.stderr
     payload = json.loads(res.stdout)
-    assert payload["target"] == "C-201"
-    assert "200-PID-005" in payload["sheets"]
-    assert "ENV-200-06" in payload["envelopes"]
+    assert payload["target"] == "C-5101"
+    assert "510-PID-005" in payload["sheets"]
+    assert "ENV-510-06" in payload["envelopes"]
     assert payload["planted_problems"]
 
 
@@ -286,7 +286,7 @@ def test_twin_graph_never_mutates_repo(tmp_path: Path):
     repo = _copy_doc_repo(tmp_path)
     before = tree_guard.snapshot(repo)
     assert _run_tg(repo, "check", "--json").returncode == 0
-    assert _run_tg(repo, "impact", "E-201B", "--json").returncode == 0
+    assert _run_tg(repo, "impact", "E-5101B", "--json").returncode == 0
     after = tree_guard.snapshot(repo)
     assert tree_guard.diff_snapshots(before, after) == []
 
@@ -295,55 +295,55 @@ def test_detects_equipment_on_no_sheet(tmp_path: Path):
     repo = _copy_doc_repo(tmp_path)
     spec = repo / "docs" / "scenario-spec.md"
     text = spec.read_text(encoding="utf-8")
-    broken = text.replace(", E-204 |", " |", 1)
+    broken = text.replace(", E-5104 |", " |", 1)
     assert broken != text
     spec.write_text(broken, encoding="utf-8")
 
     res = _run_tg(repo, "check", "--json")
     assert res.returncode != 0
     payload = json.loads(res.stdout)
-    assert any("E-204" in e and "sheet" in e.lower() for e in payload["errors"])
+    assert any("E-5104" in e and "sheet" in e.lower() for e in payload["errors"])
 
 
 def test_detects_process_equipment_in_no_envelope_while_kt201_exempt(tmp_path: Path):
     repo = _copy_doc_repo(tmp_path)
     spec = repo / "docs" / "scenario-spec.md"
     text = spec.read_text(encoding="utf-8")
-    broken = text.replace("| ENV-200-03 Recycle gas | D-204, C-202, K-201 |", "| ENV-200-03 Recycle gas | D-204, K-201 |", 1)
+    broken = text.replace("| ENV-510-03 Recycle gas | D-5104, C-5102, K-5101 |", "| ENV-510-03 Recycle gas | D-5104, K-5101 |", 1)
     assert broken != text
     spec.write_text(broken, encoding="utf-8")
 
     res = _run_tg(repo, "check", "--json")
     assert res.returncode != 0
     payload = json.loads(res.stdout)
-    assert any("C-202" in e and "envelope" in e.lower() for e in payload["errors"])
-    assert not any("KT-201" in e for e in payload["errors"])
+    assert any("C-5102" in e and "envelope" in e.lower() for e in payload["errors"])
+    assert not any("KT-5101" in e for e in payload["errors"])
 
     # Adversarial probe: adding the exemption prose phrase for a process vessel must NOT exempt it
     bypass = broken.replace(
         "hydrocarbon isolation envelopes.",
-        "hydrocarbon isolation envelopes. C-202 is the amine scrubber and stays outside the hydrocarbon isolation envelopes.",
+        "hydrocarbon isolation envelopes. C-5102 is the amine scrubber and stays outside the hydrocarbon isolation envelopes.",
         1,
     )
     spec.write_text(bypass, encoding="utf-8")
     res_bypass = _run_tg(repo, "check", "--json")
     assert res_bypass.returncode != 0
     errs_bypass = json.loads(res_bypass.stdout)["errors"]
-    assert any("C-202" in e and "exemption" in e.lower() for e in errs_bypass)
+    assert any("C-5102" in e and "exemption" in e.lower() for e in errs_bypass)
 
 
 def test_detects_empty_envelope(tmp_path: Path):
     repo = _copy_doc_repo(tmp_path)
     spec = repo / "docs" / "scenario-spec.md"
     text = spec.read_text(encoding="utf-8")
-    broken = text.replace("| ENV-200-04 Makeup gas | D-206, K-202A/B | 12 |", "| ENV-200-04 Makeup gas |  | 12 |", 1)
+    broken = text.replace("| ENV-510-04 Makeup gas | D-5106, K-5102A/B | 12 |", "| ENV-510-04 Makeup gas |  | 12 |", 1)
     assert broken != text
     spec.write_text(broken, encoding="utf-8")
 
     res = _run_tg(repo, "check", "--json")
     assert res.returncode != 0
     payload = json.loads(res.stdout)
-    assert any("ENV-200-04" in e and "isolates nothing" in e.lower() for e in payload["errors"])
+    assert any("ENV-510-04" in e and "isolates nothing" in e.lower() for e in payload["errors"])
 
 
 def test_detects_rule_without_decision(tmp_path: Path):
@@ -386,7 +386,12 @@ def test_detects_spike_sheet_title_clash_and_neo4j_snapshot_mismatch(tmp_path: P
     repo = _copy_doc_repo(tmp_path)
     exp = repo / "spikes" / "dexpi-sheet" / "expected.py"
     text = exp.read_text(encoding="utf-8")
-    exp.write_text(text.replace('TITLE = "Reaction"', 'TITLE = "Hydrotreating"', 1), encoding="utf-8")
+    exp.write_text(
+        text.replace('SHEET = "200-PID-002"', 'SHEET = "510-PID-002"', 1).replace(
+            'TITLE = "Reaction"', 'TITLE = "Hydrotreating"', 1
+        ),
+        encoding="utf-8",
+    )
     res = _run_tg(repo, "check", "--json")
     assert res.returncode != 0
     payload = json.loads(res.stdout)
@@ -396,7 +401,7 @@ def test_detects_spike_sheet_title_clash_and_neo4j_snapshot_mismatch(tmp_path: P
     exp.write_text(text, encoding="utf-8")
     snap = tmp_path / "neo4j_snap.json"
     snap.write_text(
-        json.dumps({"equipment_tags": ["E-201A"], "envelope_ids": ["ENV-200-01"]}),
+        json.dumps({"equipment_tags": ["E-5101A"], "envelope_ids": ["ENV-510-01"]}),
         encoding="utf-8",
     )
     res_neo = _run_tg(repo, "check", "--neo4j-snapshot", str(snap), "--json")
@@ -409,20 +414,20 @@ def test_detects_spike_sheet_title_clash_and_neo4j_snapshot_mismatch(tmp_path: P
 def test_detects_naming_clash_and_records_both_names(tmp_path: Path):
     repo = _copy_doc_repo(tmp_path)
     _seed_synthetic_data_scenario(repo)
-    # Introduce a naming/sheet clash: put E-201B on 200-PID-003 in generated master vs 200-PID-002 in spec
+    # Introduce a naming/sheet clash: put E-5101B on 510-PID-003 in generated master vs 510-PID-002 in spec
     master_path = repo / "data" / "scenario" / "equipment-master.json"
     master = json.loads(master_path.read_text(encoding="utf-8"))
     for eq in master["major_equipment"]:
-        if eq["tag"] == "E-201B":
-            eq["sheet"] = "200-PID-003"
-            eq["name_in_source"] = "E-201B-ALT"
+        if eq["tag"] == "E-5101B":
+            eq["sheet"] = "510-PID-003"
+            eq["name_in_source"] = "E-5101B-ALT"
     master_path.write_text(json.dumps(master, indent=2), encoding="utf-8")
 
     res = _run_tg(repo, "check", "--json")
     assert res.returncode != 0
     payload = json.loads(res.stdout)
-    assert any("E-201B" in c["details"] or c["entity"] == "E-201B" for c in payload["clashes"])
-    assert any("200-PID-002" in c["details"] and "200-PID-003" in c["details"] for c in payload["clashes"])
+    assert any("E-5101B" in c["details"] or c["entity"] == "E-5101B" for c in payload["clashes"])
+    assert any("510-PID-002" in c["details"] and "510-PID-003" in c["details"] for c in payload["clashes"])
 
 
 def test_full_mode_passes_clean_data_and_catches_valve_wr_category_and_problem_defects(tmp_path: Path):
@@ -464,7 +469,7 @@ def test_full_mode_passes_clean_data_and_catches_valve_wr_category_and_problem_d
     ak["rows"][0] = orig_row
     ak_path.write_text(json.dumps(ak, indent=2), encoding="utf-8")
 
-    # 3. Unreachable planted problem (remove C-201 N3 live add)
+    # 3. Unreachable planted problem (remove C-5101 N3 live add)
     ls_path = data_dir / "late-scope.json"
     ls = json.loads(ls_path.read_text(encoding="utf-8"))
     ls["live_walkthrough_add"] = None
@@ -476,17 +481,17 @@ def test_full_mode_passes_clean_data_and_catches_valve_wr_category_and_problem_d
     # Restore late-scope and test shared boundary valve between two envelopes passes, while compensating swap fails
     ls["live_walkthrough_add"] = {
         "id": "CR-LIVE-N3",
-        "equipment_tag": "C-201",
-        "envelope_id": "ENV-200-06",
-        "title": "Add nozzle N3 on C-201",
+        "equipment_tag": "C-5101",
+        "envelope_id": "ENV-510-06",
+        "title": "Add nozzle N3 on C-5101",
         "in_late_scope_simulation": False,
     }
     ls_path.write_text(json.dumps(ls, indent=2), encoding="utf-8")
 
     env_path = data_dir / "isolation-envelopes.json"
     env_doc = json.loads(env_path.read_text(encoding="utf-8"))
-    shared_v = env_doc["envelopes"][4]["boundary_valves"][0]  # ENV-200-05 valve
-    replaced_v = env_doc["envelopes"][5]["boundary_valves"][0]  # ENV-200-06 valve
+    shared_v = env_doc["envelopes"][4]["boundary_valves"][0]  # ENV-510-05 valve
+    replaced_v = env_doc["envelopes"][5]["boundary_valves"][0]  # ENV-510-06 valve
     env_doc["envelopes"][5]["boundary_valves"][0] = shared_v
     # Remove the replaced valve from master so it is not an orphan block valve
     master = json.loads(master_path.read_text(encoding="utf-8"))
@@ -497,12 +502,12 @@ def test_full_mode_passes_clean_data_and_catches_valve_wr_category_and_problem_d
     r_shared = _run_tg(repo, "check", "--json")
     assert r_shared.returncode == 0, r_shared.stdout + r_shared.stderr
 
-    # Compensating per-envelope swap (move one valve from ENV-200-06 to ENV-200-05: sum stays 112, per-envelope breaks)
+    # Compensating per-envelope swap (move one valve from ENV-510-06 to ENV-510-05: sum stays 112, per-envelope breaks)
     moved_v = env_doc["envelopes"][5]["boundary_valves"].pop()
     env_doc["envelopes"][4]["boundary_valves"].append(moved_v)
     env_path.write_text(json.dumps(env_doc, indent=2), encoding="utf-8")
     r_swap = _run_tg(repo, "check", "--json")
     assert r_swap.returncode != 0
     swap_errs = json.loads(r_swap.stdout)["errors"]
-    assert any("ENV-200-05" in e and "11" in e for e in swap_errs)
-    assert any("ENV-200-06" in e and "21" in e for e in swap_errs)
+    assert any("ENV-510-05" in e and "11" in e for e in swap_errs)
+    assert any("ENV-510-06" in e and "21" in e for e in swap_errs)

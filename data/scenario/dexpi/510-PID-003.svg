@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="1200" height="720" viewBox="0 0 1200 720" role="img" aria-labelledby="sheetTitle sheetDesc">
+  <title id="sheetTitle">510-PID-003 Effluent cooling and separation</title>
+  <desc id="sheetDesc">Synthetic reactor effluent air and trim cooling, high and low pressure separation, and wash water injection diagram.</desc>
+  <defs>
+    <marker id="flow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 Z" fill="#1e293b"/></marker>
+    <marker id="flowH2" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 Z" fill="#0369a1"/></marker>
+    <marker id="flowWater" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 Z" fill="#0f766e"/></marker>
+    <style><![CDATA[
+      text{font-family:Arial,Helvetica,sans-serif;fill:#0f172a}.border{fill:none;stroke:#334155;stroke-width:1.2}.process{fill:none;stroke:#1e293b;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+      .h2{fill:none;stroke:#0369a1;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}.water{fill:none;stroke:#0f766e;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}.steam{fill:none;stroke:#7c3aed;stroke-width:1.6}.impulse{fill:none;stroke:#64748b;stroke-width:1;stroke-dasharray:4 3}
+      .eq{fill:#ffffff;stroke:#1e293b;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}.detail{fill:none;stroke:#475569;stroke-width:1;stroke-linejoin:round;stroke-linecap:round}.valve{fill:#ffffff;stroke:#1e293b;stroke-width:1.5;stroke-linejoin:round}
+      .tag{font-size:12px;font-weight:700;text-anchor:middle}.desc{font-size:9px;text-anchor:middle;fill:#334155}.data{font-size:8.5px;text-anchor:middle;fill:#475569}.small{font-size:8px;fill:#475569}.lineLabel{font-size:8px;fill:#334155}.section{font-size:10px;font-weight:700;letter-spacing:.7px;fill:#334155}.instrument{fill:#ffffff;stroke:#475569;stroke-width:1.2}
+      .pid-hl-equipment > *{stroke:#06b6d4 !important;stroke-width:2.8 !important}.pid-hl-equipment > text{fill:#0891b2 !important;font-weight:700 !important}.pid-hl-valve > *{stroke:#f59e0b !important;stroke-width:2.5 !important}.pid-hl-valve > polygon,.pid-hl-valve > circle{fill:#f59e0b !important}.pid-hl-valve > text{fill:#b45309 !important;font-weight:700 !important}
+    ]]></style>
+  </defs>
+  <rect width="1200" height="720" fill="#ffffff"/><rect class="border" x="10" y="10" width="1180" height="700"/>
+  <text x="28" y="30" font-size="15" font-weight="700">EFFLUENT COOLING, HP / LP SEPARATION AND WASH WATER</text>
+  <text x="28" y="45" class="small">Reactor effluent is cooled from 169.0 °C at the air cooler to 110.0 °C at the trim cooler and 50.0 °C at the cold HP separator.</text>
+
+  <g id="OPC_24"><polygon class="process" points="30,162 56,162 56,156 68,170 56,184 56,178 30,178 30,162" fill="#ffffff"/><text x="28" y="148" font-size="10" font-weight="700">OPC-24</text><text x="28" y="157" class="small">REACTOR EFFLUENT FROM E-5101A</text></g>
+  <path class="process" d="M68 170 H110 V150 H160" marker-end="url(#flow)"/><path class="process" d="M110 170 V190 H160" marker-end="url(#flow)"/><text x="72" y="211" class="lineLabel">10&quot;-P-3001-15A1</text>
+  <g id="HV_5139" transform="translate(130 150)"><polygon class="valve" points="-7,-5 0,0 -7,5 7,5 0,0 7,-5 -7,-5"/><text x="0" y="-12" class="tag" font-size="8">HV-5139</text><text x="0" y="16" class="data">ENV-510-02</text></g>
+  <g id="HV_5140" transform="translate(130 190)"><polygon class="valve" points="-7,-5 0,0 -7,5 7,5 0,0 7,-5 -7,-5"/><text x="0" y="-12" class="tag" font-size="8">HV-5140</text><text x="0" y="16" class="data">ENV-510-02</text></g>
+  <g id="A_5101">
+    <rect class="eq" x="160" y="126" width="130" height="88"/><path class="detail" d="M160 146 H290 M160 166 H290 M160 186 H290 M225 126 V214"/>
+    <path class="detail" d="M166 132 L219 142 M166 138 L219 148 M231 152 L284 162 M231 158 L284 168 M166 192 L219 202 M231 192 L284 202"/>
+    <circle class="eq" cx="192" cy="155" r="15"/><circle class="eq" cx="257" cy="155" r="15"/><circle class="eq" cx="192" cy="197" r="12"/><circle class="eq" cx="257" cy="197" r="12"/>
+    <path class="detail" d="M192 140 V170 M177 155 H207 M181 144 L203 166 M203 144 L181 166 M257 140 V170 M242 155 H272 M246 144 L268 166 M268 144 L246 166 M192 185 V209 M180 197 H204 M257 185 V209 M245 197 H269"/>
+    <path class="detail" d="M166 214 V224 H184 V214 M266 214 V224 H284 V214"/>
+    <text x="225" y="70" class="tag">A-5101</text><text x="225" y="83" class="desc">EFFLUENT AIR COOLER, 4 BAYS</text><text x="225" y="95" class="data">OP 84.0 barg / 169.0 °C</text><text x="225" y="107" class="data">BAYS 1-2 / 3-4 HEADER ISOLATION</text>
+  </g>
+  <path class="process" d="M290 150 H310 V170 H415" marker-end="url(#flow)"/><path class="process" d="M290 190 H310 V170"/>
+  <text x="314" y="191" class="lineLabel">10&quot;-P-3002-15A1</text>
+  <g id="HV_5141" transform="translate(354 170)"><polygon class="valve" points="-8,-6 0,0 -8,6 8,6 0,0 8,-6 -8,-6"/><text x="0" y="-13" class="tag" font-size="9">HV-5141</text><text x="0" y="18" class="data">ENV-510-02</text></g>
+  <g id="E_5102">
+    <rect class="eq" x="425" y="145" width="90" height="50"/><ellipse class="eq" cx="425" cy="170" rx="12" ry="25"/><ellipse class="eq" cx="515" cy="170" rx="12" ry="25"/>
+    <path class="detail" d="M425 158 H515 M425 170 H515 M425 182 H515 M450 145 V128 M490 145 V128"/>
+    <text x="470" y="226" class="tag">E-5102</text><text x="470" y="239" class="desc">EFFLUENT TRIM COOLER</text><text x="470" y="251" class="data">OP 82.0 barg / 110.0 °C</text><text x="470" y="263" class="data">TEMA SHELL AND TUBE</text>
+  </g>
+  <g id="OPC_37"><polygon class="water" points="390,52 416,52 416,46 428,60 416,74 416,68 390,68 390,52" fill="#ffffff"/><text x="388" y="38" font-size="10" font-weight="700">OPC-37</text><text x="388" y="47" class="small">COOLING WATER TO E-5102</text></g>
+  <path class="water" d="M428 60 H450 V128" marker-end="url(#flowWater)"/><text x="430" y="86" class="lineLabel">6&quot;-W-3011-1A1</text>
+  <path class="water" d="M490 128 V60 H580" marker-end="url(#flowWater)"/><text x="504" y="86" class="lineLabel">6&quot;-W-3012-1A1</text>
+  <g id="OPC_38"><polygon class="water" points="580,52 606,52 606,46 618,60 606,74 606,68 580,68 580,52" fill="#ffffff"/><text x="586" y="38" font-size="10" font-weight="700">OPC-38</text><text x="520" y="47" class="small">CW FROM E-5102</text></g>
+  <path class="process" d="M515 170 H670" marker-end="url(#flow)"/><text x="552" y="191" class="lineLabel">10&quot;-P-3003-15A1</text>
+  <g id="HV_5142" transform="translate(574 170)"><polygon class="valve" points="-8,-6 0,0 -8,6 8,6 0,0 8,-6 -8,-6"/><text x="0" y="-13" class="tag" font-size="9">HV-5142</text><text x="0" y="18" class="data">ENV-510-02</text></g>
+
+  <g id="D_5102">
+    <path class="eq" d="M690 120 H790 Q810 120 810 170 Q810 220 790 220 H690 Q670 220 670 170 Q670 120 690 120 Z"/>
+    <path class="detail" d="M690 120 Q705 170 690 220 M790 120 Q775 170 790 220 M670 185 H810"/>
+    <rect class="detail" x="704" y="132" width="72" height="15"/><path class="detail" d="M704 132 L776 147 M716 132 L788 147 M704 147 L764 132 M728 147 L788 132"/>
+    <path class="detail" d="M690 220 V230 H708 V220 M772 220 V230 H790 V220 M730 220 V235 H750 V220"/>
+    <text x="740" y="69" class="tag">D-5102</text><text x="740" y="82" class="desc">COLD HIGH-PRESSURE SEPARATOR</text><text x="740" y="94" class="data">OP 80.0 barg / 50.0 °C</text><text x="740" y="106" class="data">DEMISTER PAD / SOUR WATER BOOT</text><text x="740" y="202" class="desc">HC / WATER INTERFACE</text>
+  </g>
+  <path class="h2" d="M740 120 V65 H1100" marker-end="url(#flowH2)"/><text x="790" y="86" class="lineLabel">8&quot;-G-3004-15A1</text>
+  <g id="HV_5143" transform="translate(850 65)"><polygon class="valve" points="-8,-6 0,0 -8,6 8,6 0,0 8,-6 -8,-6"/><text x="0" y="-13" class="tag" font-size="9">HV-5143</text><text x="0" y="18" class="data">ENV-510-02</text></g>
+  <g id="XV_5209" transform="translate(944 65)"><polygon class="valve" points="-8,-6 0,0 -8,6 8,6 0,0 8,-6 -8,-6"/><circle class="valve" r="2.2"/><path class="detail" d="M0-6 V-12 H8"/><text x="0" y="-16" class="tag" font-size="9">XV-5209</text><text x="0" y="18" class="data">ENV-510-02</text></g>
+  <g id="OPC_32"><polygon class="h2" points="1100,57 1126,57 1126,51 1138,65 1126,79 1126,73 1100,73 1100,57" fill="#ffffff"/><text x="1090" y="43" font-size="10" font-weight="700">OPC-32</text><text x="1010" y="52" class="small">HP GAS TO C-5102</text></g>
+  <path class="process" d="M740 220 V280 H850 V350 H880" marker-end="url(#flow)"/><text x="754" y="299" class="lineLabel">8&quot;-P-3005-3A1</text>
+  <g id="HV_5144" transform="translate(740 250) rotate(-90)"><polygon class="valve" points="-8,-6 0,0 -8,6 8,6 0,0 8,-6 -8,-6"/><text x="0" y="-13" class="tag" font-size="9" transform="rotate(90)">HV-5144</text><text x="0" y="18" class="data" transform="rotate(90)">ENV-510-02</text></g>
+  <g id="LV_5131" transform="translate(788 280)"><polygon class="valve" points="-7,-5 0,0 -7,5 7,5 0,0 7,-5 -7,-5"/><circle class="valve" cx="0" cy="-10" r="4"/><text x="0" y="18" class="tag" font-size="8">LV-5131</text></g>
+  <g id="XV_5208" transform="translate(836 280)"><polygon class="valve" points="-7,-5 0,0 -7,5 7,5 0,0 7,-5 -7,-5"/><circle class="valve" r="2"/><text x="0" y="-12" class="tag" font-size="8">XV-5208</text><text x="0" y="16" class="data">ENV-510-02</text></g>
+  <g id="HV_5181" transform="translate(850 324) rotate(-90)"><polygon class="valve" points="-7,-5 0,0 -7,5 7,5 0,0 7,-5 -7,-5"/><text x="0" y="-12" class="tag" font-size="8" transform="rotate(90)">HV-5181</text><text x="0" y="16" class="data" transform="rotate(90)">ENV-510-05</text></g>
+
+  <g id="D_5103">
+    <path class="eq" d="M900 310 H1020 Q1040 310 1040 350 Q1040 390 1020 390 H900 Q880 390 880 350 Q880 310 900 310 Z"/>
+    <path class="detail" d="M900 310 Q915 350 900 390 M1020 310 Q1005 350 1020 390 M880 365 H1040"/>
+    <rect class="detail" x="918" y="319" width="84" height="12"/><path class="detail" d="M918 319 L1002 331 M938 319 L1022 331 M918 331 L982 319 M942 331 L1002 319"/>
+    <path class="detail" d="M900 390 V400 H918 V390 M1002 390 V400 H1020 V390"/>
+    <text x="960" y="418" class="tag">D-5103</text><text x="960" y="431" class="desc">LOW-PRESSURE SEPARATOR</text><text x="960" y="443" class="data">OP 14.0 barg / 52.0 °C</text><text x="960" y="380" class="desc">LP LIQUID</text>
+  </g>
+  <path class="h2" d="M960 310 V250 H1130" marker-end="url(#flowH2)"/><text x="970" y="270" class="lineLabel">LP OFFGAS TO FUEL GAS</text>
+  <g id="HV_5182" transform="translate(1000 250)"><polygon class="valve" points="-7,-5 0,0 -7,5 7,5 0,0 7,-5 -7,-5"/><text x="0" y="-12" class="tag" font-size="8">HV-5182</text><text x="0" y="16" class="data">ENV-510-05</text></g>
+  <g id="PV_5141" transform="translate(1044 250)"><polygon class="valve" points="-7,-5 0,0 -7,5 7,5 0,0 7,-5 -7,-5"/><circle class="valve" cx="0" cy="-10" r="4"/><text x="0" y="18" class="tag" font-size="8">PV-5141</text></g>
+  <g id="XV_5241" transform="translate(1090 250)"><polygon class="valve" points="-7,-5 0,0 -7,5 7,5 0,0 7,-5 -7,-5"/><circle class="valve" r="2"/><text x="0" y="-12" class="tag" font-size="8">XV-5241</text><text x="0" y="16" class="data">ENV-510-05</text></g>
+  <path class="process" d="M1040 350 H1130" marker-end="url(#flow)"/><text x="1036" y="372" class="lineLabel">8&quot;-P-3006-3A1</text>
+  <g id="HV_5187" transform="translate(1066 350)"><polygon class="valve" points="-7,-5 0,0 -7,5 7,5 0,0 7,-5 -7,-5"/><text x="0" y="-12" class="tag" font-size="8">HV-5187</text><text x="0" y="16" class="data">ENV-510-05</text></g>
+  <g id="XV_5242" transform="translate(1110 350)"><polygon class="valve" points="-7,-5 0,0 -7,5 7,5 0,0 7,-5 -7,-5"/><circle class="valve" r="2"/><text x="0" y="-12" class="tag" font-size="8">XV-5242</text><text x="0" y="16" class="data">ENV-510-05</text></g>
+  <g id="OPC_33"><polygon class="process" points="1130,342 1150,342 1150,336 1162,350 1150,364 1150,358 1130,358 1130,342" fill="#ffffff"/><text x="1080" y="330" font-size="10" font-weight="700">OPC-33</text><text x="1050" y="339" class="small">LP LIQUID TO C-5101</text></g>
+
+  <g id="OPC_34"><polygon class="water" points="30,492 56,492 56,486 68,500 56,514 56,508 30,508 30,492" fill="#ffffff"/><text x="28" y="478" font-size="10" font-weight="700">OPC-34</text><text x="28" y="487" class="small">WASH WATER SUPPLY</text></g>
+  <path class="water" d="M68 500 H180 V440 H232" marker-end="url(#flowWater)"/><path class="water" d="M180 500 H420 V440 H472" marker-end="url(#flowWater)"/><text x="82" y="521" class="lineLabel">3&quot;-W-3007 / 3009-15A1</text>
+  <g id="HV_5183" transform="translate(210 440)"><polygon class="valve" points="-7,-5 0,0 -7,5 7,5 0,0 7,-5 -7,-5"/><text x="0" y="-12" class="tag" font-size="8">HV-5183</text><text x="0" y="16" class="data">ENV-510-05</text></g>
+  <g id="HV_5185" transform="translate(450 440)"><polygon class="valve" points="-7,-5 0,0 -7,5 7,5 0,0 7,-5 -7,-5"/><text x="0" y="-12" class="tag" font-size="8">HV-5185</text><text x="0" y="16" class="data">ENV-510-05</text></g>
+  <g id="P_5104A"><circle class="eq" cx="260" cy="440" r="28"/><path class="eq" d="M243 426 L280 440 L243 454 Z M232 468 H288"/><text x="260" y="388" class="tag">P-5104A</text><text x="260" y="401" class="desc">WASH WATER PUMP A</text><text x="260" y="482" class="data">OP 86.0 barg / 45.0 °C</text></g>
+  <g id="P_5104B"><circle class="eq" cx="500" cy="440" r="28"/><path class="eq" d="M483 426 L520 440 L483 454 Z M472 468 H528"/><text x="500" y="388" class="tag">P-5104B</text><text x="500" y="401" class="desc">WASH WATER PUMP B</text><text x="500" y="482" class="data">OP 86.0 barg / 45.0 °C</text></g>
+  <path class="water" d="M288 440 H620 V500 H700" marker-end="url(#flowWater)"/><path class="water" d="M528 440 H620"/><text x="324" y="461" class="lineLabel">3&quot;-W-3008 / 3010-15A1</text>
+  <g id="HV_5184" transform="translate(330 440)"><polygon class="valve" points="-7,-5 0,0 -7,5 7,5 0,0 7,-5 -7,-5"/><text x="0" y="-12" class="tag" font-size="8">HV-5184</text><text x="0" y="16" class="data">ENV-510-05</text></g>
+  <g id="HV_5186" transform="translate(570 440)"><polygon class="valve" points="-7,-5 0,0 -7,5 7,5 0,0 7,-5 -7,-5"/><text x="0" y="-12" class="tag" font-size="8">HV-5186</text><text x="0" y="16" class="data">ENV-510-05</text></g>
+  <g id="OPC_36"><polygon class="water" points="700,492 726,492 726,486 738,500 726,514 726,508 700,508 700,492" fill="#ffffff"/><text x="700" y="478" font-size="10" font-weight="700">OPC-36</text><text x="700" y="487" class="small">WASH WATER INJECTION HDR</text></g>
+  <path class="water" d="M620 440 V400 H100 V110 H110 V150" marker-end="url(#flowWater)"/><text x="270" y="419" class="lineLabel">WASH WATER TO AIR COOLER INLET</text>
+  <g id="XV_5207" transform="translate(400 400)"><polygon class="valve" points="-7,-5 0,0 -7,5 7,5 0,0 7,-5 -7,-5"/><circle class="valve" r="2"/><text x="0" y="-12" class="tag" font-size="8">XV-5207</text><text x="0" y="16" class="data">ENV-510-02</text></g>
+  <g id="HV_5138" transform="translate(250 400)"><polygon class="valve" points="-7,-5 0,0 -7,5 7,5 0,0 7,-5 -7,-5"/><text x="0" y="-12" class="tag" font-size="8">HV-5138</text><text x="0" y="16" class="data">ENV-510-02</text></g>
+
+  <g id="LT_5302"><circle class="instrument" cx="836" cy="158" r="19"/><path class="detail" d="M817 158 H855"/><text x="836" y="155" class="tag" font-size="9">LT</text><text x="836" y="169" class="tag" font-size="9">5302</text><path class="impulse" d="M817 158 H810"/></g>
+  <g id="PT_5103"><circle class="instrument" cx="570" cy="112" r="18"/><path class="detail" d="M552 112 H588"/><text x="570" y="109" class="tag" font-size="9">PT</text><text x="570" y="123" class="tag" font-size="9">5103</text><path class="impulse" d="M558 126 L522 151"/></g>
+  <g id="TT_5223"><circle class="instrument" cx="1090" cy="300" r="18"/><path class="detail" d="M1072 300 H1108"/><text x="1090" y="297" class="tag" font-size="9">TT</text><text x="1090" y="311" class="tag" font-size="9">5223</text><path class="impulse" d="M1072 300 L1030 322"/></g>
+  <g id="PSV_5104"><path class="detail" d="M690 120 V104"/><polygon class="valve" points="682,96 690,104 698,96 690,88 682,96"/><text x="654" y="91" class="small">PSV-5104, 97.9 barg</text></g>
+  <g id="PSV_5105"><path class="detail" d="M790 120 V104"/><polygon class="valve" points="782,96 790,104 798,96 790,88 782,96"/><text x="798" y="99" class="small">PSV-5105, 97.9 barg</text></g>
+  <g id="PSV_5111"><path class="detail" d="M1000 310 V294"/><polygon class="valve" points="992,286 1000,294 1008,286 1000,278 992,286"/><text x="1008" y="286" class="small">PSV-5111, 21.1 barg</text></g>
+
+  <rect x="20" y="548" width="810" height="94" fill="#f8fafc" stroke="#64748b" stroke-width="1"/>
+  <text x="32" y="566" class="section">ISOLATION ENVELOPE BOUNDARY VALVES</text><text x="32" y="579" class="small">Auxiliary sour-water and depressuring manifold. ENV-510-02 HP loop and ENV-510-05 LP separation.</text>
+  <g id="XV_5201" transform="translate(52 606)"><polygon class="valve" points="-8,-6 0,0 -8,6 8,6 0,0 8,-6 -8,-6"/><circle class="valve" r="2"/><text x="16" y="3" class="tag" font-size="9" style="text-anchor:start">XV-5201</text><text x="16" y="15" class="data" style="text-anchor:start">HP BOOT ESD / ENV-510-02</text></g>
+  <g id="XV_5202" transform="translate(282 606)"><polygon class="valve" points="-8,-6 0,0 -8,6 8,6 0,0 8,-6 -8,-6"/><circle class="valve" r="2"/><text x="16" y="3" class="tag" font-size="9" style="text-anchor:start">XV-5202</text><text x="16" y="15" class="data" style="text-anchor:start">HP BLOWDOWN / ENV-510-02</text></g>
+  <g id="HV_5188" transform="translate(512 606)"><polygon class="valve" points="-8,-6 0,0 -8,6 8,6 0,0 8,-6 -8,-6"/><text x="16" y="3" class="tag" font-size="9" style="text-anchor:start">HV-5188</text><text x="16" y="15" class="data" style="text-anchor:start">LP SOUR WATER / ENV-510-05</text></g>
+  <text x="32" y="634" class="small">All 22 boundary valve groups are present. Main process and utility isolation remains on the drawing.</text>
+
+  <g id="TitleBlock"><rect x="850" y="640" width="340" height="70" fill="#ffffff" stroke="#334155" stroke-width="1.2"/><path class="detail" d="M850 662 H1190 M850 686 H1190 M1080 662 V686"/><text x="860" y="655" font-size="13" font-weight="700">510-PID-003  EFFLUENT COOLING AND SEPARATION</text><text x="860" y="676" font-size="9" font-weight="700">PEARLAND REFINERY A - UNIT 5A DIESEL HYDROTREATER</text><text x="1088" y="676" font-size="9">REV 1 / SHEET 3 OF 5</text><text x="860" y="700" font-size="9" font-weight="700">SYNTHETIC DEMO DATA, NOT FOR CONSTRUCTION</text><text x="1135" y="700" font-size="9">TAR-5A-2028</text></g>
+</svg>

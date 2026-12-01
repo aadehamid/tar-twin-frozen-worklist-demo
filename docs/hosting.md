@@ -142,7 +142,7 @@ The data lives in two places, and both are backed up:
 
 ## 8. Local laptop hosting profile
 
-When you want to run the full Unit 200 demo on a laptop (Windows Docker Desktop, macOS Docker Desktop, or Linux) and share a temporary URL with colleagues, use `compose.local.yml` alongside `compose.yml`. Never apply `compose.local.yml` on the hosted exe.dev VM.
+When you want to run the full Unit 5A demo on a laptop (Windows Docker Desktop, macOS Docker Desktop, or Linux) and share a temporary URL with colleagues, use `compose.local.yml` alongside `compose.yml`. Never apply `compose.local.yml` on the hosted exe.dev VM.
 
 ### Starting the local laptop stack (Windows, macOS, or Linux)
 
@@ -182,7 +182,7 @@ When you want to run the full Unit 200 demo on a laptop (Windows Docker Desktop,
 
 ### Optional read-only Neo4j MCP on laptop
 
-Because `compose.local.yml` binds Bolt to `127.0.0.1:7687` on your laptop only, you can attach Neo4j's official `neo4j/mcp` server strictly in read-only mode (`--read-only`) against `bolt://127.0.0.1:7687` for local agent exploration of the Unit 200 graph:
+Because `compose.local.yml` binds Bolt to `127.0.0.1:7687` on your laptop only, you can attach Neo4j's official `neo4j/mcp` server strictly in read-only mode (`--read-only`) against `bolt://127.0.0.1:7687` for local agent exploration of the Unit 5A graph:
 
 ```bash
 NEO4J_URI=bolt://127.0.0.1:7687 NEO4J_USERNAME=neo4j NEO4J_PASSWORD=<local-pass> neo4j-mcp --read-only

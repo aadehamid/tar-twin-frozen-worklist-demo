@@ -139,6 +139,8 @@ def evaluate_cut_line(
     force_exclude_ids: list[str] | None = None,
     equipment_adjacency: dict[str, dict[str, list[dict[str, str]]]] | None = None,
     envelopes: list[dict[str, Any]] | None = None,
+    temporary_repairs: list[dict[str, Any]] | None = None,
+    lpo_usd_per_day: int = 1_979_059,
 ) -> dict[str, Any]:
     """Rank active scope by USD or man-hours with craft bottlenecks, set-based what-if toggles, and direct vs shared setup breakdown."""
     mode = "hours" if budget_mode == "hours" else "usd"
@@ -442,6 +444,76 @@ def evaluate_cut_line(
                 }
             )
 
+    # Critical-path protection warnings (Enhancement #3: R-5101/R-5102 catalyst reload path + PPC LP LPO/day)
+    critical_path_warnings: list[dict[str, Any]] = []
+    for rid in below_ids:
+        it = by_id[rid]
+        if it.get("critical_path"):
+            tag = it.get("resolved_tag") or (it.get("proposal") or {}).get("tag") or "Unit 5A"
+            critical_path_warnings.append(
+                {
+                    "request_id": rid,
+                    "tag": str(tag),
+                    "title": it.get("title", ""),
+                    "lpo_usd_per_day": int(lpo_usd_per_day),
+                    "message": (
+                        f"Deferring critical-path scope {rid} ({it.get('title', '')}) on {tag} threatens the "
+                        f"R-5101/R-5102 catalyst reload window; each day of slip exposes ${int(lpo_usd_per_day):,}/day "
+                        "in PPC LP lost profit opportunity."
+                    ),
+                }
+            )
+
+    # 2025 Phase 7 Lookback temporary repair expiry lock warnings (Enhancement #5)
+    open_tr_by_id: dict[str, dict[str, Any]] = {}
+    open_tr_by_tag: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for tr in temporary_repairs or []:
+        st = str(tr.get("status", ""))
+        if st.startswith("open"):
+            tr_id_key = str(tr.get("repair_id") or tr.get("id") or "")
+            if tr_id_key:
+                open_tr_by_id[tr_id_key] = tr
+            open_tr_by_tag[str(tr["tag"])].append(tr)
+            if tr.get("parent_equipment") and tr["parent_equipment"] != tr["tag"]:
+                open_tr_by_tag[str(tr["parent_equipment"])].append(tr)
+
+    lookback_expiry_warnings: list[dict[str, Any]] = []
+    for rid in below_ids:
+        it = by_id[rid]
+        tag = str(it.get("resolved_tag") or (it.get("proposal") or {}).get("tag") or "")
+        tr_id = it.get("lookback_temp_repair_id")
+        matched_tr = open_tr_by_id.get(str(tr_id)) if tr_id else None
+        if matched_tr is None and tag and tag in open_tr_by_tag and it.get("driver") in {"inspection", "reliability", "regulatory"}:
+            cand_tr = open_tr_by_tag[tag][0]
+            cand_tr_id = str(cand_tr.get("repair_id") or cand_tr.get("id") or "")
+            covered_above = any(
+                (by_id[arid].get("lookback_temp_repair_id") == cand_tr_id)
+                or (
+                    (by_id[arid].get("resolved_tag") or (by_id[arid].get("proposal") or {}).get("tag")) == tag
+                    and by_id[arid].get("driver") in {"inspection", "reliability", "regulatory"}
+                )
+                for arid in above_ids
+            )
+            if not covered_above:
+                matched_tr = cand_tr
+        if matched_tr is not None:
+            m_tr_id = str(matched_tr.get("repair_id") or matched_tr.get("id") or "")
+            m_exp = str(matched_tr.get("expiry_target") or matched_tr.get("expiry") or "TAR-5A-2028")
+            lookback_expiry_warnings.append(
+                {
+                    "request_id": rid,
+                    "tag": tag or str(matched_tr.get("tag", "")),
+                    "temp_repair_id": m_tr_id,
+                    "repair_type": str(matched_tr.get("repair_type", "")),
+                    "expiry": m_exp,
+                    "message": (
+                        f"Cutting {rid} on {tag or matched_tr['tag']} leaves 2025 Phase 7 Lookback temporary repair "
+                        f"{m_tr_id} ({matched_tr.get('repair_type', '')}) unresolved past its "
+                        f"{m_exp} expiry lock."
+                    ),
+                }
+            )
+
     # Per-item direct vs shared setup breakdown (ordered by cut-line rank)
     item_breakdowns: list[dict[str, Any]] = []
     for it in ordered:
@@ -467,7 +539,15 @@ def evaluate_cut_line(
                 "resolved_tag": it.get("resolved_tag") or (it.get("proposal") or {}).get("tag"),
                 "source_group": it.get("source_group", ""),
                 "mandatory": bool(it.get("mandatory")),
+                "requires_downtime": bool(it.get("requires_downtime", True)),
                 "ript_score": int(it.get("ript_score", 0)),
+                "damage_mechanism": it.get("damage_mechanism", ""),
+                "rbi_tier": it.get("rbi_tier", "medium"),
+                "nii_candidate": bool(it.get("nii_candidate", False)),
+                "critical_path": bool(it.get("critical_path", False)),
+                "ifc_gate_status": it.get("ifc_gate_status", "n/a"),
+                "lookback_temp_repair_id": it.get("lookback_temp_repair_id"),
+                "prior_tar_2025_hours": int(it.get("prior_tar_2025_hours") or 0),
                 "direct_hours": direct_hours[rid],
                 "shared_setup_hours_unclustered": setup_uncl_h,
                 "shared_setup_hours_bundled": setup_bund_h,
@@ -514,6 +594,8 @@ def evaluate_cut_line(
         "set_delta_cost_usd": int(running_cost - base_res[3]),
         "broken_bundle_warnings": broken_bundle_warnings,
         "knock_on_warnings": knock_on_warnings,
+        "critical_path_warnings": critical_path_warnings,
+        "lookback_expiry_warnings": lookback_expiry_warnings,
         "mandatory_override_warnings": mandatory_override_warnings,
         "item_breakdowns": item_breakdowns,
         "active_clusters": sorted(paid_clusters),

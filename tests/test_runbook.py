@@ -145,7 +145,7 @@ def test_runbook_security_and_accuracy_guards() -> None:
 
     for path in (RUNBOOK_MD, RUNBOOK_HTML):
         text = _read_lf_text(path)
-        assert "200-PID-001" in text and "200-PID-005" in text
+        assert "510-PID-001" in text and "510-PID-005" in text
         assert "PID-200-01" not in text
         assert "FACILITATOR_PASSWORD" in text
         assert '{"email":"facilitator@demo.local","password":"demo-pass-2028"}' not in text

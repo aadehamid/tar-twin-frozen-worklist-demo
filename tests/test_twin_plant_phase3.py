@@ -54,20 +54,20 @@ def test_dexpi_plant_load_and_envelope_walk():
         assert env["closed"] is True
         assert env["boundary_valve_count"] == len(want["boundary_valves"])
 
-    # Removing a cross-envelope boundary valve (HV-2081 on ENV-200-05) breaks closure detection
+    # Removing a cross-envelope boundary valve (HV-5181 on ENV-510-05) breaks closure detection
     broken = copy.deepcopy(plant)
     broken["rels"] = [
-        r for r in broken["rels"] if not (r["type"] == "BOUNDED_BY" and r["from"] == "env:ENV-200-05" and r["to"] == "valve:HV-2081")
+        r for r in broken["rels"] if not (r["type"] == "BOUNDED_BY" and r["from"] == "env:ENV-510-05" and r["to"] == "valve:HV-5181")
     ]
     broken_errs = verify_plant_graph(broken, SHAPES_PATH)
     assert any("not closed" in e for e in broken_errs), f"Expected closure error, got {broken_errs}"
 
-    # Adversarial shared-equipment leak: an unblocked pipe from split-boundary P-201A suction nozzle
-    # (nz:P-201A:N1) directly to outside equipment C-201 must fail ENV-200-01 closure.
+    # Adversarial shared-equipment leak: an unblocked pipe from split-boundary P-5101A suction nozzle
+    # (nz:P-5101A:N1) directly to outside equipment C-5101 must fail ENV-510-01 closure.
     shared_leak = copy.deepcopy(plant)
-    shared_leak["rels"].append({"type": "CONNECTED_TO", "from": "nz:P-201A:N1", "to": "eq:C-201"})
+    shared_leak["rels"].append({"type": "CONNECTED_TO", "from": "nz:P-5101A:N1", "to": "eq:C-5101"})
     leak_errs = verify_plant_graph(shared_leak, SHAPES_PATH)
-    assert any("ENV-200-01 is not closed" in e and "C-201" in e for e in leak_errs), f"Expected shared leak error, got {leak_errs}"
+    assert any("ENV-510-01 is not closed" in e and "C-5101" in e for e in leak_errs), f"Expected shared leak error, got {leak_errs}"
 
 
 def test_twin_api_plant_endpoints_and_snapshot_matches_twin_graph(tmp_path: Path):
@@ -88,14 +88,14 @@ def test_twin_api_plant_endpoints_and_snapshot_matches_twin_graph(tmp_path: Path
     assert summary["envelope_count"] == 6
     assert summary["boundary_valve_count"] == 112
 
-    eq_detail = client.get("/api/v1/plant/equipment/E-201B").json()
-    assert eq_detail["tag"] == "E-201B"
-    assert eq_detail["sheet"] == "200-PID-002"
-    assert eq_detail["area"] == "200-C"
-    assert "ENV-200-02" in eq_detail["envelopes"]
+    eq_detail = client.get("/api/v1/plant/equipment/E-5101B").json()
+    assert eq_detail["tag"] == "E-5101B"
+    assert eq_detail["sheet"] == "510-PID-002"
+    assert eq_detail["area"] == "510-C"
+    assert "ENV-510-02" in eq_detail["envelopes"]
     assert len(eq_detail["nozzles"]) >= 4
 
-    svg = client.get("/api/v1/plant/sheets/200-PID-002.svg")
+    svg = client.get("/api/v1/plant/sheets/510-PID-002.svg")
     assert svg.status_code == 200
     assert "<svg" in svg.text
 
@@ -125,21 +125,21 @@ def test_twin_api_plant_endpoints_and_snapshot_matches_twin_graph(tmp_path: Path
         "EX-DEMO",
         scope_nodes=[
             {
-                "key": "wr:EX-DEMO:WR-200-0147",
+                "key": "wr:EX-DEMO:WR-5A-0147",
                 "labels": ["ScopeItem", "BundlePull"],
-                "props": {"exercise_id": "EX-DEMO", "request_id": "WR-200-0147", "ript": 21},
+                "props": {"exercise_id": "EX-DEMO", "request_id": "WR-5A-0147", "ript": 21},
             }
         ],
         scope_rels=[
-            {"from": "wr:EX-DEMO:WR-200-0147", "to": "eq:E-201B", "type": "RESOLVES_TO", "props": {"status": "accepted"}}
+            {"from": "wr:EX-DEMO:WR-5A-0147", "to": "eq:E-5101B", "type": "RESOLVES_TO", "props": {"status": "accepted"}}
         ],
     )
-    cypher_resp = client.get("/api/v1/graph/export.cypher?exercise_id=EX-DEMO&event_id=TAR-200-2028")
+    cypher_resp = client.get("/api/v1/graph/export.cypher?exercise_id=EX-DEMO&event_id=TAR-5A-2028")
     assert cypher_resp.status_code == 200
     assert "CREATE (:Equipment" in cypher_resp.text
-    assert "WR-200-0147" in cypher_resp.text
+    assert "WR-5A-0147" in cypher_resp.text
     assert "RESOLVES_TO" in cypher_resp.text
-    assert "ENV-200-02" in cypher_resp.text
+    assert "ENV-510-02" in cypher_resp.text
 
     import shutil
     if shutil.which("relate"):
@@ -181,16 +181,16 @@ def test_memory_store_shacl_guard_rejects_invalid_graph():
     store.load_plant_graph(clean)
     assert store.summary()["equipment_count"] == 32
 
-    # Mutate E-201A tag to break S1 pattern -> guard rejects and preserves clean state
+    # Mutate E-5101A tag to break S1 pattern -> guard rejects and preserves clean state
     bad = copy.deepcopy(clean)
     for nd in bad["nodes"]:
-        if nd["key"] == "eq:E-201A":
+        if nd["key"] == "eq:E-5101A":
             nd["props"]["tag"] = "E201A"
     with pytest.raises(ValueError, match="SHACL"):
         store.load_plant_graph(bad)
 
     # Prior valid graph remains intact
-    assert store.get_equipment("E-201A")["tag"] == "E-201A"
+    assert store.get_equipment("E-5101A")["tag"] == "E-5101A"
 
 
 def test_neo4j_pinned_shape_readiness_checks_datatype_and_nodekind():

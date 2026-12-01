@@ -1,0 +1,230 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="1200" height="720" viewBox="0 0 1200 720" role="img" aria-labelledby="sheetTitle sheetDesc">
+  <title id="sheetTitle">510-PID-001 Feed section</title>
+  <desc id="sheetDesc">Synthetic ISA and ISO style piping and instrumentation diagram for Pearland Refinery A Unit 5A Diesel Hydrotreater.</desc>
+  <defs>
+    <marker id="flow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 Z" fill="#1e293b"/></marker>
+    <marker id="flowH2" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 Z" fill="#0369a1"/></marker>
+    <style><![CDATA[
+      text{font-family:Arial,Helvetica,sans-serif;fill:#0f172a}
+      .border{fill:none;stroke:#334155;stroke-width:1.2}
+      .process{fill:none;stroke:#1e293b;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+      .h2{fill:none;stroke:#0369a1;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+      .water{fill:none;stroke:#0f766e;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
+      .steam{fill:none;stroke:#7c3aed;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
+      .impulse{fill:none;stroke:#64748b;stroke-width:1;stroke-dasharray:4 3}
+      .eq{fill:#ffffff;stroke:#1e293b;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+      .detail{fill:none;stroke:#475569;stroke-width:1;stroke-linejoin:round;stroke-linecap:round}
+      .valve{fill:#ffffff;stroke:#1e293b;stroke-width:1.5;stroke-linejoin:round}
+      .tag{font-size:12px;font-weight:700;text-anchor:middle}
+      .desc{font-size:9px;text-anchor:middle;fill:#334155}
+      .data{font-size:8.5px;text-anchor:middle;fill:#475569}
+      .small{font-size:8px;fill:#475569}
+      .lineLabel{font-size:8px;fill:#334155}
+      .section{font-size:10px;font-weight:700;letter-spacing:.7px;fill:#334155}
+      .instrument{fill:#ffffff;stroke:#475569;stroke-width:1.2}
+      .pid-hl-equipment > *{stroke:#06b6d4 !important;stroke-width:2.8 !important}
+      .pid-hl-equipment > text{fill:#0891b2 !important;font-weight:700 !important}
+      .pid-hl-valve > *{stroke:#f59e0b !important;stroke-width:2.5 !important}
+      .pid-hl-valve > polygon,.pid-hl-valve > circle{fill:#f59e0b !important}
+      .pid-hl-valve > text{fill:#b45309 !important;font-weight:700 !important}
+    ]]></style>
+  </defs>
+  <rect x="0" y="0" width="1200" height="720" fill="#ffffff"/>
+  <rect class="border" x="10" y="10" width="1180" height="700"/>
+  <text x="28" y="32" font-size="15" font-weight="700">FEED FILTRATION, SURGE AND CHARGE PUMPS</text>
+  <text x="28" y="48" class="small">PROCESS BASIS: 42,000 bbl/d feed, 66.092777 kg/s, 33.8 API, 1.35 wt% sulfur</text>
+  <text x="28" y="62" class="small">85 wt% straight-run gas oil + 15 wt% light cycle oil. Flow direction is left to right unless arrowed otherwise.</text>
+
+  <g id="OPC_11">
+    <polygon class="process" points="34,172 60,172 60,166 72,180 60,194 60,188 34,188 34,172" fill="#ffffff"/>
+    <text x="34" y="156" font-size="10" font-weight="700">OPC-11</text>
+    <text x="34" y="166" class="small">SRGO FEED FROM CDU 1A/1B</text>
+  </g>
+  <path class="process" d="M72 180 H220" marker-end="url(#flow)"/>
+  <text x="88" y="202" class="lineLabel">8&quot;-P-1001-3A1</text>
+  <g id="HV_5111" transform="translate(104 180)">
+    <polygon class="valve" points="-8,-6 0,0 -8,6 8,6 0,0 8,-6 -8,-6"/>
+    <text x="0" y="-13" class="tag" font-size="9">HV-5111</text><text x="0" y="18" class="data">ENV-510-01</text>
+  </g>
+  <g id="HV_5112" transform="translate(154 180)">
+    <polygon class="valve" points="-8,-6 0,0 -8,6 8,6 0,0 8,-6 -8,-6"/>
+    <text x="0" y="-13" class="tag" font-size="9">HV-5112</text><text x="0" y="18" class="data">ENV-510-01</text>
+  </g>
+  <g id="FL_5101A">
+    <path class="eq" d="M220 136 Q220 124 232 120 H268 Q280 124 280 136 V224 Q280 236 268 240 H232 Q220 236 220 224 Z"/>
+    <ellipse class="detail" cx="250" cy="136" rx="30" ry="10"/>
+    <path class="detail" d="M230 154 L270 210 M230 174 L260 220 M240 148 L274 196 M230 202 L248 226 M270 154 L230 210 M270 174 L240 220"/>
+    <rect class="detail" x="229" y="151" width="42" height="66" rx="4"/>
+    <text x="250" y="91" class="tag">FL-5101A</text>
+    <text x="250" y="105" class="desc">FEED FILTER A</text>
+    <text x="250" y="116" class="data">OP 5.5 barg / 60.0 °C</text>
+  </g>
+  <path class="process" d="M280 180 H510 L540 205 V220" marker-end="url(#flow)"/>
+  <text x="305" y="202" class="lineLabel">8&quot;-P-1002-3A1</text>
+  <g id="HV_5113" transform="translate(326 180)">
+    <polygon class="valve" points="-8,-6 0,0 -8,6 8,6 0,0 8,-6 -8,-6"/>
+    <text x="0" y="-13" class="tag" font-size="9">HV-5113</text><text x="0" y="18" class="data">ENV-510-01</text>
+  </g>
+  <g id="LV_5121" transform="translate(386 180)">
+    <polygon class="valve" points="-8,-6 0,0 -8,6 8,6 0,0 8,-6 -8,-6"/>
+    <circle class="valve" cx="0" cy="-12" r="5"/><path class="detail" d="M0-7 V-5"/>
+    <text x="0" y="20" class="tag" font-size="9">LV-5121</text>
+  </g>
+  <g id="XV_5111" transform="translate(452 180)">
+    <polygon class="valve" points="-8,-6 0,0 -8,6 8,6 0,0 8,-6 -8,-6"/>
+    <circle class="valve" cx="0" cy="0" r="2.2"/><path class="detail" d="M0-6 V-12 H8"/>
+    <text x="0" y="-16" class="tag" font-size="9">XV-5111</text><text x="0" y="18" class="data">ENV-510-01</text>
+  </g>
+
+  <g id="OPC_12">
+    <polygon class="process" points="34,352 60,352 60,346 72,360 60,374 60,368 34,368 34,352" fill="#ffffff"/>
+    <text x="34" y="336" font-size="10" font-weight="700">OPC-12</text>
+    <text x="34" y="346" class="small">LCO FEED FROM FCC 4A</text>
+  </g>
+  <path class="process" d="M72 360 H220" marker-end="url(#flow)"/>
+  <text x="88" y="382" class="lineLabel">8&quot;-P-1003-3A1</text>
+  <g id="HV_5114" transform="translate(128 360)">
+    <polygon class="valve" points="-8,-6 0,0 -8,6 8,6 0,0 8,-6 -8,-6"/>
+    <text x="0" y="-13" class="tag" font-size="9">HV-5114</text><text x="0" y="18" class="data">ENV-510-01</text>
+  </g>
+  <g id="FL_5101B">
+    <path class="eq" d="M220 316 Q220 304 232 300 H268 Q280 304 280 316 V404 Q280 416 268 420 H232 Q220 416 220 404 Z"/>
+    <ellipse class="detail" cx="250" cy="316" rx="30" ry="10"/>
+    <path class="detail" d="M230 334 L270 390 M230 354 L260 400 M240 328 L274 376 M230 382 L248 406 M270 334 L230 390 M270 354 L240 400"/>
+    <rect class="detail" x="229" y="331" width="42" height="66" rx="4"/>
+    <text x="250" y="271" class="tag">FL-5101B</text>
+    <text x="250" y="285" class="desc">FEED FILTER B</text>
+    <text x="250" y="296" class="data">OP 5.5 barg / 60.0 °C</text>
+  </g>
+  <path class="process" d="M280 360 H540 L570 335 V320" marker-end="url(#flow)"/>
+  <text x="305" y="382" class="lineLabel">8&quot;-P-1004-3A1</text>
+  <g id="HV_5116" transform="translate(326 360)">
+    <polygon class="valve" points="-8,-6 0,0 -8,6 8,6 0,0 8,-6 -8,-6"/>
+    <text x="0" y="-13" class="tag" font-size="9">HV-5116</text><text x="0" y="18" class="data">ENV-510-01</text>
+  </g>
+
+  <g id="D_5101">
+    <path class="eq" d="M520 220 H620 Q640 220 640 270 Q640 320 620 320 H520 Q500 320 500 270 Q500 220 520 220 Z"/>
+    <path class="detail" d="M520 220 Q535 270 520 320 M620 220 Q605 270 620 320 M500 270 H640"/>
+    <path class="detail" d="M530 255 H610 M530 260 H610" stroke-dasharray="3 2"/>
+    <path class="detail" d="M525 320 V330 H545 V320 M595 320 V330 H615 V320"/>
+    <text x="570" y="135" class="tag">D-5101</text>
+    <text x="570" y="149" class="desc">FEED SURGE DRUM</text>
+    <text x="570" y="161" class="data">OP 4.5 barg / 62.0 °C</text>
+    <text x="570" y="292" class="desc">LIQUID LEVEL</text>
+  </g>
+  <g id="PSV_5101">
+    <path class="detail" d="M600 220 V198"/>
+    <polygon class="valve" points="592,190 600,198 608,190 600,182 592,190"/>
+    <path class="detail" d="M600 182 V174 L606 168 M606 168 H620"/>
+    <text x="624" y="170" class="small">PSV-5101</text><text x="624" y="180" class="small">SET 8.6 barg, F</text>
+  </g>
+  <path class="process" d="M640 270 H720 V190 H842" marker-end="url(#flow)"/>
+  <path class="process" d="M720 270 V350 H842" marker-end="url(#flow)"/>
+  <text x="650" y="292" class="lineLabel">8&quot;-P-1005/1007-3A1</text>
+  <g id="XV_5112" transform="translate(680 270)">
+    <polygon class="valve" points="-8,-6 0,0 -8,6 8,6 0,0 8,-6 -8,-6"/>
+    <circle class="valve" cx="0" cy="0" r="2.2"/><path class="detail" d="M0-6 V-12 H8"/>
+    <text x="0" y="-16" class="tag" font-size="9">XV-5112</text><text x="0" y="18" class="data">ENV-510-01</text>
+  </g>
+  <g id="HV_5117" transform="translate(754 190)">
+    <polygon class="valve" points="-8,-6 0,0 -8,6 8,6 0,0 8,-6 -8,-6"/>
+    <text x="0" y="-13" class="tag" font-size="9">HV-5117</text><text x="0" y="18" class="data">ENV-510-01</text>
+  </g>
+  <g id="XV_5113" transform="translate(804 190)">
+    <polygon class="valve" points="-8,-6 0,0 -8,6 8,6 0,0 8,-6 -8,-6"/>
+    <circle class="valve" cx="0" cy="0" r="2.2"/><path class="detail" d="M0-6 V-12 H8"/>
+    <text x="0" y="-16" class="tag" font-size="9">XV-5113</text><text x="0" y="18" class="data">ENV-510-01</text>
+  </g>
+  <g id="HV_5118" transform="translate(754 350)">
+    <polygon class="valve" points="-8,-6 0,0 -8,6 8,6 0,0 8,-6 -8,-6"/>
+    <text x="0" y="-13" class="tag" font-size="9">HV-5118</text><text x="0" y="18" class="data">ENV-510-01</text>
+  </g>
+  <g id="XV_5114" transform="translate(804 350)">
+    <polygon class="valve" points="-8,-6 0,0 -8,6 8,6 0,0 8,-6 -8,-6"/>
+    <circle class="valve" cx="0" cy="0" r="2.2"/><path class="detail" d="M0-6 V-12 H8"/>
+    <text x="0" y="-16" class="tag" font-size="9">XV-5114</text><text x="0" y="18" class="data">ENV-510-01</text>
+  </g>
+  <g id="P_5101A">
+    <circle class="eq" cx="870" cy="190" r="28"/>
+    <path class="eq" d="M853 176 L890 190 L853 204 Z M842 218 H898"/>
+    <path class="detail" d="M858 165 Q870 153 882 165"/>
+    <text x="870" y="137" class="tag">P-5101A</text>
+    <text x="870" y="150" class="desc">CHARGE PUMP A (NORTH)</text>
+    <text x="870" y="231" class="data">DISCHARGE 98.5 barg / 62.0 °C</text>
+    <text x="870" y="242" class="data">SHAFT 955.899 kW</text>
+  </g>
+  <g id="P_5101B">
+    <circle class="eq" cx="870" cy="350" r="28"/>
+    <path class="eq" d="M853 336 L890 350 L853 364 Z M842 378 H898"/>
+    <path class="detail" d="M858 325 Q870 313 882 325"/>
+    <text x="870" y="297" class="tag">P-5101B</text>
+    <text x="870" y="310" class="desc">CHARGE PUMP B (SOUTH)</text>
+    <text x="870" y="391" class="data">DISCHARGE 98.5 barg / 62.0 °C</text>
+    <text x="870" y="402" class="data">SHAFT 955.899 kW</text>
+  </g>
+  <path class="process" d="M898 190 H1060 V270 H1120" marker-end="url(#flow)"/>
+  <path class="process" d="M898 350 H1060 V270"/>
+  <text x="920" y="212" class="lineLabel">8&quot;-P-1006-15A1</text>
+  <text x="920" y="372" class="lineLabel">8&quot;-P-1008-15A1</text>
+  <g id="HV_5121" transform="translate(960 190)">
+    <polygon class="valve" points="-8,-6 0,0 -8,6 8,6 0,0 8,-6 -8,-6"/>
+    <text x="0" y="-13" class="tag" font-size="9">HV-5121</text><text x="0" y="18" class="data">ENV-510-02</text>
+  </g>
+  <g id="HV_5122" transform="translate(960 350)">
+    <polygon class="valve" points="-8,-6 0,0 -8,6 8,6 0,0 8,-6 -8,-6"/>
+    <text x="0" y="-13" class="tag" font-size="9">HV-5122</text><text x="0" y="18" class="data">ENV-510-02</text>
+  </g>
+  <g id="OPC_21">
+    <polygon class="process" points="1120,262 1146,262 1146,256 1158,270 1146,284 1146,278 1120,278 1120,262" fill="#ffffff"/>
+    <text x="1060" y="244" font-size="10" font-weight="700">OPC-21</text>
+    <text x="1000" y="256" class="small">FEED TO 510-PID-002</text>
+  </g>
+
+  <g id="FT_5401">
+    <circle class="instrument" cx="420" cy="112" r="20"/><path class="detail" d="M400 112 H440"/>
+    <text x="420" y="109" class="tag" font-size="10">FT</text><text x="420" y="124" class="tag" font-size="10">5401</text>
+    <path class="impulse" d="M420 132 V180"/>
+  </g>
+  <g id="PT_5101">
+    <circle class="instrument" cx="314" cy="102" r="19"/><path class="detail" d="M295 102 H333"/>
+    <text x="314" y="99" class="tag" font-size="10">PT</text><text x="314" y="114" class="tag" font-size="10">5101</text>
+    <path class="impulse" d="M300 119 L278 142"/>
+  </g>
+  <g id="LT_5322">
+    <circle class="instrument" cx="672" cy="190" r="19"/><path class="detail" d="M653 190 H691"/>
+    <text x="672" y="187" class="tag" font-size="10">LT</text><text x="672" y="202" class="tag" font-size="10">5322</text>
+    <path class="impulse" d="M657 205 L628 228"/>
+  </g>
+
+  <rect x="20" y="478" width="810" height="164" fill="#f8fafc" stroke="#64748b" stroke-width="1"/>
+  <text x="32" y="496" class="section">ISOLATION ENVELOPE BOUNDARY VALVES</text>
+  <text x="32" y="509" class="small">AUXILIARY DRAIN, VENT AND N2 BLANKET. Bowtie symbols are schematic manifold connections.</text>
+  <g id="HV_5119" transform="translate(52 540)">
+    <polygon class="valve" points="-8,-6 0,0 -8,6 8,6 0,0 8,-6 -8,-6"/>
+    <text x="16" y="3" class="tag" font-size="9" style="text-anchor:start">HV-5119</text><text x="16" y="15" class="data" style="text-anchor:start">D-5101 DRAIN / ENV-510-01</text>
+  </g>
+  <g id="HV_5120" transform="translate(282 540)">
+    <polygon class="valve" points="-8,-6 0,0 -8,6 8,6 0,0 8,-6 -8,-6"/>
+    <text x="16" y="3" class="tag" font-size="9" style="text-anchor:start">HV-5120</text><text x="16" y="15" class="data" style="text-anchor:start">N2 BLANKET / ENV-510-01</text>
+  </g>
+  <g id="HV_5110" transform="translate(512 540)">
+    <polygon class="valve" points="-8,-6 0,0 -8,6 8,6 0,0 8,-6 -8,-6"/>
+    <text x="16" y="3" class="tag" font-size="9" style="text-anchor:start">HV-5110</text><text x="16" y="15" class="data" style="text-anchor:start">D-5101 VENT / ENV-510-01</text>
+  </g>
+  <path class="detail" d="M40 580 H790"/>
+  <text x="32" y="598" class="small">ENV-510-01 FEED: full isolation of filters and surge drum, suction isolation of charge pumps.</text>
+  <text x="32" y="612" class="small">ENV-510-02 HP REACTION LOOP: charge pump discharge isolation continues on Sheet 002.</text>
+  <text x="32" y="628" class="small">Highlight contract: equipment groups use underscored tags. All 16 boundary valve groups are present.</text>
+
+  <g id="TitleBlock">
+    <rect x="850" y="640" width="340" height="70" fill="#ffffff" stroke="#334155" stroke-width="1.2"/>
+    <path class="detail" d="M850 662 H1190 M850 686 H1190 M1080 662 V686"/>
+    <text x="860" y="655" font-size="13" font-weight="700">510-PID-001  FEED SECTION</text>
+    <text x="860" y="676" font-size="9" font-weight="700">PEARLAND REFINERY A - UNIT 5A DIESEL HYDROTREATER</text>
+    <text x="1088" y="676" font-size="9">REV 1 / SHEET 1 OF 5</text>
+    <text x="860" y="700" font-size="9" font-weight="700">SYNTHETIC DEMO DATA, NOT FOR CONSTRUCTION</text>
+    <text x="1135" y="700" font-size="9">TAR-5A-2028</text>
+  </g>
+</svg>

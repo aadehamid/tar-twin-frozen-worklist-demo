@@ -1,11 +1,9 @@
-"""Build all 5 Unit 200 P&ID sheets as DEXPI 2.0.1 XML + SVG with pyDEXPI.
+"""Build all 5 Pearland Refinery A Unit 5A (510-series) P&ID sheets as DEXPI 2.0.1 XML with pyDEXPI.
 
-Sheet 200-PID-002 preserves the exact validated Reaction sheet from the Phase 0
-spike so all 21 flow edges and all 9 matcher fact claims remain invariant.
-Sheets 200-PID-001, 200-PID-003, 200-PID-004, and 200-PID-005 use the same
-DEXPI 2.0.1 conceptual + graphical builder with ISO 10628-2 style shapes,
-4-nozzle dual-chamber shell-and-tube exchangers, PipeTee manifolds, and
-1-to-1 matched cross-sheet off-page connectors (zero self-sheet OPCs).
+All 5 sheets (510-PID-001 through 510-PID-005) are self-contained inside this module so
+historical Phase 0 spikes under spikes/ remain untouched. Interactive ISA 5.1 / ISO 10628-2
+SVGs (510-PID-001.svg..005.svg) are authored separately by Kimi K3.1 Pro (kimi-code/k3.1-pro)
+grounded in these XML sheets and validated for exact <g id> tag parity.
 """
 
 from __future__ import annotations
@@ -13,13 +11,11 @@ from __future__ import annotations
 import datetime
 import math
 import re
-import sys
 import warnings
 from pathlib import Path
 
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 
-from pydexpi.exports.svg_export import DrawDiagram  # noqa: E402
 from pydexpi.loaders import DexpiXmlSerializer  # noqa: E402
 from pydexpi.pydexpi_classes.pydexpi_classes import (  # noqa: E402
     AttributeRepresentation,
@@ -38,6 +34,7 @@ from pydexpi.pydexpi_classes.pydexpi_classes import (  # noqa: E402
     FillStyle,
     FlowInPipeOffPageConnector,
     FlowOutPipeOffPageConnector,
+    Furnace,
     GateValve,
     GlobeValve,
     HeatExchanger,
@@ -81,10 +78,7 @@ from pydexpi.pydexpi_classes.pydexpi_classes import (  # noqa: E402
     ValveLabel,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-SPIKE_DEXPI_DIR = REPO_ROOT / "spikes" / "dexpi-sheet"
-
-EXPORTED_AT = datetime.datetime(2026, 11, 27, 0, 0, 0, tzinfo=datetime.UTC)
+EXPORTED_AT = datetime.datetime(2026, 11, 30, 0, 0, 0, tzinfo=datetime.UTC)
 SHEET_W, SHEET_H = 1200.0, 720.0
 TEXT = 8.0
 SMALL = 6.0
@@ -128,7 +122,7 @@ def _arc(cx: float, cy: float, rx: float, ry: float, a0: float, a1: float, n: in
 
 
 def _shape(shape_id: str, name: str, prims: list) -> Shape:
-    return Shape(id=shape_id, name=name, symbolRegistrationNumber="TAR-TWIN-DEMO", primitives=prims)
+    return Shape(id=shape_id, name=name, symbolRegistrationNumber="PPC-U5A-DEXPI", primitives=prims)
 
 
 def _make_symbols() -> dict[str, tuple[Shape, dict[str, tuple[float, float]]]]:
@@ -204,6 +198,37 @@ def _make_symbols() -> dict[str, tuple[Shape, dict[str, tuple[float, float]]]]:
         _pl((30, -18), (30, -28)),
         _pl((30, 18), (30, 28)),
     ]
+    furnace_prims = [
+        _rect(-60, -80, 60, 80),
+        _pl((-25, -80), (-25, -110), (25, -110), (25, -80)),
+        _pl((-70, -40), (-60, -40)),
+        _pl((60, -40), (70, -40)),
+        _pl((-70, 30), (-60, 30)),
+        _pl((60, 30), (70, 30)),
+    ]
+    guard_rx_prims = [
+        _pl((-30, -80), (-30, 80)),
+        _pl((30, -80), (30, 80)),
+        _pl(*_arc(0, -80, 30, 18, 180, 360)),
+        _pl(*_arc(0, 80, 30, 18, 0, 180)),
+        _pl((-26, -55), (26, -55), dash=DashStyle.DASH),
+        _pl((-26, 55), (26, 55), dash=DashStyle.DASH),
+        _pl((0, -98), (0, -112)),
+        _pl((0, 98), (0, 112)),
+    ]
+    main_rx_prims = [
+        _pl((-35, -140), (-35, 140)),
+        _pl((35, -140), (35, 140)),
+        _pl(*_arc(0, -140, 35, 22, 180, 360)),
+        _pl(*_arc(0, 140, 35, 22, 0, 180)),
+        _pl((-30, -110), (30, -110), dash=DashStyle.DASH),
+        _pl((-30, -15), (30, -15), dash=DashStyle.DASH),
+        _pl((-30, 15), (30, 15), dash=DashStyle.DASH),
+        _pl((-30, 110), (30, 110), dash=DashStyle.DASH),
+        _pl((0, -162), (0, -176)),
+        _pl((35, 0), (49, 0)),
+        _pl((0, 162), (0, 176)),
+    ]
     ac_prims = [
         _rect(-55, -20, 55, 20),
         _pl((-45, 0), (45, 0)),
@@ -241,6 +266,18 @@ def _make_symbols() -> dict[str, tuple[Shape, dict[str, tuple[float, float]]]]:
         "exchanger": (
             _shape("Shape_EXCH", "SHELL_AND_TUBE_EXCHANGER", exch_prims),
             {"tube_in": (-44, 28), "tube_out": (-44, -28), "shell_in": (30, -28), "shell_out": (30, 28)},
+        ),
+        "furnace": (
+            _shape("Shape_FURNACE", "FIRED_HEATER", furnace_prims),
+            {"p1_in": (-70, -40), "p1_out": (70, -40), "p2_in": (-70, 30), "p2_out": (70, 30)},
+        ),
+        "guard_reactor": (
+            _shape("Shape_GUARD_REACTOR", "GUARD_REACTOR", guard_rx_prims),
+            {"top": (0, -112), "bottom": (0, 112)},
+        ),
+        "main_reactor": (
+            _shape("Shape_MAIN_REACTOR", "MAIN_REACTOR", main_rx_prims),
+            {"top": (0, -176), "quench": (49, 0), "bottom": (0, 176)},
         ),
         "air_cooler": (_shape("Shape_AIR_COOLER", "AIR_COOLED_EXCHANGER", ac_prims), {"in": (-65, 0), "out": (65, 0)}),
         "gate": (_shape("Shape_GATE_VALVE", "GATE_VALVE", gate_prims), {"a": (-10, 0), "b": (10, 0)}),
@@ -589,24 +626,24 @@ def _build_generic_sheet(
             )
         )
 
-    x0, y0 = SHEET_W - 300, SHEET_H - 50
+    x0, y0 = SHEET_W - 340, SHEET_H - 50
     tb = Label(
         id="TitleBlock",
         elements=[
             _rect(x0, y0 - 18, SHEET_W - 10, SHEET_H - 10),
             _text("title_0", f"{sheet_no}  {title.upper()}", x0 + 6, y0 - 6, TEXT, TextAlignment.LEFTCENTER),
-            _text("title_1", "UNIT 200 DIESEL HYDROTREATER. SYNTHETIC DEMO DATA, NOT FOR CONSTRUCTION", x0 + 6, y0 + 8, SMALL, TextAlignment.LEFTCENTER),
+            _text("title_1", "PEARLAND REFINERY A UNIT 5A DHT. SYNTHETIC DEMO DATA, NOT FOR CONSTRUCTION", x0 + 6, y0 + 8, SMALL, TextAlignment.LEFTCENTER),
         ],
     )
     meta = PlantMetaData(
         id="PlantMetaData",
         drawingNumber=sheet_no,
         drawingName=title,
-        unitName="Unit 200 Diesel Hydrotreater",
+        unitName="Unit 5A Diesel Hydrotreater",
         sheetNumber=sheet_idx,
         totalNumberOfSheets="5",
-        revisionNumber="0",
-        projectName="TAR twin demo (synthetic)",
+        revisionNumber="1",
+        projectName="Pearland Refinery A TAR-5A-2028 (synthetic)",
     )
     plant = PlantModel(id="PlantModel", metaData=meta, taggedPlantItems=equipment_objs, pipingNetworkSystems=systems)
     border = Border(id="Border", elements=[_rect(10, 10, SHEET_W - 10, SHEET_H - 10)])
@@ -626,40 +663,40 @@ def _build_generic_sheet(
             id="EngineeringModel",
             conceptualModel=plant,
             diagram=diagram,
-            shapeCatalogues=[ShapeCatalogue(id="TarTwinSymbols", name="TAR twin demo symbols", shapes=used_shapes)],
+            shapeCatalogues=[ShapeCatalogue(id="PpcU5aSymbols", name="Pearland Unit 5A DEXPI symbols", shapes=used_shapes)],
             exportDateTime=EXPORTED_AT,
             originatingSystemName="tar-twin scenario builder",
-            originatingSystemVendorName="TAR twin demo",
-            originatingSystemVersion="1.0",
+            originatingSystemVendorName="Pearland Petroleum Corporation (synthetic)",
+            originatingSystemVersion="2.0",
         )
     )
 
 
 def _build_sheet_001() -> EngineeringModel:
     return _build_generic_sheet(
-        sheet_no="200-PID-001",
+        sheet_no="510-PID-001",
         sheet_idx="1",
         title="Feed section",
         equipment_defs=[
-            {"tag": "FL-201A", "cls": LiquidFilter, "sym": "filter", "pos": (260, 200), "desc": "FEED FILTER A", "design": (10.0, 120.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (260, 155)},
-            {"tag": "FL-201B", "cls": LiquidFilter, "sym": "filter", "pos": (260, 420), "desc": "FEED FILTER B", "design": (10.0, 120.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (260, 375)},
-            {"tag": "D-201", "cls": PressureVessel, "sym": "hdrum", "pos": (540, 310), "desc": "FEED SURGE DRUM", "design": (9.0, 120.0), "nozzles": {"N1": "in", "N2": "out", "N3": "top"}, "label_pos": (540, 255)},
-            {"tag": "P-201A", "cls": CentrifugalPump, "sym": "pump", "pos": (840, 220), "desc": "CHARGE PUMP A", "design": (120.0, 130.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (840, 180)},
-            {"tag": "P-201B", "cls": CentrifugalPump, "sym": "pump", "pos": (840, 420), "desc": "CHARGE PUMP B", "design": (120.0, 130.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (840, 380)},
+            {"tag": "FL-5101A", "cls": LiquidFilter, "sym": "filter", "pos": (260, 200), "desc": "FEED FILTER A", "design": (10.0, 120.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (260, 155)},
+            {"tag": "FL-5101B", "cls": LiquidFilter, "sym": "filter", "pos": (260, 420), "desc": "FEED FILTER B", "design": (10.0, 120.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (260, 375)},
+            {"tag": "D-5101", "cls": PressureVessel, "sym": "hdrum", "pos": (540, 310), "desc": "FEED SURGE DRUM", "design": (9.0, 120.0), "nozzles": {"N1": "in", "N2": "out", "N3": "top"}, "label_pos": (540, 255)},
+            {"tag": "P-5101A", "cls": CentrifugalPump, "sym": "pump", "pos": (840, 220), "desc": "CHARGE PUMP A", "design": (120.0, 130.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (840, 180)},
+            {"tag": "P-5101B", "cls": CentrifugalPump, "sym": "pump", "pos": (840, 420), "desc": "CHARGE PUMP B", "design": (120.0, 130.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (840, 380)},
         ],
         valve_defs=[
-            {"tag": "HV-2011", "cls": GateValve, "pos": (150, 200)},
-            {"tag": "HV-2014", "cls": GateValve, "pos": (150, 420)},
-            {"tag": "HV-2017", "cls": GateValve, "pos": (740, 220)},
-            {"tag": "HV-2018", "cls": GateValve, "pos": (740, 420)},
-            {"tag": "HV-2021", "cls": GateValve, "pos": (950, 220)},
-            {"tag": "HV-2022", "cls": GateValve, "pos": (950, 420)},
-            {"tag": "LV-2021", "cls": GlobeValve, "pos": (400, 200)},
+            {"tag": "HV-5111", "cls": GateValve, "pos": (150, 200)},
+            {"tag": "HV-5114", "cls": GateValve, "pos": (150, 420)},
+            {"tag": "HV-5117", "cls": GateValve, "pos": (740, 220)},
+            {"tag": "HV-5118", "cls": GateValve, "pos": (740, 420)},
+            {"tag": "HV-5121", "cls": GateValve, "pos": (950, 220)},
+            {"tag": "HV-5122", "cls": GateValve, "pos": (950, 420)},
+            {"tag": "LV-5121", "cls": GlobeValve, "pos": (400, 200)},
         ],
         opc_defs=[
-            {"num": "OPC-11", "dir": "in", "pos": (60, 200), "ref": "TANKAGE", "desc": "DIESEL FEED TRAIN A"},
-            {"num": "OPC-12", "dir": "in", "pos": (60, 420), "ref": "TANKAGE", "desc": "DIESEL FEED TRAIN B"},
-            {"num": "OPC-21", "dir": "out", "pos": (1120, 220), "ref": "200-PID-002", "desc": "FEED FROM P-201A/B DISCHARGE"},
+            {"num": "OPC-11", "dir": "in", "pos": (60, 200), "ref": "UNIT-1A-CDU", "desc": "SRGO FEED FROM CDU 1A/1B"},
+            {"num": "OPC-12", "dir": "in", "pos": (60, 420), "ref": "UNIT-4A-FCC", "desc": "LCO FEED FROM FCC 4A"},
+            {"num": "OPC-21", "dir": "out", "pos": (1120, 220), "ref": "510-PID-002", "desc": "FEED FROM P-5101A/B DISCHARGE"},
         ],
         tee_defs={
             "T101": ((660, 310), "L105"),
@@ -672,35 +709,126 @@ def _build_sheet_001() -> EngineeringModel:
             ("T102", "L108"): 2,
         },
         line_defs=[
-            {"id": "L101", "number": '8"-P-1001-3A1', "pclass": "3A1", "chain": [(("opc", "OPC-11"), []), (("v", "HV-2011"), []), (("eq", "FL-201A", "N1"), None)]},
-            {"id": "L102", "number": '8"-P-1002-3A1', "pclass": "3A1", "chain": [(("eq", "FL-201A", "N2"), []), (("v", "LV-2021"), [(440, 200), (440, 310)]), (("eq", "D-201", "N1"), None)]},
-            {"id": "L103", "number": '8"-P-1003-3A1', "pclass": "3A1", "chain": [(("opc", "OPC-12"), []), (("v", "HV-2014"), []), (("eq", "FL-201B", "N1"), None)]},
-            {"id": "L104", "number": '8"-P-1004-3A1', "pclass": "3A1", "chain": [(("eq", "FL-201B", "N2"), [(540, 420), (540, 276)]), (("eq", "D-201", "N3"), None)]},
-            {"id": "L105", "number": '8"-P-1005-3A1', "pclass": "3A1", "chain": [(("eq", "D-201", "N2"), []), (("tee", "T101"), [(660, 220)]), (("v", "HV-2017"), []), (("eq", "P-201A", "N1"), None)]},
-            {"id": "L107", "number": '8"-P-1007-3A1', "pclass": "3A1", "chain": [(("tee", "T101"), [(660, 420)]), (("v", "HV-2018"), []), (("eq", "P-201B", "N1"), None)]},
-            {"id": "L106", "number": '8"-P-1006-15A1', "pclass": "15A1", "chain": [(("eq", "P-201A", "N2"), []), (("v", "HV-2021"), []), (("tee", "T102"), []), (("opc", "OPC-21"), None)]},
-            {"id": "L108", "number": '8"-P-1008-15A1', "pclass": "15A1", "chain": [(("eq", "P-201B", "N2"), []), (("v", "HV-2022"), [(1030, 420)]), (("tee", "T102"), None)]},
+            {"id": "L101", "number": '8"-P-1001-3A1', "pclass": "3A1", "chain": [(("opc", "OPC-11"), []), (("v", "HV-5111"), []), (("eq", "FL-5101A", "N1"), None)]},
+            {"id": "L102", "number": '8"-P-1002-3A1', "pclass": "3A1", "chain": [(("eq", "FL-5101A", "N2"), []), (("v", "LV-5121"), [(440, 200), (440, 310)]), (("eq", "D-5101", "N1"), None)]},
+            {"id": "L103", "number": '8"-P-1003-3A1', "pclass": "3A1", "chain": [(("opc", "OPC-12"), []), (("v", "HV-5114"), []), (("eq", "FL-5101B", "N1"), None)]},
+            {"id": "L104", "number": '8"-P-1004-3A1', "pclass": "3A1", "chain": [(("eq", "FL-5101B", "N2"), [(540, 420), (540, 276)]), (("eq", "D-5101", "N3"), None)]},
+            {"id": "L105", "number": '8"-P-1005-3A1', "pclass": "3A1", "chain": [(("eq", "D-5101", "N2"), []), (("tee", "T101"), [(660, 220)]), (("v", "HV-5117"), []), (("eq", "P-5101A", "N1"), None)]},
+            {"id": "L107", "number": '8"-P-1007-3A1', "pclass": "3A1", "chain": [(("tee", "T101"), [(660, 420)]), (("v", "HV-5118"), []), (("eq", "P-5101B", "N1"), None)]},
+            {"id": "L106", "number": '8"-P-1006-15A1', "pclass": "15A1", "chain": [(("eq", "P-5101A", "N2"), []), (("v", "HV-5121"), []), (("tee", "T102"), []), (("opc", "OPC-21"), None)]},
+            {"id": "L108", "number": '8"-P-1008-15A1', "pclass": "15A1", "chain": [(("eq", "P-5101B", "N2"), []), (("v", "HV-5122"), [(1030, 420)]), (("tee", "T102"), None)]},
         ],
     )
 
 
 def _build_sheet_002() -> EngineeringModel:
-    if str(SPIKE_DEXPI_DIR) not in sys.path:
-        sys.path.insert(0, str(SPIKE_DEXPI_DIR))
-    import build_sheet as spike_build  # noqa: E402
-
-    return spike_build.build_model()
+    exch_chambers = {"Tube side": (120.0, 400.0), "Shell side": (115.0, 430.0)}
+    exch_nozzles = {
+        "N1": ("tube_in", "Tube side"),
+        "N2": ("tube_out", "Tube side"),
+        "N3": ("shell_in", "Shell side"),
+        "N4": ("shell_out", "Shell side"),
+    }
+    return _build_generic_sheet(
+        sheet_no="510-PID-002",
+        sheet_idx="2",
+        title="Reaction",
+        equipment_defs=[
+            {"tag": "E-5101A", "cls": TubularHeatExchanger, "sym": "exchanger", "pos": (300, 410), "desc": "FEED/EFFLUENT EXCHANGER", "chambers": exch_chambers, "nozzles": exch_nozzles, "label_pos": (220, 404)},
+            {"tag": "E-5101B", "cls": TubularHeatExchanger, "sym": "exchanger", "pos": (300, 290), "desc": "FEED/EFFLUENT EXCHANGER", "chambers": exch_chambers, "nozzles": exch_nozzles, "label_pos": (220, 284)},
+            {"tag": "E-5101C", "cls": TubularHeatExchanger, "sym": "exchanger", "pos": (300, 170), "desc": "FEED/EFFLUENT EXCHANGER", "chambers": exch_chambers, "nozzles": exch_nozzles, "label_pos": (220, 164)},
+            {
+                "tag": "H-5101",
+                "cls": Furnace,
+                "sym": "furnace",
+                "pos": (640, 300),
+                "desc": "CHARGE HEATER",
+                "chambers": {"Pass 1": (125.0, 450.0), "Pass 2": (125.0, 450.0)},
+                "nozzles": {
+                    "N1": ("p1_in", "Pass 1"),
+                    "N2": ("p1_out", "Pass 1"),
+                    "N3": ("p2_in", "Pass 2"),
+                    "N4": ("p2_out", "Pass 2"),
+                },
+                "label_pos": (640, 412),
+            },
+            {
+                "tag": "R-5101",
+                "cls": PressureVessel,
+                "sym": "guard_reactor",
+                "pos": (840, 280),
+                "desc": "GUARD REACTOR",
+                "chambers": {"Vessel": (118.0, 440.0)},
+                "nozzles": {"N1": ("top", "Vessel"), "N2": ("bottom", "Vessel")},
+                "label_pos": (840, 130),
+            },
+            {
+                "tag": "R-5102",
+                "cls": PressureVessel,
+                "sym": "main_reactor",
+                "pos": (970, 310),
+                "desc": "HYDROTREATING REACTOR",
+                "chambers": {"Vessel": (118.0, 440.0)},
+                "nozzles": {"N1": ("top", "Vessel"), "N2": ("quench", "Vessel"), "N3": ("bottom", "Vessel")},
+                "label_pos": (1030, 150),
+            },
+        ],
+        valve_defs=[
+            {"tag": "HV-5101", "cls": GateValve, "pos": (150, 500), "flow": "right"},
+            {"tag": "HV-5103", "cls": GateValve, "pos": (150, 580), "flow": "right"},
+            {"tag": "FV-5111", "cls": GlobeValve, "pos": (525, 260), "flow": "right"},
+            {"tag": "FV-5112", "cls": GlobeValve, "pos": (525, 330), "flow": "right"},
+            {"tag": "HV-5115", "cls": GateValve, "pos": (1090, 310), "flow": "left"},
+            {"tag": "FV-5115", "cls": GlobeValve, "pos": (1050, 310), "flow": "left"},
+            {"tag": "HV-5102", "cls": GateValve, "pos": (1080, 620), "flow": "right"},
+        ],
+        opc_defs=[
+            {"num": "OPC-21", "dir": "in", "pos": (60, 500), "point": "right", "ref": "510-PID-001", "desc": "FEED FROM P-5101A/B DISCHARGE"},
+            {"num": "OPC-22", "dir": "in", "pos": (60, 580), "point": "right", "ref": "510-PID-004", "desc": "RECYCLE GAS FROM K-5101"},
+            {"num": "OPC-23", "dir": "in", "pos": (1150, 310), "point": "left", "ref": "510-PID-004", "desc": "QUENCH GAS FROM K-5101"},
+            {"num": "OPC-24", "dir": "out", "pos": (1150, 620), "point": "right", "ref": "510-PID-003", "desc": "REACTOR EFFLUENT TO A-5101"},
+        ],
+        tee_defs={
+            "T1": ((256, 500), "L01"),
+            "T2": ((480, 260), "L05"),
+            "T3": ((745, 330), "L07"),
+        },
+        tee_nodes={
+            ("T1", "L01"): (0, 1),
+            ("T1", "L02"): 2,
+            ("T2", "L05"): (0, 1),
+            ("T2", "L06"): 2,
+            ("T3", "L07"): (0, 1),
+            ("T3", "L08"): 2,
+        },
+        line_defs=[
+            {"id": "L01", "number": '8"-P-5101-15A1', "fluid": "HC", "chain": [(("opc", "OPC-21"), []), (("v", "HV-5101"), []), (("tee", "T1"), []), (("eq", "E-5101A", "N1"), None)]},
+            {"id": "L02", "number": '6"-G-5102-15A1', "fluid": "H2", "chain": [(("opc", "OPC-22"), []), (("v", "HV-5103"), [(256, 580)]), (("tee", "T1"), None)]},
+            {"id": "L03", "number": '8"-P-5103-15A1', "fluid": "HC", "chain": [(("eq", "E-5101A", "N2"), []), (("eq", "E-5101B", "N1"), None)]},
+            {"id": "L04", "number": '8"-P-5104-15A1', "fluid": "HC", "chain": [(("eq", "E-5101B", "N2"), []), (("eq", "E-5101C", "N1"), None)]},
+            {"id": "L05", "number": '8"-P-5105-15A1', "fluid": "HC", "chain": [(("eq", "E-5101C", "N2"), [(256, 80), (480, 80)]), (("tee", "T2"), []), (("v", "FV-5111"), []), (("eq", "H-5101", "N1"), None)]},
+            {"id": "L06", "number": '6"-P-5106-15A1', "fluid": "HC", "chain": [(("tee", "T2"), [(480, 330)]), (("v", "FV-5112"), []), (("eq", "H-5101", "N3"), None)]},
+            {"id": "L07", "number": '8"-P-5107-15A1', "fluid": "HC", "chain": [(("eq", "H-5101", "N2"), [(745, 260)]), (("tee", "T3"), [(775, 330), (775, 160), (840, 160)]), (("eq", "R-5101", "N1"), None)]},
+            {"id": "L08", "number": '6"-P-5108-15A1', "fluid": "HC", "chain": [(("eq", "H-5101", "N4"), []), (("tee", "T3"), None)]},
+            {"id": "L09", "number": '10"-P-5109-15A1', "fluid": "HC", "chain": [(("eq", "R-5101", "N2"), [(840, 500), (905, 500), (905, 110), (970, 110)]), (("eq", "R-5102", "N1"), None)]},
+            {"id": "L10", "number": '3"-G-5110-15A1', "fluid": "H2", "chain": [(("opc", "OPC-23"), []), (("v", "HV-5115"), []), (("v", "FV-5115"), []), (("eq", "R-5102", "N2"), None)]},
+            {"id": "L11", "number": '10"-P-5111-15A1', "fluid": "HC", "chain": [(("eq", "R-5102", "N3"), [(970, 560), (420, 560), (420, 40), (330, 40)]), (("eq", "E-5101C", "N3"), None)]},
+            {"id": "L12", "number": '10"-P-5112-15A1', "fluid": "HC", "chain": [(("eq", "E-5101C", "N4"), []), (("eq", "E-5101B", "N3"), None)]},
+            {"id": "L13", "number": '10"-P-5113-15A1', "fluid": "HC", "chain": [(("eq", "E-5101B", "N4"), []), (("eq", "E-5101A", "N3"), None)]},
+            {"id": "L14", "number": '10"-P-5114-15A1', "fluid": "HC", "chain": [(("eq", "E-5101A", "N4"), [(330, 620)]), (("v", "HV-5102"), []), (("opc", "OPC-24"), None)]},
+        ],
+    )
 
 
 def _build_sheet_003() -> EngineeringModel:
     return _build_generic_sheet(
-        sheet_no="200-PID-003",
+        sheet_no="510-PID-003",
         sheet_idx="3",
         title="Effluent cooling and separation",
         equipment_defs=[
-            {"tag": "A-201", "cls": HeatExchanger, "sym": "air_cooler", "pos": (240, 220), "desc": "EFFLUENT AIR COOLER", "design": (108.0, 230.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (240, 175)},
+            {"tag": "A-5101", "cls": HeatExchanger, "sym": "air_cooler", "pos": (240, 220), "desc": "EFFLUENT AIR COOLER", "design": (108.0, 230.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (240, 175)},
             {
-                "tag": "E-202",
+                "tag": "E-5102",
                 "cls": TubularHeatExchanger,
                 "sym": "exchanger",
                 "pos": (470, 220),
@@ -709,31 +837,31 @@ def _build_sheet_003() -> EngineeringModel:
                 "nozzles": {"N1": ("tube_in", "Tube side"), "N2": ("tube_out", "Tube side"), "N3": ("shell_in", "Shell side"), "N4": ("shell_out", "Shell side")},
                 "label_pos": (470, 165),
             },
-            {"tag": "D-202", "cls": PressureVessel, "sym": "vdrum", "pos": (700, 250), "desc": "COLD HP SEPARATOR", "design": (102.0, 110.0), "nozzles": {"N1": "in", "N2": "top", "N3": "bottom"}, "label_pos": (700, 165)},
-            {"tag": "D-203", "cls": PressureVessel, "sym": "hdrum", "pos": (920, 420), "desc": "LP SEPARATOR", "design": (22.0, 110.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (920, 365)},
-            {"tag": "P-204A", "cls": CentrifugalPump, "sym": "pump", "pos": (300, 520), "desc": "WASH WATER PUMP A", "design": (108.0, 100.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (300, 480)},
-            {"tag": "P-204B", "cls": CentrifugalPump, "sym": "pump", "pos": (300, 620), "desc": "WASH WATER PUMP B", "design": (108.0, 100.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (300, 580)},
+            {"tag": "D-5102", "cls": PressureVessel, "sym": "vdrum", "pos": (700, 250), "desc": "COLD HP SEPARATOR", "design": (102.0, 110.0), "nozzles": {"N1": "in", "N2": "top", "N3": "bottom"}, "label_pos": (700, 165)},
+            {"tag": "D-5103", "cls": PressureVessel, "sym": "hdrum", "pos": (920, 420), "desc": "LP SEPARATOR", "design": (22.0, 110.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (920, 365)},
+            {"tag": "P-5104A", "cls": CentrifugalPump, "sym": "pump", "pos": (300, 520), "desc": "WASH WATER PUMP A", "design": (108.0, 100.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (300, 480)},
+            {"tag": "P-5104B", "cls": CentrifugalPump, "sym": "pump", "pos": (300, 620), "desc": "WASH WATER PUMP B", "design": (108.0, 100.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (300, 580)},
         ],
         valve_defs=[
-            {"tag": "HV-2041", "cls": GateValve, "pos": (360, 220)},
-            {"tag": "HV-2043", "cls": GateValve, "pos": (840, 150)},
-            {"tag": "HV-2044", "cls": GateValve, "pos": (700, 370)},
-            {"tag": "LV-2031", "cls": GlobeValve, "pos": (765, 420)},
-            {"tag": "HV-2081", "cls": GateValve, "pos": (820, 420)},
-            {"tag": "HV-2087", "cls": GateValve, "pos": (1035, 420)},
-            {"tag": "HV-2083", "cls": GateValve, "pos": (210, 520)},
-            {"tag": "HV-2084", "cls": GateValve, "pos": (400, 520)},
-            {"tag": "HV-2085", "cls": GateValve, "pos": (210, 620)},
-            {"tag": "HV-2086", "cls": GateValve, "pos": (400, 620)},
+            {"tag": "HV-5141", "cls": GateValve, "pos": (360, 220)},
+            {"tag": "HV-5143", "cls": GateValve, "pos": (840, 150)},
+            {"tag": "HV-5144", "cls": GateValve, "pos": (700, 370)},
+            {"tag": "LV-5131", "cls": GlobeValve, "pos": (765, 420)},
+            {"tag": "HV-5181", "cls": GateValve, "pos": (820, 420)},
+            {"tag": "HV-5187", "cls": GateValve, "pos": (1035, 420)},
+            {"tag": "HV-5183", "cls": GateValve, "pos": (210, 520)},
+            {"tag": "HV-5184", "cls": GateValve, "pos": (400, 520)},
+            {"tag": "HV-5185", "cls": GateValve, "pos": (210, 620)},
+            {"tag": "HV-5186", "cls": GateValve, "pos": (400, 620)},
         ],
         opc_defs=[
-            {"num": "OPC-24", "dir": "in", "pos": (60, 220), "ref": "200-PID-002", "desc": "REACTOR EFFLUENT FROM E-201A"},
-            {"num": "OPC-32", "dir": "out", "pos": (1120, 150), "ref": "200-PID-004", "desc": "HP GAS TO C-202"},
-            {"num": "OPC-33", "dir": "out", "pos": (1120, 420), "ref": "200-PID-005", "desc": "LP LIQUID TO C-201"},
+            {"num": "OPC-24", "dir": "in", "pos": (60, 220), "ref": "510-PID-002", "desc": "REACTOR EFFLUENT FROM E-5101A"},
+            {"num": "OPC-32", "dir": "out", "pos": (1120, 150), "ref": "510-PID-004", "desc": "HP GAS TO C-5102"},
+            {"num": "OPC-33", "dir": "out", "pos": (1120, 420), "ref": "510-PID-005", "desc": "LP LIQUID TO C-5101"},
             {"num": "OPC-34", "dir": "in", "pos": (60, 520), "ref": "UTILITIES", "desc": "WASH WATER SUPPLY"},
             {"num": "OPC-36", "dir": "out", "pos": (560, 520), "ref": "WW-HEADER", "desc": "WASH WATER INJECTION HDR"},
-            {"num": "OPC-37", "dir": "in", "pos": (360, 310), "ref": "CW-SUPPLY", "desc": "COOLING WATER TO E-202"},
-            {"num": "OPC-38", "dir": "out", "pos": (360, 120), "ref": "CW-RETURN", "desc": "COOLING WATER FROM E-202"},
+            {"num": "OPC-37", "dir": "in", "pos": (360, 310), "ref": "CW-SUPPLY", "desc": "COOLING WATER TO E-5102"},
+            {"num": "OPC-38", "dir": "out", "pos": (360, 120), "ref": "CW-RETURN", "desc": "COOLING WATER FROM E-5102"},
         ],
         tee_defs={
             "T301": ((140, 520), "L307"),
@@ -746,52 +874,52 @@ def _build_sheet_003() -> EngineeringModel:
             ("T302", "L310"): 2,
         },
         line_defs=[
-            {"id": "L301", "number": '10"-P-3001-15A1', "chain": [(("opc", "OPC-24"), []), (("eq", "A-201", "N1"), None)]},
-            {"id": "L302", "number": '10"-P-3002-15A1', "chain": [(("eq", "A-201", "N2"), []), (("v", "HV-2041"), [(400, 220), (400, 150), (500, 150)]), (("eq", "E-202", "N3"), None)]},
-            {"id": "L303", "number": '10"-P-3003-15A1', "chain": [(("eq", "E-202", "N4"), [(500, 270), (610, 270), (610, 250)]), (("eq", "D-202", "N1"), None)]},
-            {"id": "L311", "number": '6"-W-3011-1A1', "fluid": "CW", "pclass": "1A1", "chain": [(("opc", "OPC-37"), [(426, 310)]), (("eq", "E-202", "N1"), None)]},
-            {"id": "L312", "number": '6"-W-3012-1A1', "fluid": "CW", "pclass": "1A1", "chain": [(("eq", "E-202", "N2"), [(426, 120)]), (("opc", "OPC-38"), None)]},
-            {"id": "L304", "number": '8"-G-3004-15A1', "fluid": "H2", "chain": [(("eq", "D-202", "N2"), [(700, 150)]), (("v", "HV-2043"), []), (("opc", "OPC-32"), None)]},
-            {"id": "L305", "number": '8"-P-3005-3A1', "pclass": "3A1", "chain": [(("eq", "D-202", "N3"), [(675, 317), (675, 370)]), (("v", "HV-2044"), [(730, 370), (730, 420)]), (("v", "LV-2031"), []), (("v", "HV-2081"), []), (("eq", "D-203", "N1"), None)]},
-            {"id": "L306", "number": '8"-P-3006-3A1', "pclass": "3A1", "chain": [(("eq", "D-203", "N2"), []), (("v", "HV-2087"), []), (("opc", "OPC-33"), None)]},
-            {"id": "L307", "number": '3"-W-3007-15A1', "fluid": "WW", "chain": [(("opc", "OPC-34"), []), (("tee", "T301"), []), (("v", "HV-2083"), []), (("eq", "P-204A", "N1"), None)]},
-            {"id": "L309", "number": '3"-W-3009-15A1', "fluid": "WW", "chain": [(("tee", "T301"), [(140, 620)]), (("v", "HV-2085"), []), (("eq", "P-204B", "N1"), None)]},
-            {"id": "L308", "number": '3"-W-3008-15A1', "fluid": "WW", "chain": [(("eq", "P-204A", "N2"), []), (("v", "HV-2084"), []), (("tee", "T302"), []), (("opc", "OPC-36"), None)]},
-            {"id": "L310", "number": '3"-W-3010-15A1', "fluid": "WW", "chain": [(("eq", "P-204B", "N2"), []), (("v", "HV-2086"), [(480, 620)]), (("tee", "T302"), None)]},
+            {"id": "L301", "number": '10"-P-3001-15A1', "chain": [(("opc", "OPC-24"), []), (("eq", "A-5101", "N1"), None)]},
+            {"id": "L302", "number": '10"-P-3002-15A1', "chain": [(("eq", "A-5101", "N2"), []), (("v", "HV-5141"), [(400, 220), (400, 150), (500, 150)]), (("eq", "E-5102", "N3"), None)]},
+            {"id": "L303", "number": '10"-P-3003-15A1', "chain": [(("eq", "E-5102", "N4"), [(500, 270), (610, 270), (610, 250)]), (("eq", "D-5102", "N1"), None)]},
+            {"id": "L311", "number": '6"-W-3011-1A1', "fluid": "CW", "pclass": "1A1", "chain": [(("opc", "OPC-37"), [(426, 310)]), (("eq", "E-5102", "N1"), None)]},
+            {"id": "L312", "number": '6"-W-3012-1A1', "fluid": "CW", "pclass": "1A1", "chain": [(("eq", "E-5102", "N2"), [(426, 120)]), (("opc", "OPC-38"), None)]},
+            {"id": "L304", "number": '8"-G-3004-15A1', "fluid": "H2", "chain": [(("eq", "D-5102", "N2"), [(700, 150)]), (("v", "HV-5143"), []), (("opc", "OPC-32"), None)]},
+            {"id": "L305", "number": '8"-P-3005-3A1', "pclass": "3A1", "chain": [(("eq", "D-5102", "N3"), [(675, 317), (675, 370)]), (("v", "HV-5144"), [(730, 370), (730, 420)]), (("v", "LV-5131"), []), (("v", "HV-5181"), []), (("eq", "D-5103", "N1"), None)]},
+            {"id": "L306", "number": '8"-P-3006-3A1', "pclass": "3A1", "chain": [(("eq", "D-5103", "N2"), []), (("v", "HV-5187"), []), (("opc", "OPC-33"), None)]},
+            {"id": "L307", "number": '3"-W-3007-15A1', "fluid": "WW", "chain": [(("opc", "OPC-34"), []), (("tee", "T301"), []), (("v", "HV-5183"), []), (("eq", "P-5104A", "N1"), None)]},
+            {"id": "L309", "number": '3"-W-3009-15A1', "fluid": "WW", "chain": [(("tee", "T301"), [(140, 620)]), (("v", "HV-5185"), []), (("eq", "P-5104B", "N1"), None)]},
+            {"id": "L308", "number": '3"-W-3008-15A1', "fluid": "WW", "chain": [(("eq", "P-5104A", "N2"), []), (("v", "HV-5184"), []), (("tee", "T302"), []), (("opc", "OPC-36"), None)]},
+            {"id": "L310", "number": '3"-W-3010-15A1', "fluid": "WW", "chain": [(("eq", "P-5104B", "N2"), []), (("v", "HV-5186"), [(480, 620)]), (("tee", "T302"), None)]},
         ],
     )
 
 
 def _build_sheet_004() -> EngineeringModel:
     return _build_generic_sheet(
-        sheet_no="200-PID-004",
+        sheet_no="510-PID-004",
         sheet_idx="4",
         title="Recycle and makeup gas",
         equipment_defs=[
-            {"tag": "C-202", "cls": ProcessColumn, "sym": "column", "pos": (240, 220), "desc": "AMINE SCRUBBER", "design": (98.0, 110.0), "nozzles": {"N1": "in", "N2": "top"}, "label_pos": (240, 100)},
-            {"tag": "D-204", "cls": PressureVessel, "sym": "vdrum", "pos": (490, 220), "desc": "RECYCLE GAS KO DRUM", "design": (96.0, 100.0), "nozzles": {"N1": "in", "N2": "top"}, "label_pos": (490, 130)},
-            {"tag": "K-201", "cls": CentrifugalCompressor, "sym": "comp", "pos": (730, 180), "desc": "RECYCLE COMPRESSOR", "design": (118.0, 130.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (730, 135)},
-            {"tag": "KT-201", "cls": SteamTurbine, "sym": "turbine", "pos": (920, 320), "desc": "STEAM TURBINE DRIVER", "design": (52.0, 440.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (920, 278)},
-            {"tag": "D-206", "cls": PressureVessel, "sym": "vdrum", "pos": (280, 520), "desc": "MAKEUP GAS KO DRUM", "design": (32.0, 100.0), "nozzles": {"N1": "in", "N2": "top"}, "label_pos": (280, 430)},
-            {"tag": "K-202A", "cls": ReciprocatingCompressor, "sym": "comp", "pos": (640, 460), "desc": "MAKEUP COMP A", "design": (118.0, 160.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (640, 420)},
-            {"tag": "K-202B", "cls": ReciprocatingCompressor, "sym": "comp", "pos": (640, 580), "desc": "MAKEUP COMP B", "design": (118.0, 160.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (640, 540)},
+            {"tag": "C-5102", "cls": ProcessColumn, "sym": "column", "pos": (240, 220), "desc": "AMINE SCRUBBER", "design": (98.0, 110.0), "nozzles": {"N1": "in", "N2": "top"}, "label_pos": (240, 100)},
+            {"tag": "D-5104", "cls": PressureVessel, "sym": "vdrum", "pos": (490, 220), "desc": "RECYCLE GAS KO DRUM", "design": (96.0, 100.0), "nozzles": {"N1": "in", "N2": "top"}, "label_pos": (490, 130)},
+            {"tag": "K-5101", "cls": CentrifugalCompressor, "sym": "comp", "pos": (730, 180), "desc": "RECYCLE COMPRESSOR", "design": (118.0, 130.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (730, 135)},
+            {"tag": "KT-5101", "cls": SteamTurbine, "sym": "turbine", "pos": (920, 320), "desc": "STEAM TURBINE DRIVER", "design": (52.0, 440.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (920, 278)},
+            {"tag": "D-5106", "cls": PressureVessel, "sym": "vdrum", "pos": (280, 520), "desc": "MAKEUP GAS KO DRUM", "design": (32.0, 100.0), "nozzles": {"N1": "in", "N2": "top"}, "label_pos": (280, 430)},
+            {"tag": "K-5102A", "cls": ReciprocatingCompressor, "sym": "comp", "pos": (640, 460), "desc": "MAKEUP COMP A", "design": (118.0, 160.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (640, 420)},
+            {"tag": "K-5102B", "cls": ReciprocatingCompressor, "sym": "comp", "pos": (640, 580), "desc": "MAKEUP COMP B", "design": (118.0, 160.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (640, 540)},
         ],
         valve_defs=[
-            {"tag": "HV-2051", "cls": GateValve, "pos": (140, 220)},
-            {"tag": "HV-2055", "cls": GateValve, "pos": (620, 180)},
-            {"tag": "HV-2056", "cls": GateValve, "pos": (860, 180)},
-            {"tag": "HV-2071", "cls": GateValve, "pos": (160, 520)},
-            {"tag": "HV-2073", "cls": GateValve, "pos": (500, 460)},
-            {"tag": "HV-2074", "cls": GateValve, "pos": (800, 460)},
-            {"tag": "HV-2075", "cls": GateValve, "pos": (500, 580)},
-            {"tag": "HV-2076", "cls": GateValve, "pos": (800, 580)},
+            {"tag": "HV-5151", "cls": GateValve, "pos": (140, 220)},
+            {"tag": "HV-5155", "cls": GateValve, "pos": (620, 180)},
+            {"tag": "HV-5156", "cls": GateValve, "pos": (860, 180)},
+            {"tag": "HV-5171", "cls": GateValve, "pos": (160, 520)},
+            {"tag": "HV-5173", "cls": GateValve, "pos": (500, 460)},
+            {"tag": "HV-5174", "cls": GateValve, "pos": (800, 460)},
+            {"tag": "HV-5175", "cls": GateValve, "pos": (500, 580)},
+            {"tag": "HV-5176", "cls": GateValve, "pos": (800, 580)},
         ],
         opc_defs=[
-            {"num": "OPC-32", "dir": "in", "pos": (60, 220), "ref": "200-PID-003", "desc": "HP GAS FROM D-202"},
-            {"num": "OPC-22", "dir": "out", "pos": (1120, 180), "ref": "200-PID-002", "desc": "RECYCLE GAS TO E-201A"},
-            {"num": "OPC-23", "dir": "out", "pos": (1120, 240), "ref": "200-PID-002", "desc": "QUENCH GAS TO R-202"},
-            {"num": "OPC-43", "dir": "in", "pos": (60, 520), "ref": "H2-HEADER", "desc": "MAKEUP H2 SUPPLY"},
-            {"num": "OPC-46", "dir": "in", "pos": (790, 320), "ref": "STEAM-HDR", "desc": "HP STEAM TO KT-201"},
+            {"num": "OPC-32", "dir": "in", "pos": (60, 220), "ref": "510-PID-003", "desc": "HP GAS FROM D-5102"},
+            {"num": "OPC-22", "dir": "out", "pos": (1120, 180), "ref": "510-PID-002", "desc": "RECYCLE GAS TO E-5101A"},
+            {"num": "OPC-23", "dir": "out", "pos": (1120, 240), "ref": "510-PID-002", "desc": "QUENCH GAS TO R-5102"},
+            {"num": "OPC-43", "dir": "in", "pos": (60, 520), "ref": "UNIT-6-SMR", "desc": "MAKEUP H2 FROM SMR UNIT 6"},
+            {"num": "OPC-46", "dir": "in", "pos": (790, 320), "ref": "STEAM-HDR", "desc": "HP STEAM TO KT-5101"},
             {"num": "OPC-47", "dir": "out", "pos": (1120, 320), "ref": "STEAM-HDR", "desc": "MP STEAM EXHAUST"},
         ],
         tee_defs={
@@ -811,31 +939,31 @@ def _build_sheet_004() -> EngineeringModel:
             ("T404", "L411"): 2,
         },
         line_defs=[
-            {"id": "L401", "number": '8"-G-4001-15A1', "fluid": "H2", "chain": [(("opc", "OPC-32"), []), (("v", "HV-2051"), []), (("eq", "C-202", "N1"), None)]},
-            {"id": "L402", "number": '8"-G-4002-15A1', "fluid": "H2", "chain": [(("eq", "C-202", "N2"), [(240, 80), (420, 80), (420, 220)]), (("eq", "D-204", "N1"), None)]},
-            {"id": "L403", "number": '8"-G-4003-15A1', "fluid": "H2", "chain": [(("eq", "D-204", "N2"), [(490, 180)]), (("v", "HV-2055"), []), (("eq", "K-201", "N1"), None)]},
-            {"id": "L404", "number": '8"-G-4004-15A1', "fluid": "H2", "chain": [(("eq", "K-201", "N2"), []), (("v", "HV-2056"), []), (("tee", "T401"), []), (("tee", "T402"), []), (("opc", "OPC-22"), None)]},
+            {"id": "L401", "number": '8"-G-4001-15A1', "fluid": "H2", "chain": [(("opc", "OPC-32"), []), (("v", "HV-5151"), []), (("eq", "C-5102", "N1"), None)]},
+            {"id": "L402", "number": '8"-G-4002-15A1', "fluid": "H2", "chain": [(("eq", "C-5102", "N2"), [(240, 80), (420, 80), (420, 220)]), (("eq", "D-5104", "N1"), None)]},
+            {"id": "L403", "number": '8"-G-4003-15A1', "fluid": "H2", "chain": [(("eq", "D-5104", "N2"), [(490, 180)]), (("v", "HV-5155"), []), (("eq", "K-5101", "N1"), None)]},
+            {"id": "L404", "number": '8"-G-4004-15A1', "fluid": "H2", "chain": [(("eq", "K-5101", "N2"), []), (("v", "HV-5156"), []), (("tee", "T401"), []), (("tee", "T402"), []), (("opc", "OPC-22"), None)]},
             {"id": "L412", "number": '3"-G-4012-15A1', "fluid": "H2", "chain": [(("tee", "T401"), [(940, 240)]), (("opc", "OPC-23"), None)]},
-            {"id": "L405", "number": '6"-S-4005-6A1', "fluid": "STM", "pclass": "6A1", "chain": [(("opc", "OPC-46"), []), (("eq", "KT-201", "N1"), None)]},
-            {"id": "L406", "number": '8"-S-4006-3A1', "fluid": "STM", "pclass": "3A1", "chain": [(("eq", "KT-201", "N2"), []), (("opc", "OPC-47"), None)]},
-            {"id": "L407", "number": '6"-G-4007-6A1', "fluid": "H2", "pclass": "6A1", "chain": [(("opc", "OPC-43"), []), (("v", "HV-2071"), []), (("eq", "D-206", "N1"), None)]},
-            {"id": "L408", "number": '6"-G-4008-6A1', "fluid": "H2", "pclass": "6A1", "chain": [(("eq", "D-206", "N2"), [(280, 460)]), (("tee", "T403"), []), (("v", "HV-2073"), []), (("eq", "K-202A", "N1"), None)]},
-            {"id": "L410", "number": '6"-G-4010-6A1', "fluid": "H2", "pclass": "6A1", "chain": [(("tee", "T403"), [(410, 580)]), (("v", "HV-2075"), []), (("eq", "K-202B", "N1"), None)]},
-            {"id": "L409", "number": '4"-G-4009-15A1', "fluid": "H2", "chain": [(("eq", "K-202A", "N2"), []), (("v", "HV-2074"), []), (("tee", "T404"), [(1020, 460)]), (("tee", "T402"), None)]},
-            {"id": "L411", "number": '4"-G-4011-15A1', "fluid": "H2", "chain": [(("eq", "K-202B", "N2"), []), (("v", "HV-2076"), [(920, 580)]), (("tee", "T404"), None)]},
+            {"id": "L405", "number": '6"-S-4005-6A1', "fluid": "STM", "pclass": "6A1", "chain": [(("opc", "OPC-46"), []), (("eq", "KT-5101", "N1"), None)]},
+            {"id": "L406", "number": '8"-S-4006-3A1', "fluid": "STM", "pclass": "3A1", "chain": [(("eq", "KT-5101", "N2"), []), (("opc", "OPC-47"), None)]},
+            {"id": "L407", "number": '6"-G-4007-6A1', "fluid": "H2", "pclass": "6A1", "chain": [(("opc", "OPC-43"), []), (("v", "HV-5171"), []), (("eq", "D-5106", "N1"), None)]},
+            {"id": "L408", "number": '6"-G-4008-6A1', "fluid": "H2", "pclass": "6A1", "chain": [(("eq", "D-5106", "N2"), [(280, 460)]), (("tee", "T403"), []), (("v", "HV-5173"), []), (("eq", "K-5102A", "N1"), None)]},
+            {"id": "L410", "number": '6"-G-4010-6A1', "fluid": "H2", "pclass": "6A1", "chain": [(("tee", "T403"), [(410, 580)]), (("v", "HV-5175"), []), (("eq", "K-5102B", "N1"), None)]},
+            {"id": "L409", "number": '4"-G-4009-15A1', "fluid": "H2", "chain": [(("eq", "K-5102A", "N2"), []), (("v", "HV-5174"), []), (("tee", "T404"), [(1020, 460)]), (("tee", "T402"), None)]},
+            {"id": "L411", "number": '4"-G-4011-15A1', "fluid": "H2", "chain": [(("eq", "K-5102B", "N2"), []), (("v", "HV-5176"), [(920, 580)]), (("tee", "T404"), None)]},
         ],
     )
 
 
 def _build_sheet_005() -> EngineeringModel:
     return _build_generic_sheet(
-        sheet_no="200-PID-005",
+        sheet_no="510-PID-005",
         sheet_idx="5",
         title="Product stripping",
         equipment_defs=[
-            {"tag": "C-201", "cls": ProcessColumn, "sym": "column", "pos": (240, 340), "desc": "PRODUCT STRIPPER", "design": (15.0, 290.0), "nozzles": {"N1": "in", "N2": "top", "N3": "bottom", "N4": "side"}, "label_pos": (240, 215)},
+            {"tag": "C-5101", "cls": ProcessColumn, "sym": "column", "pos": (240, 340), "desc": "PRODUCT STRIPPER", "design": (15.0, 290.0), "nozzles": {"N1": "in", "N2": "top", "N3": "bottom", "N4": "side"}, "label_pos": (240, 215)},
             {
-                "tag": "E-203",
+                "tag": "E-5103",
                 "cls": TubularHeatExchanger,
                 "sym": "exchanger",
                 "pos": (520, 140),
@@ -844,13 +972,13 @@ def _build_sheet_005() -> EngineeringModel:
                 "nozzles": {"N1": ("tube_in", "Tube side"), "N2": ("tube_out", "Tube side"), "N3": ("shell_in", "Shell side"), "N4": ("shell_out", "Shell side")},
                 "label_pos": (520, 90),
             },
-            {"tag": "D-205", "cls": PressureVessel, "sym": "hdrum", "pos": (800, 140), "desc": "OVERHEAD DRUM", "design": (15.0, 110.0), "nozzles": {"N1": "in", "N2": "out", "N3": "bottom"}, "label_pos": (800, 88)},
-            {"tag": "P-202A", "cls": CentrifugalPump, "sym": "pump", "pos": (600, 300), "desc": "REFLUX PUMP A", "design": (22.0, 110.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (600, 260)},
-            {"tag": "P-202B", "cls": CentrifugalPump, "sym": "pump", "pos": (600, 390), "desc": "REFLUX PUMP B", "design": (22.0, 110.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (600, 350)},
-            {"tag": "P-203A", "cls": CentrifugalPump, "sym": "pump", "pos": (460, 510), "desc": "BOTTOMS PUMP A", "design": (24.0, 285.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (460, 470)},
-            {"tag": "P-203B", "cls": CentrifugalPump, "sym": "pump", "pos": (460, 610), "desc": "BOTTOMS PUMP B", "design": (24.0, 285.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (460, 570)},
+            {"tag": "D-5105", "cls": PressureVessel, "sym": "hdrum", "pos": (800, 140), "desc": "OVERHEAD DRUM", "design": (15.0, 110.0), "nozzles": {"N1": "in", "N2": "out", "N3": "bottom"}, "label_pos": (800, 88)},
+            {"tag": "P-5102A", "cls": CentrifugalPump, "sym": "pump", "pos": (600, 300), "desc": "REFLUX PUMP A", "design": (22.0, 110.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (600, 260)},
+            {"tag": "P-5102B", "cls": CentrifugalPump, "sym": "pump", "pos": (600, 390), "desc": "REFLUX PUMP B", "design": (22.0, 110.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (600, 350)},
+            {"tag": "P-5103A", "cls": CentrifugalPump, "sym": "pump", "pos": (460, 510), "desc": "BOTTOMS PUMP A", "design": (24.0, 285.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (460, 470)},
+            {"tag": "P-5103B", "cls": CentrifugalPump, "sym": "pump", "pos": (460, 610), "desc": "BOTTOMS PUMP B", "design": (24.0, 285.0), "nozzles": {"N1": "in", "N2": "out"}, "label_pos": (460, 570)},
             {
-                "tag": "E-204",
+                "tag": "E-5104",
                 "cls": TubularHeatExchanger,
                 "sym": "exchanger",
                 "pos": (820, 530),
@@ -861,26 +989,26 @@ def _build_sheet_005() -> EngineeringModel:
             },
         ],
         valve_defs=[
-            {"tag": "HV-2091", "cls": GateValve, "pos": (140, 340)},
-            {"tag": "HV-2095", "cls": GateValve, "pos": (710, 300), "flow": "left"},
-            {"tag": "HV-2096", "cls": GateValve, "pos": (500, 300), "flow": "left"},
-            {"tag": "HV-2097", "cls": GateValve, "pos": (710, 390), "flow": "left"},
-            {"tag": "HV-2098", "cls": GateValve, "pos": (500, 390), "flow": "left"},
-            {"tag": "FV-2051", "cls": GlobeValve, "pos": (380, 290), "flow": "left"},
-            {"tag": "HV-2099", "cls": GateValve, "pos": (360, 510)},
-            {"tag": "HV-2100", "cls": GateValve, "pos": (570, 510)},
-            {"tag": "HV-2101", "cls": GateValve, "pos": (360, 610)},
-            {"tag": "HV-2102", "cls": GateValve, "pos": (570, 610)},
-            {"tag": "HV-2104", "cls": GateValve, "pos": (990, 560)},
+            {"tag": "HV-5191", "cls": GateValve, "pos": (140, 340)},
+            {"tag": "HV-5195", "cls": GateValve, "pos": (710, 300), "flow": "left"},
+            {"tag": "HV-5196", "cls": GateValve, "pos": (500, 300), "flow": "left"},
+            {"tag": "HV-5197", "cls": GateValve, "pos": (710, 390), "flow": "left"},
+            {"tag": "HV-5198", "cls": GateValve, "pos": (500, 390), "flow": "left"},
+            {"tag": "FV-5151", "cls": GlobeValve, "pos": (380, 290), "flow": "left"},
+            {"tag": "HV-5199", "cls": GateValve, "pos": (360, 510)},
+            {"tag": "HV-5200", "cls": GateValve, "pos": (570, 510)},
+            {"tag": "HV-5201", "cls": GateValve, "pos": (360, 610)},
+            {"tag": "HV-5202", "cls": GateValve, "pos": (570, 610)},
+            {"tag": "HV-5204", "cls": GateValve, "pos": (990, 560)},
         ],
         opc_defs=[
-            {"num": "OPC-33", "dir": "in", "pos": (60, 340), "ref": "200-PID-003", "desc": "LP LIQUID FROM D-203"},
-            {"num": "OPC-52", "dir": "out", "pos": (1120, 140), "ref": "NAPHTHA", "desc": "WILD NAPHTHA OUT"},
-            {"num": "OPC-53", "dir": "out", "pos": (1120, 560), "ref": "TANKAGE", "desc": "ULSD PRODUCT TO TANKS"},
-            {"num": "OPC-57", "dir": "in", "pos": (380, 190), "ref": "CW-SUPPLY", "desc": "CW TO E-203"},
-            {"num": "OPC-58", "dir": "out", "pos": (380, 60), "ref": "CW-RETURN", "desc": "CW FROM E-203"},
-            {"num": "OPC-59", "dir": "in", "pos": (700, 610), "ref": "CW-SUPPLY", "desc": "CW TO E-204"},
-            {"num": "OPC-60", "dir": "out", "pos": (700, 440), "ref": "CW-RETURN", "desc": "CW FROM E-204"},
+            {"num": "OPC-33", "dir": "in", "pos": (60, 340), "ref": "510-PID-003", "desc": "LP LIQUID FROM D-5103"},
+            {"num": "OPC-52", "dir": "out", "pos": (1120, 140), "ref": "UNIT-9-SRU", "desc": "SOUR OFFGAS & WILD NAPHTHA"},
+            {"num": "OPC-53", "dir": "out", "pos": (1120, 560), "ref": "ULSD-TANKS", "desc": "ULSD PRODUCT TO SITE-REF-A TANKS"},
+            {"num": "OPC-57", "dir": "in", "pos": (380, 190), "ref": "CW-SUPPLY", "desc": "CW TO E-5103"},
+            {"num": "OPC-58", "dir": "out", "pos": (380, 60), "ref": "CW-RETURN", "desc": "CW FROM E-5103"},
+            {"num": "OPC-59", "dir": "in", "pos": (700, 610), "ref": "CW-SUPPLY", "desc": "CW TO E-5104"},
+            {"num": "OPC-60", "dir": "out", "pos": (700, 440), "ref": "CW-RETURN", "desc": "CW FROM E-5104"},
         ],
         tee_defs={
             "T501": ((800, 300), "L505"),
@@ -899,37 +1027,38 @@ def _build_sheet_005() -> EngineeringModel:
             ("T504", "L511"): 2,
         },
         line_defs=[
-            {"id": "L501", "number": '8"-P-5001-3A1', "pclass": "3A1", "chain": [(("opc", "OPC-33"), []), (("v", "HV-2091"), []), (("eq", "C-201", "N1"), None)]},
-            {"id": "L502", "number": '8"-P-5002-3A1', "pclass": "3A1", "chain": [(("eq", "C-201", "N2"), [(240, 60), (550, 60)]), (("eq", "E-203", "N3"), None)]},
-            {"id": "L503", "number": '8"-P-5003-3A1', "pclass": "3A1", "chain": [(("eq", "E-203", "N4"), [(550, 195), (690, 195), (690, 140)]), (("eq", "D-205", "N1"), None)]},
-            {"id": "L504", "number": '6"-P-5004-3A1', "pclass": "3A1", "chain": [(("eq", "D-205", "N2"), []), (("opc", "OPC-52"), None)]},
-            {"id": "L515", "number": '6"-W-5015-1A1', "fluid": "CW", "pclass": "1A1", "chain": [(("opc", "OPC-57"), [(476, 190)]), (("eq", "E-203", "N1"), None)]},
-            {"id": "L516", "number": '6"-W-5016-1A1', "fluid": "CW", "pclass": "1A1", "chain": [(("eq", "E-203", "N2"), [(476, 60)]), (("opc", "OPC-58"), None)]},
-            {"id": "L505", "number": '4"-P-5005-3A1', "pclass": "3A1", "chain": [(("eq", "D-205", "N3"), []), (("tee", "T501"), []), (("v", "HV-2095"), [(650, 300), (650, 330), (560, 330), (560, 300)]), (("eq", "P-202A", "N1"), None)]},
-            {"id": "L513", "number": '4"-P-5013-3A1', "pclass": "3A1", "chain": [(("tee", "T501"), [(800, 390)]), (("v", "HV-2097"), [(650, 390), (650, 420), (560, 420), (560, 390)]), (("eq", "P-202B", "N1"), None)]},
-            {"id": "L506", "number": '4"-P-5006-3A1', "pclass": "3A1", "chain": [(("eq", "P-202A", "N2"), [(635, 300), (635, 270), (530, 270), (530, 300)]), (("v", "HV-2096"), []), (("tee", "T502"), [(440, 290)]), (("v", "FV-2051"), []), (("eq", "C-201", "N4"), None)]},
-            {"id": "L514", "number": '4"-P-5014-3A1', "pclass": "3A1", "chain": [(("eq", "P-202B", "N2"), [(635, 390), (635, 360), (530, 360), (530, 390)]), (("v", "HV-2098"), [(440, 390)]), (("tee", "T502"), None)]},
-            {"id": "L508", "number": '8"-P-5008-3A1', "pclass": "3A1", "chain": [(("eq", "C-201", "N3"), [(240, 510)]), (("tee", "T503"), []), (("v", "HV-2099"), []), (("eq", "P-203A", "N1"), None)]},
-            {"id": "L510", "number": '8"-P-5010-3A1', "pclass": "3A1", "chain": [(("tee", "T503"), [(290, 610)]), (("v", "HV-2101"), []), (("eq", "P-203B", "N1"), None)]},
-            {"id": "L509", "number": '8"-P-5009-3A1', "pclass": "3A1", "chain": [(("eq", "P-203A", "N2"), []), (("v", "HV-2100"), []), (("tee", "T504"), [(650, 470), (850, 470)]), (("eq", "E-204", "N3"), None)]},
-            {"id": "L511", "number": '8"-P-5011-3A1', "pclass": "3A1", "chain": [(("eq", "P-203B", "N2"), []), (("v", "HV-2102"), [(650, 610)]), (("tee", "T504"), None)]},
-            {"id": "L512", "number": '8"-P-5012-3A1', "pclass": "3A1", "chain": [(("eq", "E-204", "N4"), [(850, 560)]), (("v", "HV-2104"), []), (("opc", "OPC-53"), None)]},
-            {"id": "L517", "number": '6"-W-5017-1A1', "fluid": "CW", "pclass": "1A1", "chain": [(("opc", "OPC-59"), [(776, 610)]), (("eq", "E-204", "N1"), None)]},
-            {"id": "L518", "number": '6"-W-5018-1A1', "fluid": "CW", "pclass": "1A1", "chain": [(("eq", "E-204", "N2"), [(776, 440)]), (("opc", "OPC-60"), None)]},
+            {"id": "L501", "number": '8"-P-5001-3A1', "pclass": "3A1", "chain": [(("opc", "OPC-33"), []), (("v", "HV-5191"), []), (("eq", "C-5101", "N1"), None)]},
+            {"id": "L502", "number": '8"-P-5002-3A1', "pclass": "3A1", "chain": [(("eq", "C-5101", "N2"), [(240, 60), (550, 60)]), (("eq", "E-5103", "N3"), None)]},
+            {"id": "L503", "number": '8"-P-5003-3A1', "pclass": "3A1", "chain": [(("eq", "E-5103", "N4"), [(550, 195), (690, 195), (690, 140)]), (("eq", "D-5105", "N1"), None)]},
+            {"id": "L504", "number": '6"-P-5004-3A1', "pclass": "3A1", "chain": [(("eq", "D-5105", "N2"), []), (("opc", "OPC-52"), None)]},
+            {"id": "L515", "number": '6"-W-5015-1A1', "fluid": "CW", "pclass": "1A1", "chain": [(("opc", "OPC-57"), [(476, 190)]), (("eq", "E-5103", "N1"), None)]},
+            {"id": "L516", "number": '6"-W-5016-1A1', "fluid": "CW", "pclass": "1A1", "chain": [(("eq", "E-5103", "N2"), [(476, 60)]), (("opc", "OPC-58"), None)]},
+            {"id": "L505", "number": '4"-P-5005-3A1', "pclass": "3A1", "chain": [(("eq", "D-5105", "N3"), []), (("tee", "T501"), []), (("v", "HV-5195"), [(650, 300), (650, 330), (560, 330), (560, 300)]), (("eq", "P-5102A", "N1"), None)]},
+            {"id": "L513", "number": '4"-P-5013-3A1', "pclass": "3A1", "chain": [(("tee", "T501"), [(800, 390)]), (("v", "HV-5197"), [(650, 390), (650, 420), (560, 420), (560, 390)]), (("eq", "P-5102B", "N1"), None)]},
+            {"id": "L506", "number": '4"-P-5006-3A1', "pclass": "3A1", "chain": [(("eq", "P-5102A", "N2"), [(635, 300), (635, 270), (530, 270), (530, 300)]), (("v", "HV-5196"), []), (("tee", "T502"), [(440, 290)]), (("v", "FV-5151"), []), (("eq", "C-5101", "N4"), None)]},
+            {"id": "L514", "number": '4"-P-5014-3A1', "pclass": "3A1", "chain": [(("eq", "P-5102B", "N2"), [(635, 390), (635, 360), (530, 360), (530, 390)]), (("v", "HV-5198"), [(440, 390)]), (("tee", "T502"), None)]},
+            {"id": "L508", "number": '8"-P-5008-3A1', "pclass": "3A1", "chain": [(("eq", "C-5101", "N3"), [(240, 510)]), (("tee", "T503"), []), (("v", "HV-5199"), []), (("eq", "P-5103A", "N1"), None)]},
+            {"id": "L510", "number": '8"-P-5010-3A1', "pclass": "3A1", "chain": [(("tee", "T503"), [(290, 610)]), (("v", "HV-5201"), []), (("eq", "P-5103B", "N1"), None)]},
+            {"id": "L509", "number": '8"-P-5009-3A1', "pclass": "3A1", "chain": [(("eq", "P-5103A", "N2"), []), (("v", "HV-5200"), []), (("tee", "T504"), [(650, 470), (850, 470)]), (("eq", "E-5104", "N3"), None)]},
+            {"id": "L511", "number": '8"-P-5011-3A1', "pclass": "3A1", "chain": [(("eq", "P-5103B", "N2"), []), (("v", "HV-5202"), [(650, 610)]), (("tee", "T504"), None)]},
+            {"id": "L512", "number": '8"-P-5012-3A1', "pclass": "3A1", "chain": [(("eq", "E-5104", "N4"), [(850, 560)]), (("v", "HV-5204"), []), (("opc", "OPC-53"), None)]},
+            {"id": "L517", "number": '6"-W-5017-1A1', "fluid": "CW", "pclass": "1A1", "chain": [(("opc", "OPC-59"), [(776, 610)]), (("eq", "E-5104", "N1"), None)]},
+            {"id": "L518", "number": '6"-W-5018-1A1', "fluid": "CW", "pclass": "1A1", "chain": [(("eq", "E-5104", "N2"), [(776, 440)]), (("opc", "OPC-60"), None)]},
         ],
     )
 
 
 SHEET_BUILDERS = {
-    "200-PID-001": _build_sheet_001,
-    "200-PID-002": _build_sheet_002,
-    "200-PID-003": _build_sheet_003,
-    "200-PID-004": _build_sheet_004,
-    "200-PID-005": _build_sheet_005,
+    "510-PID-001": _build_sheet_001,
+    "510-PID-002": _build_sheet_002,
+    "510-PID-003": _build_sheet_003,
+    "510-PID-004": _build_sheet_004,
+    "510-PID-005": _build_sheet_005,
 }
 
 
 def generate_all_dexpi_sheets(out_dir: Path) -> list[Path]:
+    """Emit all 5 authoritative DEXPI 2.0.1 XML files (SVGs are authored by Kimi K3.1 Pro)."""
     out_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
     serializer = DexpiXmlSerializer()
@@ -937,8 +1066,7 @@ def generate_all_dexpi_sheets(out_dir: Path) -> list[Path]:
         model = builder()
         serializer.save(model, out_dir, sheet_no)
         xml_path = out_dir / f"{sheet_no}.xml"
-        reloaded = serializer.load(out_dir, sheet_no)
-        svg_path = out_dir / f"{sheet_no}.svg"
-        DrawDiagram(reloaded.diagram, padding=5.0, pretty=False).save_svg(sheet_no, str(svg_path))
-        written.extend([xml_path, svg_path])
+        # Round-trip sanity load to ensure valid DEXPI XML
+        serializer.load(out_dir, sheet_no)
+        written.append(xml_path)
     return written

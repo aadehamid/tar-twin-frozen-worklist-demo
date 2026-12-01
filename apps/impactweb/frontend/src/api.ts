@@ -100,6 +100,40 @@ export interface ReviewDecisionItem {
   decided_at: string;
 }
 
+export interface ScenarioConfig {
+  enterprise: string;
+  facility_id: string;
+  site: string;
+  unit_id: string;
+  unit_code: string;
+  unit: string;
+  event_id: string;
+  prior_event_id: string;
+  event_name: string;
+  ot_h2_tag: string;
+  planned_duration_days: number;
+  budget_target_usd: number;
+  ppc_lp_lpo_usd_per_day: number;
+  workshop_default_lpo_usd_per_day: number;
+  areas: string[];
+  sheets: string[];
+}
+
+export interface SupportingDocumentItem {
+  id: string;
+  filename: string;
+  title: string;
+  doc_type: "email" | "pdf" | "csv" | string;
+  category: string;
+  authored_by: string;
+  summary: string;
+  equipment_tags: string[];
+  work_request_ids: string[];
+  change_request_ids?: string[];
+  preview_text: string;
+  sha256?: string;
+}
+
 export interface WorkRequestItem {
   id: string;
   exercise_id: string;
@@ -115,6 +149,13 @@ export interface WorkRequestItem {
   ript_score: number;
   mandatory: boolean;
   requires_downtime?: boolean;
+  damage_mechanism?: string;
+  rbi_tier?: string;
+  nii_candidate?: boolean;
+  critical_path?: boolean;
+  ifc_gate_status?: string;
+  lookback_temp_repair_id?: string | null;
+  prior_tar_2025_hours?: number;
   estimate_hours: number;
   estimate_hours_by_craft: Record<string, number>;
   estimate_cost_usd: number;
@@ -262,6 +303,10 @@ export async function apiFetch<T>(
     throw new ApiError(resp.status, detail);
   }
   return (await resp.json()) as T;
+}
+
+export function documentFileUrl(filename: string): string {
+  return `${apiPrefix()}/api/v1/documents/${encodeURIComponent(filename)}`;
 }
 
 export async function loginDemoPersona(

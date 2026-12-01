@@ -60,7 +60,7 @@ def _accept_all_and_freeze(iw: TestClient, ta_hdr: dict[str, str], count: int = 
         headers=ta_hdr,
     )
     assert r_bulk.status_code == 201, r_bulk.text
-    r_frz = iw.post("/api/v1/freezes", json={"exercise_id": "EX-DEMO", "event_id": "TAR-200-2028"}, headers=ta_hdr)
+    r_frz = iw.post("/api/v1/freezes", json={"exercise_id": "EX-DEMO", "event_id": "TAR-5A-2028"}, headers=ta_hdr)
     assert r_frz.status_code == 201, r_frz.text
     return r_frz.json()["id"]
 
@@ -113,17 +113,17 @@ def test_baseline_readiness_gate_independent_of_freeze_and_reserved_slots(tmp_pa
     assert b2["frozen_match_rate"] >= 0.95
     assert b2["ready_for_use"] is True
 
-    # Post-freeze change CR moving WR-200-0001 to v2 with unmatchable equipment text MUST NOT alter frozen_match_rate!
+    # Post-freeze change CR moving WR-5A-0001 to v2 with unmatchable equipment text MUST NOT alter frozen_match_rate!
     r_cr = iw.post(
         "/api/v1/change-requests",
         json={
             "exercise_id": "EX-DEMO",
-            "request_id": "WR-200-0001",
+            "request_id": "WR-5A-0001",
             "change_type": "change",
             "mandatory": False,
             "hours_delta": 10,
             "cost_delta_usd": 2350,
-            "title": "Post-freeze text edit on WR-200-0001",
+            "title": "Post-freeze text edit on WR-5A-0001",
             "equipment_text": "unknown post freeze mystery asset",
             "reason": "Verify frozen version match snapshot stays pinned",
         },
@@ -148,14 +148,14 @@ def test_late_scope_simulation_fails_closed_on_missing_delete_target_and_resumes
     from simulate_late_scope import _find_delete_target, run_late_scope_simulation
 
     # 1. Fail-closed delete target lookup never deletes unrelated equipment
-    unrelated = [{"id": "WR-200-0001", "status": "candidate", "equipment_text": "E-201A", "title": "E-201A", "estimate_hours": 500}]
+    unrelated = [{"id": "WR-5A-0001", "status": "candidate", "equipment_text": "E-5101A", "title": "E-5101A", "estimate_hours": 500}]
     assert (
         _find_delete_target(
             unrelated,
-            equipment_tag="FL-201B",
+            equipment_tag="FL-5101B",
             abs_hours=180,
             used_ids=set(),
-            true_tag_by_request={"WR-200-0001": "E-201A"},
+            true_tag_by_request={"WR-5A-0001": "E-5101A"},
         )
         is None
     )
@@ -167,7 +167,7 @@ def test_late_scope_simulation_fails_closed_on_missing_delete_target_and_resumes
     _accept_all_and_freeze(iw, ta_hdr, count=200)
     assert twin.post("/api/v1/sync?exercise_id=EX-DEMO").status_code == 200
 
-    # Pre-create CR-200-001 as pending (simulating crash before decision)
+    # Pre-create CR-5A-001 as pending (simulating crash before decision)
     late_first = json.loads((REPO_ROOT / "data" / "scenario" / "late-scope.json").read_text(encoding="utf-8"))["scripted_changes"][0]
     r_pre = iw.post(
         "/api/v1/change-requests",
@@ -181,7 +181,7 @@ def test_late_scope_simulation_fails_closed_on_missing_delete_target_and_resumes
             "title": late_first["title"],
             "equipment_text": late_first["equipment_tag"],
             "source_group": late_first["source_group"],
-            "area": "200-C",
+            "area": "510-C",
             "evidence": f"[SIM:{late_first['change_id']}] Scripted checkpoint T-9.",
             "reason": late_first["reason"],
         },
@@ -263,7 +263,7 @@ def test_late_scope_simulation_and_kpis_and_unvalidated_value_panel(tmp_path: Pa
 
 
 def test_twin_delegated_write_through_full_contract_and_walkthrough_step7(tmp_path: Path):
-    """Covers docs/design.md section 5.8, section 9 contract checks, and walkthrough step 7 (C-201 N3)."""
+    """Covers docs/design.md section 5.8, section 9 contract checks, and walkthrough step 7 (C-5101 N3)."""
     iw, twin = _make_pair(tmp_path)
     ta_hdr = _login(iw, "ta.manager@demo.local")
     planner_hdr = _login(iw, "j.planner@demo.local")
@@ -272,11 +272,11 @@ def test_twin_delegated_write_through_full_contract_and_walkthrough_step7(tmp_pa
 
     assert twin.post("/api/v1/sync?exercise_id=EX-DEMO&use_ai=true").status_code == 200
 
-    # 1. Prefill for C-201 returns ENV-200-06 and shared context as plain text
-    pre = twin.get("/api/v1/change-requests/prefill?exercise_id=EX-DEMO&tag=C-201").json()
-    assert pre["equipment_tag"] == "C-201"
-    assert "ENV-200-06" in pre["shared_envelopes"]
-    assert "C-201" in pre["prefilled_reason"] and "ENV-200-06" in pre["prefilled_reason"]
+    # 1. Prefill for C-5101 returns ENV-510-06 and shared context as plain text
+    pre = twin.get("/api/v1/change-requests/prefill?exercise_id=EX-DEMO&tag=C-5101").json()
+    assert pre["equipment_tag"] == "C-5101"
+    assert "ENV-510-06" in pre["shared_envelopes"]
+    assert "C-5101" in pre["prefilled_reason"] and "ENV-510-06" in pre["prefilled_reason"]
     assert pre["frozen"] is False
     assert pre["twin_write_through"] is False
 
@@ -289,7 +289,7 @@ def test_twin_delegated_write_through_full_contract_and_walkthrough_step7(tmp_pa
         ).status_code
         == 200
     )
-    pre_on = twin.get("/api/v1/change-requests/prefill?exercise_id=EX-DEMO&tag=C-201").json()
+    pre_on = twin.get("/api/v1/change-requests/prefill?exercise_id=EX-DEMO&tag=C-5101").json()
     assert pre_on["twin_write_through"] is True
 
     c201_body = {
@@ -301,13 +301,13 @@ def test_twin_delegated_write_through_full_contract_and_walkthrough_step7(tmp_pa
         "risk_if_not_done": "Misses single-entry column window",
         "hours_delta": 140,
         "cost_delta_usd": 32900,
-        "title": "Add nozzle N3 on product stripper C-201 while column is open",
-        "equipment_text": "C-201 product stripper",
+        "title": "Add nozzle N3 on product stripper C-5101 while column is open",
+        "equipment_text": "C-5101 product stripper",
         "category": "Capital Tie-In",
         "driver": "operations",
         "source_group": "operations",
-        "area": "200-G",
-        "evidence": "Twin envelope ENV-200-06 and C-201 scaffold already active for tray work.",
+        "area": "510-G",
+        "evidence": "Twin envelope ENV-510-06 and C-5101 scaffold already active for tray work.",
         "reason": pre["prefilled_reason"],
     }
 
@@ -345,7 +345,7 @@ def test_twin_delegated_write_through_full_contract_and_walkthrough_step7(tmp_pa
         headers=planner_hdr,
     ).status_code == 422
 
-    # 7. Walkthrough step 7: J. Planner raises C-201 nozzle N3 from the Twin -> pending in IMPACT Web, raised_via="twin", 0 growth
+    # 7. Walkthrough step 7: J. Planner raises C-5101 nozzle N3 from the Twin -> pending in IMPACT Web, raised_via="twin", 0 growth
     r_raise = twin.post("/api/v1/change-requests/raise-from-twin", json=c201_body, headers=planner_hdr)
     assert r_raise.status_code == 201, r_raise.text
     cr = r_raise.json()
@@ -372,9 +372,9 @@ def test_twin_delegated_write_through_full_contract_and_walkthrough_step7(tmp_pa
     assert r_blocked.status_code == 403
 
     # Prefill still works read-only and reports twin_write_through == False for copyable fallback
-    pre_off = twin.get("/api/v1/change-requests/prefill?exercise_id=EX-DEMO&tag=C-201").json()
+    pre_off = twin.get("/api/v1/change-requests/prefill?exercise_id=EX-DEMO&tag=C-5101").json()
     assert pre_off["twin_write_through"] is False
-    assert "C-201" in pre_off["prefilled_reason"]
+    assert "C-5101" in pre_off["prefilled_reason"]
 
     # Planner can still raise directly in IMPACT Web with switch OFF (raised_via == "iw")
     r_direct = iw.post("/api/v1/change-requests", json=c201_body, headers=planner_hdr)
@@ -384,7 +384,7 @@ def test_twin_delegated_write_through_full_contract_and_walkthrough_step7(tmp_pa
     # TA Manager approves the earlier twin-raised CR even while switch is OFF -> sync -> growth rises by +140 hrs!
     r_approve = iw.post(
         f"/api/v1/change-requests/{cr['id']}/decide?exercise_id=EX-DEMO",
-        json={"decision": "approved", "reason": "Shared C-201 column window confirmed"},
+        json={"decision": "approved", "reason": "Shared C-5101 column window confirmed"},
         headers=ta_hdr,
     )
     assert r_approve.status_code == 200
@@ -455,7 +455,7 @@ def test_property_baseline_growth_equals_approved_deltas_only():
         crs = [
             {
                 "id": f"CR-PROP-{idx:03d}",
-                "request_id": None if ctype == "add" else f"WR-200-{idx + 1:04d}",
+                "request_id": None if ctype == "add" else f"WR-5A-{idx + 1:04d}",
                 "change_type": ctype,
                 "mandatory": mandatory,
                 "hours_delta": delta,

@@ -44,19 +44,37 @@ DEMO_USERS: list[tuple[str, str, str, str, str | None]] = [
 ]
 
 
+def _load_scenario_config(scenario_dir: Path) -> dict:
+    cfg_path = scenario_dir / "scenario-config.json"
+    if cfg_path.is_file():
+        return json.loads(cfg_path.read_text(encoding="utf-8"))
+    return {
+        "unit_id": "5A",
+        "unit": "Unit 5A Diesel Hydrotreater",
+        "event_id": "TAR-5A-2028",
+        "event_name": "Unit 5A Diesel Hydrotreater Turnaround 2028",
+        "functional_location_prefix": "REFA-U5A",
+        "site": "Pearland Refinery A (SITE-REF-A, synthetic)",
+    }
+
+
 def seed_cmms(session: Session, scenario_dir: Path) -> None:
     if session.exec(select(CmmsEquipment)).first() is not None:
         return
+    cfg = _load_scenario_config(scenario_dir)
+    floc_prefix = cfg.get("functional_location_prefix", "REFA-U5A")
+    unit_id = str(cfg.get("unit_id", "5A"))
+    unit_name = cfg.get("unit", "Unit 5A Diesel Hydrotreater")
     master = json.loads((scenario_dir / "equipment-master.json").read_text(encoding="utf-8"))
     plot = json.loads((scenario_dir / "plot-plan.json").read_text(encoding="utf-8"))
 
-    session.add(CmmsFunctionalLocation(code="DEMO-U200", description="Unit 200 Diesel Hydrotreater", parent=None))
+    session.add(CmmsFunctionalLocation(code=floc_prefix, description=unit_name, parent=None))
     for area in plot["areas"]:
         session.add(
             CmmsFunctionalLocation(
-                code=f"DEMO-U200-{area['code']}",
+                code=f"{floc_prefix}-{area['code']}",
                 description=f"Area {area['code']} {area['name']}",
-                parent="DEMO-U200",
+                parent=floc_prefix,
             )
         )
 
@@ -70,7 +88,7 @@ def seed_cmms(session: Session, scenario_dir: Path) -> None:
                 functional_location=eq["functional_location"],
                 area=eq["area"],
                 sheet=eq["sheet"],
-                unit="200",
+                unit=unit_id,
                 status="active",
                 operating_pressure_barg=eq["operating_pressure_barg"],
                 design_pressure_barg=eq["design_pressure_barg"],
@@ -89,7 +107,7 @@ def seed_cmms(session: Session, scenario_dir: Path) -> None:
                 area=psv["area"],
                 sheet=psv["sheet"],
                 parent_tag=psv["protects_tag"],
-                unit="200",
+                unit=unit_id,
                 status="active",
             )
         )
@@ -104,7 +122,7 @@ def seed_cmms(session: Session, scenario_dir: Path) -> None:
                 area=v["area"],
                 sheet=v["sheet"],
                 parent_tag=v["parent_equipment"],
-                unit="200",
+                unit=unit_id,
                 status="active",
             )
         )
@@ -119,7 +137,7 @@ def seed_cmms(session: Session, scenario_dir: Path) -> None:
                 area=inst["area"],
                 sheet=inst["sheet"],
                 parent_tag=inst["measures_tag"],
-                unit="200",
+                unit=unit_id,
                 status="active",
             )
         )
@@ -130,22 +148,27 @@ def seed_cmms(session: Session, scenario_dir: Path) -> None:
                 description=seg["description"],
                 equipment_class="piping",
                 shacl_class="PipingSegment",
-                functional_location=f"DEMO-U200-{seg['area']}-{seg['line_number']}",
+                functional_location=f"{floc_prefix}-{seg['area']}-{seg['line_number']}",
                 area=seg["area"],
                 sheet=seg["sheet"],
                 parent_tag=seg["parent_equipment"],
-                unit="200",
+                unit=unit_id,
                 status="active",
             )
         )
     for inact in master["inactive_or_external_tags"]:
+        eq_cls = (
+            "exchanger" if inact["tag"].startswith("E-")
+            else ("compressor" if inact["tag"].startswith("K-")
+                  else ("pump" if inact["tag"].startswith("P-") else "psv"))
+        )
         session.add(
             CmmsEquipment(
                 tag=inact["tag"],
                 description=inact["description"],
-                equipment_class="exchanger" if inact["tag"].startswith("E-") else ("pump" if inact["tag"].startswith("P-") else "psv"),
+                equipment_class=eq_cls,
                 shacl_class="Asset",
-                functional_location=f"DEMO-U{inact['unit']}-{inact['tag']}",
+                functional_location=f"REFA-U{inact['unit']}-{inact['tag']}",
                 area=f"{inact['unit']}-X",
                 sheet="",
                 unit=inact["unit"],
@@ -183,13 +206,14 @@ def seed_exercise_work_requests(
     exercise_id: str,
     starting_fixture: str = "seeded",
 ) -> None:
+    cfg = _load_scenario_config(scenario_dir)
     wl = json.loads((scenario_dir / "work-requests.json").read_text(encoding="utf-8"))
     event = TurnaroundEvent(
         id=wl["event_id"],
         exercise_id=exercise_id,
         site=wl["site"],
         unit=wl["unit"],
-        name="Unit 200 Diesel Hydrotreater Turnaround 2028",
+        name=cfg.get("event_name", "Unit 5A Diesel Hydrotreater Turnaround 2028"),
         planned_start="2028-10-01",
         duration_days=wl["planned_duration_days"],
         freeze_date="2027-10-01",
@@ -222,6 +246,14 @@ def seed_exercise_work_requests(
                 area=wr["area"],
                 ript_score=wr["ript_score"],
                 mandatory=wr["mandatory"],
+                requires_downtime=bool(wr.get("requires_downtime", True)),
+                damage_mechanism=wr.get("damage_mechanism", "API 571 General corrosion / mechanical wear"),
+                rbi_tier=wr.get("rbi_tier", "Medium"),
+                nii_candidate=bool(wr.get("nii_candidate", False)),
+                critical_path=bool(wr.get("critical_path", False)),
+                ifc_gate_status=wr.get("ifc_gate_status", "not_applicable"),
+                lookback_temp_repair_id=wr.get("lookback_temp_repair_id"),
+                prior_tar_2025_hours=wr.get("prior_tar_2025_hours"),
                 estimate_hours=wr["estimate_hours"],
                 estimate_hours_by_craft_json=json.dumps(wr["estimate_hours_by_craft"]),
                 estimate_cost_usd=wr["estimate_cost_usd"],
@@ -277,13 +309,14 @@ def seed_facilitator_emails(session: Session, *, auth_mode: str = "local") -> No
 
 
 def seed_demo_exercise(session: Session, scenario_dir: Path, *, auth_mode: str = "local") -> None:
+    cfg = _load_scenario_config(scenario_dir)
     seed_cmms(session, scenario_dir)
     seed_users(session)
     if session.get(Exercise, "EX-DEMO") is None:
         session.add(
             Exercise(
                 id="EX-DEMO",
-                name="TAR-200-2028 Scripted Demo",
+                name=f"{cfg.get('event_id', 'TAR-5A-2028')} Scripted Demo",
                 mode="demo",
                 starting_fixture="seeded",
                 clock_step="candidate_list",

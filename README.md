@@ -1,16 +1,23 @@
 # TAR digital twin: frozen work list demo
 
-A working demo of the 3.1 Frozen Work List MVP from the turnaround (TAR) digital twin proposal. It runs on synthetic data for a made-up diesel hydrotreater, Unit 200, and is built like production software so planners and architects see how the real system behaves.
+A working demo of the 3.1 Frozen Work List MVP from the turnaround (TAR) digital twin proposal. It runs on synthetic data for Pearland Petroleum Corporation (PPC) Refinery A Unit 5A (a fictional 60,000 BPSD diesel hydrotreater, `510`-series tags, `TAR-5A-2028`), and is built like production software so planners and architects see how the real system behaves.
 
 ## What the demo shows
 
-The 3.1 MVP ships five capabilities in release one. The demo walks through each of them in one flow:
+The 3.1 MVP ships five core capabilities plus six turnaround best-practice enhancements and a read-only Supporting Documents viewer. The demo walks through each of them in one flow:
 
-1. **Tag registry and match rate.** Scope items in IMPACT Web name their equipment in free text because a code freeze keeps IMPACT Web from adding a tag lookup. The twin resolves each item to a Unit 200 equipment tag, reports the match rate per site, area, and source group, and sends weak or AI-proposed matches to a review queue. A 7-step mapping trace shows every step from raw IMPACT Web text to the equipment in the twin.
-2. **IMPACT Web read, and optional change requests raised from the twin.** The twin reads each work request's description, driver, RIPT score, and estimate through IMPACT Web's public API. Every exercise starts with `twin_write_through` off (read-only), showing prefilled text to copy into IMPACT Web to match Release One. A facilitator or TA manager can turn the switch on to demo delegated raising after freeze: a planner raises a pending change request through IMPACT Web's own handler, and the DRB approves or rejects it in IMPACT Web. That is the only write. IMPACT Web checks the planner role, the freeze, and the switch. Write-through is a demo choice; the real write-back boundary stays open (see [D9](docs/decisions.md)).
-3. **Scope on the plant and natural-language exploration.** Jobs appear on a 2D plot plan, real DEXPI 2.0.1 P&ID SVGs, and an in-browser Relate WASM graph panel. Planners can also type plain-English questions into the native Explore command bar to highlight shared isolation envelopes, duplicates, clusters, or budget cut-line options directly on the workspace.
-4. **Shared-cost clusters and cut line by location.** Jobs sharing scaffold, isolation, or crane access are grouped so each shared setup is counted once. A budget slider ranks mandatory drivers first and shows above and below the cut line by location.
-5. **Frozen baseline and post-freeze growth.** Freeze happens in IMPACT Web. The twin snapshots the immutable baseline, tracks 3.1 readiness separately against the 95% match-rate gate, logs approved post-freeze adds and deletes in man-hours, and displays focus-area brief value assumptions labeled as unvalidated.
+1. **Tag registry and match rate.** Scope items in IMPACT Web name their equipment in free text because a code freeze keeps IMPACT Web from adding a tag lookup. The twin resolves each item to a Unit 5A (`510`-series) equipment tag, flags neighboring Pearland unit traps (`4A` FCC, `4B` HCU `K-201`, `5C` Reformer) and retired tags, reports the match rate per site, area, and source group, and sends weak or AI-proposed matches to a review queue. A 7-step mapping trace shows every step from raw IMPACT Web text to the equipment in the twin.
+2. **IMPACT Web read, and optional change requests raised from the twin.** The twin reads each work request's description, driver, RIPT score, API 580/581 RBI metadata, API 571 damage mechanism, T-18 capital IFC status, 2025 lookback repair lock, and estimate through IMPACT Web's public API. Every exercise starts with `twin_write_through` off (read-only), showing prefilled text to copy into IMPACT Web to match Release One. A facilitator or TA manager can turn the switch on to demo delegated raising after freeze: a planner raises a pending change request through IMPACT Web's own handler (with live One-In, One-Out discretionary offset suggestions), and the DRB approves or rejects it in IMPACT Web. That is the only write. IMPACT Web checks the planner role, the freeze, and the switch. Write-through is a demo choice; the real write-back boundary stays open (see [D9](docs/decisions.md)).
+3. **Scope on the plant, Supporting Documents, and natural-language exploration.** Jobs appear on a 2D plot plan, five interactive ISA 5.1 / ISO 10628-2 P&ID SVGs (`510-PID-001.svg` to `005.svg`) aligned to pyDEXPI 2.0.1 XML, and an in-browser Relate WASM graph panel. Both IMPACT Web and the Digital Twin include a read-only Supporting Documents viewer for Outlook `.eml` emails, engineering and inspection PDFs, the 2025 Phase 7 Lookback Report, and the 112-valve Master Blinds List. Planners can also type plain-English questions into the native Explore command bar to highlight shared isolation envelopes, duplicates, clusters, or budget cut-line options directly on the workspace.
+4. **Shared-cost clusters and cut line by location.** Jobs sharing scaffold, isolation, or crane access are grouped so each shared setup is counted once. A budget slider ranks mandatory drivers first, flags critical-path exposure (`R-5101`/`R-5102` catalyst reload at `$1,979,059/day` PPC LP LPO) and 2025 Lookback temporary-repair expiry locks (`TR-510-01` `510-P-0412` clamp, `TR-510-05` `C-5101` tray clip), and shows above and below the cut line by location.
+5. **Frozen baseline, Cold Eyes readiness, and post-freeze growth.** Freeze happens in IMPACT Web. The twin snapshots the immutable baseline, evaluates the 5-gate Cold Eyes pre-freeze checklist (tag match >= 95%, Downtime Test, lookback repairs locked, T-18 capital IFC verified, duplicates and bundles reviewed), compares 2028 scope against `TAR-5A-2025` man-hours, plots post-freeze growth against AP-Networks quartile bands (~19% industry average vs ~7% top quartile), and displays PPC Refinery A Pyomo LP economics (`$1,979,059/day`) alongside the unvalidated 3.1 focus-area brief assumptions.
+
+## Hybrid synthetic data generation split
+
+Synthetic scenario generation is split cleanly by responsibility (see [D18](docs/decisions.md)):
+
+- **Deterministic Python (`jobs/scenario/`):** Owns all structured, repeatable data (`seed=20280510`, verified in `data/scenario/manifest.json`): PPC Refinery A `EQ-07`/`WM-3` process physics, site-specific Pyomo LP LPO basis, `scenario-config.json`, equipment master, 2D plot plan, 6 isolation envelopes (112 boundary valves), 200 work requests, 29 late-scope items, 5 pyDEXPI 2.0.1 XML sheets, Master Blinds List CSV, and exercise fixtures.
+- **Kimi K3.1 Pro (`kimi-code/k3.1-pro`):** Owns all non-deterministic visual and unstructured artifacts (tracked in `data/scenario/kimi-manifest.json`): the 5 interactive ISA 5.1 / ISO 10628-2 P&ID SVGs (`510-PID-001.svg` to `005.svg`) preserving exact `<g id="...">` highlight wrappers, 4 Outlook `.eml` emails, and 5 engineering/inspection/governance PDFs grounded in the frozen Python JSON facts. Every Kimi artifact is validated automatically for XML validity, 100% `<g id>` parity, `filter.py` privacy compliance, and zero conflicting numbers or tags.
 
 ## Running the demo with one command
 
@@ -34,7 +41,7 @@ docker compose up --build
 
 - Landing page: `http://127.0.0.1:8000/`
 - IMPACT Web (system of record): `http://127.0.0.1:8000/impactweb/`
-- Unit 200 Digital Twin: `http://127.0.0.1:8000/twin/`
+- Unit 5A Digital Twin: `http://127.0.0.1:8000/twin/`
 
 To expose Neo4j Browser locally on `http://127.0.0.1:7474` without changing the hardened default stack, run:
 
@@ -58,7 +65,7 @@ Non-admin local demo accounts share password `demo-pass-2028` (when `DISABLE_DEM
 
 ### Running the scripted late-scope simulation
 
-After freezing `TAR-200-2028` in IMPACT Web, run the 29 scripted post-freeze changes (18 approved adds, 6 approved deletes, 5 rejected; +4,020 net man-hours) through IMPACT Web's public API and sync the twin:
+After freezing `TAR-5A-2028` in IMPACT Web, run the 29 scripted post-freeze changes (18 approved adds, 6 approved deletes, 5 rejected; +4,020 net man-hours) through IMPACT Web's public API and sync the twin:
 
 ```bash
 uv run --no-project --with httpx python jobs/simulate_late_scope.py \
@@ -80,7 +87,7 @@ apps/impactweb/     IMPACT Web API, CMMS module, React UI, and Dockerfile
 apps/twin/          Digital Twin API, Neo4j SHACL store, React UI (Relate WASM), and Dockerfile
 deploy/             Caddy reverse proxy config, landing page, and Neo4j + n10s + APOC Dockerfile
 jobs/               Scenario generator, DEXPI loader, matcher evaluator, late-scope simulator
-data/scenario/      Synthetic Unit 200 DEXPI sheets, plot plan, equipment master, work list, fixtures
+data/scenario/      Synthetic Unit 5A DEXPI XMLs, Kimi P&ID SVGs, documents, plot plan, work list, fixtures
 specs/              SHACL shapes and Quint workflow specifications
 scripts/            Validation checks, paired backup/restore, deploy, and project memory helpers
 tests/              Unit, contract, Hypothesis property, Neo4j integration, and Playwright E2E tests
@@ -115,7 +122,7 @@ See [docs/hosting.md](docs/hosting.md) for the 4 GB exe.dev VM layout, security 
 
 ## Ground rules
 
-- **Synthetic data only.** Unit 200 tags, equipment, personas, costs, and hours are invented.
+- **Synthetic data only.** Unit 5A (Pearland Petroleum Corporation Refinery A) tags, equipment, personas, documents, costs, and hours are invented. Real companies, consultancies, real refinery sites, and real people remain blocked by `filter.py`.
 - **Write-through is demo only.** IMPACT Web stays the system of record ([D9](docs/decisions.md)).
 - **Value figures are unvalidated assumptions.** Focus-area brief defaults are labeled as unvalidated everywhere they appear.
 - **Release-one scope.** Work packages (4.1) and execution plan/logistics (4.2) are reserved as null schema slots only.

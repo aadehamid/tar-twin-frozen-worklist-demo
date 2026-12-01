@@ -13,7 +13,7 @@ export const TwinGuideModal: React.FC<TwinGuideModalProps> = ({ onClose, onJumpV
       title: "See turnaround scope as a map, not a spreadsheet",
       owner: "Discipline Planner / TAR Manager",
       detail:
-        "Start on Plot plan or P&ID to see all 200 IMPACT Web work requests placed on Unit 200 equipment and isolation envelopes (ENV-200-01 to ENV-200-06). Click any asset to inspect active jobs and jump to its P&ID or Graph.",
+        "Start on Plot plan or P&ID to see all 200 IMPACT Web work requests placed on Unit 5A equipment and isolation envelopes (ENV-510-01 to ENV-510-06). Click any asset to inspect active jobs and jump to its P&ID or Graph.",
       view: "plot",
       cta: "Open Plot plan",
     },
@@ -61,7 +61,7 @@ export const TwinGuideModal: React.FC<TwinGuideModalProps> = ({ onClose, onJumpV
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "1rem", marginBottom: "0.75rem" }}>
           <div>
             <h2 className="panel-heading" style={{ marginBottom: "0.2rem" }}>
-              Unit 200 Digital Twin: 3.1 Frozen Work List guide
+              Unit 5A Digital Twin: 3.1 Frozen Work List guide
             </h2>
             <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ink-secondary)" }}>
               IMPACT Web owns work requests, DRB approvals, and the scope freeze. The Digital Twin reads from IMPACT Web and adds spatial, relational, matching, and cut-line context.

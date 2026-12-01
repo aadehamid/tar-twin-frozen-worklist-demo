@@ -30,6 +30,7 @@ interface PlotPlanViewProps {
   onOpenGraph: (tag: string) => void;
   onOpenTrace: (requestId: string) => void;
   onRaiseChangeRequest: (tag: string) => void;
+  onOpenDocuments?: (tag: string) => void;
 }
 
 const SCALE = 8; // 120m x 80m -> 960 x 640 SVG units
@@ -50,6 +51,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
   onOpenGraph,
   onOpenTrace,
   onRaiseChangeRequest,
+  onOpenDocuments,
 }) => {
   const svgRef = useRef<SVGSVGElement>(null);
   const gRef = useRef<SVGGElement>(null);
@@ -192,7 +194,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
   const activeJobs = activeEq ? jobsByTag.get(activeEq.tag) ?? [] : [];
 
   if (!plotPlan) {
-    return <div className="surface-panel">Loading Unit 200 plot plan...</div>;
+    return <div className="surface-panel">Loading Unit 5A plot plan...</div>;
   }
 
   const widthPx = plotPlan.width_m * SCALE;
@@ -203,7 +205,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
     <div>
       <div className="view-header">
         <div>
-          <h1 className="view-title">Unit 200 plot plan</h1>
+          <h1 className="view-title">Unit 5A plot plan</h1>
           <p className="view-subtitle">
             Diesel hydrotreater 2D layout (120 m by 80 m) showing all 32 major equipment tags, seven process areas, and synced turnaround scope.
           </p>
@@ -301,7 +303,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
             ref={svgRef}
             className="plot-svg"
             viewBox={`0 0 ${widthPx} ${heightPx}`}
-            aria-label="Unit 200 2D plot plan"
+            aria-label="Unit 5A 2D plot plan"
           >
             <g ref={gRef}>
               {/* Engineering grid */}
@@ -500,6 +502,11 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
                 <button type="button" onClick={() => onRaiseChangeRequest(activeEq.tag)}>
                   Raise change request
                 </button>
+                {onOpenDocuments && (
+                  <button type="button" className="btn-subtle" onClick={() => onOpenDocuments(activeEq.tag)}>
+                    Supporting docs
+                  </button>
+                )}
               </div>
 
               <hr className="section-divider" />

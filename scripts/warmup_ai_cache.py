@@ -19,16 +19,16 @@ import urllib.request
 
 
 STARTER_EXPLORE_QUERIES = [
-    "What shares isolation envelope ENV-200-02 with E-201B?",
+    "What shares isolation envelope ENV-510-02 with E-5101B?",
     "Show all duplicate work requests and overlap hours",
     "What drops below a $20M budget cut line?",
     "Show unmatched work requests and wrong-unit findings",
 ]
 
 STARTER_GRAPH_TARGETS = [
-    ("equipment_neighborhood", "E-201B", "plot"),
-    ("envelope_subgraph", "ENV-200-02", "pid"),
-    ("equipment_neighborhood", "C-201", "plot"),
+    ("equipment_neighborhood", "E-5101B", "plot"),
+    ("envelope_subgraph", "ENV-510-02", "pid"),
+    ("equipment_neighborhood", "C-5101", "plot"),
 ]
 
 
