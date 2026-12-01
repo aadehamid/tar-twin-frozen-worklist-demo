@@ -72,6 +72,7 @@ jobs:
             --with pydexpi==2.1.0 --with lxml --with pydantic --with pyshacl --with rdflib `
             --with fastapi --with sqlmodel --with httpx --with rapidfuzz --with hypothesis --with pytest `
             python -m pytest -p no:cacheprovider -v `
+            tests/test_ppc_unit5a_alignment.py `
             tests/test_pr_d_local_laptop_profile.py `
             tests/test_pr_e_slide_alignment.py `
             tests/test_pr_a_realism_roles_cache.py `
@@ -184,9 +185,15 @@ jobs:
           assert s_kpi == 200 and kpi["twin_write_through"] is False
           assert kpi["confirmed_shared_hours_saved"] == int(first["shared_hours"])
 
-          s_ctx, ctx_txt = req("http://127.0.0.1:8000/twin/api/v1/plant/equipment/E-201B/context?exercise_id=EX-DEMO")
+          s_ctx, ctx_txt = req("http://127.0.0.1:8000/twin/api/v1/plant/equipment/E-5101B/context?exercise_id=EX-DEMO")
           ctx = json.loads(ctx_txt)
           assert s_ctx == 200 and ctx["p6_schedule_history"]["provenance"] == "SYNTHETIC"
+          s_docs, docs_txt = req("http://127.0.0.1:8000/twin/api/v1/documents")
+          assert s_docs == 200 and len(json.loads(docs_txt)) >= 10
+          s_svg, svg_txt = req("http://127.0.0.1:8000/twin/api/v1/plant/sheets/510-PID-002.svg")
+          assert s_svg == 200 and 'id="E_5101B"' in svg_txt
+          assert kpi["scope_growth_benchmark"]["ppc_lp_lpo_usd_per_day"] == 1979059
+          assert kpi["cold_eyes_checklist"]["total_gates"] == 5
 
           # 4. Warmup script against live Caddy edge
           subprocess.run(

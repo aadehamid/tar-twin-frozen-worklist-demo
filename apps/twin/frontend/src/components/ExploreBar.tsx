@@ -65,7 +65,7 @@ export const ExploreBar: React.FC<ExploreBarProps> = ({
   };
 
   return (
-    <section className="explore-bar" aria-label="Unit 200 natural language explorer">
+    <section className="explore-bar" aria-label="Unit 5A natural language explorer">
       <div className="explore-bar-inner">
         <form className="explore-form" onSubmit={handleSubmit}>
           <div className="explore-input-wrap">
@@ -73,8 +73,8 @@ export const ExploreBar: React.FC<ExploreBarProps> = ({
               ref={inputRef}
               type="text"
               className="explore-input"
-              aria-label="Explore Unit 200 in plain English"
-              placeholder="Explore Unit 200: shared isolation on E-201B, duplicates, $20M cut line, C-201 bundles, area 200-C..."
+              aria-label="Explore Unit 5A in plain English"
+              placeholder="Explore Unit 5A: shared isolation on E-5101B, duplicates, $20M cut line, C-5101 bundles, area 510-C..."
               value={query}
               onChange={(e) => onQueryChange(e.target.value)}
             />

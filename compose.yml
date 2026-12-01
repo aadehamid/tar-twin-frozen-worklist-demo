@@ -1,4 +1,4 @@
-# Unit 200 Frozen Work List Digital Twin Demo stack (docs/hosting.md sections 1-3).
+# Unit 5A Frozen Work List Digital Twin Demo stack (docs/hosting.md sections 1-3).
 # Only `edge` runs in host network mode (127.0.0.1:8000).
 # `impactweb` (127.0.0.1:18001) and `twin` (127.0.0.1:18002) sit outside exe.dev's 3000-9999 proxy range.
 # `postgres` and `neo4j` publish zero host ports.

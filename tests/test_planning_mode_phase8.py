@@ -56,7 +56,7 @@ def _create_planning_ex(
     iw: TestClient,
     fac_hdr: dict[str, str],
     *,
-    name: str = "Unit 200 Rehearsal",
+    name: str = "Unit 5A Rehearsal",
     starting_fixture: str = "seeded",
     ex_id: str | None = None,
 ) -> str:
@@ -126,15 +126,15 @@ def test_role_phase_permission_matrix_and_own_group_and_drb_recommendations(tmp_
 
     wr_body = {
         "exercise_id": eid,
-        "event_id": "TAR-200-2028",
-        "title": "Synthetic E-201B nozzle weld check",
-        "description": "Synthetic thickness inspection on E-201B channel nozzle",
-        "equipment_text": "E-201B",
+        "event_id": "TAR-5A-2028",
+        "title": "Synthetic E-5101B nozzle weld check",
+        "description": "Synthetic thickness inspection on E-5101B channel nozzle",
+        "equipment_text": "E-5101B",
         "category": "Exchanger bundle work",
         "work_type_label": "BundlePull",
         "driver": "inspection",
         "source_group": "fixed_equipment",
-        "area": "200-A",
+        "area": "510-A",
         "ript_score": 16,
         "mandatory": False,
         "estimate_hours_by_craft": {"boilermaker": 40},
@@ -248,7 +248,7 @@ def test_role_phase_permission_matrix_and_own_group_and_drb_recommendations(tmp_
     assert wr_after["drb_final_decision"] == "accept"
 
     # Freeze refused in drb step -> must advance clock to freeze step first!
-    assert iw.post("/api/v1/freezes", json={"exercise_id": eid, "event_id": "TAR-200-2028"}, headers=ta).status_code == 409
+    assert iw.post("/api/v1/freezes", json={"exercise_id": eid, "event_id": "TAR-5A-2028"}, headers=ta).status_code == 409
 
     # Clock cannot move backwards and cannot skip past freeze while unfrozen
     assert iw.post(f"/api/v1/exercises/{eid}/clock", json={"target_step": "challenge"}, headers=fac).status_code == 409
@@ -258,8 +258,8 @@ def test_role_phase_permission_matrix_and_own_group_and_drb_recommendations(tmp_
     assert iw.post(f"/api/v1/exercises/{eid}/clock", json={"target_step": "freeze"}, headers=fac).status_code == 200
     assert iw.get(f"/api/v1/exercises/{eid}", headers=fac).json()["frozen"] is False
     # Facilitator cannot freeze; TA manager freezes
-    assert iw.post("/api/v1/freezes", json={"exercise_id": eid, "event_id": "TAR-200-2028"}, headers=fac).status_code == 403
-    frz = iw.post("/api/v1/freezes", json={"exercise_id": eid, "event_id": "TAR-200-2028"}, headers=ta)
+    assert iw.post("/api/v1/freezes", json={"exercise_id": eid, "event_id": "TAR-5A-2028"}, headers=fac).status_code == 403
+    frz = iw.post("/api/v1/freezes", json={"exercise_id": eid, "event_id": "TAR-5A-2028"}, headers=ta)
     assert frz.status_code == 201 and frz.json()["item_count"] == 1
 
     # Now clock can advance past freeze to t_minus_9
@@ -291,19 +291,19 @@ def test_membership_changes_immediate_and_multi_exercise_isolation(tmp_path: Pat
     )
     assert r_ch.status_code in {200, 201}
 
-    # Edit WR-200-0001 in EX-ISO-1 succeeds; in EX-ISO-2 fails immediately (403)
-    assert iw.patch(f"/api/v1/work-requests/WR-200-0001?exercise_id={ex1}", json={"version": 1, "ript_score": 24}, headers=pl).status_code == 200
-    assert iw.patch(f"/api/v1/work-requests/WR-200-0001?exercise_id={ex2}", json={"version": 1, "ript_score": 24}, headers=pl).status_code == 403
+    # Edit WR-5A-0001 in EX-ISO-1 succeeds; in EX-ISO-2 fails immediately (403)
+    assert iw.patch(f"/api/v1/work-requests/WR-5A-0001?exercise_id={ex1}", json={"version": 1, "ript_score": 24}, headers=pl).status_code == 200
+    assert iw.patch(f"/api/v1/work-requests/WR-5A-0001?exercise_id={ex2}", json={"version": 1, "ript_score": 24}, headers=pl).status_code == 403
 
-    # EX-ISO-2 WR-200-0001 is completely untouched (still version 1)
-    assert iw.get(f"/api/v1/work-requests/WR-200-0001?exercise_id={ex1}", headers=fac).json()["version"] == 2
-    assert iw.get(f"/api/v1/work-requests/WR-200-0001?exercise_id={ex2}", headers=fac).json()["version"] == 1
+    # EX-ISO-2 WR-5A-0001 is completely untouched (still version 1)
+    assert iw.get(f"/api/v1/work-requests/WR-5A-0001?exercise_id={ex1}", headers=fac).json()["version"] == 2
+    assert iw.get(f"/api/v1/work-requests/WR-5A-0001?exercise_id={ex2}", headers=fac).json()["version"] == 1
 
     # Sync both into Twin and confirm complete isolation (scope items, Cypher export, cut line)
     assert twin.post(f"/api/v1/sync?exercise_id={ex1}", headers=fac).status_code == 200
     assert twin.post(f"/api/v1/sync?exercise_id={ex2}", headers=fac).status_code == 200
-    assert twin.get(f"/api/v1/scope-items/WR-200-0001?exercise_id={ex1}").json()["version"] == 2
-    assert twin.get(f"/api/v1/scope-items/WR-200-0001?exercise_id={ex2}").json()["version"] == 1
+    assert twin.get(f"/api/v1/scope-items/WR-5A-0001?exercise_id={ex1}").json()["version"] == 2
+    assert twin.get(f"/api/v1/scope-items/WR-5A-0001?exercise_id={ex2}").json()["version"] == 1
 
     cy1 = twin.get(f"/api/v1/graph/export.cypher?exercise_id={ex1}").text
     cy2 = twin.get(f"/api/v1/graph/export.cypher?exercise_id={ex2}").text
@@ -367,8 +367,8 @@ def test_library_and_custom_injects_phase_gates_idempotency_and_synthetic_filter
         json={
             "inject_id": "CUST-OK-1",
             "custom": True,
-            "title": "Synthetic Unit 200 crane availability notice",
-            "description": "Mobile crane window narrowed to days 8 to 14 on synthetic Unit 200.",
+            "title": "Synthetic Unit 5A crane availability notice",
+            "description": "Mobile crane window narrowed to days 8 to 14 on synthetic Unit 5A.",
             "allowed_phases": ["candidate_list"],
             "action_kind": "note",
         },
@@ -383,18 +383,18 @@ def test_library_and_custom_injects_phase_gates_idempotency_and_synthetic_filter
     assert iw.post(f"/api/v1/exercises/{eid}/injects", json={"inject_id": "INJ-DEFER-STRIPPER"}, headers=fac).status_code == 201
     assert iw.post(f"/api/v1/exercises/{eid}/injects", json={"inject_id": "INJ-HOTWORK-CLASH"}, headers=fac).status_code == 201
 
-    # Advance to drb -> accept WR-200-0001 -> advance to freeze -> freeze -> apply INJ-UT-THINNING
+    # Advance to drb -> accept WR-5A-0001 -> advance to freeze -> freeze -> apply INJ-UT-THINNING
     assert iw.post(f"/api/v1/exercises/{eid}/clock", json={"target_step": "drb"}, headers=fac).status_code == 200
     assert (
         iw.post(
-            f"/api/v1/work-requests/WR-200-0001/decisions?exercise_id={eid}",
+            f"/api/v1/work-requests/WR-5A-0001/decisions?exercise_id={eid}",
             json={"stage": "drb", "kind": "final", "decision": "accept", "reason": "Accept"},
             headers=ta,
         ).status_code
         == 201
     )
     assert iw.post(f"/api/v1/exercises/{eid}/clock", json={"target_step": "freeze"}, headers=fac).status_code == 200
-    assert iw.post("/api/v1/freezes", json={"exercise_id": eid, "event_id": "TAR-200-2028"}, headers=ta).status_code == 201
+    assert iw.post("/api/v1/freezes", json={"exercise_id": eid, "event_id": "TAR-5A-2028"}, headers=ta).status_code == 201
     assert iw.post(f"/api/v1/exercises/{eid}/clock", json={"target_step": "t_minus_9"}, headers=fac).status_code == 200
     r_ut = iw.post(f"/api/v1/exercises/{eid}/injects", json={"inject_id": "INJ-UT-THINNING"}, headers=fac)
     assert r_ut.status_code == 201
@@ -412,8 +412,8 @@ def test_reset_bumps_epoch_archives_log_refuses_stale_ops_and_isolates_others(tm
     ex2 = _create_planning_ex(iw, fac, name="Untouched Peer", starting_fixture="partial", ex_id="EX-RST-2")
 
     # Mutate both ex1 and ex2, and sync all three (including EX-DEMO)
-    assert iw.patch(f"/api/v1/work-requests/WR-200-0001?exercise_id={ex1}", json={"version": 1, "ript_score": 25}, headers=pl).status_code == 200
-    assert iw.patch(f"/api/v1/work-requests/WR-200-0001?exercise_id={ex2}", json={"version": 1, "ript_score": 23}, headers=pl).status_code == 200
+    assert iw.patch(f"/api/v1/work-requests/WR-5A-0001?exercise_id={ex1}", json={"version": 1, "ript_score": 25}, headers=pl).status_code == 200
+    assert iw.patch(f"/api/v1/work-requests/WR-5A-0001?exercise_id={ex2}", json={"version": 1, "ript_score": 23}, headers=pl).status_code == 200
     assert iw.post(f"/api/v1/exercises/{ex1}/clock", json={"target_step": "challenge"}, headers=fac).status_code == 200
 
     assert twin.post("/api/v1/sync?exercise_id=EX-DEMO").status_code == 200
@@ -432,7 +432,7 @@ def test_reset_bumps_epoch_archives_log_refuses_stale_ops_and_isolates_others(tm
 
     # Stale write with old epoch header is refused with 409
     stale_patch = iw.patch(
-        f"/api/v1/work-requests/WR-200-0001?exercise_id={ex1}",
+        f"/api/v1/work-requests/WR-5A-0001?exercise_id={ex1}",
         json={"version": 1, "ript_score": 22},
         headers={**pl, "X-Exercise-Epoch": "1"},
     )
@@ -445,11 +445,11 @@ def test_reset_bumps_epoch_archives_log_refuses_stale_ops_and_isolates_others(tm
     # Fresh Twin sync picks up epoch=2 and wipes pre-reset state cleanly
     ok_sync = twin.post(f"/api/v1/sync?exercise_id={ex1}", headers=fac)
     assert ok_sync.status_code == 200
-    assert twin.get(f"/api/v1/scope-items/WR-200-0001?exercise_id={ex1}").json()["version"] == 1
+    assert twin.get(f"/api/v1/scope-items/WR-5A-0001?exercise_id={ex1}").json()["version"] == 1
 
     # Peer exercise EX-RST-2 and EX-DEMO are completely untouched!
-    assert iw.get(f"/api/v1/work-requests/WR-200-0001?exercise_id={ex2}", headers=fac).json()["version"] == 2
-    assert twin.get(f"/api/v1/scope-items/WR-200-0001?exercise_id={ex2}").json()["version"] == 2
+    assert iw.get(f"/api/v1/work-requests/WR-5A-0001?exercise_id={ex2}", headers=fac).json()["version"] == 2
+    assert twin.get(f"/api/v1/scope-items/WR-5A-0001?exercise_id={ex2}").json()["version"] == 2
     assert len(twin.get("/api/v1/scope-items?exercise_id=EX-DEMO").json()) == 200
 
 
@@ -470,20 +470,20 @@ def test_rules_only_default_in_planning_mode_and_debrief_numbers_and_cut_line_co
     assert sr0.status_code == 200
     assert sr0.json()["ai_used"] is False
 
-    # Add 2 synthetic work requests on E-201B (exact tag) and an unresolved tag, so freeze is below 95% (50%)
+    # Add 2 synthetic work requests on E-5101B (exact tag) and an unresolved tag, so freeze is below 95% (50%)
     r_a = iw.post(
         "/api/v1/work-requests",
         json={
             "exercise_id": eid,
-            "event_id": "TAR-200-2028",
-            "title": "Pull E-201B tube bundle",
-            "description": "Synthetic bundle pull on E-201B",
-            "equipment_text": "E-201B",
+            "event_id": "TAR-5A-2028",
+            "title": "Pull E-5101B tube bundle",
+            "description": "Synthetic bundle pull on E-5101B",
+            "equipment_text": "E-5101B",
             "category": "Exchanger bundle work",
             "work_type_label": "BundlePull",
             "driver": "inspection",
             "source_group": "fixed_equipment",
-            "area": "200-A",
+            "area": "510-A",
             "ript_score": 20,
             "mandatory": True,
             "estimate_hours_by_craft": {"boilermaker": 100},
@@ -494,7 +494,7 @@ def test_rules_only_default_in_planning_mode_and_debrief_numbers_and_cut_line_co
         "/api/v1/work-requests",
         json={
             "exercise_id": eid,
-            "event_id": "TAR-200-2028",
+            "event_id": "TAR-5A-2028",
             "title": "Unresolved area cleanup task",
             "description": "Synthetic unresolved equipment reference",
             "equipment_text": "untagged east piping rack",
@@ -502,7 +502,7 @@ def test_rules_only_default_in_planning_mode_and_debrief_numbers_and_cut_line_co
             "work_type_label": "ValveOverhaul",
             "driver": "reliability",
             "source_group": "fixed_equipment",
-            "area": "200-A",
+            "area": "510-A",
             "ript_score": 12,
             "mandatory": False,
             "estimate_hours_by_craft": {"pipefitter": 80},
@@ -545,7 +545,7 @@ def test_rules_only_default_in_planning_mode_and_debrief_numbers_and_cut_line_co
 
     # Freeze below 95% match gate succeeds; Twin marks ready_for_use=False
     assert iw.post(f"/api/v1/exercises/{eid}/clock", json={"target_step": "freeze"}, headers=fac).status_code == 200
-    assert iw.post("/api/v1/freezes", json={"exercise_id": eid, "event_id": "TAR-200-2028"}, headers=ta).status_code == 201
+    assert iw.post("/api/v1/freezes", json={"exercise_id": eid, "event_id": "TAR-5A-2028"}, headers=ta).status_code == 201
     assert twin.post(f"/api/v1/sync?exercise_id={eid}", headers=fac).status_code == 200
     bl = twin.get(f"/api/v1/baseline?exercise_id={eid}").json()
     assert bl["frozen"] is True and bl["frozen_match_rate"] == 0.5 and bl["ready_for_use"] is False
@@ -626,15 +626,15 @@ def test_hypothesis_debrief_growth_equals_sum_over_approved_events(tmp_path_fact
         "/api/v1/work-requests",
         json={
             "exercise_id": eid,
-            "event_id": "TAR-200-2028",
-            "title": "Hyp E-201B base job",
+            "event_id": "TAR-5A-2028",
+            "title": "Hyp E-5101B base job",
             "description": "Synthetic base job",
-            "equipment_text": "E-201B",
+            "equipment_text": "E-5101B",
             "category": "Exchanger bundle work",
             "work_type_label": "BundlePull",
             "driver": "inspection",
             "source_group": "fixed_equipment",
-            "area": "200-A",
+            "area": "510-A",
             "ript_score": 18,
             "mandatory": True,
             "estimate_hours_by_craft": {"boilermaker": 200},
@@ -645,7 +645,7 @@ def test_hypothesis_debrief_growth_equals_sum_over_approved_events(tmp_path_fact
     iw.post(f"/api/v1/exercises/{eid}/clock", json={"target_step": "drb"}, headers=fac)
     iw.post(f"/api/v1/work-requests/{wr_id}/decisions?exercise_id={eid}", json={"stage": "drb", "kind": "final", "decision": "accept", "reason": "Accept"}, headers=ta)
     iw.post(f"/api/v1/exercises/{eid}/clock", json={"target_step": "freeze"}, headers=fac)
-    iw.post("/api/v1/freezes", json={"exercise_id": eid, "event_id": "TAR-200-2028"}, headers=ta)
+    iw.post("/api/v1/freezes", json={"exercise_id": eid, "event_id": "TAR-5A-2028"}, headers=ta)
     iw.post(f"/api/v1/exercises/{eid}/clock", json={"target_step": "t_minus_9"}, headers=fac)
 
     exp_mand = 0
@@ -704,15 +704,15 @@ def test_quint_planning_mode_replay_concurrent_editors_and_invariants(tmp_path: 
         "/api/v1/work-requests",
         json={
             "exercise_id": ex1,
-            "event_id": "TAR-200-2028",
-            "title": "Quint E-201A inspection",
+            "event_id": "TAR-5A-2028",
+            "title": "Quint E-5101A inspection",
             "description": "Synthetic replay item",
-            "equipment_text": "E-201A",
+            "equipment_text": "E-5101A",
             "category": "Exchanger bundle work",
             "work_type_label": "BundlePull",
             "driver": "inspection",
             "source_group": "fixed_equipment",
-            "area": "200-A",
+            "area": "510-A",
             "ript_score": 15,
             "mandatory": False,
             "estimate_hours_by_craft": {"boilermaker": 40},
@@ -733,7 +733,7 @@ def test_quint_planning_mode_replay_concurrent_editors_and_invariants(tmp_path: 
 
     # Freeze excludes stale item (0 items copied); ex2 remains completely untouched at candidate_list!
     iw.post(f"/api/v1/exercises/{ex1}/clock", json={"target_step": "freeze"}, headers=fac)
-    frz = iw.post("/api/v1/freezes", json={"exercise_id": ex1, "event_id": "TAR-200-2028"}, headers=ta)
+    frz = iw.post("/api/v1/freezes", json={"exercise_id": ex1, "event_id": "TAR-5A-2028"}, headers=ta)
     assert frz.status_code == 201 and frz.json()["item_count"] == 0
     assert iw.get(f"/api/v1/exercises/{ex2}", headers=fac).json()["clock_step"] == "candidate_list"
     assert iw.get(f"/api/v1/exercises/{ex2}", headers=fac).json()["frozen"] is False
@@ -775,7 +775,7 @@ def test_codex_review_guardrails_per_exercise_facilitator_required_epoch_and_tag
     # 2. Planning-mode writes MUST send X-Exercise-Epoch; omitting it is refused with 409!
     assert (
         iw.patch(
-            f"/api/v1/work-requests/WR-200-0001?exercise_id={ex_b}",
+            f"/api/v1/work-requests/WR-5A-0001?exercise_id={ex_b}",
             json={"version": 1, "ript_score": 21},
             headers=pl_no_epoch,
         ).status_code
@@ -783,7 +783,7 @@ def test_codex_review_guardrails_per_exercise_facilitator_required_epoch_and_tag
     )
     assert (
         iw.patch(
-            f"/api/v1/work-requests/WR-200-0001?exercise_id={ex_b}",
+            f"/api/v1/work-requests/WR-5A-0001?exercise_id={ex_b}",
             json={"version": 1, "ript_score": 21},
             headers=pl_epoch1,
         ).status_code
@@ -791,12 +791,12 @@ def test_codex_review_guardrails_per_exercise_facilitator_required_epoch_and_tag
     )
 
     # 3. Synthetic-data filter blocks non-synthetic plant tag patterns across work requests, comments, and custom injects!
-    for bad_tag in ("CDU-1201", "E-4105A", "1200-P-4501"):
+    for bad_tag in ("CDU-1201", "E-4105A", "1510-P-4501"):
         r_wr = iw.post(
             "/api/v1/work-requests",
             json={
                 "exercise_id": ex_b,
-                "event_id": "TAR-200-2028",
+                "event_id": "TAR-5A-2028",
                 "title": f"Inspect {bad_tag} shell",
                 "description": f"Real-looking tag {bad_tag} must be blocked",
                 "equipment_text": bad_tag,
@@ -804,7 +804,7 @@ def test_codex_review_guardrails_per_exercise_facilitator_required_epoch_and_tag
                 "work_type_label": "BundlePull",
                 "driver": "inspection",
                 "source_group": "fixed_equipment",
-                "area": "200-A",
+                "area": "510-A",
                 "ript_score": 15,
                 "mandatory": False,
                 "estimate_hours_by_craft": {"boilermaker": 40},
@@ -831,7 +831,7 @@ def test_codex_review_guardrails_per_exercise_facilitator_required_epoch_and_tag
     assert iw.post(f"/api/v1/exercises/{ex_b}/clock", json={"target_step": "challenge"}, headers=global_fac).status_code == 200
     assert (
         iw.post(
-            f"/api/v1/work-requests/WR-200-0001/comments?exercise_id={ex_b}",
+            f"/api/v1/work-requests/WR-5A-0001/comments?exercise_id={ex_b}",
             json={"body": "Cross-check with real unit tag FCC-401"},
             headers=pl_epoch1,
         ).status_code

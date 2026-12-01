@@ -416,13 +416,70 @@ export interface KnockOnWarning {
   message: string;
 }
 
+export interface SupportingDocumentItem {
+  id: string;
+  filename: string;
+  title: string;
+  doc_type: "email" | "pdf" | "csv" | string;
+  category: string;
+  authored_by: string;
+  summary: string;
+  equipment_tags: string[];
+  work_request_ids: string[];
+  change_request_ids?: string[];
+  preview_text: string;
+  sha256?: string;
+}
+
+export interface ScenarioConfig {
+  enterprise: string;
+  facility_id: string;
+  site: string;
+  unit_id: string;
+  unit_code: string;
+  unit: string;
+  event_id: string;
+  prior_event_id: string;
+  event_name: string;
+  ot_h2_tag: string;
+  planned_duration_days: number;
+  budget_target_usd: number;
+  ppc_lp_lpo_usd_per_day: number;
+  workshop_default_lpo_usd_per_day: number;
+}
+
+export interface CriticalPathWarning {
+  request_id: string;
+  tag: string;
+  title: string;
+  lpo_usd_per_day: number;
+  message: string;
+}
+
+export interface LookbackExpiryWarning {
+  request_id: string;
+  tag: string;
+  temp_repair_id: string;
+  repair_type: string;
+  expiry: string;
+  message: string;
+}
+
 export interface CutLineItemBreakdown {
   request_id: string;
   title: string;
   resolved_tag: string | null;
   source_group: string;
   mandatory: boolean;
+  requires_downtime?: boolean;
   ript_score: number;
+  damage_mechanism?: string;
+  rbi_tier?: string;
+  nii_candidate?: boolean;
+  critical_path?: boolean;
+  ifc_gate_status?: string;
+  lookback_temp_repair_id?: string | null;
+  prior_tar_2025_hours?: number;
   direct_hours: number;
   shared_setup_hours_unclustered: number;
   shared_setup_hours_bundled: number;
@@ -468,6 +525,8 @@ export interface CutLineResult {
   set_delta_cost_usd?: number;
   broken_bundle_warnings?: BrokenBundleWarning[];
   knock_on_warnings?: KnockOnWarning[];
+  critical_path_warnings?: CriticalPathWarning[];
+  lookback_expiry_warnings?: LookbackExpiryWarning[];
   mandatory_override_warnings?: string[];
   item_breakdowns?: CutLineItemBreakdown[];
   active_clusters: string[];
@@ -774,6 +833,84 @@ export interface KpisSummary {
   total_bundle_count?: number;
   duplicate_hours_flagged: number;
   duplicate_pair_count: number;
+  scope_growth_benchmark?: {
+    growth_pct: number;
+    ap_networks_avg_pct: number;
+    top_quartile_pct: number;
+    quartile_band: "top_quartile" | "within_industry_avg" | "above_industry_avg" | string;
+    ppc_lp_lpo_usd_per_day: number;
+    workshop_default_lpo_usd_per_day: number;
+    planned_duration_days: number;
+    planned_outage_lpo_usd: number;
+  };
+  rbi_and_nii_summary?: {
+    rbi_tier_counts: Record<string, number>;
+    top_damage_mechanisms: { mechanism: string; count: number }[];
+    nii_candidate_count: number;
+    nii_deferral_hours: number;
+    nii_deferral_cost_usd: number;
+    nii_candidates: {
+      request_id: string;
+      tag: string;
+      title: string;
+      estimate_hours: number;
+      estimate_cost_usd: number;
+      damage_mechanism: string;
+    }[];
+  };
+  critical_path_summary?: {
+    driver_path: string;
+    item_count: number;
+    total_hours: number;
+    lpo_usd_per_day: number;
+    items: {
+      request_id: string;
+      tag: string;
+      title: string;
+      estimate_hours: number;
+      estimate_cost_usd: number;
+      status: string;
+    }[];
+  };
+  one_in_one_out_offsets?: {
+    request_id: string;
+    tag: string;
+    title: string;
+    area: string;
+    ript_score: number;
+    estimate_hours: number;
+    estimate_cost_usd: number;
+    rationale: string;
+  }[];
+  capital_tie_ins?: {
+    request_id: string;
+    tag: string;
+    title: string;
+    ifc_gate_status: string;
+    estimate_hours: number;
+    estimate_cost_usd: number;
+  }[];
+  cold_eyes_checklist?: {
+    passed_count: number;
+    total_gates: number;
+    ready_for_cold_eyes: boolean;
+    gates: {
+      id: string;
+      label: string;
+      passed: boolean;
+      actual: string;
+      detail: string;
+      flagged_request_ids?: string[];
+    }[];
+  };
+  prior_tar_2025_comparison?: {
+    prior_event_id: string;
+    current_event_id: string;
+    prior_2025_hours: number;
+    current_2028_hours: number;
+    delta_hours: number;
+    delta_pct: number;
+  };
   last_synced_at: string | null;
 }
 
@@ -790,6 +927,30 @@ export interface ValuePanelData {
   }[];
   total_default_usd: number;
   total_display: string;
+  ppc_lp_economics?: {
+    ppc_lp_lpo_usd_per_day: number;
+    workshop_default_lpo_usd_per_day: number;
+    duration_0_3_day_ppc_usd: number;
+    duration_0_3_day_workshop_usd: number;
+    planned_duration_days: number;
+    planned_outage_lpo_usd: number;
+    lp_basis_note: string;
+  };
+  catalyst_aging?: {
+    model_id?: string;
+    sor_wabt_c?: number;
+    eor_wabt_c?: number;
+    base_aging_c_per_1000h?: number;
+    current_run_hours?: number;
+    current_wabt_c?: number;
+    remaining_run_hours?: number;
+  };
+  hydrogen_ot?: {
+    ot_tag?: string;
+    makeup_h2_t_day?: number;
+    ot_eu_range_t_day?: [number, number];
+  };
+  battery_limits?: Record<string, string>;
   measured_in_demo: {
     hours_bundled: number;
     duplicate_pair_count: number;
@@ -814,6 +975,18 @@ export interface ChangeRequestPrefill {
   shared_scaffolds: string[];
   shared_access: string[];
   shared_setup_hours_saved: number;
+  is_critical_path?: boolean;
+  ppc_lp_lpo_usd_per_day?: number;
+  one_in_one_out_offsets?: {
+    request_id: string;
+    tag: string;
+    title: string;
+    area: string;
+    ript_score: number;
+    estimate_hours: number;
+    estimate_cost_usd: number;
+    rationale: string;
+  }[];
   prefilled_title: string;
   prefilled_equipment_text: string;
   prefilled_reason: string;

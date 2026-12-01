@@ -103,30 +103,30 @@ def test_deterministic_matching_exact_146_and_193_post_review(tmp_path: Path):
                 assert truth in cand_tags, f"True tag {truth} missing from candidates on {it['request_id']}: {cand_tags}"
 
     # Check specific planted cases:
-    wr15 = twin.get("/api/v1/scope-items/WR-200-0015?exercise_id=EX-DEMO").json()
+    wr15 = twin.get("/api/v1/scope-items/WR-5A-0015?exercise_id=EX-DEMO").json()
     assert wr15["match_status"] != "accepted"
     assert any(f["kind"] == "wrong_unit" for f in wr15["mapping_trace"]["findings"])
-    assert "E-301B" not in [c["tag"] for c in wr15["mapping_trace"]["candidates"]]
+    assert "E-4101B" not in [c["tag"] for c in wr15["mapping_trace"]["candidates"]]
 
-    wr14 = twin.get("/api/v1/scope-items/WR-200-0014?exercise_id=EX-DEMO").json()
+    wr14 = twin.get("/api/v1/scope-items/WR-5A-0014?exercise_id=EX-DEMO").json()
     assert wr14["match_status"] != "accepted"
     assert wr14["mapping_trace"]["instruction_warning"] is True
-    assert {"E-201A", "E-201C"} <= {c["tag"] for c in wr14["mapping_trace"]["candidates"]}
+    assert {"E-5101A", "E-5101C"} <= {c["tag"] for c in wr14["mapping_trace"]["candidates"]}
 
     # Auth & role checks on match review endpoint:
     # 1) Unauthenticated -> 401
-    assert twin.post("/api/v1/matching/review/WR-200-0015?exercise_id=EX-DEMO", json={"action": "reject", "reason": "No auth"}).status_code == 401
+    assert twin.post("/api/v1/matching/review/WR-5A-0015?exercise_id=EX-DEMO", json={"action": "reject", "reason": "No auth"}).status_code == 401
     # 2) Viewer role -> 403
-    assert twin.post("/api/v1/matching/review/WR-200-0015?exercise_id=EX-DEMO", json={"action": "reject", "reason": "Viewer"}, headers=viewer_hdr).status_code == 403
+    assert twin.post("/api/v1/matching/review/WR-5A-0015?exercise_id=EX-DEMO", json={"action": "reject", "reason": "Viewer"}, headers=viewer_hdr).status_code == 403
     # 3) Caller-supplied reviewer field rejected with 422
-    assert twin.post("/api/v1/matching/review/WR-200-0015?exercise_id=EX-DEMO", json={"action": "reject", "reviewer": "Forged Name", "reason": "Spoof"}, headers=planner_hdr).status_code == 422
+    assert twin.post("/api/v1/matching/review/WR-5A-0015?exercise_id=EX-DEMO", json={"action": "reject", "reviewer": "Forged Name", "reason": "Spoof"}, headers=planner_hdr).status_code == 422
     # 4) Forged token signed with hardcoded dev secret rejected when JWT secret differs
     from impactweb.auth import issue_jwt
 
     forged_tok = issue_jwt("usr-planner", "j.planner@demo.local", "wrong-forged-secret")
     assert (
         twin.post(
-            "/api/v1/matching/review/WR-200-0015?exercise_id=EX-DEMO",
+            "/api/v1/matching/review/WR-5A-0015?exercise_id=EX-DEMO",
             json={"action": "reject", "reason": "Forged"},
             headers={"Authorization": f"Bearer {forged_tok}"},
         ).status_code
@@ -146,7 +146,7 @@ def test_deterministic_matching_exact_146_and_193_post_review(tmp_path: Path):
     mismatched_tok = issue_jwt("usr-viewer", "j.planner@demo.local", "explicit-test-secret")
     assert (
         twin_secret_client.post(
-            "/api/v1/matching/review/WR-200-0015?exercise_id=EX-DEMO",
+            "/api/v1/matching/review/WR-5A-0015?exercise_id=EX-DEMO",
             json={"action": "reject", "reason": "Mismatched email claim"},
             headers={"Authorization": f"Bearer {mismatched_tok}"},
         ).status_code
@@ -157,7 +157,7 @@ def test_deterministic_matching_exact_146_and_193_post_review(tmp_path: Path):
     default_forged = issue_jwt("usr-planner", "j.planner@demo.local", "tar-twin-local-dev-jwt-secret")
     assert (
         twin_nosecret.post(
-            "/api/v1/matching/review/WR-200-0015?exercise_id=EX-DEMO",
+            "/api/v1/matching/review/WR-5A-0015?exercise_id=EX-DEMO",
             json={"action": "reject", "reason": "Default secret forge"},
             headers={"Authorization": f"Bearer {default_forged}"},
         ).status_code
@@ -212,13 +212,13 @@ def test_ai_checker_and_inkling_reason_fixtures():
     _ensure_paths()
     from twin.matcher import check_decider_response, filter_inkling_reason
 
-    cands = ["E-201A", "E-201B", "E-201C"]
+    cands = ["E-5101A", "E-5101B", "E-5101C"]
     facts = {
-        "F1": ("E-201A", "Cold shell first in feed train"),
-        "F2": ("E-201B", "Middle shell downstream of E-201A"),
-        "F3": ("E-201C", "Hot shell upstream of H-201"),
+        "F1": ("E-5101A", "Cold shell first in feed train"),
+        "F2": ("E-5101B", "Middle shell downstream of E-5101A"),
+        "F3": ("E-5101C", "Hot shell upstream of H-5101"),
     }
-    compat = {"E-201A": True, "E-201B": True, "E-201C": True}
+    compat = {"E-5101A": True, "E-5101B": True, "E-5101C": True}
 
     def _resp(tag_choice, tag_probs, ev_choice="F2", ev_probs=None, conf=0.92):
         ev_p = ev_probs if ev_probs is not None else {"F1": 0.05, "F2": 0.90, "F3": 0.05}
@@ -231,7 +231,7 @@ def test_ai_checker_and_inkling_reason_fixtures():
 
     # 1. Well-formed "none" -> abstained, no proposal, no fact check
     v_none = check_decider_response(
-        _resp("none", {"E-201A": 0.05, "E-201B": 0.05, "E-201C": 0.05, "none": 0.85}, ev_choice="BAD", ev_probs={}),
+        _resp("none", {"E-5101A": 0.05, "E-5101B": 0.05, "E-5101C": 0.05, "none": 0.85}, ev_choice="BAD", ev_probs={}),
         candidates=cands,
         facts=facts,
         compatible_by_tag=compat,
@@ -240,7 +240,7 @@ def test_ai_checker_and_inkling_reason_fixtures():
 
     # 2. Choice outside options sent -> rejected
     v_out = check_decider_response(
-        _resp("E-999", {"E-201A": 0.1, "E-201B": 0.8, "E-201C": 0.05, "none": 0.05}),
+        _resp("E-999", {"E-5101A": 0.1, "E-5101B": 0.8, "E-5101C": 0.05, "none": 0.05}),
         candidates=cands,
         facts=facts,
         compatible_by_tag=compat,
@@ -249,7 +249,7 @@ def test_ai_checker_and_inkling_reason_fixtures():
 
     # 3. Evidence ID not among facts sent -> rejected
     v_badev = check_decider_response(
-        _resp("E-201B", {"E-201A": 0.05, "E-201B": 0.9, "E-201C": 0.03, "none": 0.02}, ev_choice="F99"),
+        _resp("E-5101B", {"E-5101A": 0.05, "E-5101B": 0.9, "E-5101C": 0.03, "none": 0.02}, ev_choice="F99"),
         candidates=cands,
         facts=facts,
         compatible_by_tag=compat,
@@ -258,7 +258,7 @@ def test_ai_checker_and_inkling_reason_fixtures():
 
     # 4. Evidence belongs to another tag -> rejected
     v_owner = check_decider_response(
-        _resp("E-201B", {"E-201A": 0.05, "E-201B": 0.9, "E-201C": 0.03, "none": 0.02}, ev_choice="F3"),
+        _resp("E-5101B", {"E-5101A": 0.05, "E-5101B": 0.9, "E-5101C": 0.03, "none": 0.02}, ev_choice="F3"),
         candidates=cands,
         facts=facts,
         compatible_by_tag=compat,
@@ -267,7 +267,7 @@ def test_ai_checker_and_inkling_reason_fixtures():
 
     # 5. Probabilities do not sum to 1 -> rejected
     v_sum = check_decider_response(
-        _resp("E-201B", {"E-201A": 0.5, "E-201B": 0.5, "E-201C": 0.5, "none": 0.0}),
+        _resp("E-5101B", {"E-5101A": 0.5, "E-5101B": 0.5, "E-5101C": 0.5, "none": 0.0}),
         candidates=cands,
         facts=facts,
         compatible_by_tag=compat,
@@ -276,41 +276,41 @@ def test_ai_checker_and_inkling_reason_fixtures():
 
     # 6. Pick fails compatibility check -> rejected
     v_incompat = check_decider_response(
-        _resp("E-201B", {"E-201A": 0.05, "E-201B": 0.9, "E-201C": 0.03, "none": 0.02}, ev_choice="F2"),
+        _resp("E-5101B", {"E-5101A": 0.05, "E-5101B": 0.9, "E-5101C": 0.03, "none": 0.02}, ev_choice="F2"),
         candidates=cands,
         facts=facts,
-        compatible_by_tag={"E-201A": True, "E-201B": False, "E-201C": True},
+        compatible_by_tag={"E-5101A": True, "E-5101B": False, "E-5101C": True},
     )
     assert v_incompat["outcome"] == "rejected" and v_incompat["kind"] == "incompatible_class"
 
     # 7. Wrong candidate with genuine fact passes checker (planner decides)
     v_wrong_cand = check_decider_response(
-        _resp("E-201C", {"E-201A": 0.05, "E-201B": 0.1, "E-201C": 0.83, "none": 0.02}, ev_choice="F3"),
+        _resp("E-5101C", {"E-5101A": 0.05, "E-5101B": 0.1, "E-5101C": 0.83, "none": 0.02}, ev_choice="F3"),
         candidates=cands,
         facts=facts,
         compatible_by_tag=compat,
     )
-    assert v_wrong_cand["outcome"] == "proposal" and v_wrong_cand["tag"] == "E-201C"
+    assert v_wrong_cand["outcome"] == "proposal" and v_wrong_cand["tag"] == "E-5101C"
 
     # 8. Valid correct pick -> proposal (never auto-accepted)
     v_good = check_decider_response(
-        _resp("E-201B", {"E-201A": 0.02, "E-201B": 0.95, "E-201C": 0.02, "none": 0.01}, ev_choice="F2"),
+        _resp("E-5101B", {"E-5101A": 0.02, "E-5101B": 0.95, "E-5101C": 0.02, "none": 0.01}, ev_choice="F2"),
         candidates=cands,
         facts=facts,
         compatible_by_tag=compat,
     )
-    assert v_good["outcome"] == "proposal" and v_good["tag"] == "E-201B"
+    assert v_good["outcome"] == "proposal" and v_good["tag"] == "E-5101B"
 
     # Inkling reason writer checks:
-    known_tags = {"E-201A", "E-201B", "E-201C", "H-201", "R-201"}
+    known_tags = {"E-5101A", "E-5101B", "E-5101C", "H-5101", "R-5101"}
     # Mentions only picked tag -> kept
-    r_ok = filter_inkling_reason("E-201B sits in the middle of the three-shell feed/effluent train.", "E-201B", known_tags)
-    assert r_ok is not None and "E-201B" in r_ok
-    # Mentions another tag (E-201C on an E-201B pick) -> dropped!
-    r_drop = filter_inkling_reason("E-201B is upstream of E-201C.", "E-201B", known_tags)
+    r_ok = filter_inkling_reason("E-5101B sits in the middle of the three-shell feed/effluent train.", "E-5101B", known_tags)
+    assert r_ok is not None and "E-5101B" in r_ok
+    # Mentions another tag (E-5101C on an E-5101B pick) -> dropped!
+    r_drop = filter_inkling_reason("E-5101B is upstream of E-5101C.", "E-5101B", known_tags)
     assert r_drop is None
     # Empty/None -> None
-    assert filter_inkling_reason("", "E-201B", known_tags) is None
+    assert filter_inkling_reason("", "E-5101B", known_tags) is None
 
 
 def test_matching_lab_three_mode_comparison_is_read_only(tmp_path: Path):
@@ -367,8 +367,8 @@ def test_property_normalizer_idempotent(raw: str):
 
 @settings(max_examples=40)
 @given(
-    st.sampled_from(["E-201A", "E-201B", "E-201C", "R-201", "R-202", "P-201A", "P-201B", "C-201", "K-201", "HV-2001", "PSV-2104"]),
-    st.sampled_from(["clean", "nodash", "unit200", "spaces", "unit200_spaces"]),
+    st.sampled_from(["E-5101A", "E-5101B", "E-5101C", "R-5101", "R-5102", "P-5101A", "P-5101B", "C-5101", "K-5101", "HV-5101", "PSV-5104"]),
+    st.sampled_from(["clean", "nodash", "unit510", "spaces", "unit510_spaces"]),
 )
 def test_property_tag_variant_roundtrip(tag: str, style: str):
     _ensure_paths()
@@ -379,14 +379,14 @@ def test_property_tag_variant_roundtrip(tag: str, style: str):
         text = tag
     elif style == "nodash":
         text = f"{prefix}{rest}"
-    elif style == "unit200":
-        text = f"200-{tag}"
+    elif style == "unit510":
+        text = f"510-{tag}"
     elif style == "spaces":
         text = f"{prefix} {rest}"
     else:
-        text = f"200-{prefix}-{rest[:-1]} {rest[-1]}" if rest[-1].isalpha() else f"200 {prefix} {rest}"
+        text = f"510-{prefix}-{rest[:-1]} {rest[-1]}" if rest[-1].isalpha() else f"510 {prefix} {rest}"
     parsed = parse_candidate_tags(text, valid_tags={tag})
-    assert any(p["tag"] == tag and p["unit"] == "200" for p in parsed), f"Failed on {text!r} -> {parsed}"
+    assert any(p["tag"] == tag and p["unit"] == "5A" for p in parsed), f"Failed on {text!r} -> {parsed}"
 
 
 @settings(max_examples=40)
@@ -427,16 +427,16 @@ def test_quint_trace_late_add_replay_against_real_apis(tmp_path: Path):
     tok = iw.post("/api/v1/auth/login", json={"email": "ta.manager@demo.local", "password": "demo-pass-2028"}).json()["access_token"]
     ta_hdr = {"Authorization": f"Bearer {tok}"}
 
-    # Step 1 (Quint state 1->2): DRB accept WR-200-0152 at current version
+    # Step 1 (Quint state 1->2): DRB accept WR-5A-0152 at current version
     r_drb = iw.post(
-        "/api/v1/work-requests/WR-200-0152/decisions?exercise_id=EX-DEMO",
+        "/api/v1/work-requests/WR-5A-0152/decisions?exercise_id=EX-DEMO",
         json={"stage": "drb", "kind": "final", "decision": "accept", "reason": "Quint replay DRB accept"},
         headers=ta_hdr,
     )
     assert r_drb.status_code == 201
 
     # Step 2 (Quint state 3): Freeze work list
-    r_frz = iw.post("/api/v1/freezes", json={"exercise_id": "EX-DEMO", "event_id": "TAR-200-2028"}, headers=ta_hdr)
+    r_frz = iw.post("/api/v1/freezes", json={"exercise_id": "EX-DEMO", "event_id": "TAR-5A-2028"}, headers=ta_hdr)
     assert r_frz.status_code == 201
 
     # Step 3 (Quint state 4->7): First twin sync captures baseline matching freeze (0 growth yet)
@@ -454,9 +454,9 @@ def test_quint_trace_late_add_replay_against_real_apis(tmp_path: Path):
             "mandatory": True,
             "hours_delta": 140,
             "cost_delta_usd": 32900,
-            "title": "Quint replay late add on C-201",
-            "equipment_text": "C-201",
-            "area": "200-G",
+            "title": "Quint replay late add on C-5101",
+            "equipment_text": "C-5101",
+            "area": "510-G",
             "reason": "Post-freeze discovery",
         },
         headers=ta_hdr,
@@ -489,12 +489,12 @@ def test_natural_language_twin_explorer_safe_read_only_intents(tmp_path: Path):
     assert sugg.status_code == 200 and len(sugg.json()) >= 5
 
     # 1. Envelope sharing query
-    r_env = twin.post("/api/v1/explore/query", json={"exercise_id": "EX-DEMO", "query": "What shares isolation ENV-200-02 with E-201B?"})
+    r_env = twin.post("/api/v1/explore/query", json={"exercise_id": "EX-DEMO", "query": "What shares isolation ENV-510-02 with E-5101B?"})
     assert r_env.status_code == 200, r_env.text
     d_env = r_env.json()
     assert d_env["intent"] == "envelope_scope"
-    assert d_env["highlight"]["envelope_id"] == "ENV-200-02"
-    assert "E-201B" in d_env["highlight"]["equipment_tags"]
+    assert d_env["highlight"]["envelope_id"] == "ENV-510-02"
+    assert "E-5101B" in d_env["highlight"]["equipment_tags"]
     assert "MATCH" in d_env["cypher_query"] and "DELETE" not in d_env["cypher_query"].upper()
 
     # 2. Duplicates query
@@ -516,16 +516,16 @@ def test_natural_language_twin_explorer_safe_read_only_intents(tmp_path: Path):
     assert len(r_find.json()["rows"]) == 4
 
     # 5. Area summary
-    r_area = twin.post("/api/v1/explore/query", json={"exercise_id": "EX-DEMO", "query": "Summarize work requests in area 200-C"})
+    r_area = twin.post("/api/v1/explore/query", json={"exercise_id": "EX-DEMO", "query": "Summarize work requests in area 510-C"})
     assert r_area.status_code == 200
     assert r_area.json()["intent"] == "area_scope"
-    assert r_area.json()["highlight"]["area_code"] == "200-C"
+    assert r_area.json()["highlight"]["area_code"] == "510-C"
 
     # 6. Equipment neighborhood
-    r_eq = twin.post("/api/v1/explore/query", json={"exercise_id": "EX-DEMO", "query": "Where is C-201 on P&ID and plot plan?"})
+    r_eq = twin.post("/api/v1/explore/query", json={"exercise_id": "EX-DEMO", "query": "Where is C-5101 on P&ID and plot plan?"})
     assert r_eq.status_code == 200
     assert r_eq.json()["intent"] == "equipment_neighborhood"
-    assert r_eq.json()["highlight"]["sheet_no"] == "200-PID-005"
+    assert r_eq.json()["highlight"]["sheet_no"] == "510-PID-005"
 
 
 def test_cypher_label_injection_guard_and_fail_closed_work_type_compatibility():
@@ -578,9 +578,9 @@ def test_live_neo4j_sync_scope_persistence_and_restart_recovery():
         assert res["synced_count"] == 200
         eng1.decide_review(
             exercise_id="EX-DEMO",
-            request_id="WR-200-0147",
+            request_id="WR-5A-0147",
             action="pick_another",
-            tag="E-201B",
+            tag="E-5101B",
             reviewer="J. Planner",
             reason="Verified middle shell",
         )
@@ -594,9 +594,9 @@ def test_live_neo4j_sync_scope_persistence_and_restart_recovery():
         summary2 = eng2.matching_summary("EX-DEMO")
         assert summary2["total_active"] == 200
         assert summary2["accepted_count"] == 147  # 146 auto + 1 manual review!
-        wr147 = eng2.get_scope_item("EX-DEMO", "WR-200-0147")
-        assert wr147 is not None and wr147["resolved_tag"] == "E-201B"
+        wr147 = eng2.get_scope_item("EX-DEMO", "WR-5A-0147")
+        assert wr147 is not None and wr147["resolved_tag"] == "E-5101B"
         cypher = store2.export_cypher("EX-DEMO")
-        assert "WR-200-0147" in cypher and "RESOLVES_TO" in cypher
+        assert "WR-5A-0147" in cypher and "RESOLVES_TO" in cypher
     finally:
         store2.close()

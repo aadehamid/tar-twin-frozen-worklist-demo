@@ -1,0 +1,30 @@
+{
+  "event_id": "TAR-5A-2028",
+  "unit_id": "5A",
+  "generator": "kimi-code/k3.1-pro",
+  "provenance": "SYNTHETIC",
+  "validation": {
+    "xml_valid": true,
+    "equipment_g_id_parity": "32/32",
+    "boundary_valve_g_id_parity": "112/112",
+    "synthetic_filter_passed": true,
+    "em_en_dash_free": true
+  },
+  "files": {
+    "dexpi/510-PID-001.svg": "982e97bdb95ffef7b2d13b4b4feba544e404e670df0c89958ea402afd053f151",
+    "dexpi/510-PID-002.svg": "0c0408416cf2e2b1b968a231602befca823e82f059cce6539c8b66ed1fe27740",
+    "dexpi/510-PID-003.svg": "e41f56c40d7ec6e5d09a073fbeb41ddd66705ba74a3df35a4253fb5edbf804ea",
+    "dexpi/510-PID-004.svg": "16d969f3e2841fb8dbdee393f5297da67fb8b3a02c388d94516f5b827ea1b644",
+    "dexpi/510-PID-005.svg": "6e6a49fe1cc4b55d6c06ba97476018987a50b39399838af23fcf971570b49f5b",
+    "documents/email-01-c5101-nozzle-n3-late-add.eml": "3c1a5c4d3a3793c09cd23d367ba30876bfa993f1eb7f5be2f647834dd17a119e",
+    "documents/email-02-k5101-dry-gas-seal-late-add.eml": "ffc21370c58eaf9330669781184dae91bc6a84ed0c4d0e3a6fceb4c3a3618a77",
+    "documents/email-03-online-executable-downtime-reject.eml": "5c5d78a15aa3648832d070835fc2959375abfe097b705ab5f7c31418cd017855",
+    "documents/email-04-d5102-late-capital-missing-ifc.eml": "0c348d8753588783ea0516a13686241c9d14a0ed61b3dbfb5804a3a260cf9243",
+    "documents/memo-wm3-catalyst-eor-r5101-r5102.pdf": "7f424e57a609e9ada05919d63c9ed9ac36f3eea3e0fb1ae4dd6111b534e38ab3",
+    "documents/report-e5101-exchanger-fouling-ep.pdf": "f1614e55a7bdde2eb5bda89dc1cb942953cbd25ce714ea6db24a463ed6770a9b",
+    "documents/brief-api510-inspection-d5102-a5101-c5102.pdf": "522284ba08e85ab7272689a4aa99eb0899c402446b45874efcad6a4bf2e93a52",
+    "documents/lookback-2025-unit5a-phase7.pdf": "d62ca179191ba2e3b5033154ebc96c968c40f5acce6d83bf41f216ff96302a9b",
+    "documents/minutes-drb-scope-challenge-tar5a.pdf": "177d339f98c35a5c245a245deb1639f148c6222b86f5a57d5a345955b096963d",
+    "documents/index.json": "1bb71f8475c2283cfe35354fa216f805d5ed07817d5f7117b891ebf787c6b421"
+  }
+}

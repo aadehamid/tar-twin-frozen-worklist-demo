@@ -17,9 +17,9 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import repo_facts  # noqa: E402
 
-MAJOR_TAG_RE = re.compile(r"\b(?:FL|D|P|R|E|H|A|C|K|KT)-2\d{2}(?:[A-Z](?:/[A-Z])*)?\b")
+MAJOR_TAG_RE = re.compile(r"\b(?:FL|D|P|R|E|H|A|C|K|KT)-(?:51\d{2}|2\d{2})(?:[A-Z](?:/[A-Z])*)?\b")
 SLASH_TAG_RE = re.compile(r"^([A-Z]+-\d+)([A-Z](?:/[A-Z])+)$")
-ENV_ID_RE = re.compile(r"\b(ENV-200-\d{2})\b")
+ENV_ID_RE = re.compile(r"\b(ENV-(?:510|200)-\d{2})\b")
 DECISION_REF_RE = re.compile(r"\b(D\d+)\b")
 EXEMPT_PHRASE = "outside the hydrocarbon isolation envelopes"
 
@@ -438,23 +438,27 @@ def extract_model(repo: Path, mode: str = "auto") -> dict[str, object]:
     if spike_meta is not None:
         sp_sheet, sp_title, sp_tags = spike_meta
         spec_sheet_titles = {s["id"]: s["title"] for s in sheets}
-        if sp_sheet in spec_sheet_titles and spec_sheet_titles[sp_sheet] != sp_title:
-            _add_clash(
-                "sheet_title",
-                sp_sheet,
-                f"{sp_sheet} titled {spec_sheet_titles[sp_sheet]!r} in docs/scenario-spec.md "
-                f"vs {sp_title!r} in spikes/dexpi-sheet/expected.py",
-            )
-        spec_tags_on_sheet = {r["tag"] for r in on_sheet if r["sheet_id"] == sp_sheet}
-        for diff_tag in sorted(sp_tags ^ spec_tags_on_sheet):
-            _add_clash(
-                "sheet_equipment",
-                diff_tag,
-                f"{diff_tag} disagrees between docs/scenario-spec.md and spikes/dexpi-sheet/expected.py on {sp_sheet}",
-            )
+        if sp_sheet in spec_sheet_titles:
+            if spec_sheet_titles[sp_sheet] != sp_title:
+                _add_clash(
+                    "sheet_title",
+                    sp_sheet,
+                    f"{sp_sheet} titled {spec_sheet_titles[sp_sheet]!r} in docs/scenario-spec.md "
+                    f"vs {sp_title!r} in spikes/dexpi-sheet/expected.py",
+                )
+            spec_tags_on_sheet = {r["tag"] for r in on_sheet if r["sheet_id"] == sp_sheet}
+            for diff_tag in sorted(sp_tags ^ spec_tags_on_sheet):
+                _add_clash(
+                    "sheet_equipment",
+                    diff_tag,
+                    f"{diff_tag} disagrees between docs/scenario-spec.md and spikes/dexpi-sheet/expected.py on {sp_sheet}",
+                )
 
     if effective_mode == "docs":
+        env_ids_in_spec = {e["id"] for e in envelopes}
         for vtag, env_id in _parse_spike_block_valves(repo_root):
+            if env_id not in env_ids_in_spec:
+                continue
             valves[vtag] = {"tag": vtag, "role": "block", "source": "spikes/dexpi-sheet/expected.py"}
             bounded_by.append({"envelope_id": env_id, "tag": vtag})
 
@@ -892,7 +896,7 @@ def run_query(repo: Path, cypher: str, mode: str = "auto") -> dict[str, object]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Rebuild and check the Unit 200 twin specification graph in Relate.")
+    parser = argparse.ArgumentParser(description="Rebuild and check the Unit 5A twin specification graph in Relate.")
     parser.add_argument("--repo", type=Path, default=Path("."), help="Repository root path")
     parser.add_argument("--mode", choices=("auto", "docs", "full"), default="auto", help="Graph source mode")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -902,7 +906,7 @@ def main(argv: list[str] | None = None) -> int:
     p_chk.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output")
 
     p_imp = sub.add_parser("impact", help="Show everything connected to an equipment tag, envelope, sheet, work request, decision, or rule")
-    p_imp.add_argument("target", help="Tag or ID (for example C-201, ENV-200-02, D9)")
+    p_imp.add_argument("target", help="Tag or ID (for example C-5101, ENV-510-02, D9)")
     p_imp.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output")
 
     p_qry = sub.add_parser("query", help="Run a read-only Cypher query against the rebuilt Relate graph")

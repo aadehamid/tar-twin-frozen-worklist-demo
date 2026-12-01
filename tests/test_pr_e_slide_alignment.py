@@ -146,20 +146,20 @@ def test_asset_context_includes_synthetic_p6_schedule_and_epcc_cost_history(
     _, twin = _make_stack(tmp_path, monkeypatch, name="p6_epcc.db")
     assert twin.post("/api/v1/sync?exercise_id=EX-DEMO").status_code == 200
 
-    r_ctx = twin.get("/api/v1/plant/equipment/E-201B/context?exercise_id=EX-DEMO")
+    r_ctx = twin.get("/api/v1/plant/equipment/E-5101B/context?exercise_id=EX-DEMO")
     assert r_ctx.status_code == 200, r_ctx.text
     ctx = r_ctx.json()
 
     p6 = ctx["p6_schedule_history"]
     assert p6["provenance"] == "SYNTHETIC"
-    assert p6["prior_tar"] == "TAR-200-2024"
-    assert p6["activity_id"].startswith("P6-200-")
+    assert p6["prior_tar"] == "TAR-5A-2025"
+    assert p6["activity_id"].startswith("P6-5A-")
     assert p6["planned_duration_days"] > 0
     assert p6["actual_duration_days"] > 0
 
     epcc = ctx["epcc_cost_history"]
     assert epcc["provenance"] == "SYNTHETIC"
-    assert epcc["prior_tar"] == "TAR-200-2024"
+    assert epcc["prior_tar"] == "TAR-5A-2025"
     assert epcc["estimated_cost_usd"] > 0
     assert epcc["actual_cost_usd"] > 0
     assert epcc["actual_hours"] > 0
@@ -186,7 +186,7 @@ def test_twin_write_through_defaults_to_false_for_release_one_read_only_alignmen
 
     assert twin.post("/api/v1/sync?exercise_id=EX-DEMO").status_code == 200
     assert twin.get("/api/v1/kpis?exercise_id=EX-DEMO").json()["twin_write_through"] is False
-    assert twin.get("/api/v1/change-requests/prefill?tag=C-201&exercise_id=EX-DEMO").json()["twin_write_through"] is False
+    assert twin.get("/api/v1/change-requests/prefill?tag=C-5101&exercise_id=EX-DEMO").json()["twin_write_through"] is False
 
 
 def test_bundle_validation_rejects_missing_stale_epoch_and_unresynced_reset_in_planning_mode(

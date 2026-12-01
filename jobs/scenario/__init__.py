@@ -1,1 +1,1 @@
-"""Deterministic Unit 200 diesel hydrotreater scenario generator package."""
+"""Deterministic Unit 5A diesel hydrotreater scenario generator package."""

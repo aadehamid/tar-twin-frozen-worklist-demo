@@ -53,16 +53,16 @@ ABBREVIATIONS: list[tuple[re.Pattern[str], str]] = [
 ]
 
 # Versioned alias table (docs/matching-showcase.md section 2 & 5).
-# Every target tag must be an active Unit 200 tag (checked on load).
+# Every target tag must be an active Unit 5A (510-series) tag (checked on load).
 ALIAS_TABLE: list[dict[str, Any]] = [
-    {"rule_id": "ALIAS-01", "phrase": "MAIN HYDROTREATER REACTOR", "target_tag": "R-202", "score": 0.96},
-    {"rule_id": "ALIAS-02", "phrase": "GUARD REACTOR", "target_tag": "R-201", "score": 0.96},
-    {"rule_id": "ALIAS-03", "phrase": "CHARGE PUMP SOUTH", "target_tag": "P-201B", "score": 0.95},
-    {"rule_id": "ALIAS-04", "phrase": "CHARGE PUMP NORTH", "target_tag": "P-201A", "score": 0.95},
-    {"rule_id": "ALIAS-05", "phrase": "FEED CHARGE HEATER", "target_tag": "H-201", "score": 0.95},
-    {"rule_id": "ALIAS-06", "phrase": "PRODUCT STRIPPER COLUMN", "target_tag": "C-201", "score": 0.95},
-    {"rule_id": "ALIAS-07", "phrase": "RECYCLE GAS COMPRESSOR", "target_tag": "K-201", "score": 0.95},
-    {"rule_id": "ALIAS-08", "phrase": "HIGH PRESSURE SEPARATOR", "target_tag": "D-202", "score": 0.82},
+    {"rule_id": "ALIAS-01", "phrase": "MAIN HYDROTREATER REACTOR", "target_tag": "R-5102", "score": 0.96},
+    {"rule_id": "ALIAS-02", "phrase": "GUARD REACTOR", "target_tag": "R-5101", "score": 0.96},
+    {"rule_id": "ALIAS-03", "phrase": "CHARGE PUMP SOUTH", "target_tag": "P-5101B", "score": 0.95},
+    {"rule_id": "ALIAS-04", "phrase": "CHARGE PUMP NORTH", "target_tag": "P-5101A", "score": 0.95},
+    {"rule_id": "ALIAS-05", "phrase": "FEED CHARGE HEATER", "target_tag": "H-5101", "score": 0.95},
+    {"rule_id": "ALIAS-06", "phrase": "PRODUCT STRIPPER COLUMN", "target_tag": "C-5101", "score": 0.95},
+    {"rule_id": "ALIAS-07", "phrase": "RECYCLE GAS COMPRESSOR", "target_tag": "K-5101", "score": 0.95},
+    {"rule_id": "ALIAS-08", "phrase": "HIGH PRESSURE SEPARATOR", "target_tag": "D-5102", "score": 0.82},
 ]
 
 # Work-type to compatible equipment shacl_class / equipment_class rules (specs/shapes.ttl + scenario-spec).
@@ -146,33 +146,33 @@ def parse_candidate_tags(
     # Check piping segment line numbers and their spacing/unit-prefix variants first
     compact_to_pipe: dict[str, str] = {}
     for k in known:
-        if '"' in k or k.startswith("200-P-"):
+        if '"' in k or k.startswith("510-P-"):
             ck = re.sub(r"[\s\-]+", "", k.upper())
             compact_to_pipe[ck] = k
-            compact_to_pipe["200" + ck] = k
+            compact_to_pipe["510" + ck] = k
 
     compact_raw = re.sub(r"[\s\-]+", "", upper.strip())
     if compact_raw in compact_to_pipe:
         ptag = compact_to_pipe[compact_raw]
-        key = (ptag, "200")
+        key = (ptag, "5A")
         seen.add(key)
-        found.append({"tag": ptag, "unit": "200", "raw_match": raw.strip(), "exact": ptag == upper.strip()})
+        found.append({"tag": ptag, "unit": "5A", "raw_match": raw.strip(), "exact": ptag == upper.strip()})
         return found
 
     for m in PIPING_LINE_RE.finditer(upper):
         tok = m.group(0)
         if tok in known:
-            key = (tok, "200")
+            key = (tok, "5A")
             if key not in seen:
                 seen.add(key)
-                found.append({"tag": tok, "unit": "200", "raw_match": tok, "exact": tok == upper.strip()})
+                found.append({"tag": tok, "unit": "5A", "raw_match": tok, "exact": tok == upper.strip()})
 
     for m in TAG_TOKEN_RE.finditer(upper):
         unit_pref = m.group("unit")
         prefix = m.group("prefix")
         num = m.group("num")
         suf = m.group("suf") or ""
-        # Avoid matching area codes like "200-E" or "200-A" or work request IDs "WR-200-0015"
+        # Avoid matching area codes like "510-E" or work request IDs "WR-5A-0015"
         start = m.start()
         if start >= 3 and upper[max(0, start - 4) : start].endswith("WR-"):
             continue
@@ -189,16 +189,30 @@ def parse_candidate_tags(
             matched_tag = cand_with_suf
         elif suf and cand_no_suf in known:
             matched_tag = cand_no_suf
-        elif unit_pref and unit_pref != "200" and cand_with_suf in known:
+        elif unit_pref and unit_pref != "510" and cand_with_suf in known:
             matched_tag = cand_with_suf
-        elif not matched_tag and num.startswith("3"):
-            # Explicit Unit 300 tag like E-301B even if not in valid_tags
+        elif not matched_tag and (num.startswith("3") or num.startswith("41") or num.startswith("53") or num.startswith("20")):
+            # Explicit neighboring Pearland unit tag (e.g. Unit 4A E-4101B, Unit 4B K-201, Unit 5C P-5301A)
             matched_tag = cand_with_suf
 
         if not matched_tag:
             continue
 
-        inferred_unit = unit_pref or (f"{num[0]}00" if len(num) >= 3 and num[0].isdigit() else "200")
+        if unit_pref:
+            inferred_unit = "5A" if unit_pref == "510" else unit_pref
+        elif matched_tag in valid_tags:
+            inferred_unit = "5A"
+        elif num.startswith("41"):
+            inferred_unit = "4A"
+        elif num.startswith("20"):
+            inferred_unit = "4B"
+        elif num.startswith("53"):
+            inferred_unit = "5C"
+        elif num.startswith("50"):
+            inferred_unit = "5A"
+        else:
+            inferred_unit = f"{num[0]}00" if len(num) >= 3 and num[0].isdigit() else "5A"
+
         key = (matched_tag, inferred_unit)
         if key in seen:
             continue
@@ -216,14 +230,14 @@ def parse_candidate_tags(
 
 
 def validate_alias_table(cmms_by_tag: dict[str, dict[str, Any]]) -> list[str]:
-    """Verify every alias rule targets an active Unit 200 tag (matching-showcase.md section 5)."""
+    """Verify every alias rule targets an active Unit 5A tag (matching-showcase.md section 5)."""
     errors: list[str] = []
     for row in ALIAS_TABLE:
         tag = row["target_tag"]
         meta = cmms_by_tag.get(tag)
         if meta is None:
             errors.append(f"alias {row['rule_id']} targets unknown tag {tag}")
-        elif meta.get("status") != "active" or str(meta.get("unit", "200")) != "200":
+        elif meta.get("status") != "active" or str(meta.get("unit", "5A")) != "5A":
             errors.append(f"alias {row['rule_id']} targets ineligible tag {tag} ({meta.get('status')}, unit {meta.get('unit')})")
     return errors
 
@@ -253,31 +267,31 @@ def build_topology_facts(
 
     eq_by_tag = {e["tag"]: e for e in plant_equipment}
 
-    # Explicit flow-position & sibling context grounded in the 5 DEXPI P&ID sheets
+    # Explicit flow-position & sibling context grounded in the 5 DEXPI P&ID sheets (Unit 5A, 510-series)
     flow_notes: dict[str, str] = {
-        "E-201A": "Cold first shell in the 3-shell feed/effluent exchanger train; directly upstream of E-201B and A-201.",
-        "E-201B": "Middle second shell in the 3-shell feed/effluent exchanger train; between E-201A and E-201C.",
-        "E-201C": "Hot third shell in the 3-shell feed/effluent exchanger train; directly upstream of charge heater H-201.",
-        "H-201": "Fired charge heater directly downstream of E-201C and upstream of guard reactor R-201.",
-        "R-201": "Guard reactor (first reactor bed) downstream of charge heater H-201 and upstream of main reactor R-202.",
-        "R-202": "Main hydrotreater reactor (second reactor bed) downstream of guard reactor R-201 with quench zone.",
-        "A-201": "Reactor effluent air cooler directly downstream of cold feed/effluent exchanger E-201A and upstream of E-202.",
-        "E-202": "Effluent trim cooler directly downstream of air cooler A-201 and upstream of HP separator D-202.",
-        "D-202": "High-pressure separator drum downstream of effluent trim cooler E-202, protected by PSV-2104 (A-side) and PSV-2105 (B-side).",
-        "D-203": "Low-pressure flash drum downstream of HP separator D-202 and upstream of product stripper C-201.",
-        "C-201": "Product stripper column in Area 200-G fed from LP separator D-203.",
-        "E-203": "Stripper overhead vapor condenser on C-201 overhead feeding drum D-205.",
-        "E-204": "ULSD product cooler on C-201 stripper bottoms downstream of P-203A/B.",
-        "P-201A": "North HP feed charge pump A taking suction from feed surge drum D-201.",
-        "P-201B": "South HP feed charge pump B taking suction from feed surge drum D-201.",
-        "K-201": "Steam-driven recycle gas compressor downstream of scrub column C-202 and suction drum D-204.",
-        "PSV-2104": "A-side relief valve protecting HP separator D-202.",
-        "PSV-2105": "B-side relief valve protecting HP separator D-202.",
+        "E-5101A": "Cold first shell in the 3-shell feed/effluent exchanger train; directly upstream of E-5101B and A-5101.",
+        "E-5101B": "Middle second shell in the 3-shell feed/effluent exchanger train; between E-5101A and E-5101C.",
+        "E-5101C": "Hot third shell in the 3-shell feed/effluent exchanger train; directly upstream of charge heater H-5101.",
+        "H-5101": "Fired charge heater directly downstream of E-5101C and upstream of guard reactor R-5101.",
+        "R-5101": "Guard reactor (first reactor bed) downstream of charge heater H-5101 and upstream of main reactor R-5102.",
+        "R-5102": "Main hydrotreater reactor (second reactor bed) downstream of guard reactor R-5101 with quench zone.",
+        "A-5101": "Reactor effluent air cooler directly downstream of cold feed/effluent exchanger E-5101A and upstream of E-5102.",
+        "E-5102": "Effluent trim cooler directly downstream of air cooler A-5101 and upstream of HP separator D-5102.",
+        "D-5102": "High-pressure separator drum downstream of effluent trim cooler E-5102, protected by PSV-5104 (A-side) and PSV-5105 (B-side).",
+        "D-5103": "Low-pressure flash drum downstream of HP separator D-5102 and upstream of product stripper C-5101.",
+        "C-5101": "Product stripper column in Area 510-G fed from LP separator D-5103.",
+        "E-5103": "Stripper overhead vapor condenser on C-5101 overhead feeding drum D-5105.",
+        "E-5104": "ULSD product cooler on C-5101 stripper bottoms downstream of P-5103A/B.",
+        "P-5101A": "North HP feed charge pump A taking suction from feed surge drum D-5101.",
+        "P-5101B": "South HP feed charge pump B taking suction from feed surge drum D-5101.",
+        "K-5101": "Steam-driven recycle gas compressor downstream of scrub column C-5102 and suction drum D-5104.",
+        "PSV-5104": "A-side relief valve protecting HP separator D-5102.",
+        "PSV-5105": "B-side relief valve protecting HP separator D-5102.",
     }
 
     facts_by_tag: dict[str, list[tuple[str, str]]] = {}
     for tag, row in sorted(cmms_by_tag.items()):
-        if row.get("status") != "active" or str(row.get("unit", "200")) != "200":
+        if row.get("status") != "active" or str(row.get("unit", "5A")) != "5A":
             continue
         f_list: list[tuple[str, str]] = []
         desc = row.get("description", "")
@@ -672,7 +686,7 @@ def store_validated_inkling_cache(cfg: AiClientConfig, *, cache_kind: str, cache
 
 
 class MatchingPipeline:
-    """Runs the 7-step deterministic + AI matching pipeline for Unit 200 work requests."""
+    """Runs the 7-step deterministic + AI matching pipeline for Pearland Refinery A Unit 5A work requests."""
 
     def __init__(
         self,
@@ -684,10 +698,10 @@ class MatchingPipeline:
         recorded_ai_responses: dict[str, dict[str, Any]] | None = None,
     ):
         self.cmms_by_tag: dict[str, dict[str, Any]] = {r["tag"]: r for r in cmms_rows}
-        self.active_u200_tags: set[str] = {
-            t for t, r in self.cmms_by_tag.items() if r.get("status") == "active" and str(r.get("unit", "200")) == "200"
+        self.active_u5a_tags: set[str] = {
+            t for t, r in self.cmms_by_tag.items() if r.get("status") == "active" and str(r.get("unit", "5A")) == "5A"
         }
-        self.inactive_or_external_tags: set[str] = set(self.cmms_by_tag) - self.active_u200_tags
+        self.inactive_or_external_tags: set[str] = set(self.cmms_by_tag) - self.active_u5a_tags
         self.plant_by_tag: dict[str, dict[str, Any]] = {e["tag"]: e for e in plant_equipment}
         self.envelopes_by_tag: dict[str, list[str]] = {}
         for env in envelopes:
@@ -722,7 +736,7 @@ class MatchingPipeline:
         for t, s in alias_eligible:
             scored[t] = max(scored.get(t, 0.0), round(s * 100.0, 1))
 
-        for tag in sorted(self.active_u200_tags):
+        for tag in sorted(self.active_u5a_tags):
             row = self.cmms_by_tag[tag]
             if not check_compatibility(work_type_label, row):
                 continue
@@ -781,7 +795,7 @@ class MatchingPipeline:
         # Step 1 & 2: Tag parse + eligibility checks
         parsed = parse_candidate_tags(
             raw_eq,
-            valid_tags=self.active_u200_tags,
+            valid_tags=self.active_u5a_tags,
             inactive_tags=self.inactive_or_external_tags,
         )
         parsed_eligible: list[str] = []
@@ -789,12 +803,13 @@ class MatchingPipeline:
             tag = p["tag"]
             unit = p["unit"]
             cmms = self.cmms_by_tag.get(tag)
-            if unit != "200" or (cmms is not None and str(cmms.get("unit", "200")) != "200"):
+            if unit != "5A" or (cmms is not None and str(cmms.get("unit", "5A")) != "5A"):
+                actual_unit = str(cmms.get("unit", unit)) if cmms is not None else unit
                 findings.append(
                     {
                         "kind": "wrong_unit",
                         "tag": tag,
-                        "reason": f"Tag {tag} belongs to Unit {unit}, not Unit 200",
+                        "reason": f"Tag {tag} belongs to Unit {actual_unit}, not Unit 5A",
                     }
                 )
                 continue
@@ -837,7 +852,7 @@ class MatchingPipeline:
             if row["phrase"] == normalized:
                 tag = row["target_tag"]
                 cmms = self.cmms_by_tag.get(tag)
-                if cmms and cmms.get("status") == "active" and str(cmms.get("unit", "200")) == "200":
+                if cmms and cmms.get("status") == "active" and str(cmms.get("unit", "5A")) == "5A":
                     if check_compatibility(work_type, cmms):
                         alias_hits.append(row)
                         alias_eligible.append((tag, float(row["score"])))
@@ -889,7 +904,7 @@ class MatchingPipeline:
                 auto_tag = parsed_eligible[0]
                 auto_method = "exact"
                 auto_conf = 1.0
-                auto_reason = f"Unique eligible Unit 200 tag {auto_tag} parsed from equipment text"
+                auto_reason = f"Unique eligible Unit 5A tag {auto_tag} parsed from equipment text"
             elif len(parsed_eligible) == 0 and len(findings) == 0 and len(alias_hits) == 1:
                 hit = alias_hits[0]
                 if float(hit["score"]) >= AUTO_ACCEPT_ALIAS_THRESHOLD and not instr_hits:
@@ -1024,7 +1039,7 @@ class MatchingPipeline:
         if proposal is None and candidates:
             # Fuzzy fallback proposal (still goes to review queue, NEVER auto-accepted!)
             top = candidates[0]
-            if not any(k in normalized for k in ("UNIT 200 GENERAL", "HP LOOP", "AREA 200-")):
+            if not any(k in normalized for k in ("UNIT 5A GENERAL", "HP LOOP", "AREA 510-")):
                 proposal = {
                     "tag": top["tag"],
                     "method": "fuzzy",

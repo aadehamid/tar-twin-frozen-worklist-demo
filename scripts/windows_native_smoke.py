@@ -238,10 +238,19 @@ def main() -> int:
                 assert s_kpi == 200 and kpi_json["twin_write_through"] is False
                 assert kpi_json["confirmed_shared_hours_saved"] == int(first_cl["shared_hours"])
 
-                s_ctx, ctx_raw = _http("http://127.0.0.1:18002/api/v1/plant/equipment/E-201B/context?exercise_id=EX-DEMO")
+                s_ctx, ctx_raw = _http("http://127.0.0.1:18002/api/v1/plant/equipment/E-5101B/context?exercise_id=EX-DEMO")
                 ctx_json = json.loads(ctx_raw)
                 assert s_ctx == 200 and ctx_json["p6_schedule_history"]["provenance"] == "SYNTHETIC"
                 assert ctx_json["epcc_cost_history"]["provenance"] == "SYNTHETIC"
+
+                # 3b. Verify Supporting Documents, P&ID SVG, and Unit 5A 6-enhancement KPI fields
+                s_docs, docs_raw = _http("http://127.0.0.1:18002/api/v1/documents")
+                docs_json = json.loads(docs_raw)
+                assert s_docs == 200 and len(docs_json) >= 10
+                s_svg, svg_raw = _http("http://127.0.0.1:18002/api/v1/plant/sheets/510-PID-002.svg")
+                assert s_svg == 200 and 'id="E_5101B"' in svg_raw
+                assert kpi_json["scope_growth_benchmark"]["ppc_lp_lpo_usd_per_day"] == 1979059
+                assert kpi_json["cold_eyes_checklist"]["total_gates"] == 5
 
                 # 4. Run warmup_ai_cache.py natively on this platform against Twin
                 warm = subprocess.run(

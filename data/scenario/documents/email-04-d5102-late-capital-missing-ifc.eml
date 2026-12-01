@@ -1,0 +1,33 @@
+From: L. Projects <projects.lead@pearland-refinery.demo>
+To: M. Turnaround <ta.manager@pearland-refinery.demo>; K. Inspection <inspection.lead@pearland-refinery.demo>
+Date: Mon, 11 Oct 2027 09:18:00 -0500
+Subject: T-18 Capital Gate Hold: Missing IFC Drawings for Tie-In T-10 at Cold HP Separator D-5102
+Message-ID: <T18-T10-D5102-20271011091800@pearland-refinery.demo>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="us-ascii"
+Content-Transfer-Encoding: 7bit
+X-Mailer: Microsoft Outlook 16.0
+X-Pearland-Event: TAR-5A-2028
+X-Scenario-Provenance: SYNTHETIC
+
+M., K.,
+
+Projects places WR-5A-0198 on hold at the T-18 capital gate. This request covers Tie-In T-10, the new process connection and sour-water analyzer connection at cold high-pressure separator D-5102. Its ifc_gate_status is missing_ifc_warning. The candidate estimate is 1,076 hours and $268,300, but the IFC engineering package remains incomplete.
+
+The other three capital tie-ins passed the same gate:
+
+- WR-5A-0195, Tie-In T-07 at E-5101A, 916 hours and $221,540, ifc_verified.
+- WR-5A-0196, Tie-In T-08 at R-5102, 984 hours and $241,200, ifc_verified.
+- WR-5A-0197, Tie-In T-09 at C-5101, 1,124 hours and $273,260, ifc_verified.
+
+T-10 has no equivalent design release. The D-5102 service also requires review of NH4HS sour-water exposure and wet H2S HIC/SOHIC damage mechanisms before Inspection accepts the design basis.
+
+WR-5A-0198 must not enter the frozen executable list as engineered capital scope. Do not release fabrication, tie-in welding, or field hydrotest work until Projects supplies the IFC package and the gate status changes to ifc_verified. If the package is not ready before the freeze, T-10 remains outside the event rather than returning later as un-engineered capital work.
+
+Please record the hold in the DRB minutes and keep the request visible for audit. A schedule need, an available crew, or an open D-5102 isolation envelope does not waive the IFC gate.
+
+Regards,
+L. Projects
+Capital Projects Lead
+
+Synthetic record for Pearland Petroleum Corporation (fictional), SITE-REF-A, Unit 5A.

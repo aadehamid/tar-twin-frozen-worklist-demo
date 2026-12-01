@@ -60,8 +60,8 @@ def test_seeded_demo_exercise_and_cmms_master(tmp_path: Path):
     assert eq.status_code == 200
     eq_rows = eq.json()
     assert len(eq_rows) >= 386
-    assert any(r["tag"] == "E-201B" and r["status"] == "active" for r in eq_rows)
-    assert any(r["tag"] == "E-301B" and r["status"] == "other_unit" for r in eq_rows)
+    assert any(r["tag"] == "E-5101B" and r["status"] == "active" for r in eq_rows)
+    assert any(r["tag"] == "E-4101B" and r["status"] == "other_unit" for r in eq_rows)
 
     floc = client.get("/api/v1/cmms/functional-locations", headers=sync_hdr)
     assert floc.status_code == 200
@@ -78,25 +78,25 @@ def test_permissions_optimistic_locking_and_stale_decisions(tmp_path: Path):
 
     # Viewer cannot edit or create
     r_v = client.patch(
-        "/api/v1/work-requests/WR-200-0147",
+        "/api/v1/work-requests/WR-5A-0147",
         params={"exercise_id": "EX-DEMO"},
         json={"version": 1, "title": "Viewer edit"},
         headers=viewer_hdr,
     )
     assert r_v.status_code == 403
 
-    # Rotating lead cannot edit fixed_equipment item WR-200-0147
+    # Rotating lead cannot edit fixed_equipment item WR-5A-0147
     r_other = client.patch(
-        "/api/v1/work-requests/WR-200-0147",
+        "/api/v1/work-requests/WR-5A-0147",
         params={"exercise_id": "EX-DEMO"},
         json={"version": 1, "title": "Cross-group edit"},
         headers=rot_hdr,
     )
     assert r_other.status_code == 403
 
-    # Fixed lead CAN edit own group's item WR-200-0147 -> version bumps 1 -> 2
+    # Fixed lead CAN edit own group's item WR-5A-0147 -> version bumps 1 -> 2
     r_ok = client.patch(
-        "/api/v1/work-requests/WR-200-0147",
+        "/api/v1/work-requests/WR-5A-0147",
         params={"exercise_id": "EX-DEMO"},
         json={"version": 1, "equipment_text": "feed eff exchanger middle shell (revised)"},
         headers=fixed_hdr,
@@ -106,7 +106,7 @@ def test_permissions_optimistic_locking_and_stale_decisions(tmp_path: Path):
 
     # Stale version 1 write gets 409 Conflict
     r_stale = client.patch(
-        "/api/v1/work-requests/WR-200-0147",
+        "/api/v1/work-requests/WR-5A-0147",
         params={"exercise_id": "EX-DEMO"},
         json={"version": 1, "title": "Lost update"},
         headers=fixed_hdr,
@@ -115,7 +115,7 @@ def test_permissions_optimistic_locking_and_stale_decisions(tmp_path: Path):
 
     # DRB member can record recommendation, NOT final decision
     r_rec = client.post(
-        "/api/v1/work-requests/WR-200-0147/decisions",
+        "/api/v1/work-requests/WR-5A-0147/decisions",
         params={"exercise_id": "EX-DEMO"},
         json={"stage": "drb", "kind": "recommendation", "decision": "accept", "reason": "Mandatory inspection"},
         headers=drb_hdr,
@@ -123,7 +123,7 @@ def test_permissions_optimistic_locking_and_stale_decisions(tmp_path: Path):
     assert r_rec.status_code == 201, r_rec.text
 
     r_bad_final = client.post(
-        "/api/v1/work-requests/WR-200-0147/decisions",
+        "/api/v1/work-requests/WR-5A-0147/decisions",
         params={"exercise_id": "EX-DEMO"},
         json={"stage": "drb", "kind": "final", "decision": "accept", "reason": "Not TA manager"},
         headers=drb_hdr,
@@ -132,16 +132,16 @@ def test_permissions_optimistic_locking_and_stale_decisions(tmp_path: Path):
 
     # TA manager records final DRB accept on version 2
     r_final = client.post(
-        "/api/v1/work-requests/WR-200-0147/decisions",
+        "/api/v1/work-requests/WR-5A-0147/decisions",
         params={"exercise_id": "EX-DEMO"},
         json={"stage": "drb", "kind": "final", "decision": "accept", "reason": "Approved at DRB"},
         headers=ta_hdr,
     )
     assert r_final.status_code == 201
 
-    # Also DRB-accept WR-200-0152 at version 1, then edit WR-200-0147 to version 3 (making its DRB decision stale!)
+    # Also DRB-accept WR-5A-0152 at version 1, then edit WR-5A-0147 to version 3 (making its DRB decision stale!)
     r_f2 = client.post(
-        "/api/v1/work-requests/WR-200-0152/decisions",
+        "/api/v1/work-requests/WR-5A-0152/decisions",
         params={"exercise_id": "EX-DEMO"},
         json={"stage": "drb", "kind": "final", "decision": "accept", "reason": "Catalyst mandatory"},
         headers=ta_hdr,
@@ -149,7 +149,7 @@ def test_permissions_optimistic_locking_and_stale_decisions(tmp_path: Path):
     assert r_f2.status_code == 201
 
     r_edit_after_drb = client.patch(
-        "/api/v1/work-requests/WR-200-0147",
+        "/api/v1/work-requests/WR-5A-0147",
         params={"exercise_id": "EX-DEMO"},
         json={"version": 2, "title": "Edited after DRB"},
         headers=fixed_hdr,
@@ -158,19 +158,19 @@ def test_permissions_optimistic_locking_and_stale_decisions(tmp_path: Path):
     assert r_edit_after_drb.json()["version"] == 3
     assert r_edit_after_drb.json()["needs_re_review"] is True
 
-    # Freeze copies ONLY WR-200-0152 (current version DRB-accepted), NOT stale WR-200-0147!
-    r_freeze = client.post("/api/v1/freezes", json={"exercise_id": "EX-DEMO", "event_id": "TAR-200-2028"}, headers=ta_hdr)
+    # Freeze copies ONLY WR-5A-0152 (current version DRB-accepted), NOT stale WR-5A-0147!
+    r_freeze = client.post("/api/v1/freezes", json={"exercise_id": "EX-DEMO", "event_id": "TAR-5A-2028"}, headers=ta_hdr)
     assert r_freeze.status_code == 201, r_freeze.text
     freeze_id = r_freeze.json()["id"]
 
     frozen_items = client.get(f"/api/v1/freezes/{freeze_id}/items", headers={"Authorization": "Bearer sync-token-secret"})
     assert frozen_items.status_code == 200
     frozen_ids = {it["request_id"] for it in frozen_items.json()}
-    assert frozen_ids == {"WR-200-0152"}
+    assert frozen_ids == {"WR-5A-0152"}
 
     # Direct edit after freeze is refused with 409 pointing to change requests
     r_after_freeze = client.patch(
-        "/api/v1/work-requests/WR-200-0152",
+        "/api/v1/work-requests/WR-5A-0152",
         params={"exercise_id": "EX-DEMO"},
         json={"version": 1, "title": "Sneak edit"},
         headers=ta_hdr,
@@ -195,18 +195,18 @@ def test_write_through_contract_and_token_isolation(tmp_path: Path):
     src_uid = uid_by_role["source_group"]
 
     # Sync token gets 403 on EVERY write, including delegated raise
-    assert client.post("/api/v1/freezes", json={"exercise_id": "EX-DEMO", "event_id": "TAR-200-2028"}, headers=sync_hdr).status_code == 403
+    assert client.post("/api/v1/freezes", json={"exercise_id": "EX-DEMO", "event_id": "TAR-5A-2028"}, headers=sync_hdr).status_code == 403
     assert (
         client.post(
             "/api/v1/twin/change-requests",
             json={
                 "exercise_id": "EX-DEMO",
-                "request_id": "WR-200-0152",
+                "request_id": "WR-5A-0152",
                 "change_type": "change",
                 "hours_delta": 140,
                 "cost_delta_usd": 32900,
                 "title": "Add nozzle N3",
-                "reason": "C-201 already open",
+                "reason": "C-5101 already open",
                 "on_behalf_of": planner_uid,
             },
             headers=sync_hdr,
@@ -217,14 +217,14 @@ def test_write_through_contract_and_token_isolation(tmp_path: Path):
     # Delegate token gets 403 on EVERY endpoint except POST /api/v1/twin/change-requests
     assert client.get("/api/v1/work-requests?exercise_id=EX-DEMO", headers=raise_hdr).status_code == 403
     assert client.get("/api/v1/changes?exercise_id=EX-DEMO&after_seq=0", headers=raise_hdr).status_code == 403
-    assert client.post("/api/v1/freezes", json={"exercise_id": "EX-DEMO", "event_id": "TAR-200-2028"}, headers=raise_hdr).status_code == 403
+    assert client.post("/api/v1/freezes", json={"exercise_id": "EX-DEMO", "event_id": "TAR-5A-2028"}, headers=raise_hdr).status_code == 403
 
     # Delegated raise gets 403 BEFORE freeze
     r_pre = client.post(
         "/api/v1/twin/change-requests",
         json={
             "exercise_id": "EX-DEMO",
-            "request_id": "WR-200-0152",
+            "request_id": "WR-5A-0152",
             "change_type": "change",
             "hours_delta": 140,
             "cost_delta_usd": 32900,
@@ -236,17 +236,17 @@ def test_write_through_contract_and_token_isolation(tmp_path: Path):
     )
     assert r_pre.status_code == 403
 
-    # Accept WR-200-0152 and freeze the exercise
+    # Accept WR-5A-0152 and freeze the exercise
     assert (
         client.post(
-            "/api/v1/work-requests/WR-200-0152/decisions",
+            "/api/v1/work-requests/WR-5A-0152/decisions",
             params={"exercise_id": "EX-DEMO"},
             json={"stage": "drb", "kind": "final", "decision": "accept", "reason": "DRB OK"},
             headers=ta_hdr,
         ).status_code
         == 201
     )
-    assert client.post("/api/v1/freezes", json={"exercise_id": "EX-DEMO", "event_id": "TAR-200-2028"}, headers=ta_hdr).status_code == 201
+    assert client.post("/api/v1/freezes", json={"exercise_id": "EX-DEMO", "event_id": "TAR-5A-2028"}, headers=ta_hdr).status_code == 201
 
     # Body setting raised_via gets 422 on BOTH endpoints
     assert (
@@ -254,7 +254,7 @@ def test_write_through_contract_and_token_isolation(tmp_path: Path):
             "/api/v1/twin/change-requests",
             json={
                 "exercise_id": "EX-DEMO",
-                "request_id": "WR-200-0152",
+                "request_id": "WR-5A-0152",
                 "change_type": "change",
                 "hours_delta": 140,
                 "cost_delta_usd": 32900,
@@ -272,7 +272,7 @@ def test_write_through_contract_and_token_isolation(tmp_path: Path):
             "/api/v1/change-requests",
             json={
                 "exercise_id": "EX-DEMO",
-                "request_id": "WR-200-0152",
+                "request_id": "WR-5A-0152",
                 "change_type": "change",
                 "hours_delta": 100,
                 "cost_delta_usd": 23500,
@@ -301,7 +301,7 @@ def test_write_through_contract_and_token_isolation(tmp_path: Path):
             "/api/v1/twin/change-requests",
             json={
                 "exercise_id": "EX-DEMO",
-                "request_id": "WR-200-0152",
+                "request_id": "WR-5A-0152",
                 "change_type": "change",
                 "hours_delta": 140,
                 "cost_delta_usd": 32900,
@@ -318,7 +318,7 @@ def test_write_through_contract_and_token_isolation(tmp_path: Path):
         "/api/v1/twin/change-requests",
         json={
             "exercise_id": "EX-DEMO",
-            "request_id": "WR-200-0152",
+            "request_id": "WR-5A-0152",
             "change_type": "change",
             "hours_delta": -999999,
             "cost_delta_usd": -100,
@@ -331,7 +331,7 @@ def test_write_through_contract_and_token_isolation(tmp_path: Path):
     assert r_neg.status_code == 422
 
     # Valid delegated raise succeeds -> pending, raised_via=twin, raised_by=planner_uid, base_version=1, on change_feed
-    wr_before = client.get("/api/v1/work-requests/WR-200-0152?exercise_id=EX-DEMO", headers=sync_hdr).json()
+    wr_before = client.get("/api/v1/work-requests/WR-5A-0152?exercise_id=EX-DEMO", headers=sync_hdr).json()
     feed_before = client.get("/api/v1/changes?exercise_id=EX-DEMO&after_seq=0", headers=sync_hdr).json()
     last_seq = feed_before[-1]["seq"] if feed_before else 0
 
@@ -339,12 +339,12 @@ def test_write_through_contract_and_token_isolation(tmp_path: Path):
         "/api/v1/twin/change-requests",
         json={
             "exercise_id": "EX-DEMO",
-            "request_id": "WR-200-0152",
+            "request_id": "WR-5A-0152",
             "change_type": "change",
             "hours_delta": 140,
             "cost_delta_usd": 32900,
-            "title": "Add nozzle N3 on C-201",
-            "reason": "Add nozzle N3 on C-201; shares entry, scaffold and ENV-200-06",
+            "title": "Add nozzle N3 on C-5101",
+            "reason": "Add nozzle N3 on C-5101; shares entry, scaffold and ENV-510-06",
             "on_behalf_of": planner_uid,
         },
         headers=raise_hdr,
@@ -357,7 +357,7 @@ def test_write_through_contract_and_token_isolation(tmp_path: Path):
     assert cr_twin["base_version"] == wr_before["version"]
 
     # Live hours unchanged while pending, and pending row appeared on change_feed
-    wr_pending = client.get("/api/v1/work-requests/WR-200-0152?exercise_id=EX-DEMO", headers=sync_hdr).json()
+    wr_pending = client.get("/api/v1/work-requests/WR-5A-0152?exercise_id=EX-DEMO", headers=sync_hdr).json()
     assert wr_pending["estimate_hours"] == wr_before["estimate_hours"]
     feed_after = client.get(f"/api/v1/changes?exercise_id=EX-DEMO&after_seq={last_seq}", headers=sync_hdr).json()
     assert any(e["entity_type"] == "change_request" and e["action"] == "raised" for e in feed_after)
@@ -378,7 +378,7 @@ def test_write_through_contract_and_token_isolation(tmp_path: Path):
             "/api/v1/twin/change-requests",
             json={
                 "exercise_id": "EX-DEMO",
-                "request_id": "WR-200-0152",
+                "request_id": "WR-5A-0152",
                 "change_type": "change",
                 "hours_delta": 50,
                 "cost_delta_usd": 11750,
@@ -396,7 +396,7 @@ def test_write_through_contract_and_token_isolation(tmp_path: Path):
         "/api/v1/change-requests",
         json={
             "exercise_id": "EX-DEMO",
-            "request_id": "WR-200-0152",
+            "request_id": "WR-5A-0152",
             "change_type": "change",
             "hours_delta": 60,
             "cost_delta_usd": 14100,
@@ -458,14 +458,14 @@ def test_exe_auth_mode_and_synthetic_filter(tmp_path: Path):
         "/api/v1/work-requests",
         json={
             "exercise_id": "EX-DEMO",
-            "event_id": "TAR-200-2028",
+            "event_id": "TAR-5A-2028",
             "title": "ExxonMobil Baytown unit tie-in",
             "description": "Blocked real company name",
-            "equipment_text": "E-201B",
+            "equipment_text": "E-5101B",
             "category": "Exchanger bundle work",
             "driver": "inspection",
             "source_group": "fixed_equipment",
-            "area": "200-C",
+            "area": "510-C",
             "ript_score": 15,
             "estimate_hours_by_craft": {"boilermaker": 40},
         },
@@ -486,11 +486,11 @@ def test_cross_exercise_planner_check_and_late_add_approval(tmp_path: Path):
         s.add(Exercise(id="EX-OTHER", name="Second Exercise", mode="planning", clock_step="t_minus_9", twin_write_through=True))
         s.add(
             TurnaroundEvent(
-                id="TAR-200-2028",
+                id="TAR-5A-2028",
                 exercise_id="EX-OTHER",
                 site="Synthetic Refining Complex",
                 unit="200",
-                name="Unit 200 Second Exercise",
+                name="Unit 5A Second Exercise",
                 planned_start="2028-10-01",
                 duration_days=28,
                 freeze_date="2027-10-01",
@@ -499,7 +499,7 @@ def test_cross_exercise_planner_check_and_late_add_approval(tmp_path: Path):
         )
         s.add(ExerciseMembership(exercise_id="EX-OTHER", user_id="usr-planner", role="viewer"))
         s.add(ExerciseMembership(exercise_id="EX-OTHER", user_id="usr-ta-manager", role="ta_manager"))
-        s.add(FreezeRecord(id="FRZ-EX-OTHER-V1", exercise_id="EX-OTHER", event_id="TAR-200-2028", list_version=1, frozen_by="usr-ta-manager"))
+        s.add(FreezeRecord(id="FRZ-EX-OTHER-V1", exercise_id="EX-OTHER", event_id="TAR-5A-2028", list_version=1, frozen_by="usr-ta-manager"))
         s.commit()
 
     raise_hdr = {"Authorization": "Bearer raise-token-secret", "X-Exercise-Epoch": "1"}
@@ -533,9 +533,9 @@ def test_cross_exercise_planner_check_and_late_add_approval(tmp_path: Path):
             "mandatory": True,
             "hours_delta": 140,
             "cost_delta_usd": 32900,
-            "title": "Add nozzle N3 inspection on C-201",
-            "equipment_text": "C-201 nozzle N3",
-            "area": "200-E",
+            "title": "Add nozzle N3 inspection on C-5101",
+            "equipment_text": "C-5101 nozzle N3",
+            "area": "510-E",
             "reason": "UT anomaly found after freeze",
         },
         headers=ta_hdr,
@@ -551,7 +551,7 @@ def test_cross_exercise_planner_check_and_late_add_approval(tmp_path: Path):
     )
     assert r_app.status_code == 200, r_app.text
     new_req_id = r_app.json()["request_id"]
-    assert new_req_id is not None and new_req_id.startswith("WR-200-")
+    assert new_req_id is not None and new_req_id.startswith("WR-5A-")
 
     wrs_other = client.get("/api/v1/work-requests?exercise_id=EX-OTHER", headers=sync_hdr).json()
     assert len(wrs_other) == 1
@@ -576,7 +576,7 @@ def test_cross_exercise_planner_check_and_late_add_approval(tmp_path: Path):
             "hours_delta": 20,
             "cost_delta_usd": 4700,
             "title": "Clarify nozzle N3 weld seam tag",
-            "equipment_text": "C-201 nozzle N3 lower seam",
+            "equipment_text": "C-5101 nozzle N3 lower seam",
             "reason": "Updated UT weld map",
         },
         headers=ta_hdr,
@@ -590,7 +590,7 @@ def test_cross_exercise_planner_check_and_late_add_approval(tmp_path: Path):
     )
     assert r_mod_app.status_code == 200, r_mod_app.text
     updated_wr = client.get(f"/api/v1/work-requests/{new_req_id}?exercise_id=EX-OTHER", headers=sync_hdr).json()
-    assert updated_wr["equipment_text"] == "C-201 nozzle N3 lower seam"
+    assert updated_wr["equipment_text"] == "C-5101 nozzle N3 lower seam"
     assert updated_wr["estimate_hours"] == 160
     assert sum(updated_wr["estimate_hours_by_craft"].values()) == 160
     assert updated_wr["version"] == 2
@@ -604,14 +604,14 @@ def test_cross_exercise_planner_check_and_late_add_approval(tmp_path: Path):
         "/api/v1/work-requests",
         json={
             "exercise_id": "EX-DEMO",
-            "event_id": "TAR-200-2028",
+            "event_id": "TAR-5A-2028",
             "title": "Clean synthetic valve inspection",
             "description": "Clean synthetic description",
             "equipment_text": "HV-2001",
             "category": "Chevron tie-in scope",
             "driver": "inspection",
             "source_group": "fixed_equipment",
-            "area": "200-A",
+            "area": "510-A",
             "ript_score": 10,
             "estimate_hours_by_craft": {"pipefitter": 24},
         },
@@ -648,8 +648,8 @@ def test_cross_exercise_planner_check_and_late_add_approval(tmp_path: Path):
             "change_type": "add",
             "hours_delta": 40,
             "cost_delta_usd": 9800,
-            "title": "P-201A seal flush check",
-            "equipment_text": "P-201A mechanical seal",
+            "title": "P-5101A seal flush check",
+            "equipment_text": "P-5101A mechanical seal",
             "reason": "Rotating post-freeze addition",
         },
         headers=rot_hdr,

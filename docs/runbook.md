@@ -1,6 +1,6 @@
-# Operator runbook: Unit 200 3.1 Frozen Work List demo
+# Operator runbook: Unit 5A 3.1 Frozen Work List demo
 
-This runbook takes an operator from a clean machine to a running, verified Unit 200 turnaround (TAR) digital twin demo across macOS, Windows, and exe.dev. An interactive HTML version with a platform switcher, copy buttons, and a saved checklist lives at [docs/runbook.html](runbook.html) (and at `/runbook.html` once the stack is running).
+This runbook takes an operator from a clean machine to a running, verified Unit 5A turnaround (TAR) digital twin demo across macOS, Windows, and exe.dev. An interactive HTML version with a platform switcher, copy buttons, and a saved checklist lives at [docs/runbook.html](runbook.html) (and at `/runbook.html` once the stack is running).
 
 All data in this system is synthetic. Keep client, consultant, real site, and workshop participant names out of the app, `.env` files, and Git commits.
 
@@ -117,7 +117,7 @@ curl -fsS http://127.0.0.1:8000/twin/api/v1/utils/health-check/
    - Landing page: `http://127.0.0.1:8000/`
    - Interactive HTML runbook: `http://127.0.0.1:8000/runbook.html`
    - IMPACT Web (system of record): `http://127.0.0.1:8000/impactweb/`
-   - Unit 200 Digital Twin: `http://127.0.0.1:8000/twin/`
+   - Unit 5A Digital Twin: `http://127.0.0.1:8000/twin/`
    - Neo4j Browser (local loopback only): `http://127.0.0.1:7474`
 
 After the first `--build`, images stay cached in Docker Desktop. To restart later while completely offline (airplane or site Wi-Fi off), run:
@@ -330,7 +330,7 @@ Run these checks 15 minutes before every live presentation or team workshop.
 
 ### Step 1: Reset the exercise to a clean baseline (optional)
 
-Warning: resetting `EX-DEMO` archives the current log and restores the initial 200 synthetic Unit 200 work requests (unfrozen). Do not run this during an active workshop unless you intend to start over.
+Warning: resetting `EX-DEMO` archives the current log and restores the initial 200 synthetic Unit 5A work requests (unfrozen). Do not run this during an active workshop unless you intend to start over.
 
 In IMPACT Web (both local laptop and hosted exe.dev), sign in as a TAR admin (`facilitator@demo.local` locally, or an email in `FACILITATOR_EMAILS` via exe.dev SSO), open **TAR Controls**, and click **Reset exercise**.
 
@@ -374,8 +374,8 @@ ssh tar-frozen-work-list.exe.xyz 'set -a && source /opt/tar-twin/.env && set +a 
 
 Open `http://127.0.0.1:8000/twin/` (or `https://tar-frozen-work-list.exe.xyz/twin/`) and confirm:
 
-1. **Plot Plan & Map** renders the Unit 200 equipment tags and work request overlays cleanly.
-2. **P&ID Viewer** loads all five DEXPI sheets (`200-PID-001` through `200-PID-005`) and highlights isolation envelopes.
+1. **Plot Plan & Map** renders the Unit 5A equipment tags and work request overlays cleanly.
+2. **P&ID Viewer** loads all five DEXPI sheets (`510-PID-001` through `510-PID-005`) and highlights isolation envelopes.
 3. **Plant Graph** loads the color-coded circle nodes and lets you expand full-screen or click **Explore in Neo4j**.
 4. **Matching Lab** shows the side-by-side deterministic vs Jev Decider example with 7-step mapping trace.
 5. **Clusters & Cut Line** lists shared-setup bundles with planner validation and interactive what-if budget controls.
@@ -384,7 +384,7 @@ Open `http://127.0.0.1:8000/twin/` (or `https://tar-frozen-work-list.exe.xyz/twi
 
 ### Step 4: Run the scripted post-freeze late-scope simulation (local laptop only)
 
-After freezing `TAR-200-2028` in IMPACT Web on a local laptop (`AUTH_MODE=local` and `DISABLE_DEMO_LOGINS=false`), run [jobs/simulate_late_scope.py](../jobs/simulate_late_scope.py) to replay 29 scripted post-freeze change requests (18 approved adds, 6 approved deletes, 5 rejected; +4,020 net man-hours) through IMPACT Web's public API and sync the Twin. This script uses local password login and does not run against `AUTH_MODE=exe` (where password login returns HTTP 404).
+After freezing `TAR-5A-2028` in IMPACT Web on a local laptop (`AUTH_MODE=local` and `DISABLE_DEMO_LOGINS=false`), run [jobs/simulate_late_scope.py](../jobs/simulate_late_scope.py) to replay 29 scripted post-freeze change requests (18 approved adds, 6 approved deletes, 5 rejected; +4,020 net man-hours) through IMPACT Web's public API and sync the Twin. This script uses local password login and does not run against `AUTH_MODE=exe` (where password login returns HTTP 404).
 
 **macOS / Linux (bash, local mode):**
 ```bash
@@ -468,9 +468,26 @@ ENV_FILE=.env.local bash scripts/restore.sh ./backups/<timestamp>
 
 ---
 
+## 6. Unit 200 to Pearland Refinery A Unit 5A tag crosswalk (D18)
+
+When replaying older workshop notes against `TAR-5A-2028`, use this 1-to-1 mapping:
+
+| Legacy Unit 200 ID | Canonical Unit 5A ID (`510`-series) | Notes |
+|---|---|---|
+| `TAR-200-2028` / `WR-200-xxxx` / `CR-200-xxx` | `TAR-5A-2028` / `WR-5A-xxxx` / `CR-5A-xxx` | Event, work requests, change requests |
+| `DEMO-U200-*` / `200-A`..`200-G` | `REFA-U5A-*` / `510-A`..`510-G` | Functional locations and 7 areas |
+| `200-PID-001`..`005` / `ENV-200-01`..`06` | `510-PID-001`..`005` / `ENV-510-01`..`06` | 5 P&IDs and 6 envelopes (112 boundary valves) |
+| `FL-201A/B`, `D-201..206`, `P-201A/B..P-204A/B` | `FL-5101A/B`, `D-5101..5106`, `P-5101A/B..P-5104A/B` | Avoids PPC `LINE-VGO-HCU` `P-201A/B` collision |
+| `R-201`, `R-202`, `E-201A/B/C`, `E-202..204`, `H-201`, `A-201` | `R-5101`, `R-5102`, `E-5101A/B/C`, `E-5102..5104`, `H-5101`, `A-5101` | Reaction and exchanger train |
+| `C-201`, `C-202`, `K-201`, `KT-201`, `K-202A/B` | `C-5101`, `C-5102`, `K-5101`, `KT-5101`, `K-5102A/B` | Avoids PPC Unit `4B` HCU `K-201` collision |
+| `200-P-0412`, `PSV-2104`, `LT-2302` | `510-P-0412`, `PSV-5104`, `LT-5302` | Transfer line clamp, HP PSV, level transmitter |
+| `E-301B` (Unit 300 wrong-unit trap) | `E-4101B` (`4A` FCC), `K-201` (`4B` HCU), `P-5301A` (`5C` Reformer) | Neighboring Pearland Refinery A traps |
+
+---
+
 ## Related reference documents
 
 - [docs/hosting.md](hosting.md): exe.dev architecture, 4 GB memory budget, threat model, and validation gates.
-- [docs/scenario-spec.md](scenario-spec.md): Unit 200 equipment, planted problems, and 11-minute demo walkthrough.
+- [docs/scenario-spec.md](scenario-spec.md): Unit 5A equipment, planted problems, and 11-minute demo walkthrough.
 - [docs/interactive-planning.md](interactive-planning.md): role matrix, workshop clock, injects, and 3-hour facilitator agenda.
-- [docs/decisions.md](decisions.md): recorded architecture choices (D1 to D17).
+- [docs/decisions.md](decisions.md): recorded architecture choices (D1 to D18).

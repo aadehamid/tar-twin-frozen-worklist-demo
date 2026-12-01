@@ -11,6 +11,7 @@ import { MatchReviewView } from "./components/MatchReviewView";
 import { PidViewer } from "./components/PidViewer";
 import { PlotPlanView } from "./components/PlotPlanView";
 import { RaiseChangeRequestModal } from "./components/RaiseChangeRequestModal";
+import { SupportingDocsDrawer } from "./components/SupportingDocsDrawer";
 import { TwinGuideModal } from "./components/TwinGuideModal";
 import type { NamedQueryId } from "./relateQueries";
 import type {
@@ -47,9 +48,9 @@ const DEMO_ACCOUNTS = [
 ];
 
 const VIEW_TIPS: Record<TwinView, string> = {
-  plot: "Click any Unit 200 equipment tag on the 2D plot plan to inspect active turnaround scope, switch map layers (match status, clusters, cut line, post-freeze changes), or jump directly to its P&ID or Graph.",
-  pid: "Pan and zoom across the five DEXPI P&ID sheets, click equipment or select an isolation envelope (ENV-200-01 to ENV-200-06) to highlight its boundary valves, then open the full subgraph in Graph.",
-  graph: "Traverse the live Unit 200 knowledge graph locally in WebAssembly (Relate WASM). Pick an equipment tag, work request, or isolation envelope to inspect connected assets and boundary valves.",
+  plot: "Click any Unit 5A equipment tag on the 2D plot plan to inspect active turnaround scope, switch map layers (match status, clusters, cut line, post-freeze changes), or jump directly to its P&ID, Graph, or Supporting documents.",
+  pid: "Pan and zoom across the five interactive ISA 5.1 / DEXPI P&ID sheets, click equipment or select an isolation envelope (ENV-510-01 to ENV-510-06) to highlight its boundary valves, then open the full subgraph in Graph.",
+  graph: "Traverse the live Unit 5A knowledge graph locally in WebAssembly (Relate WASM). Pick an equipment tag, work request, or isolation envelope to inspect connected assets and boundary valves.",
   trace: "Audit how a single free-text IMPACT Web request resolved through normalization, CMMS/TLM lookup, DEXPI graph verification, and Jev Decider scoring.",
   review: "Confirm or override ambiguous AI tag proposals here (typical owner: Discipline Planner or TAR Manager; Admins can act directly in Admin All mode) to pass the 95% baseline readiness gate.",
   lab: "Walk through the side-by-side Deterministic vs Jev Decider featured pair and compare all three matching modes (Code only, Code then AI, AI on everything) across difficulty classes.",
@@ -89,11 +90,14 @@ export default function App() {
 
   // Shared cross-view selection and highlights
   const [plotLayer, setPlotLayer] = useState<PlotLayer>("match_status");
-  const [selectedTag, setSelectedTag] = useState<string>("E-201B");
+  const [selectedTag, setSelectedTag] = useState<string>("E-5101B");
   const [highlightedTags, setHighlightedTags] = useState<string[]>([]);
-  const [activeSheet, setActiveSheet] = useState<string>("200-PID-002");
-  const [activeEnvelopeId, setActiveEnvelopeId] = useState<string | null>("ENV-200-02");
-  const [selectedRequestId, setSelectedRequestId] = useState<string>("WR-200-0147");
+  const [activeSheet, setActiveSheet] = useState<string>("510-PID-002");
+  const [activeEnvelopeId, setActiveEnvelopeId] = useState<string | null>("ENV-510-02");
+  const [selectedRequestId, setSelectedRequestId] = useState<string>("WR-5A-0147");
+  const [docsOpen, setDocsOpen] = useState<boolean>(false);
+  const [docsInitTag, setDocsInitTag] = useState<string>("");
+  const [docsInitReqId, setDocsInitReqId] = useState<string>("");
   const [graphMode, setGraphMode] = useState<NamedQueryId>("equipment_neighborhood");
   const [graphOrigin, setGraphOrigin] = useState<string>("graph");
   const [adhocCypher, setAdhocCypher] = useState<{ question: string; cypher: string; nonce: number } | null>(null);
@@ -150,7 +154,7 @@ export default function App() {
     []
   );
 
-  // Initial load of shared read-only plant graph + exercise list + handle deep-link ?request=WR-200-0147
+  // Initial load of shared read-only plant graph + exercise list + handle deep-link ?request=WR-5A-0147
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const reqParam = params.get("request");
@@ -467,7 +471,7 @@ export default function App() {
       <header className="twin-header">
         <div className="twin-header-inner">
           <div className="brand-block">
-            <span className="brand-wordmark">Unit 200 Twin</span>
+            <span className="brand-wordmark">Unit 5A Twin</span>
             {exercises.length > 0 ? (
               <select
                 aria-label="Active TAR event"
@@ -483,7 +487,7 @@ export default function App() {
               >
                 {exercises.map((ex) => (
                   <option key={ex.id} value={ex.id}>
-                    {ex.id === "EX-DEMO" ? "TAR-200-2028 Live" : ex.name || ex.id}
+                    {ex.id === "EX-DEMO" ? "TAR-5A-2028 Live" : ex.name || ex.id}
                   </option>
                 ))}
               </select>
@@ -541,6 +545,17 @@ export default function App() {
                 ))}
               </select>
             )}
+            <button
+              type="button"
+              className="btn-subtle"
+              onClick={() => {
+                setDocsInitTag("");
+                setDocsInitReqId("");
+                setDocsOpen(true);
+              }}
+            >
+              Documents
+            </button>
             <button type="button" className="btn-subtle" onClick={() => setGuideOpen(true)}>
               ? Guide
             </button>
@@ -649,6 +664,11 @@ export default function App() {
               setView("trace");
             }}
             onRaiseChangeRequest={(tag) => setRaiseModalTag(tag)}
+            onOpenDocuments={(tag) => {
+              setDocsInitTag(tag);
+              setDocsInitReqId("");
+              setDocsOpen(true);
+            }}
           />
         )}
 
@@ -685,7 +705,7 @@ export default function App() {
             initialMode={graphMode}
             originView={graphOrigin}
             selectedTag={selectedTag}
-            selectedEnvelopeId={activeEnvelopeId ?? "ENV-200-02"}
+            selectedEnvelopeId={activeEnvelopeId ?? "ENV-510-02"}
             selectedRequestId={selectedRequestId}
             adhocCypher={adhocCypher}
             onAdhocTagsFound={(tags) => {
@@ -909,6 +929,13 @@ export default function App() {
             </form>
           </div>
         </div>
+      )}
+      {docsOpen && (
+        <SupportingDocsDrawer
+          initialTag={docsInitTag}
+          initialRequestId={docsInitReqId}
+          onClose={() => setDocsOpen(false)}
+        />
       )}
     </>
   );

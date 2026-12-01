@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 VOCAB = "neo4j://graph.schema#"
-INTERNAL_SHEETS = tuple(f"200-PID-00{i}" for i in range(1, 6))
+INTERNAL_SHEETS = tuple(f"510-PID-00{i}" for i in range(1, 6))
 
 
 def node_iri(key: str) -> str:
@@ -160,8 +160,8 @@ def _walk_envelope_closure(
 ) -> tuple[set[str], set[str]]:
     """Walk every piping path leaving contained equipment (including split-boundary shared equipment).
 
-    For split-boundary shared equipment (for example P-201A/B spanning ENV-200-01 suction and
-    ENV-200-02 discharge), start from the equipment's side-appropriate nozzle(s) (N1 for suction,
+    For split-boundary shared equipment (for example P-5101A/B spanning ENV-510-01 suction and
+    ENV-510-02 discharge), start from the equipment's side-appropriate nozzle(s) (N1 for suction,
     N2 for discharge) without crossing internally through the shared body to the opposite envelope.
     """
     leaked: set[str] = set()
@@ -305,10 +305,10 @@ def build_plant_graph(scenario_dir: Path) -> dict[str, Any]:
 
     add_node(
         {
-            "key": "plotmeta:unit-200",
+            "key": "plotmeta:unit-5a",
             "labels": ["PlotPlanMeta"],
             "props": {
-                "unit": plot.get("unit", "Unit 200 Diesel Hydrotreater"),
+                "unit": plot.get("unit", "Unit 5A Diesel Hydrotreater"),
                 "width_m": float(plot.get("width_m", 120.0)),
                 "height_m": float(plot.get("height_m", 80.0)),
                 "pipe_rack_y_range_json": json.dumps(plot.get("pipe_rack_y_range_m", [36.0, 44.0])),

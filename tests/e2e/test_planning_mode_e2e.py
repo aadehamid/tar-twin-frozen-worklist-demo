@@ -111,31 +111,31 @@ def test_planning_mode_end_to_end_facilitator_switch_debrief_and_reset(tmp_path:
             page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
             page.on("pageerror", lambda err: page_errors.append(str(err)))
 
-            # 1. IMPACT Web: switch to Facilitator and open Facilitator console
+            # 1. IMPACT Web: switch to Facilitator and open TAR Controls console
             page.goto(iw_url, wait_until="networkidle")
             page.get_by_label("Active persona").select_option("facilitator@demo.local")
-            page.get_by_role("button", name="Facilitator", exact=True).click()
-            page.get_by_role("heading", name="Create exercise").wait_for(timeout=10_000)
+            page.get_by_role("button", name="TAR Controls", exact=True).click()
+            page.get_by_role("heading", name="Create TAR scenario").wait_for(timeout=10_000)
 
             # Create a partial planning exercise
-            page.get_by_label("Exercise name").fill("Unit 200 Live Rehearsal")
+            page.get_by_label("Scenario name").fill("Unit 5A Live Rehearsal")
             page.get_by_label("Mode", exact=True).select_option("planning")
-            page.get_by_label("Starting fixture", exact=True).select_option("partial")
-            page.get_by_role("button", name="Create exercise").click()
+            page.get_by_label("Starting scope", exact=True).select_option("partial")
+            page.get_by_role("button", name="Create scenario").click()
             page.get_by_text("Created exercise EX-PLAN-", exact=False).wait_for(timeout=10_000)
 
             # Read newly created exercise ID from selector
-            new_ex_id = page.get_by_label("Active exercise").input_value()
+            new_ex_id = page.get_by_label("Active TAR event").input_value()
             assert new_ex_id.startswith("EX-PLAN-")
 
             # Add TA manager and planner memberships
             page.get_by_label("Email").fill("ta.manager@demo.local")
-            page.get_by_label("Role").select_option("ta_manager")
+            page.get_by_label("Role", exact=True).select_option("ta_manager")
             page.get_by_role("button", name="Add or update member").click()
             page.get_by_text("Saved membership for ta.manager@demo.local", exact=False).wait_for(timeout=10_000)
 
             page.get_by_label("Email").fill("j.planner@demo.local")
-            page.get_by_label("Role").select_option("planner")
+            page.get_by_label("Role", exact=True).select_option("planner")
             page.get_by_role("button", name="Add or update member").click()
             page.get_by_text("Saved membership for j.planner@demo.local", exact=False).wait_for(timeout=10_000)
 
@@ -153,28 +153,28 @@ def test_planning_mode_end_to_end_facilitator_switch_debrief_and_reset(tmp_path:
 
             # Switch to TA manager on the planning exercise, accept all at DRB, then facilitator moves to freeze, TA freezes
             page.get_by_label("Active persona").select_option("ta.manager@demo.local")
-            page.get_by_label("Active exercise").select_option(new_ex_id)
+            page.get_by_label("Active TAR event").select_option(new_ex_id)
             page.get_by_role("button", name="Dashboard").click()
-            page.get_by_role("button", name="Accept all unreviewed at DRB").click()
+            page.get_by_role("button", name="Simulate DRB accept all").click()
             page.get_by_text("Recorded final DRB accept on", exact=False).wait_for(timeout=15_000)
 
             page.get_by_label("Active persona").select_option("facilitator@demo.local")
-            page.get_by_label("Active exercise").select_option(new_ex_id)
-            page.get_by_role("button", name="Facilitator", exact=True).click()
+            page.get_by_label("Active TAR event").select_option(new_ex_id)
+            page.get_by_role("button", name="TAR Controls", exact=True).click()
             page.get_by_label("Target clock step").select_option("freeze")
             page.get_by_role("button", name="Advance clock").click()
             page.get_by_text("Clock moved to Freeze", exact=False).wait_for(timeout=10_000)
 
             page.get_by_label("Active persona").select_option("ta.manager@demo.local")
-            page.get_by_label("Active exercise").select_option(new_ex_id)
+            page.get_by_label("Active TAR event").select_option(new_ex_id)
             page.get_by_role("button", name="Dashboard").click()
             page.get_by_role("button", name="Freeze work list", exact=False).click()
             page.get_by_text("Work list frozen as FRZ-", exact=False).wait_for(timeout=10_000)
 
             # Facilitator advances to t_minus_9 and injects INJ-UT-THINNING (pending mandatory CR)
             page.get_by_label("Active persona").select_option("facilitator@demo.local")
-            page.get_by_label("Active exercise").select_option(new_ex_id)
-            page.get_by_role("button", name="Facilitator", exact=True).click()
+            page.get_by_label("Active TAR event").select_option(new_ex_id)
+            page.get_by_role("button", name="TAR Controls", exact=True).click()
             page.get_by_label("Target clock step").select_option("t_minus_9")
             page.get_by_role("button", name="Advance clock").click()
             page.get_by_text("Clock moved to T-9", exact=False).wait_for(timeout=10_000)
@@ -184,11 +184,11 @@ def test_planning_mode_end_to_end_facilitator_switch_debrief_and_reset(tmp_path:
 
             # 2. Digital Twin: sign in as planner, switch exercise selector -> verify isolation, Relate WASM reload, and Debrief view
             page.goto(twin_url, wait_until="networkidle")
-            page.get_by_role("heading", name="Unit 200 plot plan").wait_for(timeout=12_000)
+            page.get_by_role("heading", name="Unit 5A plot plan").wait_for(timeout=12_000)
             page.get_by_role("button", name="Sign in", exact=True).click()
             page.get_by_role("dialog").get_by_role("button", name="Sign in", exact=True).click()
             page.get_by_role("button", name="J. Planner", exact=True).wait_for(timeout=10_000)
-            page.get_by_label("Active exercise").select_option(new_ex_id)
+            page.get_by_label("Active TAR event").select_option(new_ex_id)
             page.get_by_role("button", name="Sync now").click()
             page.locator(".sync-stamp").wait_for(timeout=15_000)
 
@@ -196,8 +196,8 @@ def test_planning_mode_end_to_end_facilitator_switch_debrief_and_reset(tmp_path:
             page.get_by_role("tab", name="Graph").click()
             page.get_by_text("Relate WASM ready", exact=False).wait_for(timeout=20_000)
 
-            # Open Debrief tab and verify exact sections + unvalidated value notice
-            page.get_by_role("tab", name="Debrief").click()
+            # Open Freeze audit (Debrief) tab and verify exact sections + unvalidated value notice
+            page.get_by_role("tab", name="Freeze audit").click()
             page.get_by_role("heading", name="Exercise debrief").wait_for(timeout=10_000)
             assert page.get_by_text("Match rate over time").is_visible()
             assert page.get_by_text("Shared costs bundled vs missed").is_visible()
@@ -211,20 +211,20 @@ def test_planning_mode_end_to_end_facilitator_switch_debrief_and_reset(tmp_path:
             m_page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
             m_page.on("pageerror", lambda err: page_errors.append(str(err)))
             m_page.goto(f"{twin_url}/?exercise={new_ex_id}", wait_until="networkidle")
-            m_page.get_by_role("tab", name="Debrief").click()
+            m_page.get_by_role("tab", name="Freeze audit").click()
             m_page.get_by_role("heading", name="Exercise debrief").wait_for(timeout=10_000)
             overflow = m_page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
             assert overflow <= 1, f"Mobile Debrief overflow: {overflow}px"
             m_page.screenshot(path=str(shot_dir / "phase8-twin-debrief-mobile.png"))
             mobile_ctx.close()
 
-            # 3. Return to IMPACT Web Facilitator Console and Reset the planning exercise (epoch 1 -> 2, archived log visible)
+            # 3. Return to IMPACT Web TAR Controls and Reset the planning exercise (epoch 1 -> 2, archived log visible)
             page.goto(iw_url, wait_until="networkidle")
             page.get_by_label("Active persona").select_option("facilitator@demo.local")
-            page.get_by_label("Active exercise").select_option(new_ex_id)
-            page.get_by_role("button", name="Facilitator", exact=True).click()
-            page.get_by_text(f"Active exercise {new_ex_id}", exact=False).wait_for(timeout=10_000)
-            page.get_by_role("button", name="Reset exercise (bump epoch)").click()
+            page.get_by_label("Active TAR event").select_option(new_ex_id)
+            page.get_by_role("button", name="TAR Controls", exact=True).click()
+            page.get_by_text(f"Active scenario {new_ex_id}", exact=False).wait_for(timeout=10_000)
+            page.get_by_role("button", name="Reset / Clear scenario", exact=False).click()
             page.get_by_text("to epoch 2", exact=False).wait_for(timeout=10_000)
             page.get_by_text("Archived event logs from prior epochs").wait_for(timeout=10_000)
             page.get_by_text("Epoch 1", exact=True).wait_for(timeout=10_000)

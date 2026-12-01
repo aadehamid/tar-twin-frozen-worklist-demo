@@ -1,7 +1,7 @@
 [project]
 name = "tar-twin-impactweb"
 version = "0.1.0"
-description = "IMPACT Web system-of-record mock and CMMS/TLM module for the Unit 200 TAR digital twin demo."
+description = "IMPACT Web system-of-record mock and CMMS/TLM module for the Unit 5A TAR digital twin demo."
 requires-python = ">=3.12"
 dependencies = [
   "fastapi>=0.115.0",

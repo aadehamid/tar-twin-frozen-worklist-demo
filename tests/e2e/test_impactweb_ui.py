@@ -86,7 +86,7 @@ def test_impactweb_all_frontend_interactions(tmp_path: Path):
             # 1. Open directly into Dashboard
             page.goto(base_url, wait_until="networkidle")
             page.get_by_text("Work requests (200)").wait_for(timeout=10_000)
-            assert page.get_by_text("System of record for TAR-200-2028").is_visible()
+            assert page.get_by_text("System of record for TAR-5A-2028").is_visible()
             assert page.get_by_text("Open for review").is_visible()
             page.screenshot(path=str(screenshot_dir / "impactweb-desktop-open.png"))
 
@@ -96,27 +96,27 @@ def test_impactweb_all_frontend_interactions(tmp_path: Path):
             page.screenshot(path=str(screenshot_dir / "impactweb-desktop-scrolled.png"))
             page.evaluate("window.scrollTo(0, 0)")
 
-            # 2. Click Area 200-C on Dashboard -> jumps to filtered Work requests
-            page.locator("table.data-table tbody tr").filter(has_text="200-C").first.click()
+            # 2. Click Area 510-C on Dashboard -> jumps to filtered Work requests
+            page.locator("table.data-table tbody tr").filter(has_text="510-C").first.click()
             page.get_by_role("heading", name="Work requests").wait_for()
-            assert page.get_by_label("Filter by area").input_value() == "200-C"
+            assert page.get_by_label("Filter by area").input_value() == "510-C"
             page.get_by_role("button", name="Clear filters").click()
             assert page.get_by_text("Showing 200 of 200").is_visible()
 
-            # 3. Search WR-200-0147, open drawer, inspect "View in twin", edit free-text equipment + craft hours
-            page.get_by_label("Search work requests").fill("WR-200-0147")
-            page.locator("table.data-table tbody tr").filter(has_text="WR-200-0147").first.click()
-            drawer = page.get_by_role("dialog", name="Work request WR-200-0147")
+            # 3. Search WR-5A-0147, open drawer, inspect "View in twin", edit free-text equipment + craft hours
+            page.get_by_label("Search work requests").fill("WR-5A-0147")
+            page.locator("table.data-table tbody tr").filter(has_text="WR-5A-0147").first.click()
+            drawer = page.get_by_role("dialog", name="Work request WR-5A-0147")
             drawer.wait_for()
             twin_href = drawer.get_by_role("link", name="View in twin").get_attribute("href")
-            assert twin_href == "/twin/?request=WR-200-0147"
+            assert twin_href == "/twin/?request=WR-5A-0147"
             page.screenshot(path=str(screenshot_dir / "impactweb-drawer.png"))
 
             drawer.get_by_label("Equipment text (free text, no catalog lookup)").fill(
                 "feed effluent exchanger middle shell revised"
             )
             drawer.get_by_role("button", name="Save changes").click()
-            page.get_by_text("Saved WR-200-0147 (now v2).").wait_for()
+            page.get_by_text("Saved WR-5A-0147 (now v2).").wait_for()
             drawer.get_by_role("button", name="Close").click()
 
             # 4. New work request -> test synthetic-data filter block, then create valid synthetic request
@@ -124,25 +124,25 @@ def test_impactweb_all_frontend_interactions(tmp_path: Path):
             new_dlg = page.get_by_role("dialog", name="New work request")
             new_dlg.wait_for()
             new_dlg.get_by_label("Title").fill("ExxonMobil Baytown valve tie-in")
-            new_dlg.get_by_label("Equipment text (free text)").fill("HV-2001")
+            new_dlg.get_by_label("Equipment text (free text)").fill("HV-5101")
             new_dlg.get_by_label("Scope description").fill("Blocked real company test")
             new_dlg.get_by_role("button", name="Create work request").click()
             page.get_by_text("Synthetic-data filter blocked").wait_for()
 
-            new_dlg.get_by_label("Title").fill("Inspect E-201B channel head stud bolts")
-            new_dlg.get_by_label("Equipment text (free text)").fill("E-201B channel head")
+            new_dlg.get_by_label("Title").fill("Inspect E-5101B channel head stud bolts")
+            new_dlg.get_by_label("Equipment text (free text)").fill("E-5101B channel head")
             new_dlg.get_by_label("Scope description").fill("Ultrasonic check on channel stud bolts during turnaround")
             new_dlg.get_by_role("button", name="Create work request").click()
-            page.get_by_text("Created work request WR-200-0201.").wait_for()
-            page.get_by_role("dialog", name="Work request WR-200-0201").get_by_role("button", name="Close").click()
+            page.get_by_text("Created work request WR-5A-0201.").wait_for()
+            page.get_by_role("dialog", name="Work request WR-5A-0201").get_by_role("button", name="Close").click()
             page.get_by_label("Search work requests").fill("")
 
-            # 5. Switch persona to DRB Member -> recommend accept on WR-200-0147
+            # 5. Switch persona to DRB Member -> recommend accept on WR-5A-0147
             page.get_by_label("Active persona").select_option("drb.member@demo.local")
             page.get_by_text("Signed in as drb.member@demo.local.").wait_for()
             page.get_by_role("button", name="Review queue").click()
-            page.get_by_label("Search review queue").fill("WR-200-0147")
-            row_147 = page.locator("table.data-table tbody tr").filter(has_text="WR-200-0147").first
+            page.get_by_label("Search review queue").fill("WR-5A-0147")
+            row_147 = page.locator("table.data-table tbody tr").filter(has_text="WR-5A-0147").first
             row_147.get_by_role("button", name="Recommend accept").click()
             page.get_by_text("Recommendation: Accept (v2)").wait_for()
 
@@ -153,18 +153,18 @@ def test_impactweb_all_frontend_interactions(tmp_path: Path):
             page.get_by_text("Final: Accept (v2)").wait_for()
 
             page.get_by_role("button", name="Work requests (201)").click()
-            page.get_by_label("Search work requests").fill("WR-200-0147")
-            page.locator("table.data-table tbody tr").filter(has_text="WR-200-0147").first.click()
-            d2 = page.get_by_role("dialog", name="Work request WR-200-0147")
-            d2.get_by_label("Title").fill("Pull E-201B middle bundle and hydrotest revised")
+            page.get_by_label("Search work requests").fill("WR-5A-0147")
+            page.locator("table.data-table tbody tr").filter(has_text="WR-5A-0147").first.click()
+            d2 = page.get_by_role("dialog", name="Work request WR-5A-0147")
+            d2.get_by_label("Title").fill("Pull E-5101B middle bundle and hydrotest revised")
             d2.get_by_role("button", name="Save changes").click()
-            page.get_by_text("Saved WR-200-0147 (now v3).").wait_for()
+            page.get_by_text("Saved WR-5A-0147 (now v3).").wait_for()
             assert d2.get_by_text("Prior review decision is stale").is_visible()
             d2.get_by_role("button", name="Close").click()
 
             # 7. Dashboard -> bulk DRB accept & Freeze work list
             page.get_by_role("button", name="Dashboard").click()
-            page.get_by_role("button", name="Accept all unreviewed at DRB").click()
+            page.get_by_role("button", name="Simulate DRB accept all").click()
             page.get_by_text("Recorded final DRB accept").wait_for()
             page.get_by_role("button", name="Freeze work list").click()
             page.get_by_text("Work list frozen as FRZ-EX-DEMO-V1").wait_for()
@@ -172,23 +172,31 @@ def test_impactweb_all_frontend_interactions(tmp_path: Path):
             # 8. Change requests -> raise post-freeze CR -> approve it
             page.get_by_role("button", name="Change requests (0)").click()
             page.get_by_role("button", name="Raise change request").click()
-            page.get_by_label("Target work request").select_option("WR-200-0152")
-            page.get_by_label("Title").fill("Add nozzle N3 inspection on C-201")
-            page.get_by_label("Equipment text (free text)").fill("C-201 nozzle N3")
-            page.get_by_label("Justification").fill("Shares entry, scaffold, and isolation envelope ENV-200-06")
+            page.get_by_label("Target work request").select_option("WR-5A-0152")
+            page.get_by_label("Title").fill("Add nozzle N3 inspection on C-5101")
+            page.get_by_label("Equipment text (free text)").fill("C-5101 nozzle N3")
+            page.get_by_label("Justification").fill("Shares entry, scaffold, and isolation envelope ENV-510-06")
             page.get_by_role("button", name="Submit change request").click()
-            page.get_by_text("Raised pending change request CR-200-").wait_for()
+            page.get_by_text("Raised pending change request CR-5A-").wait_for()
             assert page.locator("table.data-table tbody tr").filter(has_text="IMPACT Web").first.is_visible()
 
             page.locator("table.data-table tbody tr").first.get_by_role("button", name="Approve").click()
             page.get_by_text("marked approved.").wait_for()
             page.screenshot(path=str(screenshot_dir / "impactweb-changes.png"))
 
-            # 9. Toggle twin write-through off and back on
-            page.get_by_role("button", name="Turn off").click()
-            page.get_by_text("Twin write-through switch is now off.").wait_for()
+            # 9. Toggle twin write-through on and back off (defaults off per D4)
             page.get_by_role("button", name="Turn on").click()
             page.get_by_text("Twin write-through switch is now on.").wait_for()
+            page.get_by_role("button", name="Turn off").click()
+            page.get_by_text("Twin write-through switch is now off.").wait_for()
+
+            # 9b. Supporting documents viewer drawer
+            page.get_by_role("button", name="Documents", exact=True).click()
+            docs_dlg = page.get_by_role("dialog", name="Supporting documents viewer")
+            docs_dlg.wait_for(timeout=10_000)
+            docs_dlg.get_by_text("C-5101 Nozzle N3", exact=False).first.wait_for(timeout=10_000)
+            page.screenshot(path=str(screenshot_dir / "impactweb-documents-drawer.png"))
+            docs_dlg.get_by_role("button", name="Close", exact=True).click()
 
             # 10. Mobile viewport check (390x844) -> zero horizontal overflow
             page.set_viewport_size({"width": 390, "height": 844})

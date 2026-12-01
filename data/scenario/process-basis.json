@@ -1,8 +1,11 @@
 {
-  "event_id": "TAR-200-2028",
-  "unit": "Unit 200 Diesel Hydrotreater",
+  "event_id": "TAR-5A-2028",
+  "facility_id": "SITE-REF-A",
+  "unit_id": "5A",
+  "unit": "Unit 5A Diesel Hydrotreater",
   "provenance": "SYNTHETIC",
   "feed": {
+    "capacity_bbl_day": 60000.0,
     "rate_bbl_day": 42000.0,
     "api_gravity": 33.8,
     "sg_60_60": 0.856019,
@@ -14,14 +17,41 @@
     "sulfur_wt_fraction": 0.0135
   },
   "hydrogen": {
-    "c_h2_sr_wt_fraction": 0.0055,
-    "c_h2_lco_wt_fraction": 0.0115,
-    "chemical_h2_t_day": 36.546662,
+    "ot_tag": "REFA.DHT.FI_5101.PV",
+    "ot_eu_range_t_day": [
+      0.0,
+      80.0
+    ],
+    "c_h2_sr_wt_fraction": 0.0045,
+    "c_h2_lco_wt_fraction": 0.016,
+    "chemical_h2_t_day": 35.547339,
     "purge_and_dissolved_h2_t_day": 6.852499,
-    "makeup_h2_t_day": 43.399161,
+    "makeup_h2_t_day": 42.399838,
     "recycle_gas_h2_mol_fraction": 0.85,
     "recycle_to_feed_kg_s": 3.948879,
     "recycle_to_quench_kg_s": 0.901121
+  },
+  "catalyst_aging": {
+    "model_id": "WM-3",
+    "unit_id": "5A",
+    "sor_wabt_c": 335.0,
+    "eor_wabt_c": 385.0,
+    "base_aging_c_per_1000h": 1.8,
+    "ref_sulfur_wt_pct": 1.5,
+    "sulfur_sensitivity": 0.2,
+    "current_run_hours": 26700,
+    "current_wabt_c": 382.1,
+    "cycle_length_hours_at_ref": 27778,
+    "remaining_run_hours": 1644
+  },
+  "lpo_economics": {
+    "ppc_lp_baseline_margin_usd_day": 2386300,
+    "ppc_lp_u5a_outage_margin_usd_day": 407240,
+    "ppc_lp_lpo_usd_per_day": 1979059,
+    "workshop_default_lpo_usd_per_day": 2000000,
+    "planned_duration_days": 28,
+    "planned_outage_lpo_usd": 55413652,
+    "lp_basis_note": "Computed read-only via PPC Pyomo + HiGHS planning LP (baseline 190k BPSD CDU at $2,386,300/day vs Unit 5A offline capping ULSD to HCU-only 17,200 BPSD at $407,240/day)."
   },
   "products": {
     "ulsd": {
@@ -36,13 +66,15 @@
       "mass_rate_t_day": 94.221863
     },
     "sour_offgas": {
-      "mass_rate_t_day": 163.317895,
-      "h2s_t_day": 81.883493
+      "mass_rate_t_day": 162.318572,
+      "h2s_t_day": 81.883493,
+      "sru_unit": "Unit 9 SRU",
+      "sru_capacity_t_day": 250.0
     }
   },
   "feed_effluent_exchangers": [
     {
-      "tag": "E-201A",
+      "tag": "E-5101A",
       "tube_mass_kg_s": 70.041656,
       "tube_cp_kj_kg_k": 2.65,
       "tube_in_c": 62.0,
@@ -54,7 +86,7 @@
       "duty_mw": 13.3639
     },
     {
-      "tag": "E-201B",
+      "tag": "E-5101B",
       "tube_mass_kg_s": 70.041656,
       "tube_cp_kj_kg_k": 2.65,
       "tube_in_c": 134.0,
@@ -66,7 +98,7 @@
       "duty_mw": 13.3639
     },
     {
-      "tag": "E-201C",
+      "tag": "E-5101C",
       "tube_mass_kg_s": 70.041656,
       "tube_cp_kj_kg_k": 2.65,
       "tube_in_c": 206.0,
@@ -79,12 +111,12 @@
     }
   ],
   "reactors": {
-    "r201_in_c": 332.0,
-    "r201_out_c": 346.0,
-    "r202_bed1_in_c": 346.0,
-    "r202_bed1_out_c": 368.0,
-    "r202_bed2_in_c": 352.0,
-    "r202_bed2_out_c": 374.0,
+    "r5101_in_c": 332.0,
+    "r5101_out_c": 346.0,
+    "r5102_bed1_in_c": 346.0,
+    "r5102_bed1_out_c": 368.0,
+    "r5102_bed2_in_c": 352.0,
+    "r5102_bed2_out_c": 374.0,
     "bed1_out_mass_kg_s": 70.041656,
     "process_cp_kj_kg_k": 2.75,
     "quench_mass_kg_s": 0.901121,
@@ -93,8 +125,8 @@
   },
   "charge_pump": {
     "tags": [
-      "P-201A",
-      "P-201B"
+      "P-5101A",
+      "P-5101B"
     ],
     "suction_barg": 4.5,
     "discharge_barg": 98.5,
@@ -103,7 +135,7 @@
     "shaft_power_kw": 955.899
   },
   "recycle_compressor": {
-    "tag": "K-201",
+    "tag": "K-5101",
     "suction_barg": 74.0,
     "discharge_barg": 96.0,
     "suction_temp_c": 48.0,

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Evaluate the Unit 200 matcher against live Perplexity Decider + Inkling 2 Mini on OpenRouter.
+"""Evaluate the Unit 5A matcher against live Perplexity Decider + Inkling 2 Mini on OpenRouter.
 
 Reads DECIDER_API_KEY / DECIDER_URL / DECIDER_MODEL / REASON_MODEL from environment or repo .env
 (never logs secrets), evaluates the 54 unresolved work requests (plus optional full-200 run),
@@ -51,7 +51,7 @@ def _load_dotenv_if_needed(repo_root: Path) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Evaluate live Perplexity Decider + Inkling matcher on Unit 200.")
+    parser = argparse.ArgumentParser(description="Evaluate live Perplexity Decider + Inkling matcher on Unit 5A.")
     parser.add_argument("--scenario-dir", type=Path, default=REPO_ROOT / "data" / "scenario")
     parser.add_argument("--shapes", type=Path, default=REPO_ROOT / "specs" / "shapes.ttl")
     parser.add_argument("--write-fixtures", action="store_true", help="Write data/scenario/matcher-ai-fixtures.json")
@@ -143,7 +143,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.write_fixtures:
         fixtures_doc = {
-            "event_id": "TAR-200-2028",
+            "event_id": "TAR-5A-2028",
             "provenance": "SYNTHETIC",
             "decider_model_requested": cfg.decider_model,
             "decider_models_served": sorted(served_models),
@@ -156,7 +156,7 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     report = {
-        "event_id": "TAR-200-2028",
+        "event_id": "TAR-5A-2028",
         "provenance": "SYNTHETIC",
         "decider_model_requested": cfg.decider_model,
         "decider_models_served": sorted(served_models),

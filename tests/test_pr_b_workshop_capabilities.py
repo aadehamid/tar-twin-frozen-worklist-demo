@@ -68,14 +68,14 @@ def test_equipment_knock_on_impact_upstream_downstream_and_shared_envelopes(tmp_
     """Capability 1: Equipment impact endpoint returns DEXPI upstream/downstream neighbors and shared isolation peers."""
     _, twin, _ = _make_stack(tmp_path, monkeypatch)
 
-    r = twin.get("/api/v1/plant/equipment/E-201B/impact?exercise_id=EX-DEMO")
+    r = twin.get("/api/v1/plant/equipment/E-5101B/impact?exercise_id=EX-DEMO")
     assert r.status_code == 200, r.text
     data = r.json()
-    assert data["tag"] == "E-201B"
+    assert data["tag"] == "E-5101B"
     assert isinstance(data["upstream_tags"], list) and len(data["upstream_tags"]) >= 1
     assert isinstance(data["downstream_tags"], list) and len(data["downstream_tags"]) >= 1
     assert isinstance(data["shared_envelopes"], list) and len(data["shared_envelopes"]) >= 1
-    assert any(env["id"] == "ENV-200-02" for env in data["shared_envelopes"])
+    assert any(env["id"] == "ENV-510-02" for env in data["shared_envelopes"])
     assert isinstance(data["shared_clusters"], list)
     assert isinstance(data["knock_on_summary"], str) and len(data["knock_on_summary"]) > 20
 
@@ -188,10 +188,10 @@ def test_asset_context_norms_history_and_searchable_temp_repairs(tmp_path: Path,
     """Capability 4: Synthetic prior TAR history, Norms benchmarks, inspection summary, and searchable Phase 7 temporary repairs."""
     _, twin, _ = _make_stack(tmp_path, monkeypatch)
 
-    r_ctx = twin.get("/api/v1/plant/equipment/E-201B/context?exercise_id=EX-DEMO")
+    r_ctx = twin.get("/api/v1/plant/equipment/E-5101B/context?exercise_id=EX-DEMO")
     assert r_ctx.status_code == 200, r_ctx.text
     ctx = r_ctx.json()
-    assert ctx["tag"] == "E-201B"
+    assert ctx["tag"] == "E-5101B"
     assert ctx["provenance"] == "SYNTHETIC"
     assert isinstance(ctx["prior_tar_history"], list) and len(ctx["prior_tar_history"]) >= 1
     assert isinstance(ctx["norms_benchmarks"], list) and len(ctx["norms_benchmarks"]) >= 1
@@ -221,14 +221,14 @@ def test_downtime_screening_flag_additive_migration_and_mandatory_rejection_rati
         "/api/v1/work-requests",
         json={
             "exercise_id": "EX-DEMO",
-            "title": "Online thermography inspection on P-201B bearing housing",
+            "title": "Online thermography inspection on P-5101B bearing housing",
             "description": "Routine thermography and vibration check that can execute while unit is online.",
-            "equipment_text": "P-201B",
+            "equipment_text": "P-5101B",
             "category": "Rotating equipment",
             "work_type_label": "OnlineInspection",
             "driver": "reliability",
             "source_group": "rotating",
-            "area": "200-A",
+            "area": "510-A",
             "ript_score": 8,
             "mandatory": False,
             "requires_downtime": False,

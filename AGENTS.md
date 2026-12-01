@@ -1,6 +1,6 @@
 # Agent instructions
 
-This repository holds the 3.1 Frozen Work List turnaround digital twin demo (synthetic Unit 200 diesel hydrotreater).
+This repository holds the 3.1 Frozen Work List turnaround digital twin demo (synthetic Pearland Petroleum Corporation Refinery A Unit 5A diesel hydrotreater, `510`-series tags, `TAR-5A-2028`).
 
 ## Standing rules
 
@@ -18,7 +18,8 @@ This repository holds the 3.1 Frozen Work List turnaround digital twin demo (syn
 
 ## Project boundaries
 
-- **Synthetic data only.** Invent every Unit 200 tag, equipment name, scenario persona, cost, and hour estimate. Keep client, consultant, real site, and workshop participant names out of code, data, docs, and commits. Governance references to the repository owner in project docs are allowed.
+- **Synthetic data only.** Invent every Pearland Petroleum Corporation Refinery A Unit 5A (`510`-series) tag, equipment name, scenario persona, supporting document, cost, and hour estimate. Keep real client, consultant, real site, and workshop participant names out of code, data, docs, and commits. Governance references to the repository owner in project docs are allowed.
+- **Hybrid synthetic data generation split (D18).** Deterministic Python (`jobs/scenario/`) owns all structured data (JSON scenario files, pyDEXPI 2.0.1 XMLs, Master Blinds List CSV, exercise fixtures, and `data/scenario/manifest.json`). Kimi K3.1 Pro (`kimi-code/k3.1-pro`) owns non-deterministic visual and unstructured artifacts (the 5 interactive ISA 5.1 / ISO 10628-2 P&ID SVGs `510-PID-001.svg` to `005.svg`, Outlook `.eml` emails, and engineering/inspection/governance PDFs tracked in `data/scenario/kimi-manifest.json`), validated automatically for XML validity, 100% `<g id>` parity, `filter.py` compliance, and factual consistency with the Python JSONs.
 - **Validation before code.** Write acceptance criteria and failing checks before writing implementation code ([CONTRIBUTING.md](CONTRIBUTING.md)).
 - **Write-through is demo only.** IMPACT Web stays the system of record. The twin writes only through `POST /api/v1/twin/change-requests` under `TWIN_RAISE_TOKEN` when the exercise `twin_write_through` switch is on ([docs/decisions.md](docs/decisions.md) D9, [docs/design.md](docs/design.md) section 5.8).
 - **Release-one scope.** Keep 4.1 (work packages) and 4.2 (execution plan and logistics) to schema slots only. Label focus-area brief value figures as unvalidated assumptions.
@@ -29,12 +30,12 @@ This repository holds the 3.1 Frozen Work List turnaround digital twin demo (syn
 Load only the document matching the current task:
 
 - **Architecture, data model, APIs, write-through contracts, build phases:** [docs/design.md](docs/design.md)
-- **Unit 200 equipment, P&ID sheets, work list counts, planted problems, walkthrough:** [docs/scenario-spec.md](docs/scenario-spec.md)
+- **Unit 5A equipment, P&ID sheets, work list counts, planted problems, walkthrough:** [docs/scenario-spec.md](docs/scenario-spec.md)
 - **Schemas, SHACL/n10s rules, Hypothesis properties, Quint invariants:** [docs/verification.md](docs/verification.md)
 - **Deterministic vs AI matching split, difficulty classes, evaluation fixtures:** [docs/matching-showcase.md](docs/matching-showcase.md)
 - **Planning mode roles, exercise clock, injects, debrief:** [docs/interactive-planning.md](docs/interactive-planning.md)
 - **exe.dev VM hosting, auth headers, 4 GB memory budget:** [docs/hosting.md](docs/hosting.md)
-- **Recorded architecture choices (D1 to D17):** [docs/decisions.md](docs/decisions.md)
+- **Recorded architecture choices (D1 to D18):** [docs/decisions.md](docs/decisions.md)
 - **Shared facts and cross-line repo search (`summary`, `check`, `find`):** [scripts/repo_facts.py](scripts/repo_facts.py)
 - **Twin specification graph in Relate (`check`, `impact`, `query`):** [scripts/twin_graph.py](scripts/twin_graph.py)
 - **Phase 0 spike results and rerun commands:** [docs/spikes/](docs/spikes/)

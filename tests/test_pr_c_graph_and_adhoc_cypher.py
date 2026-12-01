@@ -57,7 +57,7 @@ def test_validate_readonly_cypher_blocks_writes_and_normalizes_limits():
     from twin.explorer import validate_readonly_cypher
 
     # Safe query gets automatic LIMIT 50
-    q1 = validate_readonly_cypher("MATCH (e:Equipment) WHERE e.area = '200-C' RETURN e.tag, e.description")
+    q1 = validate_readonly_cypher("MATCH (e:Equipment) WHERE e.area = '510-C' RETURN e.tag, e.description")
     assert "LIMIT 50" in q1
     assert q1.startswith("MATCH ")
 
@@ -90,7 +90,7 @@ def test_validate_readonly_cypher_blocks_writes_and_normalizes_limits():
         "MATCH (n:Equipment) RETURN n.tag UNION MATCH (m:Valve) RETURN m.tag",
         "MATCH (n:Equipment) RETURN n.tag LIMIT 10*1000",
         "MATCH (e:Equipment) RETURN e.tag; MATCH (n) DELETE n",
-        "MATCH (e:Equipment) WHERE e.tag = 'E-201B'",  # missing RETURN
+        "MATCH (e:Equipment) WHERE e.tag = 'E-5101B'",  # missing RETURN
     ]
     for bad in unsafe:
         with pytest.raises(ValueError):
@@ -183,7 +183,7 @@ def test_graph_explain_returns_deterministic_context_and_cached_inkling_narrativ
         resp = MagicMock()
         resp.status_code = 200
         resp.json.return_value = {
-            "choices": [{"message": {"content": "E-201B sits inside ENV-200-02 and shares blinding boundaries with peer exchangers, so bundle work together before freeze."}}]
+            "choices": [{"message": {"content": "E-5101B sits inside ENV-510-02 and shares blinding boundaries with peer exchangers, so bundle work together before freeze."}}]
         }
         return resp
 
@@ -195,7 +195,7 @@ def test_graph_explain_returns_deterministic_context_and_cached_inkling_narrativ
         json={
             "exercise_id": "EX-DEMO",
             "mode": "equipment_neighborhood",
-            "target_id": "E-201B",
+            "target_id": "E-5101B",
             "origin_view": "plot",
             "node_count": 14,
             "edge_count": 18,
@@ -204,7 +204,7 @@ def test_graph_explain_returns_deterministic_context_and_cached_inkling_narrativ
     )
     assert r_det.status_code == 200, r_det.text
     det = r_det.json()
-    assert "E-201B" in det["deterministic_summary"]
+    assert "E-5101B" in det["deterministic_summary"]
     assert "Plot Plan" in det["origin_label"]
     assert det["ai_narrative"] is None
     assert calls["n"] == 0
@@ -215,7 +215,7 @@ def test_graph_explain_returns_deterministic_context_and_cached_inkling_narrativ
         json={
             "exercise_id": "EX-DEMO",
             "mode": "equipment_neighborhood",
-            "target_id": "E-201B",
+            "target_id": "E-5101B",
             "origin_view": "plot",
             "node_count": 14,
             "edge_count": 18,
@@ -224,7 +224,7 @@ def test_graph_explain_returns_deterministic_context_and_cached_inkling_narrativ
     )
     assert r_ai1.status_code == 200
     ai1 = r_ai1.json()
-    assert ai1["ai_narrative"] and "ENV-200-02" in ai1["ai_narrative"]
+    assert ai1["ai_narrative"] and "ENV-510-02" in ai1["ai_narrative"]
     assert calls["n"] == 1
 
     r_ai2 = twin.post(
@@ -232,7 +232,7 @@ def test_graph_explain_returns_deterministic_context_and_cached_inkling_narrativ
         json={
             "exercise_id": "EX-DEMO",
             "mode": "equipment_neighborhood",
-            "target_id": "E-201B",
+            "target_id": "E-5101B",
             "origin_view": "plot",
             "node_count": 14,
             "edge_count": 18,
@@ -273,7 +273,7 @@ def test_ai_endpoints_fail_closed_when_exercise_policy_unavailable(tmp_path: Pat
 
     r_adhoc = twin.post(
         "/api/v1/explore/adhoc-cypher",
-        json={"exercise_id": "EX-DEMO", "question": "List exchangers in 200-C", "allow_external_ai": True},
+        json={"exercise_id": "EX-DEMO", "question": "List exchangers in 510-C", "allow_external_ai": True},
     )
     assert r_adhoc.status_code == 200
     assert r_adhoc.json()["cypher"] is None
@@ -284,7 +284,7 @@ def test_ai_endpoints_fail_closed_when_exercise_policy_unavailable(tmp_path: Pat
         json={
             "exercise_id": "EX-DEMO",
             "mode": "equipment_neighborhood",
-            "target_id": "E-201B",
+            "target_id": "E-5101B",
             "origin_view": "plot",
             "node_count": 10,
             "edge_count": 12,

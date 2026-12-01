@@ -93,6 +93,13 @@ class WorkRequest(SQLModel, table=True):
     ript_score: int
     mandatory: bool = Field(default=False)
     requires_downtime: bool = Field(default=True)
+    damage_mechanism: str = Field(default="API 571 General corrosion / mechanical wear")
+    rbi_tier: str = Field(default="Medium")
+    nii_candidate: bool = Field(default=False)
+    critical_path: bool = Field(default=False)
+    ifc_gate_status: str = Field(default="not_applicable")
+    lookback_temp_repair_id: str | None = Field(default=None)
+    prior_tar_2025_hours: int | None = Field(default=None)
     estimate_hours: int
     estimate_hours_by_craft_json: str
     estimate_cost_usd: int
@@ -163,6 +170,13 @@ class FreezeItem(SQLModel, table=True):
     ript_score: int
     mandatory: bool
     requires_downtime: bool = Field(default=True)
+    damage_mechanism: str = Field(default="API 571 General corrosion / mechanical wear")
+    rbi_tier: str = Field(default="Medium")
+    nii_candidate: bool = Field(default=False)
+    critical_path: bool = Field(default=False)
+    ifc_gate_status: str = Field(default="not_applicable")
+    lookback_temp_repair_id: str | None = Field(default=None)
+    prior_tar_2025_hours: int | None = Field(default=None)
     estimate_hours: int
     estimate_hours_by_craft_json: str
     estimate_cost_usd: int
@@ -257,7 +271,7 @@ class CmmsEquipment(SQLModel, table=True):
     area: str
     sheet: str = Field(default="")
     parent_tag: str | None = Field(default=None)
-    unit: str = Field(default="200")
+    unit: str = Field(default="5A")
     status: str = Field(default="active")  # active | retired | other_unit
     operating_pressure_barg: float | None = Field(default=None)
     design_pressure_barg: float | None = Field(default=None)

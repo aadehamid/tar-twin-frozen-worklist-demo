@@ -59,7 +59,7 @@ export const MappingTraceView: React.FC<MappingTraceViewProps> = ({
         <div>
           <h1 className="view-title">Mapping trace</h1>
           <p className="view-subtitle">
-            Seven-step audit trail showing how an IMPACT Web free-text work request resolves to Unit 200 equipment, P&ID sheet, plot position, and isolation envelope.
+            Seven-step audit trail showing how an IMPACT Web free-text work request resolves to Unit 5A equipment, P&ID sheet, plot position, and isolation envelope.
           </p>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
@@ -149,7 +149,7 @@ export const MappingTraceView: React.FC<MappingTraceViewProps> = ({
                   {(trace.result?.sheet || resolvedEq?.sheet) && (
                     <button
                       type="button"
-                      onClick={() => onOpenPid(trace.result?.sheet || resolvedEq?.sheet || "200-PID-002", resolvedTag)}
+                      onClick={() => onOpenPid(trace.result?.sheet || resolvedEq?.sheet || "510-PID-002", resolvedTag)}
                     >
                       Open on P&ID
                     </button>
@@ -245,7 +245,7 @@ export const MappingTraceView: React.FC<MappingTraceViewProps> = ({
             <div className="trace-step-title">4. Eligible candidates and DEXPI topology facts ({trace.candidates.length})</div>
             <div className="trace-step-body">
               {trace.candidates.length === 0 ? (
-                "No eligible Unit 200 candidates remained after compatibility and unit filters."
+                "No eligible Unit 5A candidates remained after compatibility and unit filters."
               ) : (
                 <div className="table-wrap" style={{ marginTop: "0.35rem" }}>
                   <table className="data-table">

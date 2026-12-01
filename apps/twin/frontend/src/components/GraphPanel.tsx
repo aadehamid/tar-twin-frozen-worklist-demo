@@ -342,7 +342,7 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
 
   const effectiveRequestId = useMemo(() => {
     if (matchedRequests.some((r) => r.request_id === selectedRequestId)) return selectedRequestId;
-    return matchedRequests[0]?.request_id ?? "WR-200-0001";
+    return matchedRequests[0]?.request_id ?? "WR-5A-0001";
   }, [matchedRequests, selectedRequestId]);
 
   // Execute the active named query inside Relate WASM whenever mode or selection changes
@@ -382,7 +382,7 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
         setAdhocOutput({ question: adhocCypher.question, cypher: r.cypher, rows: r.rows, ms: r.ms });
         setWorkerError(null);
 
-        // Extract any returned Unit 200 equipment tags so Plot Plan / P&ID / Graph stay synced
+        // Extract any returned Unit 5A equipment tags so Plot Plan / P&ID / Graph stay synced
         const knownTags = new Set(equipment.map((e) => e.tag));
         const foundTags = new Set<string>();
         for (const row of r.rows) {
@@ -661,7 +661,7 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
             </div>
           ) : (
             <p style={{ fontSize: "var(--text-xs)", color: "var(--ink-muted)", margin: 0 }}>
-              Query executed cleanly and returned 0 matching rows in the local Unit 200 Relate WASM graph.
+              Query executed cleanly and returned 0 matching rows in the local Unit 5A Relate WASM graph.
             </p>
           )}
         </section>

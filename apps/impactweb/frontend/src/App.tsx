@@ -7,6 +7,7 @@ import {
   DEMO_PERSONAS,
   ExerciseDetail,
   ExerciseListItem,
+  ScenarioConfig,
   UserProfile,
   WorkRequestItem,
   apiFetch,
@@ -15,12 +16,13 @@ import {
   setSavedActAs,
 } from "./api";
 import { FacilitatorConsole } from "./FacilitatorConsole";
+import { SupportingDocsDrawer } from "./SupportingDocsDrawer";
 import { WorkflowGuideModal } from "./WorkflowGuideModal";
 
 type TabId = "dashboard" | "work-requests" | "review-queue" | "change-requests" | "facilitator";
 type ReviewStage = "fit_to_frame" | "challenge" | "drb";
 
-const AREAS = ["200-A", "200-B", "200-C", "200-D", "200-E", "200-F"];
+const AREAS = ["510-A", "510-B", "510-C", "510-D", "510-E", "510-F", "510-G"];
 const DRIVERS = ["inspection", "reliability", "regulatory", "capital", "operations"];
 const SOURCE_GROUPS = [
   "fixed_equipment",
@@ -80,6 +82,10 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<TabId>("dashboard");
   const [guideOpen, setGuideOpen] = useState(false);
+  const [docsOpen, setDocsOpen] = useState(false);
+  const [docsInitTag, setDocsInitTag] = useState("");
+  const [docsInitReqId, setDocsInitReqId] = useState("");
+  const [scenarioConfig, setScenarioConfig] = useState<ScenarioConfig | null>(null);
   const [showInstructions, setShowInstructions] = useState(true);
   const [actAsValue, setActAsValue] = useState<string>(() => getSavedActAs());
   const [searchText, setSearchText] = useState("");
@@ -105,7 +111,7 @@ export default function App() {
   const [crCostDelta, setCrCostDelta] = useState("32900");
   const [crTitle, setCrTitle] = useState("");
   const [crEquipText, setCrEquipText] = useState("");
-  const [crArea, setCrArea] = useState("200-E");
+  const [crArea, setCrArea] = useState("510-E");
   const [crSourceGroup, setCrSourceGroup] = useState("fixed_equipment");
   const [crReason, setCrReason] = useState("");
 
@@ -130,10 +136,11 @@ export default function App() {
       const resolvedId = exList.some((e) => e.id === targetExId)
         ? targetExId
         : (exList[0]?.id ?? "EX-DEMO");
-      const [ex, wrs, crs] = await Promise.all([
+      const [ex, wrs, crs, cfg] = await Promise.all([
         apiFetch<ExerciseDetail>(`/api/v1/exercises/${resolvedId}`, activeToken),
         apiFetch<WorkRequestItem[]>(`/api/v1/work-requests?exercise_id=${resolvedId}`, activeToken),
         apiFetch<ChangeRequestItem[]>(`/api/v1/change-requests?exercise_id=${resolvedId}`, activeToken),
+        apiFetch<ScenarioConfig>("/api/v1/scenario/config", activeToken).catch(() => null),
       ]);
       if (seq !== loadSeqRef.current) return;
       setUser(me);
@@ -141,6 +148,7 @@ export default function App() {
       exerciseIdRef.current = resolvedId;
       setExerciseId(resolvedId);
       setExercise(ex);
+      if (cfg) setScenarioConfig(cfg);
       setWorkRequests(wrs);
       setChangeRequests(crs);
       setSelectedWr((prev) => (prev ? wrs.find((w) => w.id === prev.id) ?? null : null));
@@ -302,7 +310,10 @@ export default function App() {
       const res = await apiFetch<{ id: string; item_count: number }>("/api/v1/freezes", token, {
         method: "POST",
         headers: epochHeaders,
-        body: JSON.stringify({ exercise_id: exercise.id, event_id: exercise.event?.id ?? "TAR-200-2028" }),
+        body: JSON.stringify({
+          exercise_id: exercise.id,
+          event_id: exercise.event?.id ?? scenarioConfig?.event_id ?? "TAR-5A-2028",
+        }),
       });
       await loadWorkspace(token);
       setFeedback({
@@ -548,7 +559,9 @@ export default function App() {
           <div className="brand-group">
             <div className="brand">
               <span className="brand-mark">IMPACT Web</span>
-              <span className="brand-unit">TAR-200-2028 · Unit 200 DHT</span>
+              <span className="brand-unit">
+                {scenarioConfig?.event_id ?? "TAR-5A-2028"} · {scenarioConfig?.unit ?? "Unit 5A Diesel Hydrotreater"}
+              </span>
             </div>
             <nav className="nav-tabs" aria-label="Primary navigation">
               <button
@@ -604,7 +617,7 @@ export default function App() {
               >
                 {exercises.map((ex) => (
                   <option key={ex.id} value={ex.id}>
-                    {ex.id === "EX-DEMO" ? "TAR-200-2028 Live" : ex.name || ex.id}
+                    {ex.id === "EX-DEMO" ? `${scenarioConfig?.event_id ?? "TAR-5A-2028"} Live` : ex.name || ex.id}
                   </option>
                 ))}
               </select>
@@ -648,6 +661,17 @@ export default function App() {
                 {user.full_name} ({labelize(role)})
               </span>
             )}
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setDocsInitTag("");
+                setDocsInitReqId("");
+                setDocsOpen(true);
+              }}
+            >
+              Documents
+            </button>
             <button type="button" className="btn btn-sm" onClick={() => setGuideOpen(true)}>
               ? Guide
             </button>
@@ -661,7 +685,8 @@ export default function App() {
       <div className="gov-strip">
         <div className="gov-inner">
           <span>
-            IMPACT Web system of record for TAR-200-2028 (stage:{" "}
+            IMPACT Web system of record for {scenarioConfig?.event_id ?? "TAR-5A-2028"} (
+            {scenarioConfig?.site ?? "Pearland Refinery A, Unit 5A"} · stage:{" "}
             {exercise ? labelize(exercise.clock_step) : "Candidate list"}, rev {exercise?.epoch ?? 1}).
           </span>
           <div className="gov-meta">
@@ -713,7 +738,7 @@ export default function App() {
                 )}
                 {activeTab === "work-requests" && (
                   <>
-                    <strong>What to do here:</strong> Inspect or add free-text turnaround work requests submitted in IMPACT Web. Filter dropdowns only list categories with active items. Open the Digital Twin afterward to see how messy text resolves to Unit 200 equipment tags and physical locations.
+                    <strong>What to do here:</strong> Inspect or add free-text turnaround work requests submitted in IMPACT Web. Filter dropdowns only list categories with active items. Open the Digital Twin afterward to see how messy text resolves to Unit 5A equipment tags and physical locations.
                   </>
                 )}
                 {activeTab === "review-queue" && (
@@ -1186,10 +1211,35 @@ export default function App() {
                       <td className="mono mono-id">{wr.id}</td>
                       <td>
                         <div>{wr.title}</div>
-                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 2 }}>
+                        <div className="wr-flags">
+                          {wr.critical_path && (
+                            <span className="inline-flag flag-critical" title="On R-5101/R-5102 catalyst reload critical path">
+                              Critical path
+                            </span>
+                          )}
+                          {wr.lookback_temp_repair_id && (
+                            <span className="inline-flag flag-lock" title="2025 Phase 7 Lookback temporary repair expiry lock">
+                              Lookback {wr.lookback_temp_repair_id}
+                            </span>
+                          )}
+                          {wr.ifc_gate_status === "missing_ifc_warning" && (
+                            <span className="inline-flag flag-warn" title="Capital tie-in missing T-18 Issued-for-Construction drawings">
+                              Missing T-18 IFC
+                            </span>
+                          )}
+                          {wr.ifc_gate_status === "ifc_verified" && (
+                            <span className="inline-flag flag-ok" title="Capital tie-in T-18 IFC drawings verified">
+                              T-18 IFC verified
+                            </span>
+                          )}
+                          {wr.nii_candidate && (
+                            <span className="inline-flag flag-info" title="API 580/581 non-intrusive inspection deferral candidate">
+                              NII candidate
+                            </span>
+                          )}
                           {wr.requires_downtime === false && (
-                            <span className="status-text status-deferred" title="Can potentially execute online outside the TAR shutdown window">
-                              Online candidate (no downtime)
+                            <span className="inline-flag flag-warn" title="Can execute online outside the TAR shutdown window">
+                              Online candidate
                             </span>
                           )}
                           {wr.needs_re_review && (
@@ -1564,7 +1614,7 @@ export default function App() {
                       className="input"
                       value={crEquipText}
                       onChange={(e) => setCrEquipText(e.target.value)}
-                      placeholder="e.g. C-201 nozzle N3"
+                      placeholder="e.g. C-5101 nozzle N3"
                     />
                   </div>
                   <div className="field">
@@ -1761,6 +1811,11 @@ export default function App() {
           frozen={Boolean(exercise?.frozen)}
           token={token}
           onClose={() => setSelectedWr(null)}
+          onOpenDocs={(reqId) => {
+            setDocsInitReqId(reqId);
+            setDocsInitTag("");
+            setDocsOpen(true);
+          }}
           onSaved={async (msg) => {
             await loadWorkspace(token);
             setFeedback({ kind: "success", text: msg });
@@ -1786,6 +1841,14 @@ export default function App() {
           onError={(msg) => setFeedback({ kind: "error", text: msg })}
         />
       )}
+      {docsOpen && (
+        <SupportingDocsDrawer
+          token={token}
+          initialTag={docsInitTag}
+          initialRequestId={docsInitReqId}
+          onClose={() => setDocsOpen(false)}
+        />
+      )}
     </div>
   );
 }
@@ -1797,6 +1860,7 @@ function WorkRequestDrawer({
   frozen,
   token,
   onClose,
+  onOpenDocs,
   onSaved,
   onError,
 }: {
@@ -1806,6 +1870,7 @@ function WorkRequestDrawer({
   frozen: boolean;
   token: string | null;
   onClose: () => void;
+  onOpenDocs: (reqId: string) => void;
   onSaved: (msg: string) => Promise<void>;
   onError: (msg: string) => void;
 }) {
@@ -1899,6 +1964,13 @@ function WorkRequestDrawer({
             )}
           </div>
           <div className="action-row">
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => onOpenDocs(wr.id)}
+            >
+              Documents
+            </button>
             <a className="twin-link" href={`/twin/?request=${encodeURIComponent(wr.id)}`}>
               View in twin
             </a>
@@ -1909,6 +1981,40 @@ function WorkRequestDrawer({
         </div>
 
         <form className="drawer-body" onSubmit={handleSave}>
+          <div className="wr-governance-box">
+            <div className="wr-gov-grid">
+              <div>
+                <span className="field-hint">API 571 damage mechanism</span>
+                <div className="gov-val">{wr.damage_mechanism || "General mechanical / none"}</div>
+              </div>
+              <div>
+                <span className="field-hint">API 580/581 RBI tier</span>
+                <div className="gov-val">
+                  {labelize(wr.rbi_tier || "medium")}
+                  {wr.nii_candidate ? " · NII deferral candidate" : ""}
+                </div>
+              </div>
+              <div>
+                <span className="field-hint">Critical path and lookback lock</span>
+                <div className="gov-val">
+                  {wr.critical_path ? "Critical path (R-5101/R-5102)" : "Non-critical path"}
+                  {wr.lookback_temp_repair_id ? ` · Locked (${wr.lookback_temp_repair_id})` : ""}
+                </div>
+              </div>
+              <div>
+                <span className="field-hint">T-18 capital IFC gate · 2025 hours</span>
+                <div className="gov-val mono">
+                  {wr.ifc_gate_status === "missing_ifc_warning"
+                    ? "Missing T-18 IFC"
+                    : wr.ifc_gate_status === "ifc_verified"
+                      ? "T-18 IFC verified"
+                      : "N/A"}
+                  {" · "}
+                  2025: {wr.prior_tar_2025_hours ? `${fmtNum(wr.prior_tar_2025_hours)} h` : "new in 2028"}
+                </div>
+              </div>
+            </div>
+          </div>
           <div className="field">
             <label htmlFor="edit-title">Title</label>
             <input
@@ -2085,7 +2191,7 @@ function NewWorkRequestDrawer({
   const [category, setCategory] = useState(CATEGORIES[0]);
   const [driver, setDriver] = useState("inspection");
   const [sourceGroup, setSourceGroup] = useState(defaultSourceGroup);
-  const [area, setArea] = useState("200-C");
+  const [area, setArea] = useState("510-C");
   const [riptScore, setRiptScore] = useState("15");
   const [requiresDowntime, setRequiresDowntime] = useState(true);
   const [boilermakerHrs, setBoilermakerHrs] = useState("120");
@@ -2104,7 +2210,7 @@ function NewWorkRequestDrawer({
         headers: { "X-Exercise-Epoch": String(epoch) },
         body: JSON.stringify({
           exercise_id: exerciseId,
-          event_id: "TAR-200-2028",
+          event_id: "TAR-5A-2028",
           title: title.trim(),
           description: description.trim(),
           equipment_text: equipmentText.trim(),
@@ -2131,7 +2237,7 @@ function NewWorkRequestDrawer({
         <div className="drawer-header">
           <div>
             <h2 className="panel-title">New work request</h2>
-            <div className="field-hint">Equipment field accepts free text; synthetic Unit 200 names only.</div>
+            <div className="field-hint">Equipment field accepts free text; synthetic Unit 5A names only.</div>
           </div>
           <button type="button" className="btn btn-sm" onClick={onClose}>
             Close
@@ -2147,7 +2253,7 @@ function NewWorkRequestDrawer({
               className="input"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Inspect E-201B channel head gasket face"
+              placeholder="e.g. Inspect E-5101B channel head gasket face"
             />
           </div>
           <div className="field">

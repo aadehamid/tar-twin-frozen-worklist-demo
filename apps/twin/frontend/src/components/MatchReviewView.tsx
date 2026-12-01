@@ -136,7 +136,7 @@ export const MatchReviewView: React.FC<MatchReviewViewProps> = ({
           <div>
             <div className="metric-label">Rejected</div>
             <div className="metric-value">{summary.rejected_count}</div>
-            <div className="metric-note">Confirmed outside Unit 200 or invalid</div>
+            <div className="metric-note">Confirmed outside Unit 5A or invalid</div>
           </div>
         </div>
       )}
@@ -325,12 +325,12 @@ export const MatchReviewView: React.FC<MatchReviewViewProps> = ({
 
                 <div style={{ display: "flex", gap: "0.45rem", alignItems: "center" }}>
                   <select
-                    aria-label="Pick another Unit 200 tag"
+                    aria-label="Pick another Unit 5A tag"
                     value={pickTag}
                     onChange={(e) => setPickTag(e.target.value)}
                     style={{ flex: 1, minWidth: 0 }}
                   >
-                    <option value="">Pick another active Unit 200 tag...</option>
+                    <option value="">Pick another active Unit 5A tag...</option>
                     {activeTags.map((t) => (
                       <option key={t.tag} value={t.tag}>
                         {t.tag} ({t.area} · {t.equipment_class})

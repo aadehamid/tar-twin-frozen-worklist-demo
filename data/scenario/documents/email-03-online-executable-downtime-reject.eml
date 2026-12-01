@@ -1,0 +1,35 @@
+From: P. Review-Board <drb.member@pearland-refinery.demo>
+To: D. Operations <operations.lead@pearland-refinery.demo>; J. Planner <j.planner@pearland-refinery.demo>
+Date: Mon, 8 Nov 2027 10:26:00 -0600
+Subject: DRB Downtime Test Screening: Rejection of Online-Executable Painting and Handrail Requests
+Message-ID: <DRB-DOWNTIME-20271108102600@pearland-refinery.demo>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="us-ascii"
+Content-Transfer-Encoding: 7bit
+X-Mailer: Microsoft Outlook 16.0
+X-Pearland-Event: TAR-5A-2028
+X-Scenario-Provenance: SYNTHETIC
+
+D., J.,
+
+The DRB rejects the following requests from TAR-5A-2028 turnaround scope. Each request has requires_downtime set to false in work-requests.json. Each can be planned through routine online maintenance without opening hydrocarbon containment or consuming the outage window.
+
+1. WR-5A-0066, FL-5101B exterior walkway handrail and paint touchup. The work is external coating and handrail refurbishment on an online-switchable filter. It does not require a unit outage. Reject from turnaround scope and route to routine maintenance.
+
+2. WR-5A-0088, P-5104B standby pump guard paint and nameplate refresh. The external coupling guard can be painted while P-5104A remains in service. It does not require a unit outage or pump isolation within the turnaround. Reject from turnaround scope and route to routine maintenance.
+
+3. WR-5A-0064, D-5106 exterior walkway handrail and paint touchup. The request covers external structural coating and platform handrails. It requires no opening of the makeup gas knockout drum. Reject from turnaround scope and route to routine maintenance.
+
+4. WR-5A-0076, D-5104 exterior walkway handrail and paint touchup. The request covers external structural coating and platform handrails. It requires no opening of the recycle gas knockout drum. Reject from turnaround scope and route to routine maintenance.
+
+The DRB also rejects CR-5A-026, the A-5101 walkway sunshade canopy. This discretionary comfort item adds 180 hours and $42,300, but it fails the Downtime Test because it can be executed outside the turnaround window. The change record remains rejected.
+
+These are scope rejections, not deletions of valid asset-care needs. The request owners must assign the work to an online maintenance plan with normal permits and access controls.
+
+The written rationale is the control against silent re-entry. None of these requests may return as late scope unless the sponsor supplies new evidence that the work requires Unit 5A downtime and the DRB approves a new change request. A renamed work order or a revised estimate is not new evidence.
+
+Regards,
+P. Review-Board
+Decision Review Board
+
+Synthetic record for Pearland Petroleum Corporation (fictional), SITE-REF-A, Unit 5A.

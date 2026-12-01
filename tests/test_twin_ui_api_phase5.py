@@ -56,20 +56,20 @@ def test_twin_ui_auth_proxy_active_tags_and_static_assets(tmp_path: Path):
     assert me.json()["role"] == "planner"
     assert me.json()["full_name"] == "J. Planner"
 
-    # 2. Active Unit 200 tags for Pick-another review selector
+    # 2. Active Unit 5A tags for Pick-another review selector
     tags = tc.get("/api/v1/plant/active-tags")
     assert tags.status_code == 200
     tag_set = {t["tag"] for t in tags.json()}
-    assert "E-201B" in tag_set and "C-201" in tag_set
-    assert "E-301A" not in tag_set  # Unit 300 excluded
+    assert "E-5101B" in tag_set and "C-5101" in tag_set
+    assert "E-301A" not in tag_set  # Unit 4A excluded
     assert "E-209" not in tag_set  # Retired tag excluded
 
     # 3. Built Twin SPA index is served on both / and /twin/ when built assets exist
     if (REPO_ROOT / "apps" / "twin" / "backend" / "twin" / "frontend" / "index.html").is_file():
         r_root = tc.get("/")
         r_prefixed = tc.get("/twin/")
-        assert r_root.status_code == 200 and "Unit 200 Turnaround Digital Twin" in r_root.text
-        assert r_prefixed.status_code == 200 and "Unit 200 Turnaround Digital Twin" in r_prefixed.text
+        assert r_root.status_code == 200 and "Unit 5A Turnaround Digital Twin" in r_root.text
+        assert r_prefixed.status_code == 200 and "Unit 5A Turnaround Digital Twin" in r_prefixed.text
 
     # 4. In exe mode, password login endpoint is forbidden
     exe_twin = create_twin_app(

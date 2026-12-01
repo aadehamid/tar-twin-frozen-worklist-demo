@@ -504,7 +504,7 @@ class WithRelate(Base):
         try:
             os.killpg(pgid, 0)
             return True
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):
             return False
 
     def make_build(self, path, hours_old):

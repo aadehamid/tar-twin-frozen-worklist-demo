@@ -1,9 +1,9 @@
 {
   "fixture_version": 1,
   "kind": "blank",
-  "event_id": "TAR-200-2028",
-  "site": "Demo Refinery (fictional)",
-  "unit": "Unit 200 Diesel Hydrotreater",
+  "event_id": "TAR-5A-2028",
+  "site": "Pearland Refinery A (SITE-REF-A, synthetic)",
+  "unit": "Unit 5A Diesel Hydrotreater",
   "budget_target_usd": 22000000,
   "expected_request_count": 0,
   "request_ids": [],
@@ -15,79 +15,79 @@
       "unsubmitted_need_count": 100,
       "mandatory_need_count": 33,
       "areas": [
-        "200-A",
-        "200-B",
-        "200-C",
-        "200-D",
-        "200-E",
-        "200-F",
-        "200-G"
+        "510-A",
+        "510-B",
+        "510-C",
+        "510-D",
+        "510-E",
+        "510-F",
+        "510-G"
       ],
-      "total_estimated_hours": 70904,
+      "total_estimated_hours": 70760,
       "sample_needs": [
         {
-          "reference_id": "WR-200-0001",
-          "title": "R-201 GUARD REACTOR: CATALYST UNLOAD, INTERNALS INSPECTION AND RELOAD #2",
-          "area": "200-B",
+          "reference_id": "WR-5A-0001",
+          "title": "R-5101 GUARD REACTOR: CATALYST UNLOAD, INTERNALS INSPECTION AND RELOAD #2",
+          "area": "510-B",
           "driver": "operations",
-          "mandatory": true,
-          "estimate_hours": 1580
-        },
-        {
-          "reference_id": "WR-200-0004",
-          "title": "R-201 GUARD REACTOR: CATALYST UNLOAD, INTERNALS INSPECTION AND RELOAD #5",
-          "area": "200-B",
-          "driver": "operations",
-          "mandatory": true,
-          "estimate_hours": 1640
-        },
-        {
-          "reference_id": "WR-200-0005",
-          "title": "R-202 MAIN REACTOR: CATALYST UNLOAD, INTERNALS INSPECTION AND RELOAD #6",
-          "area": "200-B",
-          "driver": "operations",
-          "mandatory": true,
-          "estimate_hours": 1568
-        },
-        {
-          "reference_id": "WR-200-0006",
-          "title": "R-201 GUARD REACTOR: CATALYST UNLOAD, INTERNALS INSPECTION AND RELOAD #7",
-          "area": "200-B",
-          "driver": "inspection",
-          "mandatory": true,
-          "estimate_hours": 1468
-        },
-        {
-          "reference_id": "WR-200-0007",
-          "title": "R-202 MAIN REACTOR: CATALYST UNLOAD, INTERNALS INSPECTION AND RELOAD #8",
-          "area": "200-B",
-          "driver": "inspection",
           "mandatory": true,
           "estimate_hours": 1480
         },
         {
-          "reference_id": "WR-200-0008",
-          "title": "R-201 GUARD REACTOR: CATALYST UNLOAD, INTERNALS INSPECTION AND RELOAD #9",
-          "area": "200-B",
-          "driver": "inspection",
-          "mandatory": false,
-          "estimate_hours": 1368
+          "reference_id": "WR-5A-0004",
+          "title": "R-5101 GUARD REACTOR: CATALYST UNLOAD, INTERNALS INSPECTION AND RELOAD #5",
+          "area": "510-B",
+          "driver": "operations",
+          "mandatory": true,
+          "estimate_hours": 1480
         },
         {
-          "reference_id": "WR-200-0009",
-          "title": "R-202 MAIN REACTOR: CATALYST UNLOAD, INTERNALS INSPECTION AND RELOAD #10",
-          "area": "200-B",
-          "driver": "inspection",
-          "mandatory": false,
-          "estimate_hours": 1400
+          "reference_id": "WR-5A-0005",
+          "title": "R-5102 MAIN REACTOR: CATALYST UNLOAD, INTERNALS INSPECTION AND RELOAD #6",
+          "area": "510-B",
+          "driver": "operations",
+          "mandatory": true,
+          "estimate_hours": 1588
         },
         {
-          "reference_id": "WR-200-0010",
-          "title": "R-201 GUARD REACTOR: CATALYST UNLOAD, INTERNALS INSPECTION AND RELOAD #11",
-          "area": "200-B",
+          "reference_id": "WR-5A-0006",
+          "title": "R-5101 GUARD REACTOR: CATALYST UNLOAD, INTERNALS INSPECTION AND RELOAD #7",
+          "area": "510-B",
+          "driver": "inspection",
+          "mandatory": true,
+          "estimate_hours": 1384
+        },
+        {
+          "reference_id": "WR-5A-0007",
+          "title": "R-5102 MAIN REACTOR: CATALYST UNLOAD, INTERNALS INSPECTION AND RELOAD #8",
+          "area": "510-B",
+          "driver": "inspection",
+          "mandatory": true,
+          "estimate_hours": 1540
+        },
+        {
+          "reference_id": "WR-5A-0008",
+          "title": "R-5101 GUARD REACTOR: CATALYST UNLOAD, INTERNALS INSPECTION AND RELOAD #9",
+          "area": "510-B",
           "driver": "inspection",
           "mandatory": false,
-          "estimate_hours": 1604
+          "estimate_hours": 1436
+        },
+        {
+          "reference_id": "WR-5A-0009",
+          "title": "R-5102 MAIN REACTOR: CATALYST UNLOAD, INTERNALS INSPECTION AND RELOAD #10",
+          "area": "510-B",
+          "driver": "inspection",
+          "mandatory": false,
+          "estimate_hours": 1472
+        },
+        {
+          "reference_id": "WR-5A-0010",
+          "title": "R-5101 GUARD REACTOR: CATALYST UNLOAD, INTERNALS INSPECTION AND RELOAD #11",
+          "area": "510-B",
+          "driver": "inspection",
+          "mandatory": false,
+          "estimate_hours": 1376
         }
       ]
     },
@@ -96,76 +96,76 @@
       "unsubmitted_need_count": 17,
       "mandatory_need_count": 4,
       "areas": [
-        "200-A",
-        "200-E",
-        "200-F",
-        "200-G"
+        "510-A",
+        "510-E",
+        "510-F",
+        "510-G"
       ],
-      "total_estimated_hours": 12184,
+      "total_estimated_hours": 11664,
       "sample_needs": [
         {
-          "reference_id": "WR-200-0077",
-          "title": "K-201 ROTATING OVERHAUL: BEARINGS, SEALS AND ALIGNMENT #1",
-          "area": "200-F",
+          "reference_id": "WR-5A-0077",
+          "title": "K-5101 ROTATING OVERHAUL: BEARINGS, SEALS AND ALIGNMENT #1",
+          "area": "510-F",
           "driver": "reliability",
           "mandatory": true,
-          "estimate_hours": 1096
+          "estimate_hours": 1128
         },
         {
-          "reference_id": "WR-200-0078",
-          "title": "KT-201 ROTATING OVERHAUL: BEARINGS, SEALS AND ALIGNMENT #2",
-          "area": "200-F",
+          "reference_id": "WR-5A-0078",
+          "title": "KT-5101 ROTATING OVERHAUL: BEARINGS, SEALS AND ALIGNMENT #2",
+          "area": "510-F",
           "driver": "reliability",
           "mandatory": true,
-          "estimate_hours": 752
+          "estimate_hours": 820
         },
         {
-          "reference_id": "WR-200-0079",
-          "title": "P-201B CHARGE PUMP SOUTH: MECHANICAL SEAL AND BEARING OVERHAUL",
-          "area": "200-A",
+          "reference_id": "WR-5A-0079",
+          "title": "P-5101B CHARGE PUMP SOUTH: MECHANICAL SEAL AND BEARING OVERHAUL",
+          "area": "510-A",
           "driver": "reliability",
           "mandatory": false,
-          "estimate_hours": 744
+          "estimate_hours": 764
         },
         {
-          "reference_id": "WR-200-0081",
-          "title": "K-202A ROTATING OVERHAUL: BEARINGS, SEALS AND ALIGNMENT #5",
-          "area": "200-F",
+          "reference_id": "WR-5A-0081",
+          "title": "K-5102A ROTATING OVERHAUL: BEARINGS, SEALS AND ALIGNMENT #5",
+          "area": "510-F",
           "driver": "reliability",
           "mandatory": true,
-          "estimate_hours": 568
-        },
-        {
-          "reference_id": "WR-200-0082",
-          "title": "K-202B ROTATING OVERHAUL: BEARINGS, SEALS AND ALIGNMENT #6",
-          "area": "200-F",
-          "driver": "reliability",
-          "mandatory": false,
-          "estimate_hours": 588
-        },
-        {
-          "reference_id": "WR-200-0083",
-          "title": "P-202A ROTATING OVERHAUL: BEARINGS, SEALS AND ALIGNMENT #7",
-          "area": "200-G",
-          "driver": "reliability",
-          "mandatory": false,
           "estimate_hours": 748
         },
         {
-          "reference_id": "WR-200-0084",
-          "title": "P-202B ROTATING OVERHAUL: BEARINGS, SEALS AND ALIGNMENT #8",
-          "area": "200-G",
+          "reference_id": "WR-5A-0082",
+          "title": "K-5102B ROTATING OVERHAUL: BEARINGS, SEALS AND ALIGNMENT #6",
+          "area": "510-F",
           "driver": "reliability",
           "mandatory": false,
-          "estimate_hours": 780
+          "estimate_hours": 816
         },
         {
-          "reference_id": "WR-200-0085",
-          "title": "P-203A ROTATING OVERHAUL: BEARINGS, SEALS AND ALIGNMENT #9",
-          "area": "200-G",
+          "reference_id": "WR-5A-0083",
+          "title": "P-5102A ROTATING OVERHAUL: BEARINGS, SEALS AND ALIGNMENT #7",
+          "area": "510-G",
           "driver": "reliability",
           "mandatory": false,
-          "estimate_hours": 568
+          "estimate_hours": 676
+        },
+        {
+          "reference_id": "WR-5A-0084",
+          "title": "P-5102B ROTATING OVERHAUL: BEARINGS, SEALS AND ALIGNMENT #8",
+          "area": "510-G",
+          "driver": "reliability",
+          "mandatory": false,
+          "estimate_hours": 632
+        },
+        {
+          "reference_id": "WR-5A-0085",
+          "title": "P-5103A ROTATING OVERHAUL: BEARINGS, SEALS AND ALIGNMENT #9",
+          "area": "510-G",
+          "driver": "reliability",
+          "mandatory": false,
+          "estimate_hours": 744
         }
       ]
     },
@@ -174,79 +174,79 @@
       "unsubmitted_need_count": 59,
       "mandatory_need_count": 40,
       "areas": [
-        "200-A",
-        "200-B",
-        "200-C",
-        "200-D",
-        "200-E",
-        "200-F",
-        "200-G"
+        "510-A",
+        "510-B",
+        "510-C",
+        "510-D",
+        "510-E",
+        "510-F",
+        "510-G"
       ],
-      "total_estimated_hours": 18860,
+      "total_estimated_hours": 19356,
       "sample_needs": [
         {
-          "reference_id": "WR-200-0015",
+          "reference_id": "WR-5A-0015",
           "title": "FEED/EFFLUENT EXCHANGER B CHANNEL COVER AND GASKET RENEWAL",
-          "area": "200-C",
+          "area": "510-C",
           "driver": "inspection",
           "mandatory": false,
-          "estimate_hours": 824
+          "estimate_hours": 844
         },
         {
-          "reference_id": "WR-200-0018",
-          "title": "E-202 EXCHANGER: BUNDLE PULL AND HYDROBLAST #7",
-          "area": "200-C",
+          "reference_id": "WR-5A-0018",
+          "title": "E-5102 EXCHANGER: BUNDLE PULL AND HYDROBLAST #7",
+          "area": "510-C",
           "driver": "inspection",
           "mandatory": true,
-          "estimate_hours": 852
+          "estimate_hours": 864
         },
         {
-          "reference_id": "WR-200-0019",
-          "title": "E-203 EXCHANGER: BUNDLE PULL AND HYDROBLAST #8",
-          "area": "200-G",
+          "reference_id": "WR-5A-0019",
+          "title": "E-5103 EXCHANGER: BUNDLE PULL AND HYDROBLAST #8",
+          "area": "510-G",
           "driver": "reliability",
           "mandatory": true,
-          "estimate_hours": 888
+          "estimate_hours": 964
         },
         {
-          "reference_id": "WR-200-0035",
-          "title": "A-201 BAY 1: OPEN HEADER PLUGS, CLEAN TUBES, IRIS INSPECTION #2",
-          "area": "200-E",
+          "reference_id": "WR-5A-0035",
+          "title": "A-5101 BAY 1: OPEN HEADER PLUGS, CLEAN TUBES, IRIS INSPECTION #2",
+          "area": "510-E",
           "driver": "reliability",
           "mandatory": true,
-          "estimate_hours": 564
+          "estimate_hours": 588
         },
         {
-          "reference_id": "WR-200-0054",
-          "title": "C-201 COLUMN TRAY INSPECTION #2",
-          "area": "200-G",
+          "reference_id": "WR-5A-0054",
+          "title": "C-5101 COLUMN TRAY INSPECTION #2",
+          "area": "510-G",
           "driver": "regulatory",
           "mandatory": true,
-          "estimate_hours": 708
+          "estimate_hours": 724
         },
         {
-          "reference_id": "WR-200-0057",
-          "title": "C-202 COLUMN TRAY INSPECTION #5",
-          "area": "200-F",
+          "reference_id": "WR-5A-0057",
+          "title": "C-5102 COLUMN TRAY INSPECTION #5",
+          "area": "510-F",
           "driver": "inspection",
           "mandatory": true,
-          "estimate_hours": 600
+          "estimate_hours": 716
         },
         {
-          "reference_id": "WR-200-0059",
-          "title": "D-202 VESSEL INTERNAL INSPECTION #7",
-          "area": "200-E",
+          "reference_id": "WR-5A-0059",
+          "title": "D-5102 VESSEL INTERNAL INSPECTION #7",
+          "area": "510-E",
           "driver": "inspection",
           "mandatory": true,
-          "estimate_hours": 632
+          "estimate_hours": 784
         },
         {
-          "reference_id": "WR-200-0097",
-          "title": "PSV-2101 RELIEF VALVE: REMOVE, BENCH TEST, RECERTIFY, REINSTALL",
-          "area": "200-A",
+          "reference_id": "WR-5A-0097",
+          "title": "PSV-5101 RELIEF VALVE: REMOVE, BENCH TEST, RECERTIFY, REINSTALL",
+          "area": "510-A",
           "driver": "regulatory",
           "mandatory": true,
-          "estimate_hours": 200
+          "estimate_hours": 192
         }
       ]
     },
@@ -255,77 +255,77 @@
       "unsubmitted_need_count": 10,
       "mandatory_need_count": 7,
       "areas": [
-        "200-A",
-        "200-B",
-        "200-C",
-        "200-D",
-        "200-F"
+        "510-A",
+        "510-B",
+        "510-C",
+        "510-D",
+        "510-F"
       ],
-      "total_estimated_hours": 10508,
+      "total_estimated_hours": 10504,
       "sample_needs": [
         {
-          "reference_id": "WR-200-0002",
-          "title": "R-202 MAIN REACTOR: CATALYST UNLOAD, INTERNALS INSPECTION AND RELOAD #3",
-          "area": "200-B",
+          "reference_id": "WR-5A-0002",
+          "title": "R-5102 MAIN REACTOR: CATALYST UNLOAD, INTERNALS INSPECTION AND RELOAD #3",
+          "area": "510-B",
+          "driver": "operations",
+          "mandatory": true,
+          "estimate_hours": 1392
+        },
+        {
+          "reference_id": "WR-5A-0003",
+          "title": "R-5102 MAIN REACTOR: CATALYST UNLOAD, INTERNALS INSPECTION AND RELOAD #4",
+          "area": "510-B",
           "driver": "operations",
           "mandatory": true,
           "estimate_hours": 1636
         },
         {
-          "reference_id": "WR-200-0003",
-          "title": "R-202 MAIN REACTOR: CATALYST UNLOAD, INTERNALS INSPECTION AND RELOAD #4",
-          "area": "200-B",
-          "driver": "operations",
-          "mandatory": true,
-          "estimate_hours": 1524
-        },
-        {
-          "reference_id": "WR-200-0016",
+          "reference_id": "WR-5A-0016",
           "title": "PRODUCT COOLER SHELL AND BUNDLE FOULING CLEANOUT",
-          "area": "200-C",
+          "area": "510-C",
           "driver": "operations",
           "mandatory": false,
-          "estimate_hours": 744
+          "estimate_hours": 764
         },
         {
-          "reference_id": "WR-200-0043",
-          "title": "H-201 CHARGE HEATER: DECOKE PASS 1 AND 2, TUBE THICKNESS SURVEY #3",
-          "area": "200-D",
+          "reference_id": "WR-5A-0043",
+          "title": "H-5101 CHARGE HEATER: DECOKE PASS 1 AND 2, TUBE THICKNESS SURVEY #3",
+          "area": "510-D",
           "driver": "reliability",
           "mandatory": true,
-          "estimate_hours": 848
+          "estimate_hours": 768
         },
         {
-          "reference_id": "WR-200-0080",
-          "title": "CHARGE PUMP A COUPLING AND SEAL FLUSH OVERHAUL",
-          "area": "200-A",
+          "reference_id": "WR-5A-0080",
+          "title": "RECYCLE GAS COMPRESSOR COUPLING AND DRY GAS SEAL OVERHAUL",
+          "area": "510-F",
           "driver": "reliability",
           "mandatory": false,
-          "estimate_hours": 664
+          "estimate_hours": 684
         },
         {
-          "reference_id": "WR-200-0089",
-          "title": "K-201 ROTATING OVERHAUL: BEARINGS, SEALS AND ALIGNMENT #13",
-          "area": "200-F",
+          "reference_id": "WR-5A-0089",
+          "title": "K-5101 ROTATING OVERHAUL: BEARINGS, SEALS AND ALIGNMENT #13",
+          "area": "510-F",
           "driver": "reliability",
           "mandatory": true,
-          "estimate_hours": 1096
+          "estimate_hours": 1128
         },
         {
-          "reference_id": "WR-200-0090",
-          "title": "KT-201 ROTATING OVERHAUL: BEARINGS, SEALS AND ALIGNMENT #14",
-          "area": "200-F",
+          "reference_id": "WR-5A-0090",
+          "title": "KT-5101 ROTATING OVERHAUL: BEARINGS, SEALS AND ALIGNMENT #14",
+          "area": "510-F",
           "driver": "reliability",
           "mandatory": true,
-          "estimate_hours": 592
+          "estimate_hours": 596
         },
         {
-          "reference_id": "WR-200-0128",
-          "title": "HV-2003 ISOLATION/CONTROL VALVE: OVERHAUL AND LEAK TEST",
-          "area": "200-C",
+          "reference_id": "WR-5A-0128",
+          "title": "HV-5103 ISOLATION/CONTROL VALVE: OVERHAUL AND LEAK TEST",
+          "area": "510-C",
           "driver": "regulatory",
           "mandatory": false,
-          "estimate_hours": 272
+          "estimate_hours": 312
         }
       ]
     },
@@ -334,44 +334,44 @@
       "unsubmitted_need_count": 4,
       "mandatory_need_count": 0,
       "areas": [
-        "200-B",
-        "200-C",
-        "200-E",
-        "200-G"
+        "510-B",
+        "510-C",
+        "510-E",
+        "510-G"
       ],
-      "total_estimated_hours": 3820,
+      "total_estimated_hours": 4100,
       "sample_needs": [
         {
-          "reference_id": "WR-200-0195",
-          "title": "TIE-IN T-07 NEW PROCESS CONNECTION AT E-201A",
-          "area": "200-C",
+          "reference_id": "WR-5A-0195",
+          "title": "TIE-IN T-07 NEW PROCESS CONNECTION AT E-5101A",
+          "area": "510-C",
           "driver": "capital",
           "mandatory": false,
-          "estimate_hours": 888
+          "estimate_hours": 916
         },
         {
-          "reference_id": "WR-200-0196",
-          "title": "TIE-IN T-08 NEW PROCESS CONNECTION AT R-202",
-          "area": "200-B",
+          "reference_id": "WR-5A-0196",
+          "title": "TIE-IN T-08 NEW PROCESS CONNECTION AT R-5102",
+          "area": "510-B",
           "driver": "capital",
           "mandatory": false,
-          "estimate_hours": 924
+          "estimate_hours": 984
         },
         {
-          "reference_id": "WR-200-0197",
-          "title": "TIE-IN T-09 NEW PROCESS CONNECTION AT C-201",
-          "area": "200-G",
+          "reference_id": "WR-5A-0197",
+          "title": "TIE-IN T-09 NEW PROCESS CONNECTION AT C-5101",
+          "area": "510-G",
           "driver": "capital",
           "mandatory": false,
-          "estimate_hours": 940
+          "estimate_hours": 1124
         },
         {
-          "reference_id": "WR-200-0198",
-          "title": "TIE-IN T-10 NEW PROCESS CONNECTION AT D-202",
-          "area": "200-E",
+          "reference_id": "WR-5A-0198",
+          "title": "TIE-IN T-10 NEW PROCESS CONNECTION AT D-5102 (MISSING T-18 IFC)",
+          "area": "510-E",
           "driver": "capital",
           "mandatory": false,
-          "estimate_hours": 1068
+          "estimate_hours": 1076
         }
       ]
     },
@@ -380,76 +380,76 @@
       "unsubmitted_need_count": 10,
       "mandatory_need_count": 3,
       "areas": [
-        "200-A",
-        "200-B",
-        "200-C",
-        "200-E"
+        "510-A",
+        "510-B",
+        "510-C",
+        "510-E"
       ],
-      "total_estimated_hours": 2188,
+      "total_estimated_hours": 2116,
       "sample_needs": [
         {
-          "reference_id": "WR-200-0184",
-          "title": "LT-2302 FIELD INSTRUMENT: REPLACE TRANSMITTER AND LOOP CALIBRATE",
-          "area": "200-E",
+          "reference_id": "WR-5A-0184",
+          "title": "LT-5302 FIELD INSTRUMENT: REPLACE TRANSMITTER AND LOOP CALIBRATE",
+          "area": "510-E",
           "driver": "reliability",
           "mandatory": true,
-          "estimate_hours": 244
+          "estimate_hours": 228
         },
         {
-          "reference_id": "WR-200-0185",
-          "title": "PT-2101 FIELD INSTRUMENT: REPLACE TRANSMITTER AND LOOP CALIBRATE",
-          "area": "200-A",
+          "reference_id": "WR-5A-0185",
+          "title": "PT-5101 FIELD INSTRUMENT: REPLACE TRANSMITTER AND LOOP CALIBRATE",
+          "area": "510-A",
           "driver": "reliability",
           "mandatory": true,
-          "estimate_hours": 208
+          "estimate_hours": 200
         },
         {
-          "reference_id": "WR-200-0186",
-          "title": "TT-2201 FIELD INSTRUMENT: REPLACE TRANSMITTER AND LOOP CALIBRATE",
-          "area": "200-A",
+          "reference_id": "WR-5A-0186",
+          "title": "TT-5201 FIELD INSTRUMENT: REPLACE TRANSMITTER AND LOOP CALIBRATE",
+          "area": "510-A",
           "driver": "reliability",
           "mandatory": true,
-          "estimate_hours": 212
+          "estimate_hours": 196
         },
         {
-          "reference_id": "WR-200-0187",
-          "title": "FT-2401 FIELD INSTRUMENT: REPLACE TRANSMITTER AND LOOP CALIBRATE",
-          "area": "200-A",
+          "reference_id": "WR-5A-0187",
+          "title": "FT-5401 FIELD INSTRUMENT: REPLACE TRANSMITTER AND LOOP CALIBRATE",
+          "area": "510-A",
+          "driver": "reliability",
+          "mandatory": false,
+          "estimate_hours": 196
+        },
+        {
+          "reference_id": "WR-5A-0189",
+          "title": "LT-5303 FIELD INSTRUMENT: REPLACE TRANSMITTER AND LOOP CALIBRATE",
+          "area": "510-A",
           "driver": "reliability",
           "mandatory": false,
           "estimate_hours": 220
         },
         {
-          "reference_id": "WR-200-0189",
-          "title": "LT-2303 FIELD INSTRUMENT: REPLACE TRANSMITTER AND LOOP CALIBRATE",
-          "area": "200-A",
-          "driver": "reliability",
-          "mandatory": false,
-          "estimate_hours": 244
-        },
-        {
-          "reference_id": "WR-200-0190",
-          "title": "AT-2501 FIELD INSTRUMENT: REPLACE TRANSMITTER AND LOOP CALIBRATE",
-          "area": "200-A",
+          "reference_id": "WR-5A-0190",
+          "title": "AT-5501 FIELD INSTRUMENT: REPLACE TRANSMITTER AND LOOP CALIBRATE",
+          "area": "510-A",
           "driver": "reliability",
           "mandatory": false,
           "estimate_hours": 240
         },
         {
-          "reference_id": "WR-200-0191",
-          "title": "PT-2102 FIELD INSTRUMENT: REPLACE TRANSMITTER AND LOOP CALIBRATE",
-          "area": "200-B",
+          "reference_id": "WR-5A-0191",
+          "title": "PT-5102 FIELD INSTRUMENT: REPLACE TRANSMITTER AND LOOP CALIBRATE",
+          "area": "510-B",
           "driver": "reliability",
           "mandatory": false,
-          "estimate_hours": 188
+          "estimate_hours": 248
         },
         {
-          "reference_id": "WR-200-0192",
-          "title": "TT-2202 FIELD INSTRUMENT: REPLACE TRANSMITTER AND LOOP CALIBRATE",
-          "area": "200-B",
+          "reference_id": "WR-5A-0192",
+          "title": "TT-5202 FIELD INSTRUMENT: REPLACE TRANSMITTER AND LOOP CALIBRATE",
+          "area": "510-B",
           "driver": "reliability",
           "mandatory": false,
-          "estimate_hours": 212
+          "estimate_hours": 192
         }
       ]
     }

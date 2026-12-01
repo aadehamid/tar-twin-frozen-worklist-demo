@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the scripted Unit 200 post-freeze late-scope simulation through IMPACT Web's public API.
+"""Run the scripted Unit 5A post-freeze late-scope simulation through IMPACT Web's public API.
 
 Raises 18 approved adds, 6 approved deletes, and 5 rejected adds from data/scenario/late-scope.json
 using J. Planner (raise) and M. Turnaround (TA manager approve/reject), then triggers a normal Twin
@@ -17,7 +17,7 @@ from typing import Any
 
 import httpx
 
-MARKER_RE = re.compile(r"\[SIM:(CR-200-\d+)\]")
+MARKER_RE = re.compile(r"\[SIM:(CR-5A-\d+)\]")
 
 
 def _find_delete_target(
@@ -173,7 +173,7 @@ def run_late_scope_simulation(
             "category": "Late Scope" if ctype == "add" else "Scope Removal",
             "driver": "inspection" if item["source_group"] == "inspection" else "reliability",
             "source_group": item["source_group"],
-            "area": area_by_tag.get(item["equipment_tag"], "200-C"),
+            "area": area_by_tag.get(item["equipment_tag"], "510-C"),
             "evidence": f"[SIM:{cid}] Scripted checkpoint {item['checkpoint']}.",
             "reason": item["reason"],
         }
@@ -214,7 +214,7 @@ def run_late_scope_simulation(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run scripted Unit 200 late-scope simulation against IMPACT Web + Twin.")
+    parser = argparse.ArgumentParser(description="Run scripted Unit 5A late-scope simulation against IMPACT Web + Twin.")
     parser.add_argument("--impactweb-url", default=os.environ.get("IMPACTWEB_URL", "http://127.0.0.1:8001"))
     parser.add_argument("--twin-url", default=os.environ.get("TWIN_URL", "http://127.0.0.1:8002"))
     parser.add_argument("--exercise-id", default="EX-DEMO")

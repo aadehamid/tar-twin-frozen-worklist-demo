@@ -26,7 +26,7 @@ Neosemantics can validate a Neo4j graph against SHACL shapes, either for the who
 Starting rule set, to be reviewed and extended in phase 1:
 
 - Plant
-  - Every equipment tag matches the Unit 200 tag pattern and exists in the CMMS master ([D10](decisions.md)).
+  - Every equipment tag matches the Unit 5A tag pattern and exists in the CMMS master ([D10](decisions.md)).
   - Every pressure vessel, column, reactor and exchanger shell has at least one relief path to a PSV ([D5](decisions.md), [D10](decisions.md)).
   - Every PSV protects at least one item of equipment ([D5](decisions.md), [D10](decisions.md)).
   - Every shell-and-tube exchanger has shell-side and tube-side inlet and outlet nozzles ([D5](decisions.md), [D10](decisions.md)).

@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from twin.asset_context import SYNTHETIC_TEMPORARY_REPAIRS
 from twin.clients import CmmsClient, ImpactWebClient
 from twin.clusters import compute_clusters_and_duplicates, evaluate_cut_line
 from twin.matcher import ALLOWED_WORK_TYPE_LABELS, AiClientConfig, MatchingPipeline, ai_cache_stats
@@ -67,6 +68,14 @@ class SyncEngine:
         ak_path = scenario_dir / "answer-key.json"
         if ak_path.is_file():
             self._answer_key_rows = json.loads(ak_path.read_text(encoding="utf-8")).get("rows", [])
+        cfg_path = scenario_dir / "scenario-config.json"
+        self._scenario_config: dict[str, Any] = (
+            json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.is_file() else {}
+        )
+        pb_path = scenario_dir / "process-basis.json"
+        self._process_basis: dict[str, Any] = (
+            json.loads(pb_path.read_text(encoding="utf-8")) if pb_path.is_file() else {}
+        )
 
     def _load_recorded_ai_fixtures(self) -> dict[str, dict[str, Any]]:
         fix_path = self.scenario_dir / "matcher-ai-fixtures.json"
@@ -92,19 +101,22 @@ class SyncEngine:
 
     def _fallback_cmms_from_scenario(self) -> list[dict[str, Any]]:
         master = json.loads((self.scenario_dir / "equipment-master.json").read_text(encoding="utf-8"))
+        unit_id = str(self._scenario_config.get("unit_id", "5A"))
         rows: list[dict[str, Any]] = []
         for eq in master["major_equipment"]:
-            rows.append({**eq, "unit": "200", "status": "active"})
+            rows.append({**eq, "unit": unit_id, "status": "active"})
         for psv in master["psvs"]:
-            rows.append({**psv, "equipment_class": "psv", "shacl_class": "ReliefValve", "parent_tag": psv["protects_tag"], "unit": "200", "status": "active"})
+            rows.append({**psv, "equipment_class": "psv", "shacl_class": "ReliefValve", "parent_tag": psv["protects_tag"], "unit": unit_id, "status": "active"})
         for v in master["valves"]:
-            rows.append({**v, "equipment_class": "valve", "shacl_class": "BlockValve" if v["role"] == "block" else "Valve", "parent_tag": v["parent_equipment"], "unit": "200", "status": "active"})
+            rows.append({**v, "equipment_class": "valve", "shacl_class": "BlockValve" if v["role"] == "block" else "Valve", "parent_tag": v["parent_equipment"], "unit": unit_id, "status": "active"})
         for inst in master["instruments"]:
-            rows.append({**inst, "equipment_class": "instrument", "shacl_class": "Instrument", "parent_tag": inst["measures_tag"], "unit": "200", "status": "active"})
+            rows.append({**inst, "equipment_class": "instrument", "shacl_class": "Instrument", "parent_tag": inst["measures_tag"], "unit": unit_id, "status": "active"})
         for seg in master["piping_segments"]:
-            rows.append({**seg, "tag": seg["line_number"], "equipment_class": "piping", "shacl_class": "PipingSegment", "parent_tag": seg["parent_equipment"], "unit": "200", "status": "active"})
+            rows.append({**seg, "tag": seg["line_number"], "equipment_class": "piping", "shacl_class": "PipingSegment", "parent_tag": seg["parent_equipment"], "unit": unit_id, "status": "active"})
         for inact in master["inactive_or_external_tags"]:
-            rows.append({**inact, "equipment_class": "exchanger" if inact["tag"].startswith("E-") else ("pump" if inact["tag"].startswith("P-") else "psv"), "shacl_class": "Asset", "area": f"{inact['unit']}-X", "sheet": ""})
+            t = inact["tag"]
+            cls = "exchanger" if t.startswith("E-") else ("pump" if t.startswith("P-") else ("compressor" if t.startswith("K-") else "psv"))
+            rows.append({**inact, "equipment_class": cls, "shacl_class": "Asset", "area": f"{inact['unit']}-X", "sheet": ""})
         return rows
 
     def _serialize_state(self, state: ExerciseSyncState) -> dict[str, Any]:
@@ -289,6 +301,13 @@ class SyncEngine:
                         "ript_score": r["ript_score"],
                         "mandatory": r["mandatory"],
                         "requires_downtime": r.get("requires_downtime", True),
+                        "damage_mechanism": r.get("damage_mechanism", ""),
+                        "rbi_tier": r.get("rbi_tier", "medium"),
+                        "nii_candidate": bool(r.get("nii_candidate", False)),
+                        "critical_path": bool(r.get("critical_path", False)),
+                        "ifc_gate_status": r.get("ifc_gate_status", "n/a"),
+                        "lookback_temp_repair_id": r.get("lookback_temp_repair_id"),
+                        "prior_tar_2025_hours": int(r.get("prior_tar_2025_hours") or 0),
                         "estimate_hours": r["estimate_hours"],
                         "estimate_hours_by_craft": r["estimate_hours_by_craft"],
                         "estimate_cost_usd": r["estimate_cost_usd"],
@@ -300,9 +319,10 @@ class SyncEngine:
                 ]
                 feed = []
                 crs = []
+                ev_id = str(self._scenario_config.get("event_id", "TAR-5A-2028"))
                 state.exercise_meta = {
                     "id": exercise_id,
-                    "name": "TAR-200-2028 Scripted Demo",
+                    "name": f"{ev_id} Scripted Demo",
                     "mode": "demo",
                     "starting_fixture": "seeded",
                     "clock_step": "candidate_list",
@@ -339,7 +359,7 @@ class SyncEngine:
                 item = {
                     "request_id": rid,
                     "exercise_id": exercise_id,
-                    "event_id": wr.get("event_id", "TAR-200-2028"),
+                    "event_id": wr.get("event_id", self._scenario_config.get("event_id", "TAR-5A-2028")),
                     "version": wr["version"],
                     "title": wr["title"],
                     "description": wr["description"],
@@ -352,6 +372,13 @@ class SyncEngine:
                     "ript_score": wr["ript_score"],
                     "mandatory": wr.get("mandatory", False),
                     "requires_downtime": bool(wr.get("requires_downtime", True)),
+                    "damage_mechanism": wr.get("damage_mechanism", ""),
+                    "rbi_tier": wr.get("rbi_tier", "medium"),
+                    "nii_candidate": bool(wr.get("nii_candidate", False)),
+                    "critical_path": bool(wr.get("critical_path", False)),
+                    "ifc_gate_status": wr.get("ifc_gate_status", "n/a"),
+                    "lookback_temp_repair_id": wr.get("lookback_temp_repair_id"),
+                    "prior_tar_2025_hours": int(wr.get("prior_tar_2025_hours") or 0),
                     "estimate_hours": wr["estimate_hours"],
                     "estimate_hours_by_craft": wr.get("estimate_hours_by_craft", {}),
                     "estimate_cost_usd": wr["estimate_cost_usd"],
@@ -543,8 +570,8 @@ class SyncEngine:
                 if not chosen_tag:
                     raise ValueError("Cannot accept without a proposed or supplied tag")
             if action in {"accept", "pick_another"}:
-                if not chosen_tag or chosen_tag not in pipeline.active_u200_tags:
-                    raise ValueError(f"Tag {chosen_tag!r} is not an active Unit 200 tag")
+                if not chosen_tag or chosen_tag not in pipeline.active_u5a_tags:
+                    raise ValueError(f"Tag {chosen_tag!r} is not an active Unit 5A tag")
 
             manual = {
                 "action": action,
@@ -673,7 +700,7 @@ class SyncEngine:
                 "resolved_tag": det_tag,
                 "how_it_worked": (
                     f"Deterministic normalization parsed '{det_item['equipment_text']}' directly against the CMMS/TLM "
-                    f"active Unit 200 registry and verified work-type compatibility on {det_tag} with zero AI calls."
+                    f"active Unit 5A registry and verified work-type compatibility on {det_tag} with zero AI calls."
                     if det_item
                     else "No deterministic example loaded."
                 ),
@@ -692,8 +719,8 @@ class SyncEngine:
                 "evidence_fact": ai_prop.get("evidence_text") or "",
                 "inkling_rationale": ai_prop.get("inkling_reason") or "",
                 "how_it_worked": (
-                    f"Free text '{ai_item['equipment_text']}' had no direct Unit 200 tag. Deterministic code built a bounded "
-                    f"candidate list of compatible Unit 200 equipment, Jev Decider selected {ai_tag} using plant topology facts, "
+                    f"Free text '{ai_item['equipment_text']}' had no direct Unit 5A tag. Deterministic code built a bounded "
+                    f"candidate list of compatible Unit 5A equipment, Jev Decider selected {ai_tag} using plant topology facts, "
                     f"and the match waits in Review for planner confirmation."
                     if ai_item
                     else "No AI example loaded."
@@ -929,6 +956,12 @@ class SyncEngine:
         with self._locks[exercise_id]:
             state = self._get_state(exercise_id)
             clusters = self.clusters_and_duplicates(exercise_id)
+            lpo_day = int(
+                (self._process_basis.get("lpo_economics") or {}).get(
+                    "ppc_lp_lpo_usd_per_day",
+                    self._scenario_config.get("ppc_lp_lpo_usd_per_day", 1_979_059),
+                )
+            )
             result = evaluate_cut_line(
                 scope_items=list(state.scope_items.values()),
                 clusters_payload=clusters,
@@ -939,6 +972,8 @@ class SyncEngine:
                 force_exclude_ids=force_exclude_ids,
                 equipment_adjacency=equipment_adjacency,
                 envelopes=self.plant_store.list_envelopes(),
+                temporary_repairs=SYNTHETIC_TEMPORARY_REPAIRS,
+                lpo_usd_per_day=lpo_day,
             )
             if save_name:
                 run_rec = {
@@ -1282,7 +1317,7 @@ class SyncEngine:
 
         return {
             "exercise_id": exercise_id,
-            "event_id": "TAR-200-2028",
+            "event_id": str(self._scenario_config.get("event_id", "TAR-5A-2028")),
             "frozen": frozen,
             "freeze_id": state.baseline_freeze_id,
             "frozen_at": state.baseline_frozen_at,
@@ -1349,6 +1384,237 @@ class SyncEngine:
         hours_bundled = sum(int(c["shared_hours"]) for c in all_cl)
         duplicate_hours = sum(int(p["overlap_hours"]) for p in clusters["duplicate_pairs"])
 
+        # --- Six 3.1 best-practice rollups ---
+        active_items = [
+            it for it in state.scope_items.values()
+            if it.get("status") not in {"deleted", "rejected", "screened_out", "deferred"}
+        ]
+        lpo_econ = self._process_basis.get("lpo_economics") or {}
+        ppc_lp_lpo = int(lpo_econ.get("ppc_lp_lpo_usd_per_day", self._scenario_config.get("ppc_lp_lpo_usd_per_day", 1_979_059)))
+        workshop_lpo = int(lpo_econ.get("workshop_default_lpo_usd_per_day", self._scenario_config.get("workshop_default_lpo_usd_per_day", 2_000_000)))
+        ap_bench = self._scenario_config.get("ap_networks_benchmarks") or {}
+        ap_avg = float(ap_bench.get("industry_avg_scope_growth_pct", 19.0))
+        ap_top = float(ap_bench.get("top_quartile_scope_growth_pct", 7.0))
+        if growth_pct <= ap_top:
+            q_band = "top_quartile"
+        elif growth_pct <= ap_avg:
+            q_band = "within_industry_avg"
+        else:
+            q_band = "above_industry_avg"
+        scope_growth_benchmark = {
+            "growth_pct": growth_pct,
+            "ap_networks_avg_pct": ap_avg,
+            "top_quartile_pct": ap_top,
+            "quartile_band": q_band,
+            "ppc_lp_lpo_usd_per_day": ppc_lp_lpo,
+            "workshop_default_lpo_usd_per_day": workshop_lpo,
+            "planned_duration_days": int(lpo_econ.get("planned_duration_days", 28)),
+            "planned_outage_lpo_usd": int(lpo_econ.get("planned_outage_lpo_usd", ppc_lp_lpo * 28)),
+        }
+
+        # Enhancement #2: API 580/581 RBSR + API 571 damage mechanisms + NII deferral candidates
+        rbi_counts: dict[str, int] = defaultdict(int)
+        dmg_counts: dict[str, int] = defaultdict(int)
+        nii_candidates: list[dict[str, Any]] = []
+        for it in active_items:
+            tier = str(it.get("rbi_tier") or "medium")
+            rbi_counts[tier] += 1
+            dm = str(it.get("damage_mechanism") or "").strip()
+            if dm and dm.lower() != "none":
+                dmg_counts[dm] += 1
+            if it.get("nii_candidate"):
+                nii_candidates.append(
+                    {
+                        "request_id": it["request_id"],
+                        "tag": it.get("resolved_tag") or (it.get("proposal") or {}).get("tag") or it.get("equipment_text"),
+                        "title": it["title"],
+                        "estimate_hours": int(it["estimate_hours"]),
+                        "estimate_cost_usd": int(it["estimate_cost_usd"]),
+                        "damage_mechanism": dm,
+                    }
+                )
+        rbi_and_nii_summary = {
+            "rbi_tier_counts": dict(rbi_counts),
+            "top_damage_mechanisms": [
+                {"mechanism": m, "count": c}
+                for m, c in sorted(dmg_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:8]
+            ],
+            "nii_candidate_count": len(nii_candidates),
+            "nii_deferral_hours": sum(c["estimate_hours"] for c in nii_candidates),
+            "nii_deferral_cost_usd": sum(c["estimate_cost_usd"] for c in nii_candidates),
+            "nii_candidates": nii_candidates,
+        }
+
+        # Enhancement #3: Critical-path protection & One-In, One-Out late-scope offset suggestions
+        cp_items = [
+            {
+                "request_id": it["request_id"],
+                "tag": it.get("resolved_tag") or (it.get("proposal") or {}).get("tag") or it.get("equipment_text"),
+                "title": it["title"],
+                "estimate_hours": int(it["estimate_hours"]),
+                "estimate_cost_usd": int(it["estimate_cost_usd"]),
+                "status": it["status"],
+            }
+            for it in active_items
+            if it.get("critical_path")
+        ]
+        critical_path_summary = {
+            "driver_path": "R-5101 / R-5102 catalyst unload, screen, and dense-load reload",
+            "item_count": len(cp_items),
+            "total_hours": sum(c["estimate_hours"] for c in cp_items),
+            "lpo_usd_per_day": ppc_lp_lpo,
+            "items": cp_items,
+        }
+
+        offset_pool = [
+            it for it in active_items
+            if not it.get("mandatory")
+            and not it.get("critical_path")
+            and not it.get("lookback_temp_repair_id")
+        ]
+        offset_pool.sort(
+            key=lambda it: (
+                0 if not it.get("requires_downtime", True) else (1 if it.get("nii_candidate") else 2),
+                int(it.get("ript_score", 25)),
+                -int(it.get("estimate_hours", 0)),
+                it["request_id"],
+            )
+        )
+        one_in_one_out_offsets = [
+            {
+                "request_id": it["request_id"],
+                "tag": it.get("resolved_tag") or (it.get("proposal") or {}).get("tag") or it.get("equipment_text"),
+                "title": it["title"],
+                "area": it["area"],
+                "ript_score": int(it["ript_score"]),
+                "estimate_hours": int(it["estimate_hours"]),
+                "estimate_cost_usd": int(it["estimate_cost_usd"]),
+                "rationale": (
+                    "Fails Downtime Test (online-executable during normal operation)"
+                    if not it.get("requires_downtime", True)
+                    else (
+                        "API 580/581 NII deferral candidate (non-intrusive inspection eligible)"
+                        if it.get("nii_candidate")
+                        else f"Low-RIPT discretionary scope (RIPT {it['ript_score']}, non-critical path)"
+                    )
+                ),
+            }
+            for it in offset_pool[:8]
+        ]
+
+        # Enhancement #4: T-18 capital tie-in IFC gate status
+        capital_tie_ins = [
+            {
+                "request_id": it["request_id"],
+                "tag": it.get("resolved_tag") or (it.get("proposal") or {}).get("tag") or it.get("equipment_text"),
+                "title": it["title"],
+                "ifc_gate_status": it.get("ifc_gate_status", "ifc_verified"),
+                "estimate_hours": int(it["estimate_hours"]),
+                "estimate_cost_usd": int(it["estimate_cost_usd"]),
+            }
+            for it in active_items
+            if it.get("driver") == "capital"
+            or it.get("ifc_gate_status") in {"ifc_verified", "verified", "missing_ifc_warning", "missing_ifc"}
+        ]
+
+        # Enhancement #5: 2025 Phase 7 Lookback temporary repairs coverage
+        open_lookback_trs = [tr for tr in SYNTHETIC_TEMPORARY_REPAIRS if str(tr.get("status", "")).startswith("open")]
+        covered_tr_ids = {str(it["lookback_temp_repair_id"]) for it in active_items if it.get("lookback_temp_repair_id")}
+        active_tags_by_drv = {
+            str(it.get("resolved_tag") or (it.get("proposal") or {}).get("tag") or "")
+            for it in active_items
+            if it.get("driver") in {"inspection", "reliability", "regulatory"}
+        }
+        lookback_uncovered = [
+            tr["repair_id"]
+            for tr in open_lookback_trs
+            if tr["repair_id"] not in covered_tr_ids
+            and tr["tag"] not in active_tags_by_drv
+            and tr.get("parent_equipment", "") not in active_tags_by_drv
+        ]
+
+        # Enhancement #6: Pre-freeze Cold Eyes 5-gate readiness checklist + prior TAR-5A-2025 hours comparison
+        online_active = [
+            {"request_id": it["request_id"], "title": it["title"], "tag": it.get("resolved_tag") or it.get("equipment_text")}
+            for it in active_items
+            if not it.get("requires_downtime", True)
+        ]
+        missing_ifc_items = [c for c in capital_tie_ins if c["ifc_gate_status"] not in {"ifc_verified", "verified"}]
+        dup_count = len(clusters["duplicate_pairs"])
+        bundles_reviewed = clusters["confirmed_bundle_count"] + clusters["rejected_bundle_count"]
+        total_bundles = clusters["total_bundle_count"]
+
+        cold_eyes_gates = [
+            {
+                "id": "tag_match_95",
+                "label": "Equipment tag match rate >= 95%",
+                "passed": bool(matching["gate_passed"]),
+                "actual": f"{round((matching['match_rate'] or 0.0) * 100, 1)}% ({matching['accepted_count']}/{matching['total_active']})",
+                "detail": "At least 95% of active work requests must resolve to an active Unit 5A CMMS/DEXPI tag before freeze.",
+            },
+            {
+                "id": "downtime_test",
+                "label": "100% Downtime Test (no online-executable scope)",
+                "passed": len(online_active) == 0,
+                "actual": f"{len(active_items) - len(online_active)}/{len(active_items)} require shutdown ({len(online_active)} online-executable)",
+                "detail": (
+                    "All active scope requires unit downtime."
+                    if not online_active
+                    else "Screen out online-executable jobs: " + ", ".join(f"{o['request_id']} ({o['tag']})" for o in online_active[:4])
+                ),
+                "flagged_request_ids": [o["request_id"] for o in online_active],
+            },
+            {
+                "id": "lookback_repairs_locked",
+                "label": "100% 2025 Phase 7 Lookback repairs locked",
+                "passed": len(lookback_uncovered) == 0,
+                "actual": f"{len(open_lookback_trs) - len(lookback_uncovered)}/{len(open_lookback_trs)} temporary repairs covered",
+                "detail": (
+                    "All open 2025 Lookback temporary repairs (including 510-P-0412 clamp and C-5101 tray clip) are locked in scope."
+                    if not lookback_uncovered
+                    else f"Uncovered temporary repairs: {', '.join(lookback_uncovered)}"
+                ),
+            },
+            {
+                "id": "capital_ifc_verified",
+                "label": "100% T-18 capital tie-ins IFC-verified",
+                "passed": len(missing_ifc_items) == 0,
+                "actual": f"{len(capital_tie_ins) - len(missing_ifc_items)}/{len(capital_tie_ins)} IFC verified",
+                "detail": (
+                    "All capital tie-in work requests have Issued-for-Construction drawings."
+                    if not missing_ifc_items
+                    else "Missing T-18 IFC drawings on: " + ", ".join(f"{c['request_id']} ({c['tag']})" for c in missing_ifc_items)
+                ),
+                "flagged_request_ids": [c["request_id"] for c in missing_ifc_items],
+            },
+            {
+                "id": "duplicates_and_bundles",
+                "label": "0 unresolved duplicates and bundles reviewed",
+                "passed": dup_count == 0 and (total_bundles == 0 or bundles_reviewed >= total_bundles),
+                "actual": f"{dup_count} duplicate pairs, {bundles_reviewed}/{total_bundles} bundles reviewed",
+                "detail": "Confirm or reject candidate shared-setup bundles and resolve cross-discipline duplicates before DRB sign-off.",
+            },
+        ]
+        cold_eyes_checklist = {
+            "passed_count": sum(1 for g in cold_eyes_gates if g["passed"]),
+            "total_gates": len(cold_eyes_gates),
+            "ready_for_cold_eyes": all(g["passed"] for g in cold_eyes_gates),
+            "gates": cold_eyes_gates,
+        }
+
+        current_2028_hours = sum(int(it.get("estimate_hours", 0)) for it in active_items)
+        prior_2025_hours = sum(int(it.get("prior_tar_2025_hours") or 0) for it in active_items)
+        delta_2025_hours = current_2028_hours - prior_2025_hours
+        delta_2025_pct = round((delta_2025_hours / prior_2025_hours) * 100.0, 1) if prior_2025_hours > 0 else 0.0
+        prior_tar_2025_comparison = {
+            "prior_event_id": str(self._scenario_config.get("prior_event_id", "TAR-5A-2025")),
+            "current_event_id": str(self._scenario_config.get("event_id", "TAR-5A-2028")),
+            "prior_2025_hours": prior_2025_hours,
+            "current_2028_hours": current_2028_hours,
+            "delta_hours": delta_2025_hours,
+            "delta_pct": delta_2025_pct,
+        }
+
         return {
             "exercise_id": exercise_id,
             "frozen": baseline["frozen"],
@@ -1381,6 +1647,13 @@ class SyncEngine:
             "total_bundle_count": clusters["total_bundle_count"],
             "duplicate_hours_flagged": duplicate_hours,
             "duplicate_pair_count": len(clusters["duplicate_pairs"]),
+            "scope_growth_benchmark": scope_growth_benchmark,
+            "rbi_and_nii_summary": rbi_and_nii_summary,
+            "critical_path_summary": critical_path_summary,
+            "one_in_one_out_offsets": one_in_one_out_offsets,
+            "capital_tie_ins": capital_tie_ins,
+            "cold_eyes_checklist": cold_eyes_checklist,
+            "prior_tar_2025_comparison": prior_tar_2025_comparison,
             "last_synced_at": state.last_synced_at,
         }
 
@@ -1417,16 +1690,32 @@ class SyncEngine:
                 "basis": "Focus-area brief 3.1 default assumption",
             },
         ]
+        lpo_econ = self._process_basis.get("lpo_economics") or {}
+        ppc_lp_lpo = int(lpo_econ.get("ppc_lp_lpo_usd_per_day", 1_979_059))
+        workshop_lpo = int(lpo_econ.get("workshop_default_lpo_usd_per_day", 2_000_000))
         return {
             "exercise_id": exercise_id,
             "unvalidated_assumption": True,
             "assumption_notice": (
-                "All dollar figures below are unvalidated assumptions from the 3.1 focus-area brief, not measured results. "
-                "Measured counts from the synthetic Unit 200 demo dataset are shown separately."
+                "All four focus-area brief dollar figures below are unvalidated assumptions from the 3.1 workshop brief, "
+                "not measured results. Site-specific Pearland Refinery A Unit 5A Pyomo LP lost profit opportunity "
+                f"(${ppc_lp_lpo:,}/day) and measured demo counts are shown separately."
             ),
             "levers": levers,
             "total_default_usd": sum(lv["default_usd"] for lv in levers),
             "total_display": "about $2.5M",
+            "ppc_lp_economics": {
+                "ppc_lp_lpo_usd_per_day": ppc_lp_lpo,
+                "workshop_default_lpo_usd_per_day": workshop_lpo,
+                "duration_0_3_day_ppc_usd": int(round(ppc_lp_lpo * 0.3)),
+                "duration_0_3_day_workshop_usd": int(round(workshop_lpo * 0.3)),
+                "planned_duration_days": int(lpo_econ.get("planned_duration_days", 28)),
+                "planned_outage_lpo_usd": int(lpo_econ.get("planned_outage_lpo_usd", ppc_lp_lpo * 28)),
+                "lp_basis_note": lpo_econ.get("lp_basis_note", ""),
+            },
+            "catalyst_aging": self._process_basis.get("catalyst_aging") or {},
+            "hydrogen_ot": self._process_basis.get("hydrogen") or {},
+            "battery_limits": self._scenario_config.get("battery_limits") or {},
             "measured_in_demo": {
                 "hours_bundled": kpis["hours_bundled"],
                 "duplicate_pair_count": kpis["duplicate_pair_count"],
@@ -1450,7 +1739,7 @@ class SyncEngine:
 
         eq = self.plant_store.get_equipment(tag)
         if eq is None:
-            raise KeyError(f"Equipment {tag} not found in Unit 200 plant graph")
+            raise KeyError(f"Equipment {tag} not found in Unit 5A plant graph")
 
         matching_jobs = [it for it in state.scope_items.values() if it.get("resolved_tag") == tag]
         clusters = self.clusters_and_duplicates(exercise_id)
@@ -1458,10 +1747,10 @@ class SyncEngine:
         shared_access = [c["id"] for c in clusters["access_clusters"] if tag in c["equipment_tags"]]
         shared_envelopes = list(eq.get("envelopes", []))
 
-        # Special walkthrough step 7 case: C-201 nozzle N3 while column is already open
+        # Special walkthrough step 7 case: C-5101 nozzle N3 while column is already open
         late_path = self.scenario_dir / "late-scope.json"
         live_demo = json.loads(late_path.read_text(encoding="utf-8")).get("live_walkthrough_add", {}) if late_path.is_file() else {}
-        if tag == "C-201" and live_demo:
+        if tag == "C-5101" and live_demo:
             prefilled_title = live_demo["title"]
             prefilled_reason = live_demo["reason"]
             default_hours = int(live_demo["hours_delta"])
@@ -1479,6 +1768,11 @@ class SyncEngine:
             default_cost = 32900
             shared_saved_hours = 240 if (shared_envelopes or shared_scaffolds) else 0
 
+        # Enhancement #3: One-In, One-Out offset suggestions + critical-path LPO check
+        kpis = self.kpis_summary(exercise_id)
+        is_critical_path = tag in {"R-5101", "R-5102"} or any(j.get("critical_path") for j in matching_jobs)
+        ppc_lp_lpo = int((self._process_basis.get("lpo_economics") or {}).get("ppc_lp_lpo_usd_per_day", 1_979_059))
+
         return {
             "exercise_id": exercise_id,
             "equipment_tag": tag,
@@ -1493,6 +1787,9 @@ class SyncEngine:
             "shared_scaffolds": shared_scaffolds,
             "shared_access": shared_access,
             "shared_setup_hours_saved": shared_saved_hours,
+            "is_critical_path": is_critical_path,
+            "ppc_lp_lpo_usd_per_day": ppc_lp_lpo,
+            "one_in_one_out_offsets": kpis.get("one_in_one_out_offsets", [])[:5],
             "prefilled_title": prefilled_title,
             "prefilled_equipment_text": f"{tag} {eq['description']}",
             "prefilled_reason": prefilled_reason,

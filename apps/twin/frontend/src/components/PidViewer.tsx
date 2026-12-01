@@ -105,7 +105,7 @@ export const PidViewer: React.FC<PidViewerProps> = ({
         <div>
           <h1 className="view-title">P&ID sheet viewer</h1>
           <p className="view-subtitle">
-            DEXPI 2.0.1 process diagrams rendered with pyDEXPI. Selected equipment highlights in cyan; active envelope boundary valves highlight in amber.
+            Interactive ISA 5.1 / ISO 10628-2 P&ID sheets aligned to DEXPI 2.0.1 XML. Selected equipment highlights in cyan; active envelope boundary valves highlight in amber.
           </p>
         </div>
         <div className="segmented" role="tablist" aria-label="P&ID sheets">
