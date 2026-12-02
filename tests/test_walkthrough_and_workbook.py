@@ -179,7 +179,11 @@ def test_homepage_and_walkthrough_cover_ppc_physics_and_formal_verification() ->
         "Bend 2 / Lean",
         "Perry's Chemical Engineers' Handbook",
         "Petroleum Refining: Technology and Economics",
+        "Ch. 16",
         "Petroleum Refinery Process Economics",
+        "Synthetic PPC aging parameterization",
+        f"{cat['base_aging_c_per_1000h']} C",
+        "EPA 40 CFR Part 1090",
         "https://quint-lang.org/",
         "https://www.w3.org/TR/shacl/",
         "https://dexpi.org/",
@@ -190,6 +194,9 @@ def test_homepage_and_walkthrough_cover_ppc_physics_and_formal_verification() ->
         assert not missing, f"{path.name} missing PPC physics/verification tokens: {missing}"
         assert "Formally proves" not in text, f"{path.name} must describe Quint as bounded model checking, not a proof"
         assert "continuous formal verification" not in text, f"{path.name} must not overstate CI model-checker wiring"
+        assert "Ch. 9" not in text, f"{path.name} must not attribute synthetic WM-3 catalyst aging to Gary Ch. 9"
+        for url in ("https://www.ecfr.gov/", "https://www.pyomo.org/", "https://highs.dev/"):
+            assert url not in text, f"{path.name} should keep equation sources as plain-text citations without link clutter: {url}"
 
 
 def test_walkthrough_covers_all_eight_chapters_and_verified_facts() -> None:

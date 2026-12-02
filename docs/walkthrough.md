@@ -21,13 +21,13 @@ Three governing equations drive the Unit `5A` Diesel Hydrotreater turnaround sce
 
 1. **Catalyst WABT aging (`WM-3`):** `WABT(t) = WABT_SOR + (t / 1000) * r_base * [1 + alpha * (S - S_ref) / S_ref]`
    - *What it means:* As hydrotreating catalyst deactivates over run hours, operators raise reactor temperature to keep diesel sulfur on spec. Unit `5A` sits at `382.1 C` after `26,700` run hours (`335.0 C` start-of-run, `385.0 C` end-of-run limit), which sets the turnaround window.
-   - *Reference:* J. H. Gary, G. E. Handwerk, & M. J. Kaiser, *Petroleum Refining: Technology and Economics*, 5th ed. (CRC Press, 2007), Ch. 9.
+   - *Source:* Synthetic PPC aging parameterization (base rate `1.8 C` per 1,000 hours, bounded to typical hydrotreating deactivation rates of `1.0` to `5.0 C` per 1,000 hours).
 2. **Mass, sulfur, and chemical hydrogen balance (`EQ-02` & `EQ-07`):** `m_feed + m_H2 = m_ULSD + m_naphtha + m_sour_offgas` and `m_H2,chem = m_feed * (0.0045 * w_SRGO + 0.0160 * w_LCO)`
    - *What it means:* Every ton of `85 wt%` SRGO and `15 wt%` LCO feed plus makeup hydrogen from Unit 6 SMR closes exactly to ULSD (`9.2 ppmw S` vs `< 15 ppmw` spec), wild naphtha, and H2S routed to Unit 9 SRU, keeping throughput, hydrogen supply, and sulfur limits physically consistent.
-   - *References:* R. H. Perry & D. W. Green, *Perry's Chemical Engineers' Handbook*, 9th ed. (McGraw-Hill, 2019), Sec. 4; Gary, Handwerk, & Kaiser (2007), Ch. 16; [EPA 40 CFR Part 1090](https://www.ecfr.gov/current/title-40/chapter-I/subchapter-C/part-1090) / ASTM D975 S15.
+   - *Sources:* R. H. Perry & D. W. Green, *Perry's Chemical Engineers' Handbook*, 9th ed. (McGraw-Hill, 2019), Sec. 4; J. H. Gary, G. E. Handwerk, & M. J. Kaiser, *Petroleum Refining: Technology and Economics*, 5th ed. (CRC Press, 2007), Ch. 16; EPA 40 CFR Part 1090 / ASTM D975 S15.
 3. **Refinery LP lost profit opportunity (`Pyomo + HiGHS`):** `LPO = Margin_base - Margin_U5A_offline` (LP delta: `$1,979,059/day`; rounded margins: `$2,386,300/day` baseline vs `$407,240/day` offline)
    - *What it means:* Each day Unit `5A` stays offline costs Pearland Refinery A nearly `$1.98M/day` in lost ULSD margin, anchoring critical-path scope and DRB cut-line trade-offs.
-   - *References:* R. E. Maples, *Petroleum Refinery Process Economics*, 2nd ed. (PennWell, 2000); [Pyomo](https://www.pyomo.org/) and [HiGHS](https://highs.dev/).
+   - *Sources:* R. E. Maples, *Petroleum Refinery Process Economics*, 2nd ed. (PennWell, 2000); Pyomo and HiGHS.
 
 Formal verification and validation libraries used in this repository (`docs/verification.md`):
 
