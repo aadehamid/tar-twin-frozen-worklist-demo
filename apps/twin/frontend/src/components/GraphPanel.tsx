@@ -5,6 +5,14 @@ import { apiPrefix, twinApi } from "../api";
 import type { NamedQueryId } from "../relateQueries";
 import type { EquipmentDetail, GraphExplainResponse, IsolationEnvelope, PidSheet, ScopeItem } from "../types";
 
+interface AdhocCypherPayload {
+  question: string;
+  cypher: string;
+  source?: "external_ai" | "local_deterministic" | null;
+  cached?: boolean;
+  nonce: number;
+}
+
 interface GraphPanelProps {
   exerciseId: string;
   equipment: EquipmentDetail[];
@@ -17,7 +25,10 @@ interface GraphPanelProps {
   selectedEnvelopeId: string;
   selectedRequestId: string;
   selectedSheet: string;
-  adhocCypher?: { question: string; cypher: string; nonce: number } | null;
+  adhocCypher?: AdhocCypherPayload | null;
+  adhocLoading?: boolean;
+  adhocError?: string | null;
+  onRunTextToCypher?: (question: string) => void;
   onAdhocTagsFound?: (tags: string[]) => void;
   onSelectTag: (tag: string) => void;
   onSelectEnvelope: (envId: string) => void;
@@ -49,9 +60,38 @@ interface QueryRunOutput {
 interface AdhocRunOutput {
   question: string;
   cypher: string;
+  source: "external_ai" | "local_deterministic" | null;
+  cached: boolean;
   rows: Record<string, unknown>[];
   ms: number;
 }
+
+const TEXT_TO_CYPHER_EXAMPLES: { label: string; question: string }[] = [
+  {
+    label: "Boundary valves on ENV-510-02",
+    question: "Show all boundary valves on ENV-510-02",
+  },
+  {
+    label: "P&ID off-page links for 510-PID-002",
+    question: "Which P&ID sheets connect to 510-PID-002 via off-page connectors?",
+  },
+  {
+    label: "PSVs on 510-PID-002",
+    question: "List PSVs protecting equipment on 510-PID-002",
+  },
+  {
+    label: "Documents linked to 510-PID-002",
+    question: "Which supporting documents reference 510-PID-002?",
+  },
+  {
+    label: "High-RIPT scope in ENV-510-02",
+    question: "Show work requests with RIPT >= 20 inside ENV-510-02",
+  },
+];
+
+const SHEET_VALUE_RE = /^510-PID-00[1-5]$/;
+const ENV_VALUE_RE = /^ENV-510-0[1-6]$/;
+const WR_VALUE_RE = /^WR-5A-\d{4}$/;
 
 interface GraphNodeMeta {
   id: string;
@@ -316,6 +356,9 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
   selectedRequestId,
   selectedSheet,
   adhocCypher = null,
+  adhocLoading = false,
+  adhocError = null,
+  onRunTextToCypher,
   onAdhocTagsFound,
   onSelectTag,
   onSelectEnvelope,
@@ -332,6 +375,7 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
   const [seedNonce, setSeedNonce] = useState<number>(0);
   const [queryOutput, setQueryOutput] = useState<QueryRunOutput | null>(null);
   const [adhocOutput, setAdhocOutput] = useState<AdhocRunOutput | null>(null);
+  const [textQuestion, setTextQuestion] = useState<string>("");
   const [clickedNode, setClickedNode] = useState<GraphNodeMeta | null>(null);
   const [fullScreen, setFullScreen] = useState<boolean>(false);
   const [neo4jDrawerOpen, setNeo4jDrawerOpen] = useState<boolean>(false);
@@ -459,26 +503,35 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
     };
   }, [stats, mode, selectedTag, selectedEnvelopeId, selectedSheet, effectiveRequestId]);
 
-  // Execute validated ad-hoc read-only Cypher inside local Relate WASM worker when triggered from Explore bar
+  const knownTagSet = useMemo(() => new Set(equipment.map((e) => e.tag)), [equipment]);
+
+  // Execute validated ad-hoc read-only Cypher inside local Relate WASM worker when triggered from Explore bar or Text-to-Cypher panel
   useEffect(() => {
     if (!stats || !adhocCypher?.cypher) return;
     let cancelled = false;
+    setTextQuestion(adhocCypher.question);
     callWorker({ type: "adhoc_readonly", cypher: adhocCypher.cypher })
       .then((res) => {
         if (cancelled) return;
         const r = res as { cypher: string; rows: Record<string, unknown>[]; ms: number };
-        setAdhocOutput({ question: adhocCypher.question, cypher: r.cypher, rows: r.rows, ms: r.ms });
+        setAdhocOutput({
+          question: adhocCypher.question,
+          cypher: r.cypher,
+          source: adhocCypher.source ?? null,
+          cached: Boolean(adhocCypher.cached),
+          rows: r.rows,
+          ms: r.ms,
+        });
         setWorkerError(null);
 
         // Extract any returned Unit 5A equipment tags so Plot Plan / P&ID / Graph stay synced
-        const knownTags = new Set(equipment.map((e) => e.tag));
         const foundTags = new Set<string>();
         for (const row of r.rows) {
           for (const v of Object.values(row)) {
             if (typeof v === "string") {
               const matches = v.match(TAG_EXTRACT_RE) ?? [];
               for (const m of matches) {
-                if (knownTags.has(m)) foundTags.add(m);
+                if (knownTagSet.has(m)) foundTags.add(m);
               }
             }
           }
@@ -732,20 +785,105 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
         </div>
       )}
 
+      {onRunTextToCypher && (
+        <section
+          className="surface-panel"
+          aria-label="Text-to-Cypher showcase"
+          style={{ marginBottom: "0.9rem", borderLeft: "3px solid #a78bfa" }}
+        >
+          <div style={{ marginBottom: "0.5rem" }}>
+            <h2 className="panel-heading" style={{ margin: 0 }}>
+              Text-to-Cypher (English -&gt; Read-Only openCypher -&gt; Relate WASM)
+            </h2>
+            <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)", marginTop: 2 }}>
+              Ask a Unit 5A turnaround question in plain English. Uses the configured external AI chat endpoint when enabled, or translates locally when offline. Every query passes read-only safety validation (LIMIT &lt;= 100) before running in your browser Relate WASM store.
+            </div>
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const trimmed = textQuestion.trim();
+              if (trimmed.length >= 3) onRunTextToCypher(trimmed);
+            }}
+            style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center", marginBottom: "0.5rem" }}
+          >
+            <input
+              type="text"
+              aria-label="Ask Unit 5A graph in plain English"
+              className="explore-input"
+              style={{ flex: 1, minWidth: 260 }}
+              placeholder="Example: Show all boundary valves on ENV-510-02 or PSVs on 510-PID-002..."
+              value={textQuestion}
+              onChange={(e) => setTextQuestion(e.target.value)}
+            />
+            <button
+              type="submit"
+              className="btn-primary"
+              disabled={adhocLoading || textQuestion.trim().length < 3}
+            >
+              {adhocLoading ? "Translating..." : "Run Text-to-Cypher"}
+            </button>
+          </form>
+          <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", alignItems: "center" }}>
+            <span style={{ fontSize: "var(--text-xs)", color: "var(--ink-muted)" }}>Try an example:</span>
+            {TEXT_TO_CYPHER_EXAMPLES.map((ex) => (
+              <button
+                key={ex.label}
+                type="button"
+                className="explore-starter-btn"
+                disabled={adhocLoading}
+                onClick={() => {
+                  setTextQuestion(ex.question);
+                  onRunTextToCypher(ex.question);
+                }}
+              >
+                {ex.label}
+              </button>
+            ))}
+          </div>
+          {adhocError && (
+            <div className="notice err" role="alert" style={{ marginTop: "0.55rem", marginBottom: 0 }}>
+              {adhocError}
+            </div>
+          )}
+        </section>
+      )}
+
       {adhocOutput && (
         <section className="surface-panel" style={{ marginBottom: "0.9rem", borderLeft: "3px solid #34d399" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", marginBottom: "0.5rem" }}>
             <div>
-              <h2 className="panel-heading" style={{ margin: 0 }}>
-                Ad-hoc Relate WASM query result ({adhocOutput.rows.length} rows in {adhocOutput.ms} ms)
-              </h2>
-              <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
+                <h2 className="panel-heading" style={{ margin: 0 }}>
+                  Ad-hoc Relate WASM query result ({adhocOutput.rows.length} rows in {adhocOutput.ms} ms)
+                </h2>
+                <span className="pill" style={{ fontSize: "var(--text-xs)" }}>
+                  {adhocOutput.source === "external_ai"
+                    ? `External AI Text-to-Cypher${adhocOutput.cached ? " (cached)" : ""}`
+                    : adhocOutput.source === "local_deterministic"
+                      ? "Local Text-to-Cypher (offline)"
+                      : "Text-to-Cypher"}
+                </span>
+                <span className="pill" style={{ fontSize: "var(--text-xs)", borderColor: "#34d399", color: "#34d399" }}>
+                  Read-only validated
+                </span>
+              </div>
+              <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)", marginTop: 2 }}>
                 Question: &ldquo;{adhocOutput.question}&rdquo; · Executed read-only in local browser WASM store
               </div>
             </div>
-            <button type="button" className="btn-subtle" onClick={() => setAdhocOutput(null)}>
-              Clear ad-hoc result
-            </button>
+            <div style={{ display: "flex", gap: "0.4rem" }}>
+              <button
+                type="button"
+                className="btn-subtle"
+                onClick={() => void copyText(adhocOutput.cypher, "Translated Cypher")}
+              >
+                Copy Cypher
+              </button>
+              <button type="button" className="btn-subtle" onClick={() => setAdhocOutput(null)}>
+                Clear ad-hoc result
+              </button>
+            </div>
           </div>
           <pre className="cypher-code" style={{ marginBottom: "0.6rem" }}>{adhocOutput.cypher}</pre>
           {adhocOutput.rows.length > 0 ? (
@@ -761,11 +899,65 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
                 <tbody>
                   {adhocOutput.rows.slice(0, 25).map((row, i) => (
                     <tr key={i}>
-                      {Object.entries(row).map(([k, v]) => (
-                        <td key={k} className="mono" style={{ fontSize: "var(--text-xs)" }}>
-                          {typeof v === "object" && v !== null ? JSON.stringify(v) : String(v ?? "")}
-                        </td>
-                      ))}
+                      {Object.entries(row).map(([k, v]) => {
+                        const cellText = typeof v === "object" && v !== null ? JSON.stringify(v) : String(v ?? "");
+                        const isTag = typeof v === "string" && knownTagSet.has(v);
+                        const isSheet = typeof v === "string" && SHEET_VALUE_RE.test(v);
+                        const isEnv = typeof v === "string" && ENV_VALUE_RE.test(v);
+                        const isWr = typeof v === "string" && WR_VALUE_RE.test(v);
+                        return (
+                          <td key={k} className="mono" style={{ fontSize: "var(--text-xs)" }}>
+                            {isTag ? (
+                              <button
+                                type="button"
+                                className="btn-subtle"
+                                style={{ padding: "1px 6px", fontSize: "var(--text-xs)" }}
+                                onClick={() => {
+                                  onSelectTag(cellText);
+                                  setMode("equipment_neighborhood");
+                                }}
+                              >
+                                {cellText}
+                              </button>
+                            ) : isSheet ? (
+                              <button
+                                type="button"
+                                className="btn-subtle"
+                                style={{ padding: "1px 6px", fontSize: "var(--text-xs)" }}
+                                onClick={() => {
+                                  onSelectSheet(cellText);
+                                  setMode("pid_sheet_context");
+                                }}
+                              >
+                                {cellText}
+                              </button>
+                            ) : isEnv ? (
+                              <button
+                                type="button"
+                                className="btn-subtle"
+                                style={{ padding: "1px 6px", fontSize: "var(--text-xs)" }}
+                                onClick={() => {
+                                  onSelectEnvelope(cellText);
+                                  setMode("envelope_subgraph");
+                                }}
+                              >
+                                {cellText}
+                              </button>
+                            ) : isWr ? (
+                              <button
+                                type="button"
+                                className="btn-subtle"
+                                style={{ padding: "1px 6px", fontSize: "var(--text-xs)" }}
+                                onClick={() => onNavigateToTrace(cellText)}
+                              >
+                                {cellText}
+                              </button>
+                            ) : (
+                              cellText
+                            )}
+                          </td>
+                        );
+                      })}
                     </tr>
                   ))}
                 </tbody>

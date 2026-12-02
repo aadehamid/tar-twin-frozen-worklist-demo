@@ -253,10 +253,15 @@ export const twinApi = {
       method: "POST",
       body: { exercise_id: exerciseId, query, allow_external_ai: allowExternalAi },
     }),
-  adhocCypher: (question: string, exerciseId = "EX-DEMO", allowExternalAi = true) =>
+  adhocCypher: (question: string, exerciseId = "EX-DEMO", allowExternalAi = true, allowLocalFallback = true) =>
     apiFetch<AdhocCypherResponse>("/api/v1/explore/adhoc-cypher", {
       method: "POST",
-      body: { exercise_id: exerciseId, question, allow_external_ai: allowExternalAi },
+      body: {
+        exercise_id: exerciseId,
+        question,
+        allow_external_ai: allowExternalAi,
+        allow_local_fallback: allowLocalFallback,
+      },
     }),
   explainGraph: (payload: {
     exercise_id: string;

@@ -658,7 +658,7 @@ Node labels and key properties:
 - PipingSegment: line_number, fluid_code, area, sheet
 - OffPageConnector: number, sheet, ref_sheet, direction
 - Document: id, filename, title, doc_type, category
-- ScopeItem: request_id (WR-5A-xxxx), title, area, source_group, driver, ript (int 1..25), estimate_hours (int), estimate_cost_usd (int), mandatory (bool), status, match_status
+- ScopeItem: request_id (WR-5A-xxxx), title, area, source_group, driver, ript (int 1..25), estimate_hours (int), estimate_cost_usd (int), status, match_status
 - PidSheet: number, title
 - Area: code
 
@@ -780,10 +780,242 @@ def validate_readonly_cypher(raw: str) -> str:
     return normalized
 
 
+_UNSAFE_ENGLISH_RE = re.compile(
+    r"(?:^\s*(?:delete|drop|remove|destroy|wipe|truncate|create|merge|insert|alter|modify|update|detach|set)\b"
+    r"|\b(?:delete|drop|destroy|wipe|truncate|detach)\s+(?:all|every|the|any|nodes?|edges?|relationships?|equipment|valves?|sheets?|graph|database)\b"
+    r"|\b(?:create|merge|insert)\s+(?:a|an|new|\(|node|edge|relationship|fake|equipment)\b"
+    r"|\b(?:DETACH\s+DELETE|DROP\s+INDEX|DROP\s+CONSTRAINT|LOAD\s+CSV|CALL\s+db\.)\b)",
+    re.IGNORECASE,
+)
+_LOCAL_SHEET_RE = re.compile(r"\b(510-PID-00[1-5])\b", re.IGNORECASE)
+_LOCAL_ENV_RE = re.compile(r"\b(ENV-510-0[1-6])\b", re.IGNORECASE)
+_LOCAL_AREA_RE = re.compile(r"\b(510-[A-G])\b", re.IGNORECASE)
+_LOCAL_EQ_RE = re.compile(r"\b((?:FL|D|P|R|E|H|A|C|K|KT)-51\d{2}[A-Z]?)\b", re.IGNORECASE)
+_LOCAL_RIPT_RE = re.compile(
+    r"\bript(?:\s+score)?(?:\s*(?:>=|=>|at\s+least|of|higher\s+than|above|\+))?\s*(\d{1,2})\b",
+    re.IGNORECASE,
+)
+
+_LOCAL_CLASS_LABELS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("exchanger", "shell", "bundle", "reboiler", "condenser"), "Exchanger"),
+    (("reactor", "catalyst"), "Reactor"),
+    (("column", "tower", "stripper", "tray"), "Column"),
+    (("heater", "furnace", "fired"), "FiredHeater"),
+    (("air cooler", "fin fan", "cooler"), "AirCooler"),
+    (("compressor", "pump", "turbine", "rotating"), "RotatingEquipment"),
+    (("vessel", "drum", "separator", "knockout"), "Vessel"),
+)
+
+
+def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | None]:
+    """Deterministically translate common Unit 5A TAR English questions into read-only openCypher.
+
+    Returns (validated_cypher, rejection_reason). Fails closed on mutation requests.
+    """
+    q = (question or "").strip()
+    if len(q) < 3:
+        return None, "Question must be at least 3 characters."
+    if _UNSAFE_ENGLISH_RE.search(q):
+        return None, "Write or mutation requests are blocked. Text-to-Cypher only runs read-only queries."
+
+    ql = q.lower()
+    sheet_m = _LOCAL_SHEET_RE.search(q)
+    env_m = _LOCAL_ENV_RE.search(q)
+    area_m = _LOCAL_AREA_RE.search(q)
+    eq_m = _LOCAL_EQ_RE.search(q)
+    ript_m = _LOCAL_RIPT_RE.search(q)
+
+    sheet = sheet_m.group(1).upper() if sheet_m else None
+    env = env_m.group(1).upper() if env_m else None
+    area = area_m.group(1).upper() if area_m else None
+    eq = eq_m.group(1).upper() if eq_m else None
+    ript = max(1, min(25, int(ript_m.group(1)))) if ript_m else None
+
+    cypher: str | None = None
+
+    if any(k in ql for k in ("off-page", "off page", "opc", "peer sheet", "sheet link", "connected sheet", "continue")) or (
+        "connect" in ql and (sheet is not None or any(w in ql for w in ("sheet", "p&id", "pid")))
+    ):
+        if sheet:
+            cypher = (
+                f'MATCH (sh:PidSheet {{number: "{sheet}"}})-[r:CONNECTS_TO_SHEET]->(peer:PidSheet) '
+                f"RETURN sh.number AS from_sheet, r.via_opc AS opc, r.direction AS direction, "
+                f"peer.number AS to_sheet, peer.title AS peer_title ORDER BY peer.number LIMIT 50"
+            )
+        else:
+            cypher = (
+                "MATCH (sh:PidSheet)-[r:CONNECTS_TO_SHEET]->(peer:PidSheet) "
+                "RETURN sh.number AS from_sheet, r.via_opc AS opc, r.direction AS direction, "
+                "peer.number AS to_sheet ORDER BY sh.number, peer.number LIMIT 50"
+            )
+    elif any(k in ql for k in ("document", "pdf", "email", "memo", "report", "lookback", "blind list")):
+        if sheet:
+            cypher = (
+                f'MATCH (d:Document)-[:DOCUMENTS_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
+                f"RETURN d.id AS doc_id, d.doc_type AS doc_type, d.title AS title, sh.number AS sheet ORDER BY d.id LIMIT 50"
+            )
+        elif eq:
+            cypher = (
+                f'MATCH (d:Document)-[:DOCUMENTS_ASSET]->(a {{tag: "{eq}"}}) '
+                f"RETURN d.id AS doc_id, d.doc_type AS doc_type, d.title AS title, a.tag AS tag ORDER BY d.id LIMIT 50"
+            )
+        else:
+            cypher = (
+                "MATCH (d:Document)-[:DOCUMENTS_SHEET]->(sh:PidSheet) "
+                "RETURN d.id AS doc_id, d.doc_type AS doc_type, d.title AS title, sh.number AS sheet "
+                "ORDER BY d.id, sh.number LIMIT 50"
+            )
+    elif any(k in ql for k in ("psv", "relief")):
+        if sheet:
+            cypher = (
+                f'MATCH (p:ReliefValve)-[:PROTECTS]->(e:Equipment)-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
+                f"RETURN p.tag AS psv_tag, e.tag AS tag, e.area AS area, sh.number AS sheet ORDER BY p.tag LIMIT 50"
+            )
+        elif eq:
+            cypher = (
+                f'MATCH (p:ReliefValve)-[:PROTECTS]->(e:Equipment {{tag: "{eq}"}}) '
+                f"RETURN p.tag AS psv_tag, e.tag AS tag, p.sheet AS sheet ORDER BY p.tag LIMIT 50"
+            )
+        else:
+            cypher = (
+                "MATCH (p:ReliefValve)-[:PROTECTS]->(e:Equipment) "
+                "RETURN p.tag AS psv_tag, e.tag AS tag, e.area AS area, p.sheet AS sheet ORDER BY p.tag LIMIT 50"
+            )
+    elif any(k in ql for k in ("instrument", "transmitter", "measure", "sensor", "analyzer")):
+        if eq:
+            cypher = (
+                f'MATCH (i:Instrument)-[:MEASURES]->(e:Equipment {{tag: "{eq}"}}) '
+                f"RETURN i.tag AS instrument_tag, i.instrument_type AS type, e.tag AS tag, i.sheet AS sheet ORDER BY i.tag LIMIT 50"
+            )
+        elif sheet:
+            cypher = (
+                f'MATCH (i:Instrument)-[:MEASURES]->(e:Equipment)-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
+                f"RETURN i.tag AS instrument_tag, i.instrument_type AS type, e.tag AS tag, sh.number AS sheet ORDER BY i.tag LIMIT 50"
+            )
+        else:
+            cypher = (
+                "MATCH (i:Instrument)-[:MEASURES]->(e:Equipment) "
+                "RETURN i.tag AS instrument_tag, i.instrument_type AS type, e.tag AS tag, i.sheet AS sheet ORDER BY i.tag LIMIT 50"
+            )
+    elif any(k in ql for k in ("boundary", "valve", "bound", "block valve")):
+        if env:
+            cypher = (
+                f'MATCH (env:IsolationEnvelope {{id: "{env}"}})-[:BOUNDED_BY]->(v:Valve) '
+                f"RETURN env.id AS envelope, v.tag AS tag, v.role AS role, v.sheet AS sheet ORDER BY v.tag LIMIT 50"
+            )
+        elif sheet:
+            cypher = (
+                f'MATCH (v:Valve)-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
+                f"RETURN v.tag AS tag, v.role AS role, v.area AS area, sh.number AS sheet ORDER BY v.tag LIMIT 50"
+            )
+        else:
+            cypher = (
+                "MATCH (env:IsolationEnvelope)-[:BOUNDED_BY]->(v:Valve) "
+                "RETURN env.id AS envelope, v.tag AS tag, v.role AS role, v.sheet AS sheet ORDER BY env.id, v.tag LIMIT 50"
+            )
+    elif env and any(k in ql for k in ("work request", "scope", "ript", "job", "mandatory", "cost", "hour")):
+        where_clause = f" WHERE s.ript >= {ript}" if ript is not None else ""
+        cypher = (
+            f'MATCH (env:IsolationEnvelope {{id: "{env}"}})-[:CONTAINS]->(e:Equipment)<-[:RESOLVES_TO]-(s:ScopeItem)'
+            f"{where_clause} "
+            f"RETURN env.id AS envelope, e.tag AS tag, s.request_id AS request_id, s.title AS title, "
+            f"s.ript AS ript, s.estimate_cost_usd AS cost_usd ORDER BY s.ript DESC LIMIT 50"
+        )
+    elif env:
+        cypher = (
+            f'MATCH (env:IsolationEnvelope {{id: "{env}"}})-[:CONTAINS]->(e:Equipment) '
+            f"RETURN env.id AS envelope, e.tag AS tag, e.description AS description, e.sheet AS sheet ORDER BY e.tag LIMIT 50"
+        )
+    elif sheet and any(k in ql for k in ("envelope", "isolation", "span")):
+        cypher = (
+            f'MATCH (env:IsolationEnvelope)-[:SPANS_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
+            f"RETURN env.id AS envelope, env.name AS name, sh.number AS sheet ORDER BY env.id LIMIT 50"
+        )
+    elif any(k in ql for k in ("work request", "scope", "ript", "job", "mandatory", "cost", "hour")):
+        if eq:
+            cypher = (
+                f'MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e:Equipment {{tag: "{eq}"}}) '
+                f"RETURN s.request_id AS request_id, e.tag AS tag, s.title AS title, s.ript AS ript, "
+                f"s.estimate_hours AS hours, s.estimate_cost_usd AS cost_usd ORDER BY s.ript DESC LIMIT 50"
+            )
+        elif area:
+            ript_and = f" AND s.ript >= {ript}" if ript is not None else ""
+            cypher = (
+                f'MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e:Equipment) WHERE e.area = "{area}"{ript_and} '
+                f"RETURN s.request_id AS request_id, e.tag AS tag, e.area AS area, s.title AS title, "
+                f"s.ript AS ript, s.estimate_cost_usd AS cost_usd ORDER BY s.ript DESC LIMIT 50"
+            )
+        elif sheet:
+            ript_where = f" WHERE s.ript >= {ript}" if ript is not None else ""
+            cypher = (
+                f'MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e:Equipment)-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}})'
+                f"{ript_where} "
+                f"RETURN s.request_id AS request_id, e.tag AS tag, sh.number AS sheet, s.title AS title, "
+                f"s.ript AS ript ORDER BY s.ript DESC LIMIT 50"
+            )
+        elif ript is not None:
+            cypher = (
+                f"MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e:Equipment) WHERE s.ript >= {ript} "
+                f"RETURN s.request_id AS request_id, e.tag AS tag, s.title AS title, s.ript AS ript, "
+                f"s.estimate_cost_usd AS cost_usd ORDER BY s.ript DESC LIMIT 50"
+            )
+        else:
+            cypher = (
+                "MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e:Equipment) "
+                "RETURN s.request_id AS request_id, e.tag AS tag, s.title AS title, s.ript AS ript, "
+                "s.estimate_cost_usd AS cost_usd ORDER BY s.ript DESC LIMIT 50"
+            )
+    elif sheet:
+        cypher = (
+            f'MATCH (e:Equipment)-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
+            f"RETURN e.tag AS tag, e.description AS description, e.area AS area, sh.number AS sheet ORDER BY e.tag LIMIT 50"
+        )
+    elif area:
+        cypher = (
+            f'MATCH (e:Equipment {{area: "{area}"}}) '
+            f"RETURN e.tag AS tag, e.description AS description, e.area AS area, e.sheet AS sheet ORDER BY e.tag LIMIT 50"
+        )
+    elif eq:
+        cypher = (
+            f'MATCH (e:Equipment {{tag: "{eq}"}})-[:ON_SHEET]->(sh:PidSheet) '
+            f"OPTIONAL MATCH (env:IsolationEnvelope)-[:CONTAINS]->(e) "
+            f"RETURN e.tag AS tag, e.description AS description, e.area AS area, sh.number AS sheet, env.id AS envelope LIMIT 50"
+        )
+    elif any(k in ql for k in ("envelope", "isolation")):
+        cypher = (
+            "MATCH (env:IsolationEnvelope)-[:SPANS_SHEET]->(sh:PidSheet) "
+            "RETURN env.id AS envelope, env.name AS name, sh.number AS sheet ORDER BY env.id, sh.number LIMIT 50"
+        )
+    else:
+        for keywords, label in _LOCAL_CLASS_LABELS:
+            if any(k in ql for k in keywords):
+                cypher = (
+                    f"MATCH (e:{label}) "
+                    f"RETURN e.tag AS tag, e.description AS description, e.area AS area, e.sheet AS sheet ORDER BY e.tag LIMIT 50"
+                )
+                break
+        if cypher is None and any(k in ql for k in ("equipment", "asset", "tag", "sheet", "p&id", "pid")):
+            cypher = (
+                "MATCH (e:Equipment) "
+                "RETURN e.tag AS tag, e.description AS description, e.area AS area, e.sheet AS sheet ORDER BY e.tag LIMIT 50"
+            )
+
+    if cypher is None:
+        return None, (
+            "Could not map that phrasing locally. Try mentioning a Unit 5A tag, P&ID sheet (510-PID-001..005), "
+            "isolation envelope (ENV-510-01..06), PSVs, documents, or RIPT score, or enable an external AI chat endpoint."
+        )
+    try:
+        return validate_readonly_cypher(cypher), None
+    except ValueError as exc:
+        return None, f"Generated query failed read-only safety validation: {exc}"
+
+
 def generate_adhoc_cypher(
     *,
     question: str,
     allow_external_ai: bool,
+    allow_local_fallback: bool = False,
     ai_cfg: AiClientConfig | None = None,
 ) -> dict[str, Any]:
     """Translate a plain-English TAR question into a strictly validated read-only Cypher query for browser Relate WASM."""
@@ -791,12 +1023,40 @@ def generate_adhoc_cypher(
     if len(q_clean) < 3:
         raise ValueError("Question must be at least 3 characters.")
 
+    def _local_result(fallback_reason: str | None = None) -> dict[str, Any]:
+        local_cypher, local_err = translate_text_to_cypher_local(q_clean)
+        if local_cypher:
+            return {
+                "question": q_clean,
+                "cypher": local_cypher,
+                "validated": True,
+                "ai_required": False,
+                "cached": False,
+                "source": "local_deterministic",
+                "execution_target": "browser_relate_wasm",
+                "model": None,
+                "rejected_reason": None,
+            }
+        return {
+            "question": q_clean,
+            "cypher": None,
+            "validated": False,
+            "ai_required": False,
+            "source": None,
+            "execution_target": "browser_relate_wasm",
+            "model": None,
+            "rejected_reason": local_err or fallback_reason,
+        }
+
     if not allow_external_ai:
+        if allow_local_fallback:
+            return _local_result()
         return {
             "question": q_clean,
             "cypher": None,
             "validated": False,
             "ai_required": True,
+            "source": None,
             "execution_target": "browser_relate_wasm",
             "model": None,
             "rejected_reason": "External AI is disabled for this scenario. Enable external AI in TAR Controls or use the built-in quick queries.",
@@ -804,11 +1064,14 @@ def generate_adhoc_cypher(
 
     cfg = ai_cfg or AiClientConfig.from_env()
     if not cfg.api_key or not cfg.chat_url or not cfg.reason_model:
+        if allow_local_fallback:
+            return _local_result()
         return {
             "question": q_clean,
             "cypher": None,
             "validated": False,
             "ai_required": True,
+            "source": None,
             "execution_target": "browser_relate_wasm",
             "model": None,
             "rejected_reason": "External AI chat endpoint is not fully configured (requires DECIDER_API_KEY, DECIDER_CHAT_URL, and REASON_MODEL).",
@@ -835,13 +1098,16 @@ def generate_adhoc_cypher(
         cache_result=False,  # Only cache AFTER strict read-only validation succeeds!
     )
     if not raw_text:
+        if allow_local_fallback:
+            return _local_result("External AI did not return a query (transient error or rate limit).")
         return {
             "question": q_clean,
             "cypher": None,
             "validated": False,
             "ai_required": False,
+            "source": None,
             "execution_target": "browser_relate_wasm",
-            "model": cfg.reason_model,
+            "model": "external-chat-model",
             "rejected_reason": "External AI did not return a query (transient error or rate limit).",
         }
 
@@ -853,8 +1119,9 @@ def generate_adhoc_cypher(
             "cypher": None,
             "validated": False,
             "ai_required": False,
+            "source": None,
             "execution_target": "browser_relate_wasm",
-            "model": cfg.reason_model,
+            "model": "external-chat-model",
             "rejected_reason": f"Generated query failed read-only safety validation: {exc}",
         }
 
@@ -867,8 +1134,9 @@ def generate_adhoc_cypher(
         "validated": True,
         "ai_required": False,
         "cached": from_cache,
+        "source": "external_ai",
         "execution_target": "browser_relate_wasm",
-        "model": cfg.reason_model,
+        "model": "external-chat-model",
         "rejected_reason": None,
     }
 
