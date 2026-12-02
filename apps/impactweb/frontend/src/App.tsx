@@ -322,7 +322,7 @@ export default function App() {
       await loadWorkspace(token, created.id);
       setFeedback({
         kind: "success",
-        text: `Created isolated sandbox ${created.id} (${created.seeded_count} work requests). Your edits and freeze stay separate from Live.`,
+        text: `Created separate sandbox ${created.id} (${created.seeded_count} work requests). Your edits and freeze stay separate from Live.`,
       });
     } catch (err) {
       setFeedback({
@@ -689,7 +689,7 @@ export default function App() {
                 className="btn btn-sm"
                 disabled={creatingSandbox}
                 onClick={() => void handleCreateSandbox()}
-                title="Clone all 200 Unit 5A work requests into your own isolated personal sandbox without affecting Live"
+                title="Clone all 200 Unit 5A work requests into a separate EX-SANDBOX-* sandbox without affecting Live (EX-DEMO)"
               >
                 {creatingSandbox ? "Creating sandbox..." : "New sandbox"}
               </button>

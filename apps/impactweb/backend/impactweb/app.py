@@ -1223,10 +1223,11 @@ def create_app(
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+        raw_max_sandboxes = os.environ.get("MAX_SELF_SERVICE_SANDBOXES", "25").strip()
         try:
-            max_sandboxes = max(1, int(os.environ.get("MAX_SELF_SERVICE_SANDBOXES", "25")))
+            max_sandboxes = max(0, int(raw_max_sandboxes)) if raw_max_sandboxes else 25
         except ValueError:
-            max_sandboxes = 25
+            max_sandboxes = 0
 
         with locks["__sandbox_create__"]:
             existing_sandboxes = session.exec(

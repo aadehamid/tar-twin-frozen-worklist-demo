@@ -140,12 +140,19 @@ def test_sandbox_synthetic_filter_cap_viewer_gate_delete_and_exe_mode_protection
 ) -> None:
     iw, _ = _make_stack(tmp_path, monkeypatch, auth_mode="local", demo_open_access=True, name="cap.db")
 
-    # Read-only viewer cannot create a sandbox even when DEMO_OPEN_ACCESS=true
+    # Authenticated read-only viewer token gets 403 even when DEMO_OPEN_ACCESS=true
     viewer_tok = iw.post(
         "/api/v1/auth/login", json={"email": "viewer@demo.local", "password": "demo-pass-2028"}
     ).json()["access_token"]
     viewer_hdr = {"Authorization": f"Bearer {viewer_tok}"}
     assert iw.post("/api/v1/exercises/sandbox", json={}, headers=viewer_hdr).status_code == 403
+
+    # Cap boundary values: 0 disables self-service sandboxes and non-numeric fails closed
+    monkeypatch.setenv("MAX_SELF_SERVICE_SANDBOXES", "0")
+    assert iw.post("/api/v1/exercises/sandbox", json={"starting_fixture": "blank"}).status_code == 429
+    monkeypatch.setenv("MAX_SELF_SERVICE_SANDBOXES", "not-a-number")
+    assert iw.post("/api/v1/exercises/sandbox", json={"starting_fixture": "blank"}).status_code == 429
+    monkeypatch.delenv("MAX_SELF_SERVICE_SANDBOXES", raising=False)
 
     # Synthetic filter blocks real company names in sandbox name
     bad = iw.post("/api/v1/exercises/sandbox", json={"name": "Chevron turnaround test"})
