@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from twin.graph_store import export_browser_cypher, validate_cypher_labels, validate_cypher_rel_type
-from twin.plant_loader import verify_plant_graph
+from twin.plant_loader import plant_graph_digest, verify_plant_graph
 
 SHACL_TRIGGER_QUERY = (
     "CALL n10s.validation.shacl.validateTransaction("
@@ -187,6 +187,18 @@ class Neo4jPlantStore:
             with self._driver.session(database=self.database) as s:
                 return [dict(r) for r in s.run(cypher, **params)]
 
+    def needs_plant_reload(self, plant_graph: dict[str, Any]) -> bool:
+        """Return True if Neo4j lacks plant equipment or its stored PlantMeta digest differs."""
+        want_digest = plant_graph_digest(plant_graph)
+        with self._driver.session(database=self.database) as s:
+            row = s.run(
+                "OPTIONAL MATCH (m:PlantMeta {key: 'plant:meta'}) "
+                "RETURN m.digest AS digest, COUNT { MATCH (:Equipment) } AS eq_count"
+            ).single()
+        if row is None or int(row["eq_count"] or 0) == 0:
+            return True
+        return str(row["digest"] or "") != want_digest
+
     def load_plant_graph(self, plant_graph: dict[str, Any]) -> None:
         with self._lock:
             if not self.guard_ready():
@@ -197,8 +209,34 @@ class Neo4jPlantStore:
 
             nodes = plant_graph["nodes"]
             rels = plant_graph["rels"]
+            digest = plant_graph_digest(plant_graph)
 
             def _tx_load(tx):
+                # Capture cross-boundary relationships between preserved exercise nodes and plant nodes
+                # so upgrading the master plant graph keeps existing ScopeItem links intact.
+                saved_cross_rels: list[dict[str, Any]] = []
+                for query in (
+                    "MATCH (s:TwinNode)-[r]->(p:TwinNode) "
+                    "WHERE (s:ScopeItem OR s:Baseline OR s:ChangeEvent) "
+                    "AND NOT (p:ScopeItem OR p:Baseline OR p:ChangeEvent) "
+                    "RETURN s.key AS from, p.key AS to, type(r) AS type, properties(r) AS props",
+                    "MATCH (p:TwinNode)-[r]->(s:TwinNode) "
+                    "WHERE (s:ScopeItem OR s:Baseline OR s:ChangeEvent) "
+                    "AND NOT (p:ScopeItem OR p:Baseline OR p:ChangeEvent) "
+                    "RETURN p.key AS from, s.key AS to, type(r) AS type, properties(r) AS props",
+                ):
+                    res = tx.run(query)
+                    if res is not None:
+                        for r in res:
+                            saved_cross_rels.append(
+                                {
+                                    "from": r["from"],
+                                    "to": r["to"],
+                                    "type": r["type"],
+                                    "props": dict(r["props"] or {}),
+                                }
+                            )
+
                 # Remove prior plant nodes while preserving _n10sValidatorConfig (finding 2)
                 tx.run(
                     "MATCH (n:TwinNode) WHERE NOT n:ScopeItem AND NOT n:Baseline AND NOT n:ChangeEvent DETACH DELETE n"
@@ -216,23 +254,31 @@ class Neo4jPlantStore:
                         f"UNWIND $rows AS row MERGE (n:TwinNode {{key: row.key}}) SET n:{label_expr}, n += row.props",
                         rows=batch,
                     )
-                by_rtype: dict[str, list[dict[str, Any]]] = {}
-                for rel in rels:
-                    clean_rprops = {
-                        k: v
-                        for k, v in (rel.get("props") or {}).items()
-                        if v is not None and not isinstance(v, (dict, list))
-                    }
-                    by_rtype.setdefault(validate_cypher_rel_type(rel["type"]), []).append(
-                        {"from": rel["from"], "to": rel["to"], "props": clean_rprops}
-                    )
-                for rtype, batch in by_rtype.items():
-                    tx.run(
-                        f"UNWIND $rows AS row "
-                        f"MATCH (a:TwinNode {{key: row.from}}), (b:TwinNode {{key: row.to}}) "
-                        f"CREATE (a)-[r:{rtype}]->(b) SET r += row.props",
-                        rows=batch,
-                    )
+                def _create_rels(rel_items: list[dict[str, Any]]) -> None:
+                    by_rtype: dict[str, list[dict[str, Any]]] = {}
+                    for rel in rel_items:
+                        clean_rprops = {
+                            k: v
+                            for k, v in (rel.get("props") or {}).items()
+                            if v is not None and not isinstance(v, (dict, list))
+                        }
+                        by_rtype.setdefault(validate_cypher_rel_type(rel["type"]), []).append(
+                            {"from": rel["from"], "to": rel["to"], "props": clean_rprops}
+                        )
+                    for rtype, batch in by_rtype.items():
+                        tx.run(
+                            f"UNWIND $rows AS row "
+                            f"MATCH (a:TwinNode {{key: row.from}}), (b:TwinNode {{key: row.to}}) "
+                            f"CREATE (a)-[r:{rtype}]->(b) SET r += row.props",
+                            rows=batch,
+                        )
+
+                _create_rels(rels)
+                _create_rels(saved_cross_rels)
+                tx.run(
+                    "MERGE (m:PlantMeta {key: 'plant:meta'}) SET m.digest = $digest",
+                    digest=digest,
+                )
 
             with self._driver.session(database=self.database) as s:
                 s.execute_write(_tx_load)
@@ -503,12 +549,12 @@ class Neo4jPlantStore:
                 )
             ]
             plant_rels = [
-                {"from": r["from"], "to": r["to"], "type": r["type"]}
+                {"from": r["from"], "to": r["to"], "type": r["type"], "props": dict(r["props"] or {})}
                 for r in s.run(
                     "MATCH (a:TwinNode)-[r]->(b:TwinNode) "
                     "WHERE NOT a:ScopeItem AND NOT b:ScopeItem AND NOT a:Baseline AND NOT b:Baseline "
                     "AND NOT a:ChangeEvent AND NOT b:ChangeEvent "
-                    "RETURN a.key AS from, b.key AS to, type(r) AS type"
+                    "RETURN a.key AS from, b.key AS to, type(r) AS type, properties(r) AS props"
                 )
             ]
             ex_scope_nodes = list(scope_nodes or [])
