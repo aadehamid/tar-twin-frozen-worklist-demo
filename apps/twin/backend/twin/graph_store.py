@@ -9,7 +9,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-from twin.plant_loader import verify_plant_graph
+from twin.plant_loader import plant_graph_digest, verify_plant_graph
 
 ALLOWED_NODE_LABELS: frozenset[str] = frozenset(
     {
@@ -164,6 +164,7 @@ class MemoryPlantStore:
             "EX-DEMO": ([], [])
         }
         self._sync_state_by_exercise: dict[str, dict[str, Any]] = {}
+        self._plant_digest: str = ""
 
     def has_exercise(self, exercise_id: str) -> bool:
         return exercise_id in self._scope_by_exercise
@@ -188,6 +189,10 @@ class MemoryPlantStore:
     def guard_ready(self) -> bool:
         return self.shapes_path.is_file()
 
+    def needs_plant_reload(self, plant_graph: dict[str, Any]) -> bool:
+        with self._lock:
+            return self.summary()["equipment_count"] == 0 or self._plant_digest != plant_graph_digest(plant_graph)
+
     def load_plant_graph(self, plant_graph: dict[str, Any]) -> None:
         with self._lock:
             if not self.guard_ready():
@@ -196,6 +201,7 @@ class MemoryPlantStore:
             if errors:
                 raise ValueError("Plant graph rejected by SHACL / engineering guard: " + "; ".join(errors[:5]))
             self._plant = copy.deepcopy(plant_graph)
+            self._plant_digest = plant_graph_digest(plant_graph)
 
     def _index(self):
         nodes = self._plant["nodes"]

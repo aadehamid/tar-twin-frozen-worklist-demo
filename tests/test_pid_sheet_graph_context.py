@@ -20,7 +20,7 @@ if str(TWIN_BACKEND) not in sys.path:
 from twin.app import create_app as create_twin_app  # noqa: E402
 from twin.graph_store import MemoryPlantStore, export_browser_cypher  # noqa: E402
 from twin.neo4j_store import Neo4jPlantStore  # noqa: E402
-from twin.plant_loader import build_plant_graph, parse_dexpi_sheets  # noqa: E402
+from twin.plant_loader import build_plant_graph, parse_dexpi_sheets, plant_graph_digest  # noqa: E402
 
 
 def test_pid_sheets_contextualized_with_exact_source_derived_counts_and_shacl_guard() -> None:
@@ -136,13 +136,22 @@ def test_pid_sheets_contextualized_with_exact_source_derived_counts_and_shacl_gu
         assert token in cypher, f"Browser Cypher export missing {token}"
 
 
-def test_neo4j_plant_load_preserves_relationship_properties() -> None:
+def test_neo4j_plant_load_preserves_relationship_properties_and_scope_links() -> None:
     plant = build_plant_graph(REPO_ROOT / "data" / "scenario")
     executed: list[tuple[str, dict[str, Any]]] = []
+    existing_scope_link = {
+        "from": "wr:EX-DEMO:WR-5A-0001",
+        "to": "eq:E-5101A",
+        "type": "RESOLVES_TO",
+        "props": {"method": "exact", "confidence": 1.0, "status": "accepted"},
+    }
 
     class _FakeTx:
-        def run(self, query: str, **kwargs: Any) -> None:
+        def run(self, query: str, **kwargs: Any) -> list[dict[str, Any]]:
             executed.append((query, kwargs))
+            if "MATCH (s:TwinNode)-[r]->(p:TwinNode)" in query:
+                return [existing_scope_link]
+            return []
 
     class _FakeSession:
         def __enter__(self) -> _FakeSession:
@@ -174,6 +183,95 @@ def test_neo4j_plant_load_preserves_relationship_properties() -> None:
     rows = kwargs["rows"]
     assert len(rows) == 12
     assert all(r["props"].get("via_opc", "").startswith("OPC-") for r in rows)
+
+    restored_links = [(q, kw) for q, kw in executed if "RESOLVES_TO" in q]
+    assert len(restored_links) == 1
+    assert restored_links[0][1]["rows"] == [
+        {
+            "from": "wr:EX-DEMO:WR-5A-0001",
+            "to": "eq:E-5101A",
+            "props": {"method": "exact", "confidence": 1.0, "status": "accepted"},
+        }
+    ]
+
+    meta_calls = [(q, kw) for q, kw in executed if "PlantMeta" in q]
+    assert len(meta_calls) == 1
+    assert meta_calls[0][1]["digest"] == plant_graph_digest(plant)
+
+
+def test_neo4j_needs_plant_reload_and_export_cypher_preserves_rel_props() -> None:
+    plant = build_plant_graph(REPO_ROOT / "data" / "scenario")
+    want_digest = plant_graph_digest(plant)
+
+    class _SingleResult:
+        def __init__(self, row: dict[str, Any] | None) -> None:
+            self._row = row
+
+        def single(self) -> dict[str, Any] | None:
+            return self._row
+
+    state: dict[str, Any] = {"row": {"digest": None, "eq_count": 32}}
+
+    class _FakeSession:
+        def __enter__(self) -> _FakeSession:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def run(self, query: str, **_kwargs: Any) -> Any:
+            if "PlantMeta" in query:
+                return _SingleResult(state["row"])
+            if "MATCH (n:TwinNode) WHERE NOT n:ScopeItem" in query:
+                return [
+                    {"key": "sheet:510-PID-001", "labels": ["TwinNode", "PidSheet"], "props": {"number": "510-PID-001"}},
+                    {"key": "sheet:510-PID-002", "labels": ["TwinNode", "PidSheet"], "props": {"number": "510-PID-002"}},
+                ]
+            if "MATCH (a:TwinNode)-[r]->(b:TwinNode) WHERE NOT a:ScopeItem" in query:
+                assert "properties(r) AS props" in query
+                return [
+                    {
+                        "from": "sheet:510-PID-001",
+                        "to": "sheet:510-PID-002",
+                        "type": "CONNECTS_TO_SHEET",
+                        "props": {"via_opc": "OPC-510-001", "direction": "outgoing"},
+                    }
+                ]
+            return []
+
+    class _FakeDriver:
+        def session(self, **_kwargs: Any) -> _FakeSession:
+            return _FakeSession()
+
+    store = object.__new__(Neo4jPlantStore)
+    store.shapes_path = REPO_ROOT / "specs" / "shapes.ttl"
+    store.database = "neo4j"
+    store._driver = _FakeDriver()
+
+    # Legacy volume with equipment but no PlantMeta digest must reload.
+    assert store.needs_plant_reload(plant) is True
+
+    # Stale digest must reload.
+    state["row"] = {"digest": "stale-digest", "eq_count": 32}
+    assert store.needs_plant_reload(plant) is True
+
+    # Matching digest with equipment present skips reload.
+    state["row"] = {"digest": want_digest, "eq_count": 32}
+    assert store.needs_plant_reload(plant) is False
+
+    # Empty graph with stale/matching meta still reloads.
+    state["row"] = {"digest": want_digest, "eq_count": 0}
+    assert store.needs_plant_reload(plant) is True
+
+    # export_cypher preserves plant relationship properties (via_opc, direction).
+    cypher = store.export_cypher("EX-DEMO")
+    assert '[:CONNECTS_TO_SHEET {direction: "outgoing", via_opc: "OPC-510-001"}]' in cypher
+
+    # MemoryPlantStore keeps identical needs_plant_reload contract.
+    mem = MemoryPlantStore(shapes_path=REPO_ROOT / "specs" / "shapes.ttl")
+    assert mem.needs_plant_reload(plant) is True
+    mem.load_plant_graph(plant)
+    assert mem.needs_plant_reload(plant) is False
 
 
 def test_pid_sheet_context_explain_endpoint_and_frontend_unit5a_tag_regex() -> None:

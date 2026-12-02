@@ -171,8 +171,10 @@ def create_app(
         store.ensure_constraints()
         if not store.guard_ready():
             store.install_shacl_guard()
-        if store.summary()["equipment_count"] == 0 and (scen_dir / "dexpi").is_dir():
-            store.load_plant_graph(build_plant_graph(scen_dir))
+        if (scen_dir / "dexpi").is_dir():
+            plant_graph = build_plant_graph(scen_dir)
+            if store.needs_plant_reload(plant_graph):
+                store.load_plant_graph(plant_graph)
     else:
         store = MemoryPlantStore(shapes_path=sh_path)
         if (scen_dir / "dexpi").is_dir():

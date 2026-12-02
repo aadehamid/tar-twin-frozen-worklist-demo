@@ -5,6 +5,7 @@ Implements docs/design.md sections 4.3, 4.4, 5.1 and docs/verification.md sectio
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import warnings
@@ -745,3 +746,37 @@ def verify_plant_graph(graph: dict[str, Any], shapes_path: Path) -> list[str]:
             errors.append(f"isolation envelope {env_id} is not closed: piping leaks to {sorted(leaked)}")
 
     return errors
+
+
+def plant_graph_digest(graph: dict[str, Any]) -> str:
+    """Compute a deterministic SHA-256 digest of the canonical master plant graph."""
+    canonical_nodes = sorted(
+        (
+            nd["key"],
+            sorted(nd["labels"]),
+            {
+                k: v
+                for k, v in nd["props"].items()
+                if v is not None and not isinstance(v, (dict, list))
+            },
+        )
+        for nd in graph.get("nodes", [])
+    )
+    canonical_rels = sorted(
+        (
+            rel["from"],
+            rel["type"],
+            rel["to"],
+            json.dumps(
+                {
+                    k: v
+                    for k, v in (rel.get("props") or {}).items()
+                    if v is not None and not isinstance(v, (dict, list))
+                },
+                sort_keys=True,
+            ),
+        )
+        for rel in graph.get("rels", [])
+    )
+    payload = json.dumps({"nodes": canonical_nodes, "rels": canonical_rels}, sort_keys=True).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
