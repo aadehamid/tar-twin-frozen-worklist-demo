@@ -1204,7 +1204,7 @@ def create_app(
     ) -> dict:
         user = _require_user(caller)
         is_admin = is_global_facilitator(user, auth_mode=mode)
-        if not effective_open_access and not is_admin:
+        if not is_admin:
             mems = [
                 m
                 for m in session.exec(select(ExerciseMembership).where(ExerciseMembership.user_id == user.id)).all()
@@ -1320,6 +1320,45 @@ def create_app(
                     "freeze_id": None,
                     "seeded_count": seeded_count,
                 }
+
+    @api.delete("/api/v1/exercises/{exercise_id}")
+    def delete_sandbox_exercise(
+        exercise_id: str,
+        request: Request,
+        caller: Caller = Depends(get_caller),
+        session: Session = Depends(get_session),
+    ) -> dict:
+        actor = _require_facilitator(session, caller, exercise_id, request=request)
+        if not exercise_id.startswith("EX-SANDBOX-"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Only self-service sandboxes (EX-SANDBOX-*) can be deleted; use reset for EX-DEMO or EX-PLAN-*",
+            )
+        with locks["__sandbox_create__"]:
+            with locks[exercise_id]:
+                ex = session.get(Exercise, exercise_id)
+                if ex is None:
+                    raise HTTPException(status_code=404, detail="Sandbox exercise not found")
+                for model_cls in (
+                    FreezeItem,
+                    FreezeRecord,
+                    ChangeRequest,
+                    WorkRequestComment,
+                    ReviewDecision,
+                    ExerciseInject,
+                    ChangeFeedEntry,
+                    ArchivedEventLog,
+                    WorkRequest,
+                    TurnaroundEvent,
+                    ExerciseMembership,
+                ):
+                    rows = session.exec(select(model_cls).where(model_cls.exercise_id == exercise_id)).all()
+                    for row in rows:
+                        session.delete(row)
+                session.flush()
+                session.delete(ex)
+                session.commit()
+                return {"deleted": True, "exercise_id": exercise_id, "deleted_by": actor.id}
 
     @api.get("/api/v1/exercises/{exercise_id}")
     def get_exercise(exercise_id: str, caller: Caller = Depends(get_caller), session: Session = Depends(get_session)) -> dict:

@@ -69,8 +69,10 @@ def test_compose_passes_demo_open_access_with_safe_false_default() -> None:
     compose = (REPO_ROOT / "compose.yml").read_text(encoding="utf-8")
     assert compose.count("DEMO_OPEN_ACCESS: ${DEMO_OPEN_ACCESS:-false}") == 2
     assert "DISABLE_DEMO_LOGINS: ${DISABLE_DEMO_LOGINS:-false}" in compose
+    assert "MAX_SELF_SERVICE_SANDBOXES: ${MAX_SELF_SERVICE_SANDBOXES:-25}" in compose
     env_example = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
     assert "DEMO_OPEN_ACCESS=false" in env_example
+    assert "MAX_SELF_SERVICE_SANDBOXES=25" in env_example
 
 
 def test_open_access_colleague_can_clone_isolated_sandbox_without_affecting_ex_demo(
@@ -133,10 +135,17 @@ def test_open_access_colleague_can_clone_isolated_sandbox_without_affecting_ex_d
     assert len(tw_items) == 201
 
 
-def test_sandbox_synthetic_filter_cap_and_exe_mode_protection(
+def test_sandbox_synthetic_filter_cap_viewer_gate_delete_and_exe_mode_protection(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     iw, _ = _make_stack(tmp_path, monkeypatch, auth_mode="local", demo_open_access=True, name="cap.db")
+
+    # Read-only viewer cannot create a sandbox even when DEMO_OPEN_ACCESS=true
+    viewer_tok = iw.post(
+        "/api/v1/auth/login", json={"email": "viewer@demo.local", "password": "demo-pass-2028"}
+    ).json()["access_token"]
+    viewer_hdr = {"Authorization": f"Bearer {viewer_tok}"}
+    assert iw.post("/api/v1/exercises/sandbox", json={}, headers=viewer_hdr).status_code == 403
 
     # Synthetic filter blocks real company names in sandbox name
     bad = iw.post("/api/v1/exercises/sandbox", json={"name": "Chevron turnaround test"})
@@ -144,10 +153,24 @@ def test_sandbox_synthetic_filter_cap_and_exe_mode_protection(
 
     # Sandbox cap returns 429 cleanly
     monkeypatch.setenv("MAX_SELF_SERVICE_SANDBOXES", "2")
-    assert iw.post("/api/v1/exercises/sandbox", json={"starting_fixture": "blank"}).status_code == 201
+    sb1 = iw.post("/api/v1/exercises/sandbox", json={"starting_fixture": "blank"})
+    assert sb1.status_code == 201
+    sb1_id = sb1.json()["id"]
     assert iw.post("/api/v1/exercises/sandbox", json={"starting_fixture": "blank"}).status_code == 201
     over = iw.post("/api/v1/exercises/sandbox", json={"starting_fixture": "blank"})
     assert over.status_code == 429
+
+    # Non-admin cannot delete sandboxes; facilitator can delete EX-SANDBOX-* to free cap slots (but not EX-DEMO)
+    assert iw.delete(f"/api/v1/exercises/{sb1_id}").status_code == 403
+    fac_tok = iw.post(
+        "/api/v1/auth/login", json={"email": "facilitator@demo.local", "password": "demo-pass-2028"}
+    ).json()["access_token"]
+    fac_hdr = {"Authorization": f"Bearer {fac_tok}"}
+    assert iw.delete("/api/v1/exercises/EX-DEMO", headers=fac_hdr).status_code == 400
+    deleted = iw.delete(f"/api/v1/exercises/{sb1_id}", headers=fac_hdr)
+    assert deleted.status_code == 200, deleted.text
+    assert deleted.json()["deleted"] is True
+    assert iw.post("/api/v1/exercises/sandbox", json={"starting_fixture": "blank"}).status_code == 201
 
     # AUTH_MODE=exe ignores DEMO_OPEN_ACCESS and refuses anonymous sandbox creation
     iw_exe, _ = _make_stack(tmp_path, monkeypatch, auth_mode="exe", demo_open_access=True, name="exe_sb.db")

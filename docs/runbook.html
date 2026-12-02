@@ -1139,7 +1139,7 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/impactweb/api/v1/admi
             <h3>Mode D: Zero-login public sharing on exe.dev (<code>AUTH_MODE=local</code> + <code>DEMO_OPEN_ACCESS=true</code>)</h3>
             <ul>
               <li>In <code>/opt/tar-twin/.env</code> (mode <code>600</code>), set <code>AUTH_MODE=local</code>, <code>DEMO_OPEN_ACCESS=true</code>, <code>DISABLE_DEMO_LOGINS=false</code>, and a strong random <code>FACILITATOR_PASSWORD</code>, then run <code>ssh exe.dev share set-public tar-frozen-work-list</code>.</li>
-              <li>Colleagues land immediately as non-admin <code>J. Planner</code> and can click <strong>New sandbox</strong> in IMPACT Web to clone an isolated personal <code>EX-SANDBOX-*</code> scenario without affecting <code>EX-DEMO</code> or other colleagues. <strong>Reset / Clear scenario</strong> and <strong>TAR Controls</strong> stay locked (<code>HTTP 403</code>) behind <code>FACILITATOR_PASSWORD</code>.</li>
+              <li>Colleagues land immediately as non-admin <code>J. Planner</code> and can click <strong>New sandbox</strong> (<code>POST /api/v1/exercises/sandbox</code>, capped at <code>25</code> active sandboxes via <code>MAX_SELF_SERVICE_SANDBOXES</code>) in IMPACT Web to clone a separate <code>EX-SANDBOX-*</code> scenario so edits and freezes never affect <code>EX-DEMO</code>. In zero-login mode, active sandboxes remain visible in the scenario selector (use Mode C for per-person private isolation). <strong>Reset / Clear scenario</strong>, <strong>TAR Controls</strong>, and sandbox deletion (<code>DELETE /api/v1/exercises/{exercise_id}</code>) stay locked (<code>HTTP 403</code>) behind <code>FACILITATOR_PASSWORD</code>.</li>
             </ul>
           </div>
         </section>

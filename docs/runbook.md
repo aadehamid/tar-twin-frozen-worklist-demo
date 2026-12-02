@@ -333,7 +333,7 @@ Use this mode when colleagues should open the hosted URL and explore IMPACT Web 
 ssh exe.dev share set-public tar-frozen-work-list
 ```
 
-3. Colleagues land directly as `J. Planner` (non-admin), can switch non-admin roles from the **Active persona** menu, and can click **New sandbox** in the IMPACT Web header (`POST /api/v1/exercises/sandbox`, capped at `25` active sandboxes by default via `MAX_SELF_SERVICE_SANDBOXES`) to clone their own isolated `EX-SANDBOX-*` copy without affecting `EX-DEMO` or other colleagues. **Reset / Clear scenario** and **TAR Controls** remain locked (`HTTP 403`) unless signed in as `facilitator@demo.local` with `FACILITATOR_PASSWORD`.
+3. Colleagues land directly as `J. Planner` (non-admin), can switch non-admin roles from the **Active persona** menu, and can click **New sandbox** in the IMPACT Web header (`POST /api/v1/exercises/sandbox`, capped at `25` active sandboxes by default via `MAX_SELF_SERVICE_SANDBOXES`) to clone a separate `EX-SANDBOX-*` copy so their edits and freeze never touch `EX-DEMO`. Because zero-login visitors share the guest persona, every active sandbox stays visible in the scenario selector (use Mode C when you need per-person private isolation). **Reset / Clear scenario**, **TAR Controls**, and sandbox cleanup (`DELETE /api/v1/exercises/{exercise_id}`) remain locked (`HTTP 403`) unless signed in as `facilitator@demo.local` with `FACILITATOR_PASSWORD`.
 
 ---
 

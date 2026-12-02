@@ -60,6 +60,7 @@ services:
       AUTH_MODE: ${AUTH_MODE:-local}
       DEMO_OPEN_ACCESS: ${DEMO_OPEN_ACCESS:-false}
       DISABLE_DEMO_LOGINS: ${DISABLE_DEMO_LOGINS:-false}
+      MAX_SELF_SERVICE_SANDBOXES: ${MAX_SELF_SERVICE_SANDBOXES:-25}
       JWT_SECRET: ${JWT_SECRET:-local-dev-jwt-secret-change-me}
       EDGE_AUTH_SECRET: ${EDGE_AUTH_SECRET:-local-dev-edge-secret-change-me}
       TWIN_SYNC_TOKEN: ${TWIN_SYNC_TOKEN:-local-dev-twin-sync-token}

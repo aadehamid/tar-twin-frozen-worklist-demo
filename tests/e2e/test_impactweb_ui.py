@@ -109,7 +109,7 @@ def test_impactweb_all_frontend_interactions(tmp_path: Path):
             drawer = page.get_by_role("dialog", name="Work request WR-5A-0147")
             drawer.wait_for()
             twin_href = drawer.get_by_role("link", name="View in twin").get_attribute("href")
-            assert twin_href == "/twin/?request=WR-5A-0147"
+            assert twin_href == "/twin/?exercise=EX-DEMO&request=WR-5A-0147"
             page.screenshot(path=str(screenshot_dir / "impactweb-drawer.png"))
 
             drawer.get_by_label("Equipment text (free text, no catalog lookup)").fill(
