@@ -977,7 +977,7 @@ def explain_graph_view(
     ai_cached = False
     if use_ai:
         cfg = ai_cfg or AiClientConfig.from_env()
-        if cfg.api_key:
+        if cfg.api_key and cfg.chat_url and cfg.reason_model:
             sys_prompt = (
                 "You explain Unit 5A turnaround digital twin subgraphs to refinery turnaround planners. "
                 "Write exactly two plain sentences (no em dashes, no bullet lists) grounded ONLY in the provided facts, "

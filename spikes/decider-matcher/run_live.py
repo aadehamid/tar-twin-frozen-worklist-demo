@@ -12,15 +12,19 @@ from cases import CASES
 from decider import request
 from summary import cost_of, summarize
 
-MODEL = os.environ.get("DECIDER_MODEL", "decision-model-v1.3")
+MODEL = os.environ.get("DECIDER_MODEL", "").strip()
 # Prefix the served `model` field must start with (D10).
-EXPECT = os.environ.get("DECIDER_EXPECT_PREFIX", "decision-model-v1.3")
-URL = os.environ.get("DECIDER_URL", "")
-ALIAS_MODEL = os.environ.get("DECIDER_ALIAS_MODEL", "decision-model-latest")
+EXPECT = os.environ.get("DECIDER_EXPECT_PREFIX", MODEL).strip()
+URL = os.environ.get("DECIDER_URL", "").strip()
+API_KEY = os.environ.get("DECIDER_API_KEY", "").strip()
+ALIAS_MODEL = os.environ.get("DECIDER_ALIAS_MODEL", "decision-model-latest").strip()
 RUNS = 3
 HERE = os.path.dirname(os.path.abspath(__file__))
 SUFFIX = os.environ.get("RUN_SUFFIX", "")
-CLIENT = httpx.Client(timeout=httpx.Timeout(30, connect=10))
+if not URL or not API_KEY or not MODEL:
+    sys.exit("Set DECIDER_URL, DECIDER_MODEL, and DECIDER_API_KEY before running the live decision-model spike.")
+HEADERS = {"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"}
+CLIENT = httpx.Client(headers=HEADERS, timeout=httpx.Timeout(30, connect=10))
 
 
 def post(body):

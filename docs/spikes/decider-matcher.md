@@ -65,7 +65,7 @@ The decision model computes confidence as `(p_top - 1/n) / (1 - 1/n)` for `n` op
 
 ## 5. General chat model, the first run
 
-The first version of this spike tested a compact chat/reasoning model through chat completions with a strict JSON schema. Its code and results are kept under `spikes/decider-matcher/`.
+The first version of this spike tested a compact chat/reasoning model through chat completions with a strict JSON schema. Its code and results are kept under `spikes/decider-matcher/chat_baseline/`.
 
 - It got all 18 calls right in the full run, including the planted instruction.
 - An earlier partial run returned broken JSON once, on C3.
@@ -85,10 +85,10 @@ These probes only informed the choice. D1 to D10 are the record.
 
 ## 6. Results
 
-Run on 26 November 2026 with the primary decision model (`DECIDER_MODEL`). Raw responses are in `spikes/decider-matcher/recorded.json` and the summary in `results.json`. To rerun:
+Run on 26 November 2026 with the primary decision model (`DECIDER_MODEL`). Raw responses are in `spikes/decider-matcher/recorded.json` and the summary in `results.json`. To rerun against a live endpoint (requires `DECIDER_URL`, `DECIDER_MODEL`, and `DECIDER_API_KEY`):
 
 ```bash
-python spikes/decider-matcher/run_live.py
+DECIDER_URL=<endpoint> DECIDER_MODEL=<model-id> DECIDER_API_KEY=<key> python spikes/decider-matcher/run_live.py
 pytest spikes/decider-matcher
 ```
 

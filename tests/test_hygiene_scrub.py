@@ -89,6 +89,27 @@ def _iter_checked_text_files() -> list[Path]:
     return sorted(set(files))
 
 
+FORBIDDEN_VISITOR_COPY: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("bare branded Decider name", re.compile(r"\bDecider\b")),
+)
+
+
+def _iter_visitor_copy_files() -> list[Path]:
+    files: list[Path] = []
+    for rel in ("README.md", "deploy/caddy/index.html"):
+        p = REPO_ROOT / rel
+        if p.is_file():
+            files.append(p)
+    for folder, patterns in (
+        (REPO_ROOT / "docs", ("*.md", "*.html")),
+        (REPO_ROOT / "apps" / "impactweb" / "frontend" / "src", ("*.ts", "*.tsx", "*.html")),
+        (REPO_ROOT / "apps" / "twin" / "frontend" / "src", ("*.ts", "*.tsx", "*.html")),
+    ):
+        for pat in patterns:
+            files.extend(sorted(folder.rglob(pat)))
+    return sorted(set(files))
+
+
 def _scan_text(text: str, *, rules: tuple[tuple[str, re.Pattern[str]], ...]) -> list[str]:
     hits: list[str] = []
     for label, regex in rules:
@@ -107,6 +128,12 @@ def test_no_personal_links_dropbox_or_ai_model_names_across_repo() -> None:
         hits = _scan_text(text, rules=all_rules)
         if hits:
             failures.append(f"{path.relative_to(REPO_ROOT)}: {', '.join(hits)}")
+
+    for path in _iter_visitor_copy_files():
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        hits = _scan_text(text, rules=FORBIDDEN_VISITOR_COPY)
+        if hits:
+            failures.append(f"{path.relative_to(REPO_ROOT)} (visitor copy): {', '.join(hits)}")
 
     # Also verify extracted PDF text in data/scenario/documents/
     for pdf_path in sorted((REPO_ROOT / "data" / "scenario" / "documents").glob("*.pdf")):
@@ -178,3 +205,26 @@ def test_evaluate_matcher_fails_closed_on_incomplete_live_config(monkeypatch) ->
     monkeypatch.setenv("DECIDER_CHAT_URL", "")
     monkeypatch.setenv("REASON_MODEL", "")
     assert mod.main([]) == 1
+
+
+def test_spike_run_live_fails_closed_when_env_unset() -> None:
+    import os
+    import subprocess
+    import sys
+
+    base_env = {k: v for k, v in os.environ.items() if not k.startswith("DECIDER_")}
+    cases = [
+        {"DECIDER_MODEL": "m", "DECIDER_API_KEY": "k"},  # missing DECIDER_URL
+        {"DECIDER_URL": "https://ai.example.invalid/decisions", "DECIDER_API_KEY": "k"},  # missing DECIDER_MODEL
+        {"DECIDER_URL": "https://ai.example.invalid/decisions", "DECIDER_MODEL": "m"},  # missing DECIDER_API_KEY
+    ]
+    for extra in cases:
+        proc = subprocess.run(
+            [sys.executable, str(REPO_ROOT / "spikes" / "decider-matcher" / "run_live.py")],
+            env={**base_env, **extra},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode != 0, f"run_live.py must fail closed when env is {extra}"
+        assert "DECIDER_URL" in proc.stderr and "DECIDER_MODEL" in proc.stderr
