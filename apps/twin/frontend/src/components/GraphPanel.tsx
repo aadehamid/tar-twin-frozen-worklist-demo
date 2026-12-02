@@ -1,8 +1,14 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { InteractiveNvlWrapper } from "@neo4j-nvl/react";
 import type { Node as NvlNode, Relationship as NvlRel } from "@neo4j-nvl/base";
 import { apiPrefix, twinApi } from "../api";
-import type { NamedQueryId } from "../relateQueries";
+import {
+  clampZoom,
+  classifyExpandedNeighbor,
+  computePinchZoomAndPan,
+  toRelateKey,
+} from "../graphInteraction";
+import type { NamedQueryId, NodeNeighborRow } from "../relateQueries";
 import type { EquipmentDetail, GraphExplainResponse, IsolationEnvelope, PidSheet, ScopeItem } from "../types";
 
 interface AdhocCypherPayload {
@@ -99,6 +105,7 @@ interface GraphNodeMeta {
   id: string;
   label: string;
   kind: string;
+  relateKey: string;
 }
 
 // Color-coded circle palette (all nodes rendered as NVL circles with distinct colors and sizes)
@@ -114,11 +121,16 @@ const NODE_STYLE: Record<string, { color: string; size: number; label: string }>
   pid_sheet: { color: "#818cf8", size: 30, label: "P&ID sheet" },
   peer_sheet: { color: "#6366f1", size: 22, label: "Connected P&ID" },
   document: { color: "#f472b6", size: 18, label: "Document" },
+  area: { color: "#94a3b8", size: 22, label: "Area" },
+  instrument: { color: "#22d3ee", size: 14, label: "Instrument" },
+  pipe: { color: "#64748b", size: 14, label: "Piping segment" },
+  opc: { color: "#c084fc", size: 14, label: "Off-page connector" },
+  tee: { color: "#475569", size: 12, label: "Pipe tee" },
 };
 
 const TAG_EXTRACT_RE = /\b(?:FL|D|P|R|E|H|A|C|K|KT|PSV|HV|XV|FV|LV|PV|PT|TT|FT|LT|AT)-5[1-5]\d{2}[A-Z]?\b/g;
 
-function buildNvlGraph(output: QueryRunOutput): {
+function buildNvlGraph(output: QueryRunOutput, exerciseId: string): {
   nodes: NvlNode[];
   rels: NvlRel[];
   metaById: Map<string, GraphNodeMeta>;
@@ -136,7 +148,7 @@ function buildNvlGraph(output: QueryRunOutput): {
         color: style.color,
         size: style.size,
       });
-      metaById.set(id, { id, label, kind });
+      metaById.set(id, { id, label, kind, relateKey: toRelateKey(id, exerciseId) });
     }
   };
 
@@ -379,6 +391,13 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
   const [adhocOutput, setAdhocOutput] = useState<AdhocRunOutput | null>(null);
   const [textQuestion, setTextQuestion] = useState<string>("");
   const [clickedNode, setClickedNode] = useState<GraphNodeMeta | null>(null);
+  const [expandedNodes, setExpandedNodes] = useState<NvlNode[]>([]);
+  const [expandedRels, setExpandedRels] = useState<NvlRel[]>([]);
+  const [expandedMeta, setExpandedMeta] = useState<Record<string, GraphNodeMeta>>({});
+  const [expandedCount, setExpandedCount] = useState<number>(0);
+  const [expandStatus, setExpandStatus] = useState<string | null>(null);
+  const [expandingNodeId, setExpandingNodeId] = useState<string | null>(null);
+  const [zoomPct, setZoomPct] = useState<number>(100);
   const [fullScreen, setFullScreen] = useState<boolean>(false);
   const [neo4jDrawerOpen, setNeo4jDrawerOpen] = useState<boolean>(false);
   const [copiedMsg, setCopiedMsg] = useState<string | null>(null);
@@ -390,7 +409,13 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
   const pendingRef = useRef<Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>>(new Map());
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const nvlRef = useRef<any>(null);
+  const canvasWrapRef = useRef<HTMLDivElement | null>(null);
   const metaRef = useRef<Map<string, GraphNodeMeta>>(new Map());
+  const nvlDataRef = useRef<{ nodes: NvlNode[]; rels: NvlRel[] }>({ nodes: [], rels: [] });
+  const graphGenRef = useRef<number>(0);
+  const expandingRef = useRef<boolean>(false);
+  const expandNodeRef = useRef<(nodeId: string) => void>(() => {});
+  const fitGraphRef = useRef<() => void>(() => {});
 
   const isLocalHost =
     typeof window !== "undefined" &&
@@ -551,14 +576,428 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
     };
   }, [stats, adhocCypher?.nonce]);
 
-  const nvlData = useMemo(() => {
+  const baseNvlData = useMemo(() => {
     if (!queryOutput) return { nodes: [] as NvlNode[], rels: [] as NvlRel[], metaById: new Map<string, GraphNodeMeta>() };
-    return buildNvlGraph(queryOutput);
-  }, [queryOutput]);
+    return buildNvlGraph(queryOutput, exerciseId);
+  }, [queryOutput, exerciseId]);
+
+  const nvlData = useMemo(() => {
+    const nodesMap = new Map<string, NvlNode>();
+    const relsMap = new Map<string, NvlRel>();
+    const metaById = new Map<string, GraphNodeMeta>();
+
+    for (const n of baseNvlData.nodes) {
+      nodesMap.set(n.id, n);
+    }
+    for (const r of baseNvlData.rels) {
+      relsMap.set(r.id, r);
+    }
+    for (const [k, v] of baseNvlData.metaById.entries()) {
+      metaById.set(k, v);
+    }
+    for (const n of expandedNodes) {
+      if (!nodesMap.has(n.id)) nodesMap.set(n.id, n);
+    }
+    for (const r of expandedRels) {
+      if (!relsMap.has(r.id)) relsMap.set(r.id, r);
+    }
+    for (const [k, v] of Object.entries(expandedMeta)) {
+      if (!metaById.has(k)) metaById.set(k, v);
+    }
+
+    return {
+      nodes: [...nodesMap.values()],
+      rels: [...relsMap.values()],
+      metaById,
+    };
+  }, [baseNvlData, expandedNodes, expandedRels, expandedMeta]);
 
   useEffect(() => {
     metaRef.current = nvlData.metaById;
-  }, [nvlData.metaById]);
+    nvlDataRef.current = { nodes: nvlData.nodes, rels: nvlData.rels };
+  }, [nvlData]);
+
+  // Reset expanded neighbors whenever the base query target changes
+  useEffect(() => {
+    graphGenRef.current += 1;
+    setExpandedNodes([]);
+    setExpandedRels([]);
+    setExpandedMeta({});
+    setExpandedCount(0);
+    setExpandStatus(null);
+    setClickedNode(null);
+    setZoomPct(100);
+  }, [exerciseId, mode, selectedTag, selectedEnvelopeId, selectedSheet, effectiveRequestId]);
+
+  const syncZoomFromNvl = useCallback(() => {
+    const scale = nvlRef.current?.getScale?.();
+    if (typeof scale === "number" && Number.isFinite(scale) && scale > 0) {
+      setZoomPct(Math.round(scale * 100));
+    }
+  }, []);
+
+  const handleZoomBy = useCallback((factor: number) => {
+    const nvl = nvlRef.current;
+    if (!nvl) return;
+    const current = typeof nvl.getScale === "function" ? nvl.getScale() : 1;
+    const limits = typeof nvl.getZoomLimits === "function" ? nvl.getZoomLimits() : null;
+    const next = clampZoom((typeof current === "number" && current > 0 ? current : 1) * factor, limits);
+    nvl.setZoom?.(next);
+    setZoomPct(Math.round(next * 100));
+  }, []);
+
+  const handleFitGraph = useCallback(() => {
+    const nvl = nvlRef.current;
+    const ids = nvlDataRef.current.nodes.map((n) => n.id);
+    if (!nvl || ids.length === 0) return;
+    nvl.fit?.(ids);
+    requestAnimationFrame(() => syncZoomFromNvl());
+  }, [syncZoomFromNvl]);
+
+  const handleResetExpanded = useCallback(() => {
+    setExpandedNodes([]);
+    setExpandedRels([]);
+    setExpandedMeta({});
+    setExpandedCount(0);
+    setExpandStatus(null);
+    requestAnimationFrame(() => handleFitGraph());
+  }, [handleFitGraph]);
+
+  const expandNodeById = useCallback(
+    async (nodeId: string) => {
+      if (!stats || expandingRef.current) return;
+      const meta = metaRef.current.get(nodeId);
+      const relateKey = meta?.relateKey ?? toRelateKey(nodeId, exerciseId);
+      const nodeLabel = meta?.label ?? nodeId;
+      const genAtStart = graphGenRef.current;
+      expandingRef.current = true;
+      setExpandingNodeId(nodeId);
+      try {
+        const res = (await callWorker({ type: "expand_node", nodeKey: relateKey })) as {
+          nodeKey: string;
+          neighbors: NodeNeighborRow[];
+          ms: number;
+        };
+        if (graphGenRef.current !== genAtStart) return;
+        const existingNodeIds = new Set(nvlDataRef.current.nodes.map((n) => n.id));
+        const existingRelIds = new Set(nvlDataRef.current.rels.map((r) => r.id));
+        const addedNodes: NvlNode[] = [];
+        const addedRels: NvlRel[] = [];
+        const addedMeta: Record<string, GraphNodeMeta> = {};
+
+        for (const row of res.neighbors) {
+          const desc = classifyExpandedNeighbor(row);
+          if (!existingNodeIds.has(desc.id)) {
+            existingNodeIds.add(desc.id);
+            const style = NODE_STYLE[desc.kind] ?? { color: "#38bdf8", size: 18, label: desc.kind };
+            addedNodes.push({
+              id: desc.id,
+              caption: desc.label,
+              color: style.color,
+              size: style.size,
+            });
+            addedMeta[desc.id] = {
+              id: desc.id,
+              label: desc.label,
+              kind: desc.kind,
+              relateKey: desc.relateKey,
+            };
+          }
+          const from = row.direction === "out" ? nodeId : desc.id;
+          const to = row.direction === "out" ? desc.id : nodeId;
+          const caption = row.rel_type || "RELATED_TO";
+          const relId = `${from}__${caption}__${to}`;
+          if (!existingRelIds.has(relId)) {
+            existingRelIds.add(relId);
+            addedRels.push({
+              id: relId,
+              from,
+              to,
+              caption,
+              color: "#64748b",
+            });
+          }
+        }
+
+        if (addedNodes.length > 0 || addedRels.length > 0) {
+          setExpandedNodes((prev) => [...prev, ...addedNodes]);
+          setExpandedRels((prev) => [...prev, ...addedRels]);
+          setExpandedMeta((prev) => ({ ...prev, ...addedMeta }));
+          setExpandedCount((prev) => prev + addedNodes.length);
+          setExpandStatus(
+            `Expanded ${nodeLabel}: +${addedNodes.length} node${addedNodes.length === 1 ? "" : "s"}, +${addedRels.length} link${addedRels.length === 1 ? "" : "s"} (${res.ms} ms)`
+          );
+        } else if (res.neighbors.length > 0) {
+          setExpandStatus(`${nodeLabel}: all ${res.neighbors.length} connected links are already shown`);
+        } else {
+          setExpandStatus(`${nodeLabel}: no additional links in this graph snapshot`);
+        }
+      } catch (err) {
+        if (graphGenRef.current === genAtStart) {
+          setExpandStatus(
+            `Expand failed for ${nodeLabel}: ${err instanceof Error ? err.message : String(err)}`
+          );
+        }
+      } finally {
+        expandingRef.current = false;
+        setExpandingNodeId(null);
+      }
+    },
+    [stats, exerciseId]
+  );
+
+  useEffect(() => {
+    expandNodeRef.current = (nodeId: string) => {
+      void expandNodeById(nodeId);
+    };
+  }, [expandNodeById]);
+
+  useEffect(() => {
+    fitGraphRef.current = handleFitGraph;
+  }, [handleFitGraph]);
+
+  // Native non-passive touch handler for mobile pinch-zoom, 1-finger pan, node drag, and double-tap expand
+  useEffect(() => {
+    const container = canvasWrapRef.current;
+    if (!container) return;
+
+    type TouchGesture =
+      | { kind: "none" }
+      | {
+          kind: "pan";
+          startX: number;
+          startY: number;
+          startPan: { x: number; y: number };
+          moved: boolean;
+        }
+      | {
+          kind: "drag";
+          nodeId: string;
+          nodeCaption: string;
+          startX: number;
+          startY: number;
+          nodeWorldX: number;
+          nodeWorldY: number;
+          moved: boolean;
+        }
+      | {
+          kind: "pinch";
+          startZoom: number;
+          startPan: { x: number; y: number };
+          startMid: { x: number; y: number };
+          startDistance: number;
+        };
+
+    let gesture: TouchGesture = { kind: "none" };
+    let lastTap: { time: number; nodeId: string | null; x: number; y: number } | null = null;
+
+    const isControlTarget = (target: EventTarget | null) =>
+      target instanceof Element && target.closest('[data-nvl-controls="true"]') !== null;
+
+    const touchDistance = (t0: Touch, t1: Touch) =>
+      Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+
+    const touchMidpoint = (t0: Touch, t1: Touch) => ({
+      x: (t0.clientX + t1.clientX) * 0.5,
+      y: (t0.clientY + t1.clientY) * 0.5,
+    });
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (isControlTarget(e.target)) return;
+      const nvl = nvlRef.current;
+      if (!nvl) return;
+
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        const t0 = e.touches[0];
+        const t1 = e.touches[1];
+        const scale = typeof nvl.getScale === "function" ? nvl.getScale() : 1;
+        const pan = typeof nvl.getPan === "function" ? nvl.getPan() : { x: 0, y: 0 };
+        gesture = {
+          kind: "pinch",
+          startZoom: typeof scale === "number" && scale > 0 ? scale : 1,
+          startPan: { x: pan?.x ?? 0, y: pan?.y ?? 0 },
+          startMid: touchMidpoint(t0, t1),
+          startDistance: Math.max(1, touchDistance(t0, t1)),
+        };
+        return;
+      }
+
+      if (e.touches.length === 1) {
+        e.preventDefault();
+        const t = e.touches[0];
+        const hits =
+          typeof nvl.getHits === "function"
+            ? nvl.getHits({ clientX: t.clientX, clientY: t.clientY } as MouseEvent, ["node"], {
+                hitNodeMarginWidth: 14,
+              })
+            : null;
+        const hitNode = hits?.nvlTargets?.nodes?.[0];
+        if (hitNode?.data?.id) {
+          gesture = {
+            kind: "drag",
+            nodeId: String(hitNode.data.id),
+            nodeCaption: String(hitNode.data.caption ?? hitNode.data.id),
+            startX: t.clientX,
+            startY: t.clientY,
+            nodeWorldX: Number(hitNode.targetCoordinates?.x ?? 0),
+            nodeWorldY: Number(hitNode.targetCoordinates?.y ?? 0),
+            moved: false,
+          };
+        } else {
+          const pan = typeof nvl.getPan === "function" ? nvl.getPan() : { x: 0, y: 0 };
+          gesture = {
+            kind: "pan",
+            startX: t.clientX,
+            startY: t.clientY,
+            startPan: { x: pan?.x ?? 0, y: pan?.y ?? 0 },
+            moved: false,
+          };
+        }
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (isControlTarget(e.target)) return;
+      const nvl = nvlRef.current;
+      if (!nvl || gesture.kind === "none") return;
+
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        const t0 = e.touches[0];
+        const t1 = e.touches[1];
+        if (gesture.kind !== "pinch") {
+          const scale = typeof nvl.getScale === "function" ? nvl.getScale() : 1;
+          const pan = typeof nvl.getPan === "function" ? nvl.getPan() : { x: 0, y: 0 };
+          gesture = {
+            kind: "pinch",
+            startZoom: typeof scale === "number" && scale > 0 ? scale : 1,
+            startPan: { x: pan?.x ?? 0, y: pan?.y ?? 0 },
+            startMid: touchMidpoint(t0, t1),
+            startDistance: Math.max(1, touchDistance(t0, t1)),
+          };
+          return;
+        }
+        const rect = container.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        const limits = typeof nvl.getZoomLimits === "function" ? nvl.getZoomLimits() : null;
+        const next = computePinchZoomAndPan({
+          startZoom: gesture.startZoom,
+          startPan: gesture.startPan,
+          startMid: gesture.startMid,
+          currentMid: touchMidpoint(t0, t1),
+          startDistance: gesture.startDistance,
+          currentDistance: touchDistance(t0, t1),
+          rect,
+          dpr,
+          limits,
+        });
+        nvl.setZoomAndPan?.(next.zoom, next.panX, next.panY);
+        setZoomPct(Math.round(next.zoom * 100));
+        return;
+      }
+
+      if (e.touches.length === 1 && (gesture.kind === "pan" || gesture.kind === "drag")) {
+        e.preventDefault();
+        const t = e.touches[0];
+        const dxPx = t.clientX - gesture.startX;
+        const dyPx = t.clientY - gesture.startY;
+        if (!gesture.moved && Math.hypot(dxPx, dyPx) > 8) {
+          gesture.moved = true;
+        }
+        if (!gesture.moved) return;
+
+        const scale = typeof nvl.getScale === "function" ? nvl.getScale() : 1;
+        const safeZoom = typeof scale === "number" && scale > 0 ? scale : 1;
+        const dpr = window.devicePixelRatio || 1;
+        const dxWorld = (dxPx / safeZoom) * dpr;
+        const dyWorld = (dyPx / safeZoom) * dpr;
+
+        if (gesture.kind === "pan") {
+          nvl.setPan?.(gesture.startPan.x - dxWorld, gesture.startPan.y - dyWorld);
+        } else {
+          nvl.setNodePositions?.(
+            [
+              {
+                id: gesture.nodeId,
+                x: gesture.nodeWorldX + dxWorld,
+                y: gesture.nodeWorldY + dyWorld,
+                pinned: true,
+              },
+            ],
+            true
+          );
+        }
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (isControlTarget(e.target)) return;
+      if (e.touches.length > 0) {
+        // Transitioning from 2 fingers to 1 finger: reset to avoid sudden pan jump
+        gesture = { kind: "none" };
+        return;
+      }
+
+      const ended = gesture;
+      gesture = { kind: "none" };
+      const now = Date.now();
+
+      if (ended.kind === "drag" && !ended.moved) {
+        const nvl = nvlRef.current;
+        nvl?.deselectAll?.();
+        nvl?.addAndUpdateElementsInGraph?.([{ id: ended.nodeId, selected: true }], []);
+        const meta = metaRef.current.get(ended.nodeId) ?? {
+          id: ended.nodeId,
+          label: ended.nodeCaption,
+          kind: "node",
+          relateKey: toRelateKey(ended.nodeId, exerciseId),
+        };
+        setClickedNode(meta);
+        if (
+          lastTap &&
+          lastTap.nodeId === ended.nodeId &&
+          now - lastTap.time <= 350 &&
+          Math.hypot(ended.startX - lastTap.x, ended.startY - lastTap.y) <= 28
+        ) {
+          lastTap = null;
+          expandNodeRef.current(ended.nodeId);
+        } else {
+          lastTap = { time: now, nodeId: ended.nodeId, x: ended.startX, y: ended.startY };
+        }
+      } else if (ended.kind === "pan" && !ended.moved) {
+        nvlRef.current?.deselectAll?.();
+        setClickedNode(null);
+        if (
+          lastTap &&
+          lastTap.nodeId === null &&
+          now - lastTap.time <= 350 &&
+          Math.hypot(ended.startX - lastTap.x, ended.startY - lastTap.y) <= 28
+        ) {
+          lastTap = null;
+          fitGraphRef.current();
+        } else {
+          lastTap = { time: now, nodeId: null, x: ended.startX, y: ended.startY };
+        }
+      }
+    };
+
+    const onTouchCancel = () => {
+      gesture = { kind: "none" };
+    };
+
+    container.addEventListener("touchstart", onTouchStart, { passive: false });
+    container.addEventListener("touchmove", onTouchMove, { passive: false });
+    container.addEventListener("touchend", onTouchEnd, { passive: false });
+    container.addEventListener("touchcancel", onTouchCancel);
+
+    return () => {
+      container.removeEventListener("touchstart", onTouchStart);
+      container.removeEventListener("touchmove", onTouchMove);
+      container.removeEventListener("touchend", onTouchEnd);
+      container.removeEventListener("touchcancel", onTouchCancel);
+    };
+  }, [exerciseId]);
 
   const activeTargetId =
     mode === "equipment_neighborhood"
@@ -579,8 +1018,8 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
         mode,
         target_id: activeTargetId,
         origin_view: originView,
-        node_count: nvlData.nodes.length,
-        edge_count: nvlData.rels.length,
+        node_count: baseNvlData.nodes.length,
+        edge_count: baseNvlData.rels.length,
         use_ai: false,
       })
       .then((res) => {
@@ -592,7 +1031,7 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [exerciseId, mode, activeTargetId, originView, nvlData.nodes.length, nvlData.rels.length, queryOutput]);
+  }, [exerciseId, mode, activeTargetId, originView, baseNvlData.nodes.length, baseNvlData.rels.length, queryOutput]);
 
   const handleExplainWithAi = async () => {
     setExplainAiLoading(true);
@@ -642,7 +1081,18 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
       renderer: "canvas" as const,
       layout: "forceDirected" as const,
       initialZoom: 1.0,
+      minZoom: 0.15,
+      maxZoom: 6.0,
       disableTelemetry: true,
+    }),
+    []
+  );
+
+  const interactionOptions = useMemo(
+    () => ({
+      selectOnClick: true,
+      drawShadowOnHover: true,
+      excludeNodeMargin: true,
     }),
     []
   );
@@ -651,13 +1101,43 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
     () => ({
       onNodeClick: (node: NvlNode) => {
         const meta = metaRef.current.get(node.id);
-        setClickedNode(meta ?? { id: node.id, label: String(node.caption ?? node.id), kind: "node" });
+        setClickedNode(
+          meta ?? {
+            id: node.id,
+            label: String(node.caption ?? node.id),
+            kind: "node",
+            relateKey: toRelateKey(node.id, exerciseId),
+          }
+        );
       },
+      onNodeDoubleClick: (node: NvlNode) => {
+        const meta = metaRef.current.get(node.id);
+        setClickedNode(
+          meta ?? {
+            id: node.id,
+            label: String(node.caption ?? node.id),
+            kind: "node",
+            relateKey: toRelateKey(node.id, exerciseId),
+          }
+        );
+        expandNodeRef.current(node.id);
+      },
+      onCanvasClick: () => {
+        setClickedNode(null);
+      },
+      onCanvasDoubleClick: () => {
+        fitGraphRef.current();
+      },
+      onHover: true,
       onDrag: true,
       onPan: true,
-      onZoomAndPan: true,
+      onZoomAndPan: (zoom: number) => {
+        if (typeof zoom === "number" && Number.isFinite(zoom) && zoom > 0) {
+          setZoomPct(Math.round(zoom * 100));
+        }
+      },
     }),
-    []
+    [exerciseId]
   );
 
   return (
@@ -999,47 +1479,60 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
         <div>
           <div className="metric-label">Selected node</div>
           <div className="metric-value" style={{ fontSize: "var(--text-body)" }}>
-            {clickedNode ? `${clickedNode.label} (${clickedNode.kind})` : "Click any circle node"}
+            {clickedNode ? `${clickedNode.label} (${clickedNode.kind})` : "Click or tap any node"}
           </div>
-          {clickedNode && (clickedNode.kind === "equipment" || clickedNode.kind === "peer_equipment") && (
-            <button
-              type="button"
-              className="btn-subtle"
-              style={{ marginTop: "0.25rem", padding: "0.18rem 0.5rem" }}
-              onClick={() => onNavigateToPlot(clickedNode.label)}
-            >
-              Show on plot plan
-            </button>
-          )}
-          {clickedNode && (clickedNode.kind === "scope" || clickedNode.kind === "peer_scope") && (
-            <button
-              type="button"
-              className="btn-subtle"
-              style={{ marginTop: "0.25rem", padding: "0.18rem 0.5rem" }}
-              onClick={() => onNavigateToTrace(clickedNode.label)}
-            >
-              Open mapping trace
-            </button>
-          )}
-          {clickedNode && (clickedNode.kind === "pid_sheet" || clickedNode.kind === "peer_sheet") && (
-            <button
-              type="button"
-              className="btn-subtle"
-              style={{ marginTop: "0.25rem", padding: "0.18rem 0.5rem" }}
-              onClick={() => onNavigateToPid(clickedNode.label)}
-            >
-              Open P&amp;ID sheet
-            </button>
-          )}
-          {clickedNode && clickedNode.kind === "document" && (
-            <button
-              type="button"
-              className="btn-subtle"
-              style={{ marginTop: "0.25rem", padding: "0.18rem 0.5rem" }}
-              onClick={() => onOpenDocuments()}
-            >
-              Open supporting docs
-            </button>
+          {clickedNode && (
+            <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap", marginTop: "0.25rem" }}>
+              <button
+                type="button"
+                className="btn-primary"
+                style={{ padding: "0.18rem 0.55rem", fontSize: "var(--text-xs)" }}
+                disabled={expandingNodeId === clickedNode.id}
+                onClick={() => void expandNodeById(clickedNode.id)}
+              >
+                {expandingNodeId === clickedNode.id ? "Expanding..." : "Expand neighbors"}
+              </button>
+              {(clickedNode.kind === "equipment" || clickedNode.kind === "peer_equipment") && (
+                <button
+                  type="button"
+                  className="btn-subtle"
+                  style={{ padding: "0.18rem 0.5rem" }}
+                  onClick={() => onNavigateToPlot(clickedNode.label)}
+                >
+                  Show on plot plan
+                </button>
+              )}
+              {(clickedNode.kind === "scope" || clickedNode.kind === "peer_scope") && (
+                <button
+                  type="button"
+                  className="btn-subtle"
+                  style={{ padding: "0.18rem 0.5rem" }}
+                  onClick={() => onNavigateToTrace(clickedNode.label)}
+                >
+                  Open mapping trace
+                </button>
+              )}
+              {(clickedNode.kind === "pid_sheet" || clickedNode.kind === "peer_sheet") && (
+                <button
+                  type="button"
+                  className="btn-subtle"
+                  style={{ padding: "0.18rem 0.5rem" }}
+                  onClick={() => onNavigateToPid(clickedNode.label)}
+                >
+                  Open P&amp;ID sheet
+                </button>
+              )}
+              {clickedNode.kind === "document" && (
+                <button
+                  type="button"
+                  className="btn-subtle"
+                  style={{ padding: "0.18rem 0.5rem" }}
+                  onClick={() => onOpenDocuments()}
+                >
+                  Open supporting docs
+                </button>
+              )}
+            </div>
           )}
         </div>
       </div>
@@ -1085,11 +1578,16 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
                 </span>
               ))}
             </div>
-            <div style={{ display: "flex", gap: "0.45rem" }}>
+            <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
+              {expandedCount > 0 && (
+                <button type="button" className="btn-subtle" onClick={handleResetExpanded}>
+                  Reset expanded (+{expandedCount})
+                </button>
+              )}
               <button
                 type="button"
                 className="btn-subtle"
-                onClick={() => nvlRef.current?.fit?.(nvlData.nodes.map((n) => n.id))}
+                onClick={handleFitGraph}
               >
                 Fit graph
               </button>
@@ -1103,6 +1601,29 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
           </div>
 
           <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "0.5rem",
+              flexWrap: "wrap",
+              marginBottom: "0.45rem",
+              fontSize: "var(--text-xs)",
+              color: "var(--ink-muted)",
+            }}
+          >
+            <span>
+              Drag nodes · Drag background to pan · Scroll or pinch to zoom · Double-click or double-tap a node to expand neighbors
+            </span>
+            {expandStatus && (
+              <span style={{ color: "#34d399", fontWeight: 500 }} role="status" aria-live="polite">
+                {expandStatus}
+              </span>
+            )}
+          </div>
+
+          <div
+            ref={canvasWrapRef}
             className="cytoscape-canvas nvl-graph-canvas"
             aria-label="Interactive Neo4j NVL plant graph"
             style={{
@@ -1110,17 +1631,59 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
               background: "#0b1525",
               borderRadius: 6,
               overflow: "hidden",
-              ...(fullScreen ? { flex: 1, height: "auto", minHeight: 420 } : { height: 500 }),
+              ...(fullScreen ? { flex: 1, height: "auto", minHeight: 420 } : {}),
             }}
           >
             {nvlData.nodes.length > 0 ? (
-              <InteractiveNvlWrapper
-                ref={nvlRef}
-                nodes={nvlData.nodes}
-                rels={nvlData.rels}
-                nvlOptions={nvlOptions}
-                mouseEventCallbacks={mouseEventCallbacks}
-              />
+              <>
+                <InteractiveNvlWrapper
+                  ref={nvlRef}
+                  nodes={nvlData.nodes}
+                  rels={nvlData.rels}
+                  nvlOptions={nvlOptions}
+                  interactionOptions={interactionOptions}
+                  mouseEventCallbacks={mouseEventCallbacks}
+                />
+                <div
+                  className="nvl-zoom-dock"
+                  data-nvl-controls="true"
+                  role="group"
+                  aria-label="Graph zoom and layout controls"
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onTouchStart={(e) => e.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    className="nvl-zoom-btn"
+                    aria-label="Zoom in graph"
+                    title="Zoom in"
+                    onClick={() => handleZoomBy(1.3)}
+                  >
+                    +
+                  </button>
+                  <span className="nvl-zoom-readout" aria-live="polite">
+                    {zoomPct}%
+                  </span>
+                  <button
+                    type="button"
+                    className="nvl-zoom-btn"
+                    aria-label="Zoom out graph"
+                    title="Zoom out"
+                    onClick={() => handleZoomBy(1 / 1.3)}
+                  >
+                    -
+                  </button>
+                  <button
+                    type="button"
+                    className="nvl-zoom-btn nvl-zoom-btn-text"
+                    aria-label="Fit graph to view"
+                    title="Fit graph"
+                    onClick={handleFitGraph}
+                  >
+                    Fit
+                  </button>
+                </div>
+              </>
             ) : (
               <div style={{ padding: "2rem", textAlign: "center", color: "var(--ink-muted)" }}>
                 {stats ? "No matching nodes in this subgraph." : "Loading Relate WASM graph..."}
