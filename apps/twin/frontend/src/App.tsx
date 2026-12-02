@@ -111,6 +111,7 @@ export default function App() {
     cypher: string;
     source: "external_ai" | "local_deterministic" | null;
     cached: boolean;
+    fallbackNote: string | null;
     nonce: number;
   } | null>(null);
   const [adhocLoading, setAdhocLoading] = useState<boolean>(false);
@@ -419,6 +420,7 @@ export default function App() {
         cypher: res.cypher,
         source: res.source ?? null,
         cached: Boolean(res.cached),
+        fallbackNote: res.fallback_note ?? null,
         nonce: Date.now(),
       });
       setGraphOrigin("explore");

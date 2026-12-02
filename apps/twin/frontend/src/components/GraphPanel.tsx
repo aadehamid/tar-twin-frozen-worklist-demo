@@ -10,6 +10,7 @@ interface AdhocCypherPayload {
   cypher: string;
   source?: "external_ai" | "local_deterministic" | null;
   cached?: boolean;
+  fallbackNote?: string | null;
   nonce: number;
 }
 
@@ -62,6 +63,7 @@ interface AdhocRunOutput {
   cypher: string;
   source: "external_ai" | "local_deterministic" | null;
   cached: boolean;
+  fallbackNote: string | null;
   rows: Record<string, unknown>[];
   ms: number;
 }
@@ -519,6 +521,7 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
           cypher: r.cypher,
           source: adhocCypher.source ?? null,
           cached: Boolean(adhocCypher.cached),
+          fallbackNote: adhocCypher.fallbackNote ?? null,
           rows: r.rows,
           ms: r.ms,
         });
@@ -796,7 +799,7 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
               Text-to-Cypher (English -&gt; Read-Only openCypher -&gt; Relate WASM)
             </h2>
             <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)", marginTop: 2 }}>
-              Ask a Unit 5A turnaround question in plain English. Uses the configured external AI chat endpoint when enabled, or translates locally when offline. Every query passes read-only safety validation (LIMIT &lt;= 100) before running in your browser Relate WASM store.
+              Ask a Unit 5A turnaround question in plain English. Uses the configured external AI chat endpoint when enabled, or translates supported Unit 5A patterns locally when external AI is disabled, unconfigured, or temporarily unavailable. Every query passes read-only syntax validation (LIMIT &lt;= 100) before running in your browser Relate WASM store; unsafe AI output fails closed.
             </div>
           </div>
           <form
@@ -861,15 +864,18 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
                   {adhocOutput.source === "external_ai"
                     ? `External AI Text-to-Cypher${adhocOutput.cached ? " (cached)" : ""}`
                     : adhocOutput.source === "local_deterministic"
-                      ? "Local Text-to-Cypher (offline)"
+                      ? adhocOutput.fallbackNote
+                        ? "Local Text-to-Cypher (fallback)"
+                        : "Local Text-to-Cypher"
                       : "Text-to-Cypher"}
                 </span>
                 <span className="pill" style={{ fontSize: "var(--text-xs)", borderColor: "#34d399", color: "#34d399" }}>
-                  Read-only validated
+                  Read-only syntax checked
                 </span>
               </div>
               <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)", marginTop: 2 }}>
                 Question: &ldquo;{adhocOutput.question}&rdquo; · Executed read-only in local browser WASM store
+                {adhocOutput.fallbackNote ? ` · ${adhocOutput.fallbackNote}` : ""}
               </div>
             </div>
             <div style={{ display: "flex", gap: "0.4rem" }}>

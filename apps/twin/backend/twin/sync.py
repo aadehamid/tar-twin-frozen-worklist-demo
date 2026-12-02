@@ -196,6 +196,7 @@ class SyncEngine:
                         "source_group": it["source_group"],
                         "area": it["area"],
                         "ript": it["ript_score"],
+                        "mandatory": bool(it.get("mandatory", False)),
                         "estimate_hours": max(1, int(it["estimate_hours"])),
                         "estimate_cost_usd": max(1, int(it["estimate_cost_usd"])),
                         "status": it["status"],

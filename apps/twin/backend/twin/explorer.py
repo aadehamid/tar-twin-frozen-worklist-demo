@@ -658,7 +658,7 @@ Node labels and key properties:
 - PipingSegment: line_number, fluid_code, area, sheet
 - OffPageConnector: number, sheet, ref_sheet, direction
 - Document: id, filename, title, doc_type, category
-- ScopeItem: request_id (WR-5A-xxxx), title, area, source_group, driver, ript (int 1..25), estimate_hours (int), estimate_cost_usd (int), status, match_status
+- ScopeItem: request_id (WR-5A-xxxx), title, area, source_group, driver, ript (int 8..25), mandatory (bool), estimate_hours (int), estimate_cost_usd (int), status, match_status
 - PidSheet: number, title
 - Area: code
 
@@ -791,15 +791,23 @@ _LOCAL_SHEET_RE = re.compile(r"\b(510-PID-00[1-5])\b", re.IGNORECASE)
 _LOCAL_ENV_RE = re.compile(r"\b(ENV-510-0[1-6])\b", re.IGNORECASE)
 _LOCAL_AREA_RE = re.compile(r"\b(510-[A-G])\b", re.IGNORECASE)
 _LOCAL_EQ_RE = re.compile(r"\b((?:FL|D|P|R|E|H|A|C|K|KT)-51\d{2}[A-Z]?)\b", re.IGNORECASE)
-_LOCAL_RIPT_RE = re.compile(
-    r"\bript(?:\s+score)?(?:\s*(?:>=|=>|at\s+least|of|higher\s+than|above|\+))?\s*(\d{1,2})\b",
+_UNSUPPORTED_WORK_FILTER_RE = re.compile(
+    r"\b(overhaul|retube|catalyst|decoke|bundle\s+pull|tray\s+inspection|repair\s+work)\b",
+    re.IGNORECASE,
+)
+_UNSUPPORTED_METRIC_FILTER_RE = re.compile(
+    r"(?:\$\s*\d|\b(?:cost|hours?|budget)\s*(?:>=|<=|>|<|over|above|under|below|more\s+than|less\s+than|at\s+least|at\s+most)\s*\$?\d)",
+    re.IGNORECASE,
+)
+_RIPT_COMPARATOR_HINT_RE = re.compile(
+    r"(?:>=|<=|=>|=<|[><=]|\b(?:greater|higher|more|above|over|at\s+least|less|lower|below|under|at\s+most|equal|between)\b)",
     re.IGNORECASE,
 )
 
 _LOCAL_CLASS_LABELS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("exchanger", "shell", "bundle", "reboiler", "condenser"), "Exchanger"),
-    (("reactor", "catalyst"), "Reactor"),
-    (("column", "tower", "stripper", "tray"), "Column"),
+    (("reactor",), "Reactor"),
+    (("column", "tower", "stripper"), "Column"),
     (("heater", "furnace", "fired"), "FiredHeater"),
     (("air cooler", "fin fan", "cooler"), "AirCooler"),
     (("compressor", "pump", "turbine", "rotating"), "RotatingEquipment"),
@@ -807,10 +815,51 @@ _LOCAL_CLASS_LABELS: tuple[tuple[tuple[str, ...], str], ...] = (
 )
 
 
-def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | None]:
-    """Deterministically translate common Unit 5A TAR English questions into read-only openCypher.
+def _parse_ript_filter(question: str) -> tuple[tuple[str, int] | None, str | None]:
+    """Parse an explicit RIPT threshold and comparator without silently dropping or clamping."""
+    ql = question.lower()
+    if "ript" not in ql:
+        return None, None
 
-    Returns (validated_cypher, rejection_reason). Fails closed on mutation requests.
+    patterns: tuple[tuple[str, str | None], ...] = (
+        (r"\bript(?:\s+score)?\s*(>=|=>|<=|=<|>|<|=)\s*(\d+)\b", None),
+        (r"\bript(?:\s+score)?\s+(?:is\s+)?(?:at\s+least|greater\s+than\s+or\s+equal\s+to|no\s+less\s+than|of\s+at\s+least)\s+(\d+)\b", ">="),
+        (r"\bript(?:\s+score)?\s+(?:is\s+)?(?:greater\s+than|higher\s+than|more\s+than|above|over)\s+(\d+)\b", ">"),
+        (r"\bript(?:\s+score)?\s+(?:is\s+)?(?:at\s+most|less\s+than\s+or\s+equal\s+to|no\s+more\s+than|of\s+at\s+most)\s+(\d+)\b", "<="),
+        (r"\bript(?:\s+score)?\s+(?:is\s+)?(?:less\s+than|lower\s+than|below|under)\s+(\d+)\b", "<"),
+        (r"\bript(?:\s+score)?(?:\s+of)?\s+(\d+)\s*(?:\+|or\s+higher|or\s+more|or\s+above|and\s+up|and\s+above|and\s+higher)\b", ">="),
+        (r"\bript(?:\s+score)?(?:\s+of)?\s+(\d+)\s*(?:or\s+lower|or\s+less|or\s+below|and\s+down|and\s+below)\b", "<="),
+        (r"\bript(?:\s+score)?\s+(?:is|equals?|equal\s+to|of)\s+(\d+)\b", "="),
+        (r"\bript\s+score\s+(\d+)\b", "="),
+    )
+    for pat, fixed_op in patterns:
+        m = re.search(pat, ql)
+        if m:
+            if fixed_op is None:
+                raw_op = m.group(1)
+                op = ">=" if raw_op == "=>" else ("<=" if raw_op == "=<" else raw_op)
+                val = int(m.group(2))
+            else:
+                op = fixed_op
+                val = int(m.group(1))
+            return (op, val), None
+
+    if re.search(r"\bhigh[- ]ript\b", ql):
+        return (">=", 20), None
+
+    if _RIPT_COMPARATOR_HINT_RE.search(ql):
+        return None, (
+            "Could not parse the RIPT filter locally. Use a phrasing such as 'RIPT >= 20' or "
+            "'RIPT greater than 20', or enable an external AI chat endpoint."
+        )
+    return None, None
+
+
+def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | None]:
+    """Deterministically translate supported Unit 5A TAR English questions into read-only openCypher.
+
+    Returns (validated_cypher, rejection_reason). Fails closed on mutation requests,
+    unparseable RIPT thresholds, or unsupported qualifiers instead of dropping constraints.
     """
     q = (question or "").strip()
     if len(q) < 3:
@@ -819,17 +868,59 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
         return None, "Write or mutation requests are blocked. Text-to-Cypher only runs read-only queries."
 
     ql = q.lower()
+    if _UNSUPPORTED_WORK_FILTER_RE.search(ql):
+        return None, (
+            "Local Text-to-Cypher cannot filter by specific work-type phrases such as overhaul or retube. "
+            "Enable an external AI chat endpoint, or query by equipment tag, P&ID sheet, isolation envelope, or RIPT score."
+        )
+    if _UNSUPPORTED_METRIC_FILTER_RE.search(ql):
+        return None, (
+            "Local Text-to-Cypher does not parse dollar or man-hour threshold filters. "
+            "Enable an external AI chat endpoint, or use the Clusters & cut line tab for budget filtering."
+        )
+
+    ript_filter, ript_err = _parse_ript_filter(q)
+    if ript_err:
+        return None, ript_err
+
+    mandatory_filter: bool | None = None
+    if re.search(r"\b(?:discretionary|non[- ]mandatory)\b", ql):
+        mandatory_filter = False
+    elif re.search(r"\bmandatory\b", ql):
+        mandatory_filter = True
+
     sheet_m = _LOCAL_SHEET_RE.search(q)
     env_m = _LOCAL_ENV_RE.search(q)
     area_m = _LOCAL_AREA_RE.search(q)
     eq_m = _LOCAL_EQ_RE.search(q)
-    ript_m = _LOCAL_RIPT_RE.search(q)
 
     sheet = sheet_m.group(1).upper() if sheet_m else None
     env = env_m.group(1).upper() if env_m else None
     area = area_m.group(1).upper() if area_m else None
     eq = eq_m.group(1).upper() if eq_m else None
-    ript = max(1, min(25, int(ript_m.group(1)))) if ript_m else None
+
+    is_scope_query = (
+        ript_filter is not None
+        or mandatory_filter is not None
+        or any(k in ql for k in ("work request", "scope", "ript", "job", "jobs"))
+    )
+    is_boundary_valve_query = any(
+        k in ql for k in ("boundary valve", "block valve", "isolation valve", "bounded by")
+    ) or (bool(re.search(r"\bvalves?\b", ql)) and not is_scope_query and "equipment" not in ql)
+    is_doc_query = any(
+        k in ql for k in ("supporting document", "documents", "document", "pdf", "email", "memo", "lookback", "blind list")
+    ) and not is_scope_query
+
+    def _scope_predicates(extra: list[str] | None = None) -> str:
+        preds: list[str] = list(extra or [])
+        if mandatory_filter is True:
+            preds.append("s.mandatory = true")
+        elif mandatory_filter is False:
+            preds.append("s.mandatory = false")
+        if ript_filter is not None:
+            op, val = ript_filter
+            preds.append(f"s.ript {op} {val}")
+        return f" WHERE {' AND '.join(preds)}" if preds else ""
 
     cypher: str | None = None
 
@@ -848,7 +939,7 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
                 "RETURN sh.number AS from_sheet, r.via_opc AS opc, r.direction AS direction, "
                 "peer.number AS to_sheet ORDER BY sh.number, peer.number LIMIT 50"
             )
-    elif any(k in ql for k in ("document", "pdf", "email", "memo", "report", "lookback", "blind list")):
+    elif is_doc_query:
         if sheet:
             cypher = (
                 f'MATCH (d:Document)-[:DOCUMENTS_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
@@ -865,7 +956,7 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
                 "RETURN d.id AS doc_id, d.doc_type AS doc_type, d.title AS title, sh.number AS sheet "
                 "ORDER BY d.id, sh.number LIMIT 50"
             )
-    elif any(k in ql for k in ("psv", "relief")):
+    elif any(k in ql for k in ("psv", "relief")) and not is_scope_query:
         if sheet:
             cypher = (
                 f'MATCH (p:ReliefValve)-[:PROTECTS]->(e:Equipment)-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
@@ -881,7 +972,7 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
                 "MATCH (p:ReliefValve)-[:PROTECTS]->(e:Equipment) "
                 "RETURN p.tag AS psv_tag, e.tag AS tag, e.area AS area, p.sheet AS sheet ORDER BY p.tag LIMIT 50"
             )
-    elif any(k in ql for k in ("instrument", "transmitter", "measure", "sensor", "analyzer")):
+    elif any(k in ql for k in ("instrument", "transmitter", "measure", "sensor", "analyzer")) and not is_scope_query:
         if eq:
             cypher = (
                 f'MATCH (i:Instrument)-[:MEASURES]->(e:Equipment {{tag: "{eq}"}}) '
@@ -897,7 +988,7 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
                 "MATCH (i:Instrument)-[:MEASURES]->(e:Equipment) "
                 "RETURN i.tag AS instrument_tag, i.instrument_type AS type, e.tag AS tag, i.sheet AS sheet ORDER BY i.tag LIMIT 50"
             )
-    elif any(k in ql for k in ("boundary", "valve", "bound", "block valve")):
+    elif is_boundary_valve_query:
         if env:
             cypher = (
                 f'MATCH (env:IsolationEnvelope {{id: "{env}"}})-[:BOUNDED_BY]->(v:Valve) '
@@ -913,14 +1004,45 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
                 "MATCH (env:IsolationEnvelope)-[:BOUNDED_BY]->(v:Valve) "
                 "RETURN env.id AS envelope, v.tag AS tag, v.role AS role, v.sheet AS sheet ORDER BY env.id, v.tag LIMIT 50"
             )
-    elif env and any(k in ql for k in ("work request", "scope", "ript", "job", "mandatory", "cost", "hour")):
-        where_clause = f" WHERE s.ript >= {ript}" if ript is not None else ""
-        cypher = (
-            f'MATCH (env:IsolationEnvelope {{id: "{env}"}})-[:CONTAINS]->(e:Equipment)<-[:RESOLVES_TO]-(s:ScopeItem)'
-            f"{where_clause} "
-            f"RETURN env.id AS envelope, e.tag AS tag, s.request_id AS request_id, s.title AS title, "
-            f"s.ript AS ript, s.estimate_cost_usd AS cost_usd ORDER BY s.ript DESC LIMIT 50"
-        )
+    elif is_scope_query:
+        if env:
+            where_clause = _scope_predicates()
+            cypher = (
+                f'MATCH (env:IsolationEnvelope {{id: "{env}"}})-[:CONTAINS]->(e:Equipment)<-[:RESOLVES_TO]-(s:ScopeItem)'
+                f"{where_clause} "
+                f"RETURN env.id AS envelope, e.tag AS tag, s.request_id AS request_id, s.title AS title, "
+                f"s.mandatory AS mandatory, s.ript AS ript, s.estimate_cost_usd AS cost_usd ORDER BY s.ript DESC LIMIT 50"
+            )
+        elif eq:
+            where_clause = _scope_predicates()
+            cypher = (
+                f'MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e:Equipment {{tag: "{eq}"}})'
+                f"{where_clause} "
+                f"RETURN s.request_id AS request_id, e.tag AS tag, s.title AS title, s.mandatory AS mandatory, "
+                f"s.ript AS ript, s.estimate_hours AS hours, s.estimate_cost_usd AS cost_usd ORDER BY s.ript DESC LIMIT 50"
+            )
+        elif area:
+            where_clause = _scope_predicates([f'e.area = "{area}"'])
+            cypher = (
+                f"MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e:Equipment){where_clause} "
+                f"RETURN s.request_id AS request_id, e.tag AS tag, e.area AS area, s.title AS title, "
+                f"s.mandatory AS mandatory, s.ript AS ript, s.estimate_cost_usd AS cost_usd ORDER BY s.ript DESC LIMIT 50"
+            )
+        elif sheet:
+            where_clause = _scope_predicates()
+            cypher = (
+                f'MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e:Equipment)-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}})'
+                f"{where_clause} "
+                f"RETURN s.request_id AS request_id, e.tag AS tag, sh.number AS sheet, s.title AS title, "
+                f"s.mandatory AS mandatory, s.ript AS ript ORDER BY s.ript DESC LIMIT 50"
+            )
+        else:
+            where_clause = _scope_predicates()
+            cypher = (
+                f"MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e:Equipment){where_clause} "
+                f"RETURN s.request_id AS request_id, e.tag AS tag, s.title AS title, s.mandatory AS mandatory, "
+                f"s.ript AS ript, s.estimate_cost_usd AS cost_usd ORDER BY s.ript DESC LIMIT 50"
+            )
     elif env:
         cypher = (
             f'MATCH (env:IsolationEnvelope {{id: "{env}"}})-[:CONTAINS]->(e:Equipment) '
@@ -931,40 +1053,6 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
             f'MATCH (env:IsolationEnvelope)-[:SPANS_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
             f"RETURN env.id AS envelope, env.name AS name, sh.number AS sheet ORDER BY env.id LIMIT 50"
         )
-    elif any(k in ql for k in ("work request", "scope", "ript", "job", "mandatory", "cost", "hour")):
-        if eq:
-            cypher = (
-                f'MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e:Equipment {{tag: "{eq}"}}) '
-                f"RETURN s.request_id AS request_id, e.tag AS tag, s.title AS title, s.ript AS ript, "
-                f"s.estimate_hours AS hours, s.estimate_cost_usd AS cost_usd ORDER BY s.ript DESC LIMIT 50"
-            )
-        elif area:
-            ript_and = f" AND s.ript >= {ript}" if ript is not None else ""
-            cypher = (
-                f'MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e:Equipment) WHERE e.area = "{area}"{ript_and} '
-                f"RETURN s.request_id AS request_id, e.tag AS tag, e.area AS area, s.title AS title, "
-                f"s.ript AS ript, s.estimate_cost_usd AS cost_usd ORDER BY s.ript DESC LIMIT 50"
-            )
-        elif sheet:
-            ript_where = f" WHERE s.ript >= {ript}" if ript is not None else ""
-            cypher = (
-                f'MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e:Equipment)-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}})'
-                f"{ript_where} "
-                f"RETURN s.request_id AS request_id, e.tag AS tag, sh.number AS sheet, s.title AS title, "
-                f"s.ript AS ript ORDER BY s.ript DESC LIMIT 50"
-            )
-        elif ript is not None:
-            cypher = (
-                f"MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e:Equipment) WHERE s.ript >= {ript} "
-                f"RETURN s.request_id AS request_id, e.tag AS tag, s.title AS title, s.ript AS ript, "
-                f"s.estimate_cost_usd AS cost_usd ORDER BY s.ript DESC LIMIT 50"
-            )
-        else:
-            cypher = (
-                "MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e:Equipment) "
-                "RETURN s.request_id AS request_id, e.tag AS tag, s.title AS title, s.ript AS ript, "
-                "s.estimate_cost_usd AS cost_usd ORDER BY s.ript DESC LIMIT 50"
-            )
     elif sheet:
         cypher = (
             f'MATCH (e:Equipment)-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
@@ -1023,7 +1111,7 @@ def generate_adhoc_cypher(
     if len(q_clean) < 3:
         raise ValueError("Question must be at least 3 characters.")
 
-    def _local_result(fallback_reason: str | None = None) -> dict[str, Any]:
+    def _local_result(fallback_note: str | None = None) -> dict[str, Any]:
         local_cypher, local_err = translate_text_to_cypher_local(q_clean)
         if local_cypher:
             return {
@@ -1033,6 +1121,7 @@ def generate_adhoc_cypher(
                 "ai_required": False,
                 "cached": False,
                 "source": "local_deterministic",
+                "fallback_note": fallback_note,
                 "execution_target": "browser_relate_wasm",
                 "model": None,
                 "rejected_reason": None,
@@ -1043,9 +1132,10 @@ def generate_adhoc_cypher(
             "validated": False,
             "ai_required": False,
             "source": None,
+            "fallback_note": fallback_note,
             "execution_target": "browser_relate_wasm",
             "model": None,
-            "rejected_reason": local_err or fallback_reason,
+            "rejected_reason": local_err or fallback_note,
         }
 
     if not allow_external_ai:
@@ -1057,6 +1147,7 @@ def generate_adhoc_cypher(
             "validated": False,
             "ai_required": True,
             "source": None,
+            "fallback_note": None,
             "execution_target": "browser_relate_wasm",
             "model": None,
             "rejected_reason": "External AI is disabled for this scenario. Enable external AI in TAR Controls or use the built-in quick queries.",
@@ -1072,6 +1163,7 @@ def generate_adhoc_cypher(
             "validated": False,
             "ai_required": True,
             "source": None,
+            "fallback_note": None,
             "execution_target": "browser_relate_wasm",
             "model": None,
             "rejected_reason": "External AI chat endpoint is not fully configured (requires DECIDER_API_KEY, DECIDER_CHAT_URL, and REASON_MODEL).",
@@ -1099,13 +1191,14 @@ def generate_adhoc_cypher(
     )
     if not raw_text:
         if allow_local_fallback:
-            return _local_result("External AI did not return a query (transient error or rate limit).")
+            return _local_result("External AI was temporarily unavailable; used the local deterministic translator.")
         return {
             "question": q_clean,
             "cypher": None,
             "validated": False,
             "ai_required": False,
             "source": None,
+            "fallback_note": None,
             "execution_target": "browser_relate_wasm",
             "model": "external-chat-model",
             "rejected_reason": "External AI did not return a query (transient error or rate limit).",
@@ -1120,6 +1213,7 @@ def generate_adhoc_cypher(
             "validated": False,
             "ai_required": False,
             "source": None,
+            "fallback_note": None,
             "execution_target": "browser_relate_wasm",
             "model": "external-chat-model",
             "rejected_reason": f"Generated query failed read-only safety validation: {exc}",
@@ -1135,6 +1229,7 @@ def generate_adhoc_cypher(
         "ai_required": False,
         "cached": from_cache,
         "source": "external_ai",
+        "fallback_note": None,
         "execution_target": "browser_relate_wasm",
         "model": "external-chat-model",
         "rejected_reason": None,

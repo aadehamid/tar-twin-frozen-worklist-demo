@@ -584,6 +584,7 @@ export interface AdhocCypherResponse {
   ai_required: boolean;
   cached?: boolean;
   source?: "external_ai" | "local_deterministic" | null;
+  fallback_note?: string | null;
   execution_target: string;
   model: string | null;
   rejected_reason: string | null;

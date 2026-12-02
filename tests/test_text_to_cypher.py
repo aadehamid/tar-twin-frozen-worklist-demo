@@ -62,9 +62,24 @@ def _make_stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     return twin
 
 
+def _run_relate(relate_bin: str, db_file: Path, cypher: str) -> list[dict]:
+    q_res = subprocess.run(
+        [relate_bin, "query", "--database", str(db_file), "--format", "json", cypher],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert q_res.returncode == 0, f"Relate failed:\n{cypher}\n{q_res.stderr}"
+    payload = json.loads(q_res.stdout)
+    rows = payload.get("data", payload.get("rows")) if isinstance(payload, dict) else payload
+    assert isinstance(rows, list), f"Unexpected Relate output: {payload!r}"
+    return rows
+
+
 def test_schema_prompt_matches_relate_scope_properties() -> None:
-    """UNIT5A_RELATE_SCHEMA must not advertise properties absent from ScopeItem in Relate WASM."""
-    assert "mandatory (bool)" not in UNIT5A_RELATE_SCHEMA
+    """UNIT5A_RELATE_SCHEMA accurately documents ScopeItem mandatory (bool) and RIPT range 8..25."""
+    assert "mandatory (bool)" in UNIT5A_RELATE_SCHEMA
+    assert "ript (int 8..25)" in UNIT5A_RELATE_SCHEMA
     assert "CONNECTS_TO_SHEET" in UNIT5A_RELATE_SCHEMA
     assert "DOCUMENTS_SHEET" in UNIT5A_RELATE_SCHEMA
     assert "SPANS_SHEET" in UNIT5A_RELATE_SCHEMA
@@ -73,38 +88,50 @@ def test_schema_prompt_matches_relate_scope_properties() -> None:
 def test_local_text_to_cypher_covers_unit5a_intents_and_executes_in_relate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Every showcase + Unit 5A local Text-to-Cypher intent produces valid read-only Cypher returning real rows."""
+    """Supported Unit 5A prompts preserve every constraint, validate read-only, and match real Relate data."""
     twin = _make_stack(tmp_path, monkeypatch)
     cypher_resp = twin.get("/api/v1/graph/export.cypher?exercise_id=EX-DEMO")
     assert cypher_resp.status_code == 200
     export_script = cypher_resp.text
+    assert "mandatory: true" in export_script and "mandatory: false" in export_script
 
-    prompts = [
-        ("Show all boundary valves on ENV-510-02", "BOUNDED_BY"),
-        ("Which P&ID sheets connect to 510-PID-002 via off-page connectors?", "CONNECTS_TO_SHEET"),
-        ("List PSVs protecting equipment on 510-PID-002", "ReliefValve"),
-        ("Which supporting documents reference 510-PID-002?", "DOCUMENTS_SHEET"),
-        ("Show work requests with RIPT >= 20 inside ENV-510-02", "s.ript >= 20"),
-        ("Which Unit 5A equipment tags in isolation envelope ENV-510-02 have mandatory work requests with RIPT score 20 or higher?", "s.ript >= 20"),
-        ("Show work requests to remove blinds on ENV-510-02", "IsolationEnvelope"),
-        ("List instruments measuring E-5101B", "MEASURES"),
-        ("What equipment is in area 510-C?", "510-C"),
-        ("Show all exchangers in Unit 5A", "Exchanger"),
-        ("Which isolation envelopes span 510-PID-002?", "SPANS_SHEET"),
-        ("Show equipment on 510-PID-002", "ON_SHEET"),
-        ("What envelopes contain E-5101B?", "E-5101B"),
+    prompts: list[tuple[str, list[str]]] = [
+        ("Show all boundary valves on ENV-510-02", ["BOUNDED_BY", "ENV-510-02"]),
+        ("Which P&ID sheets connect to 510-PID-002 via off-page connectors?", ["CONNECTS_TO_SHEET", "510-PID-002"]),
+        ("List PSVs protecting equipment on 510-PID-002", ["ReliefValve", "510-PID-002"]),
+        ("Which supporting documents reference 510-PID-002?", ["DOCUMENTS_SHEET", "510-PID-002"]),
+        ("Show work requests with RIPT >= 20 inside ENV-510-02", ["ENV-510-02", "s.ript >= 20"]),
+        ("Show work requests with RIPT greater than 20 inside ENV-510-02", ["ENV-510-02", "s.ript > 20"]),
+        (
+            "Which Unit 5A equipment tags in isolation envelope ENV-510-02 have mandatory work requests with RIPT score 20 or higher?",
+            ["ENV-510-02", "s.mandatory = true", "s.ript >= 20"],
+        ),
+        ("List work requests on R-5101 with RIPT at least 18", ["R-5101", "s.ript >= 18"]),
+        ("Show work requests to remove blinds on ENV-510-02", ["IsolationEnvelope", "ENV-510-02"]),
+        ("List instruments measuring E-5101B", ["MEASURES", "E-5101B"]),
+        ("What equipment is in area 510-C?", ["510-C"]),
+        ("Show all exchangers in Unit 5A", ["Exchanger"]),
+        ("Which isolation envelopes span 510-PID-002?", ["SPANS_SHEET", "510-PID-002"]),
+        ("Show equipment on 510-PID-002", ["ON_SHEET", "510-PID-002"]),
+        ("What envelopes contain E-5101B?", ["E-5101B"]),
     ]
 
     translated: list[tuple[str, str]] = []
-    for question, expected_token in prompts:
+    for question, expected_tokens in prompts:
         cypher, err = translate_text_to_cypher_local(question)
         assert err is None, f"Unexpected local error for {question!r}: {err}"
         assert cypher is not None
-        assert expected_token in cypher, f"Expected {expected_token!r} in {cypher!r}"
-        # Re-validating must be idempotent and enforce LIMIT <= 100
+        for tok in expected_tokens:
+            assert tok in cypher, f"Expected {tok!r} in {cypher!r} for {question!r}"
         assert validate_readonly_cypher(cypher) == cypher
         assert "LIMIT 50" in cypher
         translated.append((question, cypher))
+
+    # Out-of-range RIPT threshold must NOT be silently clamped to 25
+    c_over30, err_over30 = translate_text_to_cypher_local("Show scope in ENV-510-02 with RIPT >= 30")
+    assert err_over30 is None and c_over30 is not None
+    assert "s.ript >= 30" in c_over30
+    assert "s.ript >= 25" not in c_over30
 
     relate_bin = shutil.which("relate")
     if relate_bin:
@@ -119,23 +146,30 @@ def test_local_text_to_cypher_covers_unit5a_intents_and_executes_in_relate(
         assert load_res.returncode == 0, f"relate load failed: {load_res.stderr}"
 
         for question, cypher in translated:
-            q_res = subprocess.run(
-                [relate_bin, "query", "--database", str(db_file), "--format", "json", cypher],
-                text=True,
-                capture_output=True,
-                check=False,
-            )
-            assert q_res.returncode == 0, f"Relate failed for {question!r}:\n{cypher}\n{q_res.stderr}"
-            payload = json.loads(q_res.stdout)
-            rows = payload.get("data", payload.get("rows")) if isinstance(payload, dict) else payload
-            assert isinstance(rows, list) and len(rows) > 0, (
-                f"Expected >= 1 real Unit 5A row for {question!r}, got {payload!r}\nCypher: {cypher}"
-            )
+            rows = _run_relate(relate_bin, db_file, cypher)
+            assert len(rows) > 0, f"Expected >= 1 real Unit 5A row for {question!r}\nCypher: {cypher}"
+
+        # Sample 5 mandatory + RIPT >= 20 query returns ONLY mandatory rows with ript >= 20
+        sample5_cypher = dict(translated)[
+            "Which Unit 5A equipment tags in isolation envelope ENV-510-02 have mandatory work requests with RIPT score 20 or higher?"
+        ]
+        s5_rows = _run_relate(relate_bin, db_file, sample5_cypher)
+        assert len(s5_rows) > 0
+        assert all(r.get("mandatory") is True and int(r.get("ript", 0)) >= 20 for r in s5_rows)
+
+        # Strict '>' returns only rows strictly > 20
+        gt20_cypher = dict(translated)["Show work requests with RIPT greater than 20 inside ENV-510-02"]
+        gt20_rows = _run_relate(relate_bin, db_file, gt20_cypher)
+        assert len(gt20_rows) > 0
+        assert all(int(r.get("ript", 0)) > 20 for r in gt20_rows)
+
+        # Out-of-range RIPT >= 30 truthfully returns 0 rows (never silently clamped to 25)
+        assert _run_relate(relate_bin, db_file, c_over30) == []
 
 
-def test_local_text_to_cypher_blocks_mutation_prompts() -> None:
-    """Mutation or DDL prompts fail closed with zero Cypher returned."""
-    unsafe_prompts = [
+def test_local_text_to_cypher_fails_closed_on_mutations_and_unmappable_constraints() -> None:
+    """Mutations, unparseable RIPT filters, and unsupported qualifiers fail closed instead of dropping filters."""
+    mutation_prompts = [
         "Delete all equipment nodes",
         "Please delete all valves in Unit 5A",
         "DROP all valves",
@@ -143,22 +177,33 @@ def test_local_text_to_cypher_blocks_mutation_prompts() -> None:
         "MERGE (n:Equipment {tag: 'X'})",
         "Can you detach delete every node?",
     ]
-    for prompt in unsafe_prompts:
+    for prompt in mutation_prompts:
         cypher, err = translate_text_to_cypher_local(prompt)
         assert cypher is None, f"Unsafe prompt should have been blocked: {prompt!r} -> {cypher!r}"
         assert err and "read-only" in err.lower()
+
+    unmappable_prompts = [
+        "Which equipment in ENV-510-02 needs a valve overhaul?",
+        "Show scope in ENV-510-02 with RIPT greater than",
+        "Show scope items with cost over $500000 in ENV-510-02",
+        "Which scope items in ENV-510-02 need a bundle pull?",
+    ]
+    for prompt in unmappable_prompts:
+        cypher, err = translate_text_to_cypher_local(prompt)
+        assert cypher is None, f"Unsupported constraint should fail closed, not misroute: {prompt!r} -> {cypher!r}"
+        assert err
 
 
 def test_adhoc_cypher_priority_external_ai_offline_fallback_and_no_model_leak(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify live external AI priority, redacted model label, offline fallback, and fail-closed safety."""
+    """Verify live external AI priority, redacted model label, honest fallback_note, and fail-closed safety."""
     import twin.matcher as m
 
     m.clear_ai_cache()
     twin = _make_stack(tmp_path, monkeypatch)
 
-    # 1. Offline (no API key) with allow_local_fallback=True runs local deterministic translator with 0 HTTP calls
+    # 1. Unconfigured external AI + allow_local_fallback=True runs local translator with 0 HTTP calls
     monkeypatch.delenv("DECIDER_API_KEY", raising=False)
     monkeypatch.delenv("DECIDER_CHAT_URL", raising=False)
     monkeypatch.delenv("REASON_MODEL", raising=False)
@@ -167,7 +212,7 @@ def test_adhoc_cypher_priority_external_ai_offline_fallback_and_no_model_leak(
 
     def boom_post(*args, **kwargs):
         http_calls["n"] += 1
-        raise AssertionError("No HTTP call should occur when offline")
+        raise AssertionError("No HTTP call should occur when external AI is unconfigured")
 
     monkeypatch.setattr(m.httpx, "post", boom_post)
 
@@ -184,6 +229,7 @@ def test_adhoc_cypher_priority_external_ai_offline_fallback_and_no_model_leak(
     d_local = r_local.json()
     assert d_local["validated"] is True
     assert d_local["source"] == "local_deterministic"
+    assert d_local["fallback_note"] is None
     assert d_local["model"] is None
     assert "BOUNDED_BY" in d_local["cypher"]
     assert http_calls["n"] == 0
@@ -220,12 +266,13 @@ def test_adhoc_cypher_priority_external_ai_offline_fallback_and_no_model_leak(
     d_ext = r_ext.json()
     assert d_ext["validated"] is True
     assert d_ext["source"] == "external_ai"
+    assert d_ext["fallback_note"] is None
     assert d_ext["model"] == "external-chat-model"
     assert "private-vendor" not in json.dumps(d_ext)
     assert "secret-chat-model" not in json.dumps(d_ext)
     assert http_calls["n"] == 1
 
-    # 3. Transient external AI outage + allow_local_fallback=True -> falls back cleanly to local translator
+    # 3. Transient external AI outage + allow_local_fallback=True -> falls back cleanly with honest fallback_note
     ai_reply["status"] = 503
     r_fb = twin.post(
         "/api/v1/explore/adhoc-cypher",
@@ -240,6 +287,7 @@ def test_adhoc_cypher_priority_external_ai_offline_fallback_and_no_model_leak(
     d_fb = r_fb.json()
     assert d_fb["validated"] is True
     assert d_fb["source"] == "local_deterministic"
+    assert d_fb["fallback_note"] and "temporarily unavailable" in d_fb["fallback_note"]
     assert "ReliefValve" in d_fb["cypher"]
 
     # 4. Unsafe write Cypher returned by external AI must STILL fail closed even with allow_local_fallback=True
@@ -268,5 +316,6 @@ def test_frontend_exposes_interactive_text_to_cypher_showcase() -> None:
     assert "Text-to-Cypher" in graph_src
     assert "Run Text-to-Cypher" in graph_src
     assert "External AI Text-to-Cypher" in graph_src
-    assert "Local Text-to-Cypher (offline)" in graph_src
+    assert "Local Text-to-Cypher (fallback)" in graph_src
+    assert "Read-only syntax checked" in graph_src
     assert "allow_local_fallback" in api_src
