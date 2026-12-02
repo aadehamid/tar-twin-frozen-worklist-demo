@@ -122,13 +122,26 @@ def test_homepage_and_walkthrough_cover_ppc_physics_and_formal_verification() ->
     assert "<details" in landing and "Governing equations" in landing
     assert landing.index("Pearland Petroleum Corporation (PPC)") < landing.index("Launch Applications")
     assert landing.index("Unit 5A Diesel Hydrotreater Turnaround") < landing.index("Launch Applications")
-    # Homepage KPI strip matches exact scenario counts
-    assert f"{lpo['planned_duration_days']}-day outage" in landing
+    # Homepage KPI strip and story card match exact scenario counts with context (never bare digits)
+    n_days = lpo["planned_duration_days"]
+    n_wrs = len(work_reqs)
+    n_groups = len(ALLOWED_SOURCE_GROUPS)
+    assert f"{n_days}-day outage" in landing
     assert f"{budget_m} target" in landing
-    assert f"{len(work_reqs)} work requests" in landing
+    assert f"{n_wrs} work requests" in landing
+    assert f"{n_groups} discipline teams" in landing
     assert f"{len(eq_master['major_equipment'])} major assets" in landing
     assert f"{len(scfg['sheets'])} P&amp;IDs" in landing
     assert f"{len(envelopes_data['envelopes'])} envelopes" in landing
+
+    wt_md = _read_lf_text(WALKTHROUGH_MD)
+    wt_html = _read_lf_text(WALKTHROUGH_HTML)
+    assert f"`{n_days}`-day, `{budget_m}` turnaround" in wt_md
+    assert f"`{n_groups}` discipline teams" in wt_md
+    assert f"`{n_wrs}` candidate work requests" in wt_md
+    assert f"<code>{n_days}</code>-day, <code>{budget_m}</code> turnaround" in wt_html
+    assert f"<code>{n_groups}</code> discipline teams" in wt_html
+    assert f"<code>{n_wrs}</code> free-text candidate work requests" in wt_html
 
     # Verify numbers directly against process-basis.json, scenario-config.json, and real files in specs/
     assert (REPO_ROOT / "specs" / "worklist.qnt").is_file()
@@ -153,15 +166,12 @@ def test_homepage_and_walkthrough_cover_ppc_physics_and_formal_verification() ->
         f"${lpo['ppc_lp_lpo_usd_per_day']:,}/day",
         f"${lpo['ppc_lp_baseline_margin_usd_day']:,}/day",
         f"${lpo['ppc_lp_u5a_outage_margin_usd_day']:,}/day",
-        budget_m,
-        str(lpo["planned_duration_days"]),
-        str(len(work_reqs)),
-        str(len(ALLOWED_SOURCE_GROUPS)),
         "EQ-02",
         "EQ-07",
         "Pyomo + HiGHS",
         "Quint",
         "Apalache",
+        "Model-checks workflow invariants",
         "SHACL",
         "pyshacl",
         "pyDEXPI",
@@ -178,6 +188,8 @@ def test_homepage_and_walkthrough_cover_ppc_physics_and_formal_verification() ->
         text = _read_lf_text(path)
         missing = [tok for tok in shared_tokens if tok not in text]
         assert not missing, f"{path.name} missing PPC physics/verification tokens: {missing}"
+        assert "Formally proves" not in text, f"{path.name} must describe Quint as bounded model checking, not a proof"
+        assert "continuous formal verification" not in text, f"{path.name} must not overstate CI model-checker wiring"
 
 
 def test_walkthrough_covers_all_eight_chapters_and_verified_facts() -> None:

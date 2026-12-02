@@ -15,7 +15,7 @@ Want to practice hands-on by switching roles and entering new data? Open the com
 
 ### How PPC stays physically and formally consistent
 
-**Pearland Petroleum Corporation (PPC)** is an executable synthetic refinery world model built on closed process physics and continuous formal verification rather than disconnected mock tables. Every equipment tag, P&ID connection, isolation boundary, operating limit, and financial driver is validated automatically so drawings, blind lists, emails, and work requests stay consistent as data changes.
+**Pearland Petroleum Corporation (PPC)** is an executable synthetic refinery world model built on closed process physics and layered verification rather than disconnected mock tables. Every equipment tag, P&ID connection, isolation boundary, operating limit, and financial driver is checked by ontology shapes, engineering schemas, and property tests in CI, paired with bounded formal workflow specs so drawings, blind lists, emails, and work requests stay consistent as data changes.
 
 Three governing equations drive the Unit `5A` Diesel Hydrotreater turnaround scenario (`jobs/scenario/physics.py`):
 
@@ -29,15 +29,15 @@ Three governing equations drive the Unit `5A` Diesel Hydrotreater turnaround sce
    - *What it means:* Each day Unit `5A` stays offline costs Pearland Refinery A nearly `$1.98M/day` in lost ULSD margin, anchoring critical-path scope and DRB cut-line trade-offs.
    - *References:* R. E. Maples, *Petroleum Refinery Process Economics*, 2nd ed. (PennWell, 2000); [Pyomo](https://www.pyomo.org/) and [HiGHS](https://highs.dev/).
 
-Formal verification and validation libraries enforced in this repository (`docs/verification.md`):
+Formal verification and validation libraries used in this repository (`docs/verification.md`):
 
-- **[Quint](https://quint-lang.org/) (TLA, checked with Apalache & TLC):** Formally models IMPACT Web, the Digital Twin, sync windows, human review, freeze lock, and post-freeze change logs (`specs/worklist.qnt`, `specs/planning_mode.qnt`), proving invariants such as *Baseline fixed*, *Freeze is exact*, *Nothing missed*, and *Humans decide*.
-- **[W3C SHACL](https://www.w3.org/TR/shacl/) (`pyshacl`, `rdflib`, Neo4j `n10s`) & [pyDEXPI](https://dexpi.org/):** Enforces plant topology, PSV relief paths, closed isolation envelopes (`specs/shapes.ttl`), and round-trip DEXPI 2.0.1 P&ID XML schemas on every load.
-- **[Hypothesis](https://hypothesis.readthedocs.io/) & Pydantic (plus Phase 0 Bend 2 / Lean cluster cost proof):** Property-tests cluster savings, cut-line feasibility, match-rate bounds, and sync idempotency across generated inputs.
+- **[Quint](https://quint-lang.org/) (TLA, checked with Apalache & TLC):** Model-checks workflow invariants (every reachable state up to a bounded trace) across IMPACT Web, the Digital Twin, sync windows, human review, freeze lock, and post-freeze change logs (`specs/worklist.qnt`, `specs/planning_mode.qnt`), covering *Baseline fixed*, *Freeze is exact*, *Nothing missed*, and *Humans decide*.
+- **[W3C SHACL](https://www.w3.org/TR/shacl/) (`pyshacl`, `rdflib`, Neo4j `n10s`) & `pyDEXPI` ([DEXPI 2.0.1](https://dexpi.org/)):** Enforces plant topology, PSV relief paths, closed isolation envelopes (`specs/shapes.ttl`), and round-trip P&ID XML schemas on every load.
+- **[Hypothesis](https://hypothesis.readthedocs.io/) & Pydantic (plus Phase 0 Bend 2 / Lean cluster cost proof):** Property-tests cluster savings, cut-line feasibility, match-rate bounds, and sync idempotency across generated inputs in CI.
 
 ### The turnaround demo (`TAR-5A-2028`)
 
-With Unit `5A` running at `42,000 BPSD` (`60,000 BPSD` nameplate) and reactor WABT nearing its `385.0 C` end-of-run limit, Pearland Refinery A is preparing a `28`-day, `$22M` turnaround (`TAR-5A-2028`). Six discipline teams have submitted `200` candidate work requests in free text, including field nicknames, duplicates, shared isolation setups, and wrong-unit traps. IMPACT Web and the Unit `5A` Digital Twin work together to turn that messy intake into an auditable `3.1` Frozen Work List and govern late post-freeze scope growth.
+With Unit `5A` running at `42,000 BPSD` (`60,000 BPSD` nameplate) and reactor WABT nearing its `385.0 C` end-of-run limit, Pearland Refinery A is preparing a `28`-day, `$22M` turnaround (`TAR-5A-2028`). `6` discipline teams have submitted `200` candidate work requests in free text, including field nicknames, duplicates, shared isolation setups, and wrong-unit traps. IMPACT Web and the Unit `5A` Digital Twin work together to turn that messy intake into an auditable `3.1` Frozen Work List and govern late post-freeze scope growth.
 
 ---
 
