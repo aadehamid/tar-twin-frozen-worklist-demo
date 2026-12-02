@@ -96,6 +96,53 @@ def test_user_guides_and_landing_pass_synthetic_filter_and_neutrality_guards() -
             assert match is None, f"{path.name} must stay vendor/host/consultancy-neutral; found '{match.group(0)}'"
 
 
+def test_homepage_and_walkthrough_cover_ppc_physics_and_formal_verification() -> None:
+    """Homepage (story-first + collapsible equations) and Walkthrough match process-basis.json and verification specs."""
+    basis = json.loads((REPO_ROOT / "data" / "scenario" / "process-basis.json").read_text(encoding="utf-8"))
+    cat = basis["catalyst_aging"]
+    lpo = basis["lpo_economics"]
+    feed = basis["feed"]
+    ulsd = basis["products"]["ulsd"]
+
+    landing = _read_lf_text(LANDING_HTML)
+    assert "\u2014" not in landing and "\u2013" not in landing
+    assert "<details" in landing and "Governing equations" in landing
+    assert landing.index("Pearland Petroleum Corporation (PPC)") < landing.index("Launch Applications")
+    assert landing.index("Unit 5A Diesel Hydrotreater Turnaround") < landing.index("Launch Applications")
+
+    # Verify numbers directly against data/scenario/process-basis.json and real files in specs/
+    assert (REPO_ROOT / "specs" / "worklist.qnt").is_file()
+    assert (REPO_ROOT / "specs" / "shapes.ttl").is_file()
+    shared_tokens = (
+        "Pearland Petroleum Corporation (PPC)",
+        cat["model_id"],
+        f"{cat['current_wabt_c']} C",
+        f"{cat['eor_wabt_c']} C",
+        f"{cat['sor_wabt_c']} C",
+        f"{cat['current_run_hours']:,}",
+        f"{int(feed['rate_bbl_day']):,} BPSD",
+        f"{int(feed['capacity_bbl_day']):,} BPSD",
+        f"{ulsd['sulfur_ppmw']} ppmw",
+        f"${lpo['ppc_lp_lpo_usd_per_day']:,}/day",
+        f"${lpo['ppc_lp_baseline_margin_usd_day']:,}/day",
+        f"${lpo['ppc_lp_u5a_outage_margin_usd_day']:,}/day",
+        "EQ-02",
+        "EQ-07",
+        "Pyomo + HiGHS",
+        "Quint",
+        "Apalache",
+        "SHACL",
+        "pyshacl",
+        "pyDEXPI",
+        "Hypothesis",
+        "Bend 2 / Lean",
+    )
+    for path in (LANDING_HTML, WALKTHROUGH_MD, WALKTHROUGH_HTML):
+        text = _read_lf_text(path)
+        missing = [tok for tok in shared_tokens if tok not in text]
+        assert not missing, f"{path.name} missing PPC physics/verification tokens: {missing}"
+
+
 def test_walkthrough_covers_all_eight_chapters_and_verified_facts() -> None:
     eval_report = json.loads((REPO_ROOT / "data" / "scenario" / "matcher-eval-report.json").read_text(encoding="utf-8"))
     modes = eval_report["comparison"]["modes"]

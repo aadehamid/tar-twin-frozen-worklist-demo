@@ -11,6 +11,33 @@ Want to practice hands-on by switching roles and entering new data? Open the com
 
 ---
 
+## Pearland Petroleum Corporation (PPC): Physics-Informed Refinery & Turnaround Context
+
+### How PPC stays physically and formally consistent
+
+**Pearland Petroleum Corporation (PPC)** is an executable synthetic refinery world model built on closed process physics and continuous formal verification rather than disconnected mock tables. Every equipment tag, P&ID connection, isolation boundary, operating limit, and financial driver is validated automatically so drawings, blind lists, emails, and work requests stay consistent as data changes.
+
+Three governing equations drive the Unit `5A` Diesel Hydrotreater turnaround scenario (`jobs/scenario/physics.py`):
+
+1. **Catalyst WABT aging (`WM-3`):** `WABT(t) = WABT_SOR + (t / 1000) * r_base * [1 + alpha * (S - S_ref) / S_ref]`
+   - *What it means:* As hydrotreating catalyst deactivates over run hours, operators raise reactor temperature to keep diesel sulfur on spec. Unit `5A` sits at `382.1 C` after `26,700` run hours (`335.0 C` start-of-run, `385.0 C` end-of-run limit), which sets the turnaround window.
+2. **Mass, sulfur, and chemical hydrogen balance (`EQ-02` & `EQ-07`):** `m_feed + m_H2 = m_ULSD + m_naphtha + m_sour_offgas` and `m_H2,chem = m_feed * (0.0045 * w_SRGO + 0.0160 * w_LCO)`
+   - *What it means:* Every ton of `85 wt%` SRGO and `15 wt%` LCO feed plus makeup hydrogen from Unit 6 SMR closes exactly to ULSD (`9.2 ppmw S` vs `< 15 ppmw` spec), wild naphtha, and H2S routed to Unit 9 SRU, keeping throughput, hydrogen supply, and sulfur limits physically consistent.
+3. **Refinery LP lost profit opportunity (`Pyomo + HiGHS`):** `LPO = Margin_base - Margin_U5A_offline = $1,979,059/day` (`$2,386,300/day` baseline vs `$407,240/day` offline)
+   - *What it means:* Each day Unit `5A` stays offline costs Pearland Refinery A nearly `$1.98M/day` in lost ULSD margin, anchoring critical-path scope and DRB cut-line trade-offs.
+
+Formal verification and validation libraries enforced in this repository (`docs/verification.md`):
+
+- **Quint (TLA, checked with Apalache & TLC):** Formally models IMPACT Web, the Digital Twin, sync windows, human review, freeze lock, and post-freeze change logs (`specs/worklist.qnt`, `specs/planning_mode.qnt`), proving invariants such as *Baseline fixed*, *Freeze is exact*, *Nothing missed*, and *Humans decide*.
+- **W3C SHACL (`pyshacl`, `rdflib`, Neo4j `n10s`) & `pyDEXPI`:** Enforces plant topology, PSV relief paths, closed isolation envelopes (`specs/shapes.ttl`), and round-trip DEXPI 2.0.1 P&ID XML schemas on every load.
+- **Hypothesis & Pydantic (plus Phase 0 Bend 2 / Lean cluster cost proof):** Property-tests cluster savings, cut-line feasibility, match-rate bounds, and sync idempotency across generated inputs.
+
+### The turnaround demo (`TAR-5A-2028`)
+
+With Unit `5A` running at `42,000 BPSD` (`60,000 BPSD` nameplate) and reactor WABT nearing its `385.0 C` end-of-run limit, Pearland Refinery A is preparing a `28`-day, `$22M` turnaround (`TAR-5A-2028`). Six discipline teams have submitted `200` candidate work requests in free text, including field nicknames, duplicates, shared isolation setups, and wrong-unit traps. IMPACT Web and the Unit `5A` Digital Twin work together to turn that messy intake into an auditable `3.1` Frozen Work List and govern late post-freeze scope growth.
+
+---
+
 ## Chapter 1: System Map, Roles & Full 3.1 Traceability Crosswalk
 
 ### Why two applications work together
