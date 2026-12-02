@@ -10,9 +10,24 @@ Need a screen-by-screen reference first? Open the [System Walkthrough Guide](wal
 
 You can play every turnaround role from a single browser session:
 - In the top bar of **IMPACT Web** or **Digital Twin**, open the role menu (**Active persona** or **Acting as role** for TAR Lead / Admin accounts).
-- Pick the stock persona listed at the top of each lab (`R. Fixed-Equip`, `S. Rotating`, `J. Planner`, `P. Review-Board`, `M. Turnaround`, `V. Observer`, `A. Facilitator`, or `Admin (All actions)`).
+- Pick any stock persona from the table below (six turnaround roles across `11` seeded personas).
 - **Practicing alongside colleagues?** Click **New sandbox** in the IMPACT Web top bar before starting Lab 1 to clone all `200` Unit `5A` work requests into a separate `EX-SANDBOX-*` copy. Your edits, role switches, and freeze stay separate from Live (`EX-DEMO`), and clicking **Open digital twin** carries your sandbox straight into the Twin.
 - Every button, permission rule, and audit log entry updates immediately.
+
+### Turnaround Roles & Responsibilities (Workshop 3.1 Coverage)
+
+All six Phase 3 / 3.1 Frozen Work List roles are modeled across `11` seeded personas:
+
+| Role | Seeded persona(s) | What this role does in TAR 3.1 | Key permissions & boundaries | Labs |
+|---|---|---|---|---|
+| **Source Group Lead** (`source_group`) | `R. Fixed-Equip` (Fixed Equipment), `S. Rotating` (Rotating), `K. Inspection` (Inspection / RBI / API 510/570/571), `D. Operations` (Operations & Isolation), `L. Projects` (Capital Projects / T-18 IFC), `T. Instrumentation` (Instrumentation & Controls) | Submits discipline scope into IMPACT Web, defends items at Challenge and DRB, and raises late post-freeze change requests for their discipline | Can create and edit work requests and raise post-freeze change requests for their own source group only; cannot make DRB final decisions, freeze the list, or approve change requests | Lab 1, Lab 6 |
+| **Turnaround Planner** (`planner`) | `J. Planner` | Screens requests at Fit-to-Frame, confirms ambiguous tag matches in the Twin, resolves duplicate pairs, validates shared scaffold/isolation bundles, prepares DRB cut-line options, and submits Twin write-through change requests | Can edit any candidate request pre-freeze, review Twin matches, save cut-line options, trigger `Sync now`, and submit delegated Twin change requests when write-through is on; cannot record DRB final decisions, freeze the list, or approve change requests | Lab 2, Lab 3, Lab 4, Lab 6, Lab 8 |
+| **DRB Member** (`drb_member`) | `P. Review-Board` | Represents the Scope Review / Decision Review Board; challenges discretionary work, compares cut-line scenarios, and records DRB recommendations | Can comment and record DRB recommendations (**Recommend accept** / **Recommend defer**) in IMPACT Web's Review queue; cannot record final DRB decisions, freeze the list, or edit candidate scope directly | Lab 4, Lab 5 |
+| **TAR Manager** (`ta_manager`) | `M. Turnaround` | Owns the turnaround work list; chairs Challenge and DRB, records final decisions, checks Cold Eyes readiness gates, locks the immutable Frozen Work List, and governs post-freeze scope growth | Can record final Accept/Defer decisions, toggle `Twin write-through` from the IMPACT Web top bar, click **Freeze work list**, and approve or reject post-freeze Change Requests; cannot reset scenarios or access `TAR Controls` | Lab 5, Lab 6 |
+| **Observer / Stakeholder** (`viewer`) | `V. Observer` | Read-only visibility across both apps for site leadership, steering committee, Cold Eyes reviewers, and audit observers | View-only across IMPACT Web and Digital Twin; cannot create sandboxes, edit scope, record decisions, or trigger sync | Any lab (read-only audit) |
+| **Facilitator / Admin** (`facilitator`) | `A. Facilitator` (shown as `A. Lead (TAR Lead / Admin)` in the persona menu) | Workshop and rehearsal operator; manages isolated exercises, advances governance clock stages, fires mid-planning injects, and resets or cleans up sandboxes | Exclusive access to **TAR Controls**, clock control, injects, scenario resets, and sandbox deletion (`HTTP 403` for non-admin accounts; protected by the Facilitator password on shared deployments). In planning rules, the facilitator orchestrates the exercise rather than owning scope decisions | Lab 7 |
+
+**Wave 2 execution roles (not separate logins in 3.1):** Downstream Phase 4 and 5 execution roles (such as **Turnaround Scheduler**, **Materials / Kitting Coordinator**, and **Field / Contractor Execution Lead**) are intentionally not split into separate roles yet because detailed job-pack authoring (`41-*`) and live execution schedule tracking (`42-*`) are Wave 2 deferred. During 3.1 scope freeze, their readiness checks are represented through `J. Planner`, `P. Review-Board`, and `V. Observer`.
 
 ---
 

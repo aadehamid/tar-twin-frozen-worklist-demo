@@ -163,7 +163,6 @@ def test_walkthrough_covers_all_eight_chapters_and_verified_facts() -> None:
         missing = [item for item in required if item not in text]
         assert not missing, f"{path.name} missing required walkthrough coverage: {missing}"
         assert "upload/review" not in text, f"{path.name} must not claim documents are uploadable"
-        assert "D. Operations" not in text, f"{path.name} must not list nonexistent stock role D. Operations"
         assert "7 abstentions" not in text, f"{path.name} must report 14 abstentions for Code only"
         assert "14` abstentions" in text or "<code>14</code> abstentions" in text, f"{path.name} must pin 14 abstentions"
         for bad_label in ("Explain with AI", "Save DRB option", "View on Plot plan", "Shared-setup clusters (16)"):
@@ -226,7 +225,6 @@ def test_workbook_covers_all_eight_labs_valid_samples_and_tar_controls() -> None
         text = _read_lf_text(path)
         missing = [item for item in required if item not in text]
         assert not missing, f"{path.name} missing required workbook coverage: {missing}"
-        assert "D. Operations" not in text, f"{path.name} must not list nonexistent stock role D. Operations"
         assert "reboiler E-5103" not in text and "E-5103 (reboiler" not in text, "E-5103 is stripper overhead condenser"
         for bad_label in ("Explain with AI", "Save DRB option", "View on Plot plan", "Shared-setup clusters (16)"):
             assert bad_label not in text, f"{path.name} uses nonexistent Twin UI label: {bad_label}"
@@ -378,3 +376,27 @@ def test_companions_served_on_direct_fastapi_origins_and_wired_into_compose(tmp_
     for rb in (RUNBOOK_MD, RUNBOOK_HTML):
         txt = _read_lf_text(rb)
         assert "walkthrough.html" in txt and "workbook.html" in txt
+
+
+def test_user_guides_document_all_seeded_roles_and_personas() -> None:
+    from impactweb.seed import DEMO_USERS
+
+    expected_emails = [email for _uid, email, _full_name, _role, _sg in DEMO_USERS]
+    expected_names = [full_name for _uid, _email, full_name, _role, _sg in DEMO_USERS]
+    expected_roles = sorted({role for _uid, _email, _name, role, _sg in DEMO_USERS})
+    assert len(expected_names) == 11
+    assert len(expected_roles) == 6
+
+    api_ts = _read_lf_text(REPO_ROOT / "apps" / "impactweb" / "frontend" / "src" / "api.ts")
+    for email in expected_emails:
+        assert f'email: "{email}"' in api_ts, f"DEMO_PERSONAS in api.ts missing seeded user {email!r}"
+
+    for path in USER_GUIDE_FILES:
+        text = _read_lf_text(path)
+        for full_name in expected_names:
+            assert full_name in text, f"{path.name} missing seeded persona {full_name!r}"
+        for role in expected_roles:
+            assert role in text, f"{path.name} missing seeded role code {role!r}"
+        assert "Wave 2" in text and "Turnaround Scheduler" in text, (
+            f"{path.name} should clarify Wave 2 deferred execution roles"
+        )
