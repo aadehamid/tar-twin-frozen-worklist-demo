@@ -63,7 +63,7 @@ The twin can only reach IMPACT Web through its public API, the same way it would
 
 Kept close to how a turnaround work list is managed, and deliberately limited where the real system is limited.
 
-- `exercise`: id, name, mode (demo or planning), starting fixture, clock step. Every table below carries `exercise_id`. Demo mode is one fixed exercise.
+- `exercise`: id, name, mode (demo or planning), starting fixture, clock step. Every table below carries `exercise_id`. Demo mode ships one fixed default exercise (`EX-DEMO`) alongside facilitator-created exercises and self-service `EX-SANDBOX-*` sandboxes.
 - `turnaround_event`: id, site, unit, name, planned start, duration days, freeze date, budget target.
 - `work_request`: id (for example `WR-5A-0147`), event id, title, description (free text), equipment text (free text, no tag lookup), driver (inspection, reliability, regulatory, capital, operations), source group, RIPT score, estimate hours by craft, estimate cost, status (candidate, screened out, accepted, rejected, deferred, deleted), version (raised on every edit, used for optimistic locking), decision reason, submitted at, updated at.
 - `review_decision`: request id, request version, stage (fit to frame, challenge, DRB), kind (recommendation or final), decision, reason, decided by, decided at. A decision goes stale when the request moves past its version.
