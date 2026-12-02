@@ -223,3 +223,25 @@ neo4j:IsolationEnvelopeShape a sh:NodeShape ;
     sh:class neo4j:Valve ;
     sh:nodeKind sh:IRI ;
   ] .
+
+# Supporting turnaround documents linked into P&ID and asset context.
+neo4j:DocumentShape a sh:NodeShape ;
+  sh:targetClass neo4j:Document ;
+  sh:property [
+    sh:path neo4j:id ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype xsd:string ;
+  ] ;
+  sh:property [
+    sh:path neo4j:filename ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype xsd:string ;
+  ] ;
+  sh:property [
+    sh:path neo4j:doc_type ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype xsd:string ;
+  ] .

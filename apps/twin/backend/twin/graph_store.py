@@ -34,6 +34,7 @@ ALLOWED_NODE_LABELS: frozenset[str] = frozenset(
         "OffPageConnector",
         "PipeTee",
         "PidSheet",
+        "Document",
         "Area",
         "PlotPosition",
         "PlotPlanMeta",
@@ -64,6 +65,11 @@ ALLOWED_NODE_LABELS: frozenset[str] = frozenset(
 ALLOWED_REL_TYPES: frozenset[str] = frozenset(
     {
         "ON_SHEET",
+        "CONTINUES_ON_SHEET",
+        "CONNECTS_TO_SHEET",
+        "SPANS_SHEET",
+        "DOCUMENTS_ASSET",
+        "DOCUMENTS_SHEET",
         "LOCATED_IN",
         "POSITIONED_AT",
         "HAS_NOZZLE",
@@ -208,6 +214,7 @@ class MemoryPlantStore:
             "psv_count": sum(1 for n in nodes if "ReliefValve" in n["labels"]),
             "instrument_count": sum(1 for n in nodes if "Instrument" in n["labels"]),
             "piping_segment_count": sum(1 for n in nodes if "PipingSegment" in n["labels"]),
+            "document_count": sum(1 for n in nodes if "Document" in n["labels"]),
             "node_count": len(nodes),
             "relationship_count": len(rels),
             "guard_ready": self.guard_ready(),

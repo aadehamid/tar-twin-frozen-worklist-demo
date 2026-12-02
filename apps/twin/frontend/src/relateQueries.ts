@@ -1,7 +1,11 @@
 // Named read-only Cypher queries for the in-browser Relate WASM worker.
 // The worker executes ONLY these queries with validated string parameters; arbitrary Cypher is refused.
 
-export type NamedQueryId = "work_request_chain" | "equipment_neighborhood" | "envelope_subgraph";
+export type NamedQueryId =
+  | "work_request_chain"
+  | "equipment_neighborhood"
+  | "envelope_subgraph"
+  | "pid_sheet_context";
 
 export interface NamedQueryDef {
   id: NamedQueryId;
@@ -17,17 +21,19 @@ export const NAMED_QUERIES: Record<NamedQueryId, NamedQueryDef> = {
     label: "Work request to isolation envelope",
     params: ["request_id"],
     displayCypher: `MATCH (s:ScopeItem {request_id: $request_id})-[:RESOLVES_TO]->(e:Equipment)
+OPTIONAL MATCH (e)-[:ON_SHEET]->(sh:PidSheet)
 OPTIONAL MATCH (e)-[:HAS_NOZZLE]->(nz:Nozzle)
 OPTIONAL MATCH (env:IsolationEnvelope)-[:CONTAINS]->(e)
 OPTIONAL MATCH (env)-[:BOUNDED_BY]->(v:Valve)
 OPTIONAL MATCH (env)-[:CONTAINS]->(peer:Equipment)<-[:RESOLVES_TO]-(o:ScopeItem)
-RETURN s, e, nz, env, v, peer, o`,
+RETURN s, e, sh, nz, env, v, peer, o`,
     statements: [
       "MATCH (s:ScopeItem {request_id: $request_id})-[:RESOLVES_TO]->(e:Equipment) RETURN s.request_id AS request_id, s.title AS title, s.area AS area, e.tag AS tag, e.description AS description, e.sheet AS sheet",
       "MATCH (s:ScopeItem {request_id: $request_id})-[:RESOLVES_TO]->(e:Equipment)-[:HAS_NOZZLE]->(nz:Nozzle) RETURN DISTINCT nz.sub_tag AS sub_tag",
       "MATCH (s:ScopeItem {request_id: $request_id})-[:RESOLVES_TO]->(e:Equipment)<-[:CONTAINS]-(env:IsolationEnvelope) RETURN DISTINCT env.id AS env_id, env.name AS env_name",
       "MATCH (s:ScopeItem {request_id: $request_id})-[:RESOLVES_TO]->(e:Equipment)<-[:CONTAINS]-(env:IsolationEnvelope)-[:BOUNDED_BY]->(v:Valve) RETURN DISTINCT env.id AS env_id, v.tag AS valve_tag",
       "MATCH (s:ScopeItem {request_id: $request_id})-[:RESOLVES_TO]->(e:Equipment)<-[:CONTAINS]-(env:IsolationEnvelope)-[:CONTAINS]->(peer:Equipment)<-[:RESOLVES_TO]-(o:ScopeItem) WHERE o.request_id <> s.request_id RETURN DISTINCT peer.tag AS peer_tag, o.request_id AS peer_request, o.title AS peer_title",
+      "MATCH (s:ScopeItem {request_id: $request_id})-[:RESOLVES_TO]->(e:Equipment)-[:ON_SHEET]->(sh:PidSheet) RETURN DISTINCT sh.number AS sheet_number, sh.title AS sheet_title",
     ],
   },
   equipment_neighborhood: {
@@ -35,11 +41,13 @@ RETURN s, e, nz, env, v, peer, o`,
     label: "Equipment isolation and scope neighborhood",
     params: ["tag"],
     displayCypher: `MATCH (e:Equipment {tag: $tag})
+OPTIONAL MATCH (e)-[:ON_SHEET]->(sh:PidSheet)
+OPTIONAL MATCH (d:Document)-[:DOCUMENTS_ASSET]->(e)
 OPTIONAL MATCH (e)-[:HAS_NOZZLE]->(nz:Nozzle)
 OPTIONAL MATCH (env:IsolationEnvelope)-[:CONTAINS]->(e)
 OPTIONAL MATCH (env)-[:BOUNDED_BY]->(v:Valve)
 OPTIONAL MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e)
-RETURN e, nz, env, v, s`,
+RETURN e, sh, d, nz, env, v, s`,
     statements: [
       "MATCH (e:Equipment {tag: $tag}) RETURN e.tag AS tag, e.description AS description, e.area AS area, e.sheet AS sheet, e.equipment_class AS equipment_class",
       "MATCH (e:Equipment {tag: $tag})-[:HAS_NOZZLE]->(nz:Nozzle) RETURN DISTINCT nz.sub_tag AS sub_tag",
@@ -47,6 +55,8 @@ RETURN e, nz, env, v, s`,
       "MATCH (env:IsolationEnvelope)-[:CONTAINS]->(e:Equipment {tag: $tag}), (env)-[:BOUNDED_BY]->(v:Valve) RETURN DISTINCT env.id AS env_id, v.tag AS valve_tag",
       "MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e:Equipment {tag: $tag}) RETURN s.request_id AS request_id, s.title AS title, s.ript AS ript, s.estimate_hours AS hours",
       "MATCH (e:Equipment {tag: $tag})<-[:CONTAINS]-(env:IsolationEnvelope)-[:CONTAINS]->(peer:Equipment) WHERE peer.tag <> $tag RETURN DISTINCT env.id AS env_id, peer.tag AS peer_tag, peer.description AS peer_desc",
+      "MATCH (e:Equipment {tag: $tag})-[:ON_SHEET]->(sh:PidSheet) RETURN DISTINCT sh.number AS sheet_number, sh.title AS sheet_title",
+      "MATCH (d:Document)-[:DOCUMENTS_ASSET]->(e:Equipment {tag: $tag}) RETURN DISTINCT d.id AS doc_id, d.title AS doc_title, d.doc_type AS doc_type",
     ],
   },
   envelope_subgraph: {
@@ -61,6 +71,28 @@ RETURN env, e, v, s`,
       "MATCH (env:IsolationEnvelope {id: $envelope_id})-[:CONTAINS]->(e:Equipment) RETURN env.id AS env_id, env.name AS env_name, e.tag AS tag, e.description AS description, e.area AS area, e.sheet AS sheet",
       "MATCH (env:IsolationEnvelope {id: $envelope_id})-[:BOUNDED_BY]->(v:Valve) RETURN DISTINCT v.tag AS valve_tag",
       "MATCH (env:IsolationEnvelope {id: $envelope_id})-[:CONTAINS]->(e:Equipment)<-[:RESOLVES_TO]-(s:ScopeItem) RETURN e.tag AS tag, s.request_id AS request_id, s.title AS title, s.estimate_hours AS hours",
+    ],
+  },
+  pid_sheet_context: {
+    id: "pid_sheet_context",
+    label: "P&ID sheet context (assets, envelopes, peer sheets, docs)",
+    params: ["sheet"],
+    displayCypher: `MATCH (sh:PidSheet {number: $sheet})
+OPTIONAL MATCH (e:Equipment)-[:ON_SHEET]->(sh)
+OPTIONAL MATCH (env:IsolationEnvelope)-[:SPANS_SHEET]->(sh)
+OPTIONAL MATCH (sh)-[c:CONNECTS_TO_SHEET]->(peer:PidSheet)
+OPTIONAL MATCH (d:Document)-[:DOCUMENTS_SHEET]->(sh)
+OPTIONAL MATCH (psv:ReliefValve)-[:ON_SHEET]->(sh)
+OPTIONAL MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e)
+RETURN sh, e, env, peer, d, psv, s`,
+    statements: [
+      "MATCH (sh:PidSheet {number: $sheet}) RETURN sh.number AS sheet_number, sh.title AS sheet_title",
+      "MATCH (e:Equipment)-[:ON_SHEET]->(sh:PidSheet {number: $sheet}) RETURN DISTINCT e.tag AS tag, e.description AS description, e.area AS area",
+      "MATCH (env:IsolationEnvelope)-[:SPANS_SHEET]->(sh:PidSheet {number: $sheet}) RETURN DISTINCT env.id AS env_id, env.name AS env_name",
+      "MATCH (sh:PidSheet {number: $sheet})-[c:CONNECTS_TO_SHEET]->(peer:PidSheet) RETURN DISTINCT peer.number AS peer_sheet, c.via_opc AS via_opc",
+      "MATCH (d:Document)-[:DOCUMENTS_SHEET]->(sh:PidSheet {number: $sheet}) RETURN DISTINCT d.id AS doc_id, d.title AS doc_title, d.doc_type AS doc_type",
+      "MATCH (psv:ReliefValve)-[:ON_SHEET]->(sh:PidSheet {number: $sheet}) RETURN DISTINCT psv.tag AS psv_tag",
+      "MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e:Equipment)-[:ON_SHEET]->(sh:PidSheet {number: $sheet}) RETURN e.tag AS tag, s.request_id AS request_id, s.title AS title, s.estimate_hours AS hours",
     ],
   },
 };

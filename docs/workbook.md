@@ -170,8 +170,9 @@ Pipefitter hours: 64
 1. Open Twin **Plot plan** (`Match status` layer) and click **`E-5101B`** in Area `510-C`.
 2. In the right-hand asset panel, inspect all active work requests mapped to `E-5101B` and note the 2D layout boundary (supports proximity review, not 3D vertical/crane/bundle-pull clearance checks).
 3. Click the jump link to **`510-PID-002`** (P&ID view): verify `E-5101B` highlights in cyan and the **`ENV-510-02`** HP reaction loop boundary valves on that sheet highlight in amber.
-4. Click **Documents** in the top bar and review `report-e5101-exchanger-fouling-ep.pdf` and `unit-5a-master-blinds-list.csv` to cross-check fouling evidence and blind tags.
-5. Switch to **Graph** (`Equipment neighborhood` for `E-5101B`) to see all connected nozzles, isolation valves, and work requests in one view.
+4. Click **Open sheet in Relate graph** in the P&ID sidebar to view **`P&ID sheet context`** for `510-PID-002` (showing equipment, PSVs, spanning envelopes, peer P&ID sheets connected via off-page connectors, supporting documents, and active scope items on that sheet).
+5. Click **Documents** in the top bar (or click any pink `:Document` node in the graph) and review `report-e5101-exchanger-fouling-ep.pdf` and `unit-5a-master-blinds-list.csv` to cross-check fouling evidence and blind tags.
+6. Switch the Graph query dropdown to **`Equipment neighborhood`** for `E-5101B` to see its nozzles, `:PidSheet`, linked documents, isolation valves, and work requests in one view.
 
 - **What just happened:** You navigated from a 2D footprint to exact P&ID isolation valves, engineering PDFs, blinds list, and graph topology in four clicks instead of digging through shared folders.
 - **Workshop gap closed:** Solves `31-d1` through `31-d7` (unified spatial, drawing, and document context).

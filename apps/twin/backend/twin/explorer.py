@@ -653,7 +653,11 @@ Node labels and key properties:
 - Equipment: tag, description, area (510-A..510-G), sheet (510-PID-001..005), equipment_class
 - Nozzle: sub_tag, chamber
 - IsolationEnvelope: id (ENV-510-01..06), name
-- Valve: tag
+- Valve / ReliefValve: tag, role, area, sheet
+- Instrument: tag, instrument_type, area, sheet
+- PipingSegment: line_number, fluid_code, area, sheet
+- OffPageConnector: number, sheet, ref_sheet, direction
+- Document: id, filename, title, doc_type, category
 - ScopeItem: request_id (WR-5A-xxxx), title, area, source_group, driver, ript (int 1..25), estimate_hours (int), estimate_cost_usd (int), mandatory (bool), status, match_status
 - PidSheet: number, title
 - Area: code
@@ -662,8 +666,15 @@ Relationships:
 - (s:ScopeItem)-[:RESOLVES_TO]->(e:Equipment)
 - (env:IsolationEnvelope)-[:CONTAINS]->(e:Equipment)
 - (env:IsolationEnvelope)-[:BOUNDED_BY]->(v:Valve)
+- (env:IsolationEnvelope)-[:SPANS_SHEET]->(sh:PidSheet)
 - (e:Equipment)-[:HAS_NOZZLE]->(nz:Nozzle)
-- (e:Equipment)-[:ON_SHEET]->(sh:PidSheet)
+- (e:Equipment|Valve|ReliefValve|Instrument|PipingSegment|OffPageConnector)-[:ON_SHEET]->(sh:PidSheet)
+- (opc:OffPageConnector)-[:CONTINUES_ON_SHEET]->(sh:PidSheet)
+- (sh1:PidSheet)-[:CONNECTS_TO_SHEET]->(sh2:PidSheet)
+- (d:Document)-[:DOCUMENTS_ASSET]->(a:Asset)
+- (d:Document)-[:DOCUMENTS_SHEET]->(sh:PidSheet)
+- (p:ReliefValve)-[:PROTECTS]->(e:Equipment)
+- (i:Instrument)-[:MEASURES]->(e:Equipment)
 - (e:Equipment)-[:LOCATED_IN]->(a:Area)
 - (a)-[:CONNECTED_TO]->(b)
 """
@@ -933,6 +944,32 @@ def explain_graph_view(
             )
         else:
             det = f"Tracing work request chain for {target_id} ({node_count} nodes, {edge_count} edges)."
+    elif mode == "pid_sheet_context":
+        sheets_by_num = {s["number"]: s for s in plant_store.list_sheets()}
+        sheet = sheets_by_num.get(target_id)
+        sheet_eq = [e for e in plant_store.list_equipment() if e.get("sheet") == target_id]
+        sheet_tags = {e["tag"] for e in sheet_eq}
+        sheet_envs = [env["id"] for env in envelopes.values() if set(env.get("equipment_tags", [])) & sheet_tags]
+        sheet_jobs = [
+            it
+            for it in items
+            if it.get("resolved_tag") in sheet_tags and it.get("status") not in {"deleted", "rejected", "screened_out"}
+        ]
+        if sheet:
+            facts.append(f"P&ID sheet {target_id}: {sheet.get('title', '')}")
+            facts.append(f"Major equipment on sheet: {len(sheet_eq)} ({', '.join(sorted(sheet_tags)[:6])})")
+            facts.append(f"Isolation envelopes spanning sheet: {', '.join(sorted(sheet_envs)) or 'None'}")
+            facts.append(
+                f"Active matched work requests on {target_id}: {len(sheet_jobs)} "
+                f"({sum(int(j.get('estimate_hours', 0)) for j in sheet_jobs):,} hours)"
+            )
+            det = (
+                f"Showing P&ID sheet {target_id} ({sheet.get('title', '')}) contextualized with {len(sheet_eq)} major equipment tags, "
+                f"{len(sheet_envs)} spanning isolation envelopes ({', '.join(sorted(sheet_envs)) or 'none'}), connected peer P&ID sheets via off-page connectors, "
+                f"linked supporting documents, and {len(sheet_jobs)} active turnaround work requests."
+            )
+        else:
+            det = f"Showing P&ID sheet context for {target_id} ({node_count} nodes, {edge_count} edges)."
     else:
         det = f"Showing ad-hoc read-only Relate WASM query results ({node_count} nodes, {edge_count} edges) executed locally in the browser."
 

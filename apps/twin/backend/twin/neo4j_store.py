@@ -127,6 +127,7 @@ class Neo4jPlantStore:
             "CREATE CONSTRAINT eq_tag_unique IF NOT EXISTS FOR (e:Equipment) REQUIRE e.tag IS UNIQUE",
             "CREATE CONSTRAINT valve_tag_unique IF NOT EXISTS FOR (v:Valve) REQUIRE v.tag IS UNIQUE",
             "CREATE CONSTRAINT sheet_num_unique IF NOT EXISTS FOR (s:PidSheet) REQUIRE s.number IS UNIQUE",
+            "CREATE CONSTRAINT doc_id_unique IF NOT EXISTS FOR (d:Document) REQUIRE d.id IS UNIQUE",
             "CREATE CONSTRAINT area_code_unique IF NOT EXISTS FOR (a:Area) REQUIRE a.code IS UNIQUE",
             "CREATE CONSTRAINT env_id_unique IF NOT EXISTS FOR (e:IsolationEnvelope) REQUIRE e.id IS UNIQUE",
             "CREATE CONSTRAINT node_key_unique IF NOT EXISTS FOR (n:TwinNode) REQUIRE n.key IS UNIQUE",
@@ -242,6 +243,7 @@ class Neo4jPlantStore:
                   COUNT { MATCH (:ReliefValve) } AS psv_count,
                   COUNT { MATCH (:Instrument) } AS instrument_count,
                   COUNT { MATCH (:PipingSegment) } AS piping_segment_count,
+                  COUNT { MATCH (:Document) } AS document_count,
                   COUNT { MATCH (:TwinNode) } AS node_count,
                   COUNT { MATCH (:TwinNode)-[r]->(:TwinNode) } AS relationship_count
                 """

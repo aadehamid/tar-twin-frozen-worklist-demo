@@ -260,7 +260,7 @@ export const twinApi = {
     }),
   explainGraph: (payload: {
     exercise_id: string;
-    mode: "equipment_neighborhood" | "work_request_chain" | "envelope_subgraph" | "adhoc_cypher";
+    mode: "equipment_neighborhood" | "work_request_chain" | "envelope_subgraph" | "pid_sheet_context" | "adhoc_cypher";
     target_id: string;
     origin_view: string;
     node_count: number;

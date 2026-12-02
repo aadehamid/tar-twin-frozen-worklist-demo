@@ -68,6 +68,7 @@ async function doSeed(prefix: string, exerciseId: string) {
       runNamedQuery(candidateDb, "equipment_neighborhood", { tag: "E-5101B" });
       runNamedQuery(candidateDb, "envelope_subgraph", { envelope_id: "ENV-510-02" });
       runNamedQuery(candidateDb, "work_request_chain", { request_id: "WR-5A-0001" });
+      runNamedQuery(candidateDb, "pid_sheet_context", { sheet: "510-PID-002" });
     } catch {
       // Warmup ignores missing sample keys on empty exercises
     }
