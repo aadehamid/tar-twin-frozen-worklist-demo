@@ -263,6 +263,12 @@
         margin: 0.85rem 0;
       }
 
+      .table-wrap { overflow-x: auto; margin: 0.85rem 0 1.1rem; border: 1px solid var(--border); border-radius: var(--radius); }
+      table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+      th, td { text-align: left; padding: 0.62rem 0.78rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+      thead th { background: var(--surface-alt); font-weight: 600; color: var(--ink); }
+      tbody tr:last-child td { border-bottom: none; }
+
       @media (max-width: 960px) {
         .shell { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; padding: 1.15rem 1rem 3rem; }
         .sidebar { position: static; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 0.85rem 1rem; }
@@ -303,7 +309,8 @@
       <aside class="sidebar" aria-label="Workbook labs">
         <p class="toc-title">Hands-on labs</p>
         <ul class="toc-list">
-          <li><a href="#prep">Prep: Roles &amp; Context Card</a></li>
+          <li><a href="#roles">Turnaround Roles</a></li>
+          <li><a href="#prep">Prep: Context Card</a></li>
           <li><a href="#lab1">Lab 1: Deterministic intake</a></li>
           <li><a href="#lab2">Lab 2: Decider &amp; Inkling</a></li>
           <li><a href="#lab3">Lab 3: 2D layout &amp; P&amp;IDs</a></li>
@@ -333,9 +340,79 @@
             Keep this workbook open beside <a href="/impactweb/" style="color: var(--accent); font-weight: 600;">IMPACT Web</a> and the <a href="/twin/" style="color: var(--accent); font-weight: 600;">Unit 5A Digital Twin</a>. Every data-entry step gives you both a one-click <strong>Copy Agent Prompt</strong> (for any AI agent) and a <strong>Copy Ready Sample</strong> grounded in Unit <code>5A</code> physics.
           </p>
           <div class="callout-info">
-            <strong>Switching roles &amp; keeping Live clean:</strong> Open the top-bar role menu (<strong>Active persona</strong> or <strong>Acting as role</strong> for TAR Lead / Admin accounts) to switch between Discipline Leads (<code>R. Fixed-Equip</code>, <code>S. Rotating</code>), Planner (<code>J. Planner</code>), DRB Member (<code>P. Review-Board</code>), TAR Manager (<code>M. Turnaround</code>), Observer (<code>V. Observer</code>), and Facilitator (<code>A. Facilitator</code>) at any time. Practicing alongside colleagues? Click <strong>New sandbox</strong> in IMPACT Web's top bar to clone all <code>200</code> Unit <code>5A</code> work requests into a separate <code>EX-SANDBOX-*</code> workspace so your edits and freeze never affect Live (<code>EX-DEMO</code>).
+            <strong>Switching roles &amp; keeping Live clean:</strong> In <strong>IMPACT Web</strong> (local / open-access mode), the top-bar <strong>Active persona</strong> menu switches across all <code>11</code> seeded personas listed below (all six discipline leads plus Planner, DRB Member, TAR Manager, Observer, and Admin; hidden in single-sign-on deployments). TAR Lead / Admin accounts also see <strong>Acting as role</strong> in both IMPACT Web and Digital Twin to preview six role scopes (<code>Admin (All actions)</code>, <code>TAR Manager</code>, <code>Discipline Planner</code>, <code>Fixed Equipment Lead</code>, <code>DRB Member</code>, and <code>Viewer (Read-only)</code>). The Digital Twin has no <strong>Active persona</strong> menu; its local sign-in modal switches between <code>j.planner@demo.local</code>, <code>ta.manager@demo.local</code>, and <code>facilitator@demo.local</code>. Practicing alongside colleagues? Click <strong>New sandbox</strong> in IMPACT Web's top bar to clone all <code>200</code> Unit <code>5A</code> work requests into a separate <code>EX-SANDBOX-*</code> workspace so your edits and freeze never affect Live (<code>EX-DEMO</code>).
           </div>
         </header>
+
+        <section id="roles" class="lab">
+          <div class="lab-head">
+            <h2>Turnaround Roles &amp; Responsibilities (Workshop 3.1 Coverage)</h2>
+            <span class="role-chip">6 roles &middot; 11 seeded personas</span>
+          </div>
+          <p>
+            Every Phase 3 / 3.1 Frozen Work List governance role is modeled across six permission roles and <code>11</code> seeded personas. Each button, review action, and audit record updates immediately when you switch roles.
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Role</th>
+                  <th>Seeded persona(s)</th>
+                  <th>What this role does in TAR 3.1</th>
+                  <th>Permissions &amp; boundaries</th>
+                  <th>Labs</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Source Group Lead</strong><br /><code>source_group</code></td>
+                  <td><code>R. Fixed-Equip</code>, <code>S. Rotating</code>, <code>K. Inspection</code>, <code>D. Operations</code>, <code>L. Projects</code>, <code>T. Instrumentation</code></td>
+                  <td>Submits discipline scope (including RBI/API inspection, operations/isolation, and T-18 capital projects), defends work at Challenge and DRB, and raises late post-freeze change requests.</td>
+                  <td>Can create and edit requests and raise change requests for their own discipline only; cannot record final DRB decisions, freeze the list, or approve change requests.</td>
+                  <td>Lab 1, Lab 6</td>
+                </tr>
+                <tr>
+                  <td><strong>Turnaround Planner</strong><br /><code>planner</code></td>
+                  <td><code>J. Planner</code></td>
+                  <td>Screens items at Fit-to-Frame, confirms ambiguous tag matches in the Twin, resolves duplicate pairs, validates shared scaffold/isolation bundles, models cut lines, and submits Twin write-through change requests.</td>
+                  <td>Can edit any candidate request pre-freeze, review Twin matches, save cut-line options, run <code>Sync now</code>, and submit Twin write-through change requests; cannot record final DRB decisions, freeze, or approve change requests.</td>
+                  <td>Lab 2, Lab 3, Lab 4, Lab 6, Lab 8</td>
+                </tr>
+                <tr>
+                  <td><strong>DRB Member</strong><br /><code>drb_member</code></td>
+                  <td><code>P. Review-Board</code></td>
+                  <td>Represents the Scope / Decision Review Board; challenges discretionary work, compares cut-line scenarios, and records DRB recommendations.</td>
+                  <td>Can comment and record DRB recommendations (<strong>Recommend accept</strong> / <strong>Recommend defer</strong>); cannot record final decisions, freeze the list, or edit candidate scope directly.</td>
+                  <td>Lab 4, Lab 5</td>
+                </tr>
+                <tr>
+                  <td><strong>TAR Manager</strong><br /><code>ta_manager</code></td>
+                  <td><code>M. Turnaround</code></td>
+                  <td>Owns the turnaround work list; chairs Challenge and DRB, records final decisions, checks Cold Eyes readiness, locks the immutable Frozen Work List, and governs post-freeze scope growth.</td>
+                  <td>Can record final Accept/Defer decisions, toggle <code>Twin write-through</code> from the IMPACT Web header, click <strong>Freeze work list</strong>, and approve/reject Change Requests; cannot reset scenarios or access <strong>TAR Controls</strong>.</td>
+                  <td>Lab 5, Lab 6</td>
+                </tr>
+                <tr>
+                  <td><strong>Observer / Stakeholder</strong><br /><code>viewer</code></td>
+                  <td><code>V. Observer</code></td>
+                  <td>Read-only visibility across both apps for site leadership, steering committee, Cold Eyes reviewers, and audit observers.</td>
+                  <td>View-only across IMPACT Web and Digital Twin; cannot create sandboxes, edit work requests, record decisions, or run sync.</td>
+                  <td>Any lab (read-only)</td>
+                </tr>
+                <tr>
+                  <td><strong>Facilitator / Admin</strong><br /><code>facilitator</code></td>
+                  <td><code>A. Facilitator</code> (<code>A. Lead (TAR Lead / Admin)</code> in the persona menu)</td>
+                  <td>Workshop and rehearsal operator; spawns isolated scenarios, advances lifecycle clock stages, fires field injects, and resets or cleans up sandboxes.</td>
+                  <td>Exclusive access to <strong>TAR Controls</strong>, clock control, injects, resets, and sandbox deletion (<code>HTTP 403</code> for non-admin accounts; protected by the Facilitator password on shared deployments).</td>
+                  <td>Lab 7</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p style="font-size: var(--text-sm); color: var(--muted); margin-bottom: 0;">
+            <strong>Wave 2 execution roles (not separate logins in 3.1):</strong> Downstream Phase 4 and 5 execution roles (such as Turnaround Scheduler, Materials / Kitting Coordinator, and Field / Contractor Execution Lead) are intentionally not split into separate roles yet because detailed job-pack authoring (<code>41-*</code>) and live execution schedule tracking (<code>42-*</code>) are Wave 2 deferred (shown as reserved <code>null</code> placeholders on Twin <strong>Baseline &amp; KPIs</strong>).
+          </p>
+        </section>
 
         <section id="prep" class="lab">
           <div class="lab-head">

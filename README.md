@@ -61,6 +61,10 @@ Non-admin local demo accounts share password `demo-pass-2028` (when `DISABLE_DEM
 | `j.planner@demo.local` | `planner` | Accept or reject equipment matches in the twin, raise change requests from IMPACT Web or the twin |
 | `fixed.lead@demo.local` | `source_group` | Create and edit fixed-equipment work requests |
 | `rotating.lead@demo.local` | `source_group` | Create and edit rotating-equipment work requests |
+| `inspection.lead@demo.local` | `source_group` | Create and edit inspection / RBI work requests |
+| `operations.lead@demo.local` | `source_group` | Create and edit operations and isolation work requests |
+| `projects.lead@demo.local` | `source_group` | Create and edit capital project / T-18 tie-in work requests |
+| `inst.lead@demo.local` | `source_group` | Create and edit instrumentation and controls work requests |
 | `drb.member@demo.local` | `drb_member` | Record DRB recommendations |
 | `facilitator@demo.local` | `facilitator` | Administer exercises and maintenance mode |
 | `viewer@demo.local` | `viewer` | Read-only observer |

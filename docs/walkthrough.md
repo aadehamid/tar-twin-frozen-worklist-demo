@@ -26,15 +26,18 @@ All structured turnaround records are generated deterministically for synthetic 
 
 Alongside structured deterministic data, the demo includes unstructured and visual supporting documents (AI-authored and verified against the plant model): five interactive P&ID sheets (`510-PID-001` through `510-PID-005`), four operational emails (`.eml`), and five engineering and review PDFs.
 
-### Turnaround roles
+### Turnaround roles (6 roles across 11 seeded personas)
 
-| Role | Primary screens | Core responsibility |
-|---|---|---|
-| Discipline Engineer (`R. Fixed-Equip`, `S. Rotating`, and discipline leads) | IMPACT Web `Work requests`, `Documents` | Submit discipline scope, review supporting evidence, respond to challenge notes |
-| Discipline Planner (`J. Planner`) | Both apps (`Review`, `Clusters & cut line`, `Plot plan`, `P&ID`) | Confirm ambiguous equipment matches, resolve duplicate pairs, validate shared-setup bundles, prepare cut-line options, raise Twin write-through Change Requests |
-| DRB Member (`P. Review-Board`) | IMPACT Web `Review queue`; Twin `Clusters & cut line`, `Baseline & KPIs` | Challenge non-mandatory work, compare cut-line scenarios, recommend Accept or Defer |
-| TAR Manager (`M. Turnaround`) | IMPACT Web `Review queue`, `Change requests`; Twin `Baseline & KPIs` | Record final decisions, toggle write-through from the IMPACT Web top bar, verify Cold Eyes readiness gates, click **Freeze work list**, approve or reject post-freeze Change Requests |
-| TAR Lead / Facilitator (`A. Facilitator` / Admin) | IMPACT Web `TAR Controls`; both apps via role switcher | Run isolated rehearsal scenarios, advance governance clock stages, fire field injects, toggle `Twin write-through`, and reset sandboxes |
+| Role | Seeded persona(s) | Primary screens | Core responsibility & boundaries |
+|---|---|---|---|
+| Source Group Lead (`source_group`) | `R. Fixed-Equip`, `S. Rotating`, `K. Inspection`, `D. Operations`, `L. Projects`, `T. Instrumentation` | IMPACT Web `Work requests`, `Documents`, `Change requests` | Submit and edit discipline scope for their own source group only, defend items at Challenge and DRB, and raise late post-freeze change requests |
+| Turnaround / Discipline Planner (`planner`) | `J. Planner` | Both apps (`Review`, `Clusters & cut line`, `Plot plan`, `P&ID`, `Trace`) | Screen at Fit-to-Frame, confirm ambiguous equipment matches, resolve duplicate pairs, validate shared-setup bundles, prepare cut-line options, and submit Twin write-through Change Requests |
+| DRB Member (`drb_member`) | `P. Review-Board` | IMPACT Web `Review queue`; Twin `Clusters & cut line`, `Baseline & KPIs` | Challenge non-mandatory work, compare cut-line scenarios, and record DRB recommendations (Recommend Accept or Defer) |
+| TAR Manager (`ta_manager`) | `M. Turnaround` | IMPACT Web `Review queue`, `Change requests`; Twin `Baseline & KPIs` | Record final decisions, toggle `Twin write-through` from the IMPACT Web top bar, verify Cold Eyes readiness gates, click **Freeze work list**, and approve or reject post-freeze Change Requests |
+| Observer / Stakeholder (`viewer`) | `V. Observer` | Both apps (read-only) | Read-only visibility for site leadership, steering committee, Cold Eyes reviewers, and audit observers; cannot create sandboxes or modify data |
+| TAR Lead / Facilitator (`facilitator`) | `A. Facilitator` (`A. Lead (TAR Lead / Admin)` in the persona menu) | IMPACT Web `TAR Controls`; both apps via role switcher | Run isolated rehearsal scenarios, advance governance clock stages, fire field injects, toggle `Twin write-through`, and reset or clean up sandboxes (admin-locked on shared deployments) |
+
+Downstream Phase 4 and 5 execution roles (such as **Turnaround Scheduler**, **Materials / Kitting Coordinator**, and **Field / Contractor Execution Lead**) are intentionally not split into separate roles yet because detailed job-pack authoring (`41-*`) and live execution schedule tracking (`42-*`) are Wave 2 deferred (shown as reserved `null` placeholders on Twin `Baseline & KPIs`).
 
 ### Master 3.1 Traceability Crosswalk
 
@@ -78,8 +81,10 @@ Alongside structured deterministic data, the demo includes unstructured and visu
 
 ### Switching roles from the header
 
-You can test turnaround roles from a single browser session using the role menu in the top bar:
-- Use **`Active persona`** (or **`Acting as role`** for TAR Lead / Admin accounts) to switch between Discipline Leads (`R. Fixed-Equip`, `S. Rotating`), Planner (`J. Planner`), DRB Member (`P. Review-Board`), TAR Manager (`M. Turnaround`), Observer (`V. Observer`), and Facilitator / Admin (`A. Facilitator`).
+You can test turnaround roles from a single browser session using the exact menu for your mode and app:
+- **IMPACT Web `Active persona` menu (local / open-access mode):** Switches across all `11` seeded personas: all six Discipline Leads (`R. Fixed-Equip`, `S. Rotating`, `K. Inspection`, `D. Operations`, `L. Projects`, `T. Instrumentation`), Planner (`J. Planner`), DRB Member (`P. Review-Board`), TAR Manager (`M. Turnaround`), Observer (`V. Observer`), and Facilitator / Admin (`A. Lead (TAR Lead / Admin)`). On single-sign-on (`AUTH_MODE=exe`) deployments, `Active persona` is hidden and each signed-in user receives their assigned exercise membership.
+- **`Acting as role` menu (TAR Lead / Admin accounts in both IMPACT Web and Digital Twin):** Previews six role scopes (`Admin (All actions)`, `TAR Manager`, `Discipline Planner`, `Fixed Equipment Lead`, `DRB Member`, and `Viewer (Read-only)`).
+- **Digital Twin sign-in (local mode):** The Twin has no `Active persona` dropdown; its sign-in modal switches between `j.planner@demo.local`, `ta.manager@demo.local`, and `facilitator@demo.local`.
 - Every button, permission check, and audit trail entry enforces the selected role immediately.
 
 ### Review queue, stale decision protection, freeze, and change requests

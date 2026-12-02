@@ -364,6 +364,61 @@
             All structured turnaround records are generated deterministically: <code>200</code> work requests, <code>32</code> major equipment assets, <code>30</code> PSVs, <code>120</code> valves (<code>112</code> isolation boundary valves across <code>ENV-510-01</code> to <code>ENV-510-06</code>), <code>140</code> instruments, <code>64</code> piping segments, and the Master Blinds List (<code>unit-5a-master-blinds-list.csv</code>), grounded in Unit <code>5A</code> process physics. Alongside those structured records, unstructured and visual supporting documents (AI-authored and verified against the plant model) supply five interactive P&amp;ID sheets, four Outlook emails, and five engineering/review PDFs.
           </p>
 
+          <h3>Turnaround roles (6 roles across 11 seeded personas)</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Role</th>
+                  <th>Seeded persona(s)</th>
+                  <th>Primary screens</th>
+                  <th>Core responsibility &amp; boundaries</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Source Group Lead</strong><br /><code>source_group</code></td>
+                  <td><code>R. Fixed-Equip</code>, <code>S. Rotating</code>, <code>K. Inspection</code>, <code>D. Operations</code>, <code>L. Projects</code>, <code>T. Instrumentation</code></td>
+                  <td>IMPACT Web <strong>Work requests</strong>, <strong>Documents</strong>, <strong>Change requests</strong></td>
+                  <td>Submit and edit discipline scope for their own source group only, defend items at Challenge and DRB, and raise late post-freeze change requests.</td>
+                </tr>
+                <tr>
+                  <td><strong>Turnaround Planner</strong><br /><code>planner</code></td>
+                  <td><code>J. Planner</code></td>
+                  <td>Both apps (<strong>Review</strong>, <strong>Clusters &amp; cut line</strong>, <strong>Plot plan</strong>, <strong>P&amp;ID</strong>, <strong>Trace</strong>)</td>
+                  <td>Screen at Fit-to-Frame, confirm ambiguous tag matches, resolve duplicate pairs, validate shared-setup bundles, model cut-line options, and submit Twin write-through Change Requests.</td>
+                </tr>
+                <tr>
+                  <td><strong>DRB Member</strong><br /><code>drb_member</code></td>
+                  <td><code>P. Review-Board</code></td>
+                  <td>IMPACT Web <strong>Review queue</strong>; Twin <strong>Clusters &amp; cut line</strong>, <strong>Baseline &amp; KPIs</strong></td>
+                  <td>Challenge discretionary scope, compare cut-line scenarios, and record DRB recommendations (Recommend Accept or Defer).</td>
+                </tr>
+                <tr>
+                  <td><strong>TAR Manager</strong><br /><code>ta_manager</code></td>
+                  <td><code>M. Turnaround</code></td>
+                  <td>IMPACT Web <strong>Review queue</strong>, <strong>Change requests</strong>; Twin <strong>Baseline &amp; KPIs</strong></td>
+                  <td>Record final decisions, toggle <code>Twin write-through</code> from the IMPACT Web header, verify Cold Eyes readiness gates, click <strong>Freeze work list</strong>, and approve or reject post-freeze Change Requests.</td>
+                </tr>
+                <tr>
+                  <td><strong>Observer / Stakeholder</strong><br /><code>viewer</code></td>
+                  <td><code>V. Observer</code></td>
+                  <td>Both apps (read-only)</td>
+                  <td>Read-only visibility for site leadership, steering committee, Cold Eyes reviewers, and audit observers; cannot create sandboxes or edit data.</td>
+                </tr>
+                <tr>
+                  <td><strong>Facilitator / Admin</strong><br /><code>facilitator</code></td>
+                  <td><code>A. Facilitator</code> (<code>A. Lead (TAR Lead / Admin)</code> in the persona menu)</td>
+                  <td>IMPACT Web <strong>TAR Controls</strong>; both apps via role switcher</td>
+                  <td>Run isolated rehearsal scenarios, advance governance clock stages, fire field injects, toggle <code>Twin write-through</code>, and reset or clean up sandboxes (admin-locked on shared deployments).</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p style="font-size: var(--text-sm); color: var(--muted);">
+            Downstream Phase 4 and 5 execution roles (such as Turnaround Scheduler, Materials / Kitting Coordinator, and Field / Contractor Execution Lead) are intentionally not split into separate roles yet because detailed job-pack authoring (<code>41-*</code>) and live execution schedule tracking (<code>42-*</code>) are Wave 2 deferred (shown as reserved <code>null</code> placeholders on Twin <strong>Baseline &amp; KPIs</strong>).
+          </p>
+
           <h3>3.1 Traceability Crosswalk</h3>
           <div class="table-wrap">
             <table>
@@ -459,7 +514,7 @@
           <h2>3. IMPACT Web Part 2: Role Switching, DRB Challenge, Freeze &amp; TAR Controls</h2>
           <h3>Switching roles right from the top bar</h3>
           <p>
-            Use the role menu in the header (<strong>Active persona</strong> or <strong>Acting as role</strong> for TAR Lead / Admin accounts) to experience exact permissions for Discipline Leads (<code>R. Fixed-Equip</code>, <code>S. Rotating</code>), Planner (<code>J. Planner</code>), DRB Member (<code>P. Review-Board</code>), TAR Manager (<code>M. Turnaround</code>), Observer (<code>V. Observer</code>), and Facilitator (<code>A. Facilitator</code>) without leaving your session.
+            In <strong>IMPACT Web</strong> (local / open-access mode), use the top-bar <strong>Active persona</strong> menu to switch across all <code>11</code> seeded personas: all six Discipline Leads (<code>R. Fixed-Equip</code>, <code>S. Rotating</code>, <code>K. Inspection</code>, <code>D. Operations</code>, <code>L. Projects</code>, <code>T. Instrumentation</code>), Planner (<code>J. Planner</code>), DRB Member (<code>P. Review-Board</code>), TAR Manager (<code>M. Turnaround</code>), Observer (<code>V. Observer</code>), and Facilitator (<code>A. Lead (TAR Lead / Admin)</code>). On single-sign-on deployments, <strong>Active persona</strong> is hidden. TAR Lead / Admin accounts also have an <strong>Acting as role</strong> menu in both apps to preview six scopes (<code>Admin (All actions)</code>, <code>TAR Manager</code>, <code>Discipline Planner</code>, <code>Fixed Equipment Lead</code>, <code>DRB Member</code>, and <code>Viewer (Read-only)</code>), while the Digital Twin's local sign-in modal switches between <code>j.planner@demo.local</code>, <code>ta.manager@demo.local</code>, and <code>facilitator@demo.local</code>.
           </p>
 
           <h3>DRB challenge, stale-decision protection, freeze, and write-through</h3>
