@@ -550,7 +550,7 @@
           <ul>
             <li><strong>Trace:</strong> Side-by-side comparison of IMPACT Web's original free text against every deterministic and AI step used to resolve the tag (start with <code>WR-5A-0147</code>).</li>
             <li><strong>Review:</strong> Human-in-the-loop queue where planners confirm or override uncertain proposals to pass the <strong>95% readiness gate</strong>. Retired and wrong-unit traps stay blocked from silent auto-matching.</li>
-            <li><strong>Matching lab:</strong> Side-by-side benchmark across all <code>200</code> requests from the evaluation report: <strong>Code only</strong> scores <strong><code>191/200</code></strong> (<code>2</code> wrong, <code>7</code> abstentions), while <strong>Code then AI</strong> scores <strong><code>200/200</code></strong> and <strong>AI on everything</strong> scores <strong><code>200/200</code></strong> with zero hallucinated tags.</li>
+            <li><strong>Matching lab:</strong> Side-by-side benchmark across all <code>200</code> requests from the evaluation report: <strong>Code only</strong> scores <strong><code>191/200</code></strong> (<code>2</code> wrong, <code>14</code> abstentions), while <strong>Code then AI</strong> scores <strong><code>200/200</code></strong> and <strong>AI on everything</strong> scores <strong><code>200/200</code></strong> with zero hallucinated tags.</li>
           </ul>
           <details class="tech-box" open>
             <summary>How we solve this gap technically (3-tier Deterministic vs Decision Model vs Explanation Model)</summary>
@@ -558,7 +558,7 @@
               <ol>
                 <li><strong>Deterministic code first (zero AI calls):</strong> Cleans spacing, capitalization, and unit prefixes (such as <code>510-HV-5103</code> or <code>e 5101 b</code>) and resolves exact Unit <code>5A</code> tags and known CMMS/TLM aliases immediately.</li>
                 <li><strong>Decision model (<code>Decider</code>) second:</strong> Invoked only when deterministic rules are uncertain (replaying recorded fixtures on seeded items or calling live AI when configured; fresh unmatched items under default offline <strong>Sync now</strong> fall back to deterministic fuzzy matching). Instead of generating free text that could invent tags, <code>Decider</code> chooses strictly over real Unit <code>5A</code> candidates narrowed by the plant graph (plus a "no match / wrong unit" option) and routes ambiguous items to human review.</li>
-                <li><strong>Non-decision explanation model (<code>Inkling</code>) third:</strong> Writes plain-English rationales on <strong>Trace</strong> (recorded or live when configured), narrates subgraphs via <strong>Explain with AI</strong>, and translates plain-English questions into read-only Cypher via <strong>Ask AI (Ad-Hoc Cypher)</strong> when external AI is enabled and configured. It never picks or changes an equipment tag.</li>
+                <li><strong>Non-decision explanation model (<code>Inkling</code>) third:</strong> When live external AI is enabled and configured (<code>DECIDER_API_KEY</code>), writes plain-English match rationales on <strong>Trace</strong> (recorded offline fixtures store <code>Decider</code> scores without pre-generated <code>Inkling</code> prose), narrates subgraphs via <strong>Explain with AI</strong>, and translates plain-English questions into read-only Cypher via <strong>Ask AI (Ad-Hoc Cypher)</strong>. It never picks or changes an equipment tag.</li>
               </ol>
             </div>
           </details>

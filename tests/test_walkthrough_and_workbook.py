@@ -99,10 +99,11 @@ def test_user_guides_and_landing_pass_synthetic_filter_and_neutrality_guards() -
 def test_walkthrough_covers_all_eight_chapters_and_verified_facts() -> None:
     eval_report = json.loads((REPO_ROOT / "data" / "scenario" / "matcher-eval-report.json").read_text(encoding="utf-8"))
     modes = eval_report["comparison"]["modes"]
-    code_only_ok = modes["code_only"]["totals"]["correct"]
+    code_only = modes["code_only"]["totals"]
     code_then_ai_ok = modes["code_then_ai"]["totals"]["correct"]
     ai_all_ok = modes["ai_on_everything"]["totals"]["correct"]
-    assert code_only_ok == 191 and code_then_ai_ok == 200 and ai_all_ok == 200
+    assert code_only["correct"] == 191 and code_only["wrong"] == 2 and code_only["abstained"] == 14
+    assert code_then_ai_ok == 200 and ai_all_ok == 200
 
     required = [
         "3.1 Frozen Work List",
@@ -161,6 +162,8 @@ def test_walkthrough_covers_all_eight_chapters_and_verified_facts() -> None:
         assert not missing, f"{path.name} missing required walkthrough coverage: {missing}"
         assert "upload/review" not in text, f"{path.name} must not claim documents are uploadable"
         assert "D. Operations" not in text, f"{path.name} must not list nonexistent stock role D. Operations"
+        assert "7 abstentions" not in text, f"{path.name} must report 14 abstentions for Code only"
+        assert "14` abstentions" in text or "<code>14</code> abstentions" in text, f"{path.name} must pin 14 abstentions"
 
 
 def test_workbook_covers_all_eight_labs_valid_samples_and_tar_controls() -> None:

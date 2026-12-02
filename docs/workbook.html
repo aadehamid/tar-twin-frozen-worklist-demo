@@ -434,7 +434,7 @@ Pipefitter hours: 24</pre>
           </div>
           <p>Inspect how the <strong>Decision model (<code>Decider</code>)</strong> and <strong>Explanation model (<code>Inkling</code>)</strong> resolve pre-seeded ambiguous scope (<code>WR-5A-0147</code>), then submit a fresh tag-less request (<code>Sample 1B</code>) to see deterministic fuzzy fallback route safely to <strong>Review</strong>.</p>
           <ul class="checklist">
-            <li><input type="checkbox" id="c-2-1" /><label for="c-2-1">In Digital Twin <strong>Trace</strong>, select pre-seeded <code>WR-5A-0147</code> (<code>feed eff exchanger middle shell</code>) to inspect recorded <code>Decider</code> candidate probabilities and <code>Inkling</code> plain-English rationale, and check <strong>Matching lab</strong> (<code>Code only</code> <code>191/200</code> vs <code>Code then AI</code> <code>200/200</code>).</label></li>
+            <li><input type="checkbox" id="c-2-1" /><label for="c-2-1">In Digital Twin <strong>Trace</strong>, select pre-seeded <code>WR-5A-0147</code> (<code>feed eff exchanger middle shell</code>) to inspect recorded <code>Decider</code> candidate probabilities (note: <code>Inkling</code> match rationales appear when live external AI is configured; recorded offline fixtures store <code>Decider</code> scores only), and check <strong>Matching lab</strong> (<code>Code only</code> <code>191/200</code> with <code>2</code> wrong and <code>14</code> abstentions vs <code>Code then AI</code> <code>200/200</code>).</label></li>
             <li><input type="checkbox" id="c-2-2" /><label for="c-2-2">In IMPACT Web, create a work request using <strong>Sample 1B</strong> (or <strong>Prompt 1B</strong>; note Area <code>510-F</code> and Category <code>Rotating equipment</code>), then click <strong>Sync now</strong> in the Twin.</label></li>
             <li><input type="checkbox" id="c-2-3" /><label for="c-2-3">Inspect your fresh <code>WR-5A-0201+</code> in <strong>Trace</strong> (uses deterministic fuzzy fallback under default offline <code>Sync now</code>), then open <strong>Review</strong> and confirm or override the proposed tag to stay above the <strong>95% gate</strong>.</label></li>
           </ul>
@@ -466,7 +466,7 @@ Pipefitter hours: 64</pre>
             </div>
           </div>
           <div class="outcome-grid">
-            <div class="outcome-box"><strong>What just happened</strong>Pre-seeded <code>WR-5A-0147</code> showed recorded <code>Decider</code> candidate scoring and <code>Inkling</code> plain-English rationale, while fresh tag-less <code>WR-5A-0201+</code> fell back to deterministic fuzzy matching under default <code>Sync now</code> and waited safely in <strong>Review</strong> for planner sign-off.</div>
+            <div class="outcome-box"><strong>What just happened</strong>Pre-seeded <code>WR-5A-0147</code> showed recorded <code>Decider</code> candidate scoring (with <code>Inkling</code> rationale added when live external AI is configured), while fresh tag-less <code>WR-5A-0201+</code> fell back to deterministic fuzzy matching under default <code>Sync now</code> and waited safely in <strong>Review</strong> for planner sign-off.</div>
             <div class="outcome-box gap"><strong>Workshop gap closed</strong>Closes <code>31-f2</code>: resolves messy field shorthand transparently without risking hallucinated tags or silent wrong-unit matches.</div>
           </div>
         </section>

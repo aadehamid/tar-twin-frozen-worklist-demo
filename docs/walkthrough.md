@@ -147,13 +147,13 @@ Real turnaround work lists mix clean tags (`E-5101B`), spacing typos (`e 5101 b`
 
 1. **`Trace`:** Pick any work request (try `WR-5A-0147`) to view IMPACT Web's original free text side-by-side with the Twin's step-by-step matching pipeline, candidate scores, and final resolved tag.
 2. **`Review`:** Shows only uncertain or ambiguous matches needing human sign-off. Planners confirm or override a tag to cross the **`95%` readiness gate** before freeze. Wrong-unit and retired tags never auto-match silently.
-3. **`Matching lab`:** Compares three strategies head-to-head on all `200` work requests from the checked-in evaluation benchmark: **`Code only`: `191/200` (`2` wrong, `7` abstentions)** vs **`Code then AI`: `200/200`** and **`AI on everything`: `200/200`**, showing why deterministic code handles clean items instantly while bounded AI closes messy shorthand with zero hallucinated tags.
+3. **`Matching lab`:** Compares three strategies head-to-head on all `200` work requests from the checked-in evaluation benchmark: **`Code only`: `191/200` (`2` wrong, `14` abstentions)** vs **`Code then AI`: `200/200`** and **`AI on everything`: `200/200`**, showing why deterministic code handles clean items instantly while bounded AI closes messy shorthand with zero hallucinated tags.
 
 ### How we solve this gap technically (3-tier architecture)
 
 1. **Tier 1 - Deterministic code first (zero AI calls):** Normalizes case, spacing, and unit prefixes and checks exact Unit `5A` tags plus known CMMS/TLM aliases. Fast, repeatable, and auditable.
 2. **Tier 2 - Bounded Decision model (`Decider`) second:** Called *only* when deterministic rules are uncertain (using recorded evaluation fixtures for seeded Unit `5A` items, or live calls when external AI is configured; fresh unmatched requests fall back to deterministic fuzzy proposals under default offline `Sync now`). Instead of generating free text that could hallucinate a tag, `Decider` chooses strictly from real Unit `5A` candidate tags narrowed by the plant graph (plus an explicit "no match / wrong unit" option) and routes low-confidence proposals to the human `Review` queue.
-3. **Tier 3 - Non-decision explanation / language model (`Inkling`) third:** Writes plain-English match rationales on `Trace` (for recorded fixtures or when live external AI is configured), narrates graph neighborhoods via **`Explain with AI`**, and translates ad-hoc English questions into read-only Cypher via **`Ask AI (Ad-Hoc Cypher)`**. It never selects or overrides an equipment tag.
+3. **Tier 3 - Non-decision explanation / language model (`Inkling`) third:** When live external AI is enabled and configured (`DECIDER_API_KEY`), writes plain-English match rationales on `Trace` (recorded offline fixtures carry `Decider` scores without pre-generated `Inkling` text), narrates graph neighborhoods via **`Explain with AI`**, and translates ad-hoc English questions into read-only Cypher via **`Ask AI (Ad-Hoc Cypher)`**. It never selects or overrides an equipment tag.
 
 ---
 

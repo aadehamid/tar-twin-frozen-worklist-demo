@@ -110,11 +110,11 @@ Pipefitter hours: 24
 - **Goal:** Inspect how the **Decision model (`Decider`)** and **Explanation model (`Inkling`)** resolve ambiguous seeded scope (`WR-5A-0147`), submit a fresh tag-less request (`Sample 1B`) to see how newly added unmatched items route through deterministic fuzzy fallback into `Review`, and confirm the match.
 
 ### Steps
-1. Open the **Digital Twin** (`/twin/`) -> **Trace** and select pre-seeded **`WR-5A-0147`** (`feed eff exchanger middle shell`). Observe the three tiers on the recorded AI evaluation fixture:
+1. Open the **Digital Twin** (`/twin/`) -> **Trace** and select pre-seeded **`WR-5A-0147`** (`feed eff exchanger middle shell`). Observe the tiers:
    - Tier 1 deterministic rules find no exact tag.
-   - Tier 2 **Decision model (`Decider`)** evaluates strictly real Unit `5A` candidates narrowed by the plant graph and proposes `E-5101B` with bounded probability scores.
-   - Tier 3 **Explanation model (`Inkling`)** writes the plain-English summary of why the selected facts match `E-5101B` (without choosing or changing the tag).
-2. Open **Matching lab** to compare `Code only` (`191/200`: `2` wrong, `7` abstentions) vs `Code then AI` (`200/200`) vs `AI on everything` (`200/200`), and see how wrong-unit traps (`E-4101B`, `K-201`, `P-5301A`) stay blocked from silent auto-matching.
+   - Tier 2 **Decision model (`Decider`)** evaluates strictly real Unit `5A` candidates narrowed by the plant graph and proposes `E-5101B` with bounded probability scores (replayed from the recorded evaluation fixture offline, or live when configured).
+   - Tier 3 **Explanation model (`Inkling`)** adds a plain-English match rationale on `Trace` only when live external AI is enabled and configured (`DECIDER_API_KEY`; recorded offline fixtures store `Decider` scores without pre-generated `Inkling` prose), and never chooses or changes the tag.
+2. Open **Matching lab** to compare `Code only` (`191/200`: `2` wrong, `14` abstentions) vs `Code then AI` (`200/200`) vs `AI on everything` (`200/200`), and see how wrong-unit traps (`E-4101B`, `K-201`, `P-5301A`) stay blocked from silent auto-matching.
 3. Now test a brand-new messy request: in **IMPACT Web**, click **+ New work request** and enter **Sample 1B** (or generate one with **Prompt 1B**; notice Area `510-F` for gas compression and Category `Rotating equipment`), then click **Sync now** in the Twin.
 4. Inspect your new `WR-5A-0201+` request in **Trace** and **Review**: under default `Sync now` (`live_ai=false`), fresh requests outside the recorded fixture set use deterministic fuzzy fallback rather than live `Decider`/`Inkling` calls, and route straight to **Review** where you confirm or override the tag to keep readiness above the **`95%` gate**.
 
@@ -139,7 +139,7 @@ Boilermaker hours: 16
 Pipefitter hours: 64
 ```
 
-- **What just happened:** Pre-seeded `WR-5A-0147` demonstrated bounded `Decider` candidate selection plus `Inkling` rationale on recorded fixtures, while your brand-new tag-less `WR-5A-0201+` used deterministic fuzzy fallback under default `Sync now` and waited safely in `Review` for planner sign-off.
+- **What just happened:** Pre-seeded `WR-5A-0147` demonstrated bounded `Decider` candidate selection on recorded fixtures (with `Inkling` rationale added when live external AI is configured), while your brand-new tag-less `WR-5A-0201+` used deterministic fuzzy fallback under default `Sync now` and waited safely in `Review` for planner sign-off.
 - **Workshop gap closed:** Solves `31-f2` (resolves messy shorthand transparently while preventing silent hallucinations or wrong-unit auto-matches).
 
 ---
