@@ -820,32 +820,62 @@ _LOCAL_CLASS_LABELS: tuple[tuple[tuple[str, ...], str], ...] = (
 )
 
 
+_MANDATORY_NEG_RE = re.compile(
+    r"\b(?:discretionary|non[- ]mandatory|(?:that\s+are\s+|are\s+|is\s+)?not\s+(?:\w+\s+){0,2}mandatory|without\s+(?:the\s+)?(?:\w+\s+){0,1}mandatory(?:\s+flag)?|mandatory\s+(?:is\s+)?not(?:\s+required)?)\b",
+    re.IGNORECASE,
+)
+_GLOBAL_NEGATION_RE = re.compile(
+    r"(?:\b(?:not|no|non|without|except|excluding|exclude|neither|nor|never|cannot)\b|\b\w+n't\b|!=|<>)",
+    re.IGNORECASE,
+)
+_RIPT_ALL_COMPARATORS_RE = re.compile(
+    r"(?:>=|<=|=>|=<|[><=]|\b(?:greater\s+than|higher\s+than|more\s+than|less\s+than|lower\s+than|fewer\s+than|"
+    r"at\s+least|at\s+most|or\s+higher|or\s+more|or\s+above|or\s+lower|or\s+less|or\s+fewer|or\s+below|"
+    r"and\s+up|and\s+above|and\s+higher|and\s+down|and\s+below|above|over|below|under|between|equals?|equal\s+to)\b)",
+    re.IGNORECASE,
+)
+
+
 def _parse_ript_filter(question: str) -> tuple[tuple[str, int] | None, str | None]:
-    """Parse an explicit RIPT threshold and comparator without silently dropping or clamping."""
+    """Parse a single explicit RIPT threshold and comparator; fail closed on negations or compound bounds."""
     ql = question.lower()
     if "ript" not in ql:
         return None, None
 
-    if re.search(
-        r"\b(?:not|without|except|excluding|non[- ])\s+(?:a\s+|the\s+|any\s+|have\s+|having\s+|with\s+)?(?:high[- ]ript|ript)\b",
-        ql,
-    ) or re.search(r"\bript(?:\s+score)?\s+(?:is\s+)?not\b", ql):
+    if len(re.findall(r"\bript\b", ql)) > 1:
         return None, (
-            "Negated RIPT expressions (such as 'not RIPT >= 20' or 'not high-RIPT') are not supported locally. "
-            "Use an explicit comparator such as 'RIPT < 20', or enable an external AI chat endpoint."
+            "Compound RIPT expressions (multiple RIPT bounds) are not supported locally. "
+            "Use a single bound such as 'RIPT >= 20', or enable an external AI chat endpoint."
+        )
+
+    if len(_RIPT_ALL_COMPARATORS_RE.findall(ql)) > 1:
+        return None, (
+            "Compound RIPT comparators are not supported locally. "
+            "Use a single comparator such as 'RIPT >= 20', or enable an external AI chat endpoint."
+        )
+
+    # Strip known Unit 5A IDs and check that at most one numeric threshold appears alongside RIPT
+    ql_no_ids = ql
+    for id_re in (_LOCAL_SHEET_RE, _LOCAL_ENV_RE, _LOCAL_AREA_RE, _LOCAL_EQ_RE, _LOCAL_VALVE_RE, _LOCAL_INST_RE):
+        ql_no_ids = id_re.sub(" ", ql_no_ids)
+    ql_no_ids = re.sub(r"\bunit\s*5a\b|\b5a\b", " ", ql_no_ids)
+    if len(re.findall(r"\b\d+\b", ql_no_ids)) > 1:
+        return None, (
+            "Multiple numeric bounds in a RIPT query are not supported locally. "
+            "Use a single bound such as 'RIPT >= 20', or enable an external AI chat endpoint."
         )
 
     patterns: tuple[tuple[str, str | None], ...] = (
         # Prefix comparators placed before the word RIPT (e.g. "below RIPT 15", "above RIPT 20")
         (r"\b(?:greater\s+than|higher\s+than|more\s+than|above|over)\s+ript(?:\s+score)?\s+(\d+)\b", ">"),
-        (r"\b(?:at\s+least|no\s+less\s+than)\s+ript(?:\s+score)?\s+(\d+)\b", ">="),
+        (r"\b(?:at\s+least)\s+ript(?:\s+score)?\s+(\d+)\b", ">="),
         (r"\b(?:less\s+than|lower\s+than|fewer\s+than|below|under)\s+ript(?:\s+score)?\s+(\d+)\b", "<"),
-        (r"\b(?:at\s+most|no\s+more\s+than)\s+ript(?:\s+score)?\s+(\d+)\b", "<="),
+        (r"\b(?:at\s+most)\s+ript(?:\s+score)?\s+(\d+)\b", "<="),
         # Postfix comparators placed after the word RIPT
         (r"\bript(?:\s+score)?\s*(>=|=>|<=|=<|>|<|=)\s*(\d+)\b", None),
-        (r"\bript(?:\s+score)?\s+(?:is\s+)?(?:at\s+least|greater\s+than\s+or\s+equal\s+to|no\s+less\s+than|of\s+at\s+least)\s+(\d+)\b", ">="),
+        (r"\bript(?:\s+score)?\s+(?:is\s+)?(?:at\s+least|greater\s+than\s+or\s+equal\s+to|of\s+at\s+least)\s+(\d+)\b", ">="),
         (r"\bript(?:\s+score)?\s+(?:is\s+)?(?:greater\s+than|higher\s+than|more\s+than|above|over)\s+(\d+)\b", ">"),
-        (r"\bript(?:\s+score)?\s+(?:is\s+)?(?:at\s+most|less\s+than\s+or\s+equal\s+to|no\s+more\s+than|of\s+at\s+most)\s+(\d+)\b", "<="),
+        (r"\bript(?:\s+score)?\s+(?:is\s+)?(?:at\s+most|less\s+than\s+or\s+equal\s+to|of\s+at\s+most)\s+(\d+)\b", "<="),
         (r"\bript(?:\s+score)?\s+(?:is\s+)?(?:less\s+than|lower\s+than|fewer\s+than|below|under)\s+(\d+)\b", "<"),
         (r"\bript(?:\s+score)?(?:\s+of)?\s+(\d+)\s*(?:\+|or\s+higher|or\s+more|or\s+above|and\s+up|and\s+above|and\s+higher)\b", ">="),
         (r"\bript(?:\s+score)?(?:\s+of)?\s+(\d+)\s*(?:or\s+lower|or\s+less|or\s+fewer|or\s+below|and\s+down|and\s+below)\b", "<="),
@@ -879,7 +909,7 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
     """Deterministically translate supported Unit 5A TAR English questions into read-only openCypher.
 
     Returns (validated_cypher, rejection_reason). Fails closed on mutation requests,
-    unparseable RIPT thresholds, multi-entity filters, or unsupported qualifiers instead of dropping constraints.
+    unhandled negations, compound bounds, multi-entity filters, or unhonored domain concepts.
     """
     q = (question or "").strip()
     if len(q) < 3:
@@ -899,18 +929,30 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
             "Enable an external AI chat endpoint, or use the Clusters & cut line tab for budget filtering."
         )
 
+    mandatory_filter: bool | None = None
+    ql_for_neg_check = ql
+    if _MANDATORY_NEG_RE.search(ql):
+        mandatory_filter = False
+        ql_for_neg_check = _MANDATORY_NEG_RE.sub(" ", ql)
+    elif re.search(r"\bmandatory\b", ql):
+        mandatory_filter = True
+
+    # Fail closed on ANY remaining negation or exclusion word anywhere in the question
+    if _GLOBAL_NEGATION_RE.search(ql_for_neg_check):
+        return None, (
+            "Local Text-to-Cypher does not support negated or exclusion filters (other than discretionary / not mandatory). "
+            "Rephrase with a positive comparator (such as 'RIPT < 20'), or enable an external AI chat endpoint."
+        )
+    # Fail closed on boolean 'or' disjunctions outside range suffixes ("or higher", "or lower", etc.)
+    if re.search(r"\bor\b(?!\s+(?:higher|more|above|lower|less|fewer|below)\b)", ql):
+        return None, (
+            "Local Text-to-Cypher does not support boolean 'or' disjunctions across filters. "
+            "Query one filter at a time or enable an external AI chat endpoint."
+        )
+
     ript_filter, ript_err = _parse_ript_filter(q)
     if ript_err:
         return None, ript_err
-
-    mandatory_filter: bool | None = None
-    if re.search(
-        r"\b(?:discretionary|non[- ]mandatory|not\s+(?:\w+\s+){0,2}mandatory|without\s+(?:\w+\s+){0,2}mandatory|mandatory\s+(?:is\s+)?not)\b",
-        ql,
-    ):
-        mandatory_filter = False
-    elif re.search(r"\bmandatory\b", ql):
-        mandatory_filter = True
 
     sheets = list(dict.fromkeys(m.upper() for m in _LOCAL_SHEET_RE.findall(q)))
     envs = list(dict.fromkeys(m.upper() for m in _LOCAL_ENV_RE.findall(q)))
@@ -1153,6 +1195,11 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
             f'MATCH (env:IsolationEnvelope)-[:SPANS_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
             f"RETURN env.id AS envelope, env.name AS name, sh.number AS sheet ORDER BY env.id LIMIT 50"
         )
+    elif any(k in ql for k in ("envelope", "isolation")) and class_label and sheet is None:
+        cypher = (
+            f"MATCH (env:IsolationEnvelope)-[:CONTAINS]->(e:{class_label}) "
+            f"RETURN env.id AS envelope, env.name AS name, e.tag AS tag, e.sheet AS sheet ORDER BY env.id, e.tag LIMIT 50"
+        )
     elif sheet:
         cypher = (
             f'MATCH (e:{eq_label})-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
@@ -1190,7 +1237,7 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
             "Could not map that phrasing locally. Try mentioning a Unit 5A tag, P&ID sheet (510-PID-001..005), "
             "isolation envelope (ENV-510-01..06), PSVs, documents, or RIPT score, or enable an external AI chat endpoint."
         )
-    # Fail closed if any explicit extracted Unit 5A entity or equipment class was not honored in the generated Cypher
+    # Fail closed if any explicit extracted Unit 5A entity, equipment class, or domain concept was not honored
     for entity in (*sheets, *envs, *areas, *eqs, *valves, *insts):
         if entity and entity not in cypher:
             return None, (
@@ -1202,6 +1249,22 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
             f"Local Text-to-Cypher could not apply the {class_label} filter with that phrasing. "
             "Simplify the question or enable an external AI chat endpoint."
         )
+    concept_checks: tuple[tuple[str, tuple[str, ...], str], ...] = (
+        (r"\bvalves?\b", (":Valve", ":ReliefValve"), "valve"),
+        (r"\b(?:envelopes?|isolation)\b", (":IsolationEnvelope",), "isolation envelope"),
+        (r"\b(?:span|spans|spanning)\b", (":SPANS_SHEET",), "sheet-spanning envelope"),
+        (r"\b(?:psvs?|relief)\b", (":ReliefValve",), "PSV"),
+        (r"\b(?:instruments?|transmitters?)\b", (":Instrument",), "instrument"),
+        (r"\b(?:documents?|pdf|email|memo|lookback)\b", (":Document",), "document"),
+        (r"\b(?:off-page|off page|opc)\b", (":CONNECTS_TO_SHEET",), "off-page connector"),
+        (r"\b(?:work requests?|scope|jobs?|ript|mandatory|discretionary)\b", (":ScopeItem",), "work request"),
+    )
+    for pat, required_tokens, concept_name in concept_checks:
+        if re.search(pat, ql) and not any(tok in cypher for tok in required_tokens):
+            return None, (
+                f"Local Text-to-Cypher could not combine the requested {concept_name} constraint with the rest of the question. "
+                "Simplify the question or enable an external AI chat endpoint."
+            )
     try:
         return validate_readonly_cypher(cypher), None
     except ValueError as exc:
