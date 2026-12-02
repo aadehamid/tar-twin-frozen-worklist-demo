@@ -130,7 +130,7 @@ All five Unit `5A` sheets (`510-PID-001` through `510-PID-005`) are interactive 
 ### In-browser plant graph (`Graph`) and plain-English `Explore` bar
 
 - **`Explore` bar (`Cmd+K` or `/`):** Type plain-English questions or click deterministic **Quick queries** to filter equipment, isolation envelopes, duplicates, or budget cut lines with zero external AI calls. When external AI is enabled and an API key (`DECIDER_API_KEY`) is configured, clicking **`Ask AI (Ad-Hoc Cypher)`** translates broader English questions into a strictly validated read-only Cypher query (explicit `LIMIT` capped at `100`, defaulting to `50` when omitted, write clauses blocked) that runs immediately inside the browser's Relate WASM graph. In default offline mode, `Ask AI (Ad-Hoc Cypher)` returns a clear notice and planners use the deterministic Quick queries instead.
-- **`Graph` view:** Renders equipment neighborhoods, work-request chains, and isolation envelope closures locally in a browser Web Worker with an instant deterministic summary banner. When external AI is configured, click **`Explain with AI`** for a plain-English narration of the current subgraph; click **`Explore in Neo4j`** -> **`Copy Cypher`** to inspect the same query against the master Neo4j graph.
+- **`Graph` view:** Renders equipment neighborhoods, work-request chains, and isolation envelope closures locally in a browser Web Worker with an instant deterministic summary banner. When external AI is configured, click **`Explain with Inkling AI`** (then **`Refresh Inkling AI note`**) for a plain-English narration of the current subgraph; click **`Explore in Neo4j`** -> **`Copy Cypher`** to inspect the same query against the master Neo4j graph.
 
 ### How we solve this gap technically
 
@@ -153,7 +153,7 @@ Real turnaround work lists mix clean tags (`E-5101B`), spacing typos (`e 5101 b`
 
 1. **Tier 1 - Deterministic code first (zero AI calls):** Normalizes case, spacing, and unit prefixes and checks exact Unit `5A` tags plus known CMMS/TLM aliases. Fast, repeatable, and auditable.
 2. **Tier 2 - Bounded Decision model (`Decider`) second:** Called *only* when deterministic rules are uncertain (using recorded evaluation fixtures for seeded Unit `5A` items, or live calls when external AI is configured; fresh unmatched requests fall back to deterministic fuzzy proposals under default offline `Sync now`). Instead of generating free text that could hallucinate a tag, `Decider` chooses strictly from real Unit `5A` candidate tags narrowed by the plant graph (plus an explicit "no match / wrong unit" option) and routes low-confidence proposals to the human `Review` queue.
-3. **Tier 3 - Non-decision explanation / language model (`Inkling`) third:** When live external AI is enabled and configured (`DECIDER_API_KEY`), writes plain-English match rationales on `Trace` (recorded offline fixtures carry `Decider` scores without pre-generated `Inkling` text), narrates graph neighborhoods via **`Explain with AI`**, and translates ad-hoc English questions into read-only Cypher via **`Ask AI (Ad-Hoc Cypher)`**. It never selects or overrides an equipment tag.
+3. **Tier 3 - Non-decision explanation / language model (`Inkling`) third:** When live external AI is enabled and configured (`DECIDER_API_KEY`), writes plain-English match rationales on `Trace` (recorded offline fixtures carry `Decider` scores without pre-generated `Inkling` text), narrates graph neighborhoods via **`Explain with Inkling AI`**, and translates ad-hoc English questions into read-only Cypher via **`Ask AI (Ad-Hoc Cypher)`**. It never selects or overrides an equipment tag.
 
 ---
 
@@ -179,7 +179,7 @@ In the live what-if simulator:
 
 - Switch between **`Budget ($)`** mode (`$10M` Infeasible -> `$16M` Feasible -> `$20M` -> `$22M`) and **`Man-hours`** mode (revealing craft bottlenecks by trade).
 - **Force-exclude or force-include** any item: force-excluding `WR-5A-0001` on `R-5101` fires **critical-path** and **mandatory override** warnings; force-excluding a lookback-linked request such as `WR-5A-0157` (`TR-510-01` temporary clamp on `510-P-0412`) fires the **2025 Lookback repair expiry lock** warning; splitting a co-isolated pair fires **broken bundle** and **knock-on isolation** warnings.
-- **Save DRB option** and click **View on Plot plan** to color the 2D layout by above-the-line vs below-the-line scope.
+- Click **`Save cut-line option`** and **`Color cut line on plot plan`** to project above-the-line vs below-the-line scope onto the 2D layout.
 
 > **Preview scope note (`31-f3` / `31-d8`):** Set-level budget and man-hour what-if modeling previews target-state decision support ahead of standardized Phase 3 Norms estimates.
 

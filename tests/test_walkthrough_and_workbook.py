@@ -137,7 +137,9 @@ def test_walkthrough_covers_all_eight_chapters_and_verified_facts() -> None:
         "Decider",
         "Inkling",
         "Ask AI (Ad-Hoc Cypher)",
-        "Explain with AI",
+        "Explain with Inkling AI",
+        "Save cut-line option",
+        "Color cut line on plot plan",
         "100",
         "Above the line",
         "Below the line",
@@ -164,6 +166,8 @@ def test_walkthrough_covers_all_eight_chapters_and_verified_facts() -> None:
         assert "D. Operations" not in text, f"{path.name} must not list nonexistent stock role D. Operations"
         assert "7 abstentions" not in text, f"{path.name} must report 14 abstentions for Code only"
         assert "14` abstentions" in text or "<code>14</code> abstentions" in text, f"{path.name} must pin 14 abstentions"
+        for bad_label in ("Explain with AI", "Save DRB option", "View on Plot plan", "Shared-setup clusters (16)"):
+            assert bad_label not in text, f"{path.name} uses nonexistent Twin UI label: {bad_label}"
 
 
 def test_workbook_covers_all_eight_labs_valid_samples_and_tar_controls() -> None:
@@ -224,6 +228,10 @@ def test_workbook_covers_all_eight_labs_valid_samples_and_tar_controls() -> None
         assert not missing, f"{path.name} missing required workbook coverage: {missing}"
         assert "D. Operations" not in text, f"{path.name} must not list nonexistent stock role D. Operations"
         assert "reboiler E-5103" not in text and "E-5103 (reboiler" not in text, "E-5103 is stripper overhead condenser"
+        for bad_label in ("Explain with AI", "Save DRB option", "View on Plot plan", "Shared-setup clusters (16)"):
+            assert bad_label not in text, f"{path.name} uses nonexistent Twin UI label: {bad_label}"
+        for good_label in ("Explain with Inkling AI", "Save cut-line option", "Color cut line on plot plan", "Isolation (6)", "Scaffold (7)", "Access (3)"):
+            assert good_label in text, f"{path.name} missing exact Twin UI label: {good_label}"
 
     # Validate Ready Samples directly against IMPACT Web form enums and equipment-master areas
     eq_data = json.loads((REPO_ROOT / "data" / "scenario" / "equipment-master.json").read_text(encoding="utf-8"))

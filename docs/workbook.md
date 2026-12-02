@@ -168,11 +168,11 @@ Pipefitter hours: 64
 
 ### Steps
 1. Open Twin **Clusters & cut line** and select the **Duplicate pairs (9)** tab. Inspect **`DUP-01`** to see overlapping scope on the same equipment.
-2. Switch to **Shared-setup clusters (16)** (`6` isolation, `7` scaffold, `3` access). Pick a pending cluster near `E-5101B` or `ENV-510-02`.
+2. Switch to the **Isolation (6)**, **Scaffold (7)**, or **Access (3)** tab (`16` shared-setup clusters total). Pick a pending cluster near `E-5101B` or `ENV-510-02`.
 3. Paste **Sample 2** (or generate a custom rationale with **Prompt 2**) into the planner validation note and click **Confirm** (or **Reject** to simulate a safety clash). Watch `confirmed_shared_hours_saved` update in **Baseline & KPIs** (only planner-confirmed bundles credit KPI savings, while the cut-line optimizer counts shared setup once per active candidate cluster regardless of `validation_status`).
-4. Open the **Cut line** tab. Remember the rule: **Above the line = IN scope**, **Below the line = OUT (deferred)**, ranked mandatory floor -> highest RIPT -> efficiency tie-breaker, with shared setup counted once per active candidate cluster.
+4. In the cut-line simulator on the same **Clusters & cut line** screen, remember the rule: **Above the line = IN scope**, **Below the line = OUT (deferred)**, ranked mandatory floor -> highest RIPT -> efficiency tie-breaker, with shared setup counted once per active candidate cluster.
 5. Slide the budget target from **`$10M`** (Infeasible) -> **`$16M`** (Feasible) -> **`$20M`** -> **`$22M`**, then toggle to **Man-hours** mode (`55,000 h`) to see craft bottlenecks.
-6. Force-exclude **`WR-5A-0001`** (`R-5101` guard reactor catalyst change-out) to watch live **critical-path** and **mandatory override** warnings fire (and try force-excluding **`WR-5A-0157`** to trigger the **2025 Lookback temporary-repair expiry** warning). Restore them, click **Save DRB option**, and click **View on Plot plan** to color the 2D layout by cut-line status.
+6. Force-exclude **`WR-5A-0001`** (`R-5101` guard reactor catalyst change-out) to watch live **critical-path** and **mandatory override** warnings fire (and try force-excluding **`WR-5A-0157`** to trigger the **2025 Lookback temporary-repair expiry** warning). Restore them, click **`Save cut-line option`**, and click **`Color cut line on plot plan`** to color the 2D layout by cut-line status.
 
 #### Prompt 2 (Copy for any AI agent)
 ```text
@@ -305,13 +305,13 @@ Effect: Log note
 ## Lab 8: Plain-English & Text-to-Cypher Graph Exploration (Explanation Model in Action)
 
 - **Role to switch to:** Any role / Planner / Analyst
-- **Goal:** Query Unit `5A`'s plant graph in plain English using deterministic quick queries (always available offline) and, when external AI is enabled and configured (`DECIDER_API_KEY`), live **`Ask AI (Ad-Hoc Cypher)`** executed locally in the browser's **Relate WASM** graph (no external MCP required), plus **`Explain with AI`**.
+- **Goal:** Query Unit `5A`'s plant graph in plain English using deterministic quick queries (always available offline) and, when external AI is enabled and configured (`DECIDER_API_KEY`), live **`Ask AI (Ad-Hoc Cypher)`** executed locally in the browser's **Relate WASM** graph (no external MCP required), plus **`Explain with Inkling AI`**.
 
 ### Steps
 1. In the **Digital Twin**, press `Cmd+K` (or `/`) to focus the **Explore** bar.
 2. First click a deterministic **Quick query** (for example, `What shares isolation envelope ENV-510-02 with E-5101B?`) and click **Explore**. Notice it runs instantly offline via a named read-only template with zero AI calls and displays the Cypher query.
 3. **If external AI is enabled and configured (`DECIDER_API_KEY` set):** paste **Sample 5** (or a fresh question from **Prompt 5**) into the **Explore** bar and click **`Ask AI (Ad-Hoc Cypher)`**. Watch the explanation model (`Inkling`) translate your English question into one read-only openCypher query, verify that the deterministic validator enforces read-only clauses and caps explicit `LIMIT` at `100` (defaulting to `50` when omitted), and see the **Graph** tab execute it immediately in-browser via **Relate WASM**. *(In default offline mode without an API key, `Ask AI (Ad-Hoc Cypher)` displays a clear configuration notice and deterministic Quick queries remain your instant offline path.)*
-4. On the **Graph** tab, inspect the instant deterministic summary banner; when external AI is configured, click **`Explain with AI`** to read `Inkling`'s plain-English narration of the active subgraph. Click **Explore in Neo4j** -> **Copy Cypher** to inspect the exact query in Neo4j Browser.
+4. On the **Graph** tab, inspect the instant deterministic summary banner; when external AI is configured, click **`Explain with Inkling AI`** (then **`Refresh Inkling AI note`**) to read `Inkling`'s plain-English narration of the active subgraph. Click **Explore in Neo4j** -> **Copy Cypher** to inspect the exact query in Neo4j Browser.
 
 #### Prompt 5 (Copy for any AI agent)
 ```text
