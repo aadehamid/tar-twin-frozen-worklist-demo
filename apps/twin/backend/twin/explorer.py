@@ -796,46 +796,36 @@ _LOCAL_VALVE = r"(?P<valve>(?:HV|XV|FV|LV|PV)-5\d{3}[A-Z]?)"
 _LOCAL_PSV = r"(?P<psv>PSV-5\d{3}[A-Z]?)"
 _LOCAL_INST = r"(?P<inst>(?:PT|TT|FT|LT|AT|PI|TI|FI|LI|AI)-5\d{3}[A-Z]?)"
 
-_LOCAL_CLASS_MAP: dict[str, str] = {
-    "exchanger": "Exchanger",
-    "exchangers": "Exchanger",
-    "reboiler": "Exchanger",
-    "reboilers": "Exchanger",
-    "condenser": "Exchanger",
-    "condensers": "Exchanger",
-    "reactor": "Reactor",
-    "reactors": "Reactor",
-    "column": "Column",
-    "columns": "Column",
-    "tower": "Column",
-    "towers": "Column",
-    "stripper": "Column",
-    "strippers": "Column",
-    "heater": "FiredHeater",
-    "heaters": "FiredHeater",
-    "fired heater": "FiredHeater",
-    "fired heaters": "FiredHeater",
-    "furnace": "FiredHeater",
-    "furnaces": "FiredHeater",
-    "air cooler": "AirCooler",
-    "air coolers": "AirCooler",
-    "fin fan": "AirCooler",
-    "fin fans": "AirCooler",
-    "compressor": "RotatingEquipment",
-    "compressors": "RotatingEquipment",
-    "pump": "RotatingEquipment",
-    "pumps": "RotatingEquipment",
-    "turbine": "RotatingEquipment",
-    "turbines": "RotatingEquipment",
-    "rotating equipment": "RotatingEquipment",
-    "vessel": "Vessel",
-    "vessels": "Vessel",
-    "drum": "Vessel",
-    "drums": "Vessel",
-    "separator": "Vessel",
-    "separators": "Vessel",
-    "knockout": "Vessel",
-    "knockouts": "Vessel",
+_LOCAL_CLASS_MAP: dict[str, tuple[str, str | None]] = {
+    "exchanger": ("Exchanger", "exchanger"),
+    "exchangers": ("Exchanger", "exchanger"),
+    "reactor": ("Reactor", "reactor"),
+    "reactors": ("Reactor", "reactor"),
+    "column": ("Column", "column"),
+    "columns": ("Column", "column"),
+    "tower": ("Column", "column"),
+    "towers": ("Column", "column"),
+    "heater": ("FiredHeater", "heater"),
+    "heaters": ("FiredHeater", "heater"),
+    "fired heater": ("FiredHeater", "heater"),
+    "fired heaters": ("FiredHeater", "heater"),
+    "furnace": ("FiredHeater", "heater"),
+    "furnaces": ("FiredHeater", "heater"),
+    "air cooler": ("AirCooler", "air_cooler"),
+    "air coolers": ("AirCooler", "air_cooler"),
+    "fin fan": ("AirCooler", "air_cooler"),
+    "fin fans": ("AirCooler", "air_cooler"),
+    "filter": ("Filter", "filter"),
+    "filters": ("Filter", "filter"),
+    "vessel": ("Vessel", "vessel"),
+    "vessels": ("Vessel", "vessel"),
+    "pump": ("RotatingEquipment", "pump"),
+    "pumps": ("RotatingEquipment", "pump"),
+    "compressor": ("RotatingEquipment", "compressor"),
+    "compressors": ("RotatingEquipment", "compressor"),
+    "turbine": ("RotatingEquipment", "turbine"),
+    "turbines": ("RotatingEquipment", "turbine"),
+    "rotating equipment": ("RotatingEquipment", None),
 }
 _LOCAL_CLASS_ALT = "|".join(sorted((re.escape(k) for k in _LOCAL_CLASS_MAP), key=len, reverse=True))
 _LOCAL_CLASS = rf"(?P<cls>{_LOCAL_CLASS_ALT})"
@@ -877,16 +867,18 @@ _SCOPE_TARGET = (
     rf"|{_LOCAL_EQ})"
 )
 
+_VALVE_ROLE = r"(?:(?P<vrole>boundary|block|isolation|control)\s+)"
+
 _RULE_VALVE_ENV = re.compile(
-    rf"^{_LOCAL_LEAD}\s+(?:(?:boundary|block|isolation)\s+)?valves?(?:\s+(?:on|in|for|of)\s+(?:isolation\s+envelope\s+)?{_LOCAL_ENV})?$",
+    rf"^{_LOCAL_LEAD}\s+{_VALVE_ROLE}?valves?(?:\s+(?:on|in|for|of)\s+(?:isolation\s+envelope\s+)?{_LOCAL_ENV})?$",
     re.IGNORECASE,
 )
 _RULE_VALVE_SHEET = re.compile(
-    rf"^{_LOCAL_LEAD}\s+(?:(?:boundary|block|isolation)\s+)?valves?\s+(?:on|in|for)\s+(?:p&id\s+)?(?:sheet\s+)?{_LOCAL_SHEET}$",
+    rf"^{_LOCAL_LEAD}\s+{_VALVE_ROLE}?valves?\s+(?:on|in|for)\s+(?:p&id\s+)?(?:sheet\s+)?{_LOCAL_SHEET}$",
     re.IGNORECASE,
 )
 _RULE_VALVE_AREA = re.compile(
-    rf"^{_LOCAL_LEAD}\s+(?:(?:boundary|block|isolation)\s+)?valves?\s+(?:in|for)\s+(?:area\s+)?{_LOCAL_AREA}$",
+    rf"^{_LOCAL_LEAD}\s+{_VALVE_ROLE}?valves?\s+(?:in|for)\s+(?:area\s+)?{_LOCAL_AREA}$",
     re.IGNORECASE,
 )
 _RULE_VALVE_TAG = re.compile(rf"^{_LOCAL_LEAD}\s+(?:valve\s+)?{_LOCAL_VALVE}$", re.IGNORECASE)
@@ -1115,29 +1107,82 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
             f"RETURN v.tag AS tag, v.role AS role, v.area AS area, v.sheet AS sheet, env.id AS envelope LIMIT 50"
         )
     elif m := _RULE_VALVE_ENV.fullmatch(norm):
+        vrole = (m.group("vrole") or "").lower() or None
         env = m.group("env").upper() if m.group("env") else None
         if env:
+            if vrole == "control":
+                return None, "Isolation envelopes are bounded by block valves, not control valves."
+            v_label = "BlockValve" if vrole == "block" else "Valve"
             cypher = (
-                f'MATCH (env:IsolationEnvelope {{id: "{env}"}})-[:BOUNDED_BY]->(v:Valve) '
+                f'MATCH (env:IsolationEnvelope {{id: "{env}"}})-[:BOUNDED_BY]->(v:{v_label}) '
                 f"RETURN env.id AS envelope, v.tag AS tag, v.role AS role, v.sheet AS sheet ORDER BY v.tag LIMIT 50"
             )
-        else:
+        elif vrole in {"boundary", "isolation"}:
             cypher = (
                 "MATCH (env:IsolationEnvelope)-[:BOUNDED_BY]->(v:Valve) "
                 "RETURN env.id AS envelope, v.tag AS tag, v.role AS role, v.sheet AS sheet ORDER BY env.id, v.tag LIMIT 50"
             )
+        elif vrole == "block":
+            cypher = (
+                "MATCH (v:BlockValve) "
+                "RETURN v.tag AS tag, v.role AS role, v.area AS area, v.sheet AS sheet ORDER BY v.tag LIMIT 50"
+            )
+        elif vrole == "control":
+            cypher = (
+                'MATCH (v:Valve) WHERE v.role = "control" '
+                "RETURN v.tag AS tag, v.role AS role, v.area AS area, v.sheet AS sheet ORDER BY v.tag LIMIT 50"
+            )
+        else:
+            cypher = (
+                "MATCH (v:Valve) "
+                "RETURN v.tag AS tag, v.role AS role, v.area AS area, v.sheet AS sheet ORDER BY v.tag LIMIT 50"
+            )
     elif m := _RULE_VALVE_SHEET.fullmatch(norm):
+        vrole = (m.group("vrole") or "").lower() or None
         sheet = m.group("sheet").upper()
-        cypher = (
-            f'MATCH (v:Valve)-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
-            f"RETURN v.tag AS tag, v.role AS role, v.area AS area, sh.number AS sheet ORDER BY v.tag LIMIT 50"
-        )
+        if vrole in {"boundary", "isolation"}:
+            cypher = (
+                f'MATCH (env:IsolationEnvelope)-[:BOUNDED_BY]->(v:Valve)-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
+                f"RETURN env.id AS envelope, v.tag AS tag, v.role AS role, sh.number AS sheet ORDER BY v.tag LIMIT 50"
+            )
+        elif vrole == "block":
+            cypher = (
+                f'MATCH (v:BlockValve)-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
+                f"RETURN v.tag AS tag, v.role AS role, v.area AS area, sh.number AS sheet ORDER BY v.tag LIMIT 50"
+            )
+        elif vrole == "control":
+            cypher = (
+                f'MATCH (v:Valve)-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) WHERE v.role = "control" '
+                f"RETURN v.tag AS tag, v.role AS role, v.area AS area, sh.number AS sheet ORDER BY v.tag LIMIT 50"
+            )
+        else:
+            cypher = (
+                f'MATCH (v:Valve)-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
+                f"RETURN v.tag AS tag, v.role AS role, v.area AS area, sh.number AS sheet ORDER BY v.tag LIMIT 50"
+            )
     elif m := _RULE_VALVE_AREA.fullmatch(norm):
+        vrole = (m.group("vrole") or "").lower() or None
         area = m.group("area").upper()
-        cypher = (
-            f'MATCH (v:Valve) WHERE v.area = "{area}" '
-            f"RETURN v.tag AS tag, v.role AS role, v.area AS area, v.sheet AS sheet ORDER BY v.tag LIMIT 50"
-        )
+        if vrole in {"boundary", "isolation"}:
+            cypher = (
+                f'MATCH (env:IsolationEnvelope)-[:BOUNDED_BY]->(v:Valve) WHERE v.area = "{area}" '
+                f"RETURN env.id AS envelope, v.tag AS tag, v.role AS role, v.area AS area, v.sheet AS sheet ORDER BY v.tag LIMIT 50"
+            )
+        elif vrole == "block":
+            cypher = (
+                f'MATCH (v:BlockValve) WHERE v.area = "{area}" '
+                f"RETURN v.tag AS tag, v.role AS role, v.area AS area, v.sheet AS sheet ORDER BY v.tag LIMIT 50"
+            )
+        elif vrole == "control":
+            cypher = (
+                f'MATCH (v:Valve) WHERE v.area = "{area}" AND v.role = "control" '
+                f"RETURN v.tag AS tag, v.role AS role, v.area AS area, v.sheet AS sheet ORDER BY v.tag LIMIT 50"
+            )
+        else:
+            cypher = (
+                f'MATCH (v:Valve) WHERE v.area = "{area}" '
+                f"RETURN v.tag AS tag, v.role AS role, v.area AS area, v.sheet AS sheet ORDER BY v.tag LIMIT 50"
+            )
     elif (m := _RULE_SCOPE_SAMPLE5.fullmatch(norm)) or (m := _RULE_SCOPE.fullmatch(norm)):
         gd = m.groupdict()
         mand_tokens = [v for k in ("mand_pre", "mand_post", "mand_without", "mand_mid") if (v := gd.get(k))]
@@ -1217,9 +1262,10 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
                 f"RETURN env.id AS envelope, env.name AS name, e.tag AS tag, e.sheet AS sheet ORDER BY env.id LIMIT 50"
             )
         elif cls_raw:
-            cls_label = _LOCAL_CLASS_MAP[cls_raw]
+            cls_label, eq_class = _LOCAL_CLASS_MAP[cls_raw]
+            cls_where = f' WHERE e.equipment_class = "{eq_class}"' if eq_class else ""
             cypher = (
-                f"MATCH (env:IsolationEnvelope)-[:CONTAINS]->(e:{cls_label}) "
+                f"MATCH (env:IsolationEnvelope)-[:CONTAINS]->(e:{cls_label}){cls_where} "
                 f"RETURN env.id AS envelope, env.name AS name, e.tag AS tag, e.sheet AS sheet ORDER BY env.id, e.tag LIMIT 50"
             )
     elif _RULE_ENV_ALL.fullmatch(norm):
@@ -1236,28 +1282,29 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
         )
     elif m := _RULE_EQ_LIST.fullmatch(norm):
         cls_raw = m.group("cls").lower() if m.group("cls") else None
-        eq_label = _LOCAL_CLASS_MAP[cls_raw] if cls_raw else "Equipment"
+        eq_label, eq_class = _LOCAL_CLASS_MAP[cls_raw] if cls_raw else ("Equipment", None)
+        cls_where = f' WHERE e.equipment_class = "{eq_class}"' if eq_class else ""
         env = m.group("env").upper() if m.group("env") else None
         sheet = m.group("sheet").upper() if m.group("sheet") else None
         area = m.group("area").upper() if m.group("area") else None
         if env:
             cypher = (
-                f'MATCH (env:IsolationEnvelope {{id: "{env}"}})-[:CONTAINS]->(e:{eq_label}) '
+                f'MATCH (env:IsolationEnvelope {{id: "{env}"}})-[:CONTAINS]->(e:{eq_label}){cls_where} '
                 f"RETURN env.id AS envelope, e.tag AS tag, e.description AS description, e.sheet AS sheet ORDER BY e.tag LIMIT 50"
             )
         elif sheet:
             cypher = (
-                f'MATCH (e:{eq_label})-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
+                f'MATCH (e:{eq_label})-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}}){cls_where} '
                 f"RETURN e.tag AS tag, e.description AS description, e.area AS area, sh.number AS sheet ORDER BY e.tag LIMIT 50"
             )
         elif area:
             cypher = (
-                f'MATCH (e:{eq_label} {{area: "{area}"}}) '
+                f'MATCH (e:{eq_label} {{area: "{area}"}}){cls_where} '
                 f"RETURN e.tag AS tag, e.description AS description, e.area AS area, e.sheet AS sheet ORDER BY e.tag LIMIT 50"
             )
         else:
             cypher = (
-                f"MATCH (e:{eq_label}) "
+                f"MATCH (e:{eq_label}){cls_where} "
                 f"RETURN e.tag AS tag, e.description AS description, e.area AS area, e.sheet AS sheet ORDER BY e.tag LIMIT 50"
             )
 

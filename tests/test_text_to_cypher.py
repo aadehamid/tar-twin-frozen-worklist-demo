@@ -126,6 +126,13 @@ def test_local_text_to_cypher_translation_rules_and_negations() -> None:
         ("What equipment is in area 510-C?", ["510-C"]),
         ("Show exchangers in 510-A", [":Exchanger", "510-A"]),
         ("Show vessels in area 510-A", [":Vessel", "510-A"]),
+        ("Show pumps", [":RotatingEquipment", 'e.equipment_class = "pump"']),
+        ("Show compressors", [":RotatingEquipment", 'e.equipment_class = "compressor"']),
+        ("Show turbines in area 510-F", [":RotatingEquipment", "510-F", 'e.equipment_class = "turbine"']),
+        ("Which envelopes contain the pumps?", [":IsolationEnvelope", ":RotatingEquipment", 'e.equipment_class = "pump"']),
+        ("Show boundary valves in area 510-A", ["BOUNDED_BY", 'v.area = "510-A"']),
+        ("Show block valves on sheet 510-PID-002", [":BlockValve", "510-PID-002"]),
+        ("Show all valves", ["MATCH (v:Valve) RETURN"]),
         ("Which isolation envelopes contain the reactors?", [":IsolationEnvelope", ":Reactor"]),
         ("Show all exchangers in Unit 5A", ["Exchanger"]),
         ("Which isolation envelopes span 510-PID-002?", ["SPANS_SHEET", "510-PID-002"]),
@@ -218,13 +225,40 @@ def test_local_text_to_cypher_executes_and_matches_scenario_ground_truth_in_rela
     actual_lt15 = {r["request_id"] for r in _run_relate(relate_bin, db_file, c_lt15)}
     assert actual_lt15 == expected_lt15
 
-    # 6. Class + area filter ("Show vessels in area 510-A") returns ONLY vessels in 510-A, not all equipment
+    # 6. Class + area filter ("Show vessels in area 510-A") and rotating subtypes match independent ground truth
     c_va, err = translate_text_to_cypher_local("Show vessels in area 510-A")
     assert err is None and c_va is not None
     eq_list = twin.get("/api/v1/plant/equipment").json()
     expected_va = {e["tag"] for e in eq_list if e["area"] == "510-A" and "Vessel" in e.get("labels", [])}
     actual_va = {r["tag"] for r in _run_relate(relate_bin, db_file, c_va)}
     assert expected_va and actual_va == expected_va
+
+    c_pumps, err = translate_text_to_cypher_local("Show pumps")
+    assert err is None and c_pumps is not None
+    expected_pumps = {e["tag"] for e in eq_list if e["equipment_class"] == "pump"}
+    actual_pumps = {r["tag"] for r in _run_relate(relate_bin, db_file, c_pumps)}
+    assert len(expected_pumps) == 8 and actual_pumps == expected_pumps
+
+    c_turb, err = translate_text_to_cypher_local("Show turbines in area 510-F")
+    assert err is None and c_turb is not None
+    actual_turb = {r["tag"] for r in _run_relate(relate_bin, db_file, c_turb)}
+    assert actual_turb == {"KT-5101"}
+
+    # 6b. Valve role precision: boundary valves in 510-A exclude control valve LV-5121; block valves on 510-PID-002 exclude FV-5111/5112/5115
+    c_bv_a, err = translate_text_to_cypher_local("Show boundary valves in area 510-A")
+    assert err is None and c_bv_a is not None
+    rows_bv_a = _run_relate(relate_bin, db_file, c_bv_a)
+    assert len(rows_bv_a) == 16 and "LV-5121" not in {r["tag"] for r in rows_bv_a}
+
+    c_blk_02, err = translate_text_to_cypher_local("Show block valves on sheet 510-PID-002")
+    assert err is None and c_blk_02 is not None
+    tags_blk_02 = {r["tag"] for r in _run_relate(relate_bin, db_file, c_blk_02)}
+    assert tags_blk_02 and not (tags_blk_02 & {"FV-5111", "FV-5112", "FV-5115"})
+
+    c_ctrl, err = translate_text_to_cypher_local("Show control valves")
+    assert err is None and c_ctrl is not None
+    rows_ctrl = _run_relate(relate_bin, db_file, c_ctrl)
+    assert len(rows_ctrl) == 8 and all(r["role"] == "control" for r in rows_ctrl)
 
     # 7. Out-of-range RIPT >= 30 truthfully returns 0 rows
     c_over30, _ = translate_text_to_cypher_local("Show scope in ENV-510-02 with RIPT >= 30")
