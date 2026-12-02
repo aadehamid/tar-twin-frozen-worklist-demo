@@ -182,3 +182,49 @@ def test_sandbox_synthetic_filter_cap_viewer_gate_delete_and_exe_mode_protection
     # AUTH_MODE=exe ignores DEMO_OPEN_ACCESS and refuses anonymous sandbox creation
     iw_exe, _ = _make_stack(tmp_path, monkeypatch, auth_mode="exe", demo_open_access=True, name="exe_sb.db")
     assert iw_exe.post("/api/v1/exercises/sandbox", json={}).status_code == 401
+
+
+def test_deleted_synced_sandbox_keeps_paired_backup_and_restore_consistent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    iw, twin = _make_stack(tmp_path, monkeypatch, auth_mode="local", demo_open_access=True, name="backup_sb.db")
+    sync_hdr = {"Authorization": "Bearer sync-sandbox"}
+
+    # Sync EX-DEMO, create + sync a personal sandbox, then delete the sandbox as facilitator
+    assert twin.post("/api/v1/sync?exercise_id=EX-DEMO", headers=sync_hdr).status_code == 200
+    sb = iw.post("/api/v1/exercises/sandbox", json={"starting_fixture": "blank"})
+    assert sb.status_code == 201
+    sb_id = sb.json()["id"]
+    assert twin.post(f"/api/v1/sync?exercise_id={sb_id}", headers=sync_hdr).status_code == 200
+
+    fac_tok = iw.post(
+        "/api/v1/auth/login", json={"email": "facilitator@demo.local", "password": "demo-pass-2028"}
+    ).json()["access_token"]
+    fac_hdr = {"Authorization": f"Bearer {fac_tok}"}
+    assert iw.delete(f"/api/v1/exercises/{sb_id}", headers=fac_hdr).status_code == 200
+
+    # Paired backup cutoffs must be equal (deleted sandbox purged from Twin export) and restore must succeed
+    iw_wm = iw.get("/api/v1/admin/watermarks", headers=sync_hdr).json()["cutoffs"]
+    tw_export = twin.get("/api/v1/backup/export", headers=sync_hdr).json()
+    assert sb_id not in iw_wm
+    assert tw_export["cutoffs"] == iw_wm
+    assert sb_id not in tw_export["exercises"]
+
+    restore_resp = twin.post("/api/v1/backup/import", json=tw_export, headers=sync_hdr)
+    assert restore_resp.status_code == 200, restore_resp.text
+
+
+def test_mode_d_ignores_forged_exe_identity_headers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    iw, _ = _make_stack(tmp_path, monkeypatch, auth_mode="local", demo_open_access=True, name="forged_hdr.db")
+    forged_headers = {
+        "X-Edge-Auth": "edge-sandbox-test",
+        "X-ExeDev-Email": "facilitator@demo.local",
+        "X-ExeDev-UserID": "usr-facilitator",
+    }
+    me = iw.get("/api/v1/auth/me", headers=forged_headers)
+    assert me.status_code == 200
+    assert me.json()["email"] == "j.planner@demo.local"
+    assert me.json()["is_admin"] is False
+    assert iw.post("/api/v1/exercises/EX-DEMO/reset", headers=forged_headers).status_code == 403

@@ -39,7 +39,7 @@ H13 is a gate, not part of this run. It needs a second exe.dev account, so Hamid
 
 Why H13 matters. exe.dev had an incident in which Web share recipients could reach every proxied port, Shelley included, rather than only the shared one. It says the problem is fixed ([exe.dev security note](https://exe.dev/security/over-sharing)). The owner token used in this run can't show what a Web-only user sees, so H2 to H6 say nothing about participants.
 
-Not covered here. A public site (`share set-public`) changes the threat, because anyone can send forged headers without a login. The scoped key can't change sharing, and the site is never made public ([hosting.md](../hosting.md) section 3). Wider access only ever means more Web-only shares, each gated by H13 and the identity checks in hosting.md section 6.
+Not covered here. Under `AUTH_MODE=exe`, a public site (`share set-public`) changes the threat because anyone could send forged headers without a login; the scoped key can't change sharing, and the site is never made public while `AUTH_MODE=exe` is active (see [hosting.md](../hosting.md) section 3 for the separate `AUTH_MODE=local` public demo option, where `X-ExeDev-*` headers are ignored). Under `AUTH_MODE=exe`, wider access only ever means more Web-only shares, each gated by H13 and the identity checks in hosting.md section 6.
 
 ## 3. Results
 

@@ -324,16 +324,18 @@ curl -fsS -X POST -H "Authorization: Bearer ${ADMIN_TOKEN}" \
 
 ### Mode D: Zero-login public sharing on exe.dev (`AUTH_MODE=local` + `DEMO_OPEN_ACCESS=true`)
 
-Use this mode when colleagues should open the hosted URL and explore IMPACT Web and the Digital Twin immediately with no login required:
+Use this mode when colleagues should open the hosted URL and explore IMPACT Web and the Digital Twin immediately with no login required (see [hosting.md](hosting.md) section 3 for the `AUTH_MODE=exe` vs Mode D trust boundary):
 
 1. In `/opt/tar-twin/.env` on the VM (mode `600`), set `AUTH_MODE=local`, `DEMO_OPEN_ACCESS=true`, `DISABLE_DEMO_LOGINS=false`, and a strong random `FACILITATOR_PASSWORD`.
-2. Restart the stack with `docker compose --env-file /opt/tar-twin/.env up -d --no-build` and open public HTTPS access on exe.dev:
+2. Restart the stack from `/opt/tar-twin/repo`, confirm IMPACT Web reports `"auth_mode": "local"` (so `X-ExeDev-*` headers are completely ignored; never run `share set-public` while `AUTH_MODE=exe` is active), and then enable public HTTPS access on exe.dev:
 
 ```bash
+cd /opt/tar-twin/repo && docker compose --env-file /opt/tar-twin/.env up -d --no-build
+curl -fsS http://127.0.0.1:18001/api/v1/auth/mode
 ssh exe.dev share set-public tar-frozen-work-list
 ```
 
-3. Colleagues land directly as `J. Planner` (non-admin), can switch non-admin roles from the **Active persona** menu, and can click **New sandbox** in the IMPACT Web header (`POST /api/v1/exercises/sandbox`, capped at `25` active sandboxes by default via `MAX_SELF_SERVICE_SANDBOXES`) to clone a separate `EX-SANDBOX-*` copy so edits and freezes made inside that sandbox never touch `EX-DEMO`. Note two limits of Mode D on a public URL: (a) because zero-login visitors share the guest persona and `DISABLE_DEMO_LOGINS=false` keeps the published non-facilitator demo password active, any visitor who stays on `EX-DEMO` instead of creating a sandbox can still edit or freeze `EX-DEMO` directly, and active sandboxes remain visible in the scenario selector (use Mode C when you need per-person private isolation); (b) **Reset / Clear scenario**, **TAR Controls**, and sandbox deletion (`DELETE /api/v1/exercises/{exercise_id}`, which clears IMPACT Web rows while leaving any previously synced Neo4j `ScopeItem` nodes unused) remain locked (`HTTP 403`) unless signed in as `facilitator@demo.local` with `FACILITATOR_PASSWORD`.
+3. Colleagues land directly as `J. Planner` (non-admin), can switch non-admin roles from the **Active persona** menu, and can click **New sandbox** in the IMPACT Web header (`POST /api/v1/exercises/sandbox`, capped at `25` active sandboxes by default via `MAX_SELF_SERVICE_SANDBOXES`) to clone a separate `EX-SANDBOX-*` copy so edits and freezes made inside that sandbox never touch `EX-DEMO`. Note two limits of Mode D on a public URL: (a) because zero-login visitors share the guest persona and `DISABLE_DEMO_LOGINS=false` keeps the published non-facilitator demo password active, any visitor who stays on `EX-DEMO` instead of creating a sandbox can still edit or freeze `EX-DEMO` directly, and active sandboxes remain visible in the scenario selector (use Mode C when you need per-person private isolation); (b) **Reset / Clear scenario**, **TAR Controls**, and sandbox deletion (`DELETE /api/v1/exercises/{exercise_id}`, which clears IMPACT Web rows and lets Twin backup export purge deleted sandboxes so paired backups stay restorable) remain locked (`HTTP 403`) unless signed in as `facilitator@demo.local` with `FACILITATOR_PASSWORD`.
 
 ---
 

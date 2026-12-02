@@ -80,15 +80,14 @@ done
 docker compose "${COMPOSE_ARGS[@]}" exec -T postgres pg_dump -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" --clean --if-exists </dev/null > "${OUT_DIR}/impactweb.sql"
 curl -fsS -H "Authorization: Bearer ${TWIN_SYNC_TOKEN}" "${TWIN_URL}/api/v1/backup/export" > "${OUT_DIR}/twin-only.json"
 
-# 5. Verify both files carry matching per-exercise cutoffs
+# 5. Verify both files carry identical per-exercise cutoffs (matches scripts/restore.sh check)
 python3 - "$OUT_DIR/watermarks.json" "$OUT_DIR/twin-only.json" <<'PY'
 import json, sys
-wm = json.load(open(sys.argv[1]))["cutoffs"]
-tw = json.load(open(sys.argv[2]))["cutoffs"]
-for ex_id, seq in wm.items():
-    if int(tw.get(ex_id, -1)) != int(seq):
-        sys.stderr.write(f"Cutoff mismatch for {ex_id}: pg={seq}, twin={tw.get(ex_id)}\n")
-        sys.exit(1)
+wm = {str(k): int(v) for k, v in json.load(open(sys.argv[1]))["cutoffs"].items()}
+tw = {str(k): int(v) for k, v in json.load(open(sys.argv[2]))["cutoffs"].items()}
+if wm != tw:
+    sys.stderr.write(f"Cutoff mismatch between IMPACT Web and Twin: pg={wm}, twin={tw}\n")
+    sys.exit(1)
 print("Paired backup verified:", wm)
 PY
 

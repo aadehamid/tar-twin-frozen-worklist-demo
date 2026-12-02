@@ -1813,9 +1813,33 @@ class SyncEngine:
                 )
             return {"exercise_id": exercise_id, "cursor_seq": 0, "reset": True}
 
+    def purge_exercise(self, exercise_id: str) -> dict[str, Any]:
+        """Remove a deleted exercise from in-memory state and Neo4j so backup cutoffs stay aligned with IMPACT Web."""
+        with self._locks[exercise_id]:
+            existed = exercise_id in self._states
+            self._states.pop(exercise_id, None)
+            if hasattr(self.plant_store, "purge_exercise"):
+                self.plant_store.purge_exercise(exercise_id)
+            return {"exercise_id": exercise_id, "purged": True, "existed_in_memory": existed}
+
     def export_twin_only_backup(self) -> dict[str, Any]:
         """Export twin-only state + per-exercise cursor watermarks (docs/hosting.md section 5)."""
-        exercise_ids = sorted(set(self._states.keys()) | {"EX-DEMO"})
+        live_exercise_ids: set[str] | None = None
+        if self.impactweb_client is not None:
+            wm_resp = self.impactweb_client.get_watermarks()
+            raw_cutoffs = wm_resp.get("cutoffs")
+            if isinstance(raw_cutoffs, dict):
+                live_exercise_ids = {str(k) for k in raw_cutoffs.keys()}
+                known_ids = set(self._states.keys())
+                if hasattr(self.plant_store, "list_exercise_ids"):
+                    known_ids.update(self.plant_store.list_exercise_ids())
+                for stale_id in sorted(known_ids - live_exercise_ids):
+                    self.purge_exercise(stale_id)
+
+        if live_exercise_ids is not None:
+            exercise_ids = sorted(live_exercise_ids)
+        else:
+            exercise_ids = sorted(set(self._states.keys()) | {"EX-DEMO"})
         cutoffs: dict[str, int] = {}
         exercises: dict[str, dict[str, Any]] = {}
         for ex_id in exercise_ids:
