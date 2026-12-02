@@ -10,7 +10,7 @@
       "title": "Post-freeze scope addition: C-5101 Nozzle N3 thermowell & weld overlay",
       "doc_type": "email",
       "category": "Post-freeze change control",
-      "authored_by": "Kimi K3.1 Pro (kimi-code/k3.1-pro)",
+      "authored_by": "AI-assisted document authoring",
       "summary": "Operations late-scope email requesting C-5101 Nozzle N3 inspection while ENV-510-06 and CL-SCAF-02 are already open (+140 h direct vs 420 h shared setup avoided).",
       "equipment_tags": [
         "C-5101"
@@ -26,7 +26,7 @@
       "title": "Late discovery: K-5101 tandem dry-gas seal cartridge replacement",
       "doc_type": "email",
       "category": "Post-freeze change control",
-      "authored_by": "Kimi K3.1 Pro (kimi-code/k3.1-pro)",
+      "authored_by": "AI-assisted document authoring",
       "summary": "Rotating equipment urgent add after seal vent pressure rise on K-5101 (+320 h), citing CR-5A-007 and crane/scaffold bundling.",
       "equipment_tags": [
         "K-5101"
@@ -44,7 +44,7 @@
       "title": "Downtime Test rejection: online-executable jobs screened out before freeze",
       "doc_type": "email",
       "category": "Pre-freeze Fit-to-Frame governance",
-      "authored_by": "Kimi K3.1 Pro (kimi-code/k3.1-pro)",
+      "authored_by": "AI-assisted document authoring",
       "summary": "TAR Manager rejection memo with documented rationale for 4 online-executable work requests (WR-5A-0064, WR-5A-0066, WR-5A-0076, WR-5A-0088) failing the Downtime Test.",
       "equipment_tags": [
         "A-5101",
@@ -72,7 +72,7 @@
       "title": "T-18 capital gate alert: D-5102 tie-in T-10 missing IFC drawings",
       "doc_type": "email",
       "category": "Capital tie-in readiness",
-      "authored_by": "Kimi K3.1 Pro (kimi-code/k3.1-pro)",
+      "authored_by": "AI-assisted document authoring",
       "summary": "Capital projects notice flagging WR-5A-0198 (Tie-In T-10 at D-5102) missing T-18 Issued-for-Construction drawings vs 3 verified tie-ins.",
       "equipment_tags": [
         "C-5101",
@@ -96,7 +96,7 @@
       "title": "WM-3 Catalyst WABT End-of-Run Technical Memo (R-5101 / R-5102)",
       "doc_type": "pdf",
       "category": "Process & critical path",
-      "authored_by": "Kimi K3.1 Pro (kimi-code/k3.1-pro)",
+      "authored_by": "AI-assisted document authoring",
       "summary": "Process engineering memo documenting WM-3 WABT aging (335 C SOR -> 382.1 C current -> 385 C EOR at 1.80 C/1000 h), REFA.DHT.FI_5101.PV H2 supply, and $1,979,059/day PPC LP LPO.",
       "equipment_tags": [
         "R-5101",
@@ -116,7 +116,7 @@
       "title": "E-5101A/B/C Feed-Effluent Exchanger Fouling & Heat Balance Report",
       "doc_type": "pdf",
       "category": "Fixed equipment & thermal",
-      "authored_by": "Kimi K3.1 Pro (kimi-code/k3.1-pro)",
+      "authored_by": "AI-assisted document authoring",
       "summary": "Thermal fouling report covering E-5101A/B/C (13.3639 MW per shell, 40.0917 MW total), high-temp sulfidation, bundle pull bundling in ENV-510-02, and shared crane pad CL-ACC-01.",
       "equipment_tags": [
         "510-P-0412",
@@ -143,7 +143,7 @@
       "title": "API 510 / API 580-581 RBI Inspection Brief (D-5102, A-5101, C-5102, D-5105)",
       "doc_type": "pdf",
       "category": "Inspection & RBI",
-      "authored_by": "Kimi K3.1 Pro (kimi-code/k3.1-pro)",
+      "authored_by": "AI-assisted document authoring",
       "summary": "Inspection engineering brief detailing API 571 damage mechanisms (HTHA, NH4HS, Amine SCC), RBI tiers, and NII deferral eligibility on D-5105.",
       "equipment_tags": [
         "A-5101",
@@ -184,7 +184,7 @@
       "title": "TAR-5A-2025 Phase 7 Lookback Report & Open Temporary Repairs Register",
       "doc_type": "pdf",
       "category": "Lookback & expiry locks",
-      "authored_by": "Kimi K3.1 Pro (kimi-code/k3.1-pro)",
+      "authored_by": "AI-assisted document authoring",
       "summary": "Prior 2025 turnaround closeout comparing 118,328 as-executed hours against 2028 scope and locking all 8 temporary repairs (TR-510-01 510-P-0412 clamp through TR-510-08).",
       "equipment_tags": [
         "510-P-0412",
@@ -226,7 +226,7 @@
       "title": "DRB Scope Challenge & Cold Eyes Pre-Freeze Minutes (TAR-5A-2028)",
       "doc_type": "pdf",
       "category": "DRB governance",
-      "authored_by": "Kimi K3.1 Pro (kimi-code/k3.1-pro)",
+      "authored_by": "AI-assisted document authoring",
       "summary": "Decision Review Board minutes reviewing $27.98M candidate scope vs $22.00M budget target, 9 duplicate pairs, AP-Networks quartile targets, and Cold Eyes 5-gate status.",
       "equipment_tags": [
         "A-5101",

@@ -822,15 +822,21 @@
               <pre><code>brew install cloudflared python uv</code></pre>
             </div>
             <ol start="4">
-              <li>Clone the repository and verify Docker Compose responds:</li>
+              <li>Unpack a clean repository archive (exported with <code>git archive --format=zip --prefix=tar-twin-demo/ -o tar-twin-demo.zip main</code>) or clone the repository, then verify Docker Compose responds:</li>
             </ol>
             <div class="code-wrap">
               <div class="code-head">
                 <span class="code-lang">bash (macOS)</span>
                 <button type="button" class="copy-btn">Copy</button>
               </div>
-              <pre><code>git clone https://github.com/aadehamid/tar-twin-frozen-worklist-demo.git
-cd tar-twin-frozen-worklist-demo
+              <pre><code># Option A: from a clean git archive ZIP (no Git required)
+unzip tar-twin-demo.zip
+cd tar-twin-demo
+
+# Option B: starting from Git
+git clone &lt;repository-url&gt; tar-twin-demo
+cd tar-twin-demo
+
 docker compose version</code></pre>
             </div>
           </div>
@@ -838,7 +844,7 @@ docker compose version</code></pre>
           <div class="env-block" data-env-panel="windows">
             <h3>Windows laptop prerequisites (PowerShell and WSL2)</h3>
             <ol>
-              <li>Install Git for Windows and Docker Desktop for Windows.</li>
+              <li>Install Docker Desktop for Windows. (Git for Windows is optional if you start from a ZIP archive exported with <code>git archive</code> from the repository.)</li>
               <li>Keep Docker Desktop on its default <strong>WSL2 Linux container backend</strong> (Settings, then General, then Use the WSL 2 based engine). Do not switch to Windows containers.</li>
               <li>Allocate at least 4 GB of RAM to Docker Desktop and WSL2.</li>
               <li>Optional: install <code>cloudflared</code> (to share your local URL), Python 3.12 (for <code>scripts/warmup_ai_cache.py</code>), and <code>uv</code> (for <code>jobs/simulate_late_scope.py</code>):</li>
@@ -853,15 +859,21 @@ winget install --id Python.Python.3.12
 winget install --id astral-sh.uv</code></pre>
             </div>
             <ol start="5">
-              <li>Clone the repository in PowerShell. The repository's <code>.gitattributes</code> enforces LF endings on <code>deploy/caddy/Caddyfile.laptop</code>, <code>.env.local.example</code>, scripts, and Compose files so Linux container bind mounts work cleanly:</li>
+              <li>Extract a clean ZIP archive exported from the repository (<code>git archive --format=zip --prefix=tar-twin-demo/ -o tar-twin-demo.zip main</code>), which keeps Unix LF endings on <code>deploy/caddy/Caddyfile.laptop</code>, <code>.env.local.example</code>, scripts, and Compose files so Linux container bind mounts work cleanly without Git. If starting from Git instead, clone the repository (<code>.gitattributes</code> enforces the same LF endings):</li>
             </ol>
             <div class="code-wrap">
               <div class="code-head">
                 <span class="code-lang">PowerShell (Windows)</span>
                 <button type="button" class="copy-btn">Copy</button>
               </div>
-              <pre><code>git clone https://github.com/aadehamid/tar-twin-frozen-worklist-demo.git
-Set-Location tar-twin-frozen-worklist-demo
+              <pre><code># Option A: from a clean git archive ZIP (no Git required on the laptop)
+Expand-Archive -Path .\tar-twin-demo.zip -DestinationPath .
+Set-Location tar-twin-demo
+
+# Option B: starting from Git
+git clone &lt;repository-url&gt; tar-twin-demo
+Set-Location tar-twin-demo
+
 docker compose version</code></pre>
             </div>
           </div>
@@ -894,7 +906,7 @@ ssh exe.dev share add tar-frozen-work-list colleague@example.com</code></pre>
           <div class="env-block" data-env-panel="macos">
             <h3>macOS: start locally and run offline</h3>
             <ol>
-              <li>Copy <code>.env.local.example</code> to <code>.env.local</code>. Replace all seven <code>change-me-*</code> passwords and tokens, especially <code>FACILITATOR_PASSWORD</code>, before sharing externally. Leave <code>DECIDER_API_KEY</code> empty for 100% offline rules-only matching, or supply an OpenRouter key for live Jev Decider AI matching.</li>
+              <li>Copy <code>.env.local.example</code> to <code>.env.local</code>. Replace all seven <code>change-me-*</code> passwords and tokens, especially <code>FACILITATOR_PASSWORD</code>, before sharing externally. Leave <code>DECIDER_API_KEY</code> empty for 100% offline rules-only matching, or supply an external AI key for live decision matching.</li>
             </ol>
             <div class="code-wrap">
               <div class="code-head">
@@ -1169,7 +1181,7 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/impactweb/api/v1/admi
             <li>
               <label class="check-item">
                 <input type="checkbox" data-check-id="warmup" />
-                <span>Synced the Digital Twin and warmed the OpenRouter cache (on a laptop run <code>scripts/warmup_ai_cache.py</code> for <code>9/9 calls succeeded</code>; on exe.dev click Sync now and run the starter Explore queries while signed in via SSO).</span>
+                <span>Synced the Digital Twin and warmed the external AI cache (on a laptop run <code>scripts/warmup_ai_cache.py</code> for <code>9/9 calls succeeded</code>; on exe.dev click Sync now and run the starter Explore queries while signed in via SSO).</span>
               </label>
             </li>
             <li>
@@ -1181,7 +1193,7 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/impactweb/api/v1/admi
             <li>
               <label class="check-item">
                 <input type="checkbox" data-check-id="graph-lab" />
-                <span>Checked Plant Graph (color-coded circle nodes, full-screen expand, Explore in Neo4j copy button) and Matching Lab (deterministic vs Jev Decider trace).</span>
+                <span>Checked Plant Graph (color-coded circle nodes, full-screen expand, Explore in Neo4j copy button) and Matching Lab (deterministic vs AI decision trace).</span>
               </label>
             </li>
             <li>
@@ -1212,7 +1224,7 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/impactweb/api/v1/admi
 curl -fsS -X POST -H "Authorization: Bearer ${ADMIN_TOKEN}" \
   http://127.0.0.1:8000/impactweb/api/v1/exercises/EX-DEMO/reset
 
-# Sync Neo4j and pre-warm the 512-entry OpenRouter AI cache
+# Sync Neo4j and pre-warm the 512-entry external AI cache
 python3 scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO</code></pre>
             </div>
           </div>
@@ -1227,7 +1239,7 @@ python3 scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-i
 Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/impactweb/api/v1/exercises/EX-DEMO/reset `
   -Headers @{ Authorization = "Bearer $ADMIN_TOKEN" }
 
-# Sync Neo4j and pre-warm the 512-entry OpenRouter AI cache
+# Sync Neo4j and pre-warm the 512-entry external AI cache
 python scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO</code></pre>
             </div>
           </div>

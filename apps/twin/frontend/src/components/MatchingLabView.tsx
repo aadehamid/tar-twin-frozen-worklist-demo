@@ -76,7 +76,7 @@ export const MatchingLabView: React.FC<MatchingLabViewProps> = ({
         <div>
           <h1 className="view-title">Matching lab: Free Text to Tag to Twin Location</h1>
           <p className="view-subtitle">
-            Side-by-side comparison of deterministic rules (cyan) against Jev Decider AI proposals (amber) over all Unit 5A turnaround work requests.
+            Side-by-side comparison of deterministic rules (cyan) against AI decision proposals (amber) over all Unit 5A turnaround work requests.
           </p>
         </div>
         <select
@@ -99,7 +99,7 @@ export const MatchingLabView: React.FC<MatchingLabViewProps> = ({
         </div>
       )}
 
-      {/* Featured Walkthrough Pair: Deterministic vs Jev Decider */}
+      {/* Featured Walkthrough Pair: Deterministic vs AI Decision */}
       {walkthrough && (
         <section className="surface-panel" style={{ marginBottom: "1rem" }}>
           <h2 className="panel-heading">Featured walkthrough: how Free Text resolves to Equipment Tag and Physical Location</h2>
@@ -153,15 +153,15 @@ export const MatchingLabView: React.FC<MatchingLabViewProps> = ({
 
             <div className="surface-panel panel-ai" style={{ margin: 0 }}>
               <div style={{ fontWeight: 600, marginBottom: "0.35rem" }} className="tone-ai">
-                Example 2: Jev Decider AI match + human review
+                Example 2: AI decision match + human review
               </div>
               <div style={{ fontSize: "var(--text-sm)", marginBottom: "0.45rem" }}>
                 <strong>1. IMPACT Web free text:</strong> <span className="mono">{walkthrough.ai_decider.raw_equipment_text}</span>{" "}
                 ({walkthrough.ai_decider.request_id})
               </div>
               <div style={{ fontSize: "var(--text-sm)", marginBottom: "0.45rem" }}>
-                <strong>2. Jev Decider resolution:</strong> {walkthrough.ai_decider.how_it_worked}
-                {walkthrough.ai_decider.inkling_rationale ? ` Rationale: ${walkthrough.ai_decider.inkling_rationale}` : ""}
+                <strong>2. AI decision resolution:</strong> {walkthrough.ai_decider.how_it_worked}
+                {walkthrough.ai_decider.ai_rationale ? ` Rationale: ${walkthrough.ai_decider.ai_rationale}` : ""}
               </div>
               <div style={{ fontSize: "var(--text-sm)", marginBottom: "0.55rem" }}>
                 <strong>3. Proposed Twin location:</strong>{" "}
@@ -232,7 +232,7 @@ export const MatchingLabView: React.FC<MatchingLabViewProps> = ({
           </section>
 
           <section className="surface-panel panel-ai">
-            <h2 className="panel-heading tone-ai">What Jev Decider + checker did</h2>
+            <h2 className="panel-heading tone-ai">What the AI decision model + checker did</h2>
             {stepData.item.mapping_trace.ai_proposal ? (
               <dl className="kv-list">
                 <dt>Model</dt>
@@ -246,7 +246,7 @@ export const MatchingLabView: React.FC<MatchingLabViewProps> = ({
                 <dt>Evidence fact</dt>
                 <dd>{stepData.item.mapping_trace.ai_proposal.evidence_text ?? "None"}</dd>
                 <dt>AI summary</dt>
-                <dd>{stepData.item.mapping_trace.ai_proposal.inkling_reason ?? "Not generated"}</dd>
+                <dd>{stepData.item.mapping_trace.ai_proposal.ai_reason ?? "Not generated"}</dd>
               </dl>
             ) : (
               <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ink-secondary)" }}>

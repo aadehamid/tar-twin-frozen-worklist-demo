@@ -98,9 +98,9 @@ services:
       TWIN_SYNC_TOKEN: ${TWIN_SYNC_TOKEN:-local-dev-twin-sync-token}
       TWIN_RAISE_TOKEN: ${TWIN_RAISE_TOKEN:-local-dev-twin-raise-token}
       DECIDER_API_KEY: ${DECIDER_API_KEY:-}
-      DECIDER_URL: ${DECIDER_URL:-https://openrouter.ai/api/alpha/decisions}
-      DECIDER_MODEL: ${DECIDER_MODEL:-perplexity/pplx-decider-v1.3:free}
-      REASON_MODEL: ${REASON_MODEL:-thinkingmachines/inkling-2-mini}
+      DECIDER_URL: ${DECIDER_URL:-}
+      DECIDER_MODEL: ${DECIDER_MODEL:-}
+      REASON_MODEL: ${REASON_MODEL:-}
     healthcheck:
       test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/utils/health-check/')\""]
       interval: 10s

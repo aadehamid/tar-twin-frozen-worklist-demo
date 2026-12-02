@@ -23,9 +23,9 @@ export const WorkflowGuideModal: React.FC<WorkflowGuideModalProps> = ({
     {
       num: "2",
       title: "Resolve free text to Unit 5A tags and physical location",
-      owner: "Discipline Planner + Jev Decider AI",
+      owner: "Discipline Planner + AI Decision Model",
       detail:
-        "Open the Digital Twin to see how deterministic rules resolve clean tags instantly while Jev Decider proposes matches for messy descriptions. Confirm uncertain matches in Review to cross the 95% baseline readiness gate.",
+        "Open the Digital Twin to see how deterministic rules resolve clean tags instantly while the AI decision model proposes matches for messy descriptions. Confirm uncertain matches in Review to cross the 95% baseline readiness gate.",
       cta: { label: "Open Twin Review & Trace", href: twinUrl },
     },
     {

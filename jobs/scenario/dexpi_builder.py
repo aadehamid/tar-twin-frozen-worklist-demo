@@ -2,7 +2,7 @@
 
 All 5 sheets (510-PID-001 through 510-PID-005) are self-contained inside this module so
 historical Phase 0 spikes under spikes/ remain untouched. Interactive ISA 5.1 / ISO 10628-2
-SVGs (510-PID-001.svg..005.svg) are authored separately by Kimi K3.1 Pro (kimi-code/k3.1-pro)
+SVGs (510-PID-001.svg..005.svg) are authored separately under the hybrid split (D18),
 grounded in these XML sheets and validated for exact <g id> tag parity.
 """
 
@@ -1058,7 +1058,7 @@ SHEET_BUILDERS = {
 
 
 def generate_all_dexpi_sheets(out_dir: Path) -> list[Path]:
-    """Emit all 5 authoritative DEXPI 2.0.1 XML files (SVGs are authored by Kimi K3.1 Pro)."""
+    """Emit all 5 authoritative DEXPI 2.0.1 XML files (SVGs are authored separately under D18)."""
     out_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
     serializer = DexpiXmlSerializer()

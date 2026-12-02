@@ -105,7 +105,7 @@ def test_adhoc_english_to_cypher_uses_inkling_cache_and_fails_closed_on_writes(
 
     m.clear_ai_cache()
     monkeypatch.setenv("DECIDER_API_KEY", "test-key-not-real")
-    monkeypatch.setenv("REASON_MODEL", "thinkingmachines/inkling-2-mini")
+    monkeypatch.setenv("REASON_MODEL", "explanation-model")
     twin = _make_stack(tmp_path, monkeypatch)
 
     # 1. With allow_external_ai=False, returns ai_required=True and zero external calls
@@ -173,7 +173,7 @@ def test_graph_explain_returns_deterministic_context_and_cached_inkling_narrativ
 
     m.clear_ai_cache()
     monkeypatch.setenv("DECIDER_API_KEY", "test-key-not-real")
-    monkeypatch.setenv("REASON_MODEL", "thinkingmachines/inkling-2-mini")
+    monkeypatch.setenv("REASON_MODEL", "explanation-model")
     twin = _make_stack(tmp_path, monkeypatch)
 
     calls = {"n": 0}
@@ -250,7 +250,7 @@ def test_ai_endpoints_fail_closed_when_exercise_policy_unavailable(tmp_path: Pat
 
     m.clear_ai_cache()
     monkeypatch.setenv("DECIDER_API_KEY", "test-key-not-real")
-    monkeypatch.setenv("REASON_MODEL", "thinkingmachines/inkling-2-mini")
+    monkeypatch.setenv("REASON_MODEL", "explanation-model")
 
     # Standalone twin with no IMPACT Web client -> policy cannot be verified -> fail closed
     twin_app = create_twin_app(

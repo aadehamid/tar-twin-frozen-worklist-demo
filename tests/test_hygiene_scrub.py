@@ -1,0 +1,131 @@
+"""Regression guardrails preventing personal links, Dropbox paths, or AI model/vendor names from leaking into docs, UI, or scenario data."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from pathlib import Path
+
+from pypdf import PdfReader
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+FORBIDDEN_PERSONAL_AND_SYNC: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("personal GitHub URL", re.compile(r"github\.com/aadehamid", re.IGNORECASE)),
+    ("personal email", re.compile(r"aadehamid@gmail\.com", re.IGNORECASE)),
+    ("personal home path", re.compile(r"hamidadesokan", re.IGNORECASE)),
+    ("Dropbox mention", re.compile(r"\bdropbox\b", re.IGNORECASE)),
+)
+
+FORBIDDEN_MODEL_AND_VENDOR: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("Kimi", re.compile(r"\bkimi\b|k3\.1-pro|moonshot", re.IGNORECASE)),
+    ("OpenRouter", re.compile(r"\bopenrouter\b", re.IGNORECASE)),
+    ("Perplexity / Jev", re.compile(r"\bperplexity\b|\bpplx\b|\bjev decider\b|\bjev\s+1\.\d+", re.IGNORECASE)),
+    ("Inkling / Thinking Machines", re.compile(r"\binkling\b|thinkingmachines", re.IGNORECASE)),
+    ("Anthropic / Claude", re.compile(r"\banthropic\b|\bclaude\b", re.IGNORECASE)),
+    ("OpenAI / ChatGPT / GPT", re.compile(r"\bopenai\b|\bchatgpt\b|\bgpt-[0-9a-z]", re.IGNORECASE)),
+    ("Google Gemini", re.compile(r"\bgemini\b", re.IGNORECASE)),
+    ("Codex / Ollama / other model brands", re.compile(r"\bcodex\b|\bollama\b|\bdeepseek\b|\bqwen\b|\bllama\b|\bmistral\b", re.IGNORECASE)),
+)
+
+
+def _iter_checked_text_files() -> list[Path]:
+    files: list[Path] = []
+    for rel in (
+        "README.md",
+        "AGENTS.md",
+        "CONTRIBUTING.md",
+        "REVIEW_STANDARDS.md",
+        ".gitignore",
+        ".env.example",
+        ".env.local.example",
+        ".agents/skills/project-memory/SKILL.md",
+        "deploy/caddy/index.html",
+        "scripts/memory.sh",
+        "scripts/warmup_ai_cache.py",
+        "spikes/exe-hosting/results.json",
+    ):
+        p = REPO_ROOT / rel
+        if p.is_file():
+            files.append(p)
+
+    for folder, patterns in (
+        (REPO_ROOT / "docs", ("*.md", "*.html")),
+        (REPO_ROOT / "apps" / "impactweb" / "frontend" / "src", ("*.ts", "*.tsx", "*.html")),
+        (REPO_ROOT / "apps" / "twin" / "frontend" / "src", ("*.ts", "*.tsx", "*.html")),
+        (REPO_ROOT / "data" / "scenario", ("*.json", "*.eml", "*.csv", "*.svg")),
+    ):
+        for pat in patterns:
+            files.extend(sorted(folder.rglob(pat)))
+    return sorted(set(files))
+
+
+def _scan_text(text: str, *, rules: tuple[tuple[str, re.Pattern[str]], ...]) -> list[str]:
+    hits: list[str] = []
+    for label, regex in rules:
+        m = regex.search(text)
+        if m:
+            hits.append(f"{label} ({m.group(0)!r})")
+    return hits
+
+
+def test_no_personal_links_dropbox_or_ai_model_names_in_docs_ui_or_scenario_data() -> None:
+    failures: list[str] = []
+    all_rules = FORBIDDEN_PERSONAL_AND_SYNC + FORBIDDEN_MODEL_AND_VENDOR
+
+    for path in _iter_checked_text_files():
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        hits = _scan_text(text, rules=all_rules)
+        if hits:
+            failures.append(f"{path.relative_to(REPO_ROOT)}: {', '.join(hits)}")
+
+    # Also verify extracted PDF text in data/scenario/documents/
+    for pdf_path in sorted((REPO_ROOT / "data" / "scenario" / "documents").glob("*.pdf")):
+        reader = PdfReader(str(pdf_path))
+        extracted = "\n".join((page.extract_text() or "") for page in reader.pages)
+        hits = _scan_text(extracted, rules=all_rules)
+        if hits:
+            failures.append(f"{pdf_path.relative_to(REPO_ROOT)} (PDF text): {', '.join(hits)}")
+
+    # Verify compiled frontend bundles have no leaked UI model/vendor strings
+    for dist_dir in (
+        REPO_ROOT / "apps" / "impactweb" / "backend" / "impactweb" / "frontend",
+        REPO_ROOT / "apps" / "twin" / "backend" / "twin" / "frontend",
+    ):
+        for asset in sorted(dist_dir.rglob("*.js")):
+            text = asset.read_text(encoding="utf-8", errors="ignore")
+            hits = _scan_text(
+                text,
+                rules=FORBIDDEN_PERSONAL_AND_SYNC
+                + (
+                    ("Kimi", re.compile(r"\bkimi\b|k3\.1-pro|moonshot", re.IGNORECASE)),
+                    ("OpenRouter", re.compile(r"\bopenrouter\b", re.IGNORECASE)),
+                    ("Perplexity / Jev", re.compile(r"\bperplexity\b|\bpplx\b|\bjev decider\b", re.IGNORECASE)),
+                    ("Inkling / Thinking Machines", re.compile(r"\binkling\b|thinkingmachines", re.IGNORECASE)),
+                ),
+            )
+            if hits:
+                failures.append(f"{asset.relative_to(REPO_ROOT)}: {', '.join(hits)}")
+
+    assert not failures, "Found forbidden personal, sync, or AI model/vendor references:\n" + "\n".join(failures)
+
+
+def test_unstructured_manifest_renamed_hashed_and_runbook_covers_zip_archive() -> None:
+    scen = REPO_ROOT / "data" / "scenario"
+    assert not (scen / "kimi-manifest.json").exists(), "Legacy kimi-manifest.json must be removed"
+    um_path = scen / "unstructured-manifest.json"
+    assert um_path.is_file(), "unstructured-manifest.json is missing"
+
+    for manifest_name in ("manifest.json", "unstructured-manifest.json"):
+        manifest = json.loads((scen / manifest_name).read_text(encoding="utf-8"))
+        for rel, expected_sha in manifest["files"].items():
+            fpath = scen / rel
+            assert fpath.is_file(), f"Missing file in {manifest_name}: {rel}"
+            got_sha = hashlib.sha256(fpath.read_bytes()).hexdigest()
+            assert got_sha == expected_sha, f"SHA-256 mismatch in {manifest_name} for {rel}"
+
+    for runbook_name in ("runbook.md", "runbook.html"):
+        body = (REPO_ROOT / "docs" / runbook_name).read_text(encoding="utf-8")
+        assert "git archive" in body, f"{runbook_name} must document the git archive ZIP workflow"
+        assert "Expand-Archive" in body, f"{runbook_name} must include Windows PowerShell Expand-Archive steps"

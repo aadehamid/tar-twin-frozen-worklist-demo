@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Pre-warm the Twin's bounded OpenRouter response cache before a workshop or shared demo.
+"""Pre-warm the Twin's bounded external AI response cache before a workshop or shared demo.
 
 Calls read-only Twin endpoints (sync, featured walkthrough, graph explanation, and starter
 Explore queries) so repeated visitor clicks serve instantly from the 512-entry LRU+TTL cache
-without hitting free-tier OpenRouter rate limits. Never logs or prints API keys.
+without hitting upstream AI rate limits. Never logs or prints API keys.
 
 Usage:
     python3 scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO
@@ -47,7 +47,7 @@ def _req(url: str, *, method: str = "GET", payload: dict | None = None, headers:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Pre-warm Twin OpenRouter AI cache before a shared demo.")
+    parser = argparse.ArgumentParser(description="Pre-warm Twin external AI cache before a shared demo.")
     parser.add_argument("--base-url", default="http://127.0.0.1:8000", help="Edge base URL (default http://127.0.0.1:8000)")
     parser.add_argument("--exercise-id", default="EX-DEMO", help="Exercise ID to warm up (default EX-DEMO)")
     parser.add_argument("--token", default="", help="Optional Bearer JWT for authenticated local mode")
@@ -64,14 +64,14 @@ def main() -> int:
 
     print(f"Warming Twin AI cache at {base} for {ex_id}...")
 
-    # 1. Sync with AI enabled (populates Jev Decider cache if DECIDER_API_KEY is configured)
+    # 1. Sync with AI enabled (populates decision model cache if DECIDER_API_KEY is configured)
     steps += 1
     code, body = _req(f"{base}/twin/api/v1/sync?exercise_id={ex_id}&use_ai=true&live_ai=true", method="POST", headers=hdrs)
     print(f"  [sync] HTTP {code}")
     if code == 200:
         ok += 1
 
-    # 2. Featured deterministic vs Jev Decider walkthrough
+    # 2. Featured deterministic vs AI decision walkthrough
     steps += 1
     code, _ = _req(f"{base}/twin/api/v1/matching/featured-walkthrough?exercise_id={ex_id}", headers=hdrs)
     print(f"  [featured-walkthrough] HTTP {code}")
@@ -91,7 +91,7 @@ def main() -> int:
         if code == 200:
             ok += 1
 
-    # 4. Graph narrative explanations (Inkling AI)
+    # 4. Graph narrative explanations (external AI)
     for mode, target, origin in STARTER_GRAPH_TARGETS:
         steps += 1
         code, _ = _req(

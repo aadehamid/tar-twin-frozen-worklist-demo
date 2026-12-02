@@ -915,7 +915,7 @@ export default function App() {
                   },
                   {
                     step: "3. Map & bundle in Twin",
-                    desc: "Resolve tags (rules + Jev Decider), flag duplicates & shared setups",
+                    desc: "Resolve tags (rules + AI decision model), flag duplicates & shared setups",
                     done: Boolean(exercise?.frozen),
                     href: `/twin/?exercise=${encodeURIComponent(exerciseId)}`,
                   },

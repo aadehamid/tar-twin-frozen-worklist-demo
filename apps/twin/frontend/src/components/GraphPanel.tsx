@@ -694,7 +694,7 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
         </div>
       </div>
 
-      {/* Instant deterministic "What you are seeing" banner + optional cached Inkling AI explanation */}
+      {/* Instant deterministic "What you are seeing" banner + optional cached AI explanation */}
       {explain && (
         <section className="surface-panel" style={{ marginBottom: "0.9rem", borderLeft: "3px solid #38bdf8" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.75rem", flexWrap: "wrap" }}>
@@ -707,7 +707,7 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
               </p>
               {explain.ai_narrative && (
                 <div className="notice ok" style={{ marginTop: "0.55rem", marginBottom: 0, fontSize: "var(--text-xs)" }}>
-                  <strong>Inkling AI turnaround note{explain.ai_cached ? " (cached)" : ""}:</strong> {explain.ai_narrative}
+                  <strong>AI turnaround note{explain.ai_cached ? " (cached)" : ""}:</strong> {explain.ai_narrative}
                 </div>
               )}
             </div>
@@ -717,7 +717,7 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
               disabled={explainAiLoading}
               onClick={() => void handleExplainWithAi()}
             >
-              {explainAiLoading ? "Asking Inkling AI..." : explain.ai_narrative ? "Refresh Inkling AI note" : "Explain with Inkling AI"}
+              {explainAiLoading ? "Asking AI..." : explain.ai_narrative ? "Refresh AI note" : "Explain with AI"}
             </button>
           </div>
         </section>

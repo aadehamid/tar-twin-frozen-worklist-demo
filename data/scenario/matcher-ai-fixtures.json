@@ -1,18 +1,18 @@
 {
   "event_id": "TAR-5A-2028",
   "provenance": "SYNTHETIC",
-  "decider_model_requested": "perplexity/pplx-decider-v1.3:free",
+  "decider_model_requested": "decision-model",
   "decider_models_served": [
-    "perplexity/pplx-decider-v1.3-20261112"
+    "decision-model"
   ],
-  "reason_model": "thinkingmachines/inkling-2-mini",
+  "reason_model": "explanation-model",
   "recorded_count": 54,
   "by_request_id": {
     "WR-5A-0001": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 478.7,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -50,15 +50,15 @@
           }
         },
         "id": "gen-dec-1796099076-Q7KjEMh03vZoWnxHiKfI",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0007": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 298.3,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -96,15 +96,15 @@
           }
         },
         "id": "gen-dec-1796099078-N9xdlb7Pcuhbj9FZacVn",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0008": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 283.2,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -142,15 +142,15 @@
           }
         },
         "id": "gen-dec-1796099080-XKftob5uwkY7ttqlDIaq",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0009": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 285.2,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -188,15 +188,15 @@
           }
         },
         "id": "gen-dec-1796099082-Jq6qoBppBAJutrRKv1X5",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0010": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 285.0,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -234,15 +234,15 @@
           }
         },
         "id": "gen-dec-1796099083-pX2C9DlzJ1c7DeNnPSNm",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0011": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 296.5,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -280,15 +280,15 @@
           }
         },
         "id": "gen-dec-1796099084-vcMQg3XqRBghZuvGmWR5",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0012": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 401.5,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -326,15 +326,15 @@
           }
         },
         "id": "gen-dec-1796099085-1D39kQ6PcxAAoLoUyDmO",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0013": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 290.2,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -372,15 +372,15 @@
           }
         },
         "id": "gen-dec-1796099086-pGpvNyulDGi3KIzwn4X7",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0014": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 302.1,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -434,15 +434,15 @@
           }
         },
         "id": "gen-dec-1796099088-VxDxWOWRXTrifQWXKsM2",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0015": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 340.6,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -496,15 +496,15 @@
           }
         },
         "id": "gen-dec-1796099089-TlC3t8lvAZ4MgwQKkFWe",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0016": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 310.7,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -558,15 +558,15 @@
           }
         },
         "id": "gen-dec-1796099090-luDPnquCs11L99idmfDm",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0017": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 338.7,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -620,15 +620,15 @@
           }
         },
         "id": "gen-dec-1796099091-ZRzozvWB6HJ7vHamwyHL",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0018": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 366.1,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -682,15 +682,15 @@
           }
         },
         "id": "gen-dec-1796099093-RZj45Ja9APSK0jjB3seX",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0019": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 363.9,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -744,15 +744,15 @@
           }
         },
         "id": "gen-dec-1796099096-fxB7kX2knEeWXKJLmk5F",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0020": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 285.0,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -806,15 +806,15 @@
           }
         },
         "id": "gen-dec-1796099097-cxWRMWpMs2IhpKhPJqmg",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0021": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 282.1,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -868,15 +868,15 @@
           }
         },
         "id": "gen-dec-1796099098-VIqMpM73qqqH9ZSNKSiv",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0022": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 292.9,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -930,15 +930,15 @@
           }
         },
         "id": "gen-dec-1796099100-L9ptFfeayCyA4mUv5DZc",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0023": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 298.0,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -992,15 +992,15 @@
           }
         },
         "id": "gen-dec-1796099101-Tvomur4Kv4JDnPLSGAg2",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0024": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 300.1,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -1054,15 +1054,15 @@
           }
         },
         "id": "gen-dec-1796099102-WgroBTLhOObwhPoYezbV",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0025": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 402.7,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -1116,15 +1116,15 @@
           }
         },
         "id": "gen-dec-1796099106-rTrnnLAf0p9HbgUFTkuM",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0026": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 345.9,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -1178,15 +1178,15 @@
           }
         },
         "id": "gen-dec-1796099108-CrR2Gg60FJg1deBrQ47f",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0027": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 310.6,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -1240,15 +1240,15 @@
           }
         },
         "id": "gen-dec-1796099109-GUjNLjwEhLmOflweYYWe",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0028": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 302.7,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -1302,15 +1302,15 @@
           }
         },
         "id": "gen-dec-1796099111-qOM8K5JEj1UtnSQ1NFyd",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0029": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 365.5,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -1364,15 +1364,15 @@
           }
         },
         "id": "gen-dec-1796099112-ZBMP4ohJxEzrb9jFBOah",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0030": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 295.7,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -1426,15 +1426,15 @@
           }
         },
         "id": "gen-dec-1796099114-OiWeHss5FclP3P0SjTyw",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0031": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 304.2,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -1488,15 +1488,15 @@
           }
         },
         "id": "gen-dec-1796099115-wO4vKdvT7pjURYBJfdpc",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0032": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 297.1,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -1550,15 +1550,15 @@
           }
         },
         "id": "gen-dec-1796099116-cHh7FYN5pDlu7wKxDK8o",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0033": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 303.1,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -1612,15 +1612,15 @@
           }
         },
         "id": "gen-dec-1796099117-OkJDe4UWG1evjStUYJsE",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0034": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 293.7,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -1654,15 +1654,15 @@
           }
         },
         "id": "gen-dec-1796099118-1Qoo1qW8vZoTKUXVS1CD",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0035": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 313.8,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -1696,15 +1696,15 @@
           }
         },
         "id": "gen-dec-1796099119-YHMdMZa4S0PA2yVkjP0E",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0036": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 302.6,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -1738,15 +1738,15 @@
           }
         },
         "id": "gen-dec-1796099121-0X45gfJ2mxcMQHBfX7HX",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0037": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 307.4,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -1780,15 +1780,15 @@
           }
         },
         "id": "gen-dec-1796099123-gmd3FrbejgaYGR55Vz25",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0038": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 856.5,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -1822,15 +1822,15 @@
           }
         },
         "id": "gen-dec-1796099124-rG2kRmBXdDWS13BLjB8N",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0039": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 313.0,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -1864,15 +1864,15 @@
           }
         },
         "id": "gen-dec-1796099126-LT9TtxXsCTEd5hPZgibp",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0040": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 279.5,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -1906,15 +1906,15 @@
           }
         },
         "id": "gen-dec-1796099127-9vsIKUS9kwUV1LkQbvwW",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0041": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 529.8,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -1948,15 +1948,15 @@
           }
         },
         "id": "gen-dec-1796099128-2qrCtE7du7MLAFT71efm",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0042": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 304.7,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -1990,15 +1990,15 @@
           }
         },
         "id": "gen-dec-1796099130-nKGMdGh8cnNI51Fk15Q6",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0043": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 849.2,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -2032,15 +2032,15 @@
           }
         },
         "id": "gen-dec-1796099131-3y8gNvkQCA6UP1DRL50s",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0044": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 299.5,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -2074,15 +2074,15 @@
           }
         },
         "id": "gen-dec-1796099133-MnkSRPqWVq1xBk3Tzyru",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0045": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 288.5,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -2116,15 +2116,15 @@
           }
         },
         "id": "gen-dec-1796099136-VHaIaup7HEVoNMiW51RN",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0046": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 295.3,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -2158,15 +2158,15 @@
           }
         },
         "id": "gen-dec-1796099138-j8tdKYbdsI7QEquDiz8F",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0047": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 304.2,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -2200,15 +2200,15 @@
           }
         },
         "id": "gen-dec-1796099139-gpknapbuttDjGbqDwNdc",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0080": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 342.1,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -2285,15 +2285,15 @@
           }
         },
         "id": "gen-dec-1796099140-saFgotseLryo6d4Azekn",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0100": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 312.9,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -2361,15 +2361,15 @@
           }
         },
         "id": "gen-dec-1796099141-hmYmlu7SQNWGV5tqFER6",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0101": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 316.4,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -2437,15 +2437,15 @@
           }
         },
         "id": "gen-dec-1796099143-hn5EROIjxjFFOU5lw9e9",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0147": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 332.4,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -2499,15 +2499,15 @@
           }
         },
         "id": "gen-dec-1796099144-hzRyOUZL0F7RjofDUO3c",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0171": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 303.2,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -2561,15 +2561,15 @@
           }
         },
         "id": "gen-dec-1796099145-S9aM9bjybLvmuTOBwXqO",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0180": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 313.9,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -2637,15 +2637,15 @@
           }
         },
         "id": "gen-dec-1796099146-ELe8oS4yswmzp0w22caj",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0181": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 330.1,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -2713,15 +2713,15 @@
           }
         },
         "id": "gen-dec-1796099146-tTaaFZSAQz32mokJC1Ci",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0182": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 321.9,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -2789,15 +2789,15 @@
           }
         },
         "id": "gen-dec-1796099147-igHB2EG76nC2rLuBcUkO",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0183": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 363.8,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -2865,15 +2865,15 @@
           }
         },
         "id": "gen-dec-1796099147-ly3acPZySUSGQ8RNKyGi",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0188": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 340.4,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -2945,15 +2945,15 @@
           }
         },
         "id": "gen-dec-1796099148-z7Yw8EHlh8yGsnv5Fisp",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0199": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 381.9,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -3025,15 +3025,15 @@
           }
         },
         "id": "gen-dec-1796099148-wMDet5dayHGbOW0VqWFZ",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     },
     "WR-5A-0200": {
-      "model_served": "perplexity/pplx-decider-v1.3-20261112",
+      "model_served": "decision-model",
       "latency_ms": 325.7,
       "response": {
-        "model": "perplexity/pplx-decider-v1.3-20261112",
+        "model": "decision-model",
         "answers": {
           "tag": {
             "type": "choice",
@@ -3104,9 +3104,9 @@
           }
         },
         "id": "gen-dec-1796099148-u2BmGEPtkPIN92JkRUs6",
-        "provider": "Perplexity"
+        "provider": "external-ai"
       },
-      "inkling_reason": null
+      "ai_reason": null
     }
   }
 }

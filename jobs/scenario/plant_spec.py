@@ -113,7 +113,7 @@ def build_scenario_config() -> ScenarioConfig:
                 "5 pyDEXPI 2.0.1 XML sheets, Master Blinds List CSV, fixtures, and SHA-256 manifest.json."
             ),
             "unstructured_and_visual": (
-                "Kimi K3.1 Pro (kimi-code/k3.1-pro): 5 interactive ISA 5.1 / ISO 10628-2 P&ID SVGs "
+                "AI-assisted authoring: 5 interactive ISA 5.1 / ISO 10628-2 P&ID SVGs "
                 "(510-PID-001.svg..005.svg) preserving exact <g id> highlight wrappers, 4 Outlook .eml emails, "
                 "and 5 engineering/inspection/lookback PDFs grounded in the deterministic JSON facts."
             ),

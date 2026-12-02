@@ -679,19 +679,19 @@ class WithRelate(Base):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("Shared.", self.run_memory("brief", script=main_script, env=git_env()).stdout)
 
-    def test_dropbox_conflicted_copies_stop_saves_and_warn_reads(self):
-        self.remember(episode("e1", "2026-11-27T10:00:00Z", "pi", [fact("f1", "Before the conflict.")]))
+    def test_sync_conflicted_copies_stop_saves_and_warn_reads(self):
+        self.remember(episode("e1", "2026-11-27T10:00:00Z", "agent-a", [fact("f1", "Before the conflict.")]))
         conflict = os.path.join(self.db, "manifest (Laptop's conflicted copy 2026-11-28).json")
         with open(conflict, "w") as fh:
             fh.write("{}")
         p = self.run_memory("remember", "-", stdin=json.dumps(
-            episode("e2", "2026-11-27T11:00:00Z", "pi", [fact("f2", "After the conflict.")])))
+            episode("e2", "2026-11-27T11:00:00Z", "agent-a", [fact("f2", "After the conflict.")])))
         self.assertEqual(p.returncode, 4, p.stderr)
         self.assertIn("conflicted copies", p.stderr)
         self.assertEqual(self.run_memory("check").returncode, 4)
         p = self.run_memory("brief")
         self.assertEqual(p.returncode, 0)
-        self.assertIn("warning: Dropbox conflicted copies", p.stderr)
+        self.assertIn("warning: sync conflicted copies", p.stderr)
         os.remove(conflict)
         self.assertEqual([r["memory"] for r in self.rows("brief")], ["Before the conflict."])
         self.assert_check_passes()

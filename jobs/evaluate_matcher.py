@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Evaluate the Unit 5A matcher against live Perplexity Decider + Inkling 2 Mini on OpenRouter.
+"""Evaluate the Unit 5A matcher against the configured live decision and explanation models.
 
 Reads DECIDER_API_KEY / DECIDER_URL / DECIDER_MODEL / REASON_MODEL from environment or repo .env
 (never logs secrets), evaluates the 54 unresolved work requests (plus optional full-200 run),
@@ -51,12 +51,12 @@ def _load_dotenv_if_needed(repo_root: Path) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Evaluate live Perplexity Decider + Inkling matcher on Unit 5A.")
+    parser = argparse.ArgumentParser(description="Evaluate live AI decision and explanation matcher on Unit 5A.")
     parser.add_argument("--scenario-dir", type=Path, default=REPO_ROOT / "data" / "scenario")
     parser.add_argument("--shapes", type=Path, default=REPO_ROOT / "specs" / "shapes.ttl")
     parser.add_argument("--write-fixtures", action="store_true", help="Write data/scenario/matcher-ai-fixtures.json")
     parser.add_argument("--write-report", action="store_true", help="Write data/scenario/matcher-eval-report.json")
-    parser.add_argument("--with-reasons", action="store_true", help="Also call Inkling 2 Mini for checked picks")
+    parser.add_argument("--with-reasons", action="store_true", help="Also call explanation model for checked picks")
     args = parser.parse_args(argv)
 
     _load_dotenv_if_needed(REPO_ROOT)
@@ -127,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
             "model_served": model_served,
             "latency_ms": latency_ms,
             "response": raw_resp,
-            "inkling_reason": inkling_raw,
+            "ai_reason": inkling_raw,
         }
 
     # Score full 3-mode comparison using the freshly recorded live responses

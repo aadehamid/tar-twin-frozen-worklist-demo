@@ -17,7 +17,7 @@ The 3.1 MVP ships five core capabilities plus six turnaround best-practice enhan
 Synthetic scenario generation is split cleanly by responsibility (see [D18](docs/decisions.md)):
 
 - **Deterministic Python (`jobs/scenario/`):** Owns all structured, repeatable data (`seed=20280510`, verified in `data/scenario/manifest.json`): PPC Refinery A `EQ-07`/`WM-3` process physics, site-specific Pyomo LP LPO basis, `scenario-config.json`, equipment master, 2D plot plan, 6 isolation envelopes (112 boundary valves), 200 work requests, 29 late-scope items, 5 pyDEXPI 2.0.1 XML sheets, Master Blinds List CSV, and exercise fixtures.
-- **Kimi K3.1 Pro (`kimi-code/k3.1-pro`):** Owns all non-deterministic visual and unstructured artifacts (tracked in `data/scenario/kimi-manifest.json`): the 5 interactive ISA 5.1 / ISO 10628-2 P&ID SVGs (`510-PID-001.svg` to `005.svg`) preserving exact `<g id="...">` highlight wrappers, 4 Outlook `.eml` emails, and 5 engineering/inspection/governance PDFs grounded in the frozen Python JSON facts. Every Kimi artifact is validated automatically for XML validity, 100% `<g id>` parity, `filter.py` privacy compliance, and zero conflicting numbers or tags.
+- **AI-assisted unstructured and visual authoring:** Owns all non-deterministic visual and unstructured artifacts (tracked in `data/scenario/unstructured-manifest.json`): the 5 interactive ISA 5.1 / ISO 10628-2 P&ID SVGs (`510-PID-001.svg` to `005.svg`) preserving exact `<g id="...">` highlight wrappers, 4 Outlook `.eml` emails, and 5 engineering/inspection/governance PDFs grounded in the frozen Python JSON facts. Every authored artifact is validated automatically for XML validity, 100% `<g id>` parity, `filter.py` privacy compliance, and zero conflicting numbers or tags.
 
 ## Running the demo with one command
 
@@ -84,7 +84,7 @@ uv run --no-project --with httpx python jobs/simulate_late_scope.py \
 - **Edge (`deploy/caddy/Caddyfile`).** Runs in host network mode on `127.0.0.1:8000`, serves the landing page, routes `/impactweb/` and `/twin/`, strips forged headers, and injects `X-Edge-Auth` only for loopback proxy traffic.
 - **IMPACT Web (`apps/impactweb/`).** FastAPI, SQLModel, PostgreSQL 16, and a plain enterprise React UI. Includes the CMMS/TLM equipment master module.
 - **Digital Twin (`apps/twin/`).** FastAPI, Neo4j 5.26 with neosemantics (n10s) SHACL validation and APOC triggers, pyDEXPI, and a React UI with 2D SVG plot plan (`d3-zoom`), DEXPI SVG P&ID viewer, Cytoscape.js, and `@relate/relate-wasm` running in a dedicated Web Worker.
-- **AI matcher.** Uses Perplexity Decider v1.3 via OpenRouter's Decisions API (`DECIDER_API_KEY`) plus Inkling 2 Mini for one-sentence fact summaries. Runs offline on recorded fixtures or deterministic rules when `DECIDER_API_KEY` is unset.
+- **AI matcher.** Uses an external AI decision endpoint (`DECIDER_API_KEY`) for bounded candidate scoring plus an explanation model for one-sentence fact summaries. Runs offline on recorded fixtures or deterministic rules when `DECIDER_API_KEY` is unset.
 
 ## Repository layout
 
@@ -93,7 +93,7 @@ apps/impactweb/     IMPACT Web API, CMMS module, React UI, and Dockerfile
 apps/twin/          Digital Twin API, Neo4j SHACL store, React UI (Relate WASM), and Dockerfile
 deploy/             Caddy reverse proxy config, landing page, and Neo4j + n10s + APOC Dockerfile
 jobs/               Scenario generator, DEXPI loader, matcher evaluator, late-scope simulator
-data/scenario/      Synthetic Unit 5A DEXPI XMLs, Kimi P&ID SVGs, documents, plot plan, work list, fixtures
+data/scenario/      Synthetic Unit 5A DEXPI XMLs, P&ID SVGs, documents, plot plan, work list, fixtures
 specs/              SHACL shapes and Quint workflow specifications
 scripts/            Validation checks, paired backup/restore, deploy, and project memory helpers
 tests/              Unit, contract, Hypothesis property, Neo4j integration, and Playwright E2E tests
@@ -119,10 +119,10 @@ See [docs/hosting.md](docs/hosting.md) for the 4 GB exe.dev VM layout, security 
 | `EDGE_AUTH_SECRET` | Shared secret between Caddy edge and backend services | local dev value |
 | `TWIN_SYNC_TOKEN` | Read-only machine token for twin sync and CMMS reads | local dev value |
 | `TWIN_RAISE_TOKEN` | Delegated machine token restricted to `POST /api/v1/twin/change-requests` | local dev value |
-| `DECIDER_API_KEY` | OpenRouter API key; leave empty for rules plus recorded fixtures | empty |
-| `DECIDER_URL` | Decisions endpoint for Perplexity Decider | `https://openrouter.ai/api/alpha/decisions` |
-| `DECIDER_MODEL` | Decision model ID | `perplexity/pplx-decider-v1.3:free` |
-| `REASON_MODEL` | Summary model for planner-facing fact sentence | `thinkingmachines/inkling-2-mini` |
+| `DECIDER_API_KEY` | External AI API key; leave empty for rules plus recorded fixtures | empty |
+| `DECIDER_URL` | External AI decision endpoint URL (optional) | empty (uses backend default) |
+| `DECIDER_MODEL` | Decision model ID (optional) | empty (uses backend default) |
+| `REASON_MODEL` | Explanation model ID for planner-facing fact sentences (optional) | empty (uses backend default) |
 | `NEO4J_URI` | Twin graph store | `bolt://neo4j:7687` |
 | `DATABASE_URL` | IMPACT Web PostgreSQL connection string | Compose Postgres URL |
 

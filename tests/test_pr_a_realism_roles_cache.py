@@ -305,7 +305,7 @@ def test_featured_walkthrough_and_actionable_explorer_recommendations(tmp_path: 
     summary = twin.get("/api/v1/matching/summary?exercise_id=EX-DEMO").json()
     assert "ai_cache" in summary
 
-    # Featured walkthrough endpoint provides curated deterministic + Jev Decider examples
+    # Featured walkthrough endpoint provides curated deterministic + AI decision model examples
     fw = twin.get("/api/v1/matching/featured-walkthrough?exercise_id=EX-DEMO", headers=admin_all)
     assert fw.status_code == 200, fw.text
     data = fw.json()
@@ -313,7 +313,7 @@ def test_featured_walkthrough_and_actionable_explorer_recommendations(tmp_path: 
     assert data["deterministic"]["resolved_tag"]
     assert data["deterministic"]["location"]["sheet"]
     assert data["ai_decider"]["request_id"].startswith("WR-5A-")
-    assert data["ai_decider"]["ai_engine"] == "Jev Decider"
+    assert data["ai_decider"]["ai_engine"] == "AI decision model"
     assert data["ai_decider"]["proposed_tag"]
 
     # Explorer duplicate query includes actionable recommendation copy

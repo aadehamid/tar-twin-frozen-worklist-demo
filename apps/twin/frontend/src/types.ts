@@ -209,8 +209,8 @@ export interface AiProposalBlock {
   confidence?: number;
   evidence_id?: string | null;
   evidence_text?: string | null;
-  inkling_reason?: string | null;
-  inkling_label?: string | null;
+  ai_reason?: string | null;
+  ai_reason_label?: string | null;
   verdict?: {
     outcome: string;
     reason?: string;
@@ -343,7 +343,7 @@ export interface FeaturedWalkthroughResponse {
     proposed_tag: string | null;
     confidence: number;
     evidence_fact: string;
-    inkling_rationale: string;
+    ai_rationale: string;
     how_it_worked: string;
     location: FeaturedWalkthroughLocation;
   };

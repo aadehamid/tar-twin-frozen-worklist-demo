@@ -465,9 +465,9 @@ class AiClientConfig:
     def from_env(cls) -> "AiClientConfig":
         return cls(
             api_key=os.environ.get("DECIDER_API_KEY", "").strip(),
-            decider_url=os.environ.get("DECIDER_URL", "https://openrouter.ai/api/alpha/decisions").strip(),
-            decider_model=os.environ.get("DECIDER_MODEL", "perplexity/pplx-decider-v1.3:free").strip(),
-            reason_model=os.environ.get("REASON_MODEL", "thinkingmachines/inkling-2-mini").strip(),
+            decider_url=os.environ.get("DECIDER_URL", "").strip() or cls.decider_url,
+            decider_model=os.environ.get("DECIDER_MODEL", "").strip() or cls.decider_model,
+            reason_model=os.environ.get("REASON_MODEL", "").strip() or cls.reason_model,
         )
 
 
@@ -480,7 +480,7 @@ _AI_CACHE_STATS: dict[str, int] = {"hits": 0, "misses": 0, "evictions": 0}
 
 
 def clear_ai_cache() -> None:
-    """Clear the OpenRouter decision and explanation cache (used in tests and resets)."""
+    """Clear the external AI decision and explanation cache (used in tests and resets)."""
     with _AI_CACHE_LOCK:
         _AI_CACHE.clear()
         _AI_CACHE_STATS["hits"] = 0
@@ -556,7 +556,7 @@ def call_live_decider(
     payload: dict[str, Any],
     timeout: float = 20.0,
 ) -> tuple[dict[str, Any] | None, str, float]:
-    """Call OpenRouter Decisions API (Jev Decider) with bounded LRU+TTL caching on valid HTTP 200 answers only."""
+    """Call external AI decision endpoint with bounded LRU+TTL caching on valid HTTP 200 answers only."""
     if not cfg.api_key:
         return None, "", 0.0
     ck = _cache_key("decider", cfg.decider_model, payload)
@@ -592,7 +592,7 @@ def call_live_inkling_reason(
     tag_facts: list[tuple[str, str]],
     timeout: float = 12.0,
 ) -> str | None:
-    """Ask Inkling 2 Mini for a one-sentence reason from picked_tag's facts only (display only, bounded LRU+TTL cache)."""
+    """Ask the explanation model for a one-sentence reason from picked_tag's facts only (display only, bounded LRU+TTL cache)."""
     if not cfg.api_key or not cfg.reason_model:
         return None
     ck = _cache_key(
@@ -644,7 +644,7 @@ def call_live_inkling_chat(
     timeout: float = 14.0,
     cache_result: bool = True,
 ) -> tuple[str | None, bool]:
-    """Call Inkling chat completion via bounded LRU+TTL cache. Returns (text, from_cache)."""
+    """Call explanation model chat completion via bounded LRU+TTL cache. Returns (text, from_cache)."""
     if not cfg.api_key or not cfg.reason_model:
         return None, False
     ck = _cache_key(cache_kind, cfg.reason_model, cache_payload)
@@ -680,7 +680,7 @@ def call_live_inkling_chat(
 
 
 def store_validated_inkling_cache(cfg: AiClientConfig, *, cache_kind: str, cache_payload: Any, value: str) -> None:
-    """Persist a validated Inkling output into the bounded LRU+TTL cache."""
+    """Persist a validated explanation model output into the bounded LRU+TTL cache."""
     ck = _cache_key(cache_kind, cfg.reason_model, cache_payload)
     _ai_cache_set(ck, value)
 
@@ -992,10 +992,13 @@ class MatchingPipeline:
                 )
                 if verdict["outcome"] == "rejected" and live_ai and rid not in self.recorded_ai_responses:
                     evict_decider_cache(self.ai_config, decider_req)
-                inkling_reason: str | None = None
+                ai_reason: str | None = None
                 if verdict["outcome"] == "proposal":
                     picked_tag = verdict["tag"]
-                    rec_reason = self.recorded_ai_responses.get(rid, {}).get("inkling_reason")
+                    rec_entry = self.recorded_ai_responses.get(rid, {})
+                    rec_reason = rec_entry.get("ai_reason")
+                    if rec_reason is None:
+                        rec_reason = rec_entry.get("inkling_reason")
                     if rec_reason is None and live_ai and self.ai_config.api_key:
                         rec_reason = call_live_inkling_reason(
                             self.ai_config,
@@ -1003,7 +1006,7 @@ class MatchingPipeline:
                             picked_tag=picked_tag,
                             tag_facts=self.facts_by_tag.get(picked_tag, []),
                         )
-                    inkling_reason = filter_inkling_reason(
+                    ai_reason = filter_inkling_reason(
                         rec_reason,
                         picked_tag,
                         set(self.cmms_by_tag.keys()),
@@ -1016,8 +1019,8 @@ class MatchingPipeline:
                         "probabilities": verdict["probabilities"],
                         "evidence_id": verdict["evidence_id"],
                         "evidence_text": verdict["evidence_text"],
-                        "ai_reason": inkling_reason,
-                        "ai_reason_label": "AI summary of selected facts" if inkling_reason else None,
+                        "ai_reason": ai_reason,
+                        "ai_reason_label": "AI summary of selected facts" if ai_reason else None,
                     }
 
                 ai_block = {
@@ -1025,7 +1028,7 @@ class MatchingPipeline:
                     "question_version": DECIDER_QUESTION_VERSION,
                     "latency_ms": latency_ms,
                     "verdict": verdict,
-                    "ai_reason": inkling_reason,
+                    "ai_reason": ai_reason,
                 }
                 methods_run.append(
                     {

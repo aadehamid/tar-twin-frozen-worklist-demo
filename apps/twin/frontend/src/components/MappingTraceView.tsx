@@ -278,12 +278,12 @@ export const MappingTraceView: React.FC<MappingTraceViewProps> = ({
           </li>
 
           <li className="trace-step trace-step-ai">
-            <div className="trace-step-title">5. AI proposal (Perplexity Decider + Inkling summary)</div>
+            <div className="trace-step-title">5. AI proposal (decision model + fact summary)</div>
             <div className="trace-step-body">
               {ai ? (
                 <>
                   <div>
-                    Model: <span className="mono tone-ai">{ai.model_version ?? "perplexity/pplx-decider-v1.3"}</span> · Question:{" "}
+                    Model: <span className="mono tone-ai">{ai.model_version ?? "decision-model"}</span> · Question:{" "}
                     <span className="mono">{ai.question_version ?? "v1"}</span> · Verdict:{" "}
                     <strong>{ai.verdict?.outcome ?? "evaluated"}</strong>
                     {ai.picked_tag ? (
@@ -298,9 +298,9 @@ export const MappingTraceView: React.FC<MappingTraceViewProps> = ({
                       Evidence fact (<span className="mono">{ai.evidence_id}</span>): {ai.evidence_text}
                     </div>
                   )}
-                  {ai.inkling_reason && (
+                  {ai.ai_reason && (
                     <div style={{ marginTop: "0.25rem", color: "#fde68a" }}>
-                      {ai.inkling_label ?? "AI summary of selected facts"}: {ai.inkling_reason}
+                      {ai.ai_reason_label ?? "AI summary of selected facts"}: {ai.ai_reason}
                     </div>
                   )}
                 </>

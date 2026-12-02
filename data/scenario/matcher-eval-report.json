@@ -1,11 +1,11 @@
 {
   "event_id": "TAR-5A-2028",
   "provenance": "SYNTHETIC",
-  "decider_model_requested": "perplexity/pplx-decider-v1.3:free",
+  "decider_model_requested": "decision-model",
   "decider_models_served": [
-    "perplexity/pplx-decider-v1.3-20261112"
+    "decision-model"
   ],
-  "reason_model": "thinkingmachines/inkling-2-mini",
+  "reason_model": "explanation-model",
   "live_unresolved_evaluated": 54,
   "comparison": {
     "read_only": true,

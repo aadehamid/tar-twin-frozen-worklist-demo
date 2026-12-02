@@ -42,7 +42,7 @@ Rules that keep it inside 4 GB:
 
 - Front ends are built in GitHub Actions, not on the VM. Vite builds use more memory than the running system.
 - Images are built in CI, pushed to GitHub's container registry, and pulled on the VM. exe.dev can pull private ghcr.io images through its registry integration, using a classic GitHub token scoped to reading packages ([exe.dev docs](https://exe.dev/docs/all.md)).
-- No local model. Decider v1.3 is a 27B model, far too big for this VM, so the AI matcher uses OpenRouter or runs rules-only. In planning mode, participant text is matched rules-only by default. The facilitator can turn on OpenRouter for an exercise.
+- No local model. A hosted decision model is too large for this VM, so the AI matcher uses a configured external AI endpoint or runs rules-only. In planning mode, participant text is matched rules-only by default. The facilitator can turn on external AI for an exercise.
 - Other VMs on the account share the same 4 GB, so they stay stopped during exercises.
 
 If the soak test in section 6 fails, capacity can go to 4 vCPU and 8 GB with `billing capacity --cpu=4`, at $35 a month, prorated and immediate ([exe.dev Personal plan](https://exe.dev/docs/billing/personal)).
@@ -77,7 +77,7 @@ If the soak test in section 6 fails, capacity can go to 4 vCPU and 8 GB with `bi
 
 ## 4. Secrets
 
-- The OpenRouter key, the twin's two IMPACT Web tokens (the read-only sync token and `TWIN_RAISE_TOKEN`) and the database passwords live in `/opt/tar-twin/.env` on the VM, owned by root with mode 600. They are never committed.
+- The external AI API key, the twin's two IMPACT Web tokens (the read-only sync token and `TWIN_RAISE_TOKEN`) and the database passwords live in `/opt/tar-twin/.env` on the VM, owned by root with mode 600. They are never committed.
 - Each participant's exe.dev email is stored only in Postgres (`user_account` and `exercise_membership`), plus `FACILITATOR_EMAILS` in `/opt/tar-twin/.env` for operators.
 
 ## 5. Deploying and backups
@@ -154,7 +154,7 @@ When you want to run the full Unit 5A demo on a laptop (Windows Docker Desktop, 
    docker compose -f compose.yml -f compose.local.yml --env-file .env.local up -d --build
    ```
    After the first `--build`, the images live in Docker Desktop's local cache. With `DECIDER_API_KEY` left blank, the stack starts and runs completely offline (rules-only matching plus the in-browser Relate WASM graph) using `docker compose -f compose.yml -f compose.local.yml --env-file .env.local up -d`.
-4. Optional: pre-warm the bounded OpenRouter cache before sharing the link so repeated visitor clicks return instantly without hitting free-tier limits (use `python` instead of `python3` on Windows PowerShell):
+4. Optional: pre-warm the bounded external AI cache before sharing the link so repeated visitor clicks return instantly without hitting upstream rate limits (use `python` instead of `python3` on Windows PowerShell):
    ```bash
    python3 scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO
    ```

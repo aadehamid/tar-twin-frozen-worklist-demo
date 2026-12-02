@@ -1,4 +1,4 @@
-"""Acceptance tests for Pearland Refinery A Unit 5A (510-series) alignment, hybrid Python+Kimi
+"""Acceptance tests for Pearland Refinery A Unit 5A (510-series) alignment, hybrid structured+unstructured
 data split, Option 2 Supporting Documents viewer, and all 6 industry/workshop 3.1 enhancements.
 
 Written BEFORE implementation per CONTRIBUTING.md Rule 1 (Validation before code).
@@ -151,11 +151,11 @@ def test_work_requests_carry_all_six_best_practice_fields():
     assert sum(1 for wr in wrs if isinstance(wr.get("prior_tar_2025_hours"), int) and wr["prior_tar_2025_hours"] > 0) >= 100
 
 
-def test_kimi_svgs_valid_xml_and_complete_highlight_ids():
+def test_unstructured_svgs_valid_xml_and_complete_highlight_ids():
     master = _load("equipment-master.json")
     envs = _load("isolation-envelopes.json")
-    kimi_manifest = _load("kimi-manifest.json")
-    assert kimi_manifest["generator"] == "kimi-code/k3.1-pro"
+    unstructured_manifest = _load("unstructured-manifest.json")
+    assert unstructured_manifest["generator"] == "ai-assisted-unstructured-authoring"
 
     eq_by_sheet: dict[str, set[str]] = {s: set() for s in EXPECTED_SHEETS}
     for eq in master["major_equipment"]:
@@ -170,9 +170,9 @@ def test_kimi_svgs_valid_xml_and_complete_highlight_ids():
     for sheet in EXPECTED_SHEETS:
         rel = f"dexpi/{sheet}.svg"
         svg_path = SCENARIO_DIR / rel
-        assert svg_path.is_file(), f"Missing Kimi SVG: {svg_path}"
-        assert rel in kimi_manifest["files"]
-        assert _sha256(svg_path) == kimi_manifest["files"][rel]
+        assert svg_path.is_file(), f"Missing P&ID SVG: {svg_path}"
+        assert rel in unstructured_manifest["files"]
+        assert _sha256(svg_path) == unstructured_manifest["files"][rel]
 
         root = ET.fromstring(svg_path.read_text(encoding="utf-8"))
         g_ids = {
@@ -225,15 +225,15 @@ def test_supporting_documents_pack_indexed_hashed_and_synthetic_clean():
     assert len(pdfs) >= 5
     assert len(blinds) >= 1
 
-    kimi_manifest = _load("kimi-manifest.json")
+    unstructured_manifest = _load("unstructured-manifest.json")
     for doc in docs:
         fpath = DOCS_DIR / doc["filename"]
         assert fpath.is_file(), f"Indexed document missing: {fpath}"
         assert _sha256(fpath) == doc["sha256"], f"SHA-256 drift on {doc['filename']}"
-        if doc.get("authored_by") == "kimi-code/k3.1-pro":
+        if doc.get("authored_by") == "AI-assisted document authoring":
             rel = f"documents/{doc['filename']}"
-            assert rel in kimi_manifest["files"]
-            assert kimi_manifest["files"][rel] == doc["sha256"]
+            assert rel in unstructured_manifest["files"]
+            assert unstructured_manifest["files"][rel] == doc["sha256"]
 
         # Verify every text-bearing artifact (including extracted PDF bodies) passes filter.py
         if fpath.suffix.lower() in {".eml", ".csv"}:
@@ -248,12 +248,12 @@ def test_supporting_documents_pack_indexed_hashed_and_synthetic_clean():
             assert_synthetic_text(doc["preview_text"])
 
 
-def test_docs_record_kimi_split_and_d18():
+def test_docs_record_hybrid_split_and_d18():
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     agents = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
     decisions = (REPO_ROOT / "docs" / "decisions.md").read_text(encoding="utf-8")
-    assert "Kimi" in readme and "k3.1-pro" in readme.lower()
-    assert "Kimi" in agents and "k3.1-pro" in agents.lower()
+    assert "unstructured-manifest.json" in readme
+    assert "unstructured-manifest.json" in agents
     assert "## D18." in decisions
     assert "D1 to D18" in agents
 
