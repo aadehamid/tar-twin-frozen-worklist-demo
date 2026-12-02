@@ -32,8 +32,8 @@ Three governing equations drive the Unit `5A` Diesel Hydrotreater turnaround sce
 Formal verification and validation libraries used in this repository (`docs/verification.md`):
 
 - **[Quint](https://quint-lang.org/) (TLA, checked with Apalache & TLC):** Model-checks workflow invariants (every reachable state up to a bounded trace) across IMPACT Web, the Digital Twin, sync windows, human review, freeze lock, and post-freeze change logs (`specs/worklist.qnt`, `specs/planning_mode.qnt`), covering *Baseline fixed*, *Freeze is exact*, *Nothing missed*, and *Humans decide*.
-- **[W3C SHACL](https://www.w3.org/TR/shacl/) (`pyshacl`, `rdflib`, Neo4j `n10s`) & `pyDEXPI` ([DEXPI 2.0.1](https://dexpi.org/)):** Enforces plant topology, PSV relief paths, closed isolation envelopes (`specs/shapes.ttl`), and round-trip P&ID XML schemas on every load.
-- **[Hypothesis](https://hypothesis.readthedocs.io/) & Pydantic (plus Phase 0 Bend 2 / Lean cluster cost proof):** Property-tests cluster savings, cut-line feasibility, match-rate bounds, and sync idempotency across generated inputs in CI.
+- **[W3C SHACL](https://www.w3.org/TR/shacl/) (`pyshacl`, `rdflib`, Neo4j `n10s`) & `pyDEXPI` ([DEXPI 2.0.1](https://dexpi.org/)):** SHACL validates plant topology, PSV relief paths, and closed isolation envelopes (`specs/shapes.ttl`) on every twin load; `pyDEXPI` checks P&ID XML schemas and byte round-trip consistency on build and in CI.
+- **[Hypothesis](https://hypothesis.readthedocs.io/) & Pydantic (plus optional Phase 0 Bend 2 / Lean spike):** Pydantic validates schemas on every write and Hypothesis property-tests cluster savings, cut-line feasibility, match-rate bounds, and sync idempotency in CI; the optional Bend 2 / Lean spike stays off the build path and proved the single shared-setup cluster cost rule (`docs/spikes/bend-cost.md`).
 
 ### The turnaround demo (`TAR-5A-2028`)
 

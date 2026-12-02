@@ -175,8 +175,12 @@ def test_homepage_and_walkthrough_cover_ppc_physics_and_formal_verification() ->
         "SHACL",
         "pyshacl",
         "pyDEXPI",
+        "on every twin load",
+        "on build and in CI",
         "Hypothesis",
         "Bend 2 / Lean",
+        "stays off the build path",
+        "single shared-setup cluster cost rule",
         "Perry's Chemical Engineers' Handbook",
         "Petroleum Refining: Technology and Economics",
         "Ch. 16",
@@ -194,6 +198,8 @@ def test_homepage_and_walkthrough_cover_ppc_physics_and_formal_verification() ->
         assert not missing, f"{path.name} missing PPC physics/verification tokens: {missing}"
         assert "Formally proves" not in text, f"{path.name} must describe Quint as bounded model checking, not a proof"
         assert "continuous formal verification" not in text, f"{path.name} must not overstate CI model-checker wiring"
+        assert "schemas on every load" not in text, f"{path.name} must not claim DEXPI round-trip checks run on every load"
+        assert "cluster cost proof):" not in text, f"{path.name} must separate off-path Bend 2 spike from CI Hypothesis checks"
         assert "Ch. 9" not in text, f"{path.name} must not attribute synthetic WM-3 catalyst aging to Gary Ch. 9"
         for url in ("https://www.ecfr.gov/", "https://www.pyomo.org/", "https://highs.dev/"):
             assert url not in text, f"{path.name} should keep equation sources as plain-text citations without link clutter: {url}"
