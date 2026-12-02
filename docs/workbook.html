@@ -333,7 +333,7 @@
             Keep this workbook open beside <a href="/impactweb/" style="color: var(--accent); font-weight: 600;">IMPACT Web</a> and the <a href="/twin/" style="color: var(--accent); font-weight: 600;">Unit 5A Digital Twin</a>. Every data-entry step gives you both a one-click <strong>Copy Agent Prompt</strong> (for any AI agent) and a <strong>Copy Ready Sample</strong> grounded in Unit <code>5A</code> physics.
           </p>
           <div class="callout-info">
-            <strong>Switching roles right from the header:</strong> Open the top-bar role menu (<strong>Active persona</strong> or <strong>Acting as role</strong> for TAR Lead / Admin accounts) to switch between Discipline Leads, Planner (<code>J. Planner</code>), DRB Member (<code>P. Review-Board</code>), TAR Manager (<code>M. Turnaround</code>), Operations (<code>D. Operations</code>), and Facilitator (<code>A. Facilitator</code>) at any time.
+            <strong>Switching roles right from the header:</strong> Open the top-bar role menu (<strong>Active persona</strong> or <strong>Acting as role</strong> for TAR Lead / Admin accounts) to switch between Discipline Leads (<code>R. Fixed-Equip</code>, <code>S. Rotating</code>), Planner (<code>J. Planner</code>), DRB Member (<code>P. Review-Board</code>), TAR Manager (<code>M. Turnaround</code>), Observer (<code>V. Observer</code>), and Facilitator (<code>A. Facilitator</code>) at any time.
           </div>
         </header>
 
@@ -343,7 +343,7 @@
             <span class="role-chip">Copy once into any AI agent</span>
           </div>
           <p>
-            Paste this context card once into any <strong>AI agent</strong> before running the lab prompts below. It gives the agent valid synthetic Pearland Refinery A <code>Unit 5A</code> equipment tags, pressures, temperatures, isolation envelopes, and synthetic-only rules so every generated entry is physically feasible and passes validation.
+            Paste this context card once into any <strong>AI agent</strong> before running the lab prompts below. It gives the agent valid synthetic Pearland Refinery A <code>Unit 5A</code> equipment tags, exact areas, pressures, temperatures, isolation envelopes, and allowed form choices so every generated entry is physically feasible and matches IMPACT Web's form controls.
           </p>
           <div class="copy-card">
             <div class="copy-card-head">
@@ -354,22 +354,31 @@
 
 STRICT RULES:
 1. Synthetic names only: never use any real oil company, consultancy, real refinery city, or real person name.
-2. Use ONLY valid Unit 5A 510-series equipment tags, areas, and envelopes listed below.
+2. Use ONLY valid Unit 5A 510-series equipment tags, areas, envelopes, and allowed form choices listed below.
 3. Keep all pressures, temperatures, and failure modes physically consistent with a diesel hydrotreater.
 
-UNIT 5A PROCESS BASIS:
+UNIT 5A PROCESS BASIS &amp; EXACT AREA MAP:
 - Feed: 42,000 BPSD current (60,000 BPSD nameplate), 85% SR diesel / 15% LCO, 1.35 wt% sulfur, API 33.8.
-- Catalyst aging (WM-3): R-5101 guard reactor (332 -> 346 C) and R-5102 main reactor (346 -> 374 C); current WABT 382.1 C vs 385.0 C EOR limit (critical path).
-- Charge pumps P-5101A/B: 4.5 barg suction -> 98.5 barg discharge (956 kW).
-- Feed/effluent exchangers E-5101A/B/C (13.36 MW each; tube 62->278 C, shell 374->168.5 C; fouling on E-5101B).
-- Recycle compressor K-5101 (turbine KT-5101): 74 -> 96 barg, 85 mol% H2, 903 kW. Makeup K-5102A/B.
-- Product stripper C-5101 (reboiler E-5103, overhead drum D-5105, pumps P-5102A/B, P-5103A/B).
-- Separators: HP D-5102, LP D-5103, Recycle KO D-5104, Amine absorber C-5102, Effluent air cooler A-5101, Charge heater H-5101.
-- Piping example: 510-P-0412 (10-inch reactor effluent line near E-5101C).
-- Valves &amp; PSVs: HV-5101..HV-5206, XV-5201..XV-5256, PSV-5101..PSV-5130.
-- Areas: 510-A (Feed), 510-B (Reactors), 510-C (Exchangers/Heater), 510-D (Compression), 510-E (Separation), 510-F (Stripper), 510-G (Utilities/Flare).
+- Area 510-A (Feed): FL-5101A, FL-5101B, D-5101, P-5101A, P-5101B (charge pumps 4.5 -> 98.5 barg, 956 kW).
+- Area 510-B (Reactors): R-5101 guard reactor (332 -> 346 C), R-5102 main reactor (346 -> 374 C); catalyst aging WM-3 current WABT 382.1 C vs 385.0 C EOR limit (critical path).
+- Area 510-C (Exchanger bay): E-5101A, E-5101B, E-5101C (13.36 MW each; tube 62->278 C, shell 374->168.5 C; fouling on E-5101B), E-5102 (effluent trim cooler), E-5104 (product cooler), piping 510-P-0412 (10-inch reactor effluent line near E-5101C).
+- Area 510-D (Heater): H-5101 (charge heater, two passes).
+- Area 510-E (Separation): A-5101 (effluent air cooler, 4 bays), D-5102 (cold HP separator), D-5103 (LP separator), P-5104A, P-5104B (wash water pumps).
+- Area 510-F (Gas compression): D-5104 (recycle KO drum), C-5102 (recycle gas amine scrubber), K-5101 (recycle gas compressor 74 -> 96 barg, 85 mol% H2, 903 kW), KT-5101 (steam turbine driver for K-5101), D-5106 (makeup KO drum), K-5102A, K-5102B (makeup H2 compressors).
+- Area 510-G (Stripping): C-5101 (product stripper, 30 trays), E-5103 (stripper overhead condenser), D-5105 (stripper overhead drum), P-5102A, P-5102B (reflux pumps), P-5103A, P-5103B (bottoms pumps).
+- Valid valves &amp; PSVs (exact equipment-master ranges):
+  HV: HV-5101..HV-5103, HV-5110..HV-5144, HV-5151..HV-5162, HV-5171..HV-5178, HV-5181..HV-5188, HV-5191..HV-5206
+  XV: XV-5111..XV-5114, XV-5201..XV-5210, XV-5221..XV-5224, XV-5231..XV-5234, XV-5241..XV-5242, XV-5251..XV-5256
+  PSV: PSV-5101..PSV-5130
 - Isolation Envelopes: ENV-510-01 (Feed), ENV-510-02 (HP reaction loop), ENV-510-03 (Recycle gas), ENV-510-04 (Makeup gas), ENV-510-05 (LP separation), ENV-510-06 (Stripper).
-- RIPT risk score range: integer 8 to 25 (20+ = high risk/mandatory integrity; 12-19 = medium reliability; 8-11 = discretionary).</pre>
+- RIPT risk score range: integer 8 to 25 (20+ = high risk/mandatory integrity; 12-19 = medium reliability; 8-11 = discretionary).
+
+ALLOWED IMPACT WEB FORM CHOICES:
+- Category: Exchanger bundle work | Reactor internals and catalyst | Rotating equipment | Fired heater work | Column and vessel internals | PSV and relief devices | General piping and valves | Instrumentation and controls | Corrosion and thickness inspection | Electrical and heat tracing | Capital tie-in | Deferrable cleanup and painting
+- Driver: Inspection | Reliability | Regulatory | Capital | Operations
+- Source group: Fixed Equipment | Rotating | Inspection | Operations | Projects | Instrumentation
+- Area: 510-A | 510-B | 510-C | 510-D | 510-E | 510-F | 510-G
+- Downtime test: Requires TAR shutdown downtime | Can execute online (no unit outage)</pre>
           </div>
         </section>
 
@@ -380,7 +389,7 @@ UNIT 5A PROCESS BASIS:
           </div>
           <p>Create a Unit <code>5A</code> work request whose free-text equipment field resolves <strong>deterministically</strong> (zero AI calls) and verify the synthetic-data guardrail.</p>
           <ul class="checklist">
-            <li><input type="checkbox" id="c-1-1" /><label for="c-1-1">In IMPACT Web, click <strong>+ New work request</strong> and test the synthetic-data guardrail by typing a real oil-and-gas company name into Scope description; verify IMPACT Web rejects it.</label></li>
+            <li><input type="checkbox" id="c-1-1" /><label for="c-1-1">In IMPACT Web, click <strong>+ New work request</strong> and test the synthetic-data guardrail by typing a real oil-and-gas company name into Scope description; verify IMPACT Web rejects it (<code>HTTP 422</code>).</label></li>
             <li><input type="checkbox" id="c-1-2" /><label for="c-1-2">Enter <strong>Sample 1A</strong> below (or generate a fresh one with <strong>Prompt 1A</strong>) and click <strong>Create work request</strong>.</label></li>
             <li><input type="checkbox" id="c-1-3" /><label for="c-1-3">Open Digital Twin -&gt; click <strong>Sync now</strong> -&gt; open <strong>Trace</strong> on your new work request and confirm deterministic Stage 1/2/3 resolution with zero AI calls.</label></li>
           </ul>
@@ -391,8 +400,8 @@ UNIT 5A PROCESS BASIS:
                 <button type="button" class="copy-btn" data-copy-target="p-1a">Copy Prompt</button>
               </div>
               <pre id="p-1a" class="copy-source">Using the Unit 5A World-Model Context Card, create ONE new candidate work request for IMPACT Web designed to resolve DETERMINISTICALLY (zero AI calls).
-Use a clean tag or simple formatting/prefix variant (such as "510-HV-5103" or "e 5101 b" or "P-5101B") in Equipment text.
-Return exact values for: Title, Equipment text (free text), Scope description, Category, Driver, Source group, Area (510-A to 510-G), RIPT score (8 to 25), Downtime test, Boilermaker hours, Pipefitter hours.</pre>
+Use a clean tag or simple formatting/prefix variant (such as "510-HV-5103" or "e 5101 b" or "P-5101B") in Equipment text, and match its exact Area from the Context Card.
+Return exact values using ONLY the allowed IMPACT Web form choices for: Title, Equipment text (free text), Scope description, Category (one of the 12 allowed choices), Driver (Inspection | Reliability | Regulatory | Capital | Operations), Source group (Fixed Equipment | Rotating | Inspection | Operations | Projects | Instrumentation), Area (510-A to 510-G matching the equipment's exact area), RIPT score (8 to 25), Downtime test (Requires TAR shutdown downtime | Can execute online (no unit outage)), Boilermaker hours, Pipefitter hours.</pre>
             </div>
             <div class="copy-card">
               <div class="copy-card-head">
@@ -423,11 +432,11 @@ Pipefitter hours: 24</pre>
             <h2>Lab 2: Ambiguous Free Text, Decision Model &amp; Explanation Model</h2>
             <span class="role-chip">Role: J. Planner</span>
           </div>
-          <p>Submit messy, tag-less shorthand to watch the <strong>Decision model (<code>Decider</code>)</strong> choose strictly from real Unit <code>5A</code> candidates while the <strong>Explanation model (<code>Inkling</code>)</strong> explains the facts.</p>
+          <p>Inspect how the <strong>Decision model (<code>Decider</code>)</strong> and <strong>Explanation model (<code>Inkling</code>)</strong> resolve pre-seeded ambiguous scope (<code>WR-5A-0147</code>), then submit a fresh tag-less request (<code>Sample 1B</code>) to see deterministic fuzzy fallback route safely to <strong>Review</strong>.</p>
           <ul class="checklist">
-            <li><input type="checkbox" id="c-2-1" /><label for="c-2-1">In IMPACT Web, create a work request using <strong>Sample 1B</strong> (or <strong>Prompt 1B</strong>) with no official equipment tag in Equipment text, then click <strong>Sync now</strong> in the Twin.</label></li>
-            <li><input type="checkbox" id="c-2-2" /><label for="c-2-2">Inspect your item (and <code>WR-5A-0147</code>) in <strong>Trace</strong> and <strong>Matching lab</strong> to compare Deterministic rules vs <code>Decider</code> candidate scoring vs <code>Inkling</code> plain-English narration.</label></li>
-            <li><input type="checkbox" id="c-2-3" /><label for="c-2-3">Open <strong>Review</strong>, confirm or override the proposed tag, and confirm readiness stays above the <strong>95% gate</strong>.</label></li>
+            <li><input type="checkbox" id="c-2-1" /><label for="c-2-1">In Digital Twin <strong>Trace</strong>, select pre-seeded <code>WR-5A-0147</code> (<code>feed eff exchanger middle shell</code>) to inspect recorded <code>Decider</code> candidate probabilities and <code>Inkling</code> plain-English rationale, and check <strong>Matching lab</strong> (<code>Code only</code> <code>191/200</code> vs <code>Code then AI</code> <code>200/200</code>).</label></li>
+            <li><input type="checkbox" id="c-2-2" /><label for="c-2-2">In IMPACT Web, create a work request using <strong>Sample 1B</strong> (or <strong>Prompt 1B</strong>; note Area <code>510-F</code> and Category <code>Rotating equipment</code>), then click <strong>Sync now</strong> in the Twin.</label></li>
+            <li><input type="checkbox" id="c-2-3" /><label for="c-2-3">Inspect your fresh <code>WR-5A-0201+</code> in <strong>Trace</strong> (uses deterministic fuzzy fallback under default offline <code>Sync now</code>), then open <strong>Review</strong> and confirm or override the proposed tag to stay above the <strong>95% gate</strong>.</label></li>
           </ul>
           <div class="prompt-grid">
             <div class="copy-card">
@@ -435,8 +444,8 @@ Pipefitter hours: 24</pre>
                 <span>Prompt 1B (For any AI agent)</span>
                 <button type="button" class="copy-btn" data-copy-target="p-1b">Copy Prompt</button>
               </div>
-              <pre id="p-1b" class="copy-source">Using the Unit 5A World-Model Context Card, create ONE new candidate work request for IMPACT Web whose Equipment text is messy, tag-less field shorthand (for example describing the middle feed-effluent exchanger, recycle compressor driver, or stripper overhead drum WITHOUT writing the official 510-series tag) so deterministic rules step aside and the Decision model (Decider) plus human Review are required.
-Return exact values for: Title, Equipment text (free text), Scope description, Category, Driver, Source group, Area, RIPT score (8-25), Downtime test, Boilermaker hours, Pipefitter hours.</pre>
+              <pre id="p-1b" class="copy-source">Using the Unit 5A World-Model Context Card, create ONE new candidate work request for IMPACT Web whose Equipment text is messy, tag-less field shorthand (for example describing the middle feed-effluent exchanger in 510-C, recycle compressor or driver in 510-F, or stripper overhead drum in 510-G WITHOUT writing the official 510-series tag) so deterministic exact-tag rules step aside and human Review is required.
+Return exact values using ONLY the allowed IMPACT Web form choices for: Title, Equipment text (free text), Scope description, Category (one of the 12 allowed choices), Driver, Source group, Area (exact matching area from 510-A to 510-G), RIPT score (8-25), Downtime test (Requires TAR shutdown downtime | Can execute online (no unit outage)), Boilermaker hours, Pipefitter hours.</pre>
             </div>
             <div class="copy-card">
               <div class="copy-card-head">
@@ -446,10 +455,10 @@ Return exact values for: Title, Equipment text (free text), Scope description, C
               <pre id="s-1b" class="copy-source">Title: Recycle gas machine dry gas seal vent line check and coupling alignment
 Equipment text: main recycle gas compressor east skid seal housing
 Scope description: Inspect primary dry gas seal vent piping and verify laser shaft alignment between recycle gas compressor and steam driver during ENV-510-03 outage (74 to 96 barg H2 service).
-Category: Rotating equipment overhaul
+Category: Rotating equipment
 Driver: Reliability
 Source group: Rotating
-Area: 510-D
+Area: 510-F
 RIPT score: 19
 Downtime test: Requires TAR shutdown downtime
 Boilermaker hours: 16
@@ -457,8 +466,8 @@ Pipefitter hours: 64</pre>
             </div>
           </div>
           <div class="outcome-grid">
-            <div class="outcome-box"><strong>What just happened</strong>Deterministic rules flagged no exact tag, <code>Decider</code> scored real Unit <code>5A</code> rotating candidates (<code>K-5101</code>/<code>KT-5101</code>), <code>Inkling</code> wrote the plain-English summary, and your planner sign-off locked the match.</div>
-            <div class="outcome-box gap"><strong>Workshop gap closed</strong>Closes <code>31-f2</code>: resolves messy field shorthand without risking hallucinated tags or silent wrong-unit matches.</div>
+            <div class="outcome-box"><strong>What just happened</strong>Pre-seeded <code>WR-5A-0147</code> showed recorded <code>Decider</code> candidate scoring and <code>Inkling</code> plain-English rationale, while fresh tag-less <code>WR-5A-0201+</code> fell back to deterministic fuzzy matching under default <code>Sync now</code> and waited safely in <strong>Review</strong> for planner sign-off.</div>
+            <div class="outcome-box gap"><strong>Workshop gap closed</strong>Closes <code>31-f2</code>: resolves messy field shorthand transparently without risking hallucinated tags or silent wrong-unit matches.</div>
           </div>
         </section>
 
@@ -467,11 +476,11 @@ Pipefitter hours: 64</pre>
             <h2>Lab 3: Spatial Map, Linked P&amp;IDs &amp; Supporting Evidence</h2>
             <span class="role-chip">Role: J. Planner</span>
           </div>
-          <p>Walk one congested asset (<code>E-5101B</code>) from the 2D layout straight into P&amp;ID isolation valves, engineering PDFs, and the plant graph.</p>
+          <p>Walk one congested asset (<code>E-5101B</code>) from the 2D layout straight into P&amp;ID isolation valves, read-only engineering PDFs, and the plant graph.</p>
           <ul class="checklist">
             <li><input type="checkbox" id="c-3-1" /><label for="c-3-1">On Twin <strong>Plot plan</strong>, click <code>E-5101B</code> (Area <code>510-C</code>) and inspect all linked turnaround jobs.</label></li>
-            <li><input type="checkbox" id="c-3-2" /><label for="c-3-2">Jump to <code>510-PID-002</code> and confirm <code>E-5101B</code> highlights in cyan while <code>ENV-510-02</code> isolation boundary valves highlight in amber.</label></li>
-            <li><input type="checkbox" id="c-3-3" /><label for="c-3-3">Open <strong>Documents</strong> (check <code>report-e5101-exchanger-fouling-ep.pdf</code> and <code>unit-5a-master-blinds-list.csv</code>), then open <strong>Graph</strong> for <code>E-5101B</code>.</label></li>
+            <li><input type="checkbox" id="c-3-2" /><label for="c-3-2">Jump to <code>510-PID-002</code> and confirm <code>E-5101B</code> highlights in cyan while <code>ENV-510-02</code> isolation boundary valves on that sheet highlight in amber.</label></li>
+            <li><input type="checkbox" id="c-3-3" /><label for="c-3-3">Open <strong>Documents</strong> (review <code>report-e5101-exchanger-fouling-ep.pdf</code> and <code>unit-5a-master-blinds-list.csv</code>), then open <strong>Graph</strong> for <code>E-5101B</code>.</label></li>
           </ul>
           <div class="outcome-grid">
             <div class="outcome-box"><strong>What just happened</strong>You verified equipment footprint, isolation boundaries, fouling evidence, blinds, and graph neighbors in four clicks without switching folders.</div>
@@ -487,8 +496,8 @@ Pipefitter hours: 64</pre>
           <p>Review duplicate scope, validate a shared-setup bundle with rationale notes, and test live cut-line dynamics.</p>
           <ul class="checklist">
             <li><input type="checkbox" id="c-4-1" /><label for="c-4-1">In Twin <strong>Clusters &amp; cut line</strong>, open <strong>Duplicate pairs (9)</strong> and inspect <code>DUP-01</code>.</label></li>
-            <li><input type="checkbox" id="c-4-2" /><label for="c-4-2">Open <strong>Shared-setup clusters (16)</strong>, enter <strong>Sample 2</strong> (or <strong>Prompt 2</strong>) as your planner rationale, and click <strong>Confirm</strong> on a bundle near <code>E-5101B</code>.</label></li>
-            <li><input type="checkbox" id="c-4-3" /><label for="c-4-3">Open <strong>Cut line</strong>, slide budget <code>$10M -&gt; $16M -&gt; $20M -&gt; $22M</code>, switch to <strong>Man-hours</strong> mode, force-exclude <code>WR-5A-0001</code> to trigger critical-path + mandatory warnings, then save a DRB option and view it on <strong>Plot plan</strong>.</label></li>
+            <li><input type="checkbox" id="c-4-2" /><label for="c-4-2">Open <strong>Shared-setup clusters (16)</strong>, enter <strong>Sample 2</strong> (or <strong>Prompt 2</strong>) as your planner rationale, and click <strong>Confirm</strong> on a bundle near <code>E-5101B</code> to credit <code>confirmed_shared_hours_saved</code> in <strong>Baseline &amp; KPIs</strong>.</label></li>
+            <li><input type="checkbox" id="c-4-3" /><label for="c-4-3">Open <strong>Cut line</strong>, slide budget <code>$10M -&gt; $16M -&gt; $20M -&gt; $22M</code>, switch to <strong>Man-hours</strong> mode, force-exclude <code>WR-5A-0001</code> (critical-path + mandatory warnings) and <code>WR-5A-0157</code> (2025 Lookback warning), then save a DRB option and view it on <strong>Plot plan</strong>.</label></li>
           </ul>
           <div class="prompt-grid">
             <div class="copy-card">
@@ -497,7 +506,7 @@ Pipefitter hours: 64</pre>
                 <button type="button" class="copy-btn" data-copy-target="p-2">Copy Prompt</button>
               </div>
               <pre id="p-2" class="copy-source">Using the Unit 5A World-Model Context Card, write ONE concise planner bundle-validation note (2 to 3 sentences) explaining either:
-(a) Why two nearby Unit 5A jobs inside ENV-510-02 (for example E-5101B and adjacent piping/valves) CAN safely share one scaffold and blinding isolation setup, OR
+(a) Why two nearby Unit 5A jobs inside ENV-510-02 (for example E-5101B and adjacent piping/valves in Area 510-C) CAN safely share one scaffold and blinding isolation setup, OR
 (b) Why they CANNOT share a setup (for example hot work next to an open hydrocarbon line break).
 Keep it operational, realistic, and strictly synthetic.</pre>
             </div>
@@ -510,7 +519,7 @@ Keep it operational, realistic, and strictly synthetic.</pre>
             </div>
           </div>
           <div class="outcome-grid">
-            <div class="outcome-box"><strong>What just happened</strong>Confirmed shared-setup hours flowed into cut-line economics and KPIs, while excluding critical-path reactor work immediately triggered governance warnings.</div>
+            <div class="outcome-box"><strong>What just happened</strong>Confirming the bundle credited <code>confirmed_shared_hours_saved</code> in <strong>Baseline &amp; KPIs</strong>, while the cut-line simulator counted shared setup once per active candidate cluster regardless of validation status and fired live governance warnings when excluding critical-path or lookback-locked jobs.</div>
             <div class="outcome-box gap"><strong>Workshop gap closed</strong>Closes <code>31-f4</code> (duplicates and shared setups) and previews <code>31-f3</code> / <code>31-d8</code> (set-level cut-line modeling).</div>
           </div>
         </section>
@@ -523,7 +532,7 @@ Keep it operational, realistic, and strictly synthetic.</pre>
           <p>Record DRB challenge decisions, prove stale-decision protection, check Cold Eyes readiness, and lock the frozen baseline.</p>
           <ul class="checklist">
             <li><input type="checkbox" id="c-5-1" /><label for="c-5-1">Switch to <code>P. Review-Board</code> in IMPACT Web <strong>Review queue</strong> and record <strong>Recommend accept</strong> on a candidate request; switch to <code>M. Turnaround</code> and record final <strong>Accept</strong>.</label></li>
-            <li><input type="checkbox" id="c-5-2" /><label for="c-5-2">Edit that accepted request's hours or description and save; confirm it automatically flags <strong>Needs re-review</strong>, then re-approve it.</label></li>
+            <li><input type="checkbox" id="c-5-2" /><label for="c-5-2">Edit that accepted request's hours or description and save; confirm it automatically flags <strong>Needs re-review</strong> in <strong>Review queue</strong>, then re-approve it.</label></li>
             <li><input type="checkbox" id="c-5-3" /><label for="c-5-3">Check the 5-gate <strong>Cold Eyes</strong> checklist on Twin <strong>Baseline &amp; KPIs</strong>, then click <strong>Freeze work list</strong> (<code>FRZ-EX-DEMO-V1</code>) in IMPACT Web.</label></li>
           </ul>
           <div class="outcome-grid">
@@ -535,13 +544,13 @@ Keep it operational, realistic, and strictly synthetic.</pre>
         <section id="lab6" class="lab">
           <div class="lab-head">
             <h2>Lab 6: Post-Freeze Late Scope &amp; Write-Through</h2>
-            <span class="role-chip">Role: D. Operations -&gt; M. Turnaround</span>
+            <span class="role-chip">Role: Admin/M. Turnaround -&gt; J. Planner -&gt; M. Turnaround</span>
           </div>
-          <p>Raise a realistic late discovery from the Twin with a <strong>One-In, One-Out</strong> offset, approve it in IMPACT Web, and confirm read-only fallback when write-through is OFF.</p>
+          <p>Raise the planted discretionary Change Request on <code>C-5101</code> from the Twin as <code>J. Planner</code>, review read-only <strong>One-In, One-Out</strong> offset suggestions, approve in IMPACT Web as <code>M. Turnaround</code>, and confirm read-only fallback when write-through is OFF.</p>
           <ul class="checklist">
-            <li><input type="checkbox" id="c-6-1" /><label for="c-6-1">In IMPACT Web <strong>TAR Controls</strong> (as Admin or <code>M. Turnaround</code>), switch <strong>Twin write-through</strong> ON.</label></li>
-            <li><input type="checkbox" id="c-6-2" /><label for="c-6-2">In Digital Twin, select <code>C-5101</code> -&gt; click <strong>Raise change request</strong> -&gt; review One-In, One-Out offset candidates -&gt; paste <strong>Sample 3</strong> (or <strong>Prompt 3</strong>) and submit.</label></li>
-            <li><input type="checkbox" id="c-6-3" /><label for="c-6-3">Approve the pending <code>CR-5A-*</code> in IMPACT Web <strong>Change requests</strong>, click <strong>Sync now</strong> in Twin to watch AP-Networks growth update, then toggle write-through OFF to verify read-only copy fallback.</label></li>
+            <li><input type="checkbox" id="c-6-1" /><label for="c-6-1">Enable <strong>Twin write-through</strong>: either open IMPACT Web <strong>TAR Controls</strong> as <code>A. Facilitator</code> / Admin, or switch to <code>M. Turnaround</code> and use the top-bar write-through toggle.</label></li>
+            <li><input type="checkbox" id="c-6-2" /><label for="c-6-2">In Digital Twin as <code>J. Planner</code> (or Admin), select <code>C-5101</code> (Area <code>510-G</code>) -&gt; click <strong>Raise change request</strong> -&gt; review the read-only One-In, One-Out offset suggestions -&gt; paste <strong>Sample 3</strong> (or <strong>Prompt 3</strong>) into the six modal fields and click <strong>Submit to IMPACT Web</strong>.</label></li>
+            <li><input type="checkbox" id="c-6-3" /><label for="c-6-3">Approve the pending <code>CR-5A-*</code> in IMPACT Web <strong>Change requests</strong> as <code>M. Turnaround</code>, click <strong>Sync now</strong> in Twin to watch published turnaround scope-growth benchmark bars update, then toggle write-through OFF to verify read-only copy fallback.</label></li>
           </ul>
           <div class="prompt-grid">
             <div class="copy-card">
@@ -549,27 +558,25 @@ Keep it operational, realistic, and strictly synthetic.</pre>
                 <span>Prompt 3 (For any AI agent)</span>
                 <button type="button" class="copy-btn" data-copy-target="p-3">Copy Prompt</button>
               </div>
-              <pre id="p-3" class="copy-source">Using the Unit 5A World-Model Context Card, create ONE realistic post-freeze Change Request discovered after work-list freeze on C-5101 (ENV-510-06 Stripper) or K-5101 (ENV-510-03 Recycle gas).
-Return exact values for: Title, Equipment text, Hours delta (90 to 240), Cost delta USD (~$235/hr blended), Mandatory (true/false), Schedule impact days (0.5 or 1.0), Risk if not done, Reason / Evidence (referencing inspection finding and One-In, One-Out offset rationale).</pre>
+              <pre id="p-3" class="copy-source">Using the Unit 5A World-Model Context Card, create ONE realistic post-freeze Change Request for the Digital Twin's "Raise change request" modal on C-5101 (Area 510-G, ENV-510-06 Stripper) or K-5101 (Area 510-F, ENV-510-03 Recycle gas).
+Return exact values ONLY for the six fields the Twin modal submits: Change request title, Equipment text, Incremental hours (90 to 240), Incremental cost (USD) (~$235/hr blended), Mandatory driver (true/false), Reason and twin evidence (editable) (include engineering basis, any schedule/risk note since schedule defaults to 0.0 days in the modal, and a suggested One-In, One-Out offset note for DRB review).</pre>
             </div>
             <div class="copy-card">
               <div class="copy-card-head">
-                <span>Sample 3 (Ready to paste)</span>
+                <span>Sample 3 (Ready to paste; aligns with email-01)</span>
                 <button type="button" class="copy-btn" data-copy-target="s-3">Copy Sample</button>
               </div>
-              <pre id="s-3" class="copy-source">Title: C-5101 nozzle N3 weld overlay repair per late UT thickness finding
+              <pre id="s-3" class="copy-source">Change request title: Add discretionary nozzle N3 on product stripper C-5101 while open
 Equipment text: C-5101
-Hours delta: 140
-Cost delta USD: 32900
-Mandatory: true
-Schedule impact days: 0.5
-Risk if not done: Localized corrosion thinning at stripper feed nozzle N3 risks loss of containment before next 4-year cycle.
-Reason / Evidence: On-stream UT scan confirmed wall loss near minimum retirement thickness on C-5101 nozzle N3; shares existing ENV-510-06 blinding and stripper scaffold. Offset hours using one discretionary low-RIPT painting/cleanup item via One-In, One-Out.</pre>
+Incremental hours: 140
+Incremental cost (USD): 32900
+Mandatory driver: false
+Reason and twin evidence (editable): Discretionary post-freeze request (email-01-c5101-nozzle-n3-late-add.eml) to add nozzle N3 on C-5101 while the 30-tray column is already open inside ENV-510-06 and scaffold cluster CL-SCAF-02 (avoiding 420 hours of separate setup; 140 incremental direct hours). Submitted for DRB review under the One-In, One-Out rule with an illustrative discretionary offset noted for review.</pre>
             </div>
           </div>
           <div class="outcome-grid">
-            <div class="outcome-box"><strong>What just happened</strong>Late scope entered with prefilled isolation savings and One-In, One-Out offsets, while turning write-through OFF enforced strict read-only isolation.</div>
-            <div class="outcome-box gap"><strong>Workshop gap closed</strong>Closes <code>31-f5</code>: visible late-scope governance measured against AP-Networks bands and Unit <code>5A</code> LPO.</div>
+            <div class="outcome-box"><strong>What just happened</strong><code>J. Planner</code> submitted a governed Change Request with prefilled isolation savings and read-only One-In, One-Out suggestions, <code>M. Turnaround</code> approved it, and turning write-through OFF enforced strict read-only isolation.</div>
+            <div class="outcome-box gap"><strong>Workshop gap closed</strong>Closes <code>31-f5</code>: visible late-scope governance measured against published turnaround scope-growth benchmark bands and Unit <code>5A</code> LPO.</div>
           </div>
         </section>
 
@@ -590,7 +597,7 @@ Reason / Evidence: On-stream UT scan confirmed wall loss near minimum retirement
             <li><strong>Advance clock:</strong> Moves that scenario forward along the turnaround lifecycle (<code>candidate_list</code> -&gt; <code>fit_to_frame</code> -&gt; <code>challenge</code> -&gt; <code>drb</code> -&gt; <code>freeze</code> -&gt; <code>t_minus_9</code> -&gt; <code>t_minus_6</code> -&gt; <code>t_minus_3</code> -&gt; <code>t_minus_1</code> -&gt; <code>closed</code>). Governance rules follow the clock: for example, the clock cannot pass <code>freeze</code> until the TAR Manager actually freezes the work list, and pre-freeze edits lock once frozen.</li>
             <li><strong>Apply inject (Library or Custom):</strong> Fires a realistic mid-planning surprise (logged once per scenario for audit) by mutating live scenario data based on its <code>action_kind</code>:
               <ul>
-                <li><code>work_request</code> (for example, <code>INJ-RETIRED-TAG</code>, <code>INJ-RESUBMIT-DUP</code>, or a custom inject): inserts a new candidate <code>WorkRequest</code> (<code>WR-5A-0201+</code>) into IMPACT Web so the Twin sync picks it up and tests matching, duplicate detection, or retired-tag rejection.</li>
+                <li><code>work_request</code> (for example, <code>INJ-RETIRED-TAG</code>, <code>INJ-RESUBMIT-DUP</code>, or a custom inject): inserts a new candidate <code>WorkRequest</code> (<code>WR-5A-0201+</code>) into IMPACT Web so the Twin sync picks it up and tests matching, duplicate detection, or retired-tag rejection. Note: custom <code>Candidate request</code> injects use generic Area <code>510-A</code> defaults (<code>ifc_gate_status = not_applicable</code>), so use <code>Log note</code> for custom facilitation injects or use library injects / <strong>+ New work request</strong> when specific equipment identity or IFC metadata is required.</li>
                 <li><code>budget_cut</code> (for example, <code>INJ-BUDGET-CUT-10</code>): reduces the scenario's turnaround budget target by <code>10%</code> before DRB so the cut line recalculates immediately.</li>
                 <li><code>comment</code> (for example, <code>INJ-HOTWORK-CLASH</code>, <code>INJ-DEFER-STRIPPER</code>): posts a challenge note onto the relevant equipment's work request (<code>E-5101B</code> or <code>C-5101</code>) so planners have to respond or override a bundle.</li>
                 <li><code>change_request</code> (for example, <code>INJ-UT-THINNING</code>, or a post-freeze custom inject): creates a pending mandatory post-freeze <code>ChangeRequest</code> (<code>CR-5A-*</code>) with hours, cost, and schedule impact for TAR Manager review.</li>
@@ -600,8 +607,8 @@ Reason / Evidence: On-stream UT scan confirmed wall loss near minimum retirement
           </ul>
           <ul class="checklist">
             <li><input type="checkbox" id="c-7-1" /><label for="c-7-1">Open IMPACT Web <strong>TAR Controls</strong> -&gt; click <strong>Create scenario</strong> (pick <code>partial</code> or <code>blank</code>) and select your new <code>EX-PLAN-*</code> scenario.</label></li>
-            <li><input type="checkbox" id="c-7-2" /><label for="c-7-2">Fire <code>INJ-RETIRED-TAG</code>, advance the clock to <code>challenge</code>, fire <code>INJ-BUDGET-CUT-10</code> or <code>INJ-HOTWORK-CLASH</code>, and apply a custom inject using <strong>Sample 4</strong> (or <strong>Prompt 4</strong>).</label></li>
-            <li><input type="checkbox" id="c-7-3" /><label for="c-7-3">Inspect Twin <strong>Freeze audit</strong> on your sandbox, then click <strong>Reset / Clear scenario</strong> and confirm <code>EX-DEMO</code> remained untouched.</label></li>
+            <li><input type="checkbox" id="c-7-2" /><label for="c-7-2">Fire <code>INJ-RETIRED-TAG</code>, advance the clock to <code>challenge</code>, fire <code>INJ-BUDGET-CUT-10</code> or <code>INJ-HOTWORK-CLASH</code>, and apply a custom facilitation log note using <strong>Sample 4</strong> (or <strong>Prompt 4</strong>).</label></li>
+            <li><input type="checkbox" id="c-7-3" /><label for="c-7-3">Inspect Twin <strong>Freeze audit</strong> on your sandbox (first <code>40</code> recorded events), then click <strong>Reset / Clear scenario</strong> and confirm <code>EX-DEMO</code> remained untouched.</label></li>
           </ul>
           <div class="prompt-grid">
             <div class="copy-card">
@@ -609,8 +616,9 @@ Reason / Evidence: On-stream UT scan confirmed wall loss near minimum retirement
                 <span>Prompt 4 (For any AI agent)</span>
                 <button type="button" class="copy-btn" data-copy-target="p-4">Copy Prompt</button>
               </div>
-              <pre id="p-4" class="copy-source">Using the Unit 5A World-Model Context Card, create ONE custom rehearsal inject for IMPACT Web TAR Controls (choose a fouling discovery, a 2025 temporary repair expiry, or a capital tie-in missing T-18 IFC).
-Return exact values for the Apply custom inject form: Custom ID (e.g. INJ-CUSTOM-5A-01), Title, Description (2 sentences explaining impact on Unit 5A equipment and planning decision needed), Effect (Candidate request, Post-freeze CR, Log note, or Budget cut (10%)).</pre>
+              <pre id="p-4" class="copy-source">Using the Unit 5A World-Model Context Card, create ONE custom rehearsal facilitation inject for IMPACT Web TAR Controls (choose a fouling discovery, a 2025 temporary repair expiry, or a capital tie-in missing T-18 IFC).
+Use Effect: Log note (so the inject records a clean audit-log facilitation prompt without creating a generic Area 510-A placeholder request).
+Return exact values for the Apply custom inject form: Custom ID (e.g. INJ-CUSTOM-5A-01), Title, Description (2 sentences explaining impact on Unit 5A equipment and planning decision needed), Effect: Log note.</pre>
             </div>
             <div class="copy-card">
               <div class="copy-card-head">
@@ -619,8 +627,8 @@ Return exact values for the Apply custom inject form: Custom ID (e.g. INJ-CUSTOM
               </div>
               <pre id="s-4" class="copy-source">Custom ID: INJ-CUSTOM-5A-01
 Title: D-5102 capital tie-in nozzle missing T-18 IFC drawings
-Description: Engineering reports the D-5102 HP separator boot level tie-in package has not reached Issued-For-Construction status at T-18. Planners must challenge inclusion and confirm whether to defer pending IFC gate sign-off.
-Effect: Candidate request</pre>
+Description: Engineering reports the D-5102 HP separator boot level tie-in package (Area 510-E) has not reached Issued-For-Construction status at T-18. Planners must challenge inclusion in the Review queue and confirm whether to defer pending IFC gate sign-off.
+Effect: Log note</pre>
             </div>
           </div>
           <div class="outcome-grid">
@@ -634,11 +642,11 @@ Effect: Candidate request</pre>
             <h2>Lab 8: Plain-English &amp; Text-to-Cypher Graph Exploration</h2>
             <span class="role-chip">Role: Any role / Analyst</span>
           </div>
-          <p>See the non-decision language model (<code>Inkling</code>) translate plain English into validated read-only Cypher and run it live in your browser's <strong>Relate WASM</strong> graph (no external MCP required).</p>
+          <p>Run deterministic graph quick queries offline with zero AI calls, and when external AI is enabled and configured (<code>DECIDER_API_KEY</code>), see the non-decision language model (<code>Inkling</code>) translate plain English into validated read-only Cypher and run it live in your browser's <strong>Relate WASM</strong> graph (no external MCP required).</p>
           <ul class="checklist">
-            <li><input type="checkbox" id="c-8-1" /><label for="c-8-1">Press <code>Cmd+K</code> (or <code>/</code>) in Digital Twin and run a deterministic <strong>Quick query</strong> (zero AI calls) to inspect its named Cypher template.</label></li>
-            <li><input type="checkbox" id="c-8-2" /><label for="c-8-2">Paste <strong>Sample 5</strong> (or a fresh question from <strong>Prompt 5</strong>) into the Explore bar and click <strong>Ask AI (Ad-Hoc Cypher)</strong>; verify the generated read-only Cypher runs live in browser <strong>Relate WASM</strong>.</label></li>
-            <li><input type="checkbox" id="c-8-3" /><label for="c-8-3">On the <strong>Graph</strong> tab, click <strong>Explain with AI</strong> for plain-English subgraph narration, and test <strong>Explore in Neo4j</strong> -&gt; <strong>Copy Cypher</strong>.</label></li>
+            <li><input type="checkbox" id="c-8-1" /><label for="c-8-1">Press <code>Cmd+K</code> (or <code>/</code>) in Digital Twin and run a deterministic <strong>Quick query</strong> (works offline with zero AI calls) to inspect its named Cypher template.</label></li>
+            <li><input type="checkbox" id="c-8-2" /><label for="c-8-2"><strong>When external AI is configured:</strong> paste <strong>Sample 5</strong> (or a fresh question from <strong>Prompt 5</strong>) into the Explore bar and click <strong>Ask AI (Ad-Hoc Cypher)</strong>; verify explicit <code>LIMIT</code> is capped at <code>100</code> (default <code>50</code> when omitted) and runs live in browser <strong>Relate WASM</strong>. <em>(In default offline mode without an API key, this returns an offline notice and Quick queries remain available.)</em></label></li>
+            <li><input type="checkbox" id="c-8-3" /><label for="c-8-3">On the <strong>Graph</strong> tab, inspect the deterministic summary banner; when external AI is configured, click <strong>Explain with AI</strong> for plain-English narration, and test <strong>Explore in Neo4j</strong> -&gt; <strong>Copy Cypher</strong>.</label></li>
           </ul>
           <div class="prompt-grid">
             <div class="copy-card">
@@ -658,7 +666,7 @@ Keep each question concise (one sentence) and focused on read-only discovery.</p
             </div>
           </div>
           <div class="outcome-grid">
-            <div class="outcome-box"><strong>What just happened</strong><code>Inkling</code> translated plain English into one read-only Cypher query, a deterministic validator enforced read-only safety and <code>LIMIT &lt;= 50</code>, and browser Relate WASM executed it with zero risk to master data.</div>
+            <div class="outcome-box"><strong>What just happened</strong>Deterministic Quick queries answered graph questions offline with zero AI calls, while (when external AI is configured) <code>Inkling</code> translated plain English into read-only Cypher (explicit <code>LIMIT</code> cap <code>100</code>, default <code>50</code>) executed safely in browser Relate WASM.</div>
             <div class="outcome-box gap"><strong>Workshop gap closed</strong>Closes <code>31-d1</code>..<code>31-d4</code> ad-hoc turnaround graph analysis for non-technical planners.</div>
           </div>
         </section>

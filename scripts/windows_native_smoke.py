@@ -196,11 +196,16 @@ def main() -> int:
                 _wait_health("http://127.0.0.1:18002/api/v1/utils/health-check/", tw_proc, tw_log, "twin")
                 print("[ok] Digital Twin healthy on 127.0.0.1:18002")
 
-                # 1. Built SPA HTML served cleanly
+                # 1. Built SPA HTML and companion guides served cleanly on both direct origins
                 s_iw_html, iw_html = _http("http://127.0.0.1:18001/")
                 s_tw_html, tw_html = _http("http://127.0.0.1:18002/")
                 assert s_iw_html == 200 and "<html" in iw_html.lower(), f"IMPACT Web SPA check failed: {s_iw_html}"
                 assert s_tw_html == 200 and "<html" in tw_html.lower(), f"Twin SPA check failed: {s_tw_html}"
+                for port in (18001, 18002):
+                    s_wt, wt_html = _http(f"http://127.0.0.1:{port}/walkthrough.html")
+                    s_wb, wb_html = _http(f"http://127.0.0.1:{port}/workbook.html")
+                    assert s_wt == 200 and "System Walkthrough Guide" in wt_html, f"walkthrough.html failed on :{port}: {s_wt}"
+                    assert s_wb == 200 and "Day-in-the-Life Interactive Workbook" in wb_html, f"workbook.html failed on :{port}: {s_wb}"
 
                 # 2. Frictionless local open access resolves to non-admin planner guest; TAR Controls stay 403
                 s_mode, mode_raw = _http("http://127.0.0.1:18001/api/v1/auth/mode")
