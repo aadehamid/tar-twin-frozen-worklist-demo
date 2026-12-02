@@ -25,7 +25,7 @@ Three governing equations drive the Unit `5A` Diesel Hydrotreater turnaround sce
 2. **Mass, sulfur, and chemical hydrogen balance (`EQ-02` & `EQ-07`):** `m_feed + m_H2 = m_ULSD + m_naphtha + m_sour_offgas` and `m_H2,chem = m_feed * (0.0045 * w_SRGO + 0.0160 * w_LCO)`
    - *What it means:* Every ton of `85 wt%` SRGO and `15 wt%` LCO feed plus makeup hydrogen from Unit 6 SMR closes exactly to ULSD (`9.2 ppmw S` vs `< 15 ppmw` spec), wild naphtha, and H2S routed to Unit 9 SRU, keeping throughput, hydrogen supply, and sulfur limits physically consistent.
    - *References:* R. H. Perry & D. W. Green, *Perry's Chemical Engineers' Handbook*, 9th ed. (McGraw-Hill, 2019), Sec. 4; Gary, Handwerk, & Kaiser (2007), Ch. 16; [EPA 40 CFR Part 1090](https://www.ecfr.gov/current/title-40/chapter-I/subchapter-C/part-1090) / ASTM D975 S15.
-3. **Refinery LP lost profit opportunity (`Pyomo + HiGHS`):** `LPO = Margin_base - Margin_U5A_offline = $1,979,059/day` (`$2,386,300/day` baseline vs `$407,240/day` offline)
+3. **Refinery LP lost profit opportunity (`Pyomo + HiGHS`):** `LPO = Margin_base - Margin_U5A_offline` (LP delta: `$1,979,059/day`; rounded margins: `$2,386,300/day` baseline vs `$407,240/day` offline)
    - *What it means:* Each day Unit `5A` stays offline costs Pearland Refinery A nearly `$1.98M/day` in lost ULSD margin, anchoring critical-path scope and DRB cut-line trade-offs.
    - *References:* R. E. Maples, *Petroleum Refinery Process Economics*, 2nd ed. (PennWell, 2000); [Pyomo](https://www.pyomo.org/) and [HiGHS](https://highs.dev/).
 

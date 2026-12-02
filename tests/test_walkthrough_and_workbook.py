@@ -97,20 +97,40 @@ def test_user_guides_and_landing_pass_synthetic_filter_and_neutrality_guards() -
 
 
 def test_homepage_and_walkthrough_cover_ppc_physics_and_formal_verification() -> None:
-    """Homepage (story-first + collapsible equations) and Walkthrough match process-basis.json and verification specs."""
+    """Homepage (story-first + collapsible equations) and Walkthrough match canonical scenario data and verification specs."""
     basis = json.loads((REPO_ROOT / "data" / "scenario" / "process-basis.json").read_text(encoding="utf-8"))
+    scfg = json.loads((REPO_ROOT / "data" / "scenario" / "scenario-config.json").read_text(encoding="utf-8"))
+    eq_master = json.loads((REPO_ROOT / "data" / "scenario" / "equipment-master.json").read_text(encoding="utf-8"))
+    envelopes_data = json.loads((REPO_ROOT / "data" / "scenario" / "isolation-envelopes.json").read_text(encoding="utf-8"))
+    work_reqs = json.loads((REPO_ROOT / "data" / "scenario" / "work-requests.json").read_text(encoding="utf-8"))[
+        "work_requests"
+    ]
     cat = basis["catalyst_aging"]
     lpo = basis["lpo_economics"]
     feed = basis["feed"]
+    h2 = basis["hydrogen"]
     ulsd = basis["products"]["ulsd"]
+    sru_unit = basis["products"]["sour_offgas"]["sru_unit"]
+    budget_m = f"${scfg['budget_target_usd'] // 1_000_000}M"
+    # Extract the numeric ULSD sulfur ceiling (15 ppmw) directly from scenario-config battery limits
+    spec_m = re.search(r"(\d+\s*ppmw)", scfg["battery_limits"]["product_sink"])
+    assert spec_m is not None
+    ulsd_spec_ppmw = spec_m.group(1)
 
     landing = _read_lf_text(LANDING_HTML)
     assert "\u2014" not in landing and "\u2013" not in landing
     assert "<details" in landing and "Governing equations" in landing
     assert landing.index("Pearland Petroleum Corporation (PPC)") < landing.index("Launch Applications")
     assert landing.index("Unit 5A Diesel Hydrotreater Turnaround") < landing.index("Launch Applications")
+    # Homepage KPI strip matches exact scenario counts
+    assert f"{lpo['planned_duration_days']}-day outage" in landing
+    assert f"{budget_m} target" in landing
+    assert f"{len(work_reqs)} work requests" in landing
+    assert f"{len(eq_master['major_equipment'])} major assets" in landing
+    assert f"{len(scfg['sheets'])} P&amp;IDs" in landing
+    assert f"{len(envelopes_data['envelopes'])} envelopes" in landing
 
-    # Verify numbers directly against data/scenario/process-basis.json and real files in specs/
+    # Verify numbers directly against process-basis.json, scenario-config.json, and real files in specs/
     assert (REPO_ROOT / "specs" / "worklist.qnt").is_file()
     assert (REPO_ROOT / "specs" / "shapes.ttl").is_file()
     shared_tokens = (
@@ -122,10 +142,21 @@ def test_homepage_and_walkthrough_cover_ppc_physics_and_formal_verification() ->
         f"{cat['current_run_hours']:,}",
         f"{int(feed['rate_bbl_day']):,} BPSD",
         f"{int(feed['capacity_bbl_day']):,} BPSD",
+        f"{int(round(feed['sr_wt_fraction'] * 100))} wt%",
+        f"{int(round(feed['lco_wt_fraction'] * 100))} wt%",
+        f"{h2['c_h2_sr_wt_fraction']:.4f}",
+        f"{h2['c_h2_lco_wt_fraction']:.4f}",
         f"{ulsd['sulfur_ppmw']} ppmw",
+        ulsd_spec_ppmw,
+        "Unit 6 SMR",
+        sru_unit,
         f"${lpo['ppc_lp_lpo_usd_per_day']:,}/day",
         f"${lpo['ppc_lp_baseline_margin_usd_day']:,}/day",
         f"${lpo['ppc_lp_u5a_outage_margin_usd_day']:,}/day",
+        budget_m,
+        str(lpo["planned_duration_days"]),
+        str(len(work_reqs)),
+        str(len(ALLOWED_SOURCE_GROUPS)),
         "EQ-02",
         "EQ-07",
         "Pyomo + HiGHS",
@@ -136,6 +167,12 @@ def test_homepage_and_walkthrough_cover_ppc_physics_and_formal_verification() ->
         "pyDEXPI",
         "Hypothesis",
         "Bend 2 / Lean",
+        "Perry's Chemical Engineers' Handbook",
+        "Petroleum Refining: Technology and Economics",
+        "Petroleum Refinery Process Economics",
+        "https://quint-lang.org/",
+        "https://www.w3.org/TR/shacl/",
+        "https://dexpi.org/",
     )
     for path in (LANDING_HTML, WALKTHROUGH_MD, WALKTHROUGH_HTML):
         text = _read_lf_text(path)
