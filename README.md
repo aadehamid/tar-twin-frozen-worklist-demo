@@ -23,6 +23,8 @@ Synthetic scenario generation is split cleanly by responsibility (see [D18](docs
 
 For complete step-by-step instructions across macOS, Windows PowerShell (WSL2), Cloudflare tunnels, access control, pre-demo checks, backups, and troubleshooting, open the [operator runbook (Markdown)](docs/runbook.md) or the standalone [interactive HTML runbook](docs/runbook.html) (also served at `/runbook.html`).
 
+For user-facing walkthroughs and hands-on role labs, open the [System Walkthrough Guide](docs/walkthrough.md) (`/walkthrough.html`) and the [Day-in-the-Life Interactive Workbook](docs/workbook.md) (`/workbook.html`), both linked directly from the landing page (`/`).
+
 Prerequisites: Docker Desktop (or OrbStack) with Docker Compose v2.
 
 1. Copy the example environment file (optional, defaults work locally):

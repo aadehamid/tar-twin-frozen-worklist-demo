@@ -1,0 +1,722 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>System Walkthrough Guide: Unit 5A 3.1 Frozen Work List</title>
+    <style>
+      :root {
+        --bg: #f3f5f8;
+        --surface: #ffffff;
+        --surface-alt: #f7f9fb;
+        --border: #d4dce4;
+        --border-strong: #b6c4d1;
+        --ink: #111827;
+        --muted: #475467;
+        --accent: #0b5d78;
+        --accent-hover: #08485e;
+        --accent-tint: #eaf4f8;
+        --ok-ink: #065f46;
+        --ok-bg: #ecfdf5;
+        --ok-border: #a7f3d0;
+        --preview-ink: #1d4ed8;
+        --preview-bg: #eff6ff;
+        --preview-border: #bfdbfe;
+        --warn-ink: #7c2d12;
+        --warn-bg: #fff7ed;
+        --warn-border: #e5b899;
+        --code-bg: #111926;
+        --code-ink: #eaf1fa;
+        --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        --text-h2: 1.375rem;
+        --text-body: 0.96875rem;
+        --text-sm: 0.84375rem;
+        --radius: 6px;
+        --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      * { box-sizing: border-box; }
+      html { background: var(--bg); color: var(--ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+      body { margin: 0; font-size: var(--text-body); line-height: 1.62; color: var(--ink); background: var(--bg); }
+
+      .topbar {
+        position: sticky;
+        top: 0;
+        z-index: 40;
+        background: rgba(255, 255, 255, 0.96);
+        border-bottom: 1px solid var(--border);
+        backdrop-filter: blur(8px);
+      }
+      .topbar-inner {
+        max-width: 1240px;
+        margin: 0 auto;
+        padding: 0.72rem 1.5rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        flex-wrap: wrap;
+      }
+      .brand {
+        font-size: 1.02rem;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        color: var(--ink);
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .top-links {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        font-size: var(--text-sm);
+        flex-wrap: wrap;
+      }
+      .top-links a {
+        color: var(--muted);
+        text-decoration: none;
+        font-weight: 500;
+        transition: color 160ms var(--ease);
+        white-space: nowrap;
+      }
+      .top-links a:hover, .top-links a.current {
+        color: var(--accent);
+        font-weight: 600;
+      }
+      .print-btn {
+        appearance: none;
+        border: 1px solid var(--border-strong);
+        background: var(--surface);
+        color: var(--ink);
+        font-family: var(--font-sans);
+        font-size: var(--text-sm);
+        font-weight: 500;
+        padding: 0.35rem 0.75rem;
+        border-radius: var(--radius);
+        cursor: pointer;
+        transition: border-color 160ms var(--ease), color 160ms var(--ease), background-color 160ms var(--ease);
+      }
+      .print-btn:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-tint); }
+
+      .shell {
+        max-width: 1240px;
+        margin: 0 auto;
+        padding: 1.75rem 1.5rem 4rem;
+        display: grid;
+        grid-template-columns: 256px minmax(0, 1fr);
+        gap: 2.25rem;
+        align-items: start;
+      }
+      .sidebar { position: sticky; top: 4.5rem; font-size: var(--text-sm); }
+      .toc-title { font-size: var(--text-sm); font-weight: 600; color: var(--ink); margin: 0 0 0.65rem; padding-left: 0.75rem; }
+      .toc-list { list-style: none; margin: 0; padding: 0; border-left: 1px solid var(--border); }
+      .toc-list a {
+        display: block;
+        padding: 0.42rem 0.75rem;
+        color: var(--muted);
+        text-decoration: none;
+        border-left: 2px solid transparent;
+        margin-left: -1px;
+        transition: color 160ms var(--ease), border-color 160ms var(--ease), background-color 160ms var(--ease);
+      }
+      .toc-list a:hover { color: var(--ink); }
+      .toc-list a.active { color: var(--accent); border-left-color: var(--accent); background: var(--accent-tint); font-weight: 600; }
+
+      .sidebar-note {
+        margin-top: 1.25rem;
+        padding: 0.85rem 0.9rem;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        color: var(--muted);
+        font-size: var(--text-sm);
+        line-height: 1.5;
+      }
+      .sidebar-note strong { color: var(--ink); display: block; margin-bottom: 0.25rem; }
+      .sidebar-note a { color: var(--accent); font-weight: 600; text-decoration: none; }
+      .sidebar-note a:hover { text-decoration: underline; }
+
+      .sheet {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 2.25rem 2.75rem 3rem;
+        min-width: 0;
+      }
+      .doc-header { padding-bottom: 1.5rem; border-bottom: 1px solid var(--border); margin-bottom: 1.75rem; }
+      h1 { margin: 0 0 0.6rem; font-size: clamp(1.75rem, 2.8vw, 2.25rem); line-height: 1.15; letter-spacing: -0.03em; font-weight: 700; }
+      .doc-summary { margin: 0 0 1.25rem; color: var(--muted); max-width: 68ch; }
+
+      .controls-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem 1rem;
+        align-items: center;
+        justify-content: space-between;
+        padding-top: 0.5rem;
+      }
+      .search-input {
+        flex: 1 1 240px;
+        max-width: 340px;
+        padding: 0.48rem 0.75rem;
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius);
+        font-family: var(--font-sans);
+        font-size: var(--text-sm);
+        color: var(--ink);
+        background: var(--surface);
+      }
+      .search-input:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
+
+      .filter-pills { display: inline-flex; flex-wrap: wrap; gap: 0.4rem; }
+      .pill {
+        appearance: none;
+        border: 1px solid var(--border-strong);
+        background: var(--surface-alt);
+        color: var(--muted);
+        font-family: var(--font-sans);
+        font-size: 0.8125rem;
+        font-weight: 600;
+        padding: 0.36rem 0.7rem;
+        border-radius: 999px;
+        cursor: pointer;
+        transition: background-color 160ms var(--ease), color 160ms var(--ease), border-color 160ms var(--ease);
+      }
+      .pill:hover { color: var(--ink); border-color: var(--accent); }
+      .pill.active { background: var(--accent); color: #ffffff; border-color: var(--accent); }
+
+      section.chapter { padding: 1.65rem 0; border-bottom: 1px solid var(--border); scroll-margin-top: 5rem; }
+      section.chapter:last-of-type { border-bottom: none; padding-bottom: 0; }
+      h2 { margin: 0 0 0.75rem; font-size: var(--text-h2); letter-spacing: -0.02em; line-height: 1.25; }
+      h3 { margin: 1.25rem 0 0.45rem; font-size: 1.04rem; line-height: 1.3; }
+      p { margin: 0 0 0.85rem; }
+      ul, ol { margin: 0 0 0.95rem; padding-left: 1.3rem; }
+      li { margin-bottom: 0.35rem; }
+      code {
+        font-family: var(--font-mono);
+        font-size: 0.85em;
+        background: var(--surface-alt);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        padding: 0.1rem 0.32rem;
+      }
+
+      .badge {
+        display: inline-block;
+        font-size: 0.75rem;
+        font-weight: 600;
+        padding: 0.16rem 0.5rem;
+        border-radius: 999px;
+        white-space: nowrap;
+      }
+      .badge-built { color: var(--ok-ink); background: var(--ok-bg); border: 1px solid var(--ok-border); }
+      .badge-preview { color: var(--preview-ink); background: var(--preview-bg); border: 1px solid var(--preview-border); }
+      .badge-deferred { color: var(--warn-ink); background: var(--warn-bg); border: 1px solid var(--warn-border); }
+
+      .table-wrap { overflow-x: auto; margin: 0.85rem 0 1.1rem; border: 1px solid var(--border); border-radius: var(--radius); }
+      table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+      th, td { text-align: left; padding: 0.62rem 0.78rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+      thead th { background: var(--surface-alt); font-weight: 600; color: var(--ink); }
+      tbody tr:last-child td { border-bottom: none; }
+      tr.is-hidden { display: none; }
+
+      .callout {
+        padding: 0.9rem 1.05rem;
+        border-radius: var(--radius);
+        border: 1px solid var(--border);
+        background: var(--surface-alt);
+        margin: 1rem 0;
+        font-size: var(--text-sm);
+      }
+      .callout-warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-ink); }
+      .callout-accent { background: var(--accent-tint); border-color: #b7d7e4; color: #0a3c4e; }
+      .callout strong.callout-head { display: block; margin-bottom: 0.35rem; font-size: 0.9rem; }
+
+      .two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.85rem; margin: 0.9rem 0; }
+      .mini-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 0.85rem 0.95rem; background: var(--surface-alt); font-size: var(--text-sm); }
+      .mini-card h4 { margin: 0 0 0.4rem; font-size: 0.92rem; color: var(--ink); }
+
+      details.tech-box {
+        margin: 1rem 0;
+        border: 1px solid #b7d7e4;
+        border-radius: var(--radius);
+        background: var(--accent-tint);
+      }
+      details.tech-box summary {
+        cursor: pointer;
+        padding: 0.68rem 0.95rem;
+        font-size: var(--text-sm);
+        font-weight: 600;
+        color: var(--accent);
+        list-style: none;
+      }
+      details.tech-box summary::-webkit-details-marker { display: none; }
+      details.tech-box summary::before { content: "+ "; font-family: var(--font-mono); }
+      details.tech-box[open] summary::before { content: "- "; }
+      details.tech-box .tech-body {
+        padding: 0 0.95rem 0.85rem;
+        font-size: var(--text-sm);
+        color: #103242;
+      }
+
+      .is-hidden-chapter { display: none; }
+      .search-status { font-size: var(--text-sm); color: var(--muted); margin-top: 0.5rem; min-height: 1.2em; }
+
+      @media (max-width: 960px) {
+        .shell { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; padding: 1.15rem 1rem 3rem; }
+        .sidebar { position: static; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 0.85rem 1rem; }
+        .toc-title { padding-left: 0; }
+        .toc-list { display: flex; flex-wrap: wrap; gap: 0.35rem 0.75rem; border-left: 0; }
+        .toc-list a { padding: 0.2rem 0; border-left: 0; margin-left: 0; }
+        .sidebar-note { display: none; }
+        .sheet { padding: 1.4rem 1.15rem 2rem; }
+        .two-col { grid-template-columns: minmax(0, 1fr); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .top-links a, .print-btn, .toc-list a, .pill { transition-duration: 0.01ms; }
+      }
+      @media print {
+        .topbar, .sidebar, .controls-bar { display: none; }
+        .shell { display: block; padding: 0; }
+        .sheet { border: none; padding: 0; }
+        details.tech-box { break-inside: avoid; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="/">Unit 5A Frozen Work List</a>
+        <nav class="top-links" aria-label="Primary navigation">
+          <a href="/">Home</a>
+          <a href="/impactweb/">IMPACT Web</a>
+          <a href="/twin/">Digital Twin</a>
+          <a class="current" href="/walkthrough.html" aria-current="page">Walkthrough Guide</a>
+          <a href="/workbook.html">Workbook</a>
+          <a href="/runbook.html">Operator Runbook</a>
+          <button type="button" class="print-btn" onclick="window.print()">Print / PDF</button>
+        </nav>
+      </div>
+    </header>
+
+    <div class="shell">
+      <aside class="sidebar" aria-label="Walkthrough chapters">
+        <p class="toc-title">Walkthrough chapters</p>
+        <ul class="toc-list">
+          <li><a href="#ch1">1. System map &amp; 3.1 crosswalk</a></li>
+          <li><a href="#ch2">2. IMPACT Web: intake &amp; docs</a></li>
+          <li><a href="#ch3">3. IMPACT Web: DRB, freeze &amp; controls</a></li>
+          <li><a href="#ch4">4. Twin: 2D layout, P&amp;ID, graph &amp; Explore</a></li>
+          <li><a href="#ch5">5. Twin: 3-tier identity resolution</a></li>
+          <li><a href="#ch6">6. Twin: clusters, duplicates &amp; cut line</a></li>
+          <li><a href="#ch7">7. Twin: Cold Eyes, baseline &amp; audit</a></li>
+          <li><a href="#ch8">8. Scorecard &amp; carried-forward gaps</a></li>
+        </ul>
+        <div class="sidebar-note">
+          <strong>Want to try it hands-on?</strong>
+          Open the <a href="/workbook.html">Day-in-the-Life Workbook</a> beside the apps to switch roles, enter new Unit 5A scope, and test deterministic vs AI flows step by step.
+        </div>
+      </aside>
+
+      <main class="sheet">
+        <header class="doc-header">
+          <h1>System Walkthrough Guide</h1>
+          <p class="doc-summary">
+            A plain-language tour of every screen, tab, drawer, and click path in the Unit 5A 3.1 Frozen Work List demo (<code>TAR-5A-2028</code>, synthetic Pearland Petroleum Corporation Refinery A), mapped directly to Workshop 3.1 pain points and System Inventory requirements.
+          </p>
+          <div class="controls-bar">
+            <input
+              id="wt-search"
+              class="search-input"
+              type="search"
+              aria-label="Filter walkthrough chapters and crosswalk rows"
+              placeholder="Search chapters, tags, or IDs..."
+            />
+            <div class="filter-pills" role="group" aria-label="Filter traceability status">
+              <button type="button" class="pill active" data-filter="all">All</button>
+              <button type="button" class="pill" data-filter="built">Release 1 built</button>
+              <button type="button" class="pill" data-filter="preview">Beyond Release 1 preview</button>
+              <button type="button" class="pill" data-filter="deferred">Wave 2 deferred</button>
+            </div>
+          </div>
+          <div id="wt-status" class="search-status" aria-live="polite"></div>
+        </header>
+
+        <section id="ch1" class="chapter">
+          <h2>1. System Map, Roles &amp; Full 3.1 Traceability Crosswalk</h2>
+          <p>
+            Turnaround scope governance works best when the <strong>system of record</strong> stays clean and authoritative while a companion <strong>spatial and analytical layer</strong> removes manual spreadsheet work.
+          </p>
+          <div class="two-col">
+            <div class="mini-card">
+              <h4>IMPACT Web (<code>/impactweb/</code>)</h4>
+              <p>Owns candidate work requests, free-text discipline intake, supporting evidence review, DRB decisions, immutable scope freeze (<code>FRZ-EX-DEMO-V1</code>), and formal post-freeze Change Requests.</p>
+            </div>
+            <div class="mini-card">
+              <h4>Unit 5A Digital Twin (<code>/twin/</code>)</h4>
+              <p>Reads from IMPACT Web (read-only by default) and adds tag resolution, interactive 2D plant layout, linked ISA 5.1 P&amp;ID sheets, plant graph exploration, duplicate/bundle detection, live what-if cut lines, and baseline KPIs.</p>
+            </div>
+          </div>
+
+          <h3>Structured deterministic data vs unstructured and visual documents</h3>
+          <p>
+            The scenario pairs structured deterministic turnaround records (<code>200</code> work requests, <code>32</code> major equipment assets, <code>30</code> PSVs, <code>120</code> valves with <code>112</code> isolation boundary valves across <code>ENV-510-01</code> to <code>ENV-510-06</code>, <code>140</code> instruments, and <code>64</code> piping segments grounded in Unit <code>5A</code> process physics) with unstructured and visual supporting documents (AI-authored and verified against the plant model): five P&amp;ID sheets, four Outlook emails, five engineering/review PDFs, and the Master Blinds List.
+          </p>
+
+          <h3>3.1 Traceability Crosswalk</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Requirement ID</th>
+                  <th>Turnaround capability</th>
+                  <th>Status</th>
+                  <th>Where to see it</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr data-status="built">
+                  <td><code>31-f1</code></td>
+                  <td>Consolidate scope across 6 discipline groups into one live work register</td>
+                  <td><span class="badge badge-built">Release 1 built</span></td>
+                  <td>IMPACT Web <strong>Dashboard</strong>, <strong>Work requests (200)</strong></td>
+                </tr>
+                <tr data-status="built">
+                  <td><code>31-f2</code></td>
+                  <td>Resolve messy free-text equipment references to real Unit <code>5A</code> tags with human review</td>
+                  <td><span class="badge badge-built">Release 1 built</span></td>
+                  <td>Twin <strong>Trace</strong>, <strong>Review</strong>, <strong>Matching lab</strong></td>
+                </tr>
+                <tr data-status="preview">
+                  <td><code>31-f3</code> / <code>31-d8</code></td>
+                  <td>Set-level budget and man-hour what-if cut line with shared-setup savings</td>
+                  <td><span class="badge badge-preview">Beyond Release 1 preview</span></td>
+                  <td>Twin <strong>Clusters &amp; cut line</strong> (previews target state ahead of Phase 3 Norms)</td>
+                </tr>
+                <tr data-status="built">
+                  <td><code>31-f4</code></td>
+                  <td>Detect cross-discipline duplicates and bundle shared scaffold, isolation, and crane access</td>
+                  <td><span class="badge badge-built">Release 1 built</span></td>
+                  <td>Twin <strong>Clusters &amp; cut line</strong> (<code>DUP-01</code>..<code>09</code>, <code>16</code> clusters)</td>
+                </tr>
+                <tr data-status="built">
+                  <td><code>31-f5</code></td>
+                  <td>Cold Eyes 5-gate readiness, immutable freeze snapshot, and late-scope governance</td>
+                  <td><span class="badge badge-built">Release 1 built</span></td>
+                  <td>IMPACT Web <strong>Review queue</strong>, <strong>Change requests</strong>; Twin <strong>Baseline &amp; KPIs</strong>, <strong>Freeze audit</strong></td>
+                </tr>
+                <tr data-status="built">
+                  <td><code>31-d1</code>..<code>31-d4</code></td>
+                  <td>Equipment master, interactive 2D plant layout, linked P&amp;ID sheets, and isolation envelopes</td>
+                  <td><span class="badge badge-built">Release 1 built</span></td>
+                  <td>Twin <strong>Plot plan</strong>, <strong>P&amp;ID</strong>, <strong>Graph</strong></td>
+                </tr>
+                <tr data-status="built">
+                  <td><code>31-d5</code>..<code>31-d7</code></td>
+                  <td>Supporting evidence pack (emails, API 510/571 briefs, fouling report, 2025 lookback, blinds list)</td>
+                  <td><span class="badge badge-built">Release 1 built</span></td>
+                  <td><strong>Documents</strong> drawer in both IMPACT Web and Digital Twin</td>
+                </tr>
+                <tr data-status="deferred">
+                  <td><code>41-f1</code>..<code>41-f3</code></td>
+                  <td>Phase 4 detailed job-pack authoring, kitting, and material staging</td>
+                  <td><span class="badge badge-deferred">Wave 2 deferred</span></td>
+                  <td>Reserved slot on Twin <strong>Baseline &amp; KPIs</strong></td>
+                </tr>
+                <tr data-status="deferred">
+                  <td><code>42-f1</code>..<code>42-f2</code></td>
+                  <td>Live Phase 4/5 Primavera P6 schedule sync and daily execution tracking</td>
+                  <td><span class="badge badge-deferred">Wave 2 deferred</span></td>
+                  <td>Reserved slot on Twin <strong>Baseline &amp; KPIs</strong> (synthetic P6 history shown for reference)</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="ch2" class="chapter">
+          <h2>2. IMPACT Web Part 1: Scope Intake, Register &amp; Supporting Documents</h2>
+          <p>
+            Open <strong>IMPACT Web</strong> (<code>/impactweb/</code>) to see how six discipline teams enter and review candidate scope for <code>TAR-5A-2028</code>.
+          </p>
+          <ul>
+            <li><strong>Dashboard:</strong> Displays scope totals, budget target, and clickable area cards (<code>510-A</code> through <code>510-G</code>) and discipline cards. Click any card to jump directly into the filtered register.</li>
+            <li><strong>Work requests (200):</strong> Full register showing request ID, title, raw free-text equipment entry, area, RIPT score (<code>8..25</code>), mandatory flag, craft hours, cost, and decision status.</li>
+            <li><strong>Work request drawer &amp; View in twin:</strong> Click any row to edit scope (pre-freeze), inspect RBI/API 571 damage mechanisms, NII flags, T-18 IFC status, and 2025 Lookback temporary repair IDs, or click <strong>View in twin</strong> to jump straight to that asset in the Digital Twin.</li>
+            <li><strong>+ New work request:</strong> Lets discipline leads submit fresh candidate scope with open free-text equipment descriptions.</li>
+            <li><strong>Documents drawer:</strong> Opens all supporting turnaround artifacts inline: <code>email-01-c5101-nozzle-n3-late-add.eml</code>, <code>email-02-k5101-dry-gas-seal-late-add.eml</code>, <code>email-03-online-executable-downtime-reject.eml</code>, <code>email-04-d5102-late-capital-missing-ifc.eml</code>, <code>brief-api510-inspection-d5102-a5101-c5102.pdf</code>, <code>lookback-2025-unit5a-phase7.pdf</code>, <code>memo-wm3-catalyst-eor-r5101-r5102.pdf</code>, <code>minutes-drb-scope-challenge-tar5a.pdf</code>, <code>report-e5101-exchanger-fouling-ep.pdf</code>, and <code>unit-5a-master-blinds-list.csv</code>.</li>
+          </ul>
+          <details class="tech-box">
+            <summary>How we solve this gap technically (intake freedom + synthetic safety)</summary>
+            <div class="tech-body">
+              <p>IMPACT Web keeps its free-text equipment box untouched so planners do not face forced form changes during scope collection (<code>31-f1</code>, <code>31-f2</code>). On save, a fail-closed server filter checks all text fields to block real company names, refinery sites, or out-of-model plant tags, while propagating RBI, NII, IFC, and lookback metadata cleanly to the Twin.</p>
+            </div>
+          </details>
+        </section>
+
+        <section id="ch3" class="chapter">
+          <h2>3. IMPACT Web Part 2: Role Switching, DRB Challenge, Freeze &amp; TAR Controls</h2>
+          <h3>Switching roles right from the top bar</h3>
+          <p>
+            Use the role menu in the header (<strong>Active persona</strong> or <strong>Acting as role</strong> for TAR Lead / Admin accounts) to experience exact permissions for Discipline Leads, Planner (<code>J. Planner</code>), DRB Member (<code>P. Review-Board</code>), TAR Manager (<code>M. Turnaround</code>), Observer (<code>V. Observer</code>), and Facilitator (<code>A. Facilitator</code>) without leaving your session.
+          </p>
+
+          <h3>DRB challenge, stale-decision protection, freeze, and write-through</h3>
+          <ul>
+            <li><strong>Review queue:</strong> Supports Fit-to-Frame, Challenge, and DRB decisions. DRB Members recommend; the TAR Manager records final Accept or Defer.</li>
+            <li><strong>Stale-decision protection (<code>Needs re-review</code>):</strong> Editing a work request after a decision bumps its version and automatically flags <code>Needs re-review</code> so unreviewed scope changes cannot slip into freeze.</li>
+            <li><strong>Freeze work list (<code>FRZ-EX-DEMO-V1</code>):</strong> Locks the baseline snapshot and closes direct pre-freeze edits.</li>
+            <li><strong>Change requests &amp; Twin write-through:</strong> Post-freeze discoveries enter as pending Change Requests (<code>CR-5A-*</code>). <strong>Twin write-through defaults to OFF</strong>, keeping the Twin strictly read-only unless explicitly toggled ON in <strong>TAR Controls</strong>.</li>
+          </ul>
+
+          <h3>What TAR Controls actions actually do</h3>
+          <p>In <strong>TAR Controls</strong>, each button changes live turnaround state inside an isolated sandbox:</p>
+          <ul>
+            <li><strong>Create scenario (<code>EX-PLAN-*</code>):</strong> Spawns a brand-new, separate turnaround exercise inside the same app with its own ID, its own stage clock (starting at <code>candidate_list</code>), its own work requests, DRB decisions, freeze snapshot, change requests, and Twin graph slice. Your live <code>EX-DEMO</code> data stays untouched. You choose its starting scope:
+              <ul>
+                <li><code>full</code>: clones all <code>200</code> Unit <code>5A</code> candidate work requests for a full rehearsal.</li>
+                <li><code>partial</code>: seeds a smaller starter set for a fast tabletop workshop.</li>
+                <li><code>blank</code>: starts with <code>0</code> work requests so a team can enter scope from scratch.</li>
+              </ul>
+            </li>
+            <li><strong>Advance clock:</strong> Moves that scenario forward along the turnaround lifecycle (<code>candidate_list</code> -&gt; <code>fit_to_frame</code> -&gt; <code>challenge</code> -&gt; <code>drb</code> -&gt; <code>freeze</code> -&gt; <code>t_minus_9</code> -&gt; <code>t_minus_6</code> -&gt; <code>t_minus_3</code> -&gt; <code>t_minus_1</code> -&gt; <code>closed</code>). Governance rules follow the clock: for example, the clock cannot pass <code>freeze</code> until the TAR Manager actually freezes the work list, and pre-freeze edits lock once frozen.</li>
+            <li><strong>Apply inject (Library or Custom):</strong> Fires a realistic mid-planning surprise (logged once per scenario for audit) by mutating live scenario data based on its <code>action_kind</code>:
+              <ul>
+                <li><code>work_request</code> (for example, <code>INJ-RETIRED-TAG</code>, <code>INJ-RESUBMIT-DUP</code>, or a custom inject): inserts a new candidate <code>WorkRequest</code> (<code>WR-5A-0201+</code>) into IMPACT Web so the Twin sync picks it up and tests matching, duplicate detection, or retired-tag rejection.</li>
+                <li><code>budget_cut</code> (for example, <code>INJ-BUDGET-CUT-10</code>): reduces the scenario's turnaround budget target by <code>10%</code> before DRB so the cut line recalculates immediately.</li>
+                <li><code>comment</code> (for example, <code>INJ-HOTWORK-CLASH</code>, <code>INJ-DEFER-STRIPPER</code>): posts a challenge note onto the relevant equipment's work request (<code>E-5101B</code> or <code>C-5101</code>) so planners have to respond or override a bundle.</li>
+                <li><code>change_request</code> (for example, <code>INJ-UT-THINNING</code>, or a post-freeze custom inject): creates a pending mandatory post-freeze <code>ChangeRequest</code> (<code>CR-5A-*</code>) with hours, cost, and schedule impact for TAR Manager review.</li>
+              </ul>
+            </li>
+            <li><strong>Reset / Clear scenario:</strong> Wipes all edits, decisions, injects, and freeze records inside that sandbox and restores its starting fixture cleanly in one click, without affecting any other scenario.</li>
+          </ul>
+        </section>
+
+        <section id="ch4" class="chapter">
+          <h2>4. Digital Twin Part 1: Interactive 2D Plant Layout, Linked P&amp;IDs, Graph &amp; Explore</h2>
+          <h3>Interactive 2D plant layout (<code>Plot plan</code>)</h3>
+          <p>
+            The <strong>Plot plan</strong> maps turnaround work onto Unit <code>5A</code>'s top-down equipment footprints across areas <code>510-A</code> through <code>510-G</code>. Switch layers between <strong>Match status</strong>, <strong>Clusters</strong>, <strong>Cut line</strong>, and <strong>Post-freeze changes</strong>. Clicking any equipment tag (such as <code>E-5101B</code>, <code>R-5101</code>, or <code>C-5101</code>) opens its linked work orders, supporting documents, and direct jumps to its P&amp;ID or Graph view.
+          </p>
+
+          <div class="callout callout-warn">
+            <strong class="callout-head">Explicit 2D Layout Boundary: Interactive 2D plant layout with equipment-linked work scope</strong>
+            <div class="two-col" style="margin: 0.45rem 0 0;">
+              <div>
+                <strong>Useful for a 2D starting point:</strong>
+                <ul>
+                  <li>Seeing where turnaround work is concentrated</li>
+                  <li>Finding nearby jobs for shared scaffold or isolation review</li>
+                  <li>Opening equipment-linked work orders, drawings, and history</li>
+                  <li>Marking areas that need further field assessment</li>
+                </ul>
+              </div>
+              <div>
+                <strong>Not established by a 2D layout alone:</strong>
+                <ul>
+                  <li>Checking vertical clearances</li>
+                  <li>Validating crane movements or lift paths</li>
+                  <li>Confirming exchanger bundle-pull clearance</li>
+                  <li>Detecting detailed 3D physical clashes</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <h3>Linked ISA 5.1 P&amp;ID sheets (<code>P&amp;ID</code>)</h3>
+          <p>
+            Five interactive drawings (<code>510-PID-001</code> to <code>510-PID-005</code>) link directly to equipment and isolation envelopes (<code>ENV-510-01</code> to <code>ENV-510-06</code>). Selecting an asset or envelope highlights equipment in cyan and its isolation boundary valves (<code>112</code> valves total) in amber. P&amp;IDs serve as linked process references, not physical proximity substitutes.
+          </p>
+
+          <h3>Plant Graph (<code>Graph</code>) and Plain-English <code>Explore</code> bar</h3>
+          <ul>
+            <li><strong>Explore bar (<code>Cmd+K</code> or <code>/</code>):</strong> Run deterministic quick queries or click <strong>Ask AI (Ad-Hoc Cypher)</strong> to translate broader English questions into a validated read-only Cypher query executed locally in your browser's Relate WASM graph.</li>
+            <li><strong>Graph view:</strong> Inspect equipment neighborhoods, work-request chains, and isolation envelope closures interactively. Click <strong>Explain with AI</strong> for plain-English subgraph narration, or <strong>Explore in Neo4j</strong> -&gt; <strong>Copy Cypher</strong> to inspect the master Neo4j database.</li>
+          </ul>
+          <details class="tech-box">
+            <summary>How we solve this gap technically (plant graph + safe read-only text-to-Cypher)</summary>
+            <div class="tech-body">
+              <p>Linking equipment tags, P&amp;ID coordinates, and isolation boundaries inside one plant graph eliminates manual cross-referencing across spreadsheets and paper drawings (<code>31-d1</code>..<code>31-d4</code>). When a user clicks <strong>Ask AI (Ad-Hoc Cypher)</strong>, the explanation model generates one openCypher query from the Unit <code>5A</code> schema, a strict deterministic validator rejects any write/unsafe clauses and caps <code>LIMIT &lt;= 50</code>, and the browser runs it in an isolated WebAssembly graph worker with zero write access to Neo4j.</p>
+            </div>
+          </details>
+        </section>
+
+        <section id="ch5" class="chapter">
+          <h2>5. Digital Twin Part 2: Solving Free-Text Equipment Identity</h2>
+          <p>
+            Turnaround lists always contain typos, missing prefixes, field nicknames (such as <code>feed eff exchanger middle shell</code> on <code>WR-5A-0147</code>), and wrong-unit or retired traps (<code>E-4101B</code>, <code>K-201</code>, <code>P-5301A</code>, <code>E-5099</code>, <code>PSV-5099</code>). Three Twin screens make identity resolution transparent and auditable:
+          </p>
+          <ul>
+            <li><strong>Trace:</strong> Side-by-side comparison of IMPACT Web's original free text against every deterministic and AI step used to resolve the tag (start with <code>WR-5A-0147</code>).</li>
+            <li><strong>Review:</strong> Human-in-the-loop queue where planners confirm or override uncertain proposals to pass the <strong>95% readiness gate</strong>. Retired and wrong-unit traps stay blocked from silent auto-matching.</li>
+            <li><strong>Matching lab:</strong> Side-by-side benchmark comparing <strong>Code only</strong> vs <strong>Code then AI</strong> vs <strong>AI on everything</strong> across all <code>200</code> requests (<code>200/200</code> accuracy with zero hallucinated tags).</li>
+          </ul>
+          <details class="tech-box" open>
+            <summary>How we solve this gap technically (3-tier Deterministic vs Decision Model vs Explanation Model)</summary>
+            <div class="tech-body">
+              <ol>
+                <li><strong>Deterministic code first (zero AI calls):</strong> Cleans spacing, capitalization, and unit prefixes (such as <code>510-HV-5103</code> or <code>e 5101 b</code>) and resolves exact Unit <code>5A</code> tags and known CMMS/TLM aliases immediately.</li>
+                <li><strong>Decision model (<code>Decider</code>) second:</strong> Invoked only when deterministic rules are uncertain. Instead of generating free text that could invent tags, <code>Decider</code> chooses strictly over real Unit <code>5A</code> candidates narrowed by the plant graph (plus a "no match / wrong unit" option) and routes ambiguous items to human review.</li>
+                <li><strong>Non-decision explanation model (<code>Inkling</code>) third:</strong> Writes plain-English rationales on <strong>Trace</strong>, narrates subgraphs via <strong>Explain with AI</strong>, and translates plain-English questions into read-only Cypher via <strong>Ask AI (Ad-Hoc Cypher)</strong>. It never picks or changes an equipment tag.</li>
+              </ol>
+            </div>
+          </details>
+        </section>
+
+        <section id="ch6" class="chapter">
+          <h2>6. Digital Twin Part 3: Shared-Setup Clusters, Duplicates &amp; Live What-If Cut Line</h2>
+          <ul>
+            <li><strong>Duplicate pairs (<code>9</code>, starting with <code>DUP-01</code>):</strong> Flags overlapping discipline submissions on the same equipment so duplicate hours are removed before freeze.</li>
+            <li><strong>Shared-setup clusters (<code>16</code>: <code>6</code> isolation, <code>7</code> scaffold, <code>3</code> access):</strong> Groups co-located jobs that can share setup work. Planners click <strong>Confirm</strong> or <strong>Reject</strong> with rationale notes; only confirmed bundles credit savings to KPIs.</li>
+          </ul>
+
+          <div class="callout callout-accent">
+            <strong class="callout-head">Exact Cut-Line Criteria: What goes IN vs OUT</strong>
+            <ul>
+              <li><strong>Above the line = IN scope</strong> (funded and included in the turnaround baseline).</li>
+              <li><strong>Below the line = OUT of scope</strong> (deferred to next turnaround or online execution).</li>
+              <li><strong>Ranking order:</strong> (1) Mandatory floor first (safety, regulatory, integrity, and 2025 Lookback expiry locks) -&gt; (2) Highest RIPT risk score (<code>8..25</code>) -&gt; (3) Lowest direct cost or hours per RIPT point -&gt; (4) Shared setup counted <strong>once</strong> per active confirmed cluster.</li>
+            </ul>
+          </div>
+
+          <p>
+            Slide the budget target (<code>$10M</code> Infeasible -&gt; <code>$16M</code> Feasible -&gt; <code>$20M</code> -&gt; <code>$22M</code>) or switch to <strong>Man-hours</strong> mode to expose craft bottlenecks. Force-excluding <code>WR-5A-0001</code> triggers live <strong>critical-path</strong>, <strong>mandatory override</strong>, and <strong>lookback expiry</strong> warnings immediately. Save DRB options and project the cut line onto the 2D <strong>Plot plan</strong>.
+          </p>
+          <p class="callout">
+            <strong>Preview scope note (<code>31-f3</code> / <code>31-d8</code>):</strong> Set-level budget and man-hour what-if modeling is a <strong>Beyond Release 1 preview</strong> showing target-state DRB decision support ahead of standardized Phase 3 Norms estimates.
+          </p>
+        </section>
+
+        <section id="ch7" class="chapter">
+          <h2>7. Digital Twin Part 4: Cold Eyes Readiness, Frozen Baseline, Value &amp; Freeze Audit</h2>
+          <ul>
+            <li><strong>Cold Eyes 5-gate readiness checklist:</strong> Tracks match readiness (<code>&gt;= 95%</code>), duplicate clearance, mandatory/lookback coverage, T-18 IFC readiness (<code>3/4</code>), and DRB sign-off before freeze.</li>
+            <li><strong>AP-Networks scope-growth tracking:</strong> Compares approved and pending post-freeze Change Requests against frozen baseline hours (<code>&lt;= 7%</code> top-quartile band vs <code>~19%</code> typical industry overrun).</li>
+            <li><strong>Unit <code>5A</code> LPO &amp; value context:</strong> Displays the site-specific LP ULSD-cap outage proxy (<strong><code>$1,979,059/day</code></strong>, <code>$55.4M</code> over 28 days) alongside the unvalidated <code>$2.0M/day</code> placeholder and <code>$2.5M</code> value-case table.</li>
+            <li><strong>Technical drivers &amp; One-In, One-Out:</strong> Shows catalyst WABT (<code>382.1 C / 385.0 C</code> EOR), API 580/581 &amp; NII flags, T-18 IFC status, and discretionary offset candidates when raising late scope.</li>
+            <li><strong>Raise change request:</strong> Submits a prefilled Change Request directly to IMPACT Web when <code>Twin write-through</code> is ON, or shows a read-only copy block when OFF.</li>
+            <li><strong>Wave 2 slots &amp; Freeze audit:</strong> Clearly marks Phase 4 job packs (<code>4.1</code>) and live P6 sync (<code>4.2</code>) as Wave 2 deferred, while <strong>Freeze audit</strong> preserves the full immutable decision and inject timeline.</li>
+          </ul>
+        </section>
+
+        <section id="ch8" class="chapter">
+          <h2>8. Complete Traceability Scorecard &amp; Carried-Forward Gaps</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>System Inventory Group</th>
+                  <th>Focus</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr data-status="built">
+                  <td>Group 01</td>
+                  <td>Discipline intake, free-text preservation, and 3-tier tag resolution</td>
+                  <td><span class="badge badge-built">Release 1 built</span></td>
+                </tr>
+                <tr data-status="built">
+                  <td>Group 02</td>
+                  <td>Interactive 2D plant layout, linked P&amp;IDs, isolation envelopes, and plant graph</td>
+                  <td><span class="badge badge-built">Release 1 built</span></td>
+                </tr>
+                <tr data-status="preview">
+                  <td>Group 03</td>
+                  <td>Duplicate detection, shared-setup bundles, and set-level budget/hours cut line</td>
+                  <td><span class="badge badge-built">Release 1 built</span> <span class="badge badge-preview">Beyond Release 1 preview</span></td>
+                </tr>
+                <tr data-status="built">
+                  <td>Group 04</td>
+                  <td>DRB challenge, Cold Eyes readiness, immutable freeze, and late-scope governance</td>
+                  <td><span class="badge badge-built">Release 1 built</span></td>
+                </tr>
+                <tr data-status="deferred">
+                  <td>Group 05</td>
+                  <td>Phase 4 detailed job packs (<code>4.1</code>) and live P6 execution sync (<code>4.2</code>)</td>
+                  <td><span class="badge badge-deferred">Wave 2 deferred</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <h3>Six carried-forward items for production rollout</h3>
+          <ol>
+            <li>Connect production CMMS/IMPACT Web extracts and approved site tag masters in place of synthetic Unit <code>5A</code> data.</li>
+            <li>Calibrate craft-hour norms against standardized Phase 3 Norms before using cut-line simulations for binding funding approvals.</li>
+            <li>Verify physical scaffold, crane, and bundle-pull clearances in the field or a 3D model (beyond 2D plot-plan scope).</li>
+            <li>Integrate live Phase 4/5 Primavera P6 schedules (<code>4.2</code>) in place of synthetic P6 schedule history.</li>
+            <li>Add Phase 4 job-pack authoring, kitting, and material staging (<code>4.1</code>).</li>
+            <li>Confirm final refinery LP/LPO economic parameters with site planning before locking business-case totals.</li>
+          </ol>
+        </section>
+      </main>
+    </div>
+
+    <script>
+      (function () {
+        var searchInput = document.getElementById("wt-search");
+        var statusEl = document.getElementById("wt-status");
+        var pills = Array.prototype.slice.call(document.querySelectorAll(".pill[data-filter]"));
+        var chapters = Array.prototype.slice.call(document.querySelectorAll("section.chapter"));
+        var statusRows = Array.prototype.slice.call(document.querySelectorAll("tr[data-status]"));
+        var tocLinks = Array.prototype.slice.call(document.querySelectorAll(".toc-list a"));
+        var activeFilter = "all";
+
+        function applyFilters() {
+          var q = (searchInput.value || "").trim().toLowerCase();
+          var visibleRows = 0;
+          statusRows.forEach(function (row) {
+            var st = row.getAttribute("data-status") || "";
+            var matchesFilter = activeFilter === "all" || st === activeFilter;
+            var matchesQuery = !q || row.textContent.toLowerCase().indexOf(q) !== -1;
+            var show = matchesFilter && matchesQuery;
+            row.classList.toggle("is-hidden", !show);
+            if (show) visibleRows += 1;
+          });
+
+          var visibleChapters = 0;
+          chapters.forEach(function (sec) {
+            var matchesQuery = !q || sec.textContent.toLowerCase().indexOf(q) !== -1;
+            sec.classList.toggle("is-hidden-chapter", !matchesQuery);
+            if (matchesQuery) visibleChapters += 1;
+          });
+
+          if (!q && activeFilter === "all") {
+            statusEl.textContent = "";
+          } else {
+            statusEl.textContent =
+              "Showing " + visibleChapters + " chapter(s) and " + visibleRows + " crosswalk row(s).";
+          }
+        }
+
+        pills.forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            activeFilter = btn.getAttribute("data-filter") || "all";
+            pills.forEach(function (p) { p.classList.toggle("active", p === btn); });
+            applyFilters();
+          });
+        });
+
+        searchInput.addEventListener("input", applyFilters);
+
+        if ("IntersectionObserver" in window && tocLinks.length) {
+          var observer = new IntersectionObserver(
+            function (entries) {
+              entries.forEach(function (entry) {
+                if (entry.isIntersecting) {
+                  var id = entry.target.getAttribute("id");
+                  tocLinks.forEach(function (a) {
+                    a.classList.toggle("active", a.getAttribute("href") === "#" + id);
+                  });
+                }
+              });
+            },
+            { rootMargin: "-18% 0px -70% 0px" }
+          );
+          chapters.forEach(function (c) { observer.observe(c); });
+        }
+      })();
+    </script>
+  </body>
+</html>
