@@ -37,7 +37,7 @@ Alongside structured deterministic data, the demo includes unstructured and visu
 | Observer / Stakeholder (`viewer`) | `V. Observer` | Both apps (read-only) | Read-only visibility for site leadership, steering committee, Cold Eyes reviewers, and audit observers; cannot create sandboxes or modify data |
 | TAR Lead / Facilitator (`facilitator`) | `A. Facilitator` (`A. Lead (TAR Lead / Admin)` in the persona menu) | IMPACT Web `TAR Controls`; both apps via role switcher | Run isolated rehearsal scenarios, advance governance clock stages, fire field injects, toggle `Twin write-through`, and reset or clean up sandboxes (admin-locked on shared deployments) |
 
-Downstream Phase 4 and 5 execution roles (**Turnaround Scheduler**, **Materials / Kitting Coordinator**, and **Field / Contractor Execution Lead**) are intentionally not split into separate roles yet because detailed job-pack authoring (`41-*`) and live execution schedule tracking (`42-*`) are Wave 2 deferred.
+Downstream Phase 4 and 5 execution roles (such as **Turnaround Scheduler**, **Materials / Kitting Coordinator**, and **Field / Contractor Execution Lead**) are intentionally not split into separate roles yet because detailed job-pack authoring (`41-*`) and live execution schedule tracking (`42-*`) are Wave 2 deferred (shown as reserved `null` placeholders on Twin `Baseline & KPIs`).
 
 ### Master 3.1 Traceability Crosswalk
 

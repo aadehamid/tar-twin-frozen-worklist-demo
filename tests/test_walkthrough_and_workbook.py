@@ -381,15 +381,29 @@ def test_companions_served_on_direct_fastapi_origins_and_wired_into_compose(tmp_
 def test_user_guides_document_all_seeded_roles_and_personas() -> None:
     from impactweb.seed import DEMO_USERS
 
-    expected_emails = [email for _uid, email, _full_name, _role, _sg in DEMO_USERS]
+    seeded_by_email = {email: (full_name, role) for _uid, email, full_name, role, _sg in DEMO_USERS}
     expected_names = [full_name for _uid, _email, full_name, _role, _sg in DEMO_USERS]
     expected_roles = sorted({role for _uid, _email, _name, role, _sg in DEMO_USERS})
-    assert len(expected_names) == 11
+    assert len(seeded_by_email) == 11
     assert len(expected_roles) == 6
 
     api_ts = _read_lf_text(REPO_ROOT / "apps" / "impactweb" / "frontend" / "src" / "api.ts")
-    for email in expected_emails:
-        assert f'email: "{email}"' in api_ts, f"DEMO_PERSONAS in api.ts missing seeded user {email!r}"
+    m = re.search(r"export const DEMO_PERSONAS\s*=\s*\[(.*?)\];", api_ts, re.DOTALL)
+    assert m is not None, "DEMO_PERSONAS array not found in api.ts"
+    ui_entries = re.findall(r'\{\s*email:\s*"([^"]+)",\s*label:\s*"([^"]+)"\s*\}', m.group(1))
+    ui_emails = [email for email, _label in ui_entries]
+    assert len(ui_emails) == len(set(ui_emails)) == len(seeded_by_email), (
+        f"DEMO_PERSONAS must match DEMO_USERS 1-for-1 without duplicates or extras: {ui_emails}"
+    )
+    assert set(ui_emails) == set(seeded_by_email.keys())
+    for email, label in ui_entries:
+        full_name, role = seeded_by_email[email]
+        if role != "facilitator":
+            assert full_name in label, f"DEMO_PERSONAS label for {email} should contain {full_name!r}, got {label!r}"
+
+    readme = _read_lf_text(README_MD)
+    for email in seeded_by_email:
+        assert email in readme, f"README.md demo accounts table missing {email!r}"
 
     for path in USER_GUIDE_FILES:
         text = _read_lf_text(path)
