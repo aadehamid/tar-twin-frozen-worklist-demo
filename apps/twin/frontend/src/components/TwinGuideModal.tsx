@@ -72,8 +72,17 @@ export const TwinGuideModal: React.FC<TwinGuideModalProps> = ({ onClose, onJumpV
           </button>
         </div>
 
-        <div className="notice ok" style={{ marginBottom: "0.85rem" }}>
+        <div className="notice ok" style={{ marginBottom: "0.75rem" }}>
           <strong>TAR Lead (Admin) tip:</strong> Switch the <strong>Acting as</strong> menu in the top bar to <strong>Admin (All actions)</strong> to demonstrate match review, cut-line saving, and write-through change requests from one login, or pick a specific role to show exact permissions.
+        </div>
+
+        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginBottom: "0.85rem" }}>
+          <a className="header-link" href="/walkthrough.html" target="_blank" rel="noreferrer">
+            Open full System Walkthrough Guide
+          </a>
+          <a className="header-link" href="/workbook.html" target="_blank" rel="noreferrer">
+            Open Day-in-the-Life Workbook
+          </a>
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>

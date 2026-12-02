@@ -91,6 +91,14 @@ export const WorkflowGuideModal: React.FC<WorkflowGuideModalProps> = ({
               <strong>TAR Lead (Admin) tip:</strong> Use the <strong>Acting as</strong> menu in the top bar to demonstrate every step in <strong>Admin (All actions)</strong> or preview exact role permissions (TAR Manager, Planner, Fixed Equipment Lead, DRB, Viewer). To clear and restart a scenario cleanly, open <strong>TAR Controls</strong> and click <strong>Reset / Clear scenario</strong>.
             </span>
           </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <a className="btn btn-sm" style={{ textDecoration: "none" }} href="/walkthrough.html" target="_blank" rel="noreferrer">
+              Open full System Walkthrough Guide
+            </a>
+            <a className="btn btn-sm" style={{ textDecoration: "none" }} href="/workbook.html" target="_blank" rel="noreferrer">
+              Open Day-in-the-Life Workbook
+            </a>
+          </div>
           {steps.map((s) => (
             <div
               key={s.num}

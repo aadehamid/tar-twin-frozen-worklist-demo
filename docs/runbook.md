@@ -1,6 +1,6 @@
 # Operator runbook: Unit 5A 3.1 Frozen Work List demo
 
-This runbook takes an operator from a clean machine to a running, verified Unit 5A turnaround (TAR) digital twin demo across macOS, Windows, and exe.dev. An interactive HTML version with a platform switcher, copy buttons, and a saved checklist lives at [docs/runbook.html](runbook.html) (and at `/runbook.html` once the stack is running).
+This runbook takes an operator from a clean machine to a running, verified Unit 5A turnaround (TAR) digital twin demo across macOS, Windows, and exe.dev. An interactive HTML version with a platform switcher, copy buttons, and a saved checklist lives at [docs/runbook.html](runbook.html) (and at `/runbook.html` once the stack is running). For turnaround stakeholder walkthroughs and hands-on role labs, see [docs/walkthrough.html](walkthrough.html) (`/walkthrough.html`) and [docs/workbook.html](workbook.html) (`/workbook.html`).
 
 All data in this system is synthetic. Keep client, consultant, real site, and workshop participant names out of the app, `.env` files, and Git commits.
 

@@ -74,10 +74,35 @@ def test_full_11_minute_demo_walkthrough_against_compose(tmp_path: Path):
         page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
         page.on("pageerror", lambda e: page_errors.append(str(e)))
 
-        # Step 0: Landing page at /
+        # Step 0: Landing page at / plus Walkthrough Guide & Interactive Workbook
         page.goto(f"{LIVE_BASE_URL}/", wait_until="networkidle")
         page.get_by_role("heading", name="Unit 5A Frozen Work List Demo").wait_for(timeout=10_000)
         page.screenshot(path=str(shot_dir / "compose-landing.png"))
+
+        page.get_by_role("link", name="System Walkthrough Guide", exact=False).click()
+        page.get_by_role("heading", name="System Walkthrough Guide").wait_for(timeout=10_000)
+        page.locator('button.pill[data-filter="preview"]').click()
+        assert page.locator("tr[data-status='preview']:not(.is-hidden)").count() >= 1
+        page.locator('button.pill[data-filter="all"]').click()
+        page.fill("#wt-search", "WR-5A-0157")
+        assert "Showing" in page.locator("#wt-status").inner_text()
+        page.fill("#wt-search", "")
+        page.screenshot(path=str(shot_dir / "compose-walkthrough.png"))
+
+        page.get_by_role("link", name="Workbook", exact=True).click()
+        page.get_by_role("heading", name="Day-in-the-Life Interactive Workbook").wait_for(timeout=10_000)
+        page.locator("#c-1-1").check()
+        assert page.locator("#wb-progress-text").inner_text().startswith("1 /")
+        page.reload(wait_until="networkidle")
+        assert page.locator("#c-1-1").is_checked()
+        assert page.locator("#wb-progress-text").inner_text().startswith("1 /")
+        page.locator("#wb-reset").click()
+        assert page.locator("#wb-progress-text").inner_text().startswith("0 /")
+        page.locator(".copy-btn").first.click()
+        page.wait_for_function("() => ['Copied', 'Copy failed'].includes(document.querySelector('.copy-btn').textContent)", timeout=3000)
+        page.screenshot(path=str(shot_dir / "compose-workbook.png"))
+
+        page.goto(f"{LIVE_BASE_URL}/", wait_until="networkidle")
 
         # Step 1: IMPACT Web at /impactweb/
         page.get_by_role("link", name="IMPACT Web", exact=False).click()

@@ -73,6 +73,7 @@ jobs:
             --with fastapi --with sqlmodel --with httpx --with rapidfuzz --with hypothesis --with pypdf --with pytest `
             python -m pytest -p no:cacheprovider -v `
             tests/test_ppc_unit5a_alignment.py `
+            tests/test_walkthrough_and_workbook.py `
             tests/test_pr_d_local_laptop_profile.py `
             tests/test_pr_e_slide_alignment.py `
             tests/test_pr_a_realism_roles_cache.py `
@@ -146,8 +147,11 @@ jobs:
           else:
               raise TimeoutError("Local laptop stack did not become healthy on 127.0.0.1:8000")
 
-          # 1. Landing page + SPAs through Caddyfile.laptop
+          # 1. Landing page + guide companions + SPAs through Caddyfile.laptop
           assert req("http://127.0.0.1:8000/")[0] == 200
+          assert req("http://127.0.0.1:8000/walkthrough.html")[0] == 200
+          assert req("http://127.0.0.1:8000/workbook.html")[0] == 200
+          assert req("http://127.0.0.1:8000/runbook.html")[0] == 200
           assert req("http://127.0.0.1:8000/impactweb/")[0] == 200
           assert req("http://127.0.0.1:8000/twin/")[0] == 200
           assert req("http://127.0.0.1:7474/")[0] == 200
@@ -252,6 +256,8 @@ jobs:
                           else:
                               raise TimeoutError(f"Cloudflare Quick Tunnel did not become reachable: {last_err}")
 
+                          assert req(f"{tunnel_url}/walkthrough.html")[0] == 200
+                          assert req(f"{tunnel_url}/workbook.html")[0] == 200
                           assert req(f"{tunnel_url}/runbook.html")[0] == 200
                           assert req(f"{tunnel_url}/impactweb/")[0] == 200
                           assert req(f"{tunnel_url}/twin/")[0] == 200

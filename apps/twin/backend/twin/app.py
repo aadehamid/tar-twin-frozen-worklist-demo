@@ -867,6 +867,26 @@ def create_app(
     app.include_router(api)
     app.include_router(api, prefix="/twin")
 
+    docs_dir = (Path(__file__).resolve().parents[4] / "docs")
+
+    def _serve_companion_html(filename: str):
+        target = docs_dir / filename
+        if not target.is_file():
+            raise HTTPException(status_code=404, detail=f"Companion guide {filename} not found")
+        return FileResponse(target, media_type="text/html; charset=utf-8")
+
+    @app.get("/walkthrough.html")
+    def serve_walkthrough_html():
+        return _serve_companion_html("walkthrough.html")
+
+    @app.get("/workbook.html")
+    def serve_workbook_html():
+        return _serve_companion_html("workbook.html")
+
+    @app.get("/runbook.html")
+    def serve_runbook_html():
+        return _serve_companion_html("runbook.html")
+
     if (dist_dir / "index.html").exists():
         assets_dir = dist_dir / "assets"
         if assets_dir.exists():

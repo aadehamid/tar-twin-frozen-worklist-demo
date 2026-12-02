@@ -31,4 +31,6 @@ services:
     volumes:
       - ./deploy/caddy/Caddyfile.laptop:/etc/caddy/Caddyfile:ro
       - ./deploy/caddy/index.html:/srv/landing/index.html:ro
+      - ./docs/walkthrough.html:/srv/landing/walkthrough.html:ro
+      - ./docs/workbook.html:/srv/landing/workbook.html:ro
       - ./docs/runbook.html:/srv/landing/runbook.html:ro

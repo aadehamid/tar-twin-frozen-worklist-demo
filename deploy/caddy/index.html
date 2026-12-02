@@ -8,6 +8,7 @@
       :root {
         --bg: #0b1322;
         --surface: #111c30;
+        --surface-soft: #0f192b;
         --border: #223554;
         --ink: #edf3fb;
         --muted: #9eb2cb;
@@ -29,7 +30,7 @@
       }
       main {
         width: 100%;
-        max-width: 920px;
+        max-width: 980px;
       }
       h1 {
         margin: 0 0 0.5rem;
@@ -38,15 +39,28 @@
         font-weight: 700;
       }
       .sub {
-        margin: 0 0 2rem;
+        margin: 0 0 1.85rem;
         color: var(--muted);
-        max-width: 62ch;
+        max-width: 66ch;
         font-size: 1rem;
+      }
+      .section-label {
+        margin: 1.6rem 0 0.7rem;
+        font-size: 0.78rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--muted);
       }
       .grid {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 1.25rem;
+      }
+      .grid-guides {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 1rem;
       }
       .card {
         display: flex;
@@ -60,19 +74,30 @@
         color: inherit;
         transition: border-color 160ms ease-out, background-color 160ms ease-out;
       }
+      .card.guide-card {
+        background: var(--surface-soft);
+        padding: 1.1rem 1.2rem;
+      }
       .card:hover {
         border-color: var(--accent);
         background: #15233c;
       }
       .card h2 {
         margin: 0 0 0.4rem;
-        font-size: 1.2rem;
+        font-size: 1.18rem;
         font-weight: 600;
+      }
+      .card.guide-card h2 {
+        font-size: 1.02rem;
       }
       .card p {
         margin: 0 0 1rem;
         color: var(--muted);
         font-size: 0.9375rem;
+      }
+      .card.guide-card p {
+        font-size: 0.875rem;
+        margin-bottom: 0.85rem;
       }
       .cta {
         font-size: 0.875rem;
@@ -86,6 +111,9 @@
         color: var(--muted);
         font-size: 0.875rem;
       }
+      @media (max-width: 820px) {
+        .grid-guides { grid-template-columns: minmax(0, 1fr); }
+      }
       @media (max-width: 680px) {
         .grid { grid-template-columns: minmax(0, 1fr); }
       }
@@ -98,7 +126,7 @@
     <main>
       <h1>Unit 5A Frozen Work List Demo</h1>
       <p class="sub">
-        Two separate applications for the synthetic Pearland Petroleum Corporation Refinery A Unit 5A diesel hydrotreater turnaround (TAR-5A-2028). Open IMPACT Web to manage work requests, review decisions, and freeze; open the Digital Twin to explore the plant graph, interactive P&amp;IDs, supporting documents, matching trace, clusters, cut line, and post-freeze KPIs.
+        Two separate applications for the synthetic Pearland Petroleum Corporation Refinery A Unit 5A diesel hydrotreater turnaround (TAR-5A-2028). Open IMPACT Web to manage work requests, review decisions, and freeze; open the Digital Twin to explore the 2D plant layout, interactive P&amp;IDs, plant graph, supporting documents, matching trace, clusters, cut line, and post-freeze KPIs.
       </p>
 
       <div class="grid">
@@ -106,7 +134,7 @@
           <div>
             <h2>IMPACT Web (system of record)</h2>
             <p>
-              Enterprise work list, free-text equipment field, supporting documents viewer, fit-to-frame, challenge, DRB decisions, freeze lock, and change request approval.
+              Enterprise work list, free-text equipment field, supporting documents viewer, fit-to-frame, challenge, DRB decisions, freeze lock, TAR Controls sandboxes, and change request approval.
             </p>
           </div>
           <span class="cta">Open /impactweb/</span>
@@ -116,15 +144,48 @@
           <div>
             <h2>Unit 5A Digital Twin</h2>
             <p>
-              2D plot plan, interactive ISA 5.1 P&amp;ID sheets, in-browser Relate WASM graph, supporting documents viewer, natural-language Explore bar, deterministic + Jev Decider matching lab, clusters, cut line, Cold Eyes readiness, and frozen baseline KPIs.
+              Interactive 2D plant layout, linked ISA 5.1 P&amp;ID sheets, in-browser Relate WASM graph, supporting documents viewer, natural-language Explore bar (with read-only Ad-Hoc Cypher), deterministic + Decider matching lab, clusters, cut line, Cold Eyes readiness, and frozen baseline KPIs.
             </p>
           </div>
           <span class="cta">Open /twin/</span>
         </a>
       </div>
 
+      <p class="section-label">Guides &amp; Hands-On Companion</p>
+      <div class="grid-guides">
+        <a class="card guide-card" href="/walkthrough.html">
+          <div>
+            <h2>System Walkthrough Guide</h2>
+            <p>
+              Step-by-step tour of every screen, tab, and click path mapped to Workshop 3.1 gaps, Release 1 vs preview vs Wave 2 scope, and our 3-tier identity resolution design.
+            </p>
+          </div>
+          <span class="cta">Open Walkthrough Guide</span>
+        </a>
+
+        <a class="card guide-card" href="/workbook.html">
+          <div>
+            <h2>Day-in-the-Life Workbook</h2>
+            <p>
+              Eight hands-on labs to switch turnaround roles, enter new Unit 5A data with copyable AI agent prompts and ready samples, and test deterministic vs AI flows live.
+            </p>
+          </div>
+          <span class="cta">Open Interactive Workbook</span>
+        </a>
+
+        <a class="card guide-card" href="/runbook.html">
+          <div>
+            <h2>Operator Runbook</h2>
+            <p>
+              Setup, startup, sharing, access control, pre-demo checklist, backup/restore, and troubleshooting across deployment environments.
+            </p>
+          </div>
+          <span class="cta">Open Operator Runbook</span>
+        </a>
+      </div>
+
       <p class="note">
-        <strong>3.1 Frozen Work List workflow:</strong> 1. Capture free-text discipline scope in IMPACT Web -> 2. Resolve tags (rules + Jev Decider) and map to Unit 5A locations in the Twin -> 3. Bundle shared scaffold and isolation setups, resolve duplicates, check Cold Eyes gates, and model DRB cut lines -> 4. Freeze the baseline in IMPACT Web and govern late scope growth in Baseline &amp; KPIs. Click <strong>? Guide</strong> inside either app for step-by-step instructions, or open the <a href="/runbook.html" style="color: var(--accent);">Operator Runbook</a> for setup, sharing, and troubleshooting.
+        <strong>3.1 Frozen Work List workflow:</strong> 1. Capture free-text discipline scope in IMPACT Web -&gt; 2. Resolve tags (deterministic rules + Decider) and map to Unit 5A locations in the Twin -&gt; 3. Bundle shared scaffold and isolation setups, resolve duplicates, check Cold Eyes gates, and model DRB cut lines -&gt; 4. Freeze the baseline in IMPACT Web and govern late scope growth in Baseline &amp; KPIs. Click <strong>? Guide</strong> inside either app for quick jumps.
       </p>
     </main>
   </body>
