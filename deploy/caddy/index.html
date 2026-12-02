@@ -271,7 +271,7 @@
                 <strong>1. Catalyst WABT aging (WM-3)</strong>
                 <code class="eq-formula">WABT(t) = WABT_SOR + (t / 1000) * r_base * [1 + alpha * (S - S_ref) / S_ref]</code>
                 As hydrotreating catalyst deactivates over run hours, operators raise reactor temperature to keep diesel sulfur on spec. Unit 5A is at 382.1 C after 26,700 hours (335.0 C start-of-run, 385.0 C end-of-run limit), which sets the turnaround window.
-                <span class="eq-ref">Source: Synthetic PPC aging parameterization (base rate 1.8 C per 1,000 hours, bounded to typical hydrotreating deactivation rates of 1.0 to 5.0 C per 1,000 hours).</span>
+                <span class="eq-ref">Source: Synthetic PPC aging parameterization (Unit 5A base rate 1.8 C per 1,000 hours, reference sulfur 1.5 wt%, sulfur sensitivity 0.2).</span>
               </div>
               <div class="eq-item">
                 <strong>2. Mass, sulfur, and chemical hydrogen balance (EQ-02 &amp; EQ-07)</strong>
@@ -288,7 +288,7 @@
               <strong>Formal verification and validation libraries used:</strong>
               <ul class="verify-list">
                 <li><strong><a href="https://quint-lang.org/" target="_blank" rel="noopener noreferrer">Quint</a> (TLA, checked with Apalache &amp; TLC):</strong> Model-checks workflow invariants (every reachable state up to a bounded trace: Baseline fixed, Freeze is exact, Nothing missed, Humans decide) across IMPACT Web and the Digital Twin.</li>
-                <li><strong><a href="https://www.w3.org/TR/shacl/" target="_blank" rel="noopener noreferrer">W3C SHACL</a> (pyshacl, rdflib, Neo4j n10s) &amp; pyDEXPI (<a href="https://dexpi.org/" target="_blank" rel="noopener noreferrer">DEXPI 2.0.1</a>):</strong> SHACL validates plant topology, PSV relief paths, and closed isolation envelopes on every twin load; pyDEXPI checks P&amp;ID XML schemas and byte round-trip consistency on build and in CI.</li>
+                <li><strong><a href="https://www.w3.org/TR/shacl/" target="_blank" rel="noopener noreferrer">W3C SHACL</a> (pyshacl, rdflib, Neo4j n10s) &amp; pyDEXPI (<a href="https://dexpi.org/" target="_blank" rel="noopener noreferrer">DEXPI 2.0.1</a>):</strong> On every twin load, SHACL checks plant node shapes, PSV protection links, and envelope structure while Python graph checks verify closed isolation envelopes; pyDEXPI reloads generated sheets on write and runs XSD validation and byte-equality round-trip checks in CI.</li>
                 <li><strong><a href="https://hypothesis.readthedocs.io/" target="_blank" rel="noopener noreferrer">Hypothesis</a> &amp; Pydantic (plus optional Phase 0 Bend 2 / Lean spike):</strong> Pydantic validates schemas on every write and Hypothesis property-tests cluster savings, cut-line feasibility, match-rate bounds, and sync idempotency in CI; the optional Bend 2 / Lean spike stays off the build path and proved the single shared-setup cluster cost rule.</li>
               </ul>
             </div>
