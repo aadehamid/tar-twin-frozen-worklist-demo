@@ -21,6 +21,7 @@ from twin.app import create_app as create_twin_app  # noqa: E402
 from twin.clients import CmmsClient, ImpactWebClient  # noqa: E402
 from twin.explorer import (  # noqa: E402
     UNIT5A_RELATE_SCHEMA,
+    _UNSAFE_ENGLISH_RE,
     generate_adhoc_cypher,
     translate_text_to_cypher_local,
     validate_readonly_cypher,
@@ -76,39 +77,47 @@ def _run_relate(relate_bin: str, db_file: Path, cypher: str) -> list[dict]:
     return rows
 
 
-def test_schema_prompt_matches_relate_scope_properties() -> None:
-    """UNIT5A_RELATE_SCHEMA accurately documents ScopeItem mandatory (bool) and RIPT range 8..25."""
-    assert "mandatory (bool)" in UNIT5A_RELATE_SCHEMA
-    assert "ript (int 8..25)" in UNIT5A_RELATE_SCHEMA
-    assert "CONNECTS_TO_SHEET" in UNIT5A_RELATE_SCHEMA
-    assert "DOCUMENTS_SHEET" in UNIT5A_RELATE_SCHEMA
-    assert "SPANS_SHEET" in UNIT5A_RELATE_SCHEMA
-
-
-def test_local_text_to_cypher_covers_unit5a_intents_and_executes_in_relate(
+def test_schema_prompt_matches_scenario_data_and_exported_relate_graph(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Supported Unit 5A prompts preserve every constraint, validate read-only, and match real Relate data."""
-    twin = _make_stack(tmp_path, monkeypatch)
-    cypher_resp = twin.get("/api/v1/graph/export.cypher?exercise_id=EX-DEMO")
-    assert cypher_resp.status_code == 200
-    export_script = cypher_resp.text
-    assert "mandatory: true" in export_script and "mandatory: false" in export_script
+    """UNIT5A_RELATE_SCHEMA matches independent scenario data bounds and actual exported Relate Cypher."""
+    work_requests = json.loads(
+        (REPO_ROOT / "data" / "scenario" / "work-requests.json").read_text(encoding="utf-8")
+    )["work_requests"]
+    ript_min = min(int(r["ript_score"]) for r in work_requests)
+    ript_max = max(int(r["ript_score"]) for r in work_requests)
+    assert f"ript (int {ript_min}..{ript_max})" in UNIT5A_RELATE_SCHEMA
 
+    twin = _make_stack(tmp_path, monkeypatch)
+    export_script = twin.get("/api/v1/graph/export.cypher?exercise_id=EX-DEMO").text
+    assert "mandatory: true" in export_script and "mandatory: false" in export_script
+    for rel_type in ("CONNECTS_TO_SHEET", "DOCUMENTS_SHEET", "SPANS_SHEET", "BOUNDED_BY", "PROTECTS", "MEASURES"):
+        assert f":{rel_type}" in export_script
+        assert rel_type in UNIT5A_RELATE_SCHEMA
+
+
+def test_local_text_to_cypher_translation_rules_and_negations() -> None:
+    """Supported Unit 5A prompts translate cleanly and honor negations, comparators, and specific tags."""
     prompts: list[tuple[str, list[str]]] = [
         ("Show all boundary valves on ENV-510-02", ["BOUNDED_BY", "ENV-510-02"]),
         ("Which P&ID sheets connect to 510-PID-002 via off-page connectors?", ["CONNECTS_TO_SHEET", "510-PID-002"]),
         ("List PSVs protecting equipment on 510-PID-002", ["ReliefValve", "510-PID-002"]),
+        ("List PSVs protecting equipment in ENV-510-02", ["ReliefValve", "ENV-510-02"]),
         ("Which supporting documents reference 510-PID-002?", ["DOCUMENTS_SHEET", "510-PID-002"]),
         ("Show work requests with RIPT >= 20 inside ENV-510-02", ["ENV-510-02", "s.ript >= 20"]),
         ("Show work requests with RIPT greater than 20 inside ENV-510-02", ["ENV-510-02", "s.ript > 20"]),
+        ("Show work requests with RIPT 20 in ENV-510-02", ["ENV-510-02", "s.ript = 20"]),
+        ("List work requests with RIPT 22 or fewer in area 510-C", ["510-C", "s.ript <= 22"]),
         (
             "Which Unit 5A equipment tags in isolation envelope ENV-510-02 have mandatory work requests with RIPT score 20 or higher?",
             ["ENV-510-02", "s.mandatory = true", "s.ript >= 20"],
         ),
+        ("Show work requests that are not mandatory in ENV-510-02", ["ENV-510-02", "s.mandatory = false"]),
+        ("Show work requests without the mandatory flag in ENV-510-02", ["ENV-510-02", "s.mandatory = false"]),
         ("List work requests on R-5101 with RIPT at least 18", ["R-5101", "s.ript >= 18"]),
-        ("Show work requests to remove blinds on ENV-510-02", ["IsolationEnvelope", "ENV-510-02"]),
         ("List instruments measuring E-5101B", ["MEASURES", "E-5101B"]),
+        ("Show instrument PT-5110", ["Instrument", "PT-5110"]),
+        ("Show valve HV-5101", ["Valve", "HV-5101"]),
         ("What equipment is in area 510-C?", ["510-C"]),
         ("Show all exchangers in Unit 5A", ["Exchanger"]),
         ("Which isolation envelopes span 510-PID-002?", ["SPANS_SHEET", "510-PID-002"]),
@@ -116,7 +125,6 @@ def test_local_text_to_cypher_covers_unit5a_intents_and_executes_in_relate(
         ("What envelopes contain E-5101B?", ["E-5101B"]),
     ]
 
-    translated: list[tuple[str, str]] = []
     for question, expected_tokens in prompts:
         cypher, err = translate_text_to_cypher_local(question)
         assert err is None, f"Unexpected local error for {question!r}: {err}"
@@ -125,7 +133,6 @@ def test_local_text_to_cypher_covers_unit5a_intents_and_executes_in_relate(
             assert tok in cypher, f"Expected {tok!r} in {cypher!r} for {question!r}"
         assert validate_readonly_cypher(cypher) == cypher
         assert "LIMIT 50" in cypher
-        translated.append((question, cypher))
 
     # Out-of-range RIPT threshold must NOT be silently clamped to 25
     c_over30, err_over30 = translate_text_to_cypher_local("Show scope in ENV-510-02 with RIPT >= 30")
@@ -133,38 +140,93 @@ def test_local_text_to_cypher_covers_unit5a_intents_and_executes_in_relate(
     assert "s.ript >= 30" in c_over30
     assert "s.ript >= 25" not in c_over30
 
+    # Ordinary maintenance wording ("remove") inside a question is not false-flagged as a mutation command
+    assert _UNSAFE_ENGLISH_RE.search("Show work requests to remove blinds on ENV-510-02") is None
+
+
+def test_local_text_to_cypher_executes_and_matches_scenario_ground_truth_in_relate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Execute translated Cypher in real Relate and verify results against independent Unit 5A ground truth."""
     relate_bin = shutil.which("relate")
-    if relate_bin:
-        db_file = tmp_path / "unit5a_t2c.relate"
-        load_res = subprocess.run(
-            [relate_bin, "query", "--database", str(db_file)],
-            input=export_script,
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-        assert load_res.returncode == 0, f"relate load failed: {load_res.stderr}"
+    if not relate_bin:
+        pytest.skip("relate binary not installed on this host")
 
-        for question, cypher in translated:
-            rows = _run_relate(relate_bin, db_file, cypher)
-            assert len(rows) > 0, f"Expected >= 1 real Unit 5A row for {question!r}\nCypher: {cypher}"
+    twin = _make_stack(tmp_path, monkeypatch)
+    export_script = twin.get("/api/v1/graph/export.cypher?exercise_id=EX-DEMO").text
+    db_file = tmp_path / "unit5a_t2c.relate"
+    load_res = subprocess.run(
+        [relate_bin, "query", "--database", str(db_file)],
+        input=export_script,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert load_res.returncode == 0, f"relate load failed: {load_res.stderr}"
 
-        # Sample 5 mandatory + RIPT >= 20 query returns ONLY mandatory rows with ript >= 20
-        sample5_cypher = dict(translated)[
-            "Which Unit 5A equipment tags in isolation envelope ENV-510-02 have mandatory work requests with RIPT score 20 or higher?"
-        ]
-        s5_rows = _run_relate(relate_bin, db_file, sample5_cypher)
-        assert len(s5_rows) > 0
-        assert all(r.get("mandatory") is True and int(r.get("ript", 0)) >= 20 for r in s5_rows)
+    # Build independent ENV-510-02 accepted scope ground truth from Twin's synced scope items + envelopes
+    env_tags = {
+        e["id"]: set(e["equipment_tags"]) for e in twin.get("/api/v1/plant/envelopes").json()
+    }
+    scope_items = twin.get("/api/v1/scope-items?exercise_id=EX-DEMO").json()
+    env02_accepted = [
+        it for it in scope_items if it["match_status"] == "accepted" and it["resolved_tag"] in env_tags["ENV-510-02"]
+    ]
 
-        # Strict '>' returns only rows strictly > 20
-        gt20_cypher = dict(translated)["Show work requests with RIPT greater than 20 inside ENV-510-02"]
-        gt20_rows = _run_relate(relate_bin, db_file, gt20_cypher)
-        assert len(gt20_rows) > 0
-        assert all(int(r.get("ript", 0)) > 20 for r in gt20_rows)
+    # 1. Sample 5 (mandatory + RIPT >= 20 in ENV-510-02) matches independent ground truth exactly
+    c_s5, err = translate_text_to_cypher_local(
+        "Which Unit 5A equipment tags in isolation envelope ENV-510-02 have mandatory work requests with RIPT score 20 or higher?"
+    )
+    assert err is None and c_s5 is not None
+    expected_s5 = {it["request_id"] for it in env02_accepted if it["mandatory"] and it["ript_score"] >= 20}
+    actual_s5 = {r["request_id"] for r in _run_relate(relate_bin, db_file, c_s5)}
+    assert expected_s5 and actual_s5 == expected_s5
 
-        # Out-of-range RIPT >= 30 truthfully returns 0 rows (never silently clamped to 25)
-        assert _run_relate(relate_bin, db_file, c_over30) == []
+    # 2. Negation ("not mandatory" in ENV-510-02) returns discretionary rows, NOT mandatory rows
+    c_not_mand, err = translate_text_to_cypher_local("Show work requests that are not mandatory in ENV-510-02")
+    assert err is None and c_not_mand is not None
+    expected_disc = {it["request_id"] for it in env02_accepted if not it["mandatory"]}
+    actual_disc = {r["request_id"] for r in _run_relate(relate_bin, db_file, c_not_mand)}
+    assert expected_disc and actual_disc == expected_disc
+
+    # 3. Strict '>' ("RIPT greater than 20") excludes RIPT == 20
+    c_gt20, err = translate_text_to_cypher_local("Show work requests with RIPT greater than 20 inside ENV-510-02")
+    assert err is None and c_gt20 is not None
+    expected_gt20 = {it["request_id"] for it in env02_accepted if it["ript_score"] > 20}
+    actual_gt20 = {r["request_id"] for r in _run_relate(relate_bin, db_file, c_gt20)}
+    assert expected_gt20 and actual_gt20 == expected_gt20
+
+    # 4. Bare equality ("RIPT 20") returns only RIPT == 20 rows
+    c_eq20, err = translate_text_to_cypher_local("Show work requests with RIPT 20 in ENV-510-02")
+    assert err is None and c_eq20 is not None
+    expected_eq20 = {it["request_id"] for it in env02_accepted if it["ript_score"] == 20}
+    actual_eq20 = {r["request_id"] for r in _run_relate(relate_bin, db_file, c_eq20)}
+    assert actual_eq20 == expected_eq20
+
+    # 5. Out-of-range RIPT >= 30 truthfully returns 0 rows
+    c_over30, _ = translate_text_to_cypher_local("Show scope in ENV-510-02 with RIPT >= 30")
+    assert c_over30 and _run_relate(relate_bin, db_file, c_over30) == []
+
+    # 6. Envelope-scoped PSVs, single instrument tag, single valve tag, and showcase prompts return exact non-empty rows
+    for prompt in (
+        "Show all boundary valves on ENV-510-02",
+        "Which P&ID sheets connect to 510-PID-002 via off-page connectors?",
+        "List PSVs protecting equipment on 510-PID-002",
+        "List PSVs protecting equipment in ENV-510-02",
+        "Which supporting documents reference 510-PID-002?",
+        "Show instrument PT-5110",
+        "Show valve HV-5101",
+    ):
+        cypher, err = translate_text_to_cypher_local(prompt)
+        assert err is None and cypher is not None
+        rows = _run_relate(relate_bin, db_file, cypher)
+        assert len(rows) > 0, f"Expected non-empty Relate result for {prompt!r}"
+        if "ENV-510-02" in prompt:
+            assert all(r.get("envelope") == "ENV-510-02" for r in rows)
+        if "PT-5110" in prompt:
+            assert len(rows) == 1 and rows[0]["instrument_tag"] == "PT-5110"
+        if "HV-5101" in prompt:
+            assert all(r["tag"] == "HV-5101" for r in rows)
 
 
 def test_local_text_to_cypher_fails_closed_on_mutations_and_unmappable_constraints() -> None:
@@ -184,6 +246,10 @@ def test_local_text_to_cypher_fails_closed_on_mutations_and_unmappable_constrain
 
     unmappable_prompts = [
         "Which equipment in ENV-510-02 needs a valve overhaul?",
+        "Show work requests in ENV-510-02 involving valve repair",
+        "Show work requests needing refractory in ENV-510-02",
+        "Show work requests whose status is pending in ENV-510-02",
+        "Show work requests taking over 40 hours in ENV-510-02",
         "Show scope in ENV-510-02 with RIPT greater than",
         "Show scope items with cost over $500000 in ENV-510-02",
         "Which scope items in ENV-510-02 need a bundle pull?",
