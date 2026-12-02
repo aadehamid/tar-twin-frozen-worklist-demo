@@ -14,6 +14,7 @@
         --muted: #9eb2cb;
         --accent: #38bdf8;
         --amber: #f59e0b;
+        --ok: #34d399;
       }
       * { box-sizing: border-box; }
       body {
@@ -33,24 +34,150 @@
         max-width: 980px;
       }
       h1 {
-        margin: 0 0 0.5rem;
-        font-size: clamp(1.85rem, 3.2vw, 2.6rem);
+        margin: 0 0 0.45rem;
+        font-size: clamp(1.85rem, 3.2vw, 2.55rem);
         letter-spacing: -0.03em;
         font-weight: 700;
       }
       .sub {
-        margin: 0 0 1.85rem;
+        margin: 0 0 1.35rem;
         color: var(--muted);
-        max-width: 66ch;
-        font-size: 1rem;
+        max-width: 72ch;
+        font-size: 0.98rem;
       }
       .section-label {
-        margin: 1.6rem 0 0.7rem;
+        margin: 1.45rem 0 0.65rem;
         font-size: 0.78rem;
         font-weight: 700;
         letter-spacing: 0.08em;
         text-transform: uppercase;
         color: var(--muted);
+      }
+      .story-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 1.1rem;
+        margin-bottom: 1.4rem;
+      }
+      .story-card {
+        background: var(--surface-soft);
+        border: 1px solid var(--border);
+        border-top: 3px solid var(--accent);
+        border-radius: 6px;
+        padding: 1.15rem 1.25rem;
+      }
+      .story-card.tar-card {
+        border-top-color: var(--amber);
+      }
+      .story-kicker {
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--accent);
+        margin: 0 0 0.3rem;
+      }
+      .story-card.tar-card .story-kicker {
+        color: var(--amber);
+      }
+      .story-card h2 {
+        margin: 0 0 0.45rem;
+        font-size: 1.08rem;
+        font-weight: 600;
+      }
+      .story-card p {
+        margin: 0 0 0.75rem;
+        color: var(--muted);
+        font-size: 0.89rem;
+      }
+      .story-card p:last-child {
+        margin-bottom: 0;
+      }
+      .kpi-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.45rem;
+        margin-top: 0.65rem;
+      }
+      .kpi-pill {
+        font-size: 0.76rem;
+        padding: 0.2rem 0.55rem;
+        border-radius: 999px;
+        background: rgba(56, 189, 248, 0.09);
+        border: 1px solid var(--border);
+        color: var(--ink);
+      }
+      details.physics-box {
+        margin-top: 0.65rem;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: rgba(11, 19, 34, 0.65);
+        padding: 0.55rem 0.75rem;
+      }
+      details.physics-box summary {
+        cursor: pointer;
+        font-size: 0.83rem;
+        font-weight: 600;
+        color: var(--accent);
+        list-style: none;
+      }
+      details.physics-box summary::-webkit-details-marker {
+        display: none;
+      }
+      details.physics-box summary::before {
+        content: "+ ";
+        font-weight: 700;
+      }
+      details.physics-box[open] summary::before {
+        content: "- ";
+      }
+      .physics-body {
+        margin-top: 0.7rem;
+        padding-top: 0.65rem;
+        border-top: 1px solid var(--border);
+        font-size: 0.82rem;
+        color: var(--muted);
+      }
+      .eq-item {
+        margin-bottom: 0.65rem;
+      }
+      .eq-item strong {
+        color: var(--ink);
+        display: block;
+        margin-bottom: 0.15rem;
+      }
+      .eq-formula {
+        display: block;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.76rem;
+        color: #bae6fd;
+        background: rgba(15, 25, 43, 0.9);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        padding: 0.3rem 0.5rem;
+        margin: 0.2rem 0 0.25rem;
+        overflow-x: auto;
+      }
+      .verify-list {
+        margin: 0.4rem 0 0;
+        padding-left: 1.1rem;
+      }
+      .verify-list li {
+        margin-bottom: 0.3rem;
+      }
+      .verify-list strong {
+        color: var(--ink);
+      }
+      .physics-body a {
+        color: var(--accent);
+        text-decoration: underline;
+        text-underline-offset: 2px;
+      }
+      .eq-ref {
+        display: block;
+        margin-top: 0.2rem;
+        font-size: 0.76rem;
+        color: #829ab8;
       }
       .grid {
         display: grid;
@@ -105,13 +232,14 @@
         color: var(--accent);
       }
       .note {
-        margin-top: 1.75rem;
+        margin-top: 1.65rem;
         padding-top: 1rem;
         border-top: 1px solid var(--border);
         color: var(--muted);
         font-size: 0.875rem;
       }
       @media (max-width: 820px) {
+        .story-grid { grid-template-columns: minmax(0, 1fr); }
         .grid-guides { grid-template-columns: minmax(0, 1fr); }
       }
       @media (max-width: 680px) {
@@ -126,9 +254,67 @@
     <main>
       <h1>Unit 5A Frozen Work List Demo</h1>
       <p class="sub">
-        Two separate applications for the synthetic Pearland Petroleum Corporation Refinery A Unit 5A diesel hydrotreater turnaround (TAR-5A-2028). Open IMPACT Web to manage work requests, review decisions, and freeze; open the Digital Twin to explore the 2D plant layout, interactive P&amp;IDs, plant graph, supporting documents, matching trace, clusters, cut line, and post-freeze KPIs.
+        A physics-informed synthetic refinery world model applied to turnaround scope preparation, pairing a governance system of record with a spatial and graph-based Digital Twin.
       </p>
 
+      <section class="story-grid" aria-label="PPC World Model and Turnaround Context">
+        <article class="story-card">
+          <p class="story-kicker">Foundation · Synthetic Refinery World Model</p>
+          <h2>Pearland Petroleum Corporation (PPC)</h2>
+          <p>
+            PPC is an executable synthetic refinery built on closed process physics and layered verification rather than disconnected mock tables. Every equipment tag, P&amp;ID connection, isolation boundary, operating limit, and financial driver is checked by ontology shapes, engineering schemas, and property tests in CI, paired with bounded formal workflow specs so drawings, blind lists, emails, and work requests stay consistent as data changes.
+          </p>
+          <details class="physics-box">
+            <summary>Governing equations &amp; formal verification stack</summary>
+            <div class="physics-body">
+              <div class="eq-item">
+                <strong>1. Catalyst WABT aging (WM-3)</strong>
+                <code class="eq-formula">WABT(t) = WABT_SOR + (t / 1000) * r_base * [1 + alpha * (S - S_ref) / S_ref]</code>
+                As hydrotreating catalyst deactivates over run hours, operators raise reactor temperature to keep diesel sulfur on spec. Unit 5A is at 382.1 C after 26,700 hours (335.0 C start-of-run, 385.0 C end-of-run limit), which sets the turnaround window.
+                <span class="eq-ref">Source: Synthetic PPC aging parameterization (Unit 5A base rate 1.8 C per 1,000 hours, reference sulfur 1.5 wt%, sulfur sensitivity 0.2).</span>
+              </div>
+              <div class="eq-item">
+                <strong>2. Mass, sulfur, and chemical hydrogen balance (EQ-02 &amp; EQ-07)</strong>
+                <code class="eq-formula">m_feed + m_H2 = m_ULSD + m_naphtha + m_sour_offgas &nbsp;|&nbsp; m_H2,chem = m_feed * (0.0045 * w_SRGO + 0.0160 * w_LCO)</code>
+                Every ton of 85 wt% SRGO / 15 wt% LCO feed plus makeup hydrogen from Unit 6 SMR closes exactly to ULSD (9.2 ppmw S vs 15 ppmw spec), wild naphtha, and H2S routed to Unit 9 SRU, keeping throughput, hydrogen supply, and sulfur limits physically consistent.
+                <span class="eq-ref">Sources: R. H. Perry &amp; D. W. Green, <em>Perry's Chemical Engineers' Handbook</em>, 9th ed. (McGraw-Hill, 2019), Sec. 4; J. H. Gary, G. E. Handwerk, &amp; M. J. Kaiser, <em>Petroleum Refining: Technology and Economics</em>, 5th ed. (CRC Press, 2007), Ch. 16; EPA 40 CFR Part 1090 / ASTM D975 S15.</span>
+              </div>
+              <div class="eq-item">
+                <strong>3. Refinery LP lost profit opportunity (Pyomo + HiGHS)</strong>
+                <code class="eq-formula">LPO = Margin_base - Margin_U5A_offline &nbsp;(LP delta: $1,979,059/day; rounded margins: $2,386,300/day vs $407,240/day)</code>
+                Each day Unit 5A stays offline costs Pearland Refinery A nearly $1.98M/day in lost ULSD margin, anchoring critical-path scope and DRB cut-line trade-offs.
+                <span class="eq-ref">Sources: R. E. Maples, <em>Petroleum Refinery Process Economics</em>, 2nd ed. (PennWell, 2000); Pyomo and HiGHS.</span>
+              </div>
+              <strong>Formal verification and validation libraries used:</strong>
+              <ul class="verify-list">
+                <li><strong><a href="https://quint-lang.org/" target="_blank" rel="noopener noreferrer">Quint</a> (TLA, checked with Apalache &amp; TLC):</strong> Model-checks workflow invariants (every reachable state up to a bounded trace: Baseline fixed, Freeze is exact, Nothing missed, Humans decide) across IMPACT Web and the Digital Twin.</li>
+                <li><strong><a href="https://www.w3.org/TR/shacl/" target="_blank" rel="noopener noreferrer">W3C SHACL</a> (pyshacl, rdflib, Neo4j n10s) &amp; pyDEXPI (<a href="https://dexpi.org/" target="_blank" rel="noopener noreferrer">DEXPI 2.0.1</a>):</strong> On every twin load, SHACL checks plant node shapes, PSV protection links, and envelope structure while Python graph checks verify closed isolation envelopes; pyDEXPI reloads generated sheets on write and runs XSD validation and byte-equality round-trip checks in CI.</li>
+                <li><strong><a href="https://hypothesis.readthedocs.io/" target="_blank" rel="noopener noreferrer">Hypothesis</a> &amp; Pydantic (plus optional Phase 0 Bend 2 / Lean spike):</strong> Pydantic validates schemas on every write and Hypothesis property-tests cluster savings, cut-line feasibility, match-rate bounds, and sync idempotency in CI; the optional Bend 2 / Lean spike stays off the build path and proved the single shared-setup cluster cost rule.</li>
+              </ul>
+            </div>
+          </details>
+        </article>
+
+        <article class="story-card tar-card">
+          <p class="story-kicker">Scenario · TAR-5A-2028 Turnaround</p>
+          <h2>Unit 5A Diesel Hydrotreater Turnaround</h2>
+          <p>
+            With Unit 5A running at 42,000 BPSD (60,000 BPSD nameplate) and reactor WABT approaching its 385.0 C end-of-run limit, Pearland Refinery A is preparing a 28-day, $22M turnaround. 6 discipline teams have submitted 200 candidate work requests in free text, complete with shorthand nicknames, duplicates, shared isolation setups, and wrong-unit traps.
+          </p>
+          <p>
+            This demo pairs <strong>IMPACT Web</strong> (the governance system of record for intake, challenge, DRB decisions, and freeze) with the <strong>Unit 5A Digital Twin</strong> (the spatial, P&amp;ID, graph, and what-if workspace) to build an auditable 3.1 Frozen Work List and govern post-freeze scope growth.
+          </p>
+          <div class="kpi-row" aria-label="Unit 5A Turnaround Key Figures">
+            <span class="kpi-pill">28-day outage</span>
+            <span class="kpi-pill">$22M target</span>
+            <span class="kpi-pill">$1.98M/day LPO</span>
+            <span class="kpi-pill">200 work requests</span>
+            <span class="kpi-pill">32 major assets · 5 P&amp;IDs · 6 envelopes</span>
+          </div>
+        </article>
+      </section>
+
+      <p class="section-label">Launch Applications</p>
       <div class="grid">
         <a class="card" href="/impactweb/">
           <div>
@@ -144,7 +330,7 @@
           <div>
             <h2>Unit 5A Digital Twin</h2>
             <p>
-              Interactive 2D plant layout, linked ISA 5.1 P&amp;ID sheets, in-browser Relate WASM graph, supporting documents viewer, natural-language Explore bar (with read-only Ad-Hoc Cypher), deterministic + AI decision matching lab, clusters, cut line, Cold Eyes readiness, and frozen baseline KPIs.
+              Interactive 2D plant layout, linked ISA 5.1 P&amp;ID sheets, in-browser Relate WASM graph with Text-to-Cypher, supporting documents viewer, natural-language Explore bar, deterministic + AI decision matching lab, clusters, cut line, Cold Eyes readiness, and frozen baseline KPIs.
             </p>
           </div>
           <span class="cta">Open /twin/</span>
