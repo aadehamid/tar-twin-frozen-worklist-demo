@@ -174,7 +174,7 @@ Pipefitter hours: 64
 5. Click **Documents** in the top bar (or click any pink `:Document` node in the graph) and review `report-e5101-exchanger-fouling-ep.pdf` and `unit-5a-master-blinds-list.csv` to cross-check fouling evidence and blind tags.
 6. Switch the Graph query dropdown to **`Equipment neighborhood`** for `E-5101B` to see its nozzles, `:PidSheet`, linked documents, isolation valves, and work requests in one view.
 
-- **What just happened:** You navigated from a 2D footprint to exact P&ID isolation valves, engineering PDFs, blinds list, and graph topology in four clicks instead of digging through shared folders.
+- **What just happened:** You navigated from a 2D footprint to exact P&ID isolation valves, the sheet's full graph context, engineering PDFs, blinds list, and equipment topology in a few clicks instead of digging through shared folders.
 - **Workshop gap closed:** Solves `31-d1` through `31-d7` (unified spatial, drawing, and document context).
 
 ---

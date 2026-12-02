@@ -216,14 +216,21 @@ class Neo4jPlantStore:
                         f"UNWIND $rows AS row MERGE (n:TwinNode {{key: row.key}}) SET n:{label_expr}, n += row.props",
                         rows=batch,
                     )
-                by_rtype: dict[str, list[dict[str, str]]] = {}
+                by_rtype: dict[str, list[dict[str, Any]]] = {}
                 for rel in rels:
-                    by_rtype.setdefault(validate_cypher_rel_type(rel["type"]), []).append({"from": rel["from"], "to": rel["to"]})
+                    clean_rprops = {
+                        k: v
+                        for k, v in (rel.get("props") or {}).items()
+                        if v is not None and not isinstance(v, (dict, list))
+                    }
+                    by_rtype.setdefault(validate_cypher_rel_type(rel["type"]), []).append(
+                        {"from": rel["from"], "to": rel["to"], "props": clean_rprops}
+                    )
                 for rtype, batch in by_rtype.items():
                     tx.run(
                         f"UNWIND $rows AS row "
                         f"MATCH (a:TwinNode {{key: row.from}}), (b:TwinNode {{key: row.to}}) "
-                        f"MERGE (a)-[:{rtype}]->(b)",
+                        f"CREATE (a)-[r:{rtype}]->(b) SET r += row.props",
                         rows=batch,
                     )
 

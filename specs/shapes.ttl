@@ -85,6 +85,13 @@ neo4j:ValveShape a sh:NodeShape ;
     sh:minCount 1 ;
     sh:maxCount 1 ;
     sh:in ( "block" "control" "check" "relief" ) ;
+  ] ;
+  sh:property [
+    sh:path neo4j:ON_SHEET ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:class neo4j:PidSheet ;
+    sh:nodeKind sh:IRI ;
   ] .
 
 # Every PSV protects at least one piece of equipment (verification.md section 2).
@@ -118,6 +125,13 @@ neo4j:InstrumentShape a sh:NodeShape ;
     sh:path neo4j:MEASURES ;
     sh:minCount 1 ;
     sh:class neo4j:Equipment ;
+    sh:nodeKind sh:IRI ;
+  ] ;
+  sh:property [
+    sh:path neo4j:ON_SHEET ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:class neo4j:PidSheet ;
     sh:nodeKind sh:IRI ;
   ] .
 
@@ -222,6 +236,12 @@ neo4j:IsolationEnvelopeShape a sh:NodeShape ;
     sh:minCount 1 ;
     sh:class neo4j:Valve ;
     sh:nodeKind sh:IRI ;
+  ] ;
+  sh:property [
+    sh:path neo4j:SPANS_SHEET ;
+    sh:minCount 1 ;
+    sh:class neo4j:PidSheet ;
+    sh:nodeKind sh:IRI ;
   ] .
 
 # Supporting turnaround documents linked into P&ID and asset context.
@@ -244,4 +264,16 @@ neo4j:DocumentShape a sh:NodeShape ;
     sh:minCount 1 ;
     sh:maxCount 1 ;
     sh:datatype xsd:string ;
+  ] ;
+  sh:property [
+    sh:path neo4j:DOCUMENTS_ASSET ;
+    sh:minCount 1 ;
+    sh:class neo4j:Asset ;
+    sh:nodeKind sh:IRI ;
+  ] ;
+  sh:property [
+    sh:path neo4j:DOCUMENTS_SHEET ;
+    sh:minCount 1 ;
+    sh:class neo4j:PidSheet ;
+    sh:nodeKind sh:IRI ;
   ] .

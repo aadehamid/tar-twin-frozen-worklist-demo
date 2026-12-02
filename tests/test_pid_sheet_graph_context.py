@@ -1,11 +1,15 @@
-"""Tests for P&ID sheet contextualization in the Digital Twin plant graph, Cypher export, and UI."""
+"""Tests for P&ID sheet contextualization in the Digital Twin plant graph, SHACL guard, Neo4j loader, and UI."""
 
 from __future__ import annotations
 
+import copy
+import json
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -15,63 +19,161 @@ if str(TWIN_BACKEND) not in sys.path:
 
 from twin.app import create_app as create_twin_app  # noqa: E402
 from twin.graph_store import MemoryPlantStore, export_browser_cypher  # noqa: E402
-from twin.plant_loader import build_plant_graph  # noqa: E402
+from twin.neo4j_store import Neo4jPlantStore  # noqa: E402
+from twin.plant_loader import build_plant_graph, parse_dexpi_sheets  # noqa: E402
 
 
-def test_pid_sheets_contextualized_across_assets_envelopes_peer_sheets_and_documents() -> None:
-    plant = build_plant_graph(REPO_ROOT / "data" / "scenario")
+def test_pid_sheets_contextualized_with_exact_source_derived_counts_and_shacl_guard() -> None:
+    scenario_dir = REPO_ROOT / "data" / "scenario"
+    plant = build_plant_graph(scenario_dir)
     store = MemoryPlantStore(shapes_path=REPO_ROOT / "specs" / "shapes.ttl")
     store.load_plant_graph(plant)
+
+    master = json.loads((scenario_dir / "equipment-master.json").read_text(encoding="utf-8"))
+    docs_index = json.loads((scenario_dir / "documents" / "index.json").read_text(encoding="utf-8"))
+    dexpi = parse_dexpi_sheets(scenario_dir / "dexpi")
+    valid_sheets = {sh["number"] for sh in dexpi["sheets"]}
 
     by_key = {n["key"]: n for n in plant["nodes"]}
     rels = plant["rels"]
     summary = store.summary()
 
-    assert summary["sheet_count"] == 5
-    assert summary["document_count"] == 10
+    assert summary["sheet_count"] == len(valid_sheets) == 5
+    assert summary["document_count"] == len(docs_index["documents"]) == 10
 
-    # Every asset class on a valid Unit 5A sheet carries an ON_SHEET edge to its PidSheet
+    # Exact ON_SHEET coverage across all 6 sheet-resident asset classes
     on_sheet_sources = {r["from"] for r in rels if r["type"] == "ON_SHEET"}
-    for label, expected_min in (
-        ("Equipment", 32),
-        ("Valve", 120),
-        ("ReliefValve", 30),
-        ("Instrument", 140),
-        ("PipingSegment", 64),
-        ("OffPageConnector", 20),
-    ):
+    expected_on_sheet = {
+        "Equipment": sum(1 for x in master["major_equipment"] if x["sheet"] in valid_sheets),
+        "Valve": sum(1 for x in master["valves"] if x["sheet"] in valid_sheets)
+        + sum(1 for x in master["psvs"] if x["sheet"] in valid_sheets),
+        "ReliefValve": sum(1 for x in master["psvs"] if x["sheet"] in valid_sheets),
+        "Instrument": sum(1 for x in master["instruments"] if x["sheet"] in valid_sheets),
+        "PipingSegment": sum(1 for x in master["piping_segments"] if x["sheet"] in valid_sheets),
+        "OffPageConnector": sum(1 for x in dexpi["opc_records"] if x["sheet"] in valid_sheets),
+    }
+    for label, expected_exact in expected_on_sheet.items():
         linked = [n["key"] for n in plant["nodes"] if label in n["labels"] and n["key"] in on_sheet_sources]
-        assert len(linked) >= expected_min, f"Expected >= {expected_min} {label} nodes with ON_SHEET, got {len(linked)}"
+        assert len(linked) == expected_exact, f"Expected {expected_exact} {label} nodes with ON_SHEET, got {len(linked)}"
 
-    # Cross-sheet off-page connectivity links neighboring PidSheets
-    sheet_links = {(r["from"], r["to"]) for r in rels if r["type"] == "CONNECTS_TO_SHEET"}
+    # Exact internal cross-sheet OPC connectivity
+    expected_internal_opcs = [
+        opc for opc in dexpi["opc_records"] if opc["sheet"] in valid_sheets and opc["ref_sheet"] in valid_sheets and opc["ref_sheet"] != opc["sheet"]
+    ]
+    continues = [r for r in rels if r["type"] == "CONTINUES_ON_SHEET"]
+    sheet_connects = [r for r in rels if r["type"] == "CONNECTS_TO_SHEET"]
+    assert len(continues) == len(expected_internal_opcs) == 12
+    assert len(sheet_connects) == len(expected_internal_opcs) == 12
+    for r in sheet_connects:
+        assert r["props"].get("via_opc", "").startswith("OPC-")
+        assert r["props"].get("direction") in {"in", "out"}
+
+    sheet_links = {(r["from"], r["to"]) for r in sheet_connects}
     assert ("sheet:510-PID-001", "sheet:510-PID-002") in sheet_links
     assert ("sheet:510-PID-002", "sheet:510-PID-003") in sheet_links
     assert ("sheet:510-PID-002", "sheet:510-PID-004") in sheet_links
     assert ("sheet:510-PID-003", "sheet:510-PID-005") in sheet_links
-    continues = [r for r in rels if r["type"] == "CONTINUES_ON_SHEET"]
-    assert len(continues) >= 10
 
-    # All 6 isolation envelopes span at least one PidSheet
-    env_spans = {r["from"] for r in rels if r["type"] == "SPANS_SHEET"}
-    assert len(env_spans) == 6
-    assert any(r["from"] == "env:ENV-510-02" and r["to"] == "sheet:510-PID-002" for r in rels if r["type"] == "SPANS_SHEET")
+    # All 6 isolation envelopes span their exact sheets
+    env_spans = [r for r in rels if r["type"] == "SPANS_SHEET"]
+    assert len({r["from"] for r in env_spans}) == 6
+    assert any(r["from"] == "env:ENV-510-02" and r["to"] == "sheet:510-PID-002" for r in env_spans)
 
-    # All 10 supporting documents load as :Document nodes linked to assets and sheets
-    doc_nodes = [n for n in plant["nodes"] if "Document" in n["labels"]]
-    assert len(doc_nodes) == 10
+    # Exact supporting document asset and sheet link counts derived from documents/index.json
+    tag_to_sheet: dict[str, str] = {}
+    known_tags: set[str] = set()
+    for grp, key_field in (
+        ("major_equipment", "tag"),
+        ("valves", "tag"),
+        ("psvs", "tag"),
+        ("instruments", "tag"),
+        ("piping_segments", "line_number"),
+    ):
+        for item in master[grp]:
+            known_tags.add(item[key_field])
+            if item["sheet"] in valid_sheets:
+                tag_to_sheet[item[key_field]] = item["sheet"]
+
+    expected_doc_assets = 0
+    expected_doc_sheets = 0
+    for doc in docs_index["documents"]:
+        matched = {str(t).strip() for t in doc.get("equipment_tags") or [] if str(t).strip() in known_tags}
+        expected_doc_assets += len(matched)
+        expected_doc_sheets += len({tag_to_sheet[t] for t in matched if t in tag_to_sheet})
+
     doc_sheet_rels = [r for r in rels if r["type"] == "DOCUMENTS_SHEET"]
     doc_asset_rels = [r for r in rels if r["type"] == "DOCUMENTS_ASSET"]
-    assert len(doc_sheet_rels) >= 10
-    assert len(doc_asset_rels) >= 20
+    assert len(doc_asset_rels) == expected_doc_assets
+    assert len(doc_sheet_rels) == expected_doc_sheets
     assert any(r["from"] == "doc:DOC-PDF-02" and r["to"] == "sheet:510-PID-002" for r in doc_sheet_rels)
     assert any(r["from"] == "doc:DOC-PDF-02" and r["to"] == "eq:E-5101B" for r in doc_asset_rels)
     assert by_key["doc:DOC-CSV-01"]["props"]["filename"] == "unit-5a-master-blinds-list.csv"
 
-    # Browser Relate WASM Cypher export includes all new P&ID contextual relationships
+    # SHACL guard rejects an orphan Document with no DOCUMENTS_ASSET / DOCUMENTS_SHEET links
+    bad_plant = copy.deepcopy(plant)
+    bad_plant["nodes"].append(
+        {
+            "key": "doc:DOC-ORPHAN",
+            "labels": ["Document"],
+            "props": {"id": "DOC-ORPHAN", "filename": "orphan.pdf", "doc_type": "pdf"},
+        }
+    )
+    with pytest.raises(ValueError, match="SHACL"):
+        MemoryPlantStore(shapes_path=REPO_ROOT / "specs" / "shapes.ttl").load_plant_graph(bad_plant)
+
+    # Browser Relate WASM Cypher export includes all new P&ID contextual relationships and properties
     cypher = export_browser_cypher(plant_nodes=plant["nodes"], plant_rels=rels)
-    for token in (":Document", ":ON_SHEET", ":CONNECTS_TO_SHEET", ":CONTINUES_ON_SHEET", ":SPANS_SHEET", ":DOCUMENTS_SHEET", ":DOCUMENTS_ASSET"):
+    for token in (
+        ":Document",
+        ":ON_SHEET",
+        ":CONNECTS_TO_SHEET",
+        "via_opc",
+        ":CONTINUES_ON_SHEET",
+        ":SPANS_SHEET",
+        ":DOCUMENTS_SHEET",
+        ":DOCUMENTS_ASSET",
+    ):
         assert token in cypher, f"Browser Cypher export missing {token}"
+
+
+def test_neo4j_plant_load_preserves_relationship_properties() -> None:
+    plant = build_plant_graph(REPO_ROOT / "data" / "scenario")
+    executed: list[tuple[str, dict[str, Any]]] = []
+
+    class _FakeTx:
+        def run(self, query: str, **kwargs: Any) -> None:
+            executed.append((query, kwargs))
+
+    class _FakeSession:
+        def __enter__(self) -> _FakeSession:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def execute_write(self, fn: Any) -> Any:
+            return fn(_FakeTx())
+
+    class _FakeDriver:
+        def session(self, **_kwargs: Any) -> _FakeSession:
+            return _FakeSession()
+
+    store = object.__new__(Neo4jPlantStore)
+    store.shapes_path = REPO_ROOT / "specs" / "shapes.ttl"
+    store.database = "neo4j"
+    store._driver = _FakeDriver()
+    store._lock = __import__("threading").Lock()
+    store.guard_ready = lambda: True  # type: ignore[method-assign]
+
+    store.load_plant_graph(plant)
+
+    connects_calls = [(q, kw) for q, kw in executed if "CONNECTS_TO_SHEET" in q]
+    assert len(connects_calls) == 1
+    query, kwargs = connects_calls[0]
+    assert "SET r += row.props" in query
+    rows = kwargs["rows"]
+    assert len(rows) == 12
+    assert all(r["props"].get("via_opc", "").startswith("OPC-") for r in rows)
 
 
 def test_pid_sheet_context_explain_endpoint_and_frontend_unit5a_tag_regex() -> None:
