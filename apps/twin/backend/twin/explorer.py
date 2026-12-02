@@ -13,8 +13,8 @@ from typing import Any
 from twin.matcher import (
     AiClientConfig,
     call_live_decider,
-    call_live_inkling_chat,
-    store_validated_inkling_cache,
+    call_live_ai_chat,
+    store_validated_ai_cache,
 )
 
 ENV_RE = re.compile(r"\b(ENV-510-0[1-6])\b", re.IGNORECASE)
@@ -645,7 +645,7 @@ def run_explore_query(
 
 
 # ---------------------------------------------------------------------------
-# PR C: Strict read-only Cypher validator, Inkling ad-hoc Cypher, & graph narrative
+# PR C: Strict read-only Cypher validator, ad-hoc Cypher generation, & graph narrative
 # ---------------------------------------------------------------------------
 
 UNIT5A_RELATE_SCHEMA = """Unit 5A Relate WASM graph schema (read-only):
@@ -803,7 +803,7 @@ def generate_adhoc_cypher(
         }
 
     cfg = ai_cfg or AiClientConfig.from_env()
-    if not cfg.api_key:
+    if not cfg.api_key or not cfg.chat_url or not cfg.reason_model:
         return {
             "question": q_clean,
             "cypher": None,
@@ -811,7 +811,7 @@ def generate_adhoc_cypher(
             "ai_required": True,
             "execution_target": "browser_relate_wasm",
             "model": None,
-            "rejected_reason": "No OpenRouter API key is configured on this Twin instance.",
+            "rejected_reason": "External AI chat endpoint is not fully configured (requires DECIDER_API_KEY, DECIDER_CHAT_URL, and REASON_MODEL).",
         }
 
     cache_payload = {"question": q_clean.lower()}
@@ -824,7 +824,7 @@ def generate_adhoc_cypher(
         "3. Never use CREATE, MERGE, SET, DELETE, DETACH, REMOVE, DROP, CALL, LOAD, FOREACH, or semicolons.\n"
         "4. Prefer returning e.tag AS tag and s.request_id AS request_id when relevant so the UI can highlight equipment."
     )
-    raw_text, from_cache = call_live_inkling_chat(
+    raw_text, from_cache = call_live_ai_chat(
         cfg,
         cache_kind="adhoc_cypher",
         cache_payload=cache_payload,
@@ -842,7 +842,7 @@ def generate_adhoc_cypher(
             "ai_required": False,
             "execution_target": "browser_relate_wasm",
             "model": cfg.reason_model,
-            "rejected_reason": "Inkling AI did not return a query (transient error or rate limit).",
+            "rejected_reason": "External AI did not return a query (transient error or rate limit).",
         }
 
     try:
@@ -859,7 +859,7 @@ def generate_adhoc_cypher(
         }
 
     if not from_cache:
-        store_validated_inkling_cache(cfg, cache_kind="adhoc_cypher", cache_payload=cache_payload, value=safe_cypher)
+        store_validated_ai_cache(cfg, cache_kind="adhoc_cypher", cache_payload=cache_payload, value=safe_cypher)
 
     return {
         "question": q_clean,
@@ -898,7 +898,7 @@ def explain_graph_view(
     use_ai: bool = False,
     ai_cfg: AiClientConfig | None = None,
 ) -> dict[str, Any]:
-    """Return an instant deterministic 'What you are seeing' narrative and optional cached Inkling AI explanation."""
+    """Return an instant deterministic 'What you are seeing' narrative and optional cached AI explanation."""
     origin_label = ORIGIN_LABELS.get(origin_view, "Direct Graph Explorer")
     items = sync_engine.list_scope_items(exercise_id)
     envelopes = {e["id"]: e for e in plant_store.list_envelopes()}
@@ -977,13 +977,13 @@ def explain_graph_view(
     ai_cached = False
     if use_ai:
         cfg = ai_cfg or AiClientConfig.from_env()
-        if cfg.api_key:
+        if cfg.api_key and cfg.chat_url and cfg.reason_model:
             sys_prompt = (
                 "You explain Unit 5A turnaround digital twin subgraphs to refinery turnaround planners. "
                 "Write exactly two plain sentences (no em dashes, no bullet lists) grounded ONLY in the provided facts, "
                 "highlighting the practical bundling, isolation, or scope-freeze takeaway."
             )
-            ai_narrative, ai_cached = call_live_inkling_chat(
+            ai_narrative, ai_cached = call_live_ai_chat(
                 cfg,
                 cache_kind="graph_narrative",
                 cache_payload={"mode": mode, "target_id": target_id, "origin_view": origin_view, "facts": facts},

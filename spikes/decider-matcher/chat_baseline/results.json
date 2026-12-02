@@ -1,5 +1,5 @@
 {
- "model": "thinkingmachines/inkling-2-mini",
+ "model": "chat-model-baseline",
  "K2": {
   "status": "PASS",
   "http": [

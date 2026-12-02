@@ -1,7 +1,7 @@
 {
   "event_id": "TAR-5A-2028",
   "unit_id": "5A",
-  "generator": "kimi-code/k3.1-pro",
+  "generator": "ai-assisted-unstructured-authoring",
   "provenance": "SYNTHETIC",
   "validation": {
     "xml_valid": true,
@@ -25,6 +25,6 @@
     "documents/brief-api510-inspection-d5102-a5101-c5102.pdf": "522284ba08e85ab7272689a4aa99eb0899c402446b45874efcad6a4bf2e93a52",
     "documents/lookback-2025-unit5a-phase7.pdf": "d62ca179191ba2e3b5033154ebc96c968c40f5acce6d83bf41f216ff96302a9b",
     "documents/minutes-drb-scope-challenge-tar5a.pdf": "177d339f98c35a5c245a245deb1639f148c6222b86f5a57d5a345955b096963d",
-    "documents/index.json": "1bb71f8475c2283cfe35354fa216f805d5ed07817d5f7117b891ebf787c6b421"
+    "documents/index.json": "6bcfce247525f310f17c01fdd35a338cea3c2c2bc84ea843db4b137da8c77783"
   }
 }

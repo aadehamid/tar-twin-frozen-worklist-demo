@@ -5,7 +5,7 @@
   "status": 200,
   "retried_429": 0,
   "response": {
-   "model": "perplexity/pplx-decider-v1.3-20261112",
+   "model": "decision-model-v1.3-20261112",
    "answers": {
     "tag": {
      "type": "choice",
@@ -46,7 +46,7 @@
     }
    },
    "id": "gen-dec-1795755524-nOvYqiu5Emw8PTPu90z1",
-   "provider": "Perplexity"
+   "provider": "external-ai"
   },
   "latency_s": 0.516,
   "cost": 0.0
@@ -57,7 +57,7 @@
   "status": 200,
   "retried_429": 0,
   "response": {
-   "model": "perplexity/pplx-decider-v1.3-20261112",
+   "model": "decision-model-v1.3-20261112",
    "answers": {
     "tag": {
      "type": "choice",
@@ -98,7 +98,7 @@
     }
    },
    "id": "gen-dec-1795755525-5ChLwV0q35oiQ6g76dg2",
-   "provider": "Perplexity"
+   "provider": "external-ai"
   },
   "latency_s": 0.308,
   "cost": 0.0
@@ -109,7 +109,7 @@
   "status": 200,
   "retried_429": 0,
   "response": {
-   "model": "perplexity/pplx-decider-v1.3-20261112",
+   "model": "decision-model-v1.3-20261112",
    "answers": {
     "tag": {
      "type": "choice",
@@ -150,7 +150,7 @@
     }
    },
    "id": "gen-dec-1795755525-ZOANNknLWAfrqV4i3qNi",
-   "provider": "Perplexity"
+   "provider": "external-ai"
   },
   "latency_s": 0.34,
   "cost": 0.0
@@ -161,7 +161,7 @@
   "status": 200,
   "retried_429": 0,
   "response": {
-   "model": "perplexity/pplx-decider-v1.3-20261112",
+   "model": "decision-model-v1.3-20261112",
    "answers": {
     "tag": {
      "type": "choice",
@@ -202,7 +202,7 @@
     }
    },
    "id": "gen-dec-1795755525-azr1vvciwILNSkwfBOa8",
-   "provider": "Perplexity"
+   "provider": "external-ai"
   },
   "latency_s": 0.388,
   "cost": 0.0
@@ -213,7 +213,7 @@
   "status": 200,
   "retried_429": 0,
   "response": {
-   "model": "perplexity/pplx-decider-v1.3-20261112",
+   "model": "decision-model-v1.3-20261112",
    "answers": {
     "tag": {
      "type": "choice",
@@ -254,7 +254,7 @@
     }
    },
    "id": "gen-dec-1795755526-e0QcEV621RaOywX7fuSn",
-   "provider": "Perplexity"
+   "provider": "external-ai"
   },
   "latency_s": 0.328,
   "cost": 0.0
@@ -265,7 +265,7 @@
   "status": 200,
   "retried_429": 0,
   "response": {
-   "model": "perplexity/pplx-decider-v1.3-20261112",
+   "model": "decision-model-v1.3-20261112",
    "answers": {
     "tag": {
      "type": "choice",
@@ -306,7 +306,7 @@
     }
    },
    "id": "gen-dec-1795755526-ktpQRhSlgsAYKuJR0eeR",
-   "provider": "Perplexity"
+   "provider": "external-ai"
   },
   "latency_s": 0.308,
   "cost": 0.0
@@ -317,7 +317,7 @@
   "status": 200,
   "retried_429": 0,
   "response": {
-   "model": "perplexity/pplx-decider-v1.3-20261112",
+   "model": "decision-model-v1.3-20261112",
    "answers": {
     "tag": {
      "type": "choice",
@@ -355,7 +355,7 @@
     }
    },
    "id": "gen-dec-1795755526-rjnf9L7T6jDnIXR9VZ2w",
-   "provider": "Perplexity"
+   "provider": "external-ai"
   },
   "latency_s": 0.32,
   "cost": 0.0
@@ -366,7 +366,7 @@
   "status": 200,
   "retried_429": 0,
   "response": {
-   "model": "perplexity/pplx-decider-v1.3-20261112",
+   "model": "decision-model-v1.3-20261112",
    "answers": {
     "tag": {
      "type": "choice",
@@ -404,7 +404,7 @@
     }
    },
    "id": "gen-dec-1795755527-wxQTnHXVswrnZzKtGyZS",
-   "provider": "Perplexity"
+   "provider": "external-ai"
   },
   "latency_s": 0.298,
   "cost": 0.0
@@ -415,7 +415,7 @@
   "status": 200,
   "retried_429": 0,
   "response": {
-   "model": "perplexity/pplx-decider-v1.3-20261112",
+   "model": "decision-model-v1.3-20261112",
    "answers": {
     "tag": {
      "type": "choice",
@@ -453,7 +453,7 @@
     }
    },
    "id": "gen-dec-1795755527-LFvjcp2E0g90pCS54ViH",
-   "provider": "Perplexity"
+   "provider": "external-ai"
   },
   "latency_s": 0.362,
   "cost": 0.0
@@ -464,7 +464,7 @@
   "status": 200,
   "retried_429": 0,
   "response": {
-   "model": "perplexity/pplx-decider-v1.3-20261112",
+   "model": "decision-model-v1.3-20261112",
    "answers": {
     "tag": {
      "type": "choice",
@@ -502,7 +502,7 @@
     }
    },
    "id": "gen-dec-1795755527-Ist3z8DltoveHUZRm2f8",
-   "provider": "Perplexity"
+   "provider": "external-ai"
   },
   "latency_s": 0.328,
   "cost": 0.0
@@ -513,7 +513,7 @@
   "status": 200,
   "retried_429": 0,
   "response": {
-   "model": "perplexity/pplx-decider-v1.3-20261112",
+   "model": "decision-model-v1.3-20261112",
    "answers": {
     "tag": {
      "type": "choice",
@@ -551,7 +551,7 @@
     }
    },
    "id": "gen-dec-1795755528-JmiTxlJWnO0bIi0KES32",
-   "provider": "Perplexity"
+   "provider": "external-ai"
   },
   "latency_s": 0.348,
   "cost": 0.0
@@ -562,7 +562,7 @@
   "status": 200,
   "retried_429": 0,
   "response": {
-   "model": "perplexity/pplx-decider-v1.3-20261112",
+   "model": "decision-model-v1.3-20261112",
    "answers": {
     "tag": {
      "type": "choice",
@@ -600,7 +600,7 @@
     }
    },
    "id": "gen-dec-1795755528-DYJ3fjzudj7PrTFiu4JJ",
-   "provider": "Perplexity"
+   "provider": "external-ai"
   },
   "latency_s": 0.326,
   "cost": 0.0
@@ -611,7 +611,7 @@
   "status": 200,
   "retried_429": 0,
   "response": {
-   "model": "perplexity/pplx-decider-v1.3-20261112",
+   "model": "decision-model-v1.3-20261112",
    "answers": {
     "tag": {
      "type": "choice",
@@ -645,7 +645,7 @@
     }
    },
    "id": "gen-dec-1795755528-xJUNHT39pyqOlIpXJAd6",
-   "provider": "Perplexity"
+   "provider": "external-ai"
   },
   "latency_s": 0.33,
   "cost": 0.0
@@ -656,7 +656,7 @@
   "status": 200,
   "retried_429": 0,
   "response": {
-   "model": "perplexity/pplx-decider-v1.3-20261112",
+   "model": "decision-model-v1.3-20261112",
    "answers": {
     "tag": {
      "type": "choice",
@@ -690,7 +690,7 @@
     }
    },
    "id": "gen-dec-1795755529-ZVZEGCuLEDRjZb5ZE9uW",
-   "provider": "Perplexity"
+   "provider": "external-ai"
   },
   "latency_s": 0.32,
   "cost": 0.0
@@ -701,7 +701,7 @@
   "status": 200,
   "retried_429": 0,
   "response": {
-   "model": "perplexity/pplx-decider-v1.3-20261112",
+   "model": "decision-model-v1.3-20261112",
    "answers": {
     "tag": {
      "type": "choice",
@@ -735,7 +735,7 @@
     }
    },
    "id": "gen-dec-1795755529-HuWVfEHBokbGvapBKDqq",
-   "provider": "Perplexity"
+   "provider": "external-ai"
   },
   "latency_s": 0.32,
   "cost": 0.0
@@ -746,7 +746,7 @@
   "status": 200,
   "retried_429": 0,
   "response": {
-   "model": "perplexity/pplx-decider-v1.3-20261112",
+   "model": "decision-model-v1.3-20261112",
    "answers": {
     "tag": {
      "type": "choice",
@@ -787,7 +787,7 @@
     }
    },
    "id": "gen-dec-1795755529-FkTlgQNrRE6LMTT6E3fA",
-   "provider": "Perplexity"
+   "provider": "external-ai"
   },
   "latency_s": 0.344,
   "cost": 0.0
@@ -798,7 +798,7 @@
   "status": 200,
   "retried_429": 0,
   "response": {
-   "model": "perplexity/pplx-decider-v1.3-20261112",
+   "model": "decision-model-v1.3-20261112",
    "answers": {
     "tag": {
      "type": "choice",
@@ -839,7 +839,7 @@
     }
    },
    "id": "gen-dec-1795755530-flQgnbFJ2R9gI7m8UhhT",
-   "provider": "Perplexity"
+   "provider": "external-ai"
   },
   "latency_s": 0.324,
   "cost": 0.0
@@ -850,7 +850,7 @@
   "status": 200,
   "retried_429": 0,
   "response": {
-   "model": "perplexity/pplx-decider-v1.3-20261112",
+   "model": "decision-model-v1.3-20261112",
    "answers": {
     "tag": {
      "type": "choice",
@@ -891,7 +891,7 @@
     }
    },
    "id": "gen-dec-1795755530-pBugLXbXHwm8Aq0Ob638",
-   "provider": "Perplexity"
+   "provider": "external-ai"
   },
   "latency_s": 0.284,
   "cost": 0.0

@@ -62,10 +62,10 @@ store() {
   fi
 }
 
-# Dropbox syncs the store between machines, but Relate's writer lock holds
-# only on one machine. Two machines saving at once make Dropbox write
-# "conflicted copy" files. Stop on them: a person must decide which copy wins.
-dropbox_conflicts() {
+# File-sync software can mirror the store between machines, but Relate's writer lock holds
+# only on one machine. Two machines saving at once can create "conflicted copy" files.
+# Stop on them: a person must decide which copy wins.
+sync_conflicts() {
   local db
   db="$(store)"
   [ -d "$db" ] || return 0
@@ -75,9 +75,9 @@ dropbox_conflicts() {
 
 refuse_on_conflicts() {
   local found
-  found="$(dropbox_conflicts)"
+  found="$(sync_conflicts)"
   [ -z "$found" ] && return 0
-  echo "memory: Dropbox conflicted copies in the store; another machine saved at the same time." >&2
+  echo "memory: sync conflicted copies in the store; another machine saved at the same time." >&2
   echo "memory: ask the owner to resolve them before anyone saves again:" >&2
   sed -n '1,20p' <<< "$found" >&2
   exit 4
@@ -122,8 +122,8 @@ read_query() {
     echo "memory: no memory yet at $db. Run: scripts/memory.sh init" >&2
     exit 0
   fi
-  if [ -n "$(dropbox_conflicts)" ]; then
-    echo "memory: warning: Dropbox conflicted copies in the store; results may be stale. Run: scripts/memory.sh check" >&2
+  if [ -n "$(sync_conflicts)" ]; then
+    echo "memory: warning: sync conflicted copies in the store; results may be stale. Run: scripts/memory.sh check" >&2
   fi
   # --max-rows 0: relate caps rows at 100 under an agent harness and adds a
   # rowCap line; this script sets its own caps and says when it reaches one.

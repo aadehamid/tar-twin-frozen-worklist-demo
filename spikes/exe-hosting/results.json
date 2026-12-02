@@ -33,13 +33,13 @@
     "detail": {
       "emails": [
         [
-          "aadehamid@gmail.com"
+          "owner@example.com"
         ],
         [
-          "aadehamid@gmail.com"
+          "owner@example.com"
         ],
         [
-          "aadehamid@gmail.com"
+          "owner@example.com"
         ]
       ],
       "userids": [
@@ -82,7 +82,7 @@
       "8000": {
         "status": 200,
         "email": [
-          "aadehamid@gmail.com"
+          "owner@example.com"
         ],
         "userid": [
           "usrMQJJXDOMN27JI"
@@ -95,7 +95,7 @@
       "8001": {
         "status": 200,
         "email": [
-          "aadehamid@gmail.com"
+          "owner@example.com"
         ],
         "userid": [
           "usrMQJJXDOMN27JI"
@@ -108,7 +108,7 @@
       "8002": {
         "status": 200,
         "email": [
-          "aadehamid@gmail.com"
+          "owner@example.com"
         ],
         "userid": [
           "usrMQJJXDOMN27JI"

@@ -224,14 +224,14 @@ class WithRelate(Base):
                 self.assertEqual(p.stdout, "")
 
     def test_correction_supersedes_and_keeps_history(self):
-        self.remember(episode("e1", "2026-11-27T10:00:00Z", "claude-code",
+        self.remember(episode("e1", "2026-11-27T10:00:00Z", "agent-a",
                               [fact("f1", "The maintenance lead owns pump 101.")]))
-        self.remember(episode("e2", "2026-11-27T11:00:00Z", "codex",
+        self.remember(episode("e2", "2026-11-27T11:00:00Z", "agent-b",
                               [fact("f2", "The shift engineer owns pump 101.")]))
 
         current = self.rows("recall", "pump", "owns")
         self.assertEqual([r["memory"] for r in current], ["The shift engineer owns pump 101."])
-        self.assertEqual((current[0]["agent"], current[0]["episode"]), ("codex", "e2"))
+        self.assertEqual((current[0]["agent"], current[0]["episode"]), ("agent-b", "e2"))
         self.assertEqual(current[0]["evidence"], "evidence for e2")
 
         history = self.rows("history", SLOT)
@@ -243,21 +243,21 @@ class WithRelate(Base):
         self.assert_check_passes()
 
     def test_later_write_wins_whatever_the_learned_time(self):
-        self.remember(episode("e1", "2026-11-27T11:05:00Z", "codex", [fact("f1", "Newer by clock.")]))
-        self.remember(episode("e2", "2026-11-27T11:00:00Z", "kimi", [fact("f2", "Written later.")]))
+        self.remember(episode("e1", "2026-11-27T11:05:00Z", "agent-b", [fact("f1", "Newer by clock.")]))
+        self.remember(episode("e2", "2026-11-27T11:00:00Z", "agent-c", [fact("f2", "Written later.")]))
         self.assertEqual([r["memory"] for r in self.rows("brief")], ["Written later."])
         self.assert_check_passes()
 
     def test_a_closed_range_never_ends_before_it_starts(self):
-        self.remember(episode("e1", "2026-11-27T11:05:00Z", "codex", [fact("f1", "Learned first.")]))
-        self.remember(episode("e2", "2026-11-27T10:00:00Z", "kimi", [fact("f2", "True since earlier.")]))
+        self.remember(episode("e1", "2026-11-27T11:05:00Z", "agent-b", [fact("f1", "Learned first.")]))
+        self.remember(episode("e2", "2026-11-27T10:00:00Z", "agent-c", [fact("f2", "True since earlier.")]))
         closed = [h for h in self.rows("history", SLOT) if h["closed"]]
         self.assertEqual(len(closed), 1)
         self.assertGreaterEqual(closed[0]["validTo"], closed[0]["validFrom"])
 
     def test_replaying_episodes_changes_nothing(self):
-        first = episode("e1", "2026-11-27T10:00:00Z", "claude-code", [fact("f1", "First value.")])
-        second = episode("e2", "2026-11-27T10:00:00Z", "codex", [fact("f2", "Second value.")])
+        first = episode("e1", "2026-11-27T10:00:00Z", "agent-a", [fact("f1", "First value.")])
+        second = episode("e2", "2026-11-27T10:00:00Z", "agent-b", [fact("f2", "Second value.")])
         for payload in (first, second, first, second):
             self.remember(payload)
         self.assertEqual([r["memory"] for r in self.rows("brief")], ["Second value."])
@@ -679,19 +679,19 @@ class WithRelate(Base):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("Shared.", self.run_memory("brief", script=main_script, env=git_env()).stdout)
 
-    def test_dropbox_conflicted_copies_stop_saves_and_warn_reads(self):
-        self.remember(episode("e1", "2026-11-27T10:00:00Z", "pi", [fact("f1", "Before the conflict.")]))
+    def test_sync_conflicted_copies_stop_saves_and_warn_reads(self):
+        self.remember(episode("e1", "2026-11-27T10:00:00Z", "agent-a", [fact("f1", "Before the conflict.")]))
         conflict = os.path.join(self.db, "manifest (Laptop's conflicted copy 2026-11-28).json")
         with open(conflict, "w") as fh:
             fh.write("{}")
         p = self.run_memory("remember", "-", stdin=json.dumps(
-            episode("e2", "2026-11-27T11:00:00Z", "pi", [fact("f2", "After the conflict.")])))
+            episode("e2", "2026-11-27T11:00:00Z", "agent-a", [fact("f2", "After the conflict.")])))
         self.assertEqual(p.returncode, 4, p.stderr)
         self.assertIn("conflicted copies", p.stderr)
         self.assertEqual(self.run_memory("check").returncode, 4)
         p = self.run_memory("brief")
         self.assertEqual(p.returncode, 0)
-        self.assertIn("warning: Dropbox conflicted copies", p.stderr)
+        self.assertIn("warning: sync conflicted copies", p.stderr)
         os.remove(conflict)
         self.assertEqual([r["memory"] for r in self.rows("brief")], ["Before the conflict."])
         self.assert_check_passes()

@@ -1,12 +1,12 @@
 {
- "model": "perplexity/pplx-decider-v1.3:free",
+ "model": "decision-model-v1.3",
  "D1": {
   "status": "PASS",
-  "expect_prefix": "perplexity/pplx-decider-v1.3",
+  "expect_prefix": "decision-model-v1.3",
   "served": [
-   "perplexity/pplx-decider-v1.3-20261112"
+   "decision-model-v1.3-20261112"
   ],
-  "latest_alias_serves": "perplexity/pplx-decider-v1.2-20261016"
+  "latest_alias_serves": "decision-model-v1.2-20261016"
  },
  "D2": {
   "status": "PASS"

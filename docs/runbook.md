@@ -20,7 +20,7 @@ Never run `compose.local.yml` on the exe.dev VM. It binds Neo4j ports and switch
 
 ### macOS laptop
 
-1. Install Git and Docker Desktop for Mac (or OrbStack) with Docker Compose v2 enabled.
+1. Install Docker Desktop for Mac (or OrbStack) with Docker Compose v2 enabled. (Install Git only if you plan to clone from the repository rather than unzipping a release archive.)
 2. Allocate at least 4 GB of memory to Docker Desktop in **Settings > Resources**. The five-container stack peaks around 2.5 to 3.0 GB.
 3. Optional: install `cloudflared` (to share your local URL), Python 3 (for `scripts/warmup_ai_cache.py`), and `uv` (for `jobs/simulate_late_scope.py`):
 
@@ -28,11 +28,16 @@ Never run `compose.local.yml` on the exe.dev VM. It binds Neo4j ports and switch
 brew install cloudflared python uv
 ```
 
-4. Clone the repository and open the project directory:
+4. Unpack a clean repository archive (`git archive --format=zip --prefix=tar-twin-demo/ -o tar-twin-demo.zip main`) or clone the repository, then open the project directory:
 
 ```bash
-git clone https://github.com/aadehamid/tar-twin-frozen-worklist-demo.git
-cd tar-twin-frozen-worklist-demo
+# Option A: from a ZIP archive exported with git archive (no Git required)
+unzip tar-twin-demo.zip
+cd tar-twin-demo
+
+# Option B: starting from Git
+git clone <repository-url> tar-twin-demo
+cd tar-twin-demo
 ```
 
 5. Verify Docker is running:
@@ -43,7 +48,7 @@ docker compose version
 
 ### Windows laptop (PowerShell + WSL2)
 
-1. Install Git for Windows and Docker Desktop for Windows.
+1. Install Docker Desktop for Windows. (Git for Windows is optional if you start from a ZIP archive exported via `git archive` from the repository.)
 2. Enable the default **WSL2 Linux container backend** in Docker Desktop (**Settings > General > Use the WSL 2 based engine**). Do not switch to Windows containers.
 3. Allocate at least 4 GB of RAM to Docker / WSL2.
 4. Optional: install `cloudflared` (to share your laptop URL), Python 3.12 (for `scripts/warmup_ai_cache.py`), and `uv` (for `jobs/simulate_late_scope.py`):
@@ -54,11 +59,16 @@ winget install --id Python.Python.3.12
 winget install --id astral-sh.uv
 ```
 
-5. Clone the repository in PowerShell. The repository's `.gitattributes` file forces LF line endings on `Caddyfile.laptop`, `.env.local.example`, scripts, and Compose files so Windows checkouts mount cleanly into Linux containers:
+5. Extract a clean ZIP archive exported from the repository (`git archive --format=zip --prefix=tar-twin-demo/ -o tar-twin-demo.zip main`), which preserves Unix LF line endings on `deploy/caddy/Caddyfile.laptop`, `.env.local.example`, scripts, and Compose files so Linux container bind mounts work cleanly without Git. If starting from Git instead, clone the repository (`.gitattributes` enforces the same LF endings):
 
 ```powershell
-git clone https://github.com/aadehamid/tar-twin-frozen-worklist-demo.git
-Set-Location tar-twin-frozen-worklist-demo
+# Option A: from a clean git archive ZIP (no Git required on the laptop)
+Expand-Archive -Path .\tar-twin-demo.zip -DestinationPath .
+Set-Location tar-twin-demo
+
+# Option B: starting from Git
+git clone <repository-url> tar-twin-demo
+Set-Location tar-twin-demo
 ```
 
 6. Verify Docker Desktop and Compose v2 respond:
@@ -98,7 +108,7 @@ ssh exe.dev share add tar-frozen-work-list colleague@example.com
 cp .env.local.example .env.local
 ```
 
-2. Open `.env.local` and replace all seven placeholder `change-me-*` passwords and tokens, especially `FACILITATOR_PASSWORD`, with fresh random strings before sharing your laptop over any tunnel. Leave `DECIDER_API_KEY` blank for 100% offline rules-only mode, or add an OpenRouter key for live Jev Decider AI matching and Inkling graph narratives.
+2. Open `.env.local` and replace all seven placeholder `change-me-*` passwords and tokens, especially `FACILITATOR_PASSWORD`, with fresh random strings before sharing your laptop over any tunnel. Leave `DECIDER_API_KEY` and the AI endpoint settings blank for 100% offline rules-only mode, or configure `DECIDER_API_KEY`, `DECIDER_URL`, and `DECIDER_MODEL` (plus `DECIDER_CHAT_URL` and `REASON_MODEL`) for live decision matching and graph narratives.
 3. Build and start all five containers (`postgres`, `neo4j`, `impactweb`, `twin`, `edge`). Passing `--build` on the first run builds locally from source and needs no GitHub Container Registry sign-in:
 
 ```bash
@@ -140,7 +150,7 @@ docker compose -f compose.yml -f compose.local.yml --env-file .env.local down
 Copy-Item .env.local.example .env.local
 ```
 
-2. Edit `.env.local` in Notepad or VS Code and replace all seven `change-me-*` passwords and tokens (including `FACILITATOR_PASSWORD`) before sharing externally. Leave `DECIDER_API_KEY` blank for offline mode, or add an OpenRouter API key for live AI matching.
+2. Edit `.env.local` in Notepad or VS Code and replace all seven `change-me-*` passwords and tokens (including `FACILITATOR_PASSWORD`) before sharing externally. Leave `DECIDER_API_KEY` and the AI endpoint settings blank for offline mode, or configure `DECIDER_API_KEY`, `DECIDER_URL`, `DECIDER_MODEL` (plus `DECIDER_CHAT_URL` and `REASON_MODEL`) for live AI matching and explanations.
 3. Build and boot all five containers:
 
 ```powershell
@@ -374,7 +384,7 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/impactweb/api/v1/exerc
 
 ### Step 2: Sync the Digital Twin and warm the AI cache
 
-- **Local laptop (`AUTH_MODE=local`):** Run [scripts/warmup_ai_cache.py](../scripts/warmup_ai_cache.py) to sync IMPACT Web into Neo4j and pre-fill the 512-entry LRU+TTL OpenRouter response cache.
+- **Local laptop (`AUTH_MODE=local`):** Run [scripts/warmup_ai_cache.py](../scripts/warmup_ai_cache.py) to sync IMPACT Web into Neo4j and pre-fill the 512-entry LRU+TTL external AI response cache.
 
 **macOS / Linux (bash, local mode):**
 ```bash
@@ -388,7 +398,7 @@ python scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id
 
 If hardened sign-in (`DEMO_OPEN_ACCESS=false`) is enabled locally, pass `--token "${ADMIN_TOKEN}"` (bash) or `--token $ADMIN_TOKEN` (PowerShell). Look for `Cache warm-up complete: 9/9 calls succeeded.`
 
-- **Hosted exe.dev VM (`AUTH_MODE=exe`):** `scripts/warmup_ai_cache.py` uses local guest or bearer auth and does not send exe.dev SSO identity headers, so it does not run against `AUTH_MODE=exe`. Instead, open `https://tar-frozen-work-list.exe.xyz/twin/` while signed in through exe.dev SSO, click **Sync now** (or trigger sync over SSH on the VM with `TWIN_SYNC_TOKEN`), and click the starter Explore queries in the UI once to warm the OpenRouter cache:
+- **Hosted exe.dev VM (`AUTH_MODE=exe`):** `scripts/warmup_ai_cache.py` uses local guest or bearer auth and does not send exe.dev SSO identity headers, so it does not run against `AUTH_MODE=exe`. Instead, open `https://tar-frozen-work-list.exe.xyz/twin/` while signed in through exe.dev SSO, click **Sync now** (or trigger sync over SSH on the VM with `TWIN_SYNC_TOKEN`), and click the starter Explore queries in the UI once to warm the external AI cache:
 
 ```bash
 ssh tar-frozen-work-list.exe.xyz 'set -a && source /opt/tar-twin/.env && set +a && curl -fsS -X POST -H "Authorization: Bearer ${TWIN_SYNC_TOKEN}" "http://127.0.0.1:18002/api/v1/sync?exercise_id=EX-DEMO&use_ai=true"'
@@ -401,7 +411,7 @@ Open `http://127.0.0.1:8000/twin/` (or `https://tar-frozen-work-list.exe.xyz/twi
 1. **Plot Plan & Map** renders the Unit 5A equipment tags and work request overlays cleanly.
 2. **P&ID Viewer** loads all five DEXPI sheets (`510-PID-001` through `510-PID-005`) and highlights isolation envelopes.
 3. **Plant Graph** loads the color-coded circle nodes and lets you expand full-screen or click **Explore in Neo4j**.
-4. **Matching Lab** shows the side-by-side deterministic vs Jev Decider example with 7-step mapping trace.
+4. **Matching Lab** shows the side-by-side deterministic vs AI decision example with 7-step mapping trace.
 5. **Clusters & Cut Line** lists shared-setup bundles with planner validation and interactive what-if budget controls.
 6. **Baseline & KPIs** shows match-rate readiness separately from freeze status and displays unvalidated value labels clearly.
 7. **TAR Controls** confirms `twin_write_through` is **OFF** (read-only Release One default) unless you plan to demonstrate delegated raising after freeze.

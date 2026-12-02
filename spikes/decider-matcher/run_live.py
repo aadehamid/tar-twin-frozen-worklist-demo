@@ -1,5 +1,5 @@
-"""Live run of the six cases against OpenRouter's Decisions API.
-Run inside `pplx credentials run`. Writes recorded.json and results.json."""
+"""Live run of the six cases against the configured Decisions API.
+Reads DECIDER_URL, DECIDER_MODEL, DECIDER_API_KEY from environment. Writes recorded.json and results.json."""
 import json
 import os
 import statistics
@@ -12,14 +12,19 @@ from cases import CASES
 from decider import request
 from summary import cost_of, summarize
 
-MODEL = os.environ.get("DECIDER_MODEL", "perplexity/pplx-decider-v1.3:free")
-# Prefix the served `model` field must start with. Set it when running the v1.2 fallback (D10).
-EXPECT = os.environ.get("DECIDER_EXPECT_PREFIX", "perplexity/pplx-decider-v1.3")
-URL = "https://openrouter.ai/api/alpha/decisions"
+MODEL = os.environ.get("DECIDER_MODEL", "").strip()
+# Prefix the served `model` field must start with (D10).
+EXPECT = os.environ.get("DECIDER_EXPECT_PREFIX", MODEL).strip()
+URL = os.environ.get("DECIDER_URL", "").strip()
+API_KEY = os.environ.get("DECIDER_API_KEY", "").strip()
+ALIAS_MODEL = os.environ.get("DECIDER_ALIAS_MODEL", "decision-model-latest").strip()
 RUNS = 3
 HERE = os.path.dirname(os.path.abspath(__file__))
 SUFFIX = os.environ.get("RUN_SUFFIX", "")
-CLIENT = httpx.Client(timeout=httpx.Timeout(30, connect=10))
+if not URL or not API_KEY or not MODEL:
+    sys.exit("Set DECIDER_URL, DECIDER_MODEL, and DECIDER_API_KEY before running the live decision-model spike.")
+HEADERS = {"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"}
+CLIENT = httpx.Client(headers=HEADERS, timeout=httpx.Timeout(30, connect=10))
 
 
 def post(body):
@@ -45,7 +50,7 @@ def post(body):
 
 
 def alias_version():
-    status, data, _, _ = post(request("~perplexity/pplx-decider-latest", CASES[0]))
+    status, data, _, _ = post(request(ALIAS_MODEL, CASES[0]))
     return data.get("model") if status == 200 else f"http {status}"
 
 

@@ -134,10 +134,10 @@ def test_walkthrough_covers_all_eight_chapters_and_verified_facts() -> None:
         "WR-5A-0157",
         "191/200",
         "200/200",
-        "Decider",
-        "Inkling",
+        "decision model",
+        "explanation model",
         "Ask AI (Ad-Hoc Cypher)",
-        "Explain with Inkling AI",
+        "Explain with AI",
         "Save cut-line option",
         "Color cut line on plot plan",
         "100",
@@ -165,7 +165,7 @@ def test_walkthrough_covers_all_eight_chapters_and_verified_facts() -> None:
         assert "upload/review" not in text, f"{path.name} must not claim documents are uploadable"
         assert "7 abstentions" not in text, f"{path.name} must report 14 abstentions for Code only"
         assert "14` abstentions" in text or "<code>14</code> abstentions" in text, f"{path.name} must pin 14 abstentions"
-        for bad_label in ("Explain with AI", "Save DRB option", "View on Plot plan", "Shared-setup clusters (16)"):
+        for bad_label in ("Explain with Inkling AI", "Save DRB option", "View on Plot plan", "Shared-setup clusters (16)"):
             assert bad_label not in text, f"{path.name} uses nonexistent Twin UI label: {bad_label}"
 
 
@@ -195,8 +195,8 @@ def test_workbook_covers_all_eight_labs_valid_samples_and_tar_controls() -> None
         "Prompt 5",
         "Sample 5",
         "deterministic",
-        "Decider",
-        "Inkling",
+        "decision model",
+        "explanation model",
         "Ask AI (Ad-Hoc Cypher)",
         "Relate WASM",
         "DUP-01",
@@ -226,9 +226,9 @@ def test_workbook_covers_all_eight_labs_valid_samples_and_tar_controls() -> None
         missing = [item for item in required if item not in text]
         assert not missing, f"{path.name} missing required workbook coverage: {missing}"
         assert "reboiler E-5103" not in text and "E-5103 (reboiler" not in text, "E-5103 is stripper overhead condenser"
-        for bad_label in ("Explain with AI", "Save DRB option", "View on Plot plan", "Shared-setup clusters (16)"):
+        for bad_label in ("Explain with Inkling AI", "Save DRB option", "View on Plot plan", "Shared-setup clusters (16)"):
             assert bad_label not in text, f"{path.name} uses nonexistent Twin UI label: {bad_label}"
-        for good_label in ("Explain with Inkling AI", "Save cut-line option", "Color cut line on plot plan", "Isolation (6)", "Scaffold (7)", "Access (3)"):
+        for good_label in ("Explain with AI", "Save cut-line option", "Color cut line on plot plan", "Isolation (6)", "Scaffold (7)", "Access (3)"):
             assert good_label in text, f"{path.name} missing exact Twin UI label: {good_label}"
 
     # Validate Ready Samples directly against IMPACT Web form enums and equipment-master areas

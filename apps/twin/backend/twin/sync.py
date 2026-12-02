@@ -646,7 +646,7 @@ class SyncEngine:
         }
 
     def featured_walkthrough(self, exercise_id: str) -> dict[str, Any]:
-        """Read-only curated deterministic + Jev Decider AI example pair from already-synced scope."""
+        """Read-only curated deterministic + AI decision model example pair from already-synced scope."""
         state = self._get_state(exercise_id)
         pipeline = self._ensure_pipeline()
         items = sorted(state.scope_items.values(), key=lambda x: x["request_id"])
@@ -712,15 +712,15 @@ class SyncEngine:
                 "source_group": ai_item["source_group"] if ai_item else "",
                 "raw_equipment_text": ai_item["equipment_text"] if ai_item else "",
                 "normalized_text": ai_trace.get("normalized_text", ""),
-                "ai_engine": "Jev Decider",
-                "model_version": ai_prop.get("model_version") or "perplexity/pplx-decider-v1.3:free",
+                "ai_engine": "AI decision model",
+                "model_version": ai_prop.get("model_version") or "decision-model",
                 "proposed_tag": ai_tag,
                 "confidence": (ai_item.get("proposal") or {}).get("confidence", 0.0) if ai_item else 0.0,
                 "evidence_fact": ai_prop.get("evidence_text") or "",
-                "inkling_rationale": ai_prop.get("inkling_reason") or "",
+                "ai_rationale": ai_prop.get("ai_reason") or "",
                 "how_it_worked": (
                     f"Free text '{ai_item['equipment_text']}' had no direct Unit 5A tag. Deterministic code built a bounded "
-                    f"candidate list of compatible Unit 5A equipment, Jev Decider selected {ai_tag} using plant topology facts, "
+                    f"candidate list of compatible Unit 5A equipment, the AI decision model selected {ai_tag} using plant topology facts, "
                     f"and the match waits in Review for planner confirmation."
                     if ai_item
                     else "No AI example loaded."

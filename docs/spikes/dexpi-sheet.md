@@ -68,7 +68,7 @@ Run on 2026-11-26 with pyDEXPI 2.1.0 on Python 3.14. `pytest spikes/dexpi-sheet`
 | X10 | RECORD | 24 nodes and 28 relationships at the conceptual level, every relationship end a node |
 | X11 | RECORD | Build 38 ms, write 39 ms, reload 73 ms, validate 13 ms, SVG 9 ms, PNG 108 ms. The XML is about 430 KB |
 
-Correcting F-R202-1 changed what the Decider matcher sees, so its live run was recorded again on the same day, at no cost. Every verdict is the same. C3 still abstains, at 0.881 confidence instead of 0.870. [decider-matcher.md](decider-matcher.md) has the new numbers.
+Correcting F-R202-1 changed what the decision-model matcher sees, so its live run was recorded again on the same day, at no cost. Every verdict is the same. C3 still abstains, at 0.881 confidence instead of 0.870. [decider-matcher.md](decider-matcher.md) has the new numbers.
 
 What this shows and doesn't:
 

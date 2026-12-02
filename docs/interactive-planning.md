@@ -168,7 +168,7 @@ Following [CONTRIBUTING.md](../CONTRIBUTING.md), these checks are written before
 | Debrief numbers are right | A hand-calculated fixture with known match rates (including an n/a step), clusters, DRB cuts, growth and timeline order with actors. A Hypothesis property that debrief totals equal sums over the event history |
 | Twin views keep up | Playwright test: a late change approved in IMPACT Web appears on the plot plan, clusters, cut line and KPIs after sync, with the pending state shown until then |
 | Match outcomes are right | Tests for each outcome: an exact tag on an incompatible work type becomes a finding, not a match. Unresolved and unit-general items stay visible. The twin readiness flag follows the gate |
-| Typed text stays synthetic | Filter tests with real-looking names and tags. Blocked text never reaches the matcher or OpenRouter. If the filter fails, nothing is sent. Rules-only mode makes no outside calls |
+| Typed text stays synthetic | Filter tests with real-looking names and tags. Blocked text never reaches the matcher or any external AI endpoint. If the filter fails, nothing is sent. Rules-only mode makes no outside calls |
 | Unvalidated labels always show | Playwright checks on every screen and in the debrief report wherever a value figure shows |
 | Demo mode still works | The demo-mode Playwright suite runs in CI on every planning-mode PR |
 

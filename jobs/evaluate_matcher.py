@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Evaluate the Unit 5A matcher against live Perplexity Decider + Inkling 2 Mini on OpenRouter.
+"""Evaluate the Unit 5A matcher against the configured live decision and explanation models.
 
 Reads DECIDER_API_KEY / DECIDER_URL / DECIDER_MODEL / REASON_MODEL from environment or repo .env
 (never logs secrets), evaluates the 54 unresolved work requests (plus optional full-200 run),
@@ -26,10 +26,10 @@ from twin.matcher import (  # noqa: E402
     MatchingPipeline,
     build_decider_request,
     call_live_decider,
-    call_live_inkling_reason,
+    call_live_ai_reason,
     check_compatibility,
     check_decider_response,
-    filter_inkling_reason,
+    filter_ai_reason,
 )
 from twin.plant_loader import build_plant_graph  # noqa: E402
 from twin.sync import SyncEngine  # noqa: E402
@@ -51,18 +51,31 @@ def _load_dotenv_if_needed(repo_root: Path) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Evaluate live Perplexity Decider + Inkling matcher on Unit 5A.")
+    parser = argparse.ArgumentParser(description="Evaluate live AI decision and explanation matcher on Unit 5A.")
     parser.add_argument("--scenario-dir", type=Path, default=REPO_ROOT / "data" / "scenario")
     parser.add_argument("--shapes", type=Path, default=REPO_ROOT / "specs" / "shapes.ttl")
     parser.add_argument("--write-fixtures", action="store_true", help="Write data/scenario/matcher-ai-fixtures.json")
     parser.add_argument("--write-report", action="store_true", help="Write data/scenario/matcher-eval-report.json")
-    parser.add_argument("--with-reasons", action="store_true", help="Also call Inkling 2 Mini for checked picks")
+    parser.add_argument("--with-reasons", action="store_true", help="Also call explanation model for checked picks")
     args = parser.parse_args(argv)
 
     _load_dotenv_if_needed(REPO_ROOT)
     cfg = AiClientConfig.from_env()
-    if not cfg.api_key:
-        print("ERROR: DECIDER_API_KEY not set in environment or .env", file=sys.stderr)
+    missing = [
+        name
+        for name, val in (
+            ("DECIDER_API_KEY", cfg.api_key),
+            ("DECIDER_URL", cfg.decider_url),
+            ("DECIDER_MODEL", cfg.decider_model),
+        )
+        if not val
+    ]
+    if args.with_reasons:
+        for name, val in (("DECIDER_CHAT_URL", cfg.chat_url), ("REASON_MODEL", cfg.reason_model)):
+            if not val:
+                missing.append(name)
+    if missing:
+        print(f"ERROR: Missing required live AI settings in environment or .env: {', '.join(missing)}", file=sys.stderr)
         return 1
 
     store = MemoryPlantStore(shapes_path=args.shapes)
@@ -112,22 +125,22 @@ def main(argv: list[str] | None = None) -> int:
             continue
         served_models.add(model_served)
         verdict = check_decider_response(raw_resp, candidates=cand_tags, facts=facts_map, compatible_by_tag=compat_map)
-        inkling_raw = None
+        reason_raw = None
         if args.with_reasons and verdict["outcome"] == "proposal":
             picked = verdict["tag"]
-            inkling_raw = call_live_inkling_reason(
+            reason_raw = call_live_ai_reason(
                 cfg,
                 request_text=f"{wr['equipment_text']} ({wr['title']})",
                 picked_tag=picked,
                 tag_facts=pipeline.facts_by_tag.get(picked, []),
             )
-            inkling_raw = filter_inkling_reason(inkling_raw, picked, set(pipeline.cmms_by_tag.keys()))
+            reason_raw = filter_ai_reason(reason_raw, picked, set(pipeline.cmms_by_tag.keys()))
 
         recorded[wr["request_id"]] = {
             "model_served": model_served,
             "latency_ms": latency_ms,
             "response": raw_resp,
-            "inkling_reason": inkling_raw,
+            "ai_reason": reason_raw,
         }
 
     # Score full 3-mode comparison using the freshly recorded live responses

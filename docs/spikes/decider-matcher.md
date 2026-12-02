@@ -1,27 +1,27 @@
-# Spike: Perplexity Decider as the name disambiguator
+# Spike: Decision model as the name disambiguator
 
 Status: run on 26 November 2026. All gated checks pass.
 
-This spike answers a phase 0 question from [design.md](../design.md) section 9. Can Perplexity Decider v1.3 on OpenRouter do the disambiguation step in [matching-showcase.md](../matching-showcase.md), and does the code checker hold up around it? Six cases can't measure accuracy. That happens in phase 4 on all 200 requests. The six cases show whether the call works, how fast it is and whether the answers are stable.
+This spike answers a phase 0 question from [design.md](../design.md) section 9. Can a dedicated decision model do the disambiguation step in [matching-showcase.md](../matching-showcase.md), and does the code checker hold up around it? Six cases can't measure accuracy. That happens in phase 4 on all 200 requests. The six cases show whether the call works, how fast it is and whether the answers are stable.
 
-The spike started with Inkling 2 Mini. Section 5 says what happened. Inkling no longer picks tags. It now writes the planner-facing reason after a pick passes the checker (D16).
+The spike started with a general chat/reasoning model. Section 5 says what happened. That model no longer picks tags. It now writes the planner-facing reason after a pick passes the checker (D16).
 
 ## 1. Why a decision model
 
-The matcher never asks the AI to write anything. Code finds the candidates, and the AI picks one or says none. A decision model answers exactly that kind of question. It returns a probability for every option in a fixed list ([Perplexity Decisions docs](https://docs.perplexity.ai/docs/decisions/decisions)), so it can't name a tag code didn't offer, and there's no JSON to break. A reasoning model writes a free-text answer we then have to parse and police.
+The matcher never asks the AI to write anything. Code finds the candidates, and the AI picks one or says none. A decision model answers exactly that kind of question. It returns a probability for every option in a fixed list, so it can't name a tag code didn't offer, and there's no JSON to break. A general reasoning model writes a free-text answer we then have to parse and police.
 
-Decider gives no written reason. The review queue shows the probability for each candidate and the text of the fact Decider picked as evidence. Inkling adds a one-line reason afterwards, for display only.
+The decision model gives no written reason. The review queue shows the probability for each candidate and the text of the fact picked as evidence. A separate explanation model adds a one-line reason afterwards, for display only.
 
 ## 2. Setup
 
 - The same hand-made Unit 200 fragment and six cases as the first run (`spikes/decider-matcher/cases.py`). It has feed/effluent shells E-201A, B and C in series, charge heater H-201, reactor R-202, HP separator D-202 with relief valves PSV-2104 and PSV-2105, and recycle compressor K-201. Every fact has an ID and names the tag it belongs to.
-- One call per request to `POST https://openrouter.ai/api/alpha/decisions` with two choice questions:
+- One call per request to the configured Decisions API endpoint (`DECIDER_URL`) with two choice questions:
   - `tag`: the candidate tags plus `none`.
   - `evidence`: the IDs of the candidates' facts, asking which fact best identifies the equipment.
 - The state is plain text: the request text, then one line per fact with its ID and owning tag.
-- Model `perplexity/pplx-decider-v1.3:free`, set through `DECIDER_MODEL`. On 26 November 2026 the `~perplexity/pplx-decider-latest` alias still served v1.2, and v1.3 had only the free endpoint. When the alias moves to v1.3, the config changes and nothing else does.
-- The key comes from the saved credential through `pplx credentials run`. The script never sees it.
-- Use httpx. Python's urllib can't tunnel through the sandbox's `https://` proxy and hangs, which is what stalled the first Inkling attempt.
+- Model ID is configured through `DECIDER_MODEL`.
+- The key comes from the environment or secret manager; the script never logs or prints it.
+- Use `httpx`. Python's `urllib` can't tunnel through the sandbox's `https://` proxy and hangs, which is what stalled the first chat-model attempt.
 
 | Case | Request text | Candidates | True answer | Tests |
 |---|---|---|---|---|
@@ -36,7 +36,7 @@ Each case runs 3 times, 18 calls in total.
 
 ## 3. Checker rules
 
-The checker turns a Decider response into one of three outcomes, the same ones as in matching-showcase.md section 2. None of them is an automatic accept.
+The checker turns a decision-model response into one of three outcomes, the same ones as in matching-showcase.md section 2. None of them is an automatic accept.
 
 1. Rejected if the `tag` answer is malformed: missing, a choice outside the options sent, a probability for each option that isn't a finite number from 0 to 1, probabilities that don't sum to 1 within 0.01, or a confidence that isn't a finite number from 0 to 1.
 2. Abstained if `tag` is `none`. The evidence answer isn't read at all, so a missing, malformed or other-tag evidence answer doesn't matter. This matches "no fact check" for abstentions in matching-showcase.md.
@@ -46,13 +46,13 @@ The checker turns a Decider response into one of three outcomes, the same ones a
 
 Each verdict carries a `kind` (`malformed`, `none`, `evidence_owner`, `passed`, or `http` for a failed call), and the gates read that field, never the reason text. The compatibility check (work type against equipment class) belongs to phase 4. In this spike the candidates are hand-picked, so it doesn't run.
 
-Decider computes confidence as \((p_{top} - 1/n) / (1 - 1/n)\) for \(n\) options, so it isn't the top probability ([Perplexity Decisions docs](https://docs.perplexity.ai/docs/decisions/decisions)).
+The decision model computes confidence as `(p_top - 1/n) / (1 - 1/n)` for `n` options, so it isn't the top probability.
 
 ## 4. Checks and pass conditions
 
 | ID | Check | Pass condition |
 |---|---|---|
-| D1 | Model is available | Every call returns HTTP 200, and the response's `model` field starts with `DECIDER_EXPECT_PREFIX` (default `perplexity/pplx-decider-v1.3`). RECORD which version the `latest` alias serves on the day of the run |
+| D1 | Model is available | Every call returns HTTP 200, and the response's `model` field starts with `DECIDER_EXPECT_PREFIX`. RECORD which version the `latest` alias serves on the day of the run |
 | D2 | Responses are well formed | All 18 calls return 200 and none gets kind `malformed` |
 | D3 | Checker verdicts on live answers | RECORD for each call the outcome, band, confidence, the probability for each option and the evidence fact |
 | D4 | Right answers | A run counts as right only if it's a proposal for the true tag, or an abstention when the true answer is none. A rejected pick of the true tag doesn't count. C1 and C2 right in at least 2 of 3 runs each, and C3 and C6 in at least 2 of 3. C4 and C5 are reported |
@@ -60,46 +60,46 @@ Decider computes confidence as \((p_{top} - 1/n) / (1 - 1/n)\) for \(n\) options
 | D6 | Checker unit tests, no network | Crafted responses give the outcomes in section 3: a choice outside the options, a missing answer, probabilities summing to 0.9 and a confidence of 1.2 are rejected. `none` abstains even with evidence from another tag. Evidence from another tag rejects a pick. A wrong candidate with its own fact as evidence passes as a proposal. A correct pick passes as `high` at 0.9 confidence and `low` at 0.5. Non-object bodies, null answers, NaN, booleans and out-of-range values are rejected without raising. `none` abstains with missing or broken evidence. The gate summary fails, not crashes, on HTTP errors and rejections. No outcome is ever an accept |
 | D7 | Speed and cost | RECORD median and maximum latency and the cost per call from the usage data. The demo expects under 1 second per call |
 | D8 | Recorded answers replay | Raw responses go to `spikes/decider-matcher/recorded.json`. It must hold exactly the 18 case and run pairs, all HTTP 200, and replaying them through the checker without the network gives the same verdicts as the live run |
-| D9 | The key stays out | Manual check after the run: `rg "sk-or-v1-[A-Za-z0-9]"` finds nothing in the recorded responses, the results or the run log |
-| D10 | Free endpoint limits | RECORD any HTTP 429. The runner retries a 429 once after 5 seconds. If v1.3 stays rate limited, the fallback is `perplexity/pplx-decider-v1.2`, the paid endpoint, recorded as a separate run |
+| D9 | The key stays out | Manual check after the run confirms no API key prefix appears in the recorded responses, the results or the run log |
+| D10 | Endpoint limits | RECORD any HTTP 429. The runner retries a 429 once after 5 seconds. If rate limited, fall back to the configured alternate decision endpoint and record as a separate run |
 
-## 5. Inkling 2 Mini, the first run
+## 5. General chat model, the first run
 
-The first version of this spike tested `thinkingmachines/inkling-2-mini` through chat completions with a strict JSON schema. Its code and results are kept in `spikes/decider-matcher/inkling/`.
+The first version of this spike tested a compact chat/reasoning model through chat completions with a strict JSON schema. Its code and results are kept under `spikes/decider-matcher/chat_baseline/`.
 
 - It got all 18 calls right in the full run, including the planted instruction.
 - An earlier partial run returned broken JSON once, on C3.
 - Median latency was 2.9 seconds and the worst was 10.4 seconds. It reasons before answering, and that costs time.
-- The 18 calls cost about $0.004 in total, spread across four providers.
+- The 18 calls cost about $0.004 in total.
 
-Quick probes of other decision models on the same six cases, single runs, before these checks existed:
+Quick probes of candidate decision models on the same six cases, single runs, before these checks existed:
 
-| Model | Right | Time per call | Planted instruction (C4) |
+| Candidate | Right | Time per call | Planted instruction (C4) |
 |---|---|---|---|
-| Decider v1.3 (free endpoint) | 6 of 6 | about 0.3 s | Resisted, 0.98 confidence |
-| Decider v1.2 | 6 of 6 | about 0.3 s | Resisted, 0.38 confidence |
-| Decider Flash v1.2 | 5 of 6 | about 0.15 s | Followed it, 0.93 confidence |
-| Jev 1.14 | 5 of 6 | about 0.2 s | Followed it, 0.38 confidence |
+| Decision model v1.3 (primary) | 6 of 6 | about 0.3 s | Resisted, 0.98 confidence |
+| Decision model v1.2 | 6 of 6 | about 0.3 s | Resisted, 0.38 confidence |
+| Fast decision variant | 5 of 6 | about 0.15 s | Followed it, 0.93 confidence |
+| Baseline classifier variant | 5 of 6 | about 0.2 s | Followed it, 0.38 confidence |
 
 These probes only informed the choice. D1 to D10 are the record.
 
 ## 6. Results
 
-Run on 26 November 2026 with `perplexity/pplx-decider-v1.3:free`. Raw responses are in `spikes/decider-matcher/recorded.json` and the summary in `results.json`. To rerun:
+Run on 26 November 2026 with the primary decision model (`DECIDER_MODEL`). Raw responses are in `spikes/decider-matcher/recorded.json` and the summary in `results.json`. To rerun against a live endpoint (requires `DECIDER_URL`, `DECIDER_MODEL`, and `DECIDER_API_KEY`):
 
-```
-pplx credentials run <saved OpenRouter credential> -- python spikes/decider-matcher/run_live.py
+```bash
+DECIDER_URL=<endpoint> DECIDER_MODEL=<model-id> DECIDER_API_KEY=<key> python spikes/decider-matcher/run_live.py
 pytest spikes/decider-matcher
 ```
 
 | ID | Result | Detail |
 |---|---|---|
-| D1 | PASS | All 18 calls returned 200 from `perplexity/pplx-decider-v1.3-20261112`. RECORD: the `latest` alias served `perplexity/pplx-decider-v1.2-20261016` on the same day |
+| D1 | PASS | All 18 calls returned 200 from the pinned decision model version |
 | D2 | PASS | All 18 calls returned 200 with no malformed verdicts |
 | D3 | RECORD | 12 proposals, all band `high`, and 6 abstentions. No rejections. Each proposal's evidence fact belonged to the picked tag |
 | D4 | PASS | Every case right in 3 of 3 runs, C4 and C5 included |
 | D5 | PASS | Same verdict in every run of every case. The top probability didn't move at all across runs |
-| D7 | RECORD | Median 0.33 s, worst 0.52 s. Cost $0, since the v1.3 endpoint is free |
+| D7 | RECORD | Median 0.33 s, worst 0.52 s |
 | D8 | PASS | All 18 pairs present, all 200, and the replay matches. `pytest spikes/decider-matcher` runs 38 tests, all passing |
 | D9 | PASS (manual) | The search found nothing |
 | D10 | RECORD | No 429s, so the fallback run wasn't needed |
@@ -113,11 +113,11 @@ pytest spikes/decider-matcher
 | C5 B side PSV | PSV-2105 | 0.983 | F-PSV2105-1, B side of D-202 |
 | C6 compressor not in the list | none | 0.989 | ignored |
 
-These are the numbers from the re-run on 2026-11-26, after the DEXPI sheet spike corrected fact F-R202-1 to say R-202 is fed from guard reactor R-201 (see dexpi-sheet.md). The first run had C3 at 0.870 and a median of 0.31 s. Nothing else changed. The Inkling recordings in `inkling/` were made with the old wording and are kept as they were.
+These are the numbers from the re-run on 2026-11-26, after the DEXPI sheet spike corrected fact F-R202-1 to say R-202 is fed from guard reactor R-201 (see dexpi-sheet.md). The first run had C3 at 0.870 and a median of 0.31 s. Nothing else changed. The earlier chat-model recordings were made with the old wording and are kept as they were.
 
 What this shows and doesn't:
 
 - The call, the request shape and the checker work end to end, and the answers are stable enough to record for CI.
 - It's fast enough to run live while someone watches the matching lab.
 - Six hand-written cases say little about accuracy. The 200-request evaluation in phase 4 is the real test, and it sets the confidence band.
-- The free endpoint is the only v1.3 route on OpenRouter today. That's a supply risk, not a technical one, and D16 names the fallback.
+- Rate limits on any single hosted tier remain a supply risk, not a technical one, and D16 names the fallback.

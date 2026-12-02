@@ -7,10 +7,10 @@ Usage:
 Note on hybrid data split (docs/decisions.md D18):
 - This deterministic Python generator owns ALL structured JSONs, pyDEXPI 2.0.1 XML sheets,
   exercise fixtures, Master Blinds List CSV, and manifest.json.
-- Kimi K3.1 Pro (kimi-code/k3.1-pro) owns the non-deterministic visual and unstructured
+- AI-assisted authoring owns the non-deterministic visual and unstructured
   artifacts (5 interactive ISA 5.1 P&ID SVGs, Outlook .eml emails, and engineering/inspection/
-  lookback PDFs), tracked separately in data/scenario/kimi-manifest.json so re-running this
-  script never clobbers Kimi-authored assets.
+  lookback PDFs), tracked separately in data/scenario/unstructured-manifest.json so re-running this
+  script never clobbers those authored assets.
 """
 
 from __future__ import annotations

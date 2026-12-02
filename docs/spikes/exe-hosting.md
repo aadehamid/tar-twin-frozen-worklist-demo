@@ -48,7 +48,7 @@ Not covered here. Under `AUTH_MODE=exe`, a public site (`share set-public`) chan
 | H1 | PASS | `exedev` is in the docker group. Docker 29.1.3, Compose 2.40.3 |
 | H2 | PASS | 200 on 8000, 8001 and 8002 |
 | H3 | PASS | 401 on all three ports. The echo log read cleanly and gained no lines |
-| H4 | PASS | One `X-ExeDev-Email` (aadehamid@gmail.com) and one `X-ExeDev-UserID` per request. The token's `ctx` arrived as `X-ExeDev-Token-Ctx` |
+| H4 | PASS | One `X-ExeDev-Email` (`owner@example.com`, redacted) and one `X-ExeDev-UserID` per request. The token's `ctx` arrived as `X-ExeDev-Token-Ctx` |
 | H5 | PASS | On all three ports the server saw exactly one email, user ID and ctx, each equal to the H4 values. No header value contained `forged` |
 | H6 | PASS | No token header reached the server |
 | H7 | RECORD | Every proxy request came from 127.0.0.1. `X-Forwarded-For` held the sandbox's public address, listed twice. A container on the default bridge calling the host came from 172.17.0.2 |

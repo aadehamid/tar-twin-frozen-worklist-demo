@@ -343,7 +343,7 @@ export const FacilitatorConsole: React.FC<FacilitatorConsoleProps> = ({
                 checked={Boolean(exercise.allow_external_ai)}
                 onChange={(e) => handleToggleSetting("allow_external_ai", e.target.checked)}
               />
-              Allow external AI matching (Jev Decider + Inkling AI)
+              Allow external AI matching (decision + explanation models)
             </label>
           </div>
           <button type="button" className="btn btn-danger" onClick={handleResetExercise}>

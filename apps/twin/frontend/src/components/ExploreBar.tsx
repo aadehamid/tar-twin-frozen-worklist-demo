@@ -91,7 +91,7 @@ export const ExploreBar: React.FC<ExploreBarProps> = ({
               className="btn-subtle"
               disabled={adhocLoading || query.trim().length < 3}
               onClick={() => onAdhocAiSubmit(query.trim())}
-              title="Translate broader English questions into a read-only Cypher query via Inkling AI and execute locally in the browser Relate WASM graph"
+              title="Translate broader English questions into a read-only Cypher query and execute locally in the browser Relate WASM graph"
             >
               {adhocLoading ? "Generating Cypher..." : "Ask AI (Ad-Hoc Cypher)"}
             </button>
@@ -139,7 +139,7 @@ export const ExploreBar: React.FC<ExploreBarProps> = ({
                 {!collapsed && (
                   <div className="explore-meta">
                     Named query <span className="mono tone-code">{result.cypher_name}</span> via{" "}
-                    {result.routed_by === "decider" ? "Jev Decider + read-only template" : "deterministic planner rule"}
+                    {result.routed_by === "decider" ? "AI decision model + read-only template" : "deterministic planner rule"}
                   </div>
                 )}
               </div>

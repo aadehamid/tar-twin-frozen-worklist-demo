@@ -207,10 +207,10 @@ def test_deterministic_matching_exact_146_and_193_post_review(tmp_path: Path):
     assert "RESOLVES_TO" in cypher
 
 
-def test_ai_checker_and_inkling_reason_fixtures():
-    """All 9 Decider fixtures + all 4 Inkling fixtures from docs/matching-showcase.md section 5."""
+def test_ai_checker_and_reason_fixtures():
+    """All 9 decision-model fixtures + all 4 explanation-model fixtures from docs/matching-showcase.md section 5."""
     _ensure_paths()
-    from twin.matcher import check_decider_response, filter_inkling_reason
+    from twin.matcher import check_decider_response, filter_ai_reason
 
     cands = ["E-5101A", "E-5101B", "E-5101C"]
     facts = {
@@ -301,16 +301,16 @@ def test_ai_checker_and_inkling_reason_fixtures():
     )
     assert v_good["outcome"] == "proposal" and v_good["tag"] == "E-5101B"
 
-    # Inkling reason writer checks:
+    # Explanation reason writer checks:
     known_tags = {"E-5101A", "E-5101B", "E-5101C", "H-5101", "R-5101"}
     # Mentions only picked tag -> kept
-    r_ok = filter_inkling_reason("E-5101B sits in the middle of the three-shell feed/effluent train.", "E-5101B", known_tags)
+    r_ok = filter_ai_reason("E-5101B sits in the middle of the three-shell feed/effluent train.", "E-5101B", known_tags)
     assert r_ok is not None and "E-5101B" in r_ok
     # Mentions another tag (E-5101C on an E-5101B pick) -> dropped!
-    r_drop = filter_inkling_reason("E-5101B is upstream of E-5101C.", "E-5101B", known_tags)
+    r_drop = filter_ai_reason("E-5101B is upstream of E-5101C.", "E-5101B", known_tags)
     assert r_drop is None
     # Empty/None -> None
-    assert filter_inkling_reason("", "E-5101B", known_tags) is None
+    assert filter_ai_reason("", "E-5101B", known_tags) is None
 
 
 def test_matching_lab_three_mode_comparison_is_read_only(tmp_path: Path):

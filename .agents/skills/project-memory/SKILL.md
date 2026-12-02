@@ -5,7 +5,7 @@ description: This repository's shared memory, a Relate graph every agent reads a
 
 # Project memory
 
-Every agent on this repository (Claude Code, Codex, Cursor, Gemini, Kimi, Pi and the rest) shares one memory: a Relate graph that `scripts/memory.sh` reads and writes. Run `scripts/memory.sh` with no arguments for its commands. It needs `relate` and `python3` 3.11 or later. The store is the git-ignored `.relate-memory/` folder at the root of the main checkout, so every worktree sees the same memory and Git never tracks it.
+Every coding agent on this repository shares one memory: a Relate graph that `scripts/memory.sh` reads and writes. Run `scripts/memory.sh` with no arguments for its commands. It needs `relate` and `python3` 3.11 or later. The store is the git-ignored `.relate-memory/` folder at the root of the main checkout, so every worktree sees the same memory and Git never tracks it.
 
 Memory supplements the record. Decisions are on the record only in `docs/decisions.md`; a memory points at that record and never replaces it.
 
@@ -35,12 +35,12 @@ Save when the session produced something a later session needs and cannot find b
 ```bash
 scripts/memory.sh remember - <<'JSON'
 {
-  "episode": {"id": "2026-11-27-claude-code-memory-setup", "session": "feat/relate-project-memory",
-              "agent": "claude-code", "kind": "handoff", "at": "2026-11-27T19:00:00Z",
+  "episode": {"id": "2026-11-27-agent-memory-setup", "session": "feat/relate-project-memory",
+              "agent": "coding-agent", "kind": "handoff", "at": "2026-11-27T19:00:00Z",
               "text": "Set up shared Relate memory (D17) on branch feat/relate-project-memory."},
   "mentions": [{"key": "owner", "name": "Owner"}, {"key": "file:scripts/memory.sh", "name": "scripts/memory.sh"}],
   "facts": [
-    {"id": "2026-11-27-claude-code-memory-setup-1", "slot": "memory/setup",
+    {"id": "2026-11-27-agent-memory-setup-1", "slot": "memory/setup",
      "text": "Shared Relate memory lives in .relate-memory/ and is written only through scripts/memory.sh (D17).",
      "about": ["owner", "file:scripts/memory.sh"], "validFrom": "2026-11-27T19:00:00Z"}
   ]
@@ -48,7 +48,7 @@ scripts/memory.sh remember - <<'JSON'
 JSON
 ```
 
-- `agent` names the tool that wrote it (`claude-code`, `codex`, `cursor`, `gemini`, `kimi`, `pi`).
+- `agent` names the tool or session identifier that wrote it (lowercase slug).
 - `kind` is `decision`, `preference`, `correction`, `finding`, `handoff` or `tool_call`.
 - `at` is the time you learned it and `validFrom` (optional, defaults to `at`) is when it became true. Both are datetimes with a zone, such as `2026-11-27T10:00:00Z`. `at` may not be more than five minutes later than now, which allows for clock skew between machines, and `validFrom` may not be later than `at`: memory holds what agents learned, so save a plan as a current fact, such as "The move to us-east-1 is planned for 1 March."
 - Ids are stable and unique: date, agent and a short slug. Re-running the same episode changes nothing.
@@ -57,9 +57,9 @@ JSON
 
 The command validates the episode before it writes anything, writes it in one transaction, and prints `memory: saved episode …`. An episode id names one episode and a fact id belongs to one episode: reusing either for different content is rejected, so a new save gets new ids. `scripts/memory.sh check` fails unless every slot holds exactly one current fact.
 
-## Dropbox and other machines
+## Syncing across machines
 
-Agents on every machine that syncs this folder read the same memory. Relate's writer lock holds only on one machine, so save from one machine at a time. When saves from two machines collide, Dropbox leaves conflicted copies in the store, and `scripts/memory.sh` exits 4 instead of saving. Stop there and tell the owner; a person chooses which copy wins. Reads still answer while conflicted copies exist, with a warning. The scan looks for the English `conflicted copy` name, so a Dropbox set to another language names the copies in a way it misses.
+Agents on every machine that syncs this folder read the same memory. Relate's writer lock holds only on one machine, so save from one machine at a time. When saves from two machines collide, file-sync software leaves conflicted copies in the store, and `scripts/memory.sh` exits 4 instead of saving. Stop there and tell the owner; a person chooses which copy wins. Reads still answer while conflicted copies exist, with a warning. The scan looks for the English `conflicted copy` name, so a sync client set to another language names the copies in a way it misses.
 
 ## What memory must hold
 

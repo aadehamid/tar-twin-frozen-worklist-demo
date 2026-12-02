@@ -20,9 +20,9 @@ export const TwinGuideModal: React.FC<TwinGuideModalProps> = ({ onClose, onJumpV
     {
       step: "2",
       title: "Prove how Free Text resolves to Tag and Physical Location",
-      owner: "Discipline Planner + Jev Decider AI",
+      owner: "Discipline Planner + AI Decision Model",
       detail:
-        "Open Matching lab to walk through the side-by-side Deterministic vs Jev Decider featured pair, inspect full audit trails in Trace, and confirm uncertain AI proposals in Review to pass the 95% readiness gate.",
+        "Open Matching lab to walk through the side-by-side Deterministic vs AI Decision featured pair, inspect full audit trails in Trace, and confirm uncertain AI proposals in Review to pass the 95% readiness gate.",
       view: "lab",
       cta: "Open Matching lab",
     },
