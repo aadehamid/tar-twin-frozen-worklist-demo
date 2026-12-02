@@ -8,9 +8,10 @@ Need a screen-by-screen reference first? Open the [System Walkthrough Guide](wal
 
 ## Quick Start: Switching Roles from the App Header
 
-You can play every turnaround role from a single browser session:
-- In the top bar of **IMPACT Web** or **Digital Twin**, open the role menu (**Active persona** or **Acting as role** for TAR Lead / Admin accounts).
-- Pick any stock persona from the table below (six turnaround roles across `11` seeded personas).
+You can switch turnaround roles from a single browser session using the exact menu for your mode and app:
+- **IMPACT Web (`Active persona` menu, local / open-access mode):** Lists all `11` seeded personas across all six roles (all six discipline leads: `R. Fixed-Equip`, `S. Rotating`, `K. Inspection`, `D. Operations`, `L. Projects`, `T. Instrumentation`, plus `J. Planner`, `P. Review-Board`, `M. Turnaround`, `V. Observer`, and `A. Lead (TAR Lead / Admin)`). On single-sign-on (`AUTH_MODE=exe`) deployments, **Active persona** is hidden and each signed-in user gets their assigned membership.
+- **IMPACT Web and Digital Twin (`Acting as role` menu, TAR Lead / Admin accounts):** Previews six role scopes (`Admin (All actions)`, `TAR Manager`, `Discipline Planner`, `Fixed Equipment Lead`, `DRB Member`, and `Viewer (Read-only)`).
+- **Digital Twin sign-in (local mode):** The Twin header has no **Active persona** dropdown; its sign-in modal switches between `j.planner@demo.local`, `ta.manager@demo.local`, and `facilitator@demo.local`.
 - **Practicing alongside colleagues?** Click **New sandbox** in the IMPACT Web top bar before starting Lab 1 to clone all `200` Unit `5A` work requests into a separate `EX-SANDBOX-*` copy. Your edits, role switches, and freeze stay separate from Live (`EX-DEMO`), and clicking **Open digital twin** carries your sandbox straight into the Twin.
 - Every button, permission rule, and audit log entry updates immediately.
 

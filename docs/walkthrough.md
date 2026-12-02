@@ -81,8 +81,10 @@ Downstream Phase 4 and 5 execution roles (such as **Turnaround Scheduler**, **Ma
 
 ### Switching roles from the header
 
-You can test turnaround roles from a single browser session using the role menu in the top bar:
-- Use **`Active persona`** (or **`Acting as role`** for TAR Lead / Admin accounts) to switch between Discipline Leads (`R. Fixed-Equip`, `S. Rotating`), Planner (`J. Planner`), DRB Member (`P. Review-Board`), TAR Manager (`M. Turnaround`), Observer (`V. Observer`), and Facilitator / Admin (`A. Facilitator`).
+You can test turnaround roles from a single browser session using the exact menu for your mode and app:
+- **IMPACT Web `Active persona` menu (local / open-access mode):** Switches across all `11` seeded personas: all six Discipline Leads (`R. Fixed-Equip`, `S. Rotating`, `K. Inspection`, `D. Operations`, `L. Projects`, `T. Instrumentation`), Planner (`J. Planner`), DRB Member (`P. Review-Board`), TAR Manager (`M. Turnaround`), Observer (`V. Observer`), and Facilitator / Admin (`A. Lead (TAR Lead / Admin)`). On single-sign-on (`AUTH_MODE=exe`) deployments, `Active persona` is hidden and each signed-in user receives their assigned exercise membership.
+- **`Acting as role` menu (TAR Lead / Admin accounts in both IMPACT Web and Digital Twin):** Previews six role scopes (`Admin (All actions)`, `TAR Manager`, `Discipline Planner`, `Fixed Equipment Lead`, `DRB Member`, and `Viewer (Read-only)`).
+- **Digital Twin sign-in (local mode):** The Twin has no `Active persona` dropdown; its sign-in modal switches between `j.planner@demo.local`, `ta.manager@demo.local`, and `facilitator@demo.local`.
 - Every button, permission check, and audit trail entry enforces the selected role immediately.
 
 ### Review queue, stale decision protection, freeze, and change requests
