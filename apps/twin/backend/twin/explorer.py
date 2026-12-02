@@ -1407,8 +1407,8 @@ def generate_adhoc_cypher(
         cache_payload=cache_payload,
         system_prompt=system_prompt,
         user_prompt=f"Write one read-only Cypher query to answer: {q_clean}",
-        max_tokens=220,
-        timeout=14.0,
+        max_tokens=1024,
+        timeout=20.0,
         cache_result=False,  # Only cache AFTER strict read-only validation succeeds!
     )
     if not raw_text:
@@ -1574,8 +1574,8 @@ def explain_graph_view(
                 cache_payload={"mode": mode, "target_id": target_id, "origin_view": origin_view, "facts": facts},
                 system_prompt=sys_prompt,
                 user_prompt="Facts:\n" + "\n".join(f"- {f}" for f in facts),
-                max_tokens=150,
-                timeout=12.0,
+                max_tokens=1024,
+                timeout=20.0,
                 cache_result=True,
             )
 

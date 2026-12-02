@@ -396,8 +396,12 @@ def test_adhoc_cypher_priority_external_ai_offline_fallback_and_no_model_leak(
         "content": "MATCH (env:IsolationEnvelope {id: 'ENV-510-02'})-[:BOUNDED_BY]->(v:Valve) RETURN v.tag AS tag, v.role AS role LIMIT 30",
     }
 
+    seen_max_tokens: list[int] = []
+
     def fake_post(url, headers=None, json=None, timeout=None):
         http_calls["n"] += 1
+        if isinstance(json, dict) and isinstance(json.get("max_tokens"), int):
+            seen_max_tokens.append(json["max_tokens"])
         resp = MagicMock()
         resp.status_code = ai_reply["status"]
         resp.json.return_value = {"choices": [{"message": {"content": ai_reply["content"]}}]}
@@ -423,6 +427,8 @@ def test_adhoc_cypher_priority_external_ai_offline_fallback_and_no_model_leak(
     assert "private-vendor" not in json.dumps(d_ext)
     assert "secret-chat-model" not in json.dumps(d_ext)
     assert http_calls["n"] == 1
+    # Ensure reasoning chat models receive sufficient completion budget (preventing finish_reason=length with empty content)
+    assert seen_max_tokens and seen_max_tokens[0] >= 1024
 
     # 3. Transient external AI outage + allow_local_fallback=True -> falls back cleanly with honest fallback_note
     ai_reply["status"] = 503

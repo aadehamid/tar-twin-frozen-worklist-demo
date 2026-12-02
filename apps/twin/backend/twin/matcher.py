@@ -616,7 +616,7 @@ def call_live_ai_reason(
             json={
                 "model": cfg.reason_model,
                 "messages": [{"role": "user", "content": prompt}],
-                "max_tokens": 90,
+                "max_tokens": 1024,
                 "temperature": 0.1,
             },
             timeout=timeout,
@@ -641,8 +641,8 @@ def call_live_ai_chat(
     cache_payload: Any,
     system_prompt: str,
     user_prompt: str,
-    max_tokens: int = 240,
-    timeout: float = 14.0,
+    max_tokens: int = 1024,
+    timeout: float = 20.0,
     cache_result: bool = True,
 ) -> tuple[str | None, bool]:
     """Call explanation model chat completion via bounded LRU+TTL cache. Returns (text, from_cache)."""
