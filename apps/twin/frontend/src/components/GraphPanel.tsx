@@ -3,25 +3,30 @@ import { InteractiveNvlWrapper } from "@neo4j-nvl/react";
 import type { Node as NvlNode, Relationship as NvlRel } from "@neo4j-nvl/base";
 import { apiPrefix, twinApi } from "../api";
 import type { NamedQueryId } from "../relateQueries";
-import type { EquipmentDetail, GraphExplainResponse, IsolationEnvelope, ScopeItem } from "../types";
+import type { EquipmentDetail, GraphExplainResponse, IsolationEnvelope, PidSheet, ScopeItem } from "../types";
 
 interface GraphPanelProps {
   exerciseId: string;
   equipment: EquipmentDetail[];
   envelopes: IsolationEnvelope[];
+  sheets: PidSheet[];
   scopeItems: ScopeItem[];
   initialMode?: NamedQueryId;
   originView?: string;
   selectedTag: string;
   selectedEnvelopeId: string;
   selectedRequestId: string;
+  selectedSheet: string;
   adhocCypher?: { question: string; cypher: string; nonce: number } | null;
   onAdhocTagsFound?: (tags: string[]) => void;
   onSelectTag: (tag: string) => void;
   onSelectEnvelope: (envId: string) => void;
   onSelectRequest: (reqId: string) => void;
+  onSelectSheet: (sheetNo: string) => void;
   onNavigateToTrace: (reqId: string) => void;
   onNavigateToPlot: (tag: string) => void;
+  onNavigateToPid: (sheetNo: string) => void;
+  onOpenDocuments: () => void;
 }
 
 interface WorkerStats {
@@ -60,12 +65,16 @@ const NODE_STYLE: Record<string, { color: string; size: number; label: string }>
   peer_equipment: { color: "#60a5fa", size: 21, label: "Peer equipment" },
   envelope: { color: "#f59e0b", size: 28, label: "Isolation envelope" },
   valve: { color: "#fbbf24", size: 15, label: "Boundary valve" },
+  psv: { color: "#fb923c", size: 16, label: "PSV" },
   scope: { color: "#34d399", size: 21, label: "Scope item" },
   peer_scope: { color: "#2dd4bf", size: 17, label: "Peer scope" },
   nozzle: { color: "#a78bfa", size: 13, label: "Nozzle" },
+  pid_sheet: { color: "#818cf8", size: 30, label: "P&ID sheet" },
+  peer_sheet: { color: "#6366f1", size: 22, label: "Connected P&ID" },
+  document: { color: "#f472b6", size: 18, label: "Document" },
 };
 
-const TAG_EXTRACT_RE = /\b(?:FL|D|P|R|E|H|A|C|K|PSV|HV|XV)-2\d{2,3}[A-Z]?\b/g;
+const TAG_EXTRACT_RE = /\b(?:FL|D|P|R|E|H|A|C|K|KT|PSV|HV|XV|FV|LV|PV|PT|TT|FT|LT|AT)-5[1-5]\d{2}[A-Z]?\b/g;
 
 function buildNvlGraph(output: QueryRunOutput): {
   nodes: NvlNode[];
@@ -103,12 +112,31 @@ function buildNvlGraph(output: QueryRunOutput): {
   };
 
   if (output.name === "equipment_neighborhood") {
-    const [eqRows = [], nzRows = [], envRows = [], valveRows = [], scopeRows = [], peerRows = []] = output.resultSets;
+    const [
+      eqRows = [],
+      nzRows = [],
+      envRows = [],
+      valveRows = [],
+      scopeRows = [],
+      peerRows = [],
+      sheetRows = [],
+      docRows = [],
+    ] = output.resultSets;
     const eq = eqRows[0];
     if (eq && eq.tag) {
       const eqId = `eq:${String(eq.tag)}`;
       addNode(eqId, String(eq.tag), "equipment");
 
+      for (const sh of sheetRows) {
+        const shId = `sheet:${String(sh.sheet_number)}`;
+        addNode(shId, String(sh.sheet_number), "pid_sheet");
+        addEdge(eqId, shId, "ON_SHEET");
+      }
+      for (const d of docRows.slice(0, 6)) {
+        const did = `doc:${String(d.doc_id)}`;
+        addNode(did, String(d.doc_id), "document");
+        addEdge(did, eqId, "DOCUMENTS_ASSET");
+      }
       for (const nz of nzRows.slice(0, 8)) {
         const nid = `nz:${String(eq.tag)}:${String(nz.sub_tag)}`;
         addNode(nid, String(nz.sub_tag), "nozzle");
@@ -140,7 +168,7 @@ function buildNvlGraph(output: QueryRunOutput): {
       }
     }
   } else if (output.name === "work_request_chain") {
-    const [baseRows = [], nzRows = [], envRows = [], valveRows = [], peerRows = []] = output.resultSets;
+    const [baseRows = [], nzRows = [], envRows = [], valveRows = [], peerRows = [], sheetRows = []] = output.resultSets;
     const b = baseRows[0];
     if (b && b.request_id && b.tag) {
       const sid = `wr:${String(b.request_id)}`;
@@ -149,6 +177,11 @@ function buildNvlGraph(output: QueryRunOutput): {
       addNode(eqId, String(b.tag), "equipment");
       addEdge(sid, eqId, "RESOLVES_TO");
 
+      for (const sh of sheetRows) {
+        const shId = `sheet:${String(sh.sheet_number)}`;
+        addNode(shId, String(sh.sheet_number), "pid_sheet");
+        addEdge(eqId, shId, "ON_SHEET");
+      }
       for (const nz of nzRows.slice(0, 8)) {
         const nid = `nz:${String(b.tag)}:${String(nz.sub_tag)}`;
         addNode(nid, String(nz.sub_tag), "nozzle");
@@ -200,6 +233,52 @@ function buildNvlGraph(output: QueryRunOutput): {
         addEdge(sid, eqId, "RESOLVES_TO");
       }
     }
+  } else if (output.name === "pid_sheet_context") {
+    const [
+      sheetRows = [],
+      eqRows = [],
+      envRows = [],
+      peerSheetRows = [],
+      docRows = [],
+      psvRows = [],
+      scopeRows = [],
+    ] = output.resultSets;
+    const sh = sheetRows[0];
+    if (sh && sh.sheet_number) {
+      const shId = `sheet:${String(sh.sheet_number)}`;
+      addNode(shId, String(sh.sheet_number), "pid_sheet");
+      for (const e of eqRows) {
+        const eqId = `eq:${String(e.tag)}`;
+        addNode(eqId, String(e.tag), "equipment");
+        addEdge(eqId, shId, "ON_SHEET");
+      }
+      for (const env of envRows) {
+        const envId = `env:${String(env.env_id)}`;
+        addNode(envId, String(env.env_id), "envelope");
+        addEdge(envId, shId, "SPANS_SHEET");
+      }
+      for (const ps of peerSheetRows) {
+        const psId = `sheet:${String(ps.peer_sheet)}`;
+        addNode(psId, String(ps.peer_sheet), "peer_sheet");
+        addEdge(shId, psId, ps.via_opc ? `OPC ${String(ps.via_opc)}` : "CONNECTS_TO_SHEET");
+      }
+      for (const d of docRows.slice(0, 8)) {
+        const did = `doc:${String(d.doc_id)}`;
+        addNode(did, String(d.doc_id), "document");
+        addEdge(did, shId, "DOCUMENTS_SHEET");
+      }
+      for (const psv of psvRows.slice(0, 8)) {
+        const pid = `psv:${String(psv.psv_tag)}`;
+        addNode(pid, String(psv.psv_tag), "psv");
+        addEdge(pid, shId, "ON_SHEET");
+      }
+      for (const s of scopeRows.slice(0, 16)) {
+        const sid = `wr:${String(s.request_id)}`;
+        const eqId = `eq:${String(s.tag)}`;
+        addNode(sid, String(s.request_id), "scope");
+        addEdge(sid, eqId, "RESOLVES_TO");
+      }
+    }
   }
 
   return {
@@ -214,11 +293,13 @@ function inlineCypherParams(
   mode: NamedQueryId,
   tag: string,
   envelopeId: string,
-  requestId: string
+  requestId: string,
+  sheetNo: string
 ): string {
   const esc = (v: string) => `'${v.replace(/'/g, "\\'")}'`;
   if (mode === "equipment_neighborhood") return displayCypher.replace(/\$tag\b/g, esc(tag));
   if (mode === "envelope_subgraph") return displayCypher.replace(/\$envelope_id\b/g, esc(envelopeId));
+  if (mode === "pid_sheet_context") return displayCypher.replace(/\$sheet\b/g, esc(sheetNo));
   return displayCypher.replace(/\$request_id\b/g, esc(requestId));
 }
 
@@ -226,19 +307,24 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
   exerciseId,
   equipment,
   envelopes,
+  sheets,
   scopeItems,
   initialMode = "equipment_neighborhood",
   originView = "graph",
   selectedTag,
   selectedEnvelopeId,
   selectedRequestId,
+  selectedSheet,
   adhocCypher = null,
   onAdhocTagsFound,
   onSelectTag,
   onSelectEnvelope,
   onSelectRequest,
+  onSelectSheet,
   onNavigateToTrace,
   onNavigateToPlot,
+  onNavigateToPid,
+  onOpenDocuments,
 }) => {
   const [mode, setMode] = useState<NamedQueryId>(initialMode);
   const [stats, setStats] = useState<WorkerStats | null>(null);
@@ -354,7 +440,9 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
         ? { tag: selectedTag }
         : mode === "envelope_subgraph"
           ? { envelope_id: selectedEnvelopeId }
-          : { request_id: effectiveRequestId };
+          : mode === "pid_sheet_context"
+            ? { sheet: selectedSheet }
+            : { request_id: effectiveRequestId };
 
     callWorker({ type: "query", name: mode, params })
       .then((res) => {
@@ -369,7 +457,7 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [stats, mode, selectedTag, selectedEnvelopeId, effectiveRequestId]);
+  }, [stats, mode, selectedTag, selectedEnvelopeId, selectedSheet, effectiveRequestId]);
 
   // Execute validated ad-hoc read-only Cypher inside local Relate WASM worker when triggered from Explore bar
   useEffect(() => {
@@ -421,7 +509,9 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
       ? selectedTag
       : mode === "envelope_subgraph"
         ? selectedEnvelopeId
-        : effectiveRequestId;
+        : mode === "pid_sheet_context"
+          ? selectedSheet
+          : effectiveRequestId;
 
   // Fetch instant deterministic "What you are seeing" banner whenever subgraph changes
   useEffect(() => {
@@ -471,8 +561,15 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
   const runnableCypher = useMemo(() => {
     if (adhocOutput?.cypher) return adhocOutput.cypher;
     if (!queryOutput?.displayCypher) return "";
-    return inlineCypherParams(queryOutput.displayCypher, mode, selectedTag, selectedEnvelopeId, effectiveRequestId);
-  }, [adhocOutput, queryOutput, mode, selectedTag, selectedEnvelopeId, effectiveRequestId]);
+    return inlineCypherParams(
+      queryOutput.displayCypher,
+      mode,
+      selectedTag,
+      selectedEnvelopeId,
+      effectiveRequestId,
+      selectedSheet
+    );
+  }, [adhocOutput, queryOutput, mode, selectedTag, selectedEnvelopeId, effectiveRequestId, selectedSheet]);
 
   const copyText = async (text: string, label: string) => {
     try {
@@ -526,10 +623,25 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
               style={{ marginLeft: "0.45rem" }}
             >
               <option value="equipment_neighborhood">Equipment neighborhood</option>
+              <option value="pid_sheet_context">P&amp;ID sheet context</option>
               <option value="work_request_chain">Work request chain</option>
               <option value="envelope_subgraph">Isolation envelope closure</option>
             </select>
           </label>
+
+          {mode === "pid_sheet_context" && (
+            <select
+              aria-label="Select P&ID sheet for graph"
+              value={selectedSheet}
+              onChange={(e) => onSelectSheet(e.target.value)}
+            >
+              {sheets.map((sh) => (
+                <option key={sh.number} value={sh.number}>
+                  {sh.number} ({sh.title})
+                </option>
+              ))}
+            </select>
+          )}
 
           {mode === "equipment_neighborhood" && (
             <select
@@ -711,6 +823,26 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
               Open mapping trace
             </button>
           )}
+          {clickedNode && (clickedNode.kind === "pid_sheet" || clickedNode.kind === "peer_sheet") && (
+            <button
+              type="button"
+              className="btn-subtle"
+              style={{ marginTop: "0.25rem", padding: "0.18rem 0.5rem" }}
+              onClick={() => onNavigateToPid(clickedNode.label)}
+            >
+              Open P&amp;ID sheet
+            </button>
+          )}
+          {clickedNode && clickedNode.kind === "document" && (
+            <button
+              type="button"
+              className="btn-subtle"
+              style={{ marginTop: "0.25rem", padding: "0.18rem 0.5rem" }}
+              onClick={() => onOpenDocuments()}
+            >
+              Open supporting docs
+            </button>
+          )}
         </div>
       </div>
 
@@ -740,11 +872,14 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.55rem", flexWrap: "wrap", gap: "0.5rem" }}>
             <div className="plot-legend">
               {[
+                { key: "pid_sheet", label: "P&ID sheet", color: "#818cf8" },
                 { key: "equipment", label: "Equipment", color: "#38bdf8" },
                 { key: "peer_equipment", label: "Peer equip", color: "#60a5fa" },
                 { key: "envelope", label: "Envelope", color: "#f59e0b" },
                 { key: "valve", label: "Boundary valve", color: "#fbbf24" },
+                { key: "psv", label: "PSV", color: "#fb923c" },
                 { key: "scope", label: "Scope item", color: "#34d399" },
+                { key: "document", label: "Document", color: "#f472b6" },
                 { key: "nozzle", label: "Nozzle", color: "#a78bfa" },
               ].map((item) => (
                 <span key={item.key} className="legend-item">
@@ -836,6 +971,12 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
                 <>
                   <dt>$request_id</dt>
                   <dd className="mono">{effectiveRequestId}</dd>
+                </>
+              )}
+              {mode === "pid_sheet_context" && (
+                <>
+                  <dt>$sheet</dt>
+                  <dd className="mono">{selectedSheet}</dd>
                 </>
               )}
             </dl>

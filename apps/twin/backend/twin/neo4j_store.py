@@ -127,6 +127,7 @@ class Neo4jPlantStore:
             "CREATE CONSTRAINT eq_tag_unique IF NOT EXISTS FOR (e:Equipment) REQUIRE e.tag IS UNIQUE",
             "CREATE CONSTRAINT valve_tag_unique IF NOT EXISTS FOR (v:Valve) REQUIRE v.tag IS UNIQUE",
             "CREATE CONSTRAINT sheet_num_unique IF NOT EXISTS FOR (s:PidSheet) REQUIRE s.number IS UNIQUE",
+            "CREATE CONSTRAINT doc_id_unique IF NOT EXISTS FOR (d:Document) REQUIRE d.id IS UNIQUE",
             "CREATE CONSTRAINT area_code_unique IF NOT EXISTS FOR (a:Area) REQUIRE a.code IS UNIQUE",
             "CREATE CONSTRAINT env_id_unique IF NOT EXISTS FOR (e:IsolationEnvelope) REQUIRE e.id IS UNIQUE",
             "CREATE CONSTRAINT node_key_unique IF NOT EXISTS FOR (n:TwinNode) REQUIRE n.key IS UNIQUE",
@@ -215,14 +216,21 @@ class Neo4jPlantStore:
                         f"UNWIND $rows AS row MERGE (n:TwinNode {{key: row.key}}) SET n:{label_expr}, n += row.props",
                         rows=batch,
                     )
-                by_rtype: dict[str, list[dict[str, str]]] = {}
+                by_rtype: dict[str, list[dict[str, Any]]] = {}
                 for rel in rels:
-                    by_rtype.setdefault(validate_cypher_rel_type(rel["type"]), []).append({"from": rel["from"], "to": rel["to"]})
+                    clean_rprops = {
+                        k: v
+                        for k, v in (rel.get("props") or {}).items()
+                        if v is not None and not isinstance(v, (dict, list))
+                    }
+                    by_rtype.setdefault(validate_cypher_rel_type(rel["type"]), []).append(
+                        {"from": rel["from"], "to": rel["to"], "props": clean_rprops}
+                    )
                 for rtype, batch in by_rtype.items():
                     tx.run(
                         f"UNWIND $rows AS row "
                         f"MATCH (a:TwinNode {{key: row.from}}), (b:TwinNode {{key: row.to}}) "
-                        f"MERGE (a)-[:{rtype}]->(b)",
+                        f"CREATE (a)-[r:{rtype}]->(b) SET r += row.props",
                         rows=batch,
                     )
 
@@ -242,6 +250,7 @@ class Neo4jPlantStore:
                   COUNT { MATCH (:ReliefValve) } AS psv_count,
                   COUNT { MATCH (:Instrument) } AS instrument_count,
                   COUNT { MATCH (:PipingSegment) } AS piping_segment_count,
+                  COUNT { MATCH (:Document) } AS document_count,
                   COUNT { MATCH (:TwinNode) } AS node_count,
                   COUNT { MATCH (:TwinNode)-[r]->(:TwinNode) } AS relationship_count
                 """

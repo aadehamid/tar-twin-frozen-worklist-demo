@@ -143,18 +143,25 @@ def build_scenario_graph(scenario_dir: Path) -> dict:
         )
 
     tag_to_key: dict[str, str] = {}
+    tag_to_sheet: dict[str, str] = {}
 
     for v in master["valves"]:
         key = f"valve:{v['tag']}"
         tag_to_key[v["tag"]] = key
+        if v.get("sheet") in INTERNAL_SHEETS:
+            tag_to_sheet[v["tag"]] = v["sheet"]
         v_labels = ["Valve", "Asset"]
         if v["role"] == "block":
             v_labels.append("BlockValve")
         add_node({"key": key, "labels": v_labels, "props": {"tag": v["tag"], "role": v["role"], "valve_type": v["valve_type"]}})
+        if v.get("sheet") in INTERNAL_SHEETS:
+            rels.append({"type": "ON_SHEET", "from": key, "to": f"sheet:{v['sheet']}"})
 
     for eq in master["major_equipment"]:
         key = f"eq:{eq['tag']}"
         tag_to_key[eq["tag"]] = key
+        if eq.get("sheet") in INTERNAL_SHEETS:
+            tag_to_sheet[eq["tag"]] = eq["sheet"]
         labels = ["Equipment", "Asset", eq["shacl_class"]]
         if eq["equipment_class"] in {"pump", "compressor"}:
             labels.append("PumpingOrCompression")
@@ -176,8 +183,19 @@ def build_scenario_graph(scenario_dir: Path) -> dict:
             add_node({"key": nz["key"], "labels": ["Nozzle"], "props": {"sub_tag": nz["sub_tag"], "chamber": nz["chamber"]}})
             rels.append({"type": "HAS_NOZZLE", "from": key, "to": nz["key"]})
 
+    seen_sheet_links: set[tuple[str, str, str]] = set()
     for opc in opc_records:
-        add_node({"key": f"{opc['key']}:{opc['obj_id']}", "labels": ["OffPageConnector"], "props": {"number": opc["number"], "sheet": opc["sheet"], "ref_sheet": opc["ref_sheet"], "direction": opc["direction"], "canonical_key": opc["key"]}})
+        inst_key = f"{opc['key']}:{opc['obj_id']}"
+        add_node({"key": inst_key, "labels": ["OffPageConnector"], "props": {"number": opc["number"], "sheet": opc["sheet"], "ref_sheet": opc["ref_sheet"], "direction": opc["direction"], "canonical_key": opc["key"]}})
+        if opc.get("sheet") in INTERNAL_SHEETS:
+            rels.append({"type": "ON_SHEET", "from": inst_key, "to": f"sheet:{opc['sheet']}"})
+        if opc.get("ref_sheet") in INTERNAL_SHEETS and opc.get("ref_sheet") != opc.get("sheet"):
+            rels.append({"type": "CONTINUES_ON_SHEET", "from": inst_key, "to": f"sheet:{opc['ref_sheet']}"})
+            if opc.get("sheet") in INTERNAL_SHEETS:
+                lkey = (opc["sheet"], opc["ref_sheet"], opc["number"])
+                if lkey not in seen_sheet_links:
+                    seen_sheet_links.add(lkey)
+                    rels.append({"type": "CONNECTS_TO_SHEET", "from": f"sheet:{opc['sheet']}", "to": f"sheet:{opc['ref_sheet']}"})
 
     for edge in pipe_edges:
         for endpoint in (edge["from"], edge["to"]):
@@ -188,6 +206,8 @@ def build_scenario_graph(scenario_dir: Path) -> dict:
     for psv in master["psvs"]:
         key = f"psv:{psv['tag']}"
         tag_to_key[psv["tag"]] = key
+        if psv.get("sheet") in INTERNAL_SHEETS:
+            tag_to_sheet[psv["tag"]] = psv["sheet"]
         add_node(
             {
                 "key": key,
@@ -196,17 +216,27 @@ def build_scenario_graph(scenario_dir: Path) -> dict:
             }
         )
         rels.append({"type": "PROTECTS", "from": key, "to": tag_to_key[psv["protects_tag"]]})
+        if psv.get("sheet") in INTERNAL_SHEETS:
+            rels.append({"type": "ON_SHEET", "from": key, "to": f"sheet:{psv['sheet']}"})
 
     for inst in master["instruments"]:
         key = f"inst:{inst['tag']}"
         tag_to_key[inst["tag"]] = key
+        if inst.get("sheet") in INTERNAL_SHEETS:
+            tag_to_sheet[inst["tag"]] = inst["sheet"]
         add_node({"key": key, "labels": ["Instrument", "Asset"], "props": {"tag": inst["tag"], "instrument_type": inst["instrument_type"]}})
         rels.append({"type": "MEASURES", "from": key, "to": tag_to_key[inst["measures_tag"]]})
+        if inst.get("sheet") in INTERNAL_SHEETS:
+            rels.append({"type": "ON_SHEET", "from": key, "to": f"sheet:{inst['sheet']}"})
 
     for seg in master["piping_segments"]:
         key = f"pipe:{seg['line_number']}"
         tag_to_key[seg["line_number"]] = key
+        if seg.get("sheet") in INTERNAL_SHEETS:
+            tag_to_sheet[seg["line_number"]] = seg["sheet"]
         add_node({"key": key, "labels": ["PipingSegment", "Asset"], "props": {"line_number": seg["line_number"], "fluid_code": seg["fluid_code"]}})
+        if seg.get("sheet") in INTERNAL_SHEETS:
+            rels.append({"type": "ON_SHEET", "from": key, "to": f"sheet:{seg['sheet']}"})
 
     for env in envs["envelopes"]:
         ekey = f"env:{env['id']}"
@@ -221,10 +251,45 @@ def build_scenario_graph(scenario_dir: Path) -> dict:
                 },
             }
         )
+        env_sheets: set[str] = set()
         for eq_tag in env["equipment_tags"]:
             rels.append({"type": "CONTAINS", "from": ekey, "to": tag_to_key[eq_tag]})
+            if eq_tag in tag_to_sheet:
+                env_sheets.add(tag_to_sheet[eq_tag])
         for v_tag in env["boundary_valves"]:
             rels.append({"type": "BOUNDED_BY", "from": ekey, "to": tag_to_key[v_tag]})
+        for sh_num in sorted(env_sheets):
+            rels.append({"type": "SPANS_SHEET", "from": ekey, "to": f"sheet:{sh_num}"})
+
+    docs_index_path = scenario_dir / "documents" / "index.json"
+    if docs_index_path.is_file():
+        docs_payload = json.loads(docs_index_path.read_text(encoding="utf-8"))
+        for doc in docs_payload.get("documents") or []:
+            doc_id = str(doc.get("id") or "").strip()
+            filename = str(doc.get("filename") or "").strip()
+            doc_type = str(doc.get("doc_type") or "").strip()
+            if not (doc_id and filename and doc_type):
+                continue
+            dkey = f"doc:{doc_id}"
+            add_node(
+                {
+                    "key": dkey,
+                    "labels": ["Document"],
+                    "props": {"id": doc_id, "filename": filename, "doc_type": doc_type},
+                }
+            )
+            doc_sheets: set[str] = set()
+            seen_assets: set[str] = set()
+            for raw_tag in doc.get("equipment_tags") or []:
+                tag = str(raw_tag).strip()
+                target_key = tag_to_key.get(tag)
+                if target_key and target_key not in seen_assets:
+                    seen_assets.add(target_key)
+                    rels.append({"type": "DOCUMENTS_ASSET", "from": dkey, "to": target_key})
+                if tag in tag_to_sheet:
+                    doc_sheets.add(tag_to_sheet[tag])
+            for sh_num in sorted(doc_sheets):
+                rels.append({"type": "DOCUMENTS_SHEET", "from": dkey, "to": f"sheet:{sh_num}"})
 
     truth_by_id = {r["request_id"]: r["true_tag"] for r in ak["rows"]}
     for wr in wl["work_requests"]:

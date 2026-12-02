@@ -73,6 +73,7 @@ jobs:
             --with fastapi --with sqlmodel --with httpx --with rapidfuzz --with hypothesis --with pypdf --with pytest `
             python -m pytest -p no:cacheprovider -v `
             tests/test_ppc_unit5a_alignment.py `
+            tests/test_pid_sheet_graph_context.py `
             tests/test_walkthrough_and_workbook.py `
             tests/test_personal_sandbox_and_open_access.py `
             tests/test_pr_d_local_laptop_profile.py `

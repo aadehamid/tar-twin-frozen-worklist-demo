@@ -117,7 +117,13 @@ class GraphExplainPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     exercise_id: str = "EX-DEMO"
-    mode: Literal["equipment_neighborhood", "work_request_chain", "envelope_subgraph", "adhoc_cypher"] = "equipment_neighborhood"
+    mode: Literal[
+        "equipment_neighborhood",
+        "work_request_chain",
+        "envelope_subgraph",
+        "pid_sheet_context",
+        "adhoc_cypher",
+    ] = "equipment_neighborhood"
     target_id: str = Field(min_length=1, max_length=120)
     origin_view: str = Field(default="graph", max_length=40)
     node_count: int = Field(default=0, ge=0)

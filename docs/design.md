@@ -87,9 +87,10 @@ Plant, from DEXPI:
 - `(:Equipment {tag, dexpi_id, class, description})`
 - `(:Nozzle {id})`, `(:PipingSegment {line_number, spec, size})`, `(:Valve {tag, type, role})` where role is block, control, check or relief
 - `(:Instrument {tag, type})`
-- `(:PidSheet {number, title, svg_path})`
+- `(:PidSheet {number, title, svg_path})`, `(:OffPageConnector {number, sheet, ref_sheet, direction})`
+- `(:Document {id, filename, title, doc_type, category, summary})` from `data/scenario/documents/index.json`
 - `(:Area {code, name})`, `(:PlotPosition {x, y, elevation, footprint})`
-- Relationships: `HAS_NOZZLE`, `CONNECTED_TO` (directed, following the DEXPI connectivity), `ON_SHEET`, `LOCATED_IN`, `POSITIONED_AT`, `PART_OF`
+- Relationships: `HAS_NOZZLE`, `CONNECTED_TO` (directed, following the DEXPI connectivity), `ON_SHEET` (from equipment, valves, relief valves, instruments, piping segments, and off-page connectors to `PidSheet`), `CONTINUES_ON_SHEET` (`OffPageConnector` -> target `PidSheet`), `CONNECTS_TO_SHEET` (`PidSheet` -> peer `PidSheet` via off-page connector), `SPANS_SHEET` (`IsolationEnvelope` -> `PidSheet`), `DOCUMENTS_ASSET` (`Document` -> `Asset`), `DOCUMENTS_SHEET` (`Document` -> `PidSheet`), `PROTECTS`, `MEASURES`, `SUCTION_VALVE`, `DISCHARGE_VALVE`, `LOCATED_IN`, `POSITIONED_AT`, `PART_OF`
 
 Derived plant structure:
 

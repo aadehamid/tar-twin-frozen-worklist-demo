@@ -13,6 +13,7 @@ interface PidViewerProps {
   onSelectEquipment: (tag: string, sheetNo: string) => void;
   onSelectEnvelope: (envId: string | null) => void;
   onOpenGraphForEnvelope: (envId: string) => void;
+  onOpenGraphForSheet: (sheetNo: string) => void;
 }
 
 function tagToSvgId(tag: string): string {
@@ -30,6 +31,7 @@ export const PidViewer: React.FC<PidViewerProps> = ({
   onSelectEquipment,
   onSelectEnvelope,
   onOpenGraphForEnvelope,
+  onOpenGraphForSheet,
 }) => {
   const [svgMarkup, setSvgMarkup] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(false);
@@ -169,7 +171,17 @@ export const PidViewer: React.FC<PidViewerProps> = ({
         </div>
 
         <aside className="surface-panel" aria-label="Sheet equipment and isolation envelopes">
-          <h2 className="panel-heading">Equipment on {activeSheet}</h2>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", marginBottom: "0.5rem", flexWrap: "wrap" }}>
+            <h2 className="panel-heading" style={{ margin: 0 }}>Equipment on {activeSheet}</h2>
+            <button
+              type="button"
+              className="btn-subtle"
+              style={{ padding: "0.2rem 0.55rem" }}
+              onClick={() => onOpenGraphForSheet(activeSheet)}
+            >
+              Open sheet in Relate graph
+            </button>
+          </div>
           <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem", marginBottom: "1rem" }}>
             {sheetEquipment.map((eq) => {
               const isActive = highlightedTags.includes(eq.tag);

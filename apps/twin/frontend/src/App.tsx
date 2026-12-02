@@ -725,6 +725,12 @@ export default function App() {
               setGraphOrigin("pid");
               setView("graph");
             }}
+            onOpenGraphForSheet={(sheetNo) => {
+              setActiveSheet(sheetNo);
+              setGraphMode("pid_sheet_context");
+              setGraphOrigin("pid");
+              setView("graph");
+            }}
           />
         )}
 
@@ -733,12 +739,14 @@ export default function App() {
             exerciseId={exerciseId}
             equipment={equipment}
             envelopes={envelopes}
+            sheets={sheets}
             scopeItems={scopeItems}
             initialMode={graphMode}
             originView={graphOrigin}
             selectedTag={selectedTag}
             selectedEnvelopeId={activeEnvelopeId ?? "ENV-510-02"}
             selectedRequestId={selectedRequestId}
+            selectedSheet={activeSheet}
             adhocCypher={adhocCypher}
             onAdhocTagsFound={(tags) => {
               setHighlightedTags(tags);
@@ -747,6 +755,7 @@ export default function App() {
             onSelectTag={setSelectedTag}
             onSelectEnvelope={(envId) => setActiveEnvelopeId(envId)}
             onSelectRequest={setSelectedRequestId}
+            onSelectSheet={setActiveSheet}
             onNavigateToTrace={(reqId) => {
               setSelectedRequestId(reqId);
               setView("trace");
@@ -755,6 +764,15 @@ export default function App() {
               setSelectedTag(tag);
               setHighlightedTags([tag]);
               setView("plot");
+            }}
+            onNavigateToPid={(sheetNo) => {
+              setActiveSheet(sheetNo);
+              setView("pid");
+            }}
+            onOpenDocuments={() => {
+              setDocsInitTag("");
+              setDocsInitReqId("");
+              setDocsOpen(true);
             }}
           />
         )}
