@@ -74,6 +74,7 @@ jobs:
             python -m pytest -p no:cacheprovider -v `
             tests/test_ppc_unit5a_alignment.py `
             tests/test_walkthrough_and_workbook.py `
+            tests/test_personal_sandbox_and_open_access.py `
             tests/test_pr_d_local_laptop_profile.py `
             tests/test_pr_e_slide_alignment.py `
             tests/test_pr_a_realism_roles_cache.py `

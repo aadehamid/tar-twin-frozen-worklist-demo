@@ -63,7 +63,13 @@ export default function App() {
   const [exercises, setExercises] = useState<ExerciseSummary[]>([]);
   const [exerciseId, setExerciseId] = useState<string>(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get("exercise") || DEFAULT_EXERCISE_ID;
+    const fromUrl = params.get("exercise");
+    if (fromUrl) return fromUrl;
+    try {
+      return window.localStorage.getItem("tar5a_active_exercise_id") || DEFAULT_EXERCISE_ID;
+    } catch {
+      return DEFAULT_EXERCISE_ID;
+    }
   });
   const [view, setView] = useState<TwinView>("plot");
   const [plotPlan, setPlotPlan] = useState<PlotPlanData | null>(null);
@@ -126,6 +132,25 @@ export default function App() {
   const [syncing, setSyncing] = useState<boolean>(false);
   const [bootError, setBootError] = useState<string | null>(null);
 
+  const persistExerciseSelection = useCallback((nextId: string) => {
+    try {
+      window.localStorage.setItem("tar5a_active_exercise_id", nextId);
+    } catch {
+      // ignore storage errors
+    }
+    try {
+      const url = new URL(window.location.href);
+      if (nextId && nextId !== DEFAULT_EXERCISE_ID) {
+        url.searchParams.set("exercise", nextId);
+      } else {
+        url.searchParams.delete("exercise");
+      }
+      window.history.replaceState({}, "", url.toString());
+    } catch {
+      // ignore history errors
+    }
+  }, []);
+
   const refreshScopeData = useCallback(
     async (targetBudget: number, targetExerciseId: string) => {
       const [items, summary, queue, cl, clEval, runs, bl, kp, vp, deb] = await Promise.all([
@@ -180,6 +205,12 @@ export default function App() {
         setAuthMode(modeInfo.auth_mode);
         setDemoOpenAccess(Boolean(modeInfo.demo_open_access));
         setExercises(exList);
+        if (exList.length > 0 && !exList.some((e) => e.id === exerciseId)) {
+          setExerciseId(exList[0].id);
+          persistExerciseSelection(exList[0].id);
+        } else {
+          persistExerciseSelection(exerciseId);
+        }
         setPlotPlan(pp);
         setEquipment(eq);
         setActiveTags(tags);
@@ -480,6 +511,7 @@ export default function App() {
                 onChange={(e) => {
                   const next = e.target.value;
                   setExerciseId(next);
+                  persistExerciseSelection(next);
                   setExploreResult(null);
                   setHighlightedTags([]);
                   setBootError(null);
@@ -559,7 +591,7 @@ export default function App() {
             <button type="button" className="btn-subtle" onClick={() => setGuideOpen(true)}>
               ? Guide
             </button>
-            <a className="header-link" href="/impactweb/">
+            <a className="header-link" href={`/impactweb/?exercise=${encodeURIComponent(exerciseId)}`}>
               IMPACT Web
             </a>
             {authMember ? (

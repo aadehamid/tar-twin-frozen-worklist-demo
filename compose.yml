@@ -58,6 +58,9 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-impactweb}:${POSTGRES_PASSWORD:-impactweb-local-pass}@postgres:5432/${POSTGRES_DB:-impactweb}
       AUTH_MODE: ${AUTH_MODE:-local}
+      DEMO_OPEN_ACCESS: ${DEMO_OPEN_ACCESS:-false}
+      DISABLE_DEMO_LOGINS: ${DISABLE_DEMO_LOGINS:-false}
+      MAX_SELF_SERVICE_SANDBOXES: ${MAX_SELF_SERVICE_SANDBOXES:-25}
       JWT_SECRET: ${JWT_SECRET:-local-dev-jwt-secret-change-me}
       EDGE_AUTH_SECRET: ${EDGE_AUTH_SECRET:-local-dev-edge-secret-change-me}
       TWIN_SYNC_TOKEN: ${TWIN_SYNC_TOKEN:-local-dev-twin-sync-token}
@@ -90,6 +93,7 @@ services:
       NEO4J_PASSWORD: ${NEO4J_PASSWORD:-neo4j-local-pass}
       IMPACTWEB_URL: http://impactweb:8000
       AUTH_MODE: ${AUTH_MODE:-local}
+      DEMO_OPEN_ACCESS: ${DEMO_OPEN_ACCESS:-false}
       EDGE_AUTH_SECRET: ${EDGE_AUTH_SECRET:-local-dev-edge-secret-change-me}
       TWIN_SYNC_TOKEN: ${TWIN_SYNC_TOKEN:-local-dev-twin-sync-token}
       TWIN_RAISE_TOKEN: ${TWIN_RAISE_TOKEN:-local-dev-twin-raise-token}

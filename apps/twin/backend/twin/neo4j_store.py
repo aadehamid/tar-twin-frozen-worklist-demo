@@ -385,6 +385,29 @@ class Neo4jPlantStore:
             ).single()["c"]
             return int(cnt) > 0
 
+    def list_exercise_ids(self) -> list[str]:
+        with self._driver.session(database=self.database) as s:
+            rows = s.run(
+                "MATCH (n) WHERE (n:ScopeItem OR n:SyncState OR n:Baseline OR n:ChangeEvent) "
+                "AND n.exercise_id IS NOT NULL RETURN DISTINCT n.exercise_id AS ex"
+            )
+            return sorted({str(r["ex"]) for r in rows if r["ex"]})
+
+    def purge_exercise(self, exercise_id: str) -> None:
+        """Delete all exercise-scoped nodes (ScopeItem, SyncState, Baseline, ChangeEvent) for a deleted sandbox."""
+        with self._lock:
+            self._known_exercises.discard(exercise_id)
+
+            def _tx_purge(tx):
+                tx.run(
+                    "MATCH (n) WHERE (n:ScopeItem OR n:SyncState OR n:Baseline OR n:ChangeEvent) "
+                    "AND n.exercise_id = $ex DETACH DELETE n",
+                    ex=exercise_id,
+                )
+
+            with self._driver.session(database=self.database) as s:
+                s.execute_write(_tx_purge)
+
     def set_scope_graph(
         self,
         exercise_id: str,
