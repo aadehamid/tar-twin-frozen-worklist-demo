@@ -116,9 +116,9 @@ def test_runner_summary_on_failures():
             elif c["id"] == "C1":
                 status, data = 200, resp("E-201B", "F-E201C-2")  # owner rejection on the true tag
             else:
-                status, data = 200, {"answers": None, "model": "perplexity/pplx-decider-v1.3-x"}
+                status, data = 200, {"answers": None, "model": "decision-model-v1.3-x"}
             rows.append((c, run, status, data))
-    s = summarize(rows, expect_prefix="perplexity/pplx-decider-v1.3")
+    s = summarize(rows, expect_prefix="decision-model-v1.3")
     assert s["D1"] is False and s["D2"] is False and s["D4"] is False
     assert s["correct_of_3"]["C1"] == 0
 

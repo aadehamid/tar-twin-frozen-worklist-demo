@@ -99,6 +99,7 @@ services:
       TWIN_RAISE_TOKEN: ${TWIN_RAISE_TOKEN:-local-dev-twin-raise-token}
       DECIDER_API_KEY: ${DECIDER_API_KEY:-}
       DECIDER_URL: ${DECIDER_URL:-}
+      DECIDER_CHAT_URL: ${DECIDER_CHAT_URL:-}
       DECIDER_MODEL: ${DECIDER_MODEL:-}
       REASON_MODEL: ${REASON_MODEL:-}
     healthcheck:

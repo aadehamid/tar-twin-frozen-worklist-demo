@@ -2,7 +2,7 @@
 import json
 
 from cases import CASES
-from checker_inkling import check
+from checker_chat import check
 
 C1 = CASES[0]
 

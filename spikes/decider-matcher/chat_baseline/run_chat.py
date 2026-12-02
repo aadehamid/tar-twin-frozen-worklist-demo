@@ -1,5 +1,5 @@
-# Record of the Inkling 2 Mini run (dropped in D16). Kept so the comparison can be rerun.
-"""Live run of the six cases against OpenRouter. Run inside `pplx credentials run`.
+# Record of the chat-model baseline run (dropped in D16). Kept so the comparison can be rerun.
+"""Live run of the six cases against the configured chat completions endpoint. Run inside `configured environment credentials`.
 Writes recorded.json (raw responses) and results.json (K2, K3, K4, K6)."""
 import json
 import os
@@ -11,10 +11,10 @@ import httpx
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cases import CASES, facts_for
-from checker_inkling import check
+from checker_chat import check
 
-MODEL = os.environ.get("LLM_MODEL", "thinkingmachines/inkling-2-mini")
-URL = "https://openrouter.ai/api/v1/chat/completions"
+MODEL = os.environ.get("LLM_MODEL", "chat-model-baseline")
+URL = ""
 RUNS = 3
 HERE = os.path.dirname(os.path.abspath(__file__))
 SUFFIX = os.environ.get("RUN_SUFFIX", "")

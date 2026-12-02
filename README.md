@@ -120,9 +120,10 @@ See [docs/hosting.md](docs/hosting.md) for the 4 GB exe.dev VM layout, security 
 | `TWIN_SYNC_TOKEN` | Read-only machine token for twin sync and CMMS reads | local dev value |
 | `TWIN_RAISE_TOKEN` | Delegated machine token restricted to `POST /api/v1/twin/change-requests` | local dev value |
 | `DECIDER_API_KEY` | External AI API key; leave empty for rules plus recorded fixtures | empty |
-| `DECIDER_URL` | External AI decision endpoint URL (optional) | empty (uses backend default) |
-| `DECIDER_MODEL` | Decision model ID (optional) | empty (uses backend default) |
-| `REASON_MODEL` | Explanation model ID for planner-facing fact sentences (optional) | empty (uses backend default) |
+| `DECIDER_URL` | External AI decisions endpoint URL (required for live decision calls) | empty |
+| `DECIDER_CHAT_URL` | External AI chat completions endpoint URL (required for live explanations and ad-hoc Cypher) | empty |
+| `DECIDER_MODEL` | Decision model ID (required for live decision calls) | empty |
+| `REASON_MODEL` | Explanation model ID for planner-facing fact sentences (required for live explanations) | empty |
 | `NEO4J_URI` | Twin graph store | `bolt://neo4j:7687` |
 | `DATABASE_URL` | IMPACT Web PostgreSQL connection string | Compose Postgres URL |
 

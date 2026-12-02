@@ -1,4 +1,18 @@
-"""Regression guardrails preventing personal links, Dropbox paths, or AI model/vendor names from leaking into docs, UI, or scenario data."""
+"""Regression guardrails preventing personal links, Dropbox paths, or AI model/vendor names across the repository.
+
+Covered scope:
+- Root docs & config: README.md, AGENTS.md, CONTRIBUTING.md, REVIEW_STANDARDS.md, .gitignore, .env*.example, .agents/
+- All docs/ (.md and .html) and deploy/caddy/index.html
+- All backend Python (apps/impactweb/backend/impactweb/, apps/twin/backend/twin/), jobs/, scripts/ (except deploy.sh
+  GitHub/GHCR carve-out), and spikes/
+- All frontend sources (apps/*/frontend/src/) and built JS bundles (when present on disk)
+- All scenario data under data/scenario/ (.json, .eml, .csv, .svg, and extracted .pdf text)
+- All tests/ Python files (except test_hygiene_scrub.py and test_walkthrough_and_workbook.py which define forbidden regexes)
+
+Intentional functional carve-outs (not scanned for GitHub/tool names):
+- compose.yml & scripts/deploy.sh: ghcr.io container image paths and deploy clone URL
+- .claude/ & .gemini/: tool-specific workspace hook/settings files
+"""
 
 from __future__ import annotations
 
@@ -29,6 +43,8 @@ FORBIDDEN_MODEL_AND_VENDOR: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("Codex / Ollama / other model brands", re.compile(r"\bcodex\b|\bollama\b|\bdeepseek\b|\bqwen\b|\bllama\b|\bmistral\b", re.IGNORECASE)),
 )
 
+SKIP_TEST_FILES = {"test_hygiene_scrub.py", "test_walkthrough_and_workbook.py"}
+
 
 def _iter_checked_text_files() -> list[Path]:
     files: list[Path] = []
@@ -40,24 +56,36 @@ def _iter_checked_text_files() -> list[Path]:
         ".gitignore",
         ".env.example",
         ".env.local.example",
-        ".agents/skills/project-memory/SKILL.md",
         "deploy/caddy/index.html",
-        "scripts/memory.sh",
-        "scripts/warmup_ai_cache.py",
-        "spikes/exe-hosting/results.json",
     ):
         p = REPO_ROOT / rel
         if p.is_file():
             files.append(p)
 
     for folder, patterns in (
+        (REPO_ROOT / ".agents", ("*.md",)),
         (REPO_ROOT / "docs", ("*.md", "*.html")),
+        (REPO_ROOT / "apps" / "impactweb" / "backend" / "impactweb", ("*.py",)),
+        (REPO_ROOT / "apps" / "twin" / "backend" / "twin", ("*.py",)),
         (REPO_ROOT / "apps" / "impactweb" / "frontend" / "src", ("*.ts", "*.tsx", "*.html")),
         (REPO_ROOT / "apps" / "twin" / "frontend" / "src", ("*.ts", "*.tsx", "*.html")),
         (REPO_ROOT / "data" / "scenario", ("*.json", "*.eml", "*.csv", "*.svg")),
+        (REPO_ROOT / "jobs", ("*.py",)),
+        (REPO_ROOT / "spikes", ("*.py", "*.json", "*.md")),
+        (REPO_ROOT / "scripts", ("*.py", "*.sh")),
+        (REPO_ROOT / "tests", ("*.py",)),
     ):
+        if not folder.is_dir():
+            continue
         for pat in patterns:
-            files.extend(sorted(folder.rglob(pat)))
+            for p in sorted(folder.rglob(pat)):
+                if "__pycache__" in p.parts:
+                    continue
+                if folder == REPO_ROOT / "scripts" and p.name == "deploy.sh":
+                    continue
+                if folder == REPO_ROOT / "tests" and p.name in SKIP_TEST_FILES:
+                    continue
+                files.append(p)
     return sorted(set(files))
 
 
@@ -70,7 +98,7 @@ def _scan_text(text: str, *, rules: tuple[tuple[str, re.Pattern[str]], ...]) -> 
     return hits
 
 
-def test_no_personal_links_dropbox_or_ai_model_names_in_docs_ui_or_scenario_data() -> None:
+def test_no_personal_links_dropbox_or_ai_model_names_across_repo() -> None:
     failures: list[str] = []
     all_rules = FORBIDDEN_PERSONAL_AND_SYNC + FORBIDDEN_MODEL_AND_VENDOR
 

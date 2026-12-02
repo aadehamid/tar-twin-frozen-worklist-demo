@@ -1,4 +1,4 @@
-"""Validation-first tests for PR A: Admin Acting-As roles, OpenRouter cache, featured walkthrough, and actionable explorer."""
+"""Validation-first tests for PR A: Admin Acting-As roles, external AI cache, featured walkthrough, and actionable explorer."""
 
 from __future__ import annotations
 
@@ -186,14 +186,20 @@ def test_admin_act_as_role_end_to_end_and_non_admin_spoofing_blocked(tmp_path: P
     assert r_app.status_code == 200
 
 
-def test_openrouter_response_cache_deduplicates_calls_and_skips_errors(monkeypatch: pytest.MonkeyPatch):
-    """OpenRouter Decider and Inkling calls cache successful responses and never cache transient errors."""
+def test_external_ai_response_cache_deduplicates_calls_and_skips_errors(monkeypatch: pytest.MonkeyPatch):
+    """Decision and explanation model calls cache successful responses and never cache transient errors."""
     import twin.matcher as m
 
     m.clear_ai_cache()
-    cfg = m.AiClientConfig(api_key="test-key-not-real")
+    cfg = m.AiClientConfig(
+        api_key="test-key-not-real",
+        decider_url="https://ai.example.invalid/decisions",
+        decider_model="decision-model",
+        reason_model="explanation-model",
+        chat_url="https://ai.example.invalid/chat/completions",
+    )
 
-    call_count = {"decider": 0, "inkling": 0}
+    call_count = {"decider": 0, "reason": 0}
 
     def fake_post(url, headers=None, json=None, timeout=None):
         resp = MagicMock()
@@ -208,9 +214,9 @@ def test_openrouter_response_cache_deduplicates_calls_and_skips_errors(monkeypat
                 resp.json.return_value = {"error": "transient upstream parse issue"}
                 return resp
             resp.status_code = 200
-            resp.json.return_value = {"model": "perplexity/pplx-decider-v1.3:free", "answers": {"tag": {"choice": "E-5101B"}}}
+            resp.json.return_value = {"model": "decision-model", "answers": {"tag": {"choice": "E-5101B"}}}
             return resp
-        call_count["inkling"] += 1
+        call_count["reason"] += 1
         resp.status_code = 200
         resp.json.return_value = {"choices": [{"message": {"content": "E-5101B matches the middle feed-effluent exchanger."}}]}
         return resp
@@ -244,11 +250,11 @@ def test_openrouter_response_cache_deduplicates_calls_and_skips_errors(monkeypat
     assert r4 == r2
     assert call_count["decider"] == 4
 
-    # Inkling reason caching
-    s1 = m.call_live_inkling_reason(cfg, request_text="middle exchanger", picked_tag="E-5101B", tag_facts=[("F1", "E-5101B is in 510-C")])
-    s2 = m.call_live_inkling_reason(cfg, request_text="middle exchanger", picked_tag="E-5101B", tag_facts=[("F1", "E-5101B is in 510-C")])
+    # Explanation reason caching
+    s1 = m.call_live_ai_reason(cfg, request_text="middle exchanger", picked_tag="E-5101B", tag_facts=[("F1", "E-5101B is in 510-C")])
+    s2 = m.call_live_ai_reason(cfg, request_text="middle exchanger", picked_tag="E-5101B", tag_facts=[("F1", "E-5101B is in 510-C")])
     assert s1 == s2 and s1 is not None
-    assert call_count["inkling"] == 1
+    assert call_count["reason"] == 1
 
     stats = m.ai_cache_stats()
     assert stats["entries"] == 2

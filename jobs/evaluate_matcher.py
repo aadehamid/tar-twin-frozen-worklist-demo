@@ -26,10 +26,10 @@ from twin.matcher import (  # noqa: E402
     MatchingPipeline,
     build_decider_request,
     call_live_decider,
-    call_live_inkling_reason,
+    call_live_ai_reason,
     check_compatibility,
     check_decider_response,
-    filter_inkling_reason,
+    filter_ai_reason,
 )
 from twin.plant_loader import build_plant_graph  # noqa: E402
 from twin.sync import SyncEngine  # noqa: E402
@@ -112,22 +112,22 @@ def main(argv: list[str] | None = None) -> int:
             continue
         served_models.add(model_served)
         verdict = check_decider_response(raw_resp, candidates=cand_tags, facts=facts_map, compatible_by_tag=compat_map)
-        inkling_raw = None
+        reason_raw = None
         if args.with_reasons and verdict["outcome"] == "proposal":
             picked = verdict["tag"]
-            inkling_raw = call_live_inkling_reason(
+            reason_raw = call_live_ai_reason(
                 cfg,
                 request_text=f"{wr['equipment_text']} ({wr['title']})",
                 picked_tag=picked,
                 tag_facts=pipeline.facts_by_tag.get(picked, []),
             )
-            inkling_raw = filter_inkling_reason(inkling_raw, picked, set(pipeline.cmms_by_tag.keys()))
+            reason_raw = filter_ai_reason(reason_raw, picked, set(pipeline.cmms_by_tag.keys()))
 
         recorded[wr["request_id"]] = {
             "model_served": model_served,
             "latency_ms": latency_ms,
             "response": raw_resp,
-            "ai_reason": inkling_raw,
+            "ai_reason": reason_raw,
         }
 
     # Score full 3-mode comparison using the freshly recorded live responses

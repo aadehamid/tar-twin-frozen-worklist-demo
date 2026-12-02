@@ -1,4 +1,4 @@
-"""Validation-first tests for PR C: Neo4j NVL graph narrative, read-only Cypher validator, and Inkling ad-hoc Explorer."""
+"""Validation-first tests for PR C: Neo4j NVL graph narrative, read-only Cypher validator, and ad-hoc Explorer."""
 
 from __future__ import annotations
 
@@ -97,7 +97,7 @@ def test_validate_readonly_cypher_blocks_writes_and_normalizes_limits():
             validate_readonly_cypher(bad)
 
 
-def test_adhoc_english_to_cypher_uses_inkling_cache_and_fails_closed_on_writes(
+def test_adhoc_english_to_cypher_uses_ai_cache_and_fails_closed_on_writes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """Ad-hoc Cypher endpoint requires allow_external_ai, caches valid read-only Cypher, and rejects unsafe AI output."""
@@ -105,6 +105,7 @@ def test_adhoc_english_to_cypher_uses_inkling_cache_and_fails_closed_on_writes(
 
     m.clear_ai_cache()
     monkeypatch.setenv("DECIDER_API_KEY", "test-key-not-real")
+    monkeypatch.setenv("DECIDER_CHAT_URL", "https://ai.example.invalid/chat/completions")
     monkeypatch.setenv("REASON_MODEL", "explanation-model")
     twin = _make_stack(tmp_path, monkeypatch)
 
@@ -152,7 +153,7 @@ def test_adhoc_english_to_cypher_uses_inkling_cache_and_fails_closed_on_writes(
     assert r_cached.json()["cypher"] == d_on["cypher"]
     assert call_count["n"] == 1
 
-    # 3. If Inkling returns a write query, endpoint fails closed (validated=False, cypher=None) and does NOT cache it
+    # 3. If external AI returns a write query, endpoint fails closed (validated=False, cypher=None) and does NOT cache it
     ai_reply["content"] = "MATCH (n:Equipment) DETACH DELETE n RETURN count(n)"
     r_unsafe = twin.post(
         "/api/v1/explore/adhoc-cypher",
@@ -165,14 +166,15 @@ def test_adhoc_english_to_cypher_uses_inkling_cache_and_fails_closed_on_writes(
     assert d_unsafe["rejected_reason"]
 
 
-def test_graph_explain_returns_deterministic_context_and_cached_inkling_narrative(
+def test_graph_explain_returns_deterministic_context_and_cached_ai_narrative(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """POST /api/v1/graph/explain gives instant deterministic context tied to origin_view and optional cached Inkling narrative."""
+    """POST /api/v1/graph/explain gives instant deterministic context tied to origin_view and optional cached AI narrative."""
     import twin.matcher as m
 
     m.clear_ai_cache()
     monkeypatch.setenv("DECIDER_API_KEY", "test-key-not-real")
+    monkeypatch.setenv("DECIDER_CHAT_URL", "https://ai.example.invalid/chat/completions")
     monkeypatch.setenv("REASON_MODEL", "explanation-model")
     twin = _make_stack(tmp_path, monkeypatch)
 
@@ -209,7 +211,7 @@ def test_graph_explain_returns_deterministic_context_and_cached_inkling_narrativ
     assert det["ai_narrative"] is None
     assert calls["n"] == 0
 
-    # On-demand Inkling AI narrative (use_ai=True) calls once and caches repeat calls
+    # On-demand AI narrative (use_ai=True) calls once and caches repeat calls
     r_ai1 = twin.post(
         "/api/v1/graph/explain",
         json={
@@ -250,6 +252,7 @@ def test_ai_endpoints_fail_closed_when_exercise_policy_unavailable(tmp_path: Pat
 
     m.clear_ai_cache()
     monkeypatch.setenv("DECIDER_API_KEY", "test-key-not-real")
+    monkeypatch.setenv("DECIDER_CHAT_URL", "https://ai.example.invalid/chat/completions")
     monkeypatch.setenv("REASON_MODEL", "explanation-model")
 
     # Standalone twin with no IMPACT Web client -> policy cannot be verified -> fail closed

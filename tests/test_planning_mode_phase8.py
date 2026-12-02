@@ -739,8 +739,8 @@ def test_quint_planning_mode_replay_concurrent_editors_and_invariants(tmp_path: 
     assert iw.get(f"/api/v1/exercises/{ex2}", headers=fac).json()["frozen"] is False
 
 
-def test_codex_review_guardrails_per_exercise_facilitator_required_epoch_and_tag_filter(tmp_path: Path):
-    """Prove all 3 Codex review guardrails: per-exercise facilitator scope, mandatory epoch header on planning writes, and non-synthetic tag pattern blocking."""
+def test_review_guardrails_per_exercise_facilitator_required_epoch_and_tag_filter(tmp_path: Path):
+    """Prove all 3 review guardrails: per-exercise facilitator scope, mandatory epoch header on planning writes, and non-synthetic tag pattern blocking."""
     iw, _twin = _make_stack(tmp_path)
     global_fac = _login(iw, "facilitator@demo.local")
     pl_no_epoch = _login(iw, "j.planner@demo.local", epoch=None)
