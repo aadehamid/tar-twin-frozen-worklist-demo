@@ -68,7 +68,7 @@ from impactweb.planning import (
     resolve_admin_act_as,
     seed_exercise_from_fixture,
 )
-from impactweb.seed import DEMO_PASSWORD, seed_demo_exercise, seed_facilitator_emails
+from impactweb.seed import DEMO_PASSWORD, DEMO_USERS, seed_demo_exercise, seed_facilitator_emails
 
 DEFAULT_CRAFT_RATES: dict[str, int] = {
     "boilermaker": 235,
@@ -242,6 +242,13 @@ class CreateExerciseBody(BaseModel):
     starting_fixture: Literal["seeded", "partial", "blank"] = "seeded"
     twin_write_through: bool = False
     allow_external_ai: bool | None = None
+
+
+class CreateSandboxBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, max_length=200)
+    starting_fixture: Literal["seeded", "partial", "blank"] = "seeded"
 
 
 class UpsertMembershipBody(BaseModel):
@@ -1188,6 +1195,131 @@ def create_app(
                 "freeze_id": None,
                 "seeded_count": seeded_count,
             }
+
+    @api.post("/api/v1/exercises/sandbox", status_code=201)
+    def create_personal_sandbox(
+        body: CreateSandboxBody,
+        caller: Caller = Depends(get_caller),
+        session: Session = Depends(get_session),
+    ) -> dict:
+        user = _require_user(caller)
+        is_admin = is_global_facilitator(user, auth_mode=mode)
+        if not effective_open_access and not is_admin:
+            mems = [
+                m
+                for m in session.exec(select(ExerciseMembership).where(ExerciseMembership.user_id == user.id)).all()
+                if is_active_persisted_membership(user, m, auth_mode=mode)
+            ]
+            if not any(m.role != "viewer" for m in mems):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Read-only viewers cannot create personal sandboxes",
+                )
+
+        raw_name = (body.name or "").strip()
+        if raw_name:
+            try:
+                assert_synthetic_text(raw_name)
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        try:
+            max_sandboxes = max(1, int(os.environ.get("MAX_SELF_SERVICE_SANDBOXES", "25")))
+        except ValueError:
+            max_sandboxes = 25
+
+        with locks["__sandbox_create__"]:
+            existing_sandboxes = session.exec(
+                select(Exercise).where(Exercise.id.startswith("EX-SANDBOX-"))
+            ).all()
+            if len(existing_sandboxes) >= max_sandboxes:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail=(
+                        f"Self-service sandbox limit reached ({max_sandboxes} active sandboxes). "
+                        "Ask the TAR Lead (Facilitator) to clear unused sandboxes or join an existing scenario."
+                    ),
+                )
+            suffix = ""
+            ex_id = ""
+            for _ in range(10):
+                candidate_suffix = uuid.uuid4().hex[:6].upper()
+                candidate_id = f"EX-SANDBOX-{candidate_suffix}"
+                if session.get(Exercise, candidate_id) is None:
+                    suffix = candidate_suffix
+                    ex_id = candidate_id
+                    break
+            if not ex_id:
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail="Could not allocate a unique sandbox ID",
+                )
+            ex_name = raw_name or f"Personal Sandbox {suffix}"
+            with locks[ex_id]:
+                ex = Exercise(
+                    id=ex_id,
+                    name=ex_name,
+                    mode="demo",
+                    starting_fixture=body.starting_fixture,
+                    clock_step="candidate_list",
+                    twin_write_through=False,
+                    allow_external_ai=False,
+                    epoch=1,
+                )
+                session.add(ex)
+                seeded_members: set[str] = set()
+                if mode == "local" and not disable_demo_logins:
+                    for uid, _email, _fname, demo_role, demo_sg in DEMO_USERS:
+                        if demo_role == "facilitator":
+                            continue
+                        if session.get(UserAccount, uid) is not None:
+                            session.add(
+                                ExerciseMembership(
+                                    exercise_id=ex_id,
+                                    user_id=uid,
+                                    role=demo_role,
+                                    source_group=demo_sg,
+                                )
+                            )
+                            seeded_members.add(uid)
+                if user.id not in seeded_members and not is_admin:
+                    session.add(
+                        ExerciseMembership(
+                            exercise_id=ex_id,
+                            user_id=user.id,
+                            role="planner",
+                            source_group=None,
+                        )
+                    )
+                seeded_count = seed_exercise_from_fixture(session, scen_dir, ex_id, body.starting_fixture)
+                _append_feed(
+                    session,
+                    ex,
+                    "exercise",
+                    ex_id,
+                    "sandbox_created",
+                    {
+                        "exercise_id": ex_id,
+                        "starting_fixture": ex.starting_fixture,
+                        "seeded_count": seeded_count,
+                        "created_by": user.id,
+                    },
+                )
+                session.commit()
+                session.refresh(ex)
+                return {
+                    "id": ex.id,
+                    "name": ex.name,
+                    "mode": ex.mode,
+                    "starting_fixture": ex.starting_fixture,
+                    "clock_step": ex.clock_step,
+                    "twin_write_through": ex.twin_write_through,
+                    "allow_external_ai": ex.allow_external_ai,
+                    "epoch": ex.epoch,
+                    "frozen": False,
+                    "freeze_id": None,
+                    "seeded_count": seeded_count,
+                }
 
     @api.get("/api/v1/exercises/{exercise_id}")
     def get_exercise(exercise_id: str, caller: Caller = Depends(get_caller), session: Session = Depends(get_session)) -> dict:

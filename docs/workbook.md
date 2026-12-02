@@ -11,6 +11,7 @@ Need a screen-by-screen reference first? Open the [System Walkthrough Guide](wal
 You can play every turnaround role from a single browser session:
 - In the top bar of **IMPACT Web** or **Digital Twin**, open the role menu (**Active persona** or **Acting as role** for TAR Lead / Admin accounts).
 - Pick the stock persona listed at the top of each lab (`R. Fixed-Equip`, `S. Rotating`, `J. Planner`, `P. Review-Board`, `M. Turnaround`, `V. Observer`, `A. Facilitator`, or `Admin (All actions)`).
+- **Practicing alongside colleagues?** Click **New sandbox** in the IMPACT Web top bar before starting Lab 1 to clone all `200` Unit `5A` work requests into your own isolated `EX-SANDBOX-*` copy. Your edits, role switches, and freeze stay separate from Live (`EX-DEMO`) and from other colleagues, and clicking **Open digital twin** carries your sandbox straight into the Twin.
 - Every button, permission rule, and audit log entry updates immediately.
 
 ---

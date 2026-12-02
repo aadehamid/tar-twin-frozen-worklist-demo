@@ -1135,6 +1135,12 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/impactweb/api/v1/admi
               <li>Operators are listed in <code>FACILITATOR_EMAILS</code> inside <code>/opt/tar-twin/.env</code>.</li>
               <li>Grant participant access in two steps: add the email with <code>ssh exe.dev share add tar-frozen-work-list &lt;email&gt;</code>, then assign their TAR role in IMPACT Web under TAR Controls.</li>
             </ul>
+
+            <h3>Mode D: Zero-login public sharing on exe.dev (<code>AUTH_MODE=local</code> + <code>DEMO_OPEN_ACCESS=true</code>)</h3>
+            <ul>
+              <li>In <code>/opt/tar-twin/.env</code> (mode <code>600</code>), set <code>AUTH_MODE=local</code>, <code>DEMO_OPEN_ACCESS=true</code>, <code>DISABLE_DEMO_LOGINS=false</code>, and a strong random <code>FACILITATOR_PASSWORD</code>, then run <code>ssh exe.dev share set-public tar-frozen-work-list</code>.</li>
+              <li>Colleagues land immediately as non-admin <code>J. Planner</code> and can click <strong>New sandbox</strong> in IMPACT Web to clone an isolated personal <code>EX-SANDBOX-*</code> scenario without affecting <code>EX-DEMO</code> or other colleagues. <strong>Reset / Clear scenario</strong> and <strong>TAR Controls</strong> stay locked (<code>HTTP 403</code>) behind <code>FACILITATOR_PASSWORD</code>.</li>
+            </ul>
           </div>
         </section>
 

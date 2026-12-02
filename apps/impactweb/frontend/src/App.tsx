@@ -116,14 +116,46 @@ export default function App() {
   const [crReason, setCrReason] = useState("");
 
   const [exercises, setExercises] = useState<ExerciseListItem[]>([]);
-  const [exerciseId, setExerciseId] = useState<string>("EX-DEMO");
-  const exerciseIdRef = useRef<string>("EX-DEMO");
+  const [creatingSandbox, setCreatingSandbox] = useState(false);
+  const [exerciseId, setExerciseId] = useState<string>(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get("exercise");
+    if (fromUrl) return fromUrl;
+    try {
+      return localStorage.getItem("tar5a_active_exercise_id") || "EX-DEMO";
+    } catch {
+      return "EX-DEMO";
+    }
+  });
+  const exerciseIdRef = useRef<string>(exerciseId);
   const loadSeqRef = useRef<number>(0);
 
-  const selectExerciseId = useCallback((nextId: string) => {
-    exerciseIdRef.current = nextId;
-    setExerciseId(nextId);
+  const persistExerciseSelection = useCallback((nextId: string) => {
+    try {
+      localStorage.setItem("tar5a_active_exercise_id", nextId);
+    } catch {
+      // ignore storage errors
+    }
+    try {
+      const url = new URL(window.location.href);
+      if (nextId && nextId !== "EX-DEMO") {
+        url.searchParams.set("exercise", nextId);
+      } else {
+        url.searchParams.delete("exercise");
+      }
+      window.history.replaceState({}, "", url.toString());
+    } catch {
+      // ignore history errors
+    }
   }, []);
+
+  const selectExerciseId = useCallback(
+    (nextId: string) => {
+      exerciseIdRef.current = nextId;
+      setExerciseId(nextId);
+      persistExerciseSelection(nextId);
+    },
+    [persistExerciseSelection],
+  );
 
   const loadWorkspace = useCallback(
     async (activeToken: string | null, overrideExerciseId?: string) => {
@@ -147,13 +179,14 @@ export default function App() {
       setExercises(exList);
       exerciseIdRef.current = resolvedId;
       setExerciseId(resolvedId);
+      persistExerciseSelection(resolvedId);
       setExercise(ex);
       if (cfg) setScenarioConfig(cfg);
       setWorkRequests(wrs);
       setChangeRequests(crs);
       setSelectedWr((prev) => (prev ? wrs.find((w) => w.id === prev.id) ?? null : null));
     },
-    [],
+    [persistExerciseSelection],
   );
 
   useEffect(() => {
@@ -169,20 +202,20 @@ export default function App() {
         if (cancelled) return;
         if (modeInfo.auth_mode === "exe") {
           setExeMode(true);
-          await loadWorkspace(null, "EX-DEMO");
+          await loadWorkspace(null, exerciseIdRef.current);
           return;
         }
         const savedToken = localStorage.getItem("impactweb_token");
         if (savedToken) {
           try {
-            await loadWorkspace(savedToken, "EX-DEMO");
+            await loadWorkspace(savedToken, exerciseIdRef.current);
             return;
           } catch {
             localStorage.removeItem("impactweb_token");
           }
         }
         if (modeInfo.demo_open_access) {
-          await loadWorkspace(null, "EX-DEMO");
+          await loadWorkspace(null, exerciseIdRef.current);
           return;
         }
         if (modeInfo.disable_demo_logins) {
@@ -196,7 +229,7 @@ export default function App() {
         if (cancelled) return;
         localStorage.setItem("impactweb_token", res.access_token);
         setToken(res.access_token);
-        await loadWorkspace(res.access_token, "EX-DEMO");
+        await loadWorkspace(res.access_token, exerciseIdRef.current);
       } catch (err) {
         if (!cancelled) {
           setFeedback({
@@ -270,6 +303,34 @@ export default function App() {
         kind: "error",
         text: err instanceof Error ? err.message : "Sign-in failed",
       });
+    }
+  }
+
+  async function handleCreateSandbox() {
+    setFeedback(null);
+    setCreatingSandbox(true);
+    try {
+      const created = await apiFetch<{ id: string; name: string; seeded_count: number }>(
+        "/api/v1/exercises/sandbox",
+        token,
+        {
+          method: "POST",
+          body: JSON.stringify({ starting_fixture: "seeded" }),
+        },
+      );
+      selectExerciseId(created.id);
+      await loadWorkspace(token, created.id);
+      setFeedback({
+        kind: "success",
+        text: `Created isolated sandbox ${created.id} (${created.seeded_count} work requests). Your edits and freeze stay separate from Live.`,
+      });
+    } catch (err) {
+      setFeedback({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Could not create personal sandbox",
+      });
+    } finally {
+      setCreatingSandbox(false);
     }
   }
 
@@ -621,6 +682,17 @@ export default function App() {
                   </option>
                 ))}
               </select>
+            )}
+            {user && role !== "viewer" && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={creatingSandbox}
+                onClick={() => void handleCreateSandbox()}
+                title="Clone all 200 Unit 5A work requests into your own isolated personal sandbox without affecting Live"
+              >
+                {creatingSandbox ? "Creating sandbox..." : "New sandbox"}
+              </button>
             )}
             {isGlobalAdmin && (
               <select
@@ -1971,7 +2043,10 @@ function WorkRequestDrawer({
             >
               Documents
             </button>
-            <a className="twin-link" href={`/twin/?request=${encodeURIComponent(wr.id)}`}>
+            <a
+              className="twin-link"
+              href={`/twin/?exercise=${encodeURIComponent(wr.exercise_id)}&request=${encodeURIComponent(wr.id)}`}
+            >
               View in twin
             </a>
             <button type="button" className="btn btn-sm" onClick={onClose}>

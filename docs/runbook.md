@@ -322,6 +322,19 @@ curl -fsS -X POST -H "Authorization: Bearer ${ADMIN_TOKEN}" \
 - Caddy injects `X-Edge-Auth` only for loopback requests from the exe.dev proxy and strips spoofed headers from every other source.
 - Operators are listed in `FACILITATOR_EMAILS` in `/opt/tar-twin/.env`. Workshop participants must be added both via `ssh exe.dev share add tar-frozen-work-list <email>` and in the IMPACT Web TAR Controls membership table.
 
+### Mode D: Zero-login public sharing on exe.dev (`AUTH_MODE=local` + `DEMO_OPEN_ACCESS=true`)
+
+Use this mode when colleagues should open the hosted URL and explore IMPACT Web and the Digital Twin immediately with no login required:
+
+1. In `/opt/tar-twin/.env` on the VM (mode `600`), set `AUTH_MODE=local`, `DEMO_OPEN_ACCESS=true`, `DISABLE_DEMO_LOGINS=false`, and a strong random `FACILITATOR_PASSWORD`.
+2. Restart the stack with `docker compose --env-file /opt/tar-twin/.env up -d --no-build` and open public HTTPS access on exe.dev:
+
+```bash
+ssh exe.dev share set-public tar-frozen-work-list
+```
+
+3. Colleagues land directly as `J. Planner` (non-admin), can switch non-admin roles from the **Active persona** menu, and can click **New sandbox** in the IMPACT Web header (`POST /api/v1/exercises/sandbox`, capped at `25` active sandboxes by default via `MAX_SELF_SERVICE_SANDBOXES`) to clone their own isolated `EX-SANDBOX-*` copy without affecting `EX-DEMO` or other colleagues. **Reset / Clear scenario** and **TAR Controls** remain locked (`HTTP 403`) unless signed in as `facilitator@demo.local` with `FACILITATOR_PASSWORD`.
+
 ---
 
 ## 4. Pre-demo checklist and live operations
