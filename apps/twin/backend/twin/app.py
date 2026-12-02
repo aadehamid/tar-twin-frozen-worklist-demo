@@ -221,7 +221,10 @@ def create_app(
         return {
             "auth_mode": mode,
             "impactweb_connected": iw_cli is not None,
-            "ai_configured": bool(ai_cfg.api_key and (ai_cfg.decider_url or ai_cfg.chat_url)),
+            "ai_configured": bool(
+                ai_cfg.api_key
+                and ((ai_cfg.decider_url and ai_cfg.decider_model) or (ai_cfg.chat_url and ai_cfg.reason_model))
+            ),
             "demo_open_access": effective_open_access,
         }
 

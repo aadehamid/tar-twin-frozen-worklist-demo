@@ -84,7 +84,7 @@ uv run --no-project --with httpx python jobs/simulate_late_scope.py \
 - **Edge (`deploy/caddy/Caddyfile`).** Runs in host network mode on `127.0.0.1:8000`, serves the landing page, routes `/impactweb/` and `/twin/`, strips forged headers, and injects `X-Edge-Auth` only for loopback proxy traffic.
 - **IMPACT Web (`apps/impactweb/`).** FastAPI, SQLModel, PostgreSQL 16, and a plain enterprise React UI. Includes the CMMS/TLM equipment master module.
 - **Digital Twin (`apps/twin/`).** FastAPI, Neo4j 5.26 with neosemantics (n10s) SHACL validation and APOC triggers, pyDEXPI, and a React UI with 2D SVG plot plan (`d3-zoom`), DEXPI SVG P&ID viewer, Cytoscape.js, and `@relate/relate-wasm` running in a dedicated Web Worker.
-- **AI matcher.** Uses an external AI decision endpoint (`DECIDER_API_KEY`) for bounded candidate scoring plus an explanation model for one-sentence fact summaries. Runs offline on recorded fixtures or deterministic rules when `DECIDER_API_KEY` is unset.
+- **AI matcher.** Uses a configured external AI decision endpoint (`DECIDER_API_KEY`, `DECIDER_URL`, `DECIDER_MODEL`) for bounded candidate scoring plus an explanation endpoint (`DECIDER_CHAT_URL`, `REASON_MODEL`) for one-sentence fact summaries. Runs offline on recorded fixtures or deterministic rules when those settings are unset.
 
 ## Repository layout
 

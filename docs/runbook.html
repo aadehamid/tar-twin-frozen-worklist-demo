@@ -906,7 +906,7 @@ ssh exe.dev share add tar-frozen-work-list colleague@example.com</code></pre>
           <div class="env-block" data-env-panel="macos">
             <h3>macOS: start locally and run offline</h3>
             <ol>
-              <li>Copy <code>.env.local.example</code> to <code>.env.local</code>. Replace all seven <code>change-me-*</code> passwords and tokens, especially <code>FACILITATOR_PASSWORD</code>, before sharing externally. Leave <code>DECIDER_API_KEY</code> empty for 100% offline rules-only matching, or supply an external AI key for live decision matching.</li>
+              <li>Copy <code>.env.local.example</code> to <code>.env.local</code>. Replace all seven <code>change-me-*</code> passwords and tokens, especially <code>FACILITATOR_PASSWORD</code>, before sharing externally. Leave <code>DECIDER_API_KEY</code> and the AI endpoint settings empty for 100% offline rules-only matching, or configure <code>DECIDER_API_KEY</code>, <code>DECIDER_URL</code>, <code>DECIDER_MODEL</code> (plus <code>DECIDER_CHAT_URL</code> and <code>REASON_MODEL</code>) for live AI matching and explanations.</li>
             </ol>
             <div class="code-wrap">
               <div class="code-head">

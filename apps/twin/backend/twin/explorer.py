@@ -811,7 +811,7 @@ def generate_adhoc_cypher(
             "ai_required": True,
             "execution_target": "browser_relate_wasm",
             "model": None,
-            "rejected_reason": "No external AI chat endpoint is configured on this Twin instance.",
+            "rejected_reason": "External AI chat endpoint is not fully configured (requires DECIDER_API_KEY, DECIDER_CHAT_URL, and REASON_MODEL).",
         }
 
     cache_payload = {"question": q_clean.lower()}

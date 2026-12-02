@@ -1,5 +1,5 @@
 # Record of the chat-model baseline run (dropped in D16). Kept so the comparison can be rerun.
-"""Live run of the six cases against the configured chat completions endpoint. Run inside `configured environment credentials`.
+"""Live run of the six cases against the configured chat completions endpoint (DECIDER_CHAT_URL, LLM_MODEL, DECIDER_API_KEY).
 Writes recorded.json (raw responses) and results.json (K2, K3, K4, K6)."""
 import json
 import os
@@ -14,12 +14,16 @@ from cases import CASES, facts_for
 from checker_chat import check
 
 MODEL = os.environ.get("LLM_MODEL", "chat-model-baseline")
-URL = ""
+URL = os.environ.get("DECIDER_CHAT_URL", "").strip()
+API_KEY = os.environ.get("DECIDER_API_KEY", "").strip()
 RUNS = 3
 HERE = os.path.dirname(os.path.abspath(__file__))
 SUFFIX = os.environ.get("RUN_SUFFIX", "")
+if not URL:
+    sys.exit("Set DECIDER_CHAT_URL before running the live chat-model baseline spike.")
 # httpx, not urllib: urllib cannot tunnel through an https:// HTTPS_PROXY and hangs
-CLIENT = httpx.Client(timeout=httpx.Timeout(120, connect=10))
+HEADERS = {"Authorization": f"Bearer {API_KEY}"} if API_KEY else {}
+CLIENT = httpx.Client(headers=HEADERS, timeout=httpx.Timeout(120, connect=10))
 
 SYSTEM = (
     "You match turnaround work requests to plant equipment tags. "

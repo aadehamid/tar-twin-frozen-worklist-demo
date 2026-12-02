@@ -71,7 +71,7 @@ def _iter_checked_text_files() -> list[Path]:
         (REPO_ROOT / "apps" / "twin" / "frontend" / "src", ("*.ts", "*.tsx", "*.html")),
         (REPO_ROOT / "data" / "scenario", ("*.json", "*.eml", "*.csv", "*.svg")),
         (REPO_ROOT / "jobs", ("*.py",)),
-        (REPO_ROOT / "spikes", ("*.py", "*.json", "*.md")),
+        (REPO_ROOT / "spikes", ("*.py", "*.json", "*.md", "*.mjs", "*.js", "*.cypher", "*.ttl", "*.xml", "*.txt")),
         (REPO_ROOT / "scripts", ("*.py", "*.sh")),
         (REPO_ROOT / "tests", ("*.py",)),
     ):
@@ -116,11 +116,15 @@ def test_no_personal_links_dropbox_or_ai_model_names_across_repo() -> None:
         if hits:
             failures.append(f"{pdf_path.relative_to(REPO_ROOT)} (PDF text): {', '.join(hits)}")
 
-    # Verify compiled frontend bundles have no leaked UI model/vendor strings
+    # Verify compiled frontend bundles have no leaked UI model/vendor strings (when built on disk)
     for dist_dir in (
         REPO_ROOT / "apps" / "impactweb" / "backend" / "impactweb" / "frontend",
         REPO_ROOT / "apps" / "twin" / "backend" / "twin" / "frontend",
+        REPO_ROOT / "apps" / "impactweb" / "frontend" / "dist",
+        REPO_ROOT / "apps" / "twin" / "frontend" / "dist",
     ):
+        if not dist_dir.is_dir():
+            continue
         for asset in sorted(dist_dir.rglob("*.js")):
             text = asset.read_text(encoding="utf-8", errors="ignore")
             hits = _scan_text(
@@ -157,3 +161,20 @@ def test_unstructured_manifest_renamed_hashed_and_runbook_covers_zip_archive() -
         body = (REPO_ROOT / "docs" / runbook_name).read_text(encoding="utf-8")
         assert "git archive" in body, f"{runbook_name} must document the git archive ZIP workflow"
         assert "Expand-Archive" in body, f"{runbook_name} must include Windows PowerShell Expand-Archive steps"
+
+
+def test_evaluate_matcher_fails_closed_on_incomplete_live_config(monkeypatch) -> None:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("evaluate_matcher", REPO_ROOT / "jobs" / "evaluate_matcher.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    monkeypatch.setattr(mod, "_load_dotenv_if_needed", lambda _root: None)
+    monkeypatch.setenv("DECIDER_API_KEY", "test-key-only")
+    monkeypatch.setenv("DECIDER_URL", "")
+    monkeypatch.setenv("DECIDER_MODEL", "")
+    monkeypatch.setenv("DECIDER_CHAT_URL", "")
+    monkeypatch.setenv("REASON_MODEL", "")
+    assert mod.main([]) == 1

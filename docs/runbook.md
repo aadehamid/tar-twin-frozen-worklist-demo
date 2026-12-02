@@ -108,7 +108,7 @@ ssh exe.dev share add tar-frozen-work-list colleague@example.com
 cp .env.local.example .env.local
 ```
 
-2. Open `.env.local` and replace all seven placeholder `change-me-*` passwords and tokens, especially `FACILITATOR_PASSWORD`, with fresh random strings before sharing your laptop over any tunnel. Leave `DECIDER_API_KEY` blank for 100% offline rules-only mode, or add an external AI API key for live decision matching and graph narratives.
+2. Open `.env.local` and replace all seven placeholder `change-me-*` passwords and tokens, especially `FACILITATOR_PASSWORD`, with fresh random strings before sharing your laptop over any tunnel. Leave `DECIDER_API_KEY` and the AI endpoint settings blank for 100% offline rules-only mode, or configure `DECIDER_API_KEY`, `DECIDER_URL`, and `DECIDER_MODEL` (plus `DECIDER_CHAT_URL` and `REASON_MODEL`) for live decision matching and graph narratives.
 3. Build and start all five containers (`postgres`, `neo4j`, `impactweb`, `twin`, `edge`). Passing `--build` on the first run builds locally from source and needs no GitHub Container Registry sign-in:
 
 ```bash
@@ -150,7 +150,7 @@ docker compose -f compose.yml -f compose.local.yml --env-file .env.local down
 Copy-Item .env.local.example .env.local
 ```
 
-2. Edit `.env.local` in Notepad or VS Code and replace all seven `change-me-*` passwords and tokens (including `FACILITATOR_PASSWORD`) before sharing externally. Leave `DECIDER_API_KEY` blank for offline mode, or add an external AI API key for live AI matching.
+2. Edit `.env.local` in Notepad or VS Code and replace all seven `change-me-*` passwords and tokens (including `FACILITATOR_PASSWORD`) before sharing externally. Leave `DECIDER_API_KEY` and the AI endpoint settings blank for offline mode, or configure `DECIDER_API_KEY`, `DECIDER_URL`, `DECIDER_MODEL` (plus `DECIDER_CHAT_URL` and `REASON_MODEL`) for live AI matching and explanations.
 3. Build and boot all five containers:
 
 ```powershell

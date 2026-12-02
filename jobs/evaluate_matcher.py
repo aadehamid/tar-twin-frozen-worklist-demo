@@ -61,8 +61,21 @@ def main(argv: list[str] | None = None) -> int:
 
     _load_dotenv_if_needed(REPO_ROOT)
     cfg = AiClientConfig.from_env()
-    if not cfg.api_key:
-        print("ERROR: DECIDER_API_KEY not set in environment or .env", file=sys.stderr)
+    missing = [
+        name
+        for name, val in (
+            ("DECIDER_API_KEY", cfg.api_key),
+            ("DECIDER_URL", cfg.decider_url),
+            ("DECIDER_MODEL", cfg.decider_model),
+        )
+        if not val
+    ]
+    if args.with_reasons:
+        for name, val in (("DECIDER_CHAT_URL", cfg.chat_url), ("REASON_MODEL", cfg.reason_model)):
+            if not val:
+                missing.append(name)
+    if missing:
+        print(f"ERROR: Missing required live AI settings in environment or .env: {', '.join(missing)}", file=sys.stderr)
         return 1
 
     store = MemoryPlantStore(shapes_path=args.shapes)
