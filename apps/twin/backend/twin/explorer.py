@@ -810,13 +810,13 @@ _RIPT_COMPARATOR_HINT_RE = re.compile(
 )
 
 _LOCAL_CLASS_LABELS: tuple[tuple[tuple[str, ...], str], ...] = (
-    (("exchanger", "shell", "bundle", "reboiler", "condenser"), "Exchanger"),
-    (("reactor",), "Reactor"),
-    (("column", "tower", "stripper"), "Column"),
-    (("heater", "furnace", "fired"), "FiredHeater"),
-    (("air cooler", "fin fan", "cooler"), "AirCooler"),
-    (("compressor", "pump", "turbine", "rotating"), "RotatingEquipment"),
-    (("vessel", "drum", "separator", "knockout"), "Vessel"),
+    (("exchanger", "exchangers", "reboiler", "condenser"), "Exchanger"),
+    (("reactor", "reactors"), "Reactor"),
+    (("column", "columns", "tower", "towers", "stripper"), "Column"),
+    (("heater", "heaters", "furnace", "fired heater"), "FiredHeater"),
+    (("air cooler", "air coolers", "fin fan"), "AirCooler"),
+    (("compressor", "compressors", "pump", "pumps", "turbine", "rotating equipment"), "RotatingEquipment"),
+    (("vessel", "vessels", "drum", "drums", "separator", "knockout"), "Vessel"),
 )
 
 
@@ -826,7 +826,22 @@ def _parse_ript_filter(question: str) -> tuple[tuple[str, int] | None, str | Non
     if "ript" not in ql:
         return None, None
 
+    if re.search(
+        r"\b(?:not|without|except|excluding|non[- ])\s+(?:a\s+|the\s+|any\s+|have\s+|having\s+|with\s+)?(?:high[- ]ript|ript)\b",
+        ql,
+    ) or re.search(r"\bript(?:\s+score)?\s+(?:is\s+)?not\b", ql):
+        return None, (
+            "Negated RIPT expressions (such as 'not RIPT >= 20' or 'not high-RIPT') are not supported locally. "
+            "Use an explicit comparator such as 'RIPT < 20', or enable an external AI chat endpoint."
+        )
+
     patterns: tuple[tuple[str, str | None], ...] = (
+        # Prefix comparators placed before the word RIPT (e.g. "below RIPT 15", "above RIPT 20")
+        (r"\b(?:greater\s+than|higher\s+than|more\s+than|above|over)\s+ript(?:\s+score)?\s+(\d+)\b", ">"),
+        (r"\b(?:at\s+least|no\s+less\s+than)\s+ript(?:\s+score)?\s+(\d+)\b", ">="),
+        (r"\b(?:less\s+than|lower\s+than|fewer\s+than|below|under)\s+ript(?:\s+score)?\s+(\d+)\b", "<"),
+        (r"\b(?:at\s+most|no\s+more\s+than)\s+ript(?:\s+score)?\s+(\d+)\b", "<="),
+        # Postfix comparators placed after the word RIPT
         (r"\bript(?:\s+score)?\s*(>=|=>|<=|=<|>|<|=)\s*(\d+)\b", None),
         (r"\bript(?:\s+score)?\s+(?:is\s+)?(?:at\s+least|greater\s+than\s+or\s+equal\s+to|no\s+less\s+than|of\s+at\s+least)\s+(\d+)\b", ">="),
         (r"\bript(?:\s+score)?\s+(?:is\s+)?(?:greater\s+than|higher\s+than|more\s+than|above|over)\s+(\d+)\b", ">"),
@@ -864,7 +879,7 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
     """Deterministically translate supported Unit 5A TAR English questions into read-only openCypher.
 
     Returns (validated_cypher, rejection_reason). Fails closed on mutation requests,
-    unparseable RIPT thresholds, or unsupported qualifiers instead of dropping constraints.
+    unparseable RIPT thresholds, multi-entity filters, or unsupported qualifiers instead of dropping constraints.
     """
     q = (question or "").strip()
     if len(q) < 3:
@@ -897,19 +912,46 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
     elif re.search(r"\bmandatory\b", ql):
         mandatory_filter = True
 
-    sheet_m = _LOCAL_SHEET_RE.search(q)
-    env_m = _LOCAL_ENV_RE.search(q)
-    area_m = _LOCAL_AREA_RE.search(q)
-    eq_m = _LOCAL_EQ_RE.search(q)
-    valve_m = _LOCAL_VALVE_RE.search(q)
-    inst_m = _LOCAL_INST_RE.search(q)
+    sheets = list(dict.fromkeys(m.upper() for m in _LOCAL_SHEET_RE.findall(q)))
+    envs = list(dict.fromkeys(m.upper() for m in _LOCAL_ENV_RE.findall(q)))
+    areas = list(dict.fromkeys(m.upper() for m in _LOCAL_AREA_RE.findall(q)))
+    eqs = list(dict.fromkeys(m.upper() for m in _LOCAL_EQ_RE.findall(q)))
+    valves = list(dict.fromkeys(m.upper() for m in _LOCAL_VALVE_RE.findall(q)))
+    insts = list(dict.fromkeys(m.upper() for m in _LOCAL_INST_RE.findall(q)))
 
-    sheet = sheet_m.group(1).upper() if sheet_m else None
-    env = env_m.group(1).upper() if env_m else None
-    area = area_m.group(1).upper() if area_m else None
-    eq = eq_m.group(1).upper() if eq_m else None
-    valve_tag = valve_m.group(1).upper() if valve_m else None
-    inst_tag = inst_m.group(1).upper() if inst_m else None
+    for group_name, found in (
+        ("P&ID sheets", sheets),
+        ("isolation envelopes", envs),
+        ("areas", areas),
+        ("equipment tags", eqs),
+        ("valve tags", valves),
+        ("instrument tags", insts),
+    ):
+        if len(found) > 1:
+            return None, (
+                f"Local Text-to-Cypher filters one entity per category at a time (found multiple {group_name}: {', '.join(found)}). "
+                "Query one at a time or enable an external AI chat endpoint."
+            )
+
+    matched_classes = [
+        label
+        for keywords, label in _LOCAL_CLASS_LABELS
+        if any(re.search(rf"\b{re.escape(k)}\b", ql) for k in keywords)
+    ]
+    if len(matched_classes) > 1:
+        return None, (
+            f"Local Text-to-Cypher filters one equipment class at a time (found {', '.join(matched_classes)}). "
+            "Query one class at a time or enable an external AI chat endpoint."
+        )
+    class_label = matched_classes[0] if matched_classes else None
+    eq_label = class_label or "Equipment"
+
+    sheet = sheets[0] if sheets else None
+    env = envs[0] if envs else None
+    area = areas[0] if areas else None
+    eq = eqs[0] if eqs else None
+    valve_tag = valves[0] if valves else None
+    inst_tag = insts[0] if insts else None
 
     is_scope_query = (
         ript_filter is not None
@@ -919,7 +961,7 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
     is_boundary_valve_query = any(
         k in ql for k in ("boundary valve", "block valve", "isolation valve", "bounded by")
     ) or ((valve_tag is not None and not valve_tag.startswith("PSV-")) and not is_scope_query) or (
-        bool(re.search(r"\bvalves?\b", ql)) and not is_scope_query and "equipment" not in ql
+        bool(re.search(r"\bvalves?\b", ql)) and not is_scope_query and "equipment" not in ql and class_label is None
     )
     is_doc_query = any(
         k in ql for k in ("supporting document", "documents", "document", "pdf", "email", "memo", "lookback", "blind list")
@@ -975,17 +1017,17 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
         if valve_tag and valve_tag.startswith("PSV-"):
             cypher = (
                 f'MATCH (p:ReliefValve {{tag: "{valve_tag}"}}) '
-                f"OPTIONAL MATCH (p)-[:PROTECTS]->(e:Equipment) "
+                f"OPTIONAL MATCH (p)-[:PROTECTS]->(e:{eq_label}) "
                 f"RETURN p.tag AS psv_tag, e.tag AS tag, p.area AS area, p.sheet AS sheet LIMIT 50"
             )
         elif env:
             cypher = (
-                f'MATCH (env:IsolationEnvelope {{id: "{env}"}})-[:CONTAINS]->(e:Equipment)<-[:PROTECTS]-(p:ReliefValve) '
+                f'MATCH (env:IsolationEnvelope {{id: "{env}"}})-[:CONTAINS]->(e:{eq_label})<-[:PROTECTS]-(p:ReliefValve) '
                 f"RETURN env.id AS envelope, p.tag AS psv_tag, e.tag AS tag, p.sheet AS sheet ORDER BY p.tag LIMIT 50"
             )
         elif sheet:
             cypher = (
-                f'MATCH (p:ReliefValve)-[:PROTECTS]->(e:Equipment)-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
+                f'MATCH (p:ReliefValve)-[:PROTECTS]->(e:{eq_label})-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
                 f"RETURN p.tag AS psv_tag, e.tag AS tag, e.area AS area, sh.number AS sheet ORDER BY p.tag LIMIT 50"
             )
         elif eq:
@@ -995,24 +1037,24 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
             )
         elif area:
             cypher = (
-                f'MATCH (p:ReliefValve)-[:PROTECTS]->(e:Equipment) WHERE e.area = "{area}" '
+                f'MATCH (p:ReliefValve)-[:PROTECTS]->(e:{eq_label}) WHERE e.area = "{area}" '
                 f"RETURN p.tag AS psv_tag, e.tag AS tag, e.area AS area, p.sheet AS sheet ORDER BY p.tag LIMIT 50"
             )
         else:
             cypher = (
-                "MATCH (p:ReliefValve)-[:PROTECTS]->(e:Equipment) "
-                "RETURN p.tag AS psv_tag, e.tag AS tag, e.area AS area, p.sheet AS sheet ORDER BY p.tag LIMIT 50"
+                f"MATCH (p:ReliefValve)-[:PROTECTS]->(e:{eq_label}) "
+                f"RETURN p.tag AS psv_tag, e.tag AS tag, e.area AS area, p.sheet AS sheet ORDER BY p.tag LIMIT 50"
             )
     elif (any(k in ql for k in ("instrument", "transmitter", "measure", "sensor", "analyzer")) or inst_tag) and not is_scope_query:
         if inst_tag:
             cypher = (
                 f'MATCH (i:Instrument {{tag: "{inst_tag}"}}) '
-                f"OPTIONAL MATCH (i)-[:MEASURES]->(e:Equipment) "
+                f"OPTIONAL MATCH (i)-[:MEASURES]->(e:{eq_label}) "
                 f"RETURN i.tag AS instrument_tag, i.instrument_type AS type, e.tag AS tag, i.sheet AS sheet LIMIT 50"
             )
         elif env:
             cypher = (
-                f'MATCH (env:IsolationEnvelope {{id: "{env}"}})-[:CONTAINS]->(e:Equipment)<-[:MEASURES]-(i:Instrument) '
+                f'MATCH (env:IsolationEnvelope {{id: "{env}"}})-[:CONTAINS]->(e:{eq_label})<-[:MEASURES]-(i:Instrument) '
                 f"RETURN env.id AS envelope, i.tag AS instrument_tag, i.instrument_type AS type, e.tag AS tag, i.sheet AS sheet ORDER BY i.tag LIMIT 50"
             )
         elif eq:
@@ -1022,18 +1064,18 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
             )
         elif sheet:
             cypher = (
-                f'MATCH (i:Instrument)-[:MEASURES]->(e:Equipment)-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
+                f'MATCH (i:Instrument)-[:MEASURES]->(e:{eq_label})-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
                 f"RETURN i.tag AS instrument_tag, i.instrument_type AS type, e.tag AS tag, sh.number AS sheet ORDER BY i.tag LIMIT 50"
             )
         elif area:
             cypher = (
-                f'MATCH (i:Instrument)-[:MEASURES]->(e:Equipment) WHERE e.area = "{area}" '
+                f'MATCH (i:Instrument)-[:MEASURES]->(e:{eq_label}) WHERE e.area = "{area}" '
                 f"RETURN i.tag AS instrument_tag, i.instrument_type AS type, e.tag AS tag, i.sheet AS sheet ORDER BY i.tag LIMIT 50"
             )
         else:
             cypher = (
-                "MATCH (i:Instrument)-[:MEASURES]->(e:Equipment) "
-                "RETURN i.tag AS instrument_tag, i.instrument_type AS type, e.tag AS tag, i.sheet AS sheet ORDER BY i.tag LIMIT 50"
+                f"MATCH (i:Instrument)-[:MEASURES]->(e:{eq_label}) "
+                f"RETURN i.tag AS instrument_tag, i.instrument_type AS type, e.tag AS tag, i.sheet AS sheet ORDER BY i.tag LIMIT 50"
             )
     elif is_boundary_valve_query:
         if valve_tag:
@@ -1066,7 +1108,7 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
         if env:
             where_clause = _scope_predicates()
             cypher = (
-                f'MATCH (env:IsolationEnvelope {{id: "{env}"}})-[:CONTAINS]->(e:Equipment)<-[:RESOLVES_TO]-(s:ScopeItem)'
+                f'MATCH (env:IsolationEnvelope {{id: "{env}"}})-[:CONTAINS]->(e:{eq_label})<-[:RESOLVES_TO]-(s:ScopeItem)'
                 f"{where_clause} "
                 f"RETURN env.id AS envelope, e.tag AS tag, s.request_id AS request_id, s.title AS title, "
                 f"s.mandatory AS mandatory, s.ript AS ript, s.estimate_cost_usd AS cost_usd ORDER BY s.ript DESC LIMIT 50"
@@ -1082,14 +1124,14 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
         elif area:
             where_clause = _scope_predicates([f'e.area = "{area}"'])
             cypher = (
-                f"MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e:Equipment){where_clause} "
+                f"MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e:{eq_label}){where_clause} "
                 f"RETURN s.request_id AS request_id, e.tag AS tag, e.area AS area, s.title AS title, "
                 f"s.mandatory AS mandatory, s.ript AS ript, s.estimate_cost_usd AS cost_usd ORDER BY s.ript DESC LIMIT 50"
             )
         elif sheet:
             where_clause = _scope_predicates()
             cypher = (
-                f'MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e:Equipment)-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}})'
+                f'MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e:{eq_label})-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}})'
                 f"{where_clause} "
                 f"RETURN s.request_id AS request_id, e.tag AS tag, sh.number AS sheet, s.title AS title, "
                 f"s.mandatory AS mandatory, s.ript AS ript ORDER BY s.ript DESC LIMIT 50"
@@ -1097,28 +1139,28 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
         else:
             where_clause = _scope_predicates()
             cypher = (
-                f"MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e:Equipment){where_clause} "
+                f"MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e:{eq_label}){where_clause} "
                 f"RETURN s.request_id AS request_id, e.tag AS tag, s.title AS title, s.mandatory AS mandatory, "
                 f"s.ript AS ript, s.estimate_cost_usd AS cost_usd ORDER BY s.ript DESC LIMIT 50"
             )
     elif env:
         cypher = (
-            f'MATCH (env:IsolationEnvelope {{id: "{env}"}})-[:CONTAINS]->(e:Equipment) '
+            f'MATCH (env:IsolationEnvelope {{id: "{env}"}})-[:CONTAINS]->(e:{eq_label}) '
             f"RETURN env.id AS envelope, e.tag AS tag, e.description AS description, e.sheet AS sheet ORDER BY e.tag LIMIT 50"
         )
-    elif sheet and any(k in ql for k in ("envelope", "isolation", "span")):
+    elif sheet and any(k in ql for k in ("envelope", "isolation", "span")) and class_label is None:
         cypher = (
             f'MATCH (env:IsolationEnvelope)-[:SPANS_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
             f"RETURN env.id AS envelope, env.name AS name, sh.number AS sheet ORDER BY env.id LIMIT 50"
         )
     elif sheet:
         cypher = (
-            f'MATCH (e:Equipment)-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
+            f'MATCH (e:{eq_label})-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
             f"RETURN e.tag AS tag, e.description AS description, e.area AS area, sh.number AS sheet ORDER BY e.tag LIMIT 50"
         )
     elif area:
         cypher = (
-            f'MATCH (e:Equipment {{area: "{area}"}}) '
+            f'MATCH (e:{eq_label} {{area: "{area}"}}) '
             f"RETURN e.tag AS tag, e.description AS description, e.area AS area, e.sheet AS sheet ORDER BY e.tag LIMIT 50"
         )
     elif eq:
@@ -1127,37 +1169,39 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
             f"OPTIONAL MATCH (env:IsolationEnvelope)-[:CONTAINS]->(e) "
             f"RETURN e.tag AS tag, e.description AS description, e.area AS area, sh.number AS sheet, env.id AS envelope LIMIT 50"
         )
-    elif any(k in ql for k in ("envelope", "isolation")):
+    elif any(k in ql for k in ("envelope", "isolation")) and class_label is None:
         cypher = (
             "MATCH (env:IsolationEnvelope)-[:SPANS_SHEET]->(sh:PidSheet) "
             "RETURN env.id AS envelope, env.name AS name, sh.number AS sheet ORDER BY env.id, sh.number LIMIT 50"
         )
-    else:
-        for keywords, label in _LOCAL_CLASS_LABELS:
-            if any(k in ql for k in keywords):
-                cypher = (
-                    f"MATCH (e:{label}) "
-                    f"RETURN e.tag AS tag, e.description AS description, e.area AS area, e.sheet AS sheet ORDER BY e.tag LIMIT 50"
-                )
-                break
-        if cypher is None and any(k in ql for k in ("equipment", "asset", "tag", "sheet", "p&id", "pid")):
-            cypher = (
-                "MATCH (e:Equipment) "
-                "RETURN e.tag AS tag, e.description AS description, e.area AS area, e.sheet AS sheet ORDER BY e.tag LIMIT 50"
-            )
+    elif class_label:
+        cypher = (
+            f"MATCH (e:{class_label}) "
+            f"RETURN e.tag AS tag, e.description AS description, e.area AS area, e.sheet AS sheet ORDER BY e.tag LIMIT 50"
+        )
+    elif any(k in ql for k in ("equipment", "asset", "tag", "sheet", "p&id", "pid")):
+        cypher = (
+            "MATCH (e:Equipment) "
+            "RETURN e.tag AS tag, e.description AS description, e.area AS area, e.sheet AS sheet ORDER BY e.tag LIMIT 50"
+        )
 
     if cypher is None:
         return None, (
             "Could not map that phrasing locally. Try mentioning a Unit 5A tag, P&ID sheet (510-PID-001..005), "
             "isolation envelope (ENV-510-01..06), PSVs, documents, or RIPT score, or enable an external AI chat endpoint."
         )
-    # Fail closed if any explicit extracted Unit 5A entity was not honored in the generated Cypher
-    for entity in (sheet, env, area, eq, valve_tag, inst_tag):
+    # Fail closed if any explicit extracted Unit 5A entity or equipment class was not honored in the generated Cypher
+    for entity in (*sheets, *envs, *areas, *eqs, *valves, *insts):
         if entity and entity not in cypher:
             return None, (
                 f"Local Text-to-Cypher could not combine all requested constraints (including {entity}). "
                 "Simplify the question to one scope or asset filter, or enable an external AI chat endpoint."
             )
+    if class_label and f":{class_label}" not in cypher:
+        return None, (
+            f"Local Text-to-Cypher could not apply the {class_label} filter with that phrasing. "
+            "Simplify the question or enable an external AI chat endpoint."
+        )
     try:
         return validate_readonly_cypher(cypher), None
     except ValueError as exc:

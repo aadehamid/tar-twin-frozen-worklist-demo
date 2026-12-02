@@ -107,6 +107,8 @@ def test_local_text_to_cypher_translation_rules_and_negations() -> None:
         ("Show work requests with RIPT >= 20 inside ENV-510-02", ["ENV-510-02", "s.ript >= 20"]),
         ("Show work requests with RIPT greater than 20 inside ENV-510-02", ["ENV-510-02", "s.ript > 20"]),
         ("Show work requests with RIPT 20 in ENV-510-02", ["ENV-510-02", "s.ript = 20"]),
+        ("Show work requests below RIPT 15 in ENV-510-02", ["ENV-510-02", "s.ript < 15"]),
+        ("Show work requests above RIPT 20 in ENV-510-02", ["ENV-510-02", "s.ript > 20"]),
         ("List work requests with RIPT 22 or fewer in area 510-C", ["510-C", "s.ript <= 22"]),
         (
             "Which Unit 5A equipment tags in isolation envelope ENV-510-02 have mandatory work requests with RIPT score 20 or higher?",
@@ -119,6 +121,8 @@ def test_local_text_to_cypher_translation_rules_and_negations() -> None:
         ("Show instrument PT-5110", ["Instrument", "PT-5110"]),
         ("Show valve HV-5101", ["Valve", "HV-5101"]),
         ("What equipment is in area 510-C?", ["510-C"]),
+        ("Show exchangers in 510-A", [":Exchanger", "510-A"]),
+        ("Show vessels in area 510-A", [":Vessel", "510-A"]),
         ("Show all exchangers in Unit 5A", ["Exchanger"]),
         ("Which isolation envelopes span 510-PID-002?", ["SPANS_SHEET", "510-PID-002"]),
         ("Show equipment on 510-PID-002", ["ON_SHEET", "510-PID-002"]),
@@ -203,7 +207,22 @@ def test_local_text_to_cypher_executes_and_matches_scenario_ground_truth_in_rela
     actual_eq20 = {r["request_id"] for r in _run_relate(relate_bin, db_file, c_eq20)}
     assert actual_eq20 == expected_eq20
 
-    # 5. Out-of-range RIPT >= 30 truthfully returns 0 rows
+    # 5. Prefix comparator ("below RIPT 15") matches independent ground truth
+    c_lt15, err = translate_text_to_cypher_local("Show work requests below RIPT 15 in ENV-510-02")
+    assert err is None and c_lt15 is not None
+    expected_lt15 = {it["request_id"] for it in env02_accepted if it["ript_score"] < 15}
+    actual_lt15 = {r["request_id"] for r in _run_relate(relate_bin, db_file, c_lt15)}
+    assert actual_lt15 == expected_lt15
+
+    # 6. Class + area filter ("Show vessels in area 510-A") returns ONLY vessels in 510-A, not all equipment
+    c_va, err = translate_text_to_cypher_local("Show vessels in area 510-A")
+    assert err is None and c_va is not None
+    eq_list = twin.get("/api/v1/plant/equipment").json()
+    expected_va = {e["tag"] for e in eq_list if e["area"] == "510-A" and "Vessel" in e.get("labels", [])}
+    actual_va = {r["tag"] for r in _run_relate(relate_bin, db_file, c_va)}
+    assert expected_va and actual_va == expected_va
+
+    # 7. Out-of-range RIPT >= 30 truthfully returns 0 rows
     c_over30, _ = translate_text_to_cypher_local("Show scope in ENV-510-02 with RIPT >= 30")
     assert c_over30 and _run_relate(relate_bin, db_file, c_over30) == []
 
@@ -251,6 +270,12 @@ def test_local_text_to_cypher_fails_closed_on_mutations_and_unmappable_constrain
         "Show work requests whose status is pending in ENV-510-02",
         "Show work requests taking over 40 hours in ENV-510-02",
         "Show scope in ENV-510-02 with RIPT greater than",
+        "Show work requests that are not RIPT >= 20 in ENV-510-02",
+        "Show work requests that are not high-RIPT in ENV-510-02",
+        "Show scope on 510-PID-001 and 510-PID-002",
+        "Show equipment E-5101 and E-5102",
+        "Show scope in ENV-510-01 and ENV-510-02",
+        "Show exchangers and vessels in 510-A",
         "Show scope items with cost over $500000 in ENV-510-02",
         "Which scope items in ENV-510-02 need a bundle pull?",
     ]
