@@ -1,0 +1,473 @@
+"""Tests for live + offline Text-to-Cypher translation, safety guards, and real Relate execution."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+from fastapi.testclient import TestClient
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT / "apps" / "impactweb" / "backend"))
+sys.path.insert(0, str(REPO_ROOT / "apps" / "twin" / "backend"))
+
+from impactweb.app import create_app as create_impactweb_app  # noqa: E402
+from twin.app import create_app as create_twin_app  # noqa: E402
+from twin.clients import CmmsClient, ImpactWebClient  # noqa: E402
+from twin.explorer import (  # noqa: E402
+    UNIT5A_RELATE_SCHEMA,
+    _UNSAFE_ENGLISH_RE,
+    generate_adhoc_cypher,
+    translate_text_to_cypher_local,
+    validate_readonly_cypher,
+)
+from twin.matcher import AiClientConfig  # noqa: E402
+
+
+def _make_stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    monkeypatch.setenv("AUTH_MODE", "local")
+    monkeypatch.setenv("JWT_SECRET", "jwt-t2c-test")
+    db_path = tmp_path / "impactweb_t2c.db"
+    iw_app = create_impactweb_app(
+        database_url=f"sqlite:///{db_path}",
+        scenario_dir=REPO_ROOT / "data" / "scenario",
+        twin_sync_token="sync-t2c",
+        twin_raise_token="raise-t2c",
+        auth_mode="local",
+        jwt_secret="jwt-t2c-test",
+    )
+    iw = TestClient(iw_app)
+    iw_cli = ImpactWebClient(
+        base_url="http://testserver",
+        sync_token="sync-t2c",
+        raise_token="raise-t2c",
+        http_client=iw,
+    )
+    cmms_cli = CmmsClient(base_url="http://testserver", sync_token="sync-t2c", http_client=iw)
+    twin_app = create_twin_app(
+        scenario_dir=REPO_ROOT / "data" / "scenario",
+        shapes_path=REPO_ROOT / "specs" / "shapes.ttl",
+        impactweb_client=iw_cli,
+        cmms_client=cmms_cli,
+        twin_sync_token="sync-t2c",
+        auth_mode="local",
+        jwt_secret="jwt-t2c-test",
+    )
+    twin = TestClient(twin_app)
+    assert twin.post("/api/v1/sync?exercise_id=EX-DEMO&use_ai=true").status_code == 200
+    return twin
+
+
+def _run_relate(relate_bin: str, db_file: Path, cypher: str) -> list[dict]:
+    q_res = subprocess.run(
+        [relate_bin, "query", "--database", str(db_file), "--format", "json", cypher],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert q_res.returncode == 0, f"Relate failed:\n{cypher}\n{q_res.stderr}"
+    payload = json.loads(q_res.stdout)
+    rows = payload.get("data", payload.get("rows")) if isinstance(payload, dict) else payload
+    assert isinstance(rows, list), f"Unexpected Relate output: {payload!r}"
+    return rows
+
+
+def test_schema_prompt_matches_scenario_data_and_exported_relate_graph(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """UNIT5A_RELATE_SCHEMA matches independent scenario data bounds and actual exported Relate Cypher."""
+    work_requests = json.loads(
+        (REPO_ROOT / "data" / "scenario" / "work-requests.json").read_text(encoding="utf-8")
+    )["work_requests"]
+    ript_min = min(int(r["ript_score"]) for r in work_requests)
+    ript_max = max(int(r["ript_score"]) for r in work_requests)
+    assert f"ript (int {ript_min}..{ript_max})" in UNIT5A_RELATE_SCHEMA
+
+    twin = _make_stack(tmp_path, monkeypatch)
+    export_script = twin.get("/api/v1/graph/export.cypher?exercise_id=EX-DEMO").text
+    assert "mandatory: true" in export_script and "mandatory: false" in export_script
+    for rel_type in ("CONNECTS_TO_SHEET", "DOCUMENTS_SHEET", "SPANS_SHEET", "BOUNDED_BY", "PROTECTS", "MEASURES"):
+        assert f":{rel_type}" in export_script
+        assert rel_type in UNIT5A_RELATE_SCHEMA
+
+
+def test_local_text_to_cypher_translation_rules_and_negations() -> None:
+    """Supported Unit 5A prompts translate cleanly and honor negations, comparators, and specific tags."""
+    prompts: list[tuple[str, list[str]]] = [
+        ("Show all boundary valves on ENV-510-02", ["BOUNDED_BY", "ENV-510-02"]),
+        ("Which P&ID sheets connect to 510-PID-002 via off-page connectors?", ["CONNECTS_TO_SHEET", "510-PID-002"]),
+        ("List PSVs protecting equipment on 510-PID-002", ["ReliefValve", "510-PID-002"]),
+        ("List PSVs protecting equipment in ENV-510-02", ["ReliefValve", "ENV-510-02"]),
+        ("Which supporting documents reference 510-PID-002?", ["DOCUMENTS_SHEET", "510-PID-002"]),
+        ("Show work requests with RIPT >= 20 inside ENV-510-02", ["ENV-510-02", "s.ript >= 20"]),
+        ("Show work requests with RIPT greater than or equal to 20", ["s.ript >= 20"]),
+        ("Show work requests with RIPT less than or equal to 15", ["s.ript <= 15"]),
+        ("Show work requests with RIPT greater than 20 inside ENV-510-02", ["ENV-510-02", "s.ript > 20"]),
+        ("Show work requests with RIPT 20 in ENV-510-02", ["ENV-510-02", "s.ript = 20"]),
+        ("Show work requests below RIPT 15 in ENV-510-02", ["ENV-510-02", "s.ript < 15"]),
+        ("Show work requests below RIPT 15 that are not mandatory", ["s.mandatory = false", "s.ript < 15"]),
+        ("Show work requests above RIPT 20 in ENV-510-02", ["ENV-510-02", "s.ript > 20"]),
+        ("List work requests with RIPT 22 or fewer in area 510-C", ["510-C", "s.ript <= 22"]),
+        (
+            "Which Unit 5A equipment tags in isolation envelope ENV-510-02 have mandatory work requests with RIPT score 20 or higher?",
+            ["ENV-510-02", "s.mandatory = true", "s.ript >= 20"],
+        ),
+        ("Show work requests that are not mandatory in ENV-510-02", ["ENV-510-02", "s.mandatory = false"]),
+        ("Show work requests without the mandatory flag in ENV-510-02", ["ENV-510-02", "s.mandatory = false"]),
+        ("List work requests on R-5101 with RIPT at least 18", ["R-5101", "s.ript >= 18"]),
+        ("List instruments measuring E-5101B", ["MEASURES", "E-5101B"]),
+        ("Show instrument PT-5110", ["Instrument", "PT-5110"]),
+        ("Show valve HV-5101", ["Valve", "HV-5101"]),
+        ("What equipment is in area 510-C?", ["510-C"]),
+        ("Show exchangers in 510-A", [":Exchanger", "510-A"]),
+        ("Show vessels in area 510-A", [":Vessel", "510-A"]),
+        ("Show pumps", [":RotatingEquipment", 'e.equipment_class = "pump"']),
+        ("Show compressors", [":RotatingEquipment", 'e.equipment_class = "compressor"']),
+        ("Show turbines in area 510-F", [":RotatingEquipment", "510-F", 'e.equipment_class = "turbine"']),
+        ("Which envelopes contain the pumps?", [":IsolationEnvelope", ":RotatingEquipment", 'e.equipment_class = "pump"']),
+        ("Show boundary valves in area 510-A", ["BOUNDED_BY", 'v.area = "510-A"']),
+        ("Show block valves on sheet 510-PID-002", [":BlockValve", "510-PID-002"]),
+        ("Show all valves", ["MATCH (v:Valve) RETURN"]),
+        ("Which isolation envelopes contain the reactors?", [":IsolationEnvelope", ":Reactor"]),
+        ("Show all exchangers in Unit 5A", ["Exchanger"]),
+        ("Which isolation envelopes span 510-PID-002?", ["SPANS_SHEET", "510-PID-002"]),
+        ("Show equipment on 510-PID-002", ["ON_SHEET", "510-PID-002"]),
+        ("What envelopes contain E-5101B?", ["E-5101B"]),
+    ]
+
+    for question, expected_tokens in prompts:
+        cypher, err = translate_text_to_cypher_local(question)
+        assert err is None, f"Unexpected local error for {question!r}: {err}"
+        assert cypher is not None
+        for tok in expected_tokens:
+            assert tok in cypher, f"Expected {tok!r} in {cypher!r} for {question!r}"
+        assert validate_readonly_cypher(cypher) == cypher
+        assert "LIMIT 50" in cypher
+
+    # Out-of-range RIPT threshold must NOT be silently clamped to 25
+    c_over30, err_over30 = translate_text_to_cypher_local("Show scope in ENV-510-02 with RIPT >= 30")
+    assert err_over30 is None and c_over30 is not None
+    assert "s.ript >= 30" in c_over30
+    assert "s.ript >= 25" not in c_over30
+
+    # Ordinary maintenance wording ("remove") inside a question is not false-flagged as a mutation command
+    assert _UNSAFE_ENGLISH_RE.search("Show work requests to remove blinds on ENV-510-02") is None
+
+
+def test_local_text_to_cypher_executes_and_matches_scenario_ground_truth_in_relate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Execute translated Cypher in real Relate and verify results against independent Unit 5A ground truth."""
+    relate_bin = shutil.which("relate")
+    if not relate_bin:
+        pytest.skip("relate binary not installed on this host")
+
+    twin = _make_stack(tmp_path, monkeypatch)
+    export_script = twin.get("/api/v1/graph/export.cypher?exercise_id=EX-DEMO").text
+    db_file = tmp_path / "unit5a_t2c.relate"
+    load_res = subprocess.run(
+        [relate_bin, "query", "--database", str(db_file)],
+        input=export_script,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert load_res.returncode == 0, f"relate load failed: {load_res.stderr}"
+
+    # Build independent ENV-510-02 accepted scope ground truth from Twin's synced scope items + envelopes
+    env_tags = {
+        e["id"]: set(e["equipment_tags"]) for e in twin.get("/api/v1/plant/envelopes").json()
+    }
+    scope_items = twin.get("/api/v1/scope-items?exercise_id=EX-DEMO").json()
+    env02_accepted = [
+        it for it in scope_items if it["match_status"] == "accepted" and it["resolved_tag"] in env_tags["ENV-510-02"]
+    ]
+
+    # 1. Sample 5 (mandatory + RIPT >= 20 in ENV-510-02) matches independent ground truth exactly
+    c_s5, err = translate_text_to_cypher_local(
+        "Which Unit 5A equipment tags in isolation envelope ENV-510-02 have mandatory work requests with RIPT score 20 or higher?"
+    )
+    assert err is None and c_s5 is not None
+    expected_s5 = {it["request_id"] for it in env02_accepted if it["mandatory"] and it["ript_score"] >= 20}
+    actual_s5 = {r["request_id"] for r in _run_relate(relate_bin, db_file, c_s5)}
+    assert expected_s5 and actual_s5 == expected_s5
+
+    # 2. Negation ("not mandatory" in ENV-510-02) returns discretionary rows, NOT mandatory rows
+    c_not_mand, err = translate_text_to_cypher_local("Show work requests that are not mandatory in ENV-510-02")
+    assert err is None and c_not_mand is not None
+    expected_disc = {it["request_id"] for it in env02_accepted if not it["mandatory"]}
+    actual_disc = {r["request_id"] for r in _run_relate(relate_bin, db_file, c_not_mand)}
+    assert expected_disc and actual_disc == expected_disc
+
+    # 3. Strict '>' ("RIPT greater than 20") excludes RIPT == 20
+    c_gt20, err = translate_text_to_cypher_local("Show work requests with RIPT greater than 20 inside ENV-510-02")
+    assert err is None and c_gt20 is not None
+    expected_gt20 = {it["request_id"] for it in env02_accepted if it["ript_score"] > 20}
+    actual_gt20 = {r["request_id"] for r in _run_relate(relate_bin, db_file, c_gt20)}
+    assert expected_gt20 and actual_gt20 == expected_gt20
+
+    # 4. Bare equality ("RIPT 20") returns only RIPT == 20 rows
+    c_eq20, err = translate_text_to_cypher_local("Show work requests with RIPT 20 in ENV-510-02")
+    assert err is None and c_eq20 is not None
+    expected_eq20 = {it["request_id"] for it in env02_accepted if it["ript_score"] == 20}
+    actual_eq20 = {r["request_id"] for r in _run_relate(relate_bin, db_file, c_eq20)}
+    assert actual_eq20 == expected_eq20
+
+    # 5. Prefix comparator ("below RIPT 15") matches independent ground truth
+    c_lt15, err = translate_text_to_cypher_local("Show work requests below RIPT 15 in ENV-510-02")
+    assert err is None and c_lt15 is not None
+    expected_lt15 = {it["request_id"] for it in env02_accepted if it["ript_score"] < 15}
+    actual_lt15 = {r["request_id"] for r in _run_relate(relate_bin, db_file, c_lt15)}
+    assert actual_lt15 == expected_lt15
+
+    # 6. Class + area filter ("Show vessels in area 510-A") and rotating subtypes match independent ground truth
+    c_va, err = translate_text_to_cypher_local("Show vessels in area 510-A")
+    assert err is None and c_va is not None
+    eq_list = twin.get("/api/v1/plant/equipment").json()
+    expected_va = {e["tag"] for e in eq_list if e["area"] == "510-A" and "Vessel" in e.get("labels", [])}
+    actual_va = {r["tag"] for r in _run_relate(relate_bin, db_file, c_va)}
+    assert expected_va and actual_va == expected_va
+
+    c_pumps, err = translate_text_to_cypher_local("Show pumps")
+    assert err is None and c_pumps is not None
+    expected_pumps = {e["tag"] for e in eq_list if e["equipment_class"] == "pump"}
+    actual_pumps = {r["tag"] for r in _run_relate(relate_bin, db_file, c_pumps)}
+    assert len(expected_pumps) == 8 and actual_pumps == expected_pumps
+
+    c_turb, err = translate_text_to_cypher_local("Show turbines in area 510-F")
+    assert err is None and c_turb is not None
+    actual_turb = {r["tag"] for r in _run_relate(relate_bin, db_file, c_turb)}
+    assert actual_turb == {"KT-5101"}
+
+    # 6b. Valve role precision: boundary valves in 510-A exclude control valve LV-5121; block valves on 510-PID-002 exclude FV-5111/5112/5115
+    c_bv_a, err = translate_text_to_cypher_local("Show boundary valves in area 510-A")
+    assert err is None and c_bv_a is not None
+    rows_bv_a = _run_relate(relate_bin, db_file, c_bv_a)
+    assert len(rows_bv_a) == 16 and "LV-5121" not in {r["tag"] for r in rows_bv_a}
+
+    c_blk_02, err = translate_text_to_cypher_local("Show block valves on sheet 510-PID-002")
+    assert err is None and c_blk_02 is not None
+    tags_blk_02 = {r["tag"] for r in _run_relate(relate_bin, db_file, c_blk_02)}
+    assert tags_blk_02 and not (tags_blk_02 & {"FV-5111", "FV-5112", "FV-5115"})
+
+    c_ctrl, err = translate_text_to_cypher_local("Show control valves")
+    assert err is None and c_ctrl is not None
+    rows_ctrl = _run_relate(relate_bin, db_file, c_ctrl)
+    assert len(rows_ctrl) == 8 and all(r["role"] == "control" for r in rows_ctrl)
+
+    # 7. Out-of-range RIPT >= 30 truthfully returns 0 rows
+    c_over30, _ = translate_text_to_cypher_local("Show scope in ENV-510-02 with RIPT >= 30")
+    assert c_over30 and _run_relate(relate_bin, db_file, c_over30) == []
+
+    # 6. Envelope-scoped PSVs, single instrument tag, single valve tag, and showcase prompts return exact non-empty rows
+    for prompt in (
+        "Show all boundary valves on ENV-510-02",
+        "Which P&ID sheets connect to 510-PID-002 via off-page connectors?",
+        "List PSVs protecting equipment on 510-PID-002",
+        "List PSVs protecting equipment in ENV-510-02",
+        "Which supporting documents reference 510-PID-002?",
+        "Show instrument PT-5110",
+        "Show valve HV-5101",
+    ):
+        cypher, err = translate_text_to_cypher_local(prompt)
+        assert err is None and cypher is not None
+        rows = _run_relate(relate_bin, db_file, cypher)
+        assert len(rows) > 0, f"Expected non-empty Relate result for {prompt!r}"
+        if "ENV-510-02" in prompt:
+            assert all(r.get("envelope") == "ENV-510-02" for r in rows)
+        if "PT-5110" in prompt:
+            assert len(rows) == 1 and rows[0]["instrument_tag"] == "PT-5110"
+        if "HV-5101" in prompt:
+            assert all(r["tag"] == "HV-5101" for r in rows)
+
+
+def test_local_text_to_cypher_fails_closed_on_mutations_and_unmappable_constraints() -> None:
+    """Mutations, unparseable RIPT filters, and unsupported qualifiers fail closed instead of dropping filters."""
+    mutation_prompts = [
+        "Delete all equipment nodes",
+        "Please delete all valves in Unit 5A",
+        "DROP all valves",
+        "CREATE a fake pump E-9999",
+        "MERGE (n:Equipment {tag: 'X'})",
+        "Can you detach delete every node?",
+    ]
+    for prompt in mutation_prompts:
+        cypher, err = translate_text_to_cypher_local(prompt)
+        assert cypher is None, f"Unsafe prompt should have been blocked: {prompt!r} -> {cypher!r}"
+        assert err and "read-only" in err.lower()
+
+    unmappable_prompts = [
+        "Which equipment in ENV-510-02 needs a valve overhaul?",
+        "Show work requests in ENV-510-02 involving valve repair",
+        "Show work requests needing refractory in ENV-510-02",
+        "Show work requests whose status is pending in ENV-510-02",
+        "Show work requests taking over 40 hours in ENV-510-02",
+        "Show scope in ENV-510-02 with RIPT greater than",
+        "Show work requests that are not RIPT >= 20 in ENV-510-02",
+        "Show work requests that are not high-RIPT in ENV-510-02",
+        "Show work requests that are non-high-ript in ENV-510-02",
+        "Show work requests that are non high-ript in ENV-510-02",
+        "Show work that isn't high-ript in ENV-510-02",
+        "Show work requests that are not below RIPT 15 in ENV-510-02",
+        "Show work requests that are not over RIPT 20 in ENV-510-02",
+        "Show work requests except for RIPT >= 20 in ENV-510-02",
+        "Show work requests with no more than RIPT 18 in ENV-510-02",
+        "Show work requests with not more than RIPT 18",
+        "Show work requests with not less than RIPT 20",
+        "Show work requests with RIPT >= 10 and RIPT < 15 in ENV-510-02",
+        "Show work requests with RIPT >= 10 and < 15 in ENV-510-02",
+        "Show work requests with RIPT between 10 and 20 in ENV-510-02",
+        "Show valves on exchangers",
+        "Which isolation envelopes span 510-PID-002 for exchangers",
+        "Show equipment not in ENV-510-02",
+        "Show none of the exchangers",
+        "Show equipment other than E-5101",
+        "Show equipment with the exception of E-5101",
+        "Show all equipment apart from E-5101",
+        "Show equipment aside from E-5101",
+        "Show mandatory and discretionary work requests",
+        "Show work requests that are mandatory or RIPT >= 20 in ENV-510-02",
+        "Show scope in ENV-510-02 or on 510-PID-001",
+        "Show scope on 510-PID-001 and 510-PID-002",
+        "Show equipment E-5101 and E-5102",
+        "Show scope in ENV-510-01 and ENV-510-02",
+        "Show exchangers and vessels in 510-A",
+        "Show scope items with cost over $500000 in ENV-510-02",
+        "Which scope items in ENV-510-02 need a bundle pull?",
+    ]
+    for prompt in unmappable_prompts:
+        cypher, err = translate_text_to_cypher_local(prompt)
+        assert cypher is None, f"Unsupported constraint should fail closed, not misroute: {prompt!r} -> {cypher!r}"
+        assert err
+
+
+def test_adhoc_cypher_priority_external_ai_offline_fallback_and_no_model_leak(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify live external AI priority, redacted model label, honest fallback_note, and fail-closed safety."""
+    import twin.matcher as m
+
+    m.clear_ai_cache()
+    twin = _make_stack(tmp_path, monkeypatch)
+
+    # 1. Unconfigured external AI + allow_local_fallback=True runs local translator with 0 HTTP calls
+    monkeypatch.delenv("DECIDER_API_KEY", raising=False)
+    monkeypatch.delenv("DECIDER_CHAT_URL", raising=False)
+    monkeypatch.delenv("REASON_MODEL", raising=False)
+
+    http_calls = {"n": 0}
+
+    def boom_post(*args, **kwargs):
+        http_calls["n"] += 1
+        raise AssertionError("No HTTP call should occur when external AI is unconfigured")
+
+    monkeypatch.setattr(m.httpx, "post", boom_post)
+
+    r_local = twin.post(
+        "/api/v1/explore/adhoc-cypher",
+        json={
+            "exercise_id": "EX-DEMO",
+            "question": "Show all boundary valves on ENV-510-02",
+            "allow_external_ai": True,
+            "allow_local_fallback": True,
+        },
+    )
+    assert r_local.status_code == 200, r_local.text
+    d_local = r_local.json()
+    assert d_local["validated"] is True
+    assert d_local["source"] == "local_deterministic"
+    assert d_local["fallback_note"] is None
+    assert d_local["model"] is None
+    assert "BOUNDED_BY" in d_local["cypher"]
+    assert http_calls["n"] == 0
+
+    # 2. Live external AI configured -> prefers external AI, hides raw vendor/model string
+    monkeypatch.setenv("DECIDER_API_KEY", "test-key-not-real")
+    monkeypatch.setenv("DECIDER_CHAT_URL", "https://ai.example.invalid/chat/completions")
+    monkeypatch.setenv("REASON_MODEL", "private-vendor/secret-chat-model-v9")
+
+    ai_reply = {
+        "status": 200,
+        "content": "MATCH (env:IsolationEnvelope {id: 'ENV-510-02'})-[:BOUNDED_BY]->(v:Valve) RETURN v.tag AS tag, v.role AS role LIMIT 30",
+    }
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        http_calls["n"] += 1
+        resp = MagicMock()
+        resp.status_code = ai_reply["status"]
+        resp.json.return_value = {"choices": [{"message": {"content": ai_reply["content"]}}]}
+        return resp
+
+    monkeypatch.setattr(m.httpx, "post", fake_post)
+
+    r_ext = twin.post(
+        "/api/v1/explore/adhoc-cypher",
+        json={
+            "exercise_id": "EX-DEMO",
+            "question": "List boundary valves for ENV-510-02",
+            "allow_external_ai": True,
+            "allow_local_fallback": True,
+        },
+    )
+    assert r_ext.status_code == 200
+    d_ext = r_ext.json()
+    assert d_ext["validated"] is True
+    assert d_ext["source"] == "external_ai"
+    assert d_ext["fallback_note"] is None
+    assert d_ext["model"] == "external-chat-model"
+    assert "private-vendor" not in json.dumps(d_ext)
+    assert "secret-chat-model" not in json.dumps(d_ext)
+    assert http_calls["n"] == 1
+
+    # 3. Transient external AI outage + allow_local_fallback=True -> falls back cleanly with honest fallback_note
+    ai_reply["status"] = 503
+    r_fb = twin.post(
+        "/api/v1/explore/adhoc-cypher",
+        json={
+            "exercise_id": "EX-DEMO",
+            "question": "List PSVs protecting equipment on 510-PID-002",
+            "allow_external_ai": True,
+            "allow_local_fallback": True,
+        },
+    )
+    assert r_fb.status_code == 200
+    d_fb = r_fb.json()
+    assert d_fb["validated"] is True
+    assert d_fb["source"] == "local_deterministic"
+    assert d_fb["fallback_note"] and "temporarily unavailable" in d_fb["fallback_note"]
+    assert "ReliefValve" in d_fb["cypher"]
+
+    # 4. Unsafe write Cypher returned by external AI must STILL fail closed even with allow_local_fallback=True
+    ai_reply["status"] = 200
+    ai_reply["content"] = "MATCH (n:Equipment) DETACH DELETE n RETURN count(n)"
+    res_unsafe = generate_adhoc_cypher(
+        question="Show equipment on 510-PID-002",
+        allow_external_ai=True,
+        allow_local_fallback=True,
+        ai_cfg=AiClientConfig(
+            api_key="test-key-not-real",
+            chat_url="https://ai.example.invalid/chat/completions",
+            reason_model="private-vendor/secret-chat-model-v9",
+        ),
+    )
+    assert res_unsafe["validated"] is False
+    assert res_unsafe["cypher"] is None
+    assert "private-vendor" not in json.dumps(res_unsafe)
+
+
+def test_frontend_exposes_interactive_text_to_cypher_showcase() -> None:
+    graph_src = (REPO_ROOT / "apps" / "twin" / "frontend" / "src" / "components" / "GraphPanel.tsx").read_text(
+        encoding="utf-8"
+    )
+    api_src = (REPO_ROOT / "apps" / "twin" / "frontend" / "src" / "api.ts").read_text(encoding="utf-8")
+    assert "Text-to-Cypher" in graph_src
+    assert "Run Text-to-Cypher" in graph_src
+    assert "External AI Text-to-Cypher" in graph_src
+    assert "Local Text-to-Cypher (fallback)" in graph_src
+    assert "Read-only syntax checked" in graph_src
+    assert "allow_local_fallback" in api_src

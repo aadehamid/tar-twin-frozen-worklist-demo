@@ -106,7 +106,14 @@ export default function App() {
   const [docsInitReqId, setDocsInitReqId] = useState<string>("");
   const [graphMode, setGraphMode] = useState<NamedQueryId>("equipment_neighborhood");
   const [graphOrigin, setGraphOrigin] = useState<string>("graph");
-  const [adhocCypher, setAdhocCypher] = useState<{ question: string; cypher: string; nonce: number } | null>(null);
+  const [adhocCypher, setAdhocCypher] = useState<{
+    question: string;
+    cypher: string;
+    source: "external_ai" | "local_deterministic" | null;
+    cached: boolean;
+    fallbackNote: string | null;
+    nonce: number;
+  } | null>(null);
   const [adhocLoading, setAdhocLoading] = useState<boolean>(false);
 
   // Native natural-language Explore bar state
@@ -403,12 +410,19 @@ export default function App() {
     try {
       const activeEx = exercises.find((e) => e.id === exerciseId);
       const exAi = activeEx ? Boolean(activeEx.allow_external_ai) : true;
-      const res = await twinApi.adhocCypher(q, exerciseId, exAi);
+      const res = await twinApi.adhocCypher(q, exerciseId, exAi, true);
       if (!res.validated || !res.cypher) {
         setExploreError(res.rejected_reason ?? "Could not generate a validated read-only Cypher query for that question.");
         return;
       }
-      setAdhocCypher({ question: q, cypher: res.cypher, nonce: Date.now() });
+      setAdhocCypher({
+        question: q,
+        cypher: res.cypher,
+        source: res.source ?? null,
+        cached: Boolean(res.cached),
+        fallbackNote: res.fallback_note ?? null,
+        nonce: Date.now(),
+      });
       setGraphOrigin("explore");
       setView("graph");
     } catch (err) {
@@ -748,6 +762,12 @@ export default function App() {
             selectedRequestId={selectedRequestId}
             selectedSheet={activeSheet}
             adhocCypher={adhocCypher}
+            adhocLoading={adhocLoading}
+            adhocError={exploreError}
+            onRunTextToCypher={(q) => {
+              setExploreQuery(q);
+              void handleAdhocAiExplore(q);
+            }}
             onAdhocTagsFound={(tags) => {
               setHighlightedTags(tags);
               if (tags[0]) setSelectedTag(tags[0]);

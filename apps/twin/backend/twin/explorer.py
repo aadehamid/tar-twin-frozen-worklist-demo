@@ -658,7 +658,7 @@ Node labels and key properties:
 - PipingSegment: line_number, fluid_code, area, sheet
 - OffPageConnector: number, sheet, ref_sheet, direction
 - Document: id, filename, title, doc_type, category
-- ScopeItem: request_id (WR-5A-xxxx), title, area, source_group, driver, ript (int 1..25), estimate_hours (int), estimate_cost_usd (int), mandatory (bool), status, match_status
+- ScopeItem: request_id (WR-5A-xxxx), title, area, source_group, driver, ript (int 8..25), mandatory (bool), estimate_hours (int), estimate_cost_usd (int), status, match_status
 - PidSheet: number, title
 - Area: code
 
@@ -780,10 +780,552 @@ def validate_readonly_cypher(raw: str) -> str:
     return normalized
 
 
+_UNSAFE_ENGLISH_RE = re.compile(
+    r"(?:^\s*(?:delete|drop|remove|destroy|wipe|truncate|create|merge|insert|alter|modify|update|detach|set)\b"
+    r"|\b(?:delete|drop|destroy|wipe|truncate|detach)\s+(?:all|every|the|any|nodes?|edges?|relationships?|equipment|valves?|sheets?|graph|database)\b"
+    r"|\b(?:create|merge|insert)\s+(?:a|an|new|\(|node|edge|relationship|fake|equipment)\b"
+    r"|\b(?:DETACH\s+DELETE|DROP\s+INDEX|DROP\s+CONSTRAINT|LOAD\s+CSV|CALL\s+db\.)\b)",
+    re.IGNORECASE,
+)
+_LOCAL_LEAD = r"(?:(?:show|list|find|get)(?:\s+all)?|what(?:\s+(?:is|are))?(?:\s+the)?|which)"
+_LOCAL_SHEET = r"(?P<sheet>510-PID-00[1-5])"
+_LOCAL_ENV = r"(?P<env>ENV-510-0[1-6])"
+_LOCAL_AREA = r"(?P<area>510-[A-G])"
+_LOCAL_EQ = r"(?P<eq>(?:FL|D|P|R|E|H|A|C|K|KT)-51\d{2}[A-Z]?)"
+_LOCAL_VALVE = r"(?P<valve>(?:HV|XV|FV|LV|PV)-5\d{3}[A-Z]?)"
+_LOCAL_PSV = r"(?P<psv>PSV-5\d{3}[A-Z]?)"
+_LOCAL_INST = r"(?P<inst>(?:PT|TT|FT|LT|AT|PI|TI|FI|LI|AI)-5\d{3}[A-Z]?)"
+
+_LOCAL_CLASS_MAP: dict[str, tuple[str, str | None]] = {
+    "exchanger": ("Exchanger", "exchanger"),
+    "exchangers": ("Exchanger", "exchanger"),
+    "reactor": ("Reactor", "reactor"),
+    "reactors": ("Reactor", "reactor"),
+    "column": ("Column", "column"),
+    "columns": ("Column", "column"),
+    "tower": ("Column", "column"),
+    "towers": ("Column", "column"),
+    "heater": ("FiredHeater", "heater"),
+    "heaters": ("FiredHeater", "heater"),
+    "fired heater": ("FiredHeater", "heater"),
+    "fired heaters": ("FiredHeater", "heater"),
+    "furnace": ("FiredHeater", "heater"),
+    "furnaces": ("FiredHeater", "heater"),
+    "air cooler": ("AirCooler", "air_cooler"),
+    "air coolers": ("AirCooler", "air_cooler"),
+    "fin fan": ("AirCooler", "air_cooler"),
+    "fin fans": ("AirCooler", "air_cooler"),
+    "filter": ("Filter", "filter"),
+    "filters": ("Filter", "filter"),
+    "vessel": ("Vessel", "vessel"),
+    "vessels": ("Vessel", "vessel"),
+    "pump": ("RotatingEquipment", "pump"),
+    "pumps": ("RotatingEquipment", "pump"),
+    "compressor": ("RotatingEquipment", "compressor"),
+    "compressors": ("RotatingEquipment", "compressor"),
+    "turbine": ("RotatingEquipment", "turbine"),
+    "turbines": ("RotatingEquipment", "turbine"),
+    "rotating equipment": ("RotatingEquipment", None),
+}
+_LOCAL_CLASS_ALT = "|".join(sorted((re.escape(k) for k in _LOCAL_CLASS_MAP), key=len, reverse=True))
+_LOCAL_CLASS = rf"(?P<cls>{_LOCAL_CLASS_ALT})"
+
+_RIPT_EXACT_PATTERNS: tuple[tuple[re.Pattern[str], str | None], ...] = (
+    # Prefix comparators placed before RIPT (e.g. "below RIPT 15", "above RIPT 20")
+    (re.compile(r"^(?:greater than or equal to|at least)\s+ript(?:\s+score)?\s+(\d+)$", re.IGNORECASE), ">="),
+    (re.compile(r"^(?:less than or equal to|at most)\s+ript(?:\s+score)?\s+(\d+)$", re.IGNORECASE), "<="),
+    (re.compile(r"^(?:greater than|higher than|more than|above|over)\s+ript(?:\s+score)?\s+(\d+)$", re.IGNORECASE), ">"),
+    (re.compile(r"^(?:less than|lower than|fewer than|below|under)\s+ript(?:\s+score)?\s+(\d+)$", re.IGNORECASE), "<"),
+    # Postfix symbolic or word comparators placed after RIPT
+    (re.compile(r"^ript(?:\s+score)?\s*(>=|=>|<=|=<|>|<|=)\s*(\d+)$", re.IGNORECASE), None),
+    (re.compile(r"^ript(?:\s+score)?\s+(?:is\s+)?(?:greater than or equal to|at least|of at least)\s+(\d+)$", re.IGNORECASE), ">="),
+    (re.compile(r"^ript(?:\s+score)?\s+(?:is\s+)?(?:less than or equal to|at most|of at most)\s+(\d+)$", re.IGNORECASE), "<="),
+    (re.compile(r"^ript(?:\s+score)?\s+(?:is\s+)?(?:greater than|higher than|more than|above|over)\s+(\d+)$", re.IGNORECASE), ">"),
+    (re.compile(r"^ript(?:\s+score)?\s+(?:is\s+)?(?:less than|lower than|fewer than|below|under)\s+(\d+)$", re.IGNORECASE), "<"),
+    (re.compile(r"^ript(?:\s+score)?(?:\s+of)?\s+(\d+)\s*(?:\+|or higher|or more|or above|and up|and above|and higher)$", re.IGNORECASE), ">="),
+    (re.compile(r"^ript(?:\s+score)?(?:\s+of)?\s+(\d+)\s*(?:or lower|or less|or fewer|or below|and down|and below)$", re.IGNORECASE), "<="),
+    (re.compile(r"^ript(?:\s+score)?\s+(?:is|equals?|equal to|of)\s+(\d+)$", re.IGNORECASE), "="),
+    (re.compile(r"^ript(?:\s+score)?\s+(\d+)$", re.IGNORECASE), "="),
+    (re.compile(r"^high[- ]ript$", re.IGNORECASE), "HIGH"),
+)
+
+_RIPT_CLAUSE_CAPTURE = (
+    r"(?:"
+    r"(?:greater than or equal to|less than or equal to|at least|at most|greater than|higher than|more than|above|over|less than|lower than|fewer than|below|under)\s+ript(?:\s+score)?\s+\d+"
+    r"|ript(?:\s+score)?\s*(?:>=|=>|<=|=<|>|<|=)\s*\d+"
+    r"|ript(?:\s+score)?\s+(?:is\s+)?(?:greater than or equal to|less than or equal to|at least|of at least|at most|of at most|greater than|higher than|more than|above|over|less than|lower than|fewer than|below|under|is|equals?|equal to|of)\s+\d+"
+    r"|ript(?:\s+score)?(?:\s+of)?\s+\d+\s*(?:\+|or higher|or more|or above|and up|and above|and higher|or lower|or less|or fewer|or below|and down|and below)"
+    r"|ript(?:\s+score)?\s+\d+"
+    r"|high[- ]ript"
+    r")"
+)
+
+_SCOPE_TARGET = (
+    rf"(?:(?:isolation\s+envelope\s+)?{_LOCAL_ENV}"
+    rf"|(?:area\s+)?{_LOCAL_AREA}"
+    rf"|(?:p&id\s+)?(?:sheet\s+)?{_LOCAL_SHEET}"
+    rf"|{_LOCAL_EQ})"
+)
+
+_VALVE_ROLE = r"(?:(?P<vrole>boundary|block|isolation|control)\s+)"
+
+_RULE_VALVE_ENV = re.compile(
+    rf"^{_LOCAL_LEAD}\s+{_VALVE_ROLE}?valves?(?:\s+(?:on|in|for|of)\s+(?:isolation\s+envelope\s+)?{_LOCAL_ENV})?$",
+    re.IGNORECASE,
+)
+_RULE_VALVE_SHEET = re.compile(
+    rf"^{_LOCAL_LEAD}\s+{_VALVE_ROLE}?valves?\s+(?:on|in|for)\s+(?:p&id\s+)?(?:sheet\s+)?{_LOCAL_SHEET}$",
+    re.IGNORECASE,
+)
+_RULE_VALVE_AREA = re.compile(
+    rf"^{_LOCAL_LEAD}\s+{_VALVE_ROLE}?valves?\s+(?:in|for)\s+(?:area\s+)?{_LOCAL_AREA}$",
+    re.IGNORECASE,
+)
+_RULE_VALVE_TAG = re.compile(rf"^{_LOCAL_LEAD}\s+(?:valve\s+)?{_LOCAL_VALVE}$", re.IGNORECASE)
+
+_RULE_OPC_CONNECT = re.compile(
+    rf"^{_LOCAL_LEAD}\s+(?:p&id\s+)?sheets?\s+(?:that\s+)?connect(?:ing)?\s+to\s+(?:sheet\s+)?{_LOCAL_SHEET}(?:\s+via\s+off[- ]page\s+connectors?)?$",
+    re.IGNORECASE,
+)
+_RULE_OPC_LIST = re.compile(
+    rf"^{_LOCAL_LEAD}\s+(?:p&id\s+)?off[- ]page\s+(?:links?|connectors?)(?:\s+(?:for|on|from)\s+(?:sheet\s+)?{_LOCAL_SHEET})?$",
+    re.IGNORECASE,
+)
+
+_RULE_PSV = re.compile(
+    rf"^{_LOCAL_LEAD}\s+(?:psvs?|relief\s+valves?)(?:\s+protecting\s+equipment)?"
+    rf"(?:\s+(?:on|in|for)\s+{_SCOPE_TARGET})?$",
+    re.IGNORECASE,
+)
+_RULE_PSV_TAG = re.compile(rf"^{_LOCAL_LEAD}\s+(?:(?:psv|relief\s+valve)\s+)?{_LOCAL_PSV}$", re.IGNORECASE)
+
+_RULE_INST = re.compile(
+    rf"^{_LOCAL_LEAD}\s+instruments?(?:\s+measuring(?:\s+equipment)?)?"
+    rf"(?:\s+(?:(?:on|in|for)\s+)?{_SCOPE_TARGET})?$",
+    re.IGNORECASE,
+)
+_RULE_INST_TAG = re.compile(rf"^{_LOCAL_LEAD}\s+(?:instrument\s+)?{_LOCAL_INST}$", re.IGNORECASE)
+
+_RULE_DOC = re.compile(
+    rf"^{_LOCAL_LEAD}\s+(?:supporting\s+)?documents?"
+    rf"(?:\s+(?:referencing|reference|linked\s+to|for|on)\s+(?:(?:p&id\s+)?(?:sheet\s+)?{_LOCAL_SHEET}|{_LOCAL_EQ}|{_LOCAL_VALVE}|{_LOCAL_PSV}|{_LOCAL_INST}))?$",
+    re.IGNORECASE,
+)
+
+_MAND_PRE = r"(?P<mand_pre>mandatory|discretionary|non[- ]mandatory)"
+_MAND_POST = r"(?:that\s+are\s+(?P<mand_post>not\s+mandatory|mandatory|discretionary)|(?P<mand_without>without\s+(?:the\s+)?mandatory(?:\s+flag)?))"
+
+_RULE_SCOPE = re.compile(
+    rf"^{_LOCAL_LEAD}\s+(?:{_MAND_PRE}\s+)?(?:work\s+requests?|scope(?:\s+items?)?|jobs?)"
+    rf"(?:\s+{_MAND_POST})?"
+    rf"(?:\s+(?:with\s+)?(?P<ript1>{_RIPT_CLAUSE_CAPTURE}))?"
+    rf"(?:\s+(?:that\s+are\s+(?P<mand_mid>not\s+mandatory|mandatory|discretionary)))?"
+    rf"(?:\s+(?:in|inside|on|for)\s+{_SCOPE_TARGET})?"
+    rf"(?:\s+(?:with\s+)?(?P<ript2>{_RIPT_CLAUSE_CAPTURE}))?$",
+    re.IGNORECASE,
+)
+_RULE_SCOPE_SAMPLE5 = re.compile(
+    rf"^which\s+(?:unit\s+5a\s+)?equipment(?:\s+tags?)?\s+(?:in|inside)\s+(?:isolation\s+envelope\s+)?{_LOCAL_ENV}"
+    rf"\s+have\s+(?:{_MAND_PRE}\s+)?(?:work\s+requests?|scope(?:\s+items?)?|jobs?)"
+    rf"(?:\s+(?:with\s+)?(?P<ript1>{_RIPT_CLAUSE_CAPTURE}))?$",
+    re.IGNORECASE,
+)
+
+_RULE_ENV_SPAN = re.compile(
+    rf"^{_LOCAL_LEAD}\s+(?:isolation\s+)?envelopes?\s+(?:that\s+)?(?:span|spanning)\s+(?:p&id\s+)?(?:sheet\s+)?{_LOCAL_SHEET}$",
+    re.IGNORECASE,
+)
+_RULE_ENV_CONTAINS = re.compile(
+    rf"^{_LOCAL_LEAD}\s+(?:isolation\s+)?envelopes?\s+(?:that\s+)?(?:contain|containing)\s+(?:the\s+)?(?:{_LOCAL_EQ}|{_LOCAL_CLASS})$",
+    re.IGNORECASE,
+)
+_RULE_ENV_ALL = re.compile(
+    rf"^{_LOCAL_LEAD}\s+(?:isolation\s+)?envelopes?(?:\s+in\s+unit\s+5a)?$",
+    re.IGNORECASE,
+)
+
+_RULE_EQ_LIST = re.compile(
+    rf"^{_LOCAL_LEAD}\s+(?:unit\s+5a\s+)?(?:equipment(?:\s+tags?)?|{_LOCAL_CLASS})"
+    rf"(?:\s+(?:is\s+)?(?:in|inside|on|for)\s+(?:(?:isolation\s+envelope\s+)?{_LOCAL_ENV}|(?:p&id\s+)?(?:sheet\s+)?{_LOCAL_SHEET}|(?:area\s+)?{_LOCAL_AREA}|unit\s+5a))?$",
+    re.IGNORECASE,
+)
+_RULE_EQ_TAG = re.compile(rf"^{_LOCAL_LEAD}\s+(?:equipment\s+)?{_LOCAL_EQ}$", re.IGNORECASE)
+
+
+def _parse_ript_clause(clause: str | None) -> tuple[str, int] | None:
+    """Parse a grammar-matched RIPT clause into (comparator, threshold)."""
+    if not clause:
+        return None
+    text = re.sub(r"\s+", " ", clause.strip())
+    for pat, fixed_op in _RIPT_EXACT_PATTERNS:
+        m = pat.fullmatch(text)
+        if m:
+            if fixed_op == "HIGH":
+                return ">=", 20
+            if fixed_op is None:
+                raw_op = m.group(1)
+                op = ">=" if raw_op == "=>" else ("<=" if raw_op == "=<" else raw_op)
+                return op, int(m.group(2))
+            return fixed_op, int(m.group(1))
+    return None
+
+
+def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | None]:
+    """Deterministically translate supported Unit 5A TAR English questions into read-only openCypher.
+
+    Uses strict full-string anchored grammars so every word in the question is accounted for;
+    any mutation request, unsupported qualifier, negation, or compound phrasing fails closed.
+    """
+    q = (question or "").strip()
+    if len(q) < 3:
+        return None, "Question must be at least 3 characters."
+    if _UNSAFE_ENGLISH_RE.search(q):
+        return None, "Write or mutation requests are blocked. Text-to-Cypher only runs read-only queries."
+
+    norm = re.sub(r"\s+", " ", q).rstrip("?.!").strip()
+    cypher: str | None = None
+
+    if m := _RULE_OPC_CONNECT.fullmatch(norm):
+        sheet = m.group("sheet").upper()
+        cypher = (
+            f'MATCH (sh:PidSheet {{number: "{sheet}"}})-[r:CONNECTS_TO_SHEET]->(peer:PidSheet) '
+            f"RETURN sh.number AS from_sheet, r.via_opc AS opc, r.direction AS direction, "
+            f"peer.number AS to_sheet, peer.title AS peer_title ORDER BY peer.number LIMIT 50"
+        )
+    elif m := _RULE_OPC_LIST.fullmatch(norm):
+        sheet = m.group("sheet").upper() if m.group("sheet") else None
+        if sheet:
+            cypher = (
+                f'MATCH (sh:PidSheet {{number: "{sheet}"}})-[r:CONNECTS_TO_SHEET]->(peer:PidSheet) '
+                f"RETURN sh.number AS from_sheet, r.via_opc AS opc, r.direction AS direction, "
+                f"peer.number AS to_sheet, peer.title AS peer_title ORDER BY peer.number LIMIT 50"
+            )
+        else:
+            cypher = (
+                "MATCH (sh:PidSheet)-[r:CONNECTS_TO_SHEET]->(peer:PidSheet) "
+                "RETURN sh.number AS from_sheet, r.via_opc AS opc, r.direction AS direction, "
+                "peer.number AS to_sheet ORDER BY sh.number, peer.number LIMIT 50"
+            )
+    elif m := _RULE_DOC.fullmatch(norm):
+        sheet = m.group("sheet").upper() if m.group("sheet") else None
+        target_tag = (m.group("eq") or m.group("valve") or m.group("psv") or m.group("inst") or "").upper() or None
+        if sheet:
+            cypher = (
+                f'MATCH (d:Document)-[:DOCUMENTS_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
+                f"RETURN d.id AS doc_id, d.doc_type AS doc_type, d.title AS title, sh.number AS sheet ORDER BY d.id LIMIT 50"
+            )
+        elif target_tag:
+            cypher = (
+                f'MATCH (d:Document)-[:DOCUMENTS_ASSET]->(a {{tag: "{target_tag}"}}) '
+                f"RETURN d.id AS doc_id, d.doc_type AS doc_type, d.title AS title, a.tag AS tag ORDER BY d.id LIMIT 50"
+            )
+        else:
+            cypher = (
+                "MATCH (d:Document)-[:DOCUMENTS_SHEET]->(sh:PidSheet) "
+                "RETURN d.id AS doc_id, d.doc_type AS doc_type, d.title AS title, sh.number AS sheet "
+                "ORDER BY d.id, sh.number LIMIT 50"
+            )
+    elif m := _RULE_PSV_TAG.fullmatch(norm):
+        psv = m.group("psv").upper()
+        cypher = (
+            f'MATCH (p:ReliefValve {{tag: "{psv}"}}) '
+            f"OPTIONAL MATCH (p)-[:PROTECTS]->(e:Equipment) "
+            f"RETURN p.tag AS psv_tag, e.tag AS tag, p.area AS area, p.sheet AS sheet LIMIT 50"
+        )
+    elif m := _RULE_PSV.fullmatch(norm):
+        env = m.group("env").upper() if m.group("env") else None
+        sheet = m.group("sheet").upper() if m.group("sheet") else None
+        area = m.group("area").upper() if m.group("area") else None
+        eq = m.group("eq").upper() if m.group("eq") else None
+        if env:
+            cypher = (
+                f'MATCH (env:IsolationEnvelope {{id: "{env}"}})-[:CONTAINS]->(e:Equipment)<-[:PROTECTS]-(p:ReliefValve) '
+                f"RETURN env.id AS envelope, p.tag AS psv_tag, e.tag AS tag, p.sheet AS sheet ORDER BY p.tag LIMIT 50"
+            )
+        elif sheet:
+            cypher = (
+                f'MATCH (p:ReliefValve)-[:PROTECTS]->(e:Equipment)-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
+                f"RETURN p.tag AS psv_tag, e.tag AS tag, e.area AS area, sh.number AS sheet ORDER BY p.tag LIMIT 50"
+            )
+        elif eq:
+            cypher = (
+                f'MATCH (p:ReliefValve)-[:PROTECTS]->(e:Equipment {{tag: "{eq}"}}) '
+                f"RETURN p.tag AS psv_tag, e.tag AS tag, p.sheet AS sheet ORDER BY p.tag LIMIT 50"
+            )
+        elif area:
+            cypher = (
+                f'MATCH (p:ReliefValve)-[:PROTECTS]->(e:Equipment) WHERE e.area = "{area}" '
+                f"RETURN p.tag AS psv_tag, e.tag AS tag, e.area AS area, p.sheet AS sheet ORDER BY p.tag LIMIT 50"
+            )
+        else:
+            cypher = (
+                "MATCH (p:ReliefValve)-[:PROTECTS]->(e:Equipment) "
+                "RETURN p.tag AS psv_tag, e.tag AS tag, e.area AS area, p.sheet AS sheet ORDER BY p.tag LIMIT 50"
+            )
+    elif m := _RULE_INST_TAG.fullmatch(norm):
+        inst = m.group("inst").upper()
+        cypher = (
+            f'MATCH (i:Instrument {{tag: "{inst}"}}) '
+            f"OPTIONAL MATCH (i)-[:MEASURES]->(e:Equipment) "
+            f"RETURN i.tag AS instrument_tag, i.instrument_type AS type, e.tag AS tag, i.sheet AS sheet LIMIT 50"
+        )
+    elif m := _RULE_INST.fullmatch(norm):
+        env = m.group("env").upper() if m.group("env") else None
+        sheet = m.group("sheet").upper() if m.group("sheet") else None
+        area = m.group("area").upper() if m.group("area") else None
+        eq = m.group("eq").upper() if m.group("eq") else None
+        if env:
+            cypher = (
+                f'MATCH (env:IsolationEnvelope {{id: "{env}"}})-[:CONTAINS]->(e:Equipment)<-[:MEASURES]-(i:Instrument) '
+                f"RETURN env.id AS envelope, i.tag AS instrument_tag, i.instrument_type AS type, e.tag AS tag, i.sheet AS sheet ORDER BY i.tag LIMIT 50"
+            )
+        elif eq:
+            cypher = (
+                f'MATCH (i:Instrument)-[:MEASURES]->(e:Equipment {{tag: "{eq}"}}) '
+                f"RETURN i.tag AS instrument_tag, i.instrument_type AS type, e.tag AS tag, i.sheet AS sheet ORDER BY i.tag LIMIT 50"
+            )
+        elif sheet:
+            cypher = (
+                f'MATCH (i:Instrument)-[:MEASURES]->(e:Equipment)-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
+                f"RETURN i.tag AS instrument_tag, i.instrument_type AS type, e.tag AS tag, sh.number AS sheet ORDER BY i.tag LIMIT 50"
+            )
+        elif area:
+            cypher = (
+                f'MATCH (i:Instrument)-[:MEASURES]->(e:Equipment) WHERE e.area = "{area}" '
+                f"RETURN i.tag AS instrument_tag, i.instrument_type AS type, e.tag AS tag, i.sheet AS sheet ORDER BY i.tag LIMIT 50"
+            )
+        else:
+            cypher = (
+                "MATCH (i:Instrument)-[:MEASURES]->(e:Equipment) "
+                "RETURN i.tag AS instrument_tag, i.instrument_type AS type, e.tag AS tag, i.sheet AS sheet ORDER BY i.tag LIMIT 50"
+            )
+    elif m := _RULE_VALVE_TAG.fullmatch(norm):
+        valve = m.group("valve").upper()
+        cypher = (
+            f'MATCH (v:Valve {{tag: "{valve}"}}) '
+            f"OPTIONAL MATCH (env:IsolationEnvelope)-[:BOUNDED_BY]->(v) "
+            f"RETURN v.tag AS tag, v.role AS role, v.area AS area, v.sheet AS sheet, env.id AS envelope LIMIT 50"
+        )
+    elif m := _RULE_VALVE_ENV.fullmatch(norm):
+        vrole = (m.group("vrole") or "").lower() or None
+        env = m.group("env").upper() if m.group("env") else None
+        if env:
+            if vrole == "control":
+                return None, "Isolation envelopes are bounded by block valves, not control valves."
+            v_label = "BlockValve" if vrole == "block" else "Valve"
+            cypher = (
+                f'MATCH (env:IsolationEnvelope {{id: "{env}"}})-[:BOUNDED_BY]->(v:{v_label}) '
+                f"RETURN env.id AS envelope, v.tag AS tag, v.role AS role, v.sheet AS sheet ORDER BY v.tag LIMIT 50"
+            )
+        elif vrole in {"boundary", "isolation"}:
+            cypher = (
+                "MATCH (env:IsolationEnvelope)-[:BOUNDED_BY]->(v:Valve) "
+                "RETURN env.id AS envelope, v.tag AS tag, v.role AS role, v.sheet AS sheet ORDER BY env.id, v.tag LIMIT 50"
+            )
+        elif vrole == "block":
+            cypher = (
+                "MATCH (v:BlockValve) "
+                "RETURN v.tag AS tag, v.role AS role, v.area AS area, v.sheet AS sheet ORDER BY v.tag LIMIT 50"
+            )
+        elif vrole == "control":
+            cypher = (
+                'MATCH (v:Valve) WHERE v.role = "control" '
+                "RETURN v.tag AS tag, v.role AS role, v.area AS area, v.sheet AS sheet ORDER BY v.tag LIMIT 50"
+            )
+        else:
+            cypher = (
+                "MATCH (v:Valve) "
+                "RETURN v.tag AS tag, v.role AS role, v.area AS area, v.sheet AS sheet ORDER BY v.tag LIMIT 50"
+            )
+    elif m := _RULE_VALVE_SHEET.fullmatch(norm):
+        vrole = (m.group("vrole") or "").lower() or None
+        sheet = m.group("sheet").upper()
+        if vrole in {"boundary", "isolation"}:
+            cypher = (
+                f'MATCH (env:IsolationEnvelope)-[:BOUNDED_BY]->(v:Valve)-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
+                f"RETURN env.id AS envelope, v.tag AS tag, v.role AS role, sh.number AS sheet ORDER BY v.tag LIMIT 50"
+            )
+        elif vrole == "block":
+            cypher = (
+                f'MATCH (v:BlockValve)-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
+                f"RETURN v.tag AS tag, v.role AS role, v.area AS area, sh.number AS sheet ORDER BY v.tag LIMIT 50"
+            )
+        elif vrole == "control":
+            cypher = (
+                f'MATCH (v:Valve)-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) WHERE v.role = "control" '
+                f"RETURN v.tag AS tag, v.role AS role, v.area AS area, sh.number AS sheet ORDER BY v.tag LIMIT 50"
+            )
+        else:
+            cypher = (
+                f'MATCH (v:Valve)-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
+                f"RETURN v.tag AS tag, v.role AS role, v.area AS area, sh.number AS sheet ORDER BY v.tag LIMIT 50"
+            )
+    elif m := _RULE_VALVE_AREA.fullmatch(norm):
+        vrole = (m.group("vrole") or "").lower() or None
+        area = m.group("area").upper()
+        if vrole in {"boundary", "isolation"}:
+            cypher = (
+                f'MATCH (env:IsolationEnvelope)-[:BOUNDED_BY]->(v:Valve) WHERE v.area = "{area}" '
+                f"RETURN env.id AS envelope, v.tag AS tag, v.role AS role, v.area AS area, v.sheet AS sheet ORDER BY v.tag LIMIT 50"
+            )
+        elif vrole == "block":
+            cypher = (
+                f'MATCH (v:BlockValve) WHERE v.area = "{area}" '
+                f"RETURN v.tag AS tag, v.role AS role, v.area AS area, v.sheet AS sheet ORDER BY v.tag LIMIT 50"
+            )
+        elif vrole == "control":
+            cypher = (
+                f'MATCH (v:Valve) WHERE v.area = "{area}" AND v.role = "control" '
+                f"RETURN v.tag AS tag, v.role AS role, v.area AS area, v.sheet AS sheet ORDER BY v.tag LIMIT 50"
+            )
+        else:
+            cypher = (
+                f'MATCH (v:Valve) WHERE v.area = "{area}" '
+                f"RETURN v.tag AS tag, v.role AS role, v.area AS area, v.sheet AS sheet ORDER BY v.tag LIMIT 50"
+            )
+    elif (m := _RULE_SCOPE_SAMPLE5.fullmatch(norm)) or (m := _RULE_SCOPE.fullmatch(norm)):
+        gd = m.groupdict()
+        mand_tokens = [v for k in ("mand_pre", "mand_post", "mand_without", "mand_mid") if (v := gd.get(k))]
+        if len(mand_tokens) > 1:
+            return None, "Local Text-to-Cypher supports at most one mandatory/discretionary qualifier per query."
+        ript_tokens = [v for k in ("ript1", "ript2") if (v := gd.get(k))]
+        if len(ript_tokens) > 1:
+            return None, "Compound RIPT ranges require an external AI chat endpoint."
+
+        preds: list[str] = []
+        if mand_tokens:
+            mt = mand_tokens[0].lower()
+            if "mandatory" in mt and not any(neg in mt for neg in ("not", "non", "without")):
+                preds.append("s.mandatory = true")
+            else:
+                preds.append("s.mandatory = false")
+        if ript_tokens:
+            parsed_ript = _parse_ript_clause(ript_tokens[0])
+            if parsed_ript is None:
+                return None, "Could not parse the RIPT filter locally. Use a phrasing such as 'RIPT >= 20'."
+            op, val = parsed_ript
+            preds.append(f"s.ript {op} {val}")
+
+        env = gd["env"].upper() if gd.get("env") else None
+        area = gd["area"].upper() if gd.get("area") else None
+        sheet = gd["sheet"].upper() if gd.get("sheet") else None
+        eq = gd["eq"].upper() if gd.get("eq") else None
+        if area:
+            preds.insert(0, f'e.area = "{area}"')
+        where_clause = f" WHERE {' AND '.join(preds)}" if preds else ""
+
+        if env:
+            cypher = (
+                f'MATCH (env:IsolationEnvelope {{id: "{env}"}})-[:CONTAINS]->(e:Equipment)<-[:RESOLVES_TO]-(s:ScopeItem)'
+                f"{where_clause} "
+                f"RETURN env.id AS envelope, e.tag AS tag, s.request_id AS request_id, s.title AS title, "
+                f"s.mandatory AS mandatory, s.ript AS ript, s.estimate_cost_usd AS cost_usd ORDER BY s.ript DESC LIMIT 50"
+            )
+        elif eq:
+            cypher = (
+                f'MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e:Equipment {{tag: "{eq}"}})'
+                f"{where_clause} "
+                f"RETURN s.request_id AS request_id, e.tag AS tag, s.title AS title, s.mandatory AS mandatory, "
+                f"s.ript AS ript, s.estimate_hours AS hours, s.estimate_cost_usd AS cost_usd ORDER BY s.ript DESC LIMIT 50"
+            )
+        elif area:
+            cypher = (
+                f"MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e:Equipment){where_clause} "
+                f"RETURN s.request_id AS request_id, e.tag AS tag, e.area AS area, s.title AS title, "
+                f"s.mandatory AS mandatory, s.ript AS ript, s.estimate_cost_usd AS cost_usd ORDER BY s.ript DESC LIMIT 50"
+            )
+        elif sheet:
+            cypher = (
+                f'MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e:Equipment)-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}})'
+                f"{where_clause} "
+                f"RETURN s.request_id AS request_id, e.tag AS tag, sh.number AS sheet, s.title AS title, "
+                f"s.mandatory AS mandatory, s.ript AS ript ORDER BY s.ript DESC LIMIT 50"
+            )
+        else:
+            cypher = (
+                f"MATCH (s:ScopeItem)-[:RESOLVES_TO]->(e:Equipment){where_clause} "
+                f"RETURN s.request_id AS request_id, e.tag AS tag, s.title AS title, s.mandatory AS mandatory, "
+                f"s.ript AS ript, s.estimate_cost_usd AS cost_usd ORDER BY s.ript DESC LIMIT 50"
+            )
+    elif m := _RULE_ENV_SPAN.fullmatch(norm):
+        sheet = m.group("sheet").upper()
+        cypher = (
+            f'MATCH (env:IsolationEnvelope)-[:SPANS_SHEET]->(sh:PidSheet {{number: "{sheet}"}}) '
+            f"RETURN env.id AS envelope, env.name AS name, sh.number AS sheet ORDER BY env.id LIMIT 50"
+        )
+    elif m := _RULE_ENV_CONTAINS.fullmatch(norm):
+        eq = m.group("eq").upper() if m.group("eq") else None
+        cls_raw = m.group("cls").lower() if m.group("cls") else None
+        if eq:
+            cypher = (
+                f'MATCH (env:IsolationEnvelope)-[:CONTAINS]->(e:Equipment {{tag: "{eq}"}}) '
+                f"RETURN env.id AS envelope, env.name AS name, e.tag AS tag, e.sheet AS sheet ORDER BY env.id LIMIT 50"
+            )
+        elif cls_raw:
+            cls_label, eq_class = _LOCAL_CLASS_MAP[cls_raw]
+            cls_where = f' WHERE e.equipment_class = "{eq_class}"' if eq_class else ""
+            cypher = (
+                f"MATCH (env:IsolationEnvelope)-[:CONTAINS]->(e:{cls_label}){cls_where} "
+                f"RETURN env.id AS envelope, env.name AS name, e.tag AS tag, e.sheet AS sheet ORDER BY env.id, e.tag LIMIT 50"
+            )
+    elif _RULE_ENV_ALL.fullmatch(norm):
+        cypher = (
+            "MATCH (env:IsolationEnvelope)-[:SPANS_SHEET]->(sh:PidSheet) "
+            "RETURN env.id AS envelope, env.name AS name, sh.number AS sheet ORDER BY env.id, sh.number LIMIT 50"
+        )
+    elif m := _RULE_EQ_TAG.fullmatch(norm):
+        eq = m.group("eq").upper()
+        cypher = (
+            f'MATCH (e:Equipment {{tag: "{eq}"}})-[:ON_SHEET]->(sh:PidSheet) '
+            f"OPTIONAL MATCH (env:IsolationEnvelope)-[:CONTAINS]->(e) "
+            f"RETURN e.tag AS tag, e.description AS description, e.area AS area, sh.number AS sheet, env.id AS envelope LIMIT 50"
+        )
+    elif m := _RULE_EQ_LIST.fullmatch(norm):
+        cls_raw = m.group("cls").lower() if m.group("cls") else None
+        eq_label, eq_class = _LOCAL_CLASS_MAP[cls_raw] if cls_raw else ("Equipment", None)
+        cls_where = f' WHERE e.equipment_class = "{eq_class}"' if eq_class else ""
+        env = m.group("env").upper() if m.group("env") else None
+        sheet = m.group("sheet").upper() if m.group("sheet") else None
+        area = m.group("area").upper() if m.group("area") else None
+        if env:
+            cypher = (
+                f'MATCH (env:IsolationEnvelope {{id: "{env}"}})-[:CONTAINS]->(e:{eq_label}){cls_where} '
+                f"RETURN env.id AS envelope, e.tag AS tag, e.description AS description, e.sheet AS sheet ORDER BY e.tag LIMIT 50"
+            )
+        elif sheet:
+            cypher = (
+                f'MATCH (e:{eq_label})-[:ON_SHEET]->(sh:PidSheet {{number: "{sheet}"}}){cls_where} '
+                f"RETURN e.tag AS tag, e.description AS description, e.area AS area, sh.number AS sheet ORDER BY e.tag LIMIT 50"
+            )
+        elif area:
+            cypher = (
+                f'MATCH (e:{eq_label} {{area: "{area}"}}){cls_where} '
+                f"RETURN e.tag AS tag, e.description AS description, e.area AS area, e.sheet AS sheet ORDER BY e.tag LIMIT 50"
+            )
+        else:
+            cypher = (
+                f"MATCH (e:{eq_label}){cls_where} "
+                f"RETURN e.tag AS tag, e.description AS description, e.area AS area, e.sheet AS sheet ORDER BY e.tag LIMIT 50"
+            )
+
+    if cypher is None:
+        return None, (
+            "Local Text-to-Cypher only translates standard single-filter Unit 5A patterns "
+            "(for example, boundary valves on ENV-510-02, PSVs or documents on 510-PID-002, "
+            "or mandatory/RIPT work requests in an envelope or area). "
+            "For broader free-form questions, enable an external AI chat endpoint."
+        )
+    try:
+        return validate_readonly_cypher(cypher), None
+    except ValueError as exc:
+        return None, f"Generated query failed read-only safety validation: {exc}"
+
+
 def generate_adhoc_cypher(
     *,
     question: str,
     allow_external_ai: bool,
+    allow_local_fallback: bool = False,
     ai_cfg: AiClientConfig | None = None,
 ) -> dict[str, Any]:
     """Translate a plain-English TAR question into a strictly validated read-only Cypher query for browser Relate WASM."""
@@ -791,12 +1333,43 @@ def generate_adhoc_cypher(
     if len(q_clean) < 3:
         raise ValueError("Question must be at least 3 characters.")
 
+    def _local_result(fallback_note: str | None = None) -> dict[str, Any]:
+        local_cypher, local_err = translate_text_to_cypher_local(q_clean)
+        if local_cypher:
+            return {
+                "question": q_clean,
+                "cypher": local_cypher,
+                "validated": True,
+                "ai_required": False,
+                "cached": False,
+                "source": "local_deterministic",
+                "fallback_note": fallback_note,
+                "execution_target": "browser_relate_wasm",
+                "model": None,
+                "rejected_reason": None,
+            }
+        return {
+            "question": q_clean,
+            "cypher": None,
+            "validated": False,
+            "ai_required": False,
+            "source": None,
+            "fallback_note": fallback_note,
+            "execution_target": "browser_relate_wasm",
+            "model": None,
+            "rejected_reason": local_err or fallback_note,
+        }
+
     if not allow_external_ai:
+        if allow_local_fallback:
+            return _local_result()
         return {
             "question": q_clean,
             "cypher": None,
             "validated": False,
             "ai_required": True,
+            "source": None,
+            "fallback_note": None,
             "execution_target": "browser_relate_wasm",
             "model": None,
             "rejected_reason": "External AI is disabled for this scenario. Enable external AI in TAR Controls or use the built-in quick queries.",
@@ -804,11 +1377,15 @@ def generate_adhoc_cypher(
 
     cfg = ai_cfg or AiClientConfig.from_env()
     if not cfg.api_key or not cfg.chat_url or not cfg.reason_model:
+        if allow_local_fallback:
+            return _local_result()
         return {
             "question": q_clean,
             "cypher": None,
             "validated": False,
             "ai_required": True,
+            "source": None,
+            "fallback_note": None,
             "execution_target": "browser_relate_wasm",
             "model": None,
             "rejected_reason": "External AI chat endpoint is not fully configured (requires DECIDER_API_KEY, DECIDER_CHAT_URL, and REASON_MODEL).",
@@ -835,13 +1412,17 @@ def generate_adhoc_cypher(
         cache_result=False,  # Only cache AFTER strict read-only validation succeeds!
     )
     if not raw_text:
+        if allow_local_fallback:
+            return _local_result("External AI was temporarily unavailable; used the local deterministic translator.")
         return {
             "question": q_clean,
             "cypher": None,
             "validated": False,
             "ai_required": False,
+            "source": None,
+            "fallback_note": None,
             "execution_target": "browser_relate_wasm",
-            "model": cfg.reason_model,
+            "model": "external-chat-model",
             "rejected_reason": "External AI did not return a query (transient error or rate limit).",
         }
 
@@ -853,8 +1434,10 @@ def generate_adhoc_cypher(
             "cypher": None,
             "validated": False,
             "ai_required": False,
+            "source": None,
+            "fallback_note": None,
             "execution_target": "browser_relate_wasm",
-            "model": cfg.reason_model,
+            "model": "external-chat-model",
             "rejected_reason": f"Generated query failed read-only safety validation: {exc}",
         }
 
@@ -867,8 +1450,10 @@ def generate_adhoc_cypher(
         "validated": True,
         "ai_required": False,
         "cached": from_cache,
+        "source": "external_ai",
+        "fallback_note": None,
         "execution_target": "browser_relate_wasm",
-        "model": cfg.reason_model,
+        "model": "external-chat-model",
         "rejected_reason": None,
     }
 

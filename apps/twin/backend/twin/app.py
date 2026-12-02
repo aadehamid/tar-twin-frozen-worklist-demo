@@ -111,6 +111,7 @@ class AdhocCypherPayload(BaseModel):
     exercise_id: str = "EX-DEMO"
     question: str = Field(min_length=3, max_length=400)
     allow_external_ai: bool = False
+    allow_local_fallback: bool = False
 
 
 class GraphExplainPayload(BaseModel):
@@ -741,6 +742,7 @@ def create_app(
             return generate_adhoc_cypher(
                 question=body.question,
                 allow_external_ai=effective_ai,
+                allow_local_fallback=body.allow_local_fallback,
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
