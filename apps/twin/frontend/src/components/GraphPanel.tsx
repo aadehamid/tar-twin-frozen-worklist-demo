@@ -1570,7 +1570,7 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
                 position: "fixed",
                 inset: 0,
                 zIndex: 900,
-                background: "#07101f",
+                background: "#141518",
                 padding: "1rem",
                 display: "flex",
                 flexDirection: "column",
@@ -1653,7 +1653,7 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
             aria-label="Interactive Neo4j NVL plant graph"
             style={{
               position: "relative",
-              background: "#0b1525",
+              background: "#18191b",
               borderRadius: 6,
               overflow: "hidden",
               ...(fullScreen ? { flex: 1, height: "auto", minHeight: 420 } : {}),
