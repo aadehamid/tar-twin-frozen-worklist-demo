@@ -187,6 +187,80 @@ export function validateReadonlyCypher(raw: string): string {
   return normalized;
 }
 
+export interface NodeNeighborRow {
+  target_key: string;
+  target_labels: string[];
+  rel_type: string;
+  direction: "out" | "in";
+  tag?: string | null;
+  id?: string | null;
+  number?: string | null;
+  request_id?: string | null;
+  sub_tag?: string | null;
+  code?: string | null;
+}
+
+export interface NodeNeighborsResult {
+  neighbors: NodeNeighborRow[];
+  truncatedOut: boolean;
+  truncatedIn: boolean;
+  limitPerDirection: number;
+}
+
+export const EXPAND_DIRECTION_LIMIT = 30;
+// Admits real piping-segment inch marks (e.g. pipe:8"-P-5101-15A1); parameter is JSON-bound, never interpolated
+export const NODE_KEY_RE = /^[A-Za-z0-9_.:/"-]{1,120}$/;
+
+const EXPAND_OUT_CYPHER =
+  "MATCH (n {key: $node_key})-[r]->(m) " +
+  "WHERE NOT m:PlotPosition AND NOT m:PlotPlanMeta " +
+  "RETURN m.key AS target_key, labels(m) AS target_labels, type(r) AS rel_type, " +
+  "m.tag AS tag, m.id AS id, m.number AS number, m.request_id AS request_id, m.sub_tag AS sub_tag, m.code AS code " +
+  `LIMIT ${EXPAND_DIRECTION_LIMIT + 1}`;
+
+const EXPAND_IN_CYPHER =
+  "MATCH (m)-[r]->(n {key: $node_key}) " +
+  "WHERE NOT m:PlotPosition AND NOT m:PlotPlanMeta " +
+  "RETURN m.key AS target_key, labels(m) AS target_labels, type(r) AS rel_type, " +
+  "m.tag AS tag, m.id AS id, m.number AS number, m.request_id AS request_id, m.sub_tag AS sub_tag, m.code AS code " +
+  `LIMIT ${EXPAND_DIRECTION_LIMIT + 1}`;
+
+export function runNodeNeighborsQuery(
+  db: { execute: (cypher: string, params: string | null) => string },
+  nodeKey: string
+): NodeNeighborsResult {
+  if (typeof nodeKey !== "string" || !NODE_KEY_RE.test(nodeKey)) {
+    throw new Error("Invalid node_key parameter for neighbor expansion");
+  }
+  const paramJson = JSON.stringify({ node_key: nodeKey });
+  const runDir = (cypher: string, direction: "out" | "in"): { rows: NodeNeighborRow[]; truncated: boolean } => {
+    const parsed = JSON.parse(db.execute(cypher, paramJson)) as {
+      error?: string | null;
+      rows?: Omit<NodeNeighborRow, "direction">[];
+    };
+    if (parsed.error != null) {
+      throw new Error(`expand_node (${direction}): ${parsed.error}`);
+    }
+    const rawRows = parsed.rows ?? [];
+    const truncated = rawRows.length > EXPAND_DIRECTION_LIMIT;
+    const valid = rawRows
+      .slice(0, EXPAND_DIRECTION_LIMIT)
+      .filter((r) => typeof r.target_key === "string" && r.target_key.length > 0);
+    return {
+      rows: valid.map((r) => ({ ...r, direction })),
+      truncated,
+    };
+  };
+  const outDir = runDir(EXPAND_OUT_CYPHER, "out");
+  const inDir = runDir(EXPAND_IN_CYPHER, "in");
+  return {
+    neighbors: [...outDir.rows, ...inDir.rows],
+    truncatedOut: outDir.truncated,
+    truncatedIn: inDir.truncated,
+    limitPerDirection: EXPAND_DIRECTION_LIMIT,
+  };
+}
+
 export function runAdhocReadonlyQuery(
   db: { execute: (cypher: string, params: string | null) => string },
   rawCypher: string

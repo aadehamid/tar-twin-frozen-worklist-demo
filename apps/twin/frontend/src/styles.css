@@ -657,13 +657,77 @@ button:focus-visible {
   font-weight: 700 !important;
 }
 
-/* Graph Panel (Relate WASM + Cytoscape) */
+/* Graph Panel (Relate WASM + Neo4j NVL) */
 .cytoscape-canvas {
   width: 100%;
   height: 500px;
   background: var(--bg-inset);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
+}
+
+.nvl-graph-canvas {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+
+.nvl-graph-canvas:active {
+  cursor: grabbing;
+}
+
+.nvl-zoom-dock {
+  position: absolute;
+  right: 0.65rem;
+  bottom: 0.65rem;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border-radius: 8px;
+  background: rgba(7, 16, 31, 0.88);
+  border: 1px solid var(--border-subtle);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  touch-action: manipulation;
+}
+
+.nvl-zoom-btn {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0 0.5rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: #13233d;
+  color: var(--ink-primary);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nvl-zoom-btn:hover {
+  border-color: #38bdf8;
+  background: #1b3154;
+}
+
+.nvl-zoom-btn-text {
+  font-size: var(--text-xs);
+  padding: 0 0.6rem;
+}
+
+.nvl-zoom-readout {
+  min-width: 44px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--ink-secondary);
+  padding: 0 0.15rem;
 }
 
 .cypher-code {

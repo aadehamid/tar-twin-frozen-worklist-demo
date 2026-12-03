@@ -41,7 +41,7 @@ The demo can show one "wave 2" screen that previews 31-f3 with fixed data, clear
 | IMPACT Web UI | Where planners and source groups raise and edit work requests, and the TA manager runs the challenge, DRB and freeze | React, TypeScript, Vite, Tailwind, shadcn/ui, TanStack Router and Query | IMPACT Web screens |
 | CMMS / TLM module | Equipment master: tag, description, class, functional location, area, status | Module inside the IMPACT Web service with its own schema and API prefix | Maximo or JDE, plus TLM |
 | Twin API | Plant graph, scope mirror, matching, envelopes, clusters, cut line, baseline, KPIs | FastAPI, Neo4j Python driver, pyDEXPI | The twin platform |
-| Twin UI | Plot plan, P&ID viewer, graph panel, match review, cut line, baseline and KPIs | React, same front-end stack, SVG and d3-zoom for the plot plan, Cytoscape.js for graph drawing, Relate WASM for the in-browser graph | The twin front end |
+| Twin UI | Plot plan, P&ID viewer, graph panel, match review, cut line, baseline and KPIs | React, same front-end stack, SVG and d3-zoom for the plot plan, Neo4j NVL (`@neo4j-nvl/react`) for interactive graph drawing (pan, scroll/pinch zoom, zoom dock, double-click/tap node expansion), Relate WASM for the in-browser graph | The twin front end |
 | Ingest jobs | DEXPI to Neo4j load, IMPACT Web and CMMS sync, browser graph export | Python, run by the twin service's scheduler or by CLI | Databricks jobs |
 | AI matcher | Proposes tags for hard matches with a reason and cited evidence | Configurable external AI client (optional) | A client-approved LLM endpoint |
 
@@ -222,7 +222,7 @@ Built to look like an enterprise system of record, plain and dense, so it reads 
 
 - **Plot plan.** Unit 5A in 2D, with areas, equipment footprints and job markers. Layers for match status, clusters, cut line and changes after freeze.
 - **P&ID viewer.** DEXPI sheets as SVG, with the selected job's equipment and envelope boundary valves highlighted.
-- **Graph panel.** Relate in the browser, Cytoscape.js drawing and the Cypher text.
+- **Graph panel.** Relate in the browser, Neo4j NVL interactive graph drawing (pan, scroll/pinch zoom, zoom controls, double-click/tap 1-hop neighbor expansion), and the Cypher text.
 - **Mapping trace.** Pick any IMPACT Web request and see each step from raw text to equipment (section 5.4). The plot plan, P&ID and graph panel highlight the result together. A side-by-side mode shows the IMPACT Web record on the left and the twin equipment on the right.
 - **Match review.** The queue with method, confidence, candidate probabilities, the evidence fact and the AI summary when available, plus accept, reject and pick-another actions. Match rate by area and source group.
 - **Matching lab.** Steps through one request showing what code did and what the AI did, in different colours, and compares code only, code then AI, and AI on everything against the answer key. See [matching-showcase.md](matching-showcase.md).
