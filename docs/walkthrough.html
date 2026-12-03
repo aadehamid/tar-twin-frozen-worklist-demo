@@ -374,7 +374,7 @@
             </div>
             <div class="mini-card">
               <h4>Unit 5A Digital Twin (<code>/twin/</code>)</h4>
-              <p>Reads from IMPACT Web (read-only by default) and adds tag resolution, interactive 2D plant layout, linked ISA 5.1 P&amp;ID sheets, plant graph exploration, duplicate/bundle detection, live what-if cut lines, and baseline KPIs.</p>
+              <p>Reads from IMPACT Web (with delegated write-through ON by default, toggleable OFF in IMPACT Web for strict read-only mode) and adds tag resolution, interactive 2D plant layout, linked ISA 5.1 P&amp;ID sheets, plant graph exploration, dynamic duplicate/bundle detection, cut-line ranking preview, and baseline KPIs.</p>
             </div>
           </div>
 
@@ -472,7 +472,7 @@
                   <td><code>31-f4</code></td>
                   <td>Detect cross-discipline duplicates and bundle shared scaffold, isolation, and crane access</td>
                   <td><span class="badge badge-built">Release 1 built</span></td>
-                  <td>Twin <strong>Clusters &amp; cut line</strong> (<code>DUP-01</code>..<code>09</code>, <code>16</code> clusters)</td>
+                  <td>Twin <strong>Clusters &amp; cut line</strong> (<code>DUP-01</code>..<code>12</code> at initial sync, <code>16</code> clusters)</td>
                 </tr>
                 <tr data-status="built">
                   <td><code>31-f5</code></td>
@@ -541,7 +541,7 @@
             <li><strong>Review queue:</strong> Supports Fit-to-Frame, Challenge, and DRB decisions. DRB Members recommend; the TAR Manager records final Accept or Defer.</li>
             <li><strong>Stale-decision protection (<code>Needs re-review</code>):</strong> Editing a work request after a decision bumps its version and automatically flags <code>Needs re-review</code> in IMPACT Web's Review queue so unreviewed scope changes cannot slip into freeze.</li>
             <li><strong>Freeze work list (<code>FRZ-EX-DEMO-V1</code>):</strong> Locks the baseline snapshot and closes direct pre-freeze edits.</li>
-            <li><strong>Change requests &amp; Twin write-through:</strong> Post-freeze discoveries enter as pending Change Requests (<code>CR-5A-*</code>). <strong>Twin write-through defaults to OFF</strong>, keeping the Twin strictly read-only unless explicitly toggled ON by Admin in <strong>TAR Controls</strong> or by <code>M. Turnaround</code> via the IMPACT Web top-bar toggle. Delegated submission from the Twin requires <code>J. Planner</code> (or Admin).</li>
+            <li><strong>Change requests &amp; Twin write-through:</strong> Post-freeze discoveries enter as pending Change Requests (<code>CR-5A-*</code>). <strong>Twin write-through defaults to ON</strong>, letting <code>J. Planner</code> (or Admin) submit prefilled pending Change Requests from the Twin through IMPACT Web's own handler. Admin in <strong>TAR Controls</strong> or <code>M. Turnaround</code> via the IMPACT Web top-bar toggle can switch it OFF at any time to show strict read-only fallback.</li>
           </ul>
 
           <h3>What TAR Controls actions actually do</h3>
@@ -639,10 +639,10 @@
         </section>
 
         <section id="ch6" class="chapter">
-          <h2>6. Digital Twin Part 3: Shared-Setup Clusters, Duplicates &amp; Live What-If Cut Line</h2>
+          <h2>6. Digital Twin Part 3: Shared-Setup Clusters, Duplicates &amp; Cut-Line Ranking Preview</h2>
           <ul>
-            <li><strong>Duplicate pairs (<code>9</code>, starting with <code>DUP-01</code>):</strong> Flags overlapping discipline submissions on the same equipment so duplicate hours are removed before freeze.</li>
-            <li><strong>Shared-setup clusters (<code>16</code>: <code>6</code> isolation, <code>7</code> scaffold, <code>3</code> access):</strong> Groups co-located jobs that can share setup work. Planners click <strong>Confirm</strong> or <strong>Reject</strong> with rationale notes; <strong>only planner-confirmed bundles credit <code>confirmed_shared_hours_saved</code> into Baseline &amp; KPIs</strong>.</li>
+            <li><strong>Duplicate pairs (<code>12</code> at initial sync, starting with <code>DUP-01</code>):</strong> Detected dynamically from overlapping cross-discipline submissions on the same equipment tag (updating live as ambiguous tags are resolved in <strong>Review</strong>) so duplicate hours are removed before freeze.</li>
+            <li><strong>Shared-setup clusters (<code>16</code>: <code>6</code> isolation, <code>7</code> scaffold, <code>3</code> access):</strong> Computed dynamically from DEXPI isolation envelopes, 2D plot-plan equipment coordinates (<code>&lt;= 14 m</code> proximity), and heavy-lift crane bays so newly added work requests join clusters automatically. Planners click <strong>Confirm</strong> or <strong>Reject</strong> with rationale notes; <strong>only planner-confirmed bundles credit <code>confirmed_shared_hours_saved</code> into Baseline &amp; KPIs</strong>.</li>
           </ul>
 
           <div class="callout callout-accent">
@@ -650,7 +650,7 @@
             <ul>
               <li><strong>Above the line = IN scope</strong> (funded and included in the turnaround baseline).</li>
               <li><strong>Below the line = OUT of scope</strong> (deferred to next turnaround or online execution).</li>
-              <li><strong>Ranking order:</strong> (1) Mandatory floor first (safety, regulatory, integrity, and 2025 Lookback expiry locks) -&gt; (2) Highest RIPT risk score (<code>8..25</code>) -&gt; (3) Lowest direct cost or hours per RIPT point -&gt; (4) Shared setup counted <strong>once</strong> per active candidate cluster regardless of <code>validation_status</code> (planner confirmation gates <code>Baseline &amp; KPIs</code> savings separately).</li>
+              <li><strong>Ranking order:</strong> (1) Mandatory floor first (safety, regulatory, integrity, and 2025 Lookback expiry locks) -&gt; (2) Highest RIPT risk score (<code>8..25</code>) -&gt; (3) Lowest direct cost or hours per RIPT point -&gt; (4) IMPACT Web keeps each work request's lump-sum estimate unchanged; the Twin counts shared setup <strong>once</strong> per active candidate cluster (with cluster-level pro-rata allocation across included jobs) regardless of <code>validation_status</code> (planner confirmation gates <code>Baseline &amp; KPIs</code> savings separately).</li>
             </ul>
           </div>
 
@@ -658,7 +658,7 @@
             Slide the budget target (<code>$10M</code> Infeasible -&gt; <code>$16M</code> Feasible -&gt; <code>$20M</code> -&gt; <code>$22M</code>) or switch to <strong>Man-hours</strong> mode to expose craft bottlenecks. Force-excluding <code>WR-5A-0001</code> triggers live <strong>critical-path</strong> and <strong>mandatory override</strong> warnings; force-excluding a lookback-linked request such as <code>WR-5A-0157</code> (<code>TR-510-01</code> clamp on <code>510-P-0412</code>) triggers the <strong>2025 Lookback repair expiry</strong> warning. Click <strong>Save cut-line option</strong> and <strong>Color cut line on plot plan</strong> to project the cut line onto the 2D layout.
           </p>
           <p class="callout">
-            <strong>Preview scope note (<code>31-f3</code> / <code>31-d8</code>):</strong> Set-level budget and man-hour what-if modeling is a <strong>Beyond Release 1 preview</strong> showing target-state DRB decision support ahead of standardized Phase 3 Norms estimates.
+            <strong>Preview scope note (<code>31-f3</code> / <code>31-d8</code>):</strong> The cut-line toggles provide a <strong>scope ranking and shared-setup preview</strong> (recalculating cut-line totals, bundled setup savings, craft utilization, and knock-on warnings) without re-estimating individual job Norms ahead of Phase 3 Norms estimates.
           </p>
         </section>
 

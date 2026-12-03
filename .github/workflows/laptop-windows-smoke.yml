@@ -169,9 +169,9 @@ jobs:
           assert s_me == 200 and me["email"] == "j.planner@demo.local" and me["is_admin"] is False
           assert req("http://127.0.0.1:8000/impactweb/api/v1/admin/activity")[0] == 403
 
-          # 3. Read-only default + live Neo4j sync + bundle validation + Pilot Measures + P6/EPCC context
+          # 3. Write-through default ON + live Neo4j sync + bundle validation + Pilot Measures + P6/EPCC context
           s_ex, ex_txt = req("http://127.0.0.1:8000/impactweb/api/v1/exercises/EX-DEMO")
-          assert s_ex == 200 and json.loads(ex_txt)["twin_write_through"] is False
+          assert s_ex == 200 and json.loads(ex_txt)["twin_write_through"] is True
           assert req("http://127.0.0.1:8000/twin/api/v1/sync?exercise_id=EX-DEMO", method="POST")[0] == 200
 
           s_cl, cl_txt = req("http://127.0.0.1:8000/twin/api/v1/clusters?exercise_id=EX-DEMO")
@@ -188,7 +188,7 @@ jobs:
 
           s_kpi, kpi_txt = req("http://127.0.0.1:8000/twin/api/v1/kpis?exercise_id=EX-DEMO")
           kpi = json.loads(kpi_txt)
-          assert s_kpi == 200 and kpi["twin_write_through"] is False
+          assert s_kpi == 200 and kpi["twin_write_through"] is True
           assert kpi["confirmed_shared_hours_saved"] == int(first["shared_hours"])
 
           s_ctx, ctx_txt = req("http://127.0.0.1:8000/twin/api/v1/plant/equipment/E-5101B/context?exercise_id=EX-DEMO")

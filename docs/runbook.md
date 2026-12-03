@@ -414,7 +414,7 @@ Open `http://127.0.0.1:8000/twin/` (or `https://tar-frozen-work-list.exe.xyz/twi
 4. **Matching Lab** shows the side-by-side deterministic vs AI decision example with 7-step mapping trace.
 5. **Clusters & Cut Line** lists shared-setup bundles with planner validation and interactive what-if budget controls.
 6. **Baseline & KPIs** shows match-rate readiness separately from freeze status and displays unvalidated value labels clearly.
-7. **TAR Controls** confirms `twin_write_through` is **OFF** (read-only Release One default) unless you plan to demonstrate delegated raising after freeze.
+7. **TAR Controls** confirms `twin_write_through` is **ON** by default (and can be toggled **OFF** anytime to demonstrate strict Release One read-only fallback).
 
 ### Step 4: Run the scripted post-freeze late-scope simulation (local laptop only)
 
@@ -524,4 +524,4 @@ When replaying older workshop notes against `TAR-5A-2028`, use this 1-to-1 mappi
 - [docs/hosting.md](hosting.md): exe.dev architecture, 4 GB memory budget, threat model, and validation gates.
 - [docs/scenario-spec.md](scenario-spec.md): Unit 5A equipment, planted problems, and 11-minute demo walkthrough.
 - [docs/interactive-planning.md](interactive-planning.md): role matrix, workshop clock, injects, and 3-hour facilitator agenda.
-- [docs/decisions.md](decisions.md): recorded architecture choices (D1 to D18).
+- [docs/decisions.md](decisions.md): recorded architecture choices (D1 to D19).

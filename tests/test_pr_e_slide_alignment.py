@@ -166,25 +166,35 @@ def test_asset_context_includes_synthetic_p6_schedule_and_epcc_cost_history(
     assert isinstance(epcc["variance_pct"], float)
 
 
-def test_twin_write_through_defaults_to_false_for_release_one_read_only_alignment(
+def test_twin_write_through_defaults_to_true_with_read_only_toggle_off(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """Both EX-DEMO and newly created exercises default twin_write_through to False (read-only) until switched on."""
-    iw, twin = _make_stack(tmp_path, monkeypatch, name="readonly_default.db")
+    """Both EX-DEMO and newly created exercises default twin_write_through to True and can be toggled False for read-only mode."""
+    iw, twin = _make_stack(tmp_path, monkeypatch, name="writethrough_default.db")
     fac_hdr = _login(iw, "facilitator@demo.local")
 
     ex_demo = iw.get("/api/v1/exercises/EX-DEMO", headers=fac_hdr).json()
-    assert ex_demo["twin_write_through"] is False
+    assert ex_demo["twin_write_through"] is True
 
     r_new = iw.post(
         "/api/v1/exercises",
-        json={"id": "EX-RO-NEW", "name": "Read-Only Default Test", "mode": "planning"},
+        json={"id": "EX-WT-NEW", "name": "Write-Through Default Test", "mode": "planning"},
         headers=fac_hdr,
     )
     assert r_new.status_code == 201, r_new.text
-    assert r_new.json()["twin_write_through"] is False
+    assert r_new.json()["twin_write_through"] is True
 
     assert twin.post("/api/v1/sync?exercise_id=EX-DEMO").status_code == 200
+    assert twin.get("/api/v1/kpis?exercise_id=EX-DEMO").json()["twin_write_through"] is True
+    assert twin.get("/api/v1/change-requests/prefill?tag=C-5101&exercise_id=EX-DEMO").json()["twin_write_through"] is True
+
+    # Switching OFF updates KPIs and prefill immediately to demonstrate read-only fallback
+    r_off = iw.patch(
+        "/api/v1/exercises/EX-DEMO/write-through",
+        json={"twin_write_through": False},
+        headers=fac_hdr,
+    )
+    assert r_off.status_code == 200 and r_off.json()["twin_write_through"] is False
     assert twin.get("/api/v1/kpis?exercise_id=EX-DEMO").json()["twin_write_through"] is False
     assert twin.get("/api/v1/change-requests/prefill?tag=C-5101&exercise_id=EX-DEMO").json()["twin_write_through"] is False
 
@@ -354,10 +364,10 @@ def test_bundle_validation_rejects_missing_stale_epoch_and_unresynced_reset_in_p
     assert kpi_no_iw["confirmed_shared_hours_saved"] == 0
 
 
-def test_existing_database_with_write_through_true_migrates_once_to_false_and_preserves_later_toggle(
+def test_existing_database_with_write_through_false_migrates_once_to_true_and_preserves_later_toggle(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """Upgrading a pre-existing DB where EX-DEMO had twin_write_through=True migrates once to False without clobbering later explicit toggles."""
+    """Upgrading a pre-existing DB migrates EX-DEMO once to True, preserves custom exercises explicitly set OFF, and preserves later toggles."""
     import sqlite3
 
     monkeypatch.setenv("AUTH_MODE", "local")
@@ -366,22 +376,31 @@ def test_existing_database_with_write_through_true_migrates_once_to_false_and_pr
     monkeypatch.setenv("FACILITATOR_EMAILS", "facilitator@demo.local")
     db_path = tmp_path / "upgrade_wt.db"
 
-    # Initial boot creates schema and seeds EX-DEMO
-    create_impactweb_app(
+    # Initial boot creates schema and seeds EX-DEMO; facilitator creates a custom exercise explicitly set OFF
+    app_v1 = create_impactweb_app(
         database_url=f"sqlite:///{db_path}",
         scenario_dir=REPO_ROOT / "data" / "scenario",
         auth_mode="local",
         jwt_secret="jwt-pr-e-mig",
         edge_auth_secret="edge-pr-e-mig",
     )
-    # Simulate a pre-upgrade DB that had EX-DEMO with twin_write_through=1 and no migration record
+    iw1 = TestClient(app_v1)
+    fac_hdr = _login(iw1, "facilitator@demo.local")
+    r_cust = iw1.post(
+        "/api/v1/exercises",
+        json={"id": "EX-CUSTOM-OFF", "name": "Deliberately Read-Only", "mode": "planning", "twin_write_through": False},
+        headers=fac_hdr,
+    )
+    assert r_cust.status_code == 201 and r_cust.json()["twin_write_through"] is False
+
+    # Simulate a pre-upgrade DB where EX-DEMO had twin_write_through=0 and the new migration has not yet run
     conn = sqlite3.connect(db_path)
-    conn.execute("UPDATE exercise SET twin_write_through = 1 WHERE id = 'EX-DEMO'")
-    conn.execute("DELETE FROM schema_migration")
+    conn.execute("UPDATE exercise SET twin_write_through = 0 WHERE id = 'EX-DEMO'")
+    conn.execute("DELETE FROM schema_migration WHERE id = '2026-12-03-default-ex-demo-twin-write-through-true'")
     conn.commit()
     conn.close()
 
-    # First startup after upgrade migrates EX-DEMO to False
+    # First startup after upgrade migrates EX-DEMO to True while preserving EX-CUSTOM-OFF as False
     app_v2 = create_impactweb_app(
         database_url=f"sqlite:///{db_path}",
         scenario_dir=REPO_ROOT / "data" / "scenario",
@@ -390,14 +409,14 @@ def test_existing_database_with_write_through_true_migrates_once_to_false_and_pr
         edge_auth_secret="edge-pr-e-mig",
     )
     iw2 = TestClient(app_v2)
-    fac_hdr = _login(iw2, "facilitator@demo.local")
-    assert iw2.get("/api/v1/exercises/EX-DEMO", headers=fac_hdr).json()["twin_write_through"] is False
+    assert iw2.get("/api/v1/exercises/EX-DEMO", headers=fac_hdr).json()["twin_write_through"] is True
+    assert iw2.get("/api/v1/exercises/EX-CUSTOM-OFF", headers=fac_hdr).json()["twin_write_through"] is False
 
-    # Facilitator explicitly enables write-through; subsequent restart MUST preserve True
+    # Facilitator explicitly disables write-through on EX-DEMO; subsequent restart MUST preserve False
     assert (
         iw2.patch(
             "/api/v1/exercises/EX-DEMO/write-through",
-            json={"twin_write_through": True},
+            json={"twin_write_through": False},
             headers=fac_hdr,
         ).status_code
         == 200
@@ -410,4 +429,5 @@ def test_existing_database_with_write_through_true_migrates_once_to_false_and_pr
         edge_auth_secret="edge-pr-e-mig",
     )
     iw3 = TestClient(app_v3)
-    assert iw3.get("/api/v1/exercises/EX-DEMO", headers=fac_hdr).json()["twin_write_through"] is True
+    assert iw3.get("/api/v1/exercises/EX-DEMO", headers=fac_hdr).json()["twin_write_through"] is False
+    assert iw3.get("/api/v1/exercises/EX-CUSTOM-OFF", headers=fac_hdr).json()["twin_write_through"] is False

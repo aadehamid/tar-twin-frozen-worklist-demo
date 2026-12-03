@@ -184,11 +184,11 @@ def test_impactweb_all_frontend_interactions(tmp_path: Path):
             page.get_by_text("marked approved.").wait_for()
             page.screenshot(path=str(screenshot_dir / "impactweb-changes.png"))
 
-            # 9. Toggle twin write-through on and back off (defaults off per D4)
-            page.get_by_role("button", name="Turn on").click()
-            page.get_by_text("Twin write-through switch is now on.").wait_for()
+            # 9. Toggle twin write-through off and back on (defaults on per D9)
             page.get_by_role("button", name="Turn off").click()
             page.get_by_text("Twin write-through switch is now off.").wait_for()
+            page.get_by_role("button", name="Turn on").click()
+            page.get_by_text("Twin write-through switch is now on.").wait_for()
 
             # 9b. Supporting documents viewer drawer
             page.get_by_role("button", name="Documents", exact=True).click()

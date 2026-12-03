@@ -340,7 +340,10 @@ def test_clusters_and_cut_line_endpoint(tmp_path: Path):
     assert len(cl["scaffold_clusters"]) == 7
     assert len(cl["isolation_clusters"]) == 6
     assert len(cl["access_clusters"]) == 3
-    assert len(cl["duplicate_pairs"]) == 9
+    assert len(cl["duplicate_pairs"]) == 12
+    assert all(c.get("computed_from") == "dexpi_isolation_envelopes" for c in cl["isolation_clusters"])
+    assert all(c.get("computed_from") == "plot_plan_proximity" for c in cl["scaffold_clusters"])
+    assert all(c.get("computed_from") == "plot_plan_heavy_lift_bay" for c in cl["access_clusters"])
 
     # Budget at $22M target is feasible or reports exact shortfall if mandatory > budget
     cut22 = twin.post("/api/v1/cut-line/evaluate", json={"exercise_id": "EX-DEMO", "budget_usd": 22_000_000}).json()
@@ -501,7 +504,7 @@ def test_natural_language_twin_explorer_safe_read_only_intents(tmp_path: Path):
     r_dup = twin.post("/api/v1/explore/query", json={"exercise_id": "EX-DEMO", "query": "Show all duplicate work requests"})
     assert r_dup.status_code == 200
     assert r_dup.json()["intent"] == "duplicates"
-    assert len(r_dup.json()["rows"]) == 9
+    assert len(r_dup.json()["rows"]) == 12
 
     # 3. Cut-line budget what-if
     r_cut = twin.post("/api/v1/explore/query", json={"exercise_id": "EX-DEMO", "query": "What drops below a $20M cut line?"})
@@ -600,3 +603,258 @@ def test_live_neo4j_sync_scope_persistence_and_restart_recovery():
         assert "WR-5A-0147" in cypher and "RESOLVES_TO" in cypher
     finally:
         store2.close()
+
+
+def test_dynamic_clusters_computed_without_answer_key_and_include_new_requests(tmp_path: Path):
+    """Clusters and duplicates compute strictly from DEXPI envelopes, 2D plot plan, and live scope items (never clusters-and-duplicates.json)."""
+    import json
+    import shutil
+
+    _ensure_paths()
+    from twin.clusters import compute_clusters_and_duplicates
+
+    # 1. Copy only plant geometry/envelopes/equipment into a temp scenario_dir with NO clusters-and-duplicates.json
+    no_key_dir = tmp_path / "scenario_no_key"
+    no_key_dir.mkdir()
+    for fname in ("isolation-envelopes.json", "plot-plan.json", "equipment-master.json"):
+        shutil.copy2(SCENARIO_DIR / fname, no_key_dir / fname)
+    assert not (no_key_dir / "clusters-and-duplicates.json").exists()
+
+    # Sync 200 live work requests through the real pipeline
+    iw, twin = _make_pair(tmp_path)
+    assert twin.post("/api/v1/sync?exercise_id=EX-DEMO").status_code == 200
+    scope_items = twin.get("/api/v1/scope-items?exercise_id=EX-DEMO").json()
+    assert len(scope_items) == 200
+
+    computed = compute_clusters_and_duplicates(scope_items=scope_items, scenario_dir=no_key_dir)
+    assert len(computed["isolation_clusters"]) == 6
+    assert len(computed["scaffold_clusters"]) == 7
+    assert len(computed["access_clusters"]) == 3
+    assert len(computed["duplicate_pairs"]) == 12
+
+    # Verify every answer-key cluster tag group is reproduced dynamically AND pin exact physical shared hours/costs
+    answer_key = json.loads((SCENARIO_DIR / "clusters-and-duplicates.json").read_text(encoding="utf-8"))
+    for key_field in ("isolation_clusters", "scaffold_clusters", "access_clusters"):
+        expected_tag_sets = {frozenset(c["equipment_tags"]) for c in answer_key[key_field]}
+        computed_tag_sets = {frozenset(c["equipment_tags"]) for c in computed[key_field]}
+        assert computed_tag_sets == expected_tag_sets, f"Mismatch for {key_field}: {computed_tag_sets} vs {expected_tag_sets}"
+
+    expected_scaf_hours = {
+        "CL-SCAF-510-B-R-5101": 1440,
+        "CL-SCAF-510-C-E-5101A": 1270,
+        "CL-SCAF-510-D-H-5101": 890,
+        "CL-SCAF-510-E-A-5101": 980,
+        "CL-SCAF-510-E-D-5102": 740,
+        "CL-SCAF-510-F-C-5102": 780,
+        "CL-SCAF-510-G-C-5101": 990,
+    }
+    assert {c["id"]: c["shared_hours"] for c in computed["scaffold_clusters"]} == expected_scaf_hours
+    assert all(c["shared_cost_usd"] == c["shared_hours"] * 195 for c in computed["scaffold_clusters"])
+
+    expected_acc_hours = {
+        "CL-ACC-510-B": 1380,
+        "CL-ACC-510-C": 1620,
+        "CL-ACC-510-F": 940,
+    }
+    assert {c["id"]: c["shared_hours"] for c in computed["access_clusters"]} == expected_acc_hours
+    assert all(c["shared_cost_usd"] == c["shared_hours"] * 275 for c in computed["access_clusters"])
+
+    expected_iso_hours = {c["id"]: c["shared_hours"] for c in answer_key["isolation_clusters"]}
+    assert {c["id"]: c["shared_hours"] for c in computed["isolation_clusters"]} == expected_iso_hours
+    assert all(c["shared_cost_usd"] == c["shared_hours"] * 225 for c in computed["isolation_clusters"])
+
+    # Before tag review, the 7 already-tagged benchmark pairs are detected; resolving the 3 ambiguous items
+    # (WR-5A-0015 wrong-unit E-4101B -> E-5101B, and WR-5A-0042/0043 area 510-D general -> H-5101)
+    # dynamically surfaces ALL 9 planted benchmark duplicate pairs with zero reads of clusters-and-duplicates.json
+    # AND keeps every physical cluster ID and shared_hours identical (zero drift across review!).
+    expected_dup_pairs = {frozenset(p["request_ids"]) for p in answer_key["duplicate_pairs"]}
+    computed_dup_pairs = {frozenset(p["request_ids"]) for p in computed["duplicate_pairs"]}
+    assert len(expected_dup_pairs & computed_dup_pairs) == 7
+
+    resolved_items = [dict(it) for it in scope_items]
+    for it in resolved_items:
+        if it["request_id"] == "WR-5A-0015":
+            it["resolved_tag"] = "E-5101B"
+        elif it["request_id"] in {"WR-5A-0042", "WR-5A-0043"}:
+            it["resolved_tag"] = "H-5101"
+    computed_after_review = compute_clusters_and_duplicates(scope_items=resolved_items, scenario_dir=no_key_dir)
+    computed_after_dup_pairs = {frozenset(p["request_ids"]) for p in computed_after_review["duplicate_pairs"]}
+    assert expected_dup_pairs.issubset(computed_after_dup_pairs)
+    assert {c["id"]: c["shared_hours"] for c in computed_after_review["scaffold_clusters"]} == expected_scaf_hours
+    assert {c["id"]: c["shared_hours"] for c in computed_after_review["access_clusters"]} == expected_acc_hours
+
+    # 2. Confirm a scaffold bundle (CL-SCAF-510-D-H-5101), then add two live work requests:
+    #    - one on E-5101B (joins isolation, scaffold, and access clusters)
+    #    - one heavy scaffolder job (+600 h) on C-5102 (proves location-keyed IDs never renumber and stored
+    #      planner confirmation stays pinned to H-5101 with identical confirmed_shared_hours_saved!)
+    login = iw.post("/api/v1/auth/login", json={"email": "j.planner@demo.local", "password": "demo-pass-2028"})
+    planner_hdr = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    r_val = twin.post(
+        "/api/v1/clusters/CL-SCAF-510-D-H-5101/validate?exercise_id=EX-DEMO",
+        json={"decision": "confirm", "note": "Verified heater deck scaffold"},
+        headers=planner_hdr,
+    )
+    assert r_val.status_code == 200 and r_val.json()["validation_status"] == "confirmed"
+    assert twin.get("/api/v1/kpis?exercise_id=EX-DEMO").json()["confirmed_shared_hours_saved"] == 890
+
+    r_new = iw.post(
+        "/api/v1/work-requests",
+        json={
+            "exercise_id": "EX-DEMO",
+            "title": "E-5101B LIVE ADD: CHANNEL NOZZLE WELD REPAIR",
+            "description": "Live dynamic cluster membership test on E-5101B.",
+            "equipment_text": "E-5101B",
+            "category": "Exchanger bundle work",
+            "work_type_label": "BundlePull",
+            "driver": "reliability",
+            "source_group": "fixed_equipment",
+            "area": "510-C",
+            "ript_score": 18,
+            "mandatory": False,
+            "requires_downtime": True,
+            "estimate_hours_by_craft": {
+                "boilermaker": 140,
+                "pipefitter": 80,
+                "scaffolder": 160,
+                "crane_rigging": 120,
+            },
+        },
+        headers=planner_hdr,
+    )
+    assert r_new.status_code == 201, r_new.text
+    new_rid = r_new.json()["id"]
+
+    r_c5102 = iw.post(
+        "/api/v1/work-requests",
+        json={
+            "exercise_id": "EX-DEMO",
+            "title": "C-5102 HEAVY SCAFFOLD DECK EXTENSION",
+            "description": "Tests stable cluster IDs when C-5102 scaffolder hours increase sharply.",
+            "equipment_text": "C-5102",
+            "category": "Columns and vessels",
+            "work_type_label": "TrayInspection",
+            "driver": "reliability",
+            "source_group": "fixed_equipment",
+            "area": "510-F",
+            "ript_score": 15,
+            "mandatory": False,
+            "requires_downtime": True,
+            "estimate_hours_by_craft": {
+                "boilermaker": 120,
+                "scaffolder": 600,
+            },
+        },
+        headers=planner_hdr,
+    )
+    assert r_c5102.status_code == 201, r_c5102.text
+
+    assert twin.post("/api/v1/sync?exercise_id=EX-DEMO").status_code == 200
+    cl_after = twin.get("/api/v1/clusters?exercise_id=EX-DEMO").json()
+
+    env2 = next(c for c in cl_after["isolation_clusters"] if c["id"] == "ENV-510-02")
+    scaf_510c = next(c for c in cl_after["scaffold_clusters"] if c["id"] == "CL-SCAF-510-C-E-5101A")
+    acc_510c = next(c for c in cl_after["access_clusters"] if c["id"] == "CL-ACC-510-C")
+    assert new_rid in env2["request_ids"]
+    assert new_rid in scaf_510c["request_ids"]
+    assert new_rid in acc_510c["request_ids"]
+
+    # Stable location-keyed IDs and unchanged physical hours preserve planner confirmation on H-5101
+    assert {c["id"]: c["shared_hours"] for c in cl_after["scaffold_clusters"]} == expected_scaf_hours
+    scaf_h5101 = next(c for c in cl_after["scaffold_clusters"] if c["id"] == "CL-SCAF-510-D-H-5101")
+    scaf_c5102 = next(c for c in cl_after["scaffold_clusters"] if c["id"] == "CL-SCAF-510-F-C-5102")
+    assert scaf_h5101["validation_status"] == "confirmed"
+    assert scaf_c5102["validation_status"] == "pending"
+    assert twin.get("/api/v1/kpis?exercise_id=EX-DEMO").json()["confirmed_shared_hours_saved"] == 890
+
+
+def test_clusters_ui_allocation_rule_ranking_preview_and_design_doc_header():
+    """ClustersCutLineView states the shared-setup allocation rule and ranking preview scope; design.md drops stale 'not built' header."""
+    ui_text = (REPO_ROOT / "apps" / "twin" / "frontend" / "src" / "components" / "ClustersCutLineView.tsx").read_text(
+        encoding="utf-8"
+    )
+    assert "Scope ranking and shared-setup preview (what-if toggles)" in ui_text
+    assert "Interactive set-based what-if job toggles" not in ui_text
+    assert "Allocation rule:" in ui_text
+    assert "pro-rata" in ui_text
+
+    design_text = (REPO_ROOT / "docs" / "design.md").read_text(encoding="utf-8")
+    assert "Nothing in this document has been built yet." not in design_text
+
+
+def test_standalone_twin_fails_closed_for_write_through():
+    """Without an IMPACT Web connection, standalone Twin synthesizes twin_write_through=False across exercises, KPIs, and prefill (D9)."""
+    _ensure_paths()
+    from fastapi.testclient import TestClient
+    from twin.app import create_app as create_twin_app
+
+    twin = TestClient(
+        create_twin_app(
+            scenario_dir=SCENARIO_DIR,
+            auth_mode="local",
+            jwt_secret="standalone-wt-secret",
+            edge_auth_secret="standalone-wt-edge",
+        )
+    )
+    exercises = twin.get("/api/v1/exercises").json()
+    assert len(exercises) == 1 and exercises[0]["twin_write_through"] is False
+
+    assert twin.post("/api/v1/sync?exercise_id=EX-DEMO").status_code == 200
+    assert twin.get("/api/v1/kpis?exercise_id=EX-DEMO").json()["twin_write_through"] is False
+    assert (
+        twin.get("/api/v1/change-requests/prefill?exercise_id=EX-DEMO&tag=C-5101").json()["twin_write_through"]
+        is False
+    )
+
+
+def test_debrief_missed_clusters_use_physical_geometry_and_scenario_craft_rates(tmp_path: Path):
+    """Debrief missed-cluster scoring uses physical geometry hours and scenario craft_rates_usd_per_hr (not hardcoded rates or answer-key costs)."""
+    import json
+    import shutil
+
+    _ensure_paths()
+    from fastapi.testclient import TestClient
+    from twin.app import create_app as create_twin_app
+
+    custom_dir = tmp_path / "scenario_custom_rates"
+    shutil.copytree(SCENARIO_DIR, custom_dir)
+
+    # Override craft rates in work-requests.json and drop all requests so every planted cluster is scored as missed
+    wr_path = custom_dir / "work-requests.json"
+    wr_doc = json.loads(wr_path.read_text(encoding="utf-8"))
+    wr_doc["craft_rates_usd_per_hr"] = {
+        **wr_doc.get("craft_rates_usd_per_hr", {}),
+        "pipefitter": 300,
+        "scaffolder": 250,
+        "crane_rigging": 400,
+    }
+    wr_doc["work_requests"] = []
+    wr_path.write_text(json.dumps(wr_doc), encoding="utf-8")
+
+    twin = TestClient(
+        create_twin_app(
+            scenario_dir=custom_dir,
+            auth_mode="local",
+            jwt_secret="debrief-rates-secret",
+            edge_auth_secret="debrief-rates-edge",
+        )
+    )
+    assert twin.post("/api/v1/sync?exercise_id=EX-DEMO").status_code == 200
+    debrief = twin.get("/api/v1/debrief?exercise_id=EX-DEMO").json()
+    missed_by_id = {c["id"]: c for c in debrief["shared_costs"]["missed_clusters"]}
+    assert debrief["shared_costs"]["bundled_clusters"] == []
+
+    # Scaffold missed: H-5101 = 890 h * $250/h (not hardcoded $195/h or answer-key $173,550)
+    assert missed_by_id["CL-SCAF-05"]["shared_hours"] == 890
+    assert missed_by_id["CL-SCAF-05"]["shared_cost_usd"] == 890 * 250
+
+    # Scaffold missed: C-5101/E-5103 uses D19 geometry (990 h) * $250/h (not answer-key 1120 h)
+    assert missed_by_id["CL-SCAF-02"]["shared_hours"] == 990
+    assert missed_by_id["CL-SCAF-02"]["shared_cost_usd"] == 990 * 250
+
+    # Access missed: R-5101/R-5102 = 1380 h * $400/h (not hardcoded $275/h)
+    assert missed_by_id["CL-ACC-02"]["shared_hours"] == 1380
+    assert missed_by_id["CL-ACC-02"]["shared_cost_usd"] == 1380 * 400
+
+    # Isolation missed: ENV-510-01 = 16 blinds * 36 h = 576 h * $300/h (not answer-key $129,600)
+    assert missed_by_id["ENV-510-01"]["shared_hours"] == 576
+    assert missed_by_id["ENV-510-01"]["shared_cost_usd"] == 576 * 300

@@ -3,7 +3,7 @@
 
 Boots IMPACT Web (SQLite) and the Digital Twin (in-memory plant store + built SPAs) on loopback
 with AUTH_MODE=local, DEMO_OPEN_ACCESS=true, and DECIDER_API_KEY="" (strictly offline rules-only),
-verifies frictionless guest exploration, protected TAR Controls, read-only write-through default,
+verifies frictionless guest exploration, protected TAR Controls, write-through default ON,
 bundle validation, synthetic P6/EPCC asset context, scripts/warmup_ai_cache.py, and (optionally)
 an ephemeral Cloudflare Quick Tunnel via --cloudflared-bin.
 """
@@ -220,7 +220,7 @@ def main() -> int:
                 assert s_adm == 403, f"Expected 403 on anonymous admin activity, got {s_adm}"
 
                 s_ex, ex_raw = _http("http://127.0.0.1:18001/api/v1/exercises/EX-DEMO")
-                assert s_ex == 200 and json.loads(ex_raw)["twin_write_through"] is False
+                assert s_ex == 200 and json.loads(ex_raw)["twin_write_through"] is True
 
                 # 3. Twin offline sync, clusters, bundle validation, KPIs, and synthetic P6/EPCC context
                 s_sync, _ = _http("http://127.0.0.1:18002/api/v1/sync?exercise_id=EX-DEMO", method="POST")
@@ -240,7 +240,7 @@ def main() -> int:
 
                 s_kpi, kpi_raw = _http("http://127.0.0.1:18002/api/v1/kpis?exercise_id=EX-DEMO")
                 kpi_json = json.loads(kpi_raw)
-                assert s_kpi == 200 and kpi_json["twin_write_through"] is False
+                assert s_kpi == 200 and kpi_json["twin_write_through"] is True
                 assert kpi_json["confirmed_shared_hours_saved"] == int(first_cl["shared_hours"])
 
                 s_ctx, ctx_raw = _http("http://127.0.0.1:18002/api/v1/plant/equipment/E-5101B/context?exercise_id=EX-DEMO")

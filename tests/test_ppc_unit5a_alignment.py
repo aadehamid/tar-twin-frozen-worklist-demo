@@ -255,7 +255,8 @@ def test_docs_record_hybrid_split_and_d18():
     assert "unstructured-manifest.json" in readme
     assert "unstructured-manifest.json" in agents
     assert "## D18." in decisions
-    assert "D1 to D18" in agents
+    assert "## D19." in decisions
+    assert "D1 to D19" in agents
 
 
 def test_supporting_documents_and_six_enhancements_api_contracts(tmp_path: Path):

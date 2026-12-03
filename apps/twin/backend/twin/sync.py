@@ -1053,25 +1053,57 @@ class SyncEngine:
         bundled_clusters: list[dict[str, Any]] = []
         missed_clusters: list[dict[str, Any]] = []
         if starting_fixture in {"seeded", "partial"}:
+            from twin.clusters import (
+                access_shared_hours,
+                isolation_shared_hours,
+                load_craft_rates,
+                scaffold_shared_hours,
+            )
+
             cd_path = self.scenario_dir / "clusters-and-duplicates.json"
             planted = json.loads(cd_path.read_text(encoding="utf-8")) if cd_path.is_file() else {}
+            plot_doc = json.loads((self.scenario_dir / "plot-plan.json").read_text(encoding="utf-8"))
+            eq_doc = json.loads((self.scenario_dir / "equipment-master.json").read_text(encoding="utf-8"))
+            env_doc = json.loads((self.scenario_dir / "isolation-envelopes.json").read_text(encoding="utf-8"))
+            pos_by_tag = {str(e["tag"]): e for e in plot_doc.get("equipment", [])}
+            eq_by_tag = {str(e["tag"]): e for e in eq_doc.get("major_equipment", [])}
+            env_by_id = {str(e["id"]): e for e in env_doc.get("envelopes", [])}
+            craft_rates = load_craft_rates(self.scenario_dir)
             answer_clusters = (
                 planted.get("isolation_clusters", [])
                 + planted.get("scaffold_clusters", [])
                 + planted.get("access_clusters", [])
             )
             detected_by_id = {c["id"]: c for c in all_detected}
+            detected_by_sig = {
+                (str(c.get("type", "")), frozenset(c.get("equipment_tags", []))): c for c in all_detected
+            }
             for ac in answer_clusters:
-                det = detected_by_id.get(ac["id"])
+                ctype = str(ac.get("type", ""))
+                etags = [str(t) for t in ac.get("equipment_tags", [])]
+                sig = (ctype, frozenset(etags))
+                det = detected_by_sig.get(sig) or detected_by_id.get(ac["id"])
                 if det and len(det.get("request_ids", [])) >= 2:
                     bundled_clusters.append(det)
                 else:
+                    if ctype == "scaffold":
+                        m_hrs = scaffold_shared_hours(etags, pos_by_tag, eq_by_tag)
+                        m_cost = m_hrs * craft_rates["scaffolder"]
+                    elif ctype == "access":
+                        m_hrs = access_shared_hours(etags, eq_by_tag)
+                        m_cost = m_hrs * craft_rates["crane_rigging"]
+                    elif ctype == "isolation" and ac.get("id") in env_by_id:
+                        m_hrs = isolation_shared_hours(env_by_id[ac["id"]])
+                        m_cost = m_hrs * craft_rates["pipefitter"]
+                    else:
+                        m_hrs = int(ac.get("shared_hours", 0))
+                        m_cost = int(ac.get("shared_cost_usd", 0))
                     missed_clusters.append(
                         {
                             "id": ac["id"],
                             "name": ac.get("name", ac["id"]),
-                            "shared_hours": int(ac.get("shared_hours", 0)),
-                            "shared_cost_usd": int(ac.get("shared_cost_usd", 0)),
+                            "shared_hours": m_hrs,
+                            "shared_cost_usd": m_cost,
                             "reason": "Fewer than 2 active matched jobs remained bundled in this cluster",
                         }
                     )
