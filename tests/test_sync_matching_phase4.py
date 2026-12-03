@@ -956,3 +956,71 @@ def test_scaffold_across_tags_one_job_each_and_elevation_band(tmp_path: Path):
     res_merged = compute_clusters_and_duplicates(scope_items=elev_jobs, scenario_dir=elev_dir)
     assert len(res_merged["scaffold_clusters"]) == 1
     assert res_merged["scaffold_clusters"][0]["equipment_tags"] == ["A-5101", "D-5102"]
+
+    # 3. Missing elevation_m does NOT silently default to 0.0 and merge with ground-level equipment
+    for eq in pp_doc["equipment"]:
+        if eq["tag"] == "A-5101":
+            eq.pop("elevation_m", None)
+        elif eq["tag"] == "D-5102":
+            eq["elevation_m"] = 0.0
+    (elev_dir / "plot-plan.json").write_text(json.dumps(pp_doc), encoding="utf-8")
+    res_missing_el = compute_clusters_and_duplicates(scope_items=elev_jobs, scenario_dir=elev_dir)
+    assert res_missing_el["scaffold_clusters"] == []
+
+
+def test_debrief_seeded_superset_matching_and_no_double_credit(tmp_path: Path):
+    """Seeded debrief credits CL-SCAF-510-G-C-5101 once at 1,380 h via superset match, and never double-credits one detected cluster across two answer-key entries."""
+    import json
+    import shutil
+
+    _ensure_paths()
+    from fastapi.testclient import TestClient
+    from twin.app import create_app as create_twin_app
+
+    # 1. Shipped seeded EX-DEMO: all 16 planted clusters are bundled with 0 missed, and CL-SCAF-510-G-C-5101 credits 1,380 h once
+    twin_full = TestClient(
+        create_twin_app(
+            scenario_dir=SCENARIO_DIR,
+            auth_mode="local",
+            jwt_secret="debrief-full-secret",
+            edge_auth_secret="debrief-full-edge",
+        )
+    )
+    assert twin_full.post("/api/v1/sync?exercise_id=EX-DEMO").status_code == 200
+    deb_full = twin_full.get("/api/v1/debrief?exercise_id=EX-DEMO").json()
+    bundled = deb_full["shared_costs"]["bundled_clusters"]
+    assert deb_full["shared_costs"]["missed_clusters"] == []
+    assert len(bundled) == 16
+    assert len({c["id"] for c in bundled}) == 16
+    scaf_510g = next(c for c in bundled if c["id"] == "CL-SCAF-510-G-C-5101")
+    assert scaf_510g["equipment_tags"] == ["C-5101", "D-5105", "E-5103"]
+    assert scaf_510g["shared_hours"] == 1380
+
+    # 2. Adversarial boundary: two planted scaffold answer-key entries ({R-5101} and {R-5102}) both fall inside
+    #    ONE dynamically computed cluster CL-SCAF-510-B-R-5101 ({R-5101, R-5102}) -> MUST credit 1,440 h ONCE, not 2,880 h.
+    adv_dir = tmp_path / "scenario_adv_dedupe"
+    shutil.copytree(SCENARIO_DIR, adv_dir)
+    cd_path = adv_dir / "clusters-and-duplicates.json"
+    cd_doc = json.loads(cd_path.read_text(encoding="utf-8"))
+    cd_doc["isolation_clusters"] = []
+    cd_doc["access_clusters"] = []
+    cd_doc["scaffold_clusters"] = [
+        {"id": "CL-SCAF-A", "type": "scaffold", "name": "R-5101", "equipment_tags": ["R-5101"], "shared_hours": 700, "shared_cost_usd": 136500},
+        {"id": "CL-SCAF-B", "type": "scaffold", "name": "R-5102", "equipment_tags": ["R-5102"], "shared_hours": 740, "shared_cost_usd": 144300},
+    ]
+    cd_path.write_text(json.dumps(cd_doc), encoding="utf-8")
+
+    twin_adv = TestClient(
+        create_twin_app(
+            scenario_dir=adv_dir,
+            auth_mode="local",
+            jwt_secret="debrief-adv-secret",
+            edge_auth_secret="debrief-adv-edge",
+        )
+    )
+    assert twin_adv.post("/api/v1/sync?exercise_id=EX-DEMO").status_code == 200
+    deb_adv = twin_adv.get("/api/v1/debrief?exercise_id=EX-DEMO").json()
+    assert len(deb_adv["shared_costs"]["bundled_clusters"]) == 1
+    assert deb_adv["shared_costs"]["bundled_clusters"][0]["id"] == "CL-SCAF-510-B-R-5101"
+    assert deb_adv["shared_costs"]["bundled_hours"] == 1440
+    assert deb_adv["shared_costs"]["shared_cost_saved_usd"] == 1440 * 195

@@ -233,8 +233,14 @@ def compute_clusters_and_duplicates(
                         float(p_cur["x_m"]) - float(p_nxt["x_m"]),
                         float(p_cur["y_m"]) - float(p_nxt["y_m"]),
                     )
-                    elev_diff = abs(float(p_cur.get("elevation_m", 0.0)) - float(p_nxt.get("elevation_m", 0.0)))
-                    if dist <= _SCAFFOLD_PROXIMITY_M and elev_diff <= _SCAFFOLD_ELEVATION_BAND_M:
+                    el_cur = p_cur.get("elevation_m")
+                    el_nxt = p_nxt.get("elevation_m")
+                    if (
+                        el_cur is not None
+                        and el_nxt is not None
+                        and dist <= _SCAFFOLD_PROXIMITY_M
+                        and abs(float(el_cur) - float(el_nxt)) <= _SCAFFOLD_ELEVATION_BAND_M
+                    ):
                         visited.add(nxt)
                         stack.append(nxt)
         comp_sorted = sorted(comp)

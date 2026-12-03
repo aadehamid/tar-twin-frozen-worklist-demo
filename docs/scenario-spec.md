@@ -145,7 +145,7 @@ These are the problems the workshop described. The demo has to find each one.
 | Problem | Target count | How the demo shows it |
 |---|---|---|
 | Duplicate requests from different source groups for the same work | 9 planted benchmark pairs (12 cross-discipline pairs detected dynamically at initial sync) | Flagged at the scope challenge when two active items from different source groups share an equipment tag and work type (updating live as ambiguous tags are resolved) |
-| Shared scaffold | 7 clusters | Jobs on the reactor structure top heads, C-5101 manways at the same elevation, A-5101 header boxes |
+| Shared scaffold | 7 clusters | Jobs on the reactor structure top heads, C-5101/E-5103/D-5105 zone within 14 m and 3 m elevation, A-5101 header boxes |
 | Shared isolation | 6 envelopes | Jobs inside ENV-510-02 share one blind list, counted once |
 | Shared access and lifting | 3 clusters | E-5101A/B/C bundle pulls sharing one crane setup and laydown |
 | Wrong-unit or retired tags | 4 items | Caught by the match step and sent to review |
