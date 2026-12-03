@@ -1021,6 +1021,7 @@ def test_debrief_seeded_superset_matching_and_no_double_credit(tmp_path: Path):
     assert twin_adv.post("/api/v1/sync?exercise_id=EX-DEMO").status_code == 200
     deb_adv = twin_adv.get("/api/v1/debrief?exercise_id=EX-DEMO").json()
     assert len(deb_adv["shared_costs"]["bundled_clusters"]) == 1
+    assert deb_adv["shared_costs"]["missed_clusters"] == []
     assert deb_adv["shared_costs"]["bundled_clusters"][0]["id"] == "CL-SCAF-510-B-R-5101"
     assert deb_adv["shared_costs"]["bundled_hours"] == 1440
     assert deb_adv["shared_costs"]["shared_cost_saved_usd"] == 1440 * 195
