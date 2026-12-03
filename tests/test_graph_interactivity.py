@@ -75,6 +75,25 @@ def test_graph_panel_wires_desktop_and_mobile_interactivity_and_node_expansion()
         assert "Neo4j NVL" in doc_text
 
 
+def test_node_key_regex_admits_all_real_unit5a_plant_and_scope_keys() -> None:
+    """Every real plant node key (including inch-marked piping segments) must pass NODE_KEY_RE in CI."""
+    import re
+
+    from twin.plant_loader import build_plant_graph
+
+    m = re.search(r"export const NODE_KEY_RE = /(.+)/;", RELATE_QUERIES.read_text(encoding="utf-8"))
+    assert m is not None, "NODE_KEY_RE not found in relateQueries.ts"
+    node_key_pat = re.compile(m.group(1))
+
+    plant = build_plant_graph(REPO_ROOT / "data" / "scenario")
+    rejected = [n["key"] for n in plant["nodes"] if not node_key_pat.match(n["key"])]
+    assert not rejected, f"NODE_KEY_RE rejected real Unit 5A plant keys: {rejected[:5]}"
+    assert any('"' in n["key"] for n in plant["nodes"]), "Expected inch-marked piping-segment keys in plant graph"
+    assert node_key_pat.match("wr:EX-DEMO:WR-5A-0001")
+    for bad in ("", "eq:E-5101B' DELETE n //", "a b c", "eq:E-5101B;DROP", "x" * 121):
+        assert not node_key_pat.match(bad), f"NODE_KEY_RE should reject invalid key: {bad!r}"
+
+
 def test_graph_interaction_helper_pinch_math_and_key_mapping() -> None:
     """Verify helper source invariants and run live TypeScript checks when Node >= 22 is available."""
     src = GRAPH_INTERACTION.read_text(encoding="utf-8")
@@ -154,6 +173,10 @@ const desc = classifyExpandedNeighbor({
 assert.equal(desc.id, "psv:PSV-5101");
 assert.equal(desc.kind, "psv");
 assert.equal(desc.label, "PSV-5101");
+
+// runNodeNeighborsQuery must accept every real Unit 5A key (including inch-marked piping segments)
+const passDb = { execute: () => JSON.stringify({ rows: [] }) };
+assert.equal(runNodeNeighborsQuery(passDb, 'pipe:8"-P-5101-15A1').neighbors.length, 0);
 
 // runNodeNeighborsQuery must reject invalid or injection node_key strings before executing Cypher
 const fakeDb = { execute: () => { throw new Error("should not run"); } };
@@ -247,7 +270,23 @@ for (const key of payload.keys) {
 }
 process.stdout.write(JSON.stringify(results));
 """
-    keys = ["eq:E-5101B", "env:ENV-510-02", "valve:HV-5111", "psv:PSV-5101", "sheet:510-PID-002", "doc:DOC-EML-01"]
+    keys = [
+        "eq:E-5101B",
+        "env:ENV-510-02",
+        "valve:HV-5111",
+        "psv:PSV-5101",
+        "sheet:510-PID-002",
+        "doc:DOC-EML-01",
+        'pipe:8"-P-5101-15A1',
+    ]
+    # Also assert every single real plant key in the Unit 5A graph passes NODE_KEY_RE
+    import re as _re
+
+    m = _re.search(r"export const NODE_KEY_RE = /(.+)/;", RELATE_QUERIES.read_text(encoding="utf-8"))
+    assert m is not None
+    node_key_pat = _re.compile(m.group(1))
+    rejected = [n["key"] for n in plant["nodes"] if not node_key_pat.match(n["key"])]
+    assert not rejected, f"NODE_KEY_RE rejected real Unit 5A plant keys: {rejected[:5]}"
     proc = subprocess.run(
         ["node", "--input-type=module", "-e", node_script],
         cwd=str(FRONTEND_DIR),

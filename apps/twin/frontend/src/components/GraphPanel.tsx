@@ -467,8 +467,13 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
     };
 
     w.onerror = (ev) => {
+      const msg = ev.message || "Relate WASM worker failed";
+      for (const slot of pending.values()) {
+        slot.reject(new Error(msg));
+      }
+      pending.clear();
       if (!cancelled) {
-        setWorkerError(ev.message || "Relate WASM worker failed");
+        setWorkerError(msg);
       }
     };
 

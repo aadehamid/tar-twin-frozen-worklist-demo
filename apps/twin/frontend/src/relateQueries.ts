@@ -208,7 +208,8 @@ export interface NodeNeighborsResult {
 }
 
 export const EXPAND_DIRECTION_LIMIT = 30;
-const NODE_KEY_RE = /^[A-Za-z0-9_.:/-]{1,120}$/;
+// Admits real piping-segment inch marks (e.g. pipe:8"-P-5101-15A1); parameter is JSON-bound, never interpolated
+export const NODE_KEY_RE = /^[A-Za-z0-9_.:/"-]{1,120}$/;
 
 const EXPAND_OUT_CYPHER =
   "MATCH (n {key: $node_key})-[r]->(m) " +
@@ -240,10 +241,13 @@ export function runNodeNeighborsQuery(
     if (parsed.error != null) {
       throw new Error(`expand_node (${direction}): ${parsed.error}`);
     }
-    const valid = (parsed.rows ?? []).filter((r) => typeof r.target_key === "string" && r.target_key.length > 0);
-    const truncated = valid.length > EXPAND_DIRECTION_LIMIT;
+    const rawRows = parsed.rows ?? [];
+    const truncated = rawRows.length > EXPAND_DIRECTION_LIMIT;
+    const valid = rawRows
+      .slice(0, EXPAND_DIRECTION_LIMIT)
+      .filter((r) => typeof r.target_key === "string" && r.target_key.length > 0);
     return {
-      rows: valid.slice(0, EXPAND_DIRECTION_LIMIT).map((r) => ({ ...r, direction })),
+      rows: valid.map((r) => ({ ...r, direction })),
       truncated,
     };
   };
