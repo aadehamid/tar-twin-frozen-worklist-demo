@@ -96,8 +96,8 @@ def test_user_guides_and_landing_pass_synthetic_filter_and_neutrality_guards() -
             assert match is None, f"{path.name} must stay vendor/host/consultancy-neutral; found '{match.group(0)}'"
 
 
-def test_homepage_and_walkthrough_cover_ppc_physics_and_formal_verification() -> None:
-    """Homepage (story-first + collapsible equations) and Walkthrough match canonical scenario data and verification specs."""
+def test_homepage_and_walkthrough_cover_ppc_story_without_equations_block() -> None:
+    """Homepage (story-first) and Walkthrough match canonical scenario data and keep equations off the landing/guide."""
     basis = json.loads((REPO_ROOT / "data" / "scenario" / "process-basis.json").read_text(encoding="utf-8"))
     scfg = json.loads((REPO_ROOT / "data" / "scenario" / "scenario-config.json").read_text(encoding="utf-8"))
     eq_master = json.loads((REPO_ROOT / "data" / "scenario" / "equipment-master.json").read_text(encoding="utf-8"))
@@ -108,18 +108,11 @@ def test_homepage_and_walkthrough_cover_ppc_physics_and_formal_verification() ->
     cat = basis["catalyst_aging"]
     lpo = basis["lpo_economics"]
     feed = basis["feed"]
-    h2 = basis["hydrogen"]
-    ulsd = basis["products"]["ulsd"]
-    sru_unit = basis["products"]["sour_offgas"]["sru_unit"]
     budget_m = f"${scfg['budget_target_usd'] // 1_000_000}M"
-    # Extract the numeric ULSD sulfur ceiling (15 ppmw) directly from scenario-config battery limits
-    spec_m = re.search(r"(\d+\s*ppmw)", scfg["battery_limits"]["product_sink"])
-    assert spec_m is not None
-    ulsd_spec_ppmw = spec_m.group(1)
 
     landing = _read_lf_text(LANDING_HTML)
     assert "\u2014" not in landing and "\u2013" not in landing
-    assert "<details" in landing and "Governing equations" in landing
+    assert "<details" not in landing
     assert landing.index("Pearland Petroleum Corporation (PPC)") < landing.index("Launch Applications")
     assert landing.index("Unit 5A Diesel Hydrotreater Turnaround") < landing.index("Launch Applications")
     # Homepage KPI strip and story card match exact scenario counts with context (never bare digits)
@@ -142,79 +135,29 @@ def test_homepage_and_walkthrough_cover_ppc_physics_and_formal_verification() ->
     assert f"<code>{n_days}</code>-day, <code>{budget_m}</code> turnaround" in wt_html
     assert f"<code>{n_groups}</code> discipline teams" in wt_html
     assert f"<code>{n_wrs}</code> free-text candidate work requests" in wt_html
+    assert f"${lpo['ppc_lp_lpo_usd_per_day']:,}/day" in wt_html
 
-    # Verify numbers directly against process-basis.json, scenario-config.json, and real files in specs/
-    assert (REPO_ROOT / "specs" / "worklist.qnt").is_file()
-    assert (REPO_ROOT / "specs" / "shapes.ttl").is_file()
     shared_tokens = (
         "Pearland Petroleum Corporation (PPC)",
-        cat["model_id"],
-        f"{cat['current_wabt_c']} C",
+        "layered verification",
         f"{cat['eor_wabt_c']} C",
-        f"{cat['sor_wabt_c']} C",
-        f"{cat['current_run_hours']:,}",
         f"{int(feed['rate_bbl_day']):,} BPSD",
         f"{int(feed['capacity_bbl_day']):,} BPSD",
-        f"{int(round(feed['sr_wt_fraction'] * 100))} wt%",
-        f"{int(round(feed['lco_wt_fraction'] * 100))} wt%",
-        f"{h2['c_h2_sr_wt_fraction']:.4f}",
-        f"{h2['c_h2_lco_wt_fraction']:.4f}",
-        f"{ulsd['sulfur_ppmw']} ppmw",
-        ulsd_spec_ppmw,
-        "Unit 6 SMR",
-        sru_unit,
-        f"${lpo['ppc_lp_lpo_usd_per_day']:,}/day",
-        f"${lpo['ppc_lp_baseline_margin_usd_day']:,}/day",
-        f"${lpo['ppc_lp_u5a_outage_margin_usd_day']:,}/day",
-        "EQ-02",
-        "EQ-07",
-        "Pyomo + HiGHS",
-        "Quint",
-        "Apalache",
-        "Model-checks workflow invariants",
-        "SHACL",
-        "pyshacl",
-        "pyDEXPI",
-        "On every twin load",
-        "Python graph checks verify closed isolation envelopes",
-        "reloads generated sheets on write",
-        "round-trip checks in CI",
-        "Hypothesis",
-        "Bend 2 / Lean",
-        "stays off the build path",
-        "single shared-setup cluster cost rule",
-        "Perry's Chemical Engineers' Handbook",
-        "Petroleum Refining: Technology and Economics",
-        "Ch. 16",
-        "Petroleum Refinery Process Economics",
-        "Synthetic PPC aging parameterization",
-        "EPA 40 CFR Part 1090",
-        "https://quint-lang.org/",
-        "https://www.w3.org/TR/shacl/",
-        "https://dexpi.org/",
     )
-    wm3_patterns = (
-        rf"base rate `?{re.escape(str(cat['base_aging_c_per_1000h']))} C`? per 1,000 hours",
-        rf"reference sulfur `?{re.escape(str(cat['ref_sulfur_wt_pct']))} wt%`?",
-        rf"sulfur sensitivity `?{re.escape(str(cat['sulfur_sensitivity']))}`?",
+    removed_equation_tokens = (
+        "Governing equations",
+        "WABT(t) = WABT_SOR",
+        "m_feed + m_H2",
+        "LPO = Margin_base - Margin_U5A_offline",
     )
     for path in (LANDING_HTML, WALKTHROUGH_MD, WALKTHROUGH_HTML):
         text = _read_lf_text(path)
         missing = [tok for tok in shared_tokens if tok not in text]
-        assert not missing, f"{path.name} missing PPC physics/verification tokens: {missing}"
-        for pat in wm3_patterns:
-            assert re.search(pat, text), f"{path.name} missing stored WM-3 parameter pattern: {pat}"
-        assert "Formally proves" not in text, f"{path.name} must describe Quint as bounded model checking, not a proof"
-        assert "continuous formal verification" not in text, f"{path.name} must not overstate CI model-checker wiring"
-        assert "schemas on every load" not in text, f"{path.name} must not claim DEXPI round-trip checks run on every load"
-        assert "on build and in CI" not in text, f"{path.name} must not claim DEXPI XSD/byte round-trip runs during sheet build"
-        assert "cluster cost proof):" not in text, f"{path.name} must separate off-path Bend 2 spike from CI Hypothesis checks"
-        assert "Ch. 9" not in text, f"{path.name} must not attribute synthetic WM-3 catalyst aging to Gary Ch. 9"
-        assert "1.0 to 5.0" not in text and "`1.0` to `5.0" not in text, (
-            f"{path.name} must not state an unstored deactivation rate band not present in process-basis.json"
-        )
-        for url in ("https://www.ecfr.gov/", "https://www.pyomo.org/", "https://highs.dev/"):
-            assert url not in text, f"{path.name} should keep equation sources as plain-text citations without link clutter: {url}"
+        assert not missing, f"{path.name} missing PPC story tokens: {missing}"
+        for tok in removed_equation_tokens:
+            assert tok not in text, f"{path.name} should not display removed equations block token: {tok}"
+        assert "Formally proves" not in text
+        assert "continuous formal verification" not in text
 
 
 def test_walkthrough_covers_all_eight_chapters_and_verified_facts() -> None:

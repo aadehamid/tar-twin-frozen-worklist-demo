@@ -360,22 +360,6 @@
               </p>
             </div>
           </div>
-          <details class="tech-box">
-            <summary>Governing equations &amp; formal verification stack</summary>
-            <div class="tech-body">
-              <ol>
-                <li><strong>Catalyst WABT aging (<code>WM-3</code>):</strong> <code>WABT(t) = WABT_SOR + (t / 1000) * r_base * [1 + alpha * (S - S_ref) / S_ref]</code>. As hydrotreating catalyst deactivates over run hours, operators raise reactor temperature to keep diesel sulfur on spec. Unit <code>5A</code> sits at <code>382.1 C</code> after <code>26,700</code> run hours (<code>335.0 C</code> start-of-run, <code>385.0 C</code> end-of-run limit), setting the turnaround window. <em>Source: Synthetic PPC aging parameterization (Unit 5A base rate 1.8 C per 1,000 hours, reference sulfur 1.5 wt%, sulfur sensitivity 0.2).</em></li>
-                <li><strong>Mass, sulfur, and chemical hydrogen balance (<code>EQ-02</code> &amp; <code>EQ-07</code>):</strong> <code>m_feed + m_H2 = m_ULSD + m_naphtha + m_sour_offgas</code> and <code>m_H2,chem = m_feed * (0.0045 * w_SRGO + 0.0160 * w_LCO)</code>. Every ton of <code>85 wt%</code> SRGO / <code>15 wt%</code> LCO feed plus makeup hydrogen from Unit 6 SMR closes exactly to ULSD (<code>9.2 ppmw S</code> vs <code>&lt; 15 ppmw</code> spec), wild naphtha, and H2S routed to Unit 9 SRU, keeping throughput, hydrogen supply, and sulfur limits physically consistent. <em>Sources: R. H. Perry &amp; D. W. Green, Perry's Chemical Engineers' Handbook, 9th ed. (McGraw-Hill, 2019), Sec. 4; J. H. Gary, G. E. Handwerk, &amp; M. J. Kaiser, Petroleum Refining: Technology and Economics, 5th ed. (CRC Press, 2007), Ch. 16; EPA 40 CFR Part 1090 / ASTM D975 S15.</em></li>
-                <li><strong>Refinery LP lost profit opportunity (<code>Pyomo + HiGHS</code>):</strong> <code>LPO = Margin_base - Margin_U5A_offline</code> (LP delta: <code>$1,979,059/day</code>; rounded margins: <code>$2,386,300/day</code> baseline vs <code>$407,240/day</code> offline). Each day Unit <code>5A</code> stays offline costs Pearland Refinery A nearly <code>$1.98M/day</code> in lost ULSD margin, anchoring critical-path scope and DRB cut-line trade-offs. <em>Sources: R. E. Maples, Petroleum Refinery Process Economics, 2nd ed. (PennWell, 2000); Pyomo and HiGHS.</em></li>
-              </ol>
-              <p><strong>Formal verification and validation libraries used in this repository:</strong></p>
-              <ul>
-                <li><strong><a href="https://quint-lang.org/" target="_blank" rel="noopener noreferrer">Quint</a> (TLA, checked with Apalache &amp; TLC):</strong> Model-checks workflow invariants (every reachable state up to a bounded trace: <em>Baseline fixed</em>, <em>Freeze is exact</em>, <em>Nothing missed</em>, <em>Humans decide</em>) across IMPACT Web and the Digital Twin.</li>
-                <li><strong><a href="https://www.w3.org/TR/shacl/" target="_blank" rel="noopener noreferrer">W3C SHACL</a> (<code>pyshacl</code>, <code>rdflib</code>, Neo4j <code>n10s</code>) &amp; <code>pyDEXPI</code> (<a href="https://dexpi.org/" target="_blank" rel="noopener noreferrer">DEXPI 2.0.1</a>):</strong> On every twin load, SHACL checks plant node shapes, PSV protection links, and envelope structure while Python graph checks verify closed isolation envelopes; <code>pyDEXPI</code> reloads generated sheets on write and runs XSD validation and byte-equality round-trip checks in CI.</li>
-                <li><strong><a href="https://hypothesis.readthedocs.io/" target="_blank" rel="noopener noreferrer">Hypothesis</a> &amp; Pydantic (plus optional Phase 0 Bend 2 / Lean spike):</strong> Pydantic validates schemas on every write and Hypothesis property-tests cluster savings, cut-line feasibility, match-rate bounds, and sync idempotency in CI; the optional Bend 2 / Lean spike stays off the build path and proved the single shared-setup cluster cost rule.</li>
-              </ul>
-            </div>
-          </details>
         </section>
 
         <section id="ch1" class="chapter">

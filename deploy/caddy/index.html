@@ -107,78 +107,6 @@
         border: 1px solid var(--border);
         color: var(--ink);
       }
-      details.physics-box {
-        margin-top: 0.65rem;
-        border: 1px solid var(--border);
-        border-radius: 6px;
-        background: rgba(11, 19, 34, 0.65);
-        padding: 0.55rem 0.75rem;
-      }
-      details.physics-box summary {
-        cursor: pointer;
-        font-size: 0.83rem;
-        font-weight: 600;
-        color: var(--accent);
-        list-style: none;
-      }
-      details.physics-box summary::-webkit-details-marker {
-        display: none;
-      }
-      details.physics-box summary::before {
-        content: "+ ";
-        font-weight: 700;
-      }
-      details.physics-box[open] summary::before {
-        content: "- ";
-      }
-      .physics-body {
-        margin-top: 0.7rem;
-        padding-top: 0.65rem;
-        border-top: 1px solid var(--border);
-        font-size: 0.82rem;
-        color: var(--muted);
-      }
-      .eq-item {
-        margin-bottom: 0.65rem;
-      }
-      .eq-item strong {
-        color: var(--ink);
-        display: block;
-        margin-bottom: 0.15rem;
-      }
-      .eq-formula {
-        display: block;
-        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-        font-size: 0.76rem;
-        color: #bae6fd;
-        background: rgba(15, 25, 43, 0.9);
-        border: 1px solid var(--border);
-        border-radius: 4px;
-        padding: 0.3rem 0.5rem;
-        margin: 0.2rem 0 0.25rem;
-        overflow-x: auto;
-      }
-      .verify-list {
-        margin: 0.4rem 0 0;
-        padding-left: 1.1rem;
-      }
-      .verify-list li {
-        margin-bottom: 0.3rem;
-      }
-      .verify-list strong {
-        color: var(--ink);
-      }
-      .physics-body a {
-        color: var(--accent);
-        text-decoration: underline;
-        text-underline-offset: 2px;
-      }
-      .eq-ref {
-        display: block;
-        margin-top: 0.2rem;
-        font-size: 0.76rem;
-        color: #829ab8;
-      }
       .grid {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -264,35 +192,6 @@
           <p>
             PPC is an executable synthetic refinery built on closed process physics and layered verification rather than disconnected mock tables. Every equipment tag, P&amp;ID connection, isolation boundary, operating limit, and financial driver is checked by ontology shapes, engineering schemas, and property tests in CI, paired with bounded formal workflow specs so drawings, blind lists, emails, and work requests stay consistent as data changes.
           </p>
-          <details class="physics-box">
-            <summary>Governing equations &amp; formal verification stack</summary>
-            <div class="physics-body">
-              <div class="eq-item">
-                <strong>1. Catalyst WABT aging (WM-3)</strong>
-                <code class="eq-formula">WABT(t) = WABT_SOR + (t / 1000) * r_base * [1 + alpha * (S - S_ref) / S_ref]</code>
-                As hydrotreating catalyst deactivates over run hours, operators raise reactor temperature to keep diesel sulfur on spec. Unit 5A is at 382.1 C after 26,700 hours (335.0 C start-of-run, 385.0 C end-of-run limit), which sets the turnaround window.
-                <span class="eq-ref">Source: Synthetic PPC aging parameterization (Unit 5A base rate 1.8 C per 1,000 hours, reference sulfur 1.5 wt%, sulfur sensitivity 0.2).</span>
-              </div>
-              <div class="eq-item">
-                <strong>2. Mass, sulfur, and chemical hydrogen balance (EQ-02 &amp; EQ-07)</strong>
-                <code class="eq-formula">m_feed + m_H2 = m_ULSD + m_naphtha + m_sour_offgas &nbsp;|&nbsp; m_H2,chem = m_feed * (0.0045 * w_SRGO + 0.0160 * w_LCO)</code>
-                Every ton of 85 wt% SRGO / 15 wt% LCO feed plus makeup hydrogen from Unit 6 SMR closes exactly to ULSD (9.2 ppmw S vs 15 ppmw spec), wild naphtha, and H2S routed to Unit 9 SRU, keeping throughput, hydrogen supply, and sulfur limits physically consistent.
-                <span class="eq-ref">Sources: R. H. Perry &amp; D. W. Green, <em>Perry's Chemical Engineers' Handbook</em>, 9th ed. (McGraw-Hill, 2019), Sec. 4; J. H. Gary, G. E. Handwerk, &amp; M. J. Kaiser, <em>Petroleum Refining: Technology and Economics</em>, 5th ed. (CRC Press, 2007), Ch. 16; EPA 40 CFR Part 1090 / ASTM D975 S15.</span>
-              </div>
-              <div class="eq-item">
-                <strong>3. Refinery LP lost profit opportunity (Pyomo + HiGHS)</strong>
-                <code class="eq-formula">LPO = Margin_base - Margin_U5A_offline &nbsp;(LP delta: $1,979,059/day; rounded margins: $2,386,300/day vs $407,240/day)</code>
-                Each day Unit 5A stays offline costs Pearland Refinery A nearly $1.98M/day in lost ULSD margin, anchoring critical-path scope and DRB cut-line trade-offs.
-                <span class="eq-ref">Sources: R. E. Maples, <em>Petroleum Refinery Process Economics</em>, 2nd ed. (PennWell, 2000); Pyomo and HiGHS.</span>
-              </div>
-              <strong>Formal verification and validation libraries used:</strong>
-              <ul class="verify-list">
-                <li><strong><a href="https://quint-lang.org/" target="_blank" rel="noopener noreferrer">Quint</a> (TLA, checked with Apalache &amp; TLC):</strong> Model-checks workflow invariants (every reachable state up to a bounded trace: Baseline fixed, Freeze is exact, Nothing missed, Humans decide) across IMPACT Web and the Digital Twin.</li>
-                <li><strong><a href="https://www.w3.org/TR/shacl/" target="_blank" rel="noopener noreferrer">W3C SHACL</a> (pyshacl, rdflib, Neo4j n10s) &amp; pyDEXPI (<a href="https://dexpi.org/" target="_blank" rel="noopener noreferrer">DEXPI 2.0.1</a>):</strong> On every twin load, SHACL checks plant node shapes, PSV protection links, and envelope structure while Python graph checks verify closed isolation envelopes; pyDEXPI reloads generated sheets on write and runs XSD validation and byte-equality round-trip checks in CI.</li>
-                <li><strong><a href="https://hypothesis.readthedocs.io/" target="_blank" rel="noopener noreferrer">Hypothesis</a> &amp; Pydantic (plus optional Phase 0 Bend 2 / Lean spike):</strong> Pydantic validates schemas on every write and Hypothesis property-tests cluster savings, cut-line feasibility, match-rate bounds, and sync idempotency in CI; the optional Bend 2 / Lean spike stays off the build path and proved the single shared-setup cluster cost rule.</li>
-              </ul>
-            </div>
-          </details>
         </article>
 
         <article class="story-card tar-card">
