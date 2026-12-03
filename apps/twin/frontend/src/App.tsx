@@ -516,7 +516,21 @@ export default function App() {
       <header className="twin-header">
         <div className="twin-header-inner">
           <div className="brand-block">
-            <span className="brand-wordmark">Unit 5A Twin</span>
+            <a className="brand-home" href="/" title="Back to Unit 5A overview">
+              <svg
+                className="brand-mark"
+                width="20"
+                height="20"
+                viewBox="0 0 20 20"
+                fill="none"
+                aria-hidden="true"
+              >
+                <rect x="2.5" y="4" width="5.5" height="12" rx="2.75" stroke="#ff4a1f" strokeWidth="1.6" />
+                <rect x="12" y="2.5" width="5.5" height="15" rx="2.75" stroke="#ff4a1f" strokeWidth="1.6" />
+                <line x1="8" y1="10" x2="12" y2="10" stroke="#eff0f1" strokeWidth="1.5" />
+              </svg>
+              <span className="brand-wordmark">Unit 5A Twin</span>
+            </a>
             {exercises.length > 0 ? (
               <select
                 aria-label="Active TAR event"
@@ -657,6 +671,7 @@ export default function App() {
               display: "flex",
               justifyContent: "space-between",
               alignItems: "center",
+              flexWrap: "wrap",
               gap: "0.75rem",
               fontSize: "var(--text-sm)",
             }}

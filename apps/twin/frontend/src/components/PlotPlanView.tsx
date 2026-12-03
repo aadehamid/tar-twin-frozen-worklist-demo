@@ -165,7 +165,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
       return { fill: "rgba(56, 189, 248, 0.35)", stroke: "#38bdf8" };
     }
     if (layer === "match_status") {
-      if (jobs.length === 0) return { fill: "#162338", stroke: "#3d5578" };
+      if (jobs.length === 0) return { fill: "#24272d", stroke: "#4c515c" };
       const hasReview = jobs.some((j) => j.match_status === "needs_review");
       if (hasReview) return { fill: "rgba(245, 158, 11, 0.25)", stroke: "#f59e0b" };
       return { fill: "rgba(52, 211, 153, 0.24)", stroke: "#34d399" };
@@ -174,7 +174,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
       if (clusterTags.scaf.has(tag)) return { fill: "rgba(245, 158, 11, 0.28)", stroke: "#f59e0b" };
       if (clusterTags.acc.has(tag)) return { fill: "rgba(56, 189, 248, 0.26)", stroke: "#38bdf8" };
       if (clusterTags.iso.has(tag)) return { fill: "rgba(52, 211, 153, 0.22)", stroke: "#34d399" };
-      return { fill: "#162338", stroke: "#3d5578" };
+      return { fill: "#24272d", stroke: "#4c515c" };
     }
     if (layer === "cut_line") {
       const hasBelow = jobs.some((j) => cutLineSets.below.has(j.request_id));
@@ -182,12 +182,12 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
       if (hasBelow && !hasAbove) return { fill: "rgba(248, 113, 113, 0.28)", stroke: "#f87171" };
       if (hasBelow && hasAbove) return { fill: "rgba(245, 158, 11, 0.28)", stroke: "#f59e0b" };
       if (hasAbove) return { fill: "rgba(52, 211, 153, 0.26)", stroke: "#34d399" };
-      return { fill: "#162338", stroke: "#3d5578" };
+      return { fill: "#24272d", stroke: "#4c515c" };
     }
     // post-freeze changes
     const hasLate = jobs.some((j) => j.work_type_label === "LateScopeAdd" || j.version > 1);
     if (hasLate) return { fill: "rgba(245, 158, 11, 0.30)", stroke: "#f59e0b" };
-    return { fill: "#162338", stroke: "#3d5578" };
+    return { fill: "#24272d", stroke: "#4c515c" };
   };
 
   const activeEq = selectedTag ? eqByTag.get(selectedTag) ?? null : equipment[0] ?? null;
@@ -307,7 +307,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
           >
             <g ref={gRef}>
               {/* Engineering grid */}
-              <rect x={0} y={0} width={widthPx} height={heightPx} fill="#08101c" />
+              <rect x={0} y={0} width={widthPx} height={heightPx} fill="#141518" />
               {Array.from({ length: 13 }).map((_, i) => (
                 <line
                   key={`vx-${i}`}
@@ -315,7 +315,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
                   y1={0}
                   x2={i * 10 * SCALE}
                   y2={heightPx}
-                  stroke="#132138"
+                  stroke="#25282e"
                   strokeWidth={1}
                 />
               ))}
@@ -326,7 +326,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
                   y1={i * 10 * SCALE}
                   x2={widthPx}
                   y2={i * 10 * SCALE}
-                  stroke="#132138"
+                  stroke="#25282e"
                   strokeWidth={1}
                 />
               ))}
@@ -337,15 +337,15 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
                 y={rackY0 * SCALE}
                 width={widthPx - 16}
                 height={(rackY1 - rackY0) * SCALE}
-                fill="#111d30"
-                stroke="#294063"
+                fill="#1c1e22"
+                stroke="#383d46"
                 strokeDasharray="6 4"
               />
               <text
                 x={widthPx / 2}
                 y={((rackY0 + rackY1) / 2) * SCALE + 4}
                 textAnchor="middle"
-                fill="#7f95b2"
+                fill="#9da4b0"
                 fontSize={12}
                 fontFamily="JetBrains Mono, monospace"
               >
@@ -360,15 +360,15 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
                     y={a.y_min_m * SCALE}
                     width={(a.x_max_m - a.x_min_m) * SCALE}
                     height={(a.y_max_m - a.y_min_m) * SCALE}
-                    fill="rgba(18, 32, 54, 0.55)"
-                    stroke="#263c5e"
+                    fill="rgba(32, 34, 38, 0.72)"
+                    stroke="#353942"
                     strokeWidth={1.2}
                     rx={4}
                   />
                   <text
                     x={a.x_min_m * SCALE + 8}
                     y={a.y_min_m * SCALE + 16}
-                    fill="#9fb3cc"
+                    fill="#c4c8d0"
                     fontSize={12}
                     fontWeight={600}
                   >

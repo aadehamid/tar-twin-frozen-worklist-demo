@@ -478,3 +478,35 @@ def test_user_guides_document_all_seeded_roles_and_personas() -> None:
         assert "Wave 2" in text and "Turnaround Scheduler" in text, (
             f"{path.name} should clarify Wave 2 deferred execution roles"
         )
+
+
+def test_offline_bundled_fonts_and_landing_assets() -> None:
+    """Landing page, Twin workspace, and companion HTML guides must run 100% offline with local assets."""
+    twin_index = REPO_ROOT / "apps" / "twin" / "frontend" / "index.html"
+    for html_path in (LANDING_HTML, twin_index, WALKTHROUGH_HTML, WORKBOOK_HTML, RUNBOOK_HTML):
+        text = _read_lf_text(html_path)
+        assert "fonts.googleapis.com" not in text, f"{html_path.name} must not depend on Google Fonts CDN"
+        assert "fonts.gstatic.com" not in text, f"{html_path.name} must not depend on gstatic CDN"
+
+    for font_name in ("hanken-grotesk-var.woff2", "jetbrains-mono-var.woff2"):
+        caddy_font = REPO_ROOT / "deploy" / "caddy" / "assets" / "fonts" / font_name
+        twin_font = REPO_ROOT / "apps" / "twin" / "frontend" / "src" / "fonts" / font_name
+        assert caddy_font.is_file() and caddy_font.stat().st_size > 10_000, f"Missing Caddy font {caddy_font}"
+        assert twin_font.is_file() and twin_font.stat().st_size > 10_000, f"Missing Twin font {twin_font}"
+
+    for shot_name in (
+        "unit5a-plot-plan.png",
+        "unit5a-pid-envelope.png",
+        "unit5a-relate-graph.png",
+        "unit5a-clusters-cutline.png",
+    ):
+        shot_path = REPO_ROOT / "deploy" / "caddy" / "assets" / "shots" / shot_name
+        assert shot_path.is_file() and shot_path.stat().st_size > 20_000, f"Missing landing capture {shot_path}"
+        assert f"/assets/shots/{shot_name}" in _read_lf_text(LANDING_HTML)
+
+    for compose_file in (COMPOSE_YML, COMPOSE_LOCAL_YML):
+        txt = _read_lf_text(compose_file)
+        assert "./deploy/caddy/assets:/srv/landing/assets:ro" in txt, (
+            f"{compose_file.name} must mount ./deploy/caddy/assets into Caddy /srv/landing/assets"
+        )
+

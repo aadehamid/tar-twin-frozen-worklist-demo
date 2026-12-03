@@ -124,6 +124,7 @@ services:
     volumes:
       - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ./deploy/caddy/index.html:/srv/landing/index.html:ro
+      - ./deploy/caddy/assets:/srv/landing/assets:ro
       - ./docs/walkthrough.html:/srv/landing/walkthrough.html:ro
       - ./docs/workbook.html:/srv/landing/workbook.html:ro
       - ./docs/runbook.html:/srv/landing/runbook.html:ro
