@@ -104,7 +104,7 @@ You can test turnaround roles from a single browser session using the exact menu
 1. **Review queue:** Filter items by Fit-to-Frame, Challenge, or DRB stage. A DRB Member can record a recommendation; the TAR Manager records final Accept or Defer decisions.
 2. **Stale decision protection (`Needs re-review`):** If a work request's scope, hours, or equipment text is edited *after* a decision was recorded, its version increments and the item automatically flags **`Needs re-review`** in IMPACT Web's Review queue so stale approvals cannot slip into freeze.
 3. **Freeze work list (`FRZ-EX-DEMO-V1`):** Once decisions are recorded, the TAR Manager locks the baseline snapshot. Pre-freeze direct edits close immediately.
-4. **Change requests & `Twin write-through`:** Post-freeze additions or removals enter as pending Change Requests (`CR-5A-*`) requiring TAR Manager approval. **`Twin write-through` defaults to ON**, letting `J. Planner` (or Admin) raise prefilled pending Change Requests directly from the Twin through IMPACT Web's own handler. Admin in `TAR Controls` or `M. Turnaround` via the top-bar toggle can switch `Twin write-through` OFF at any time to demonstrate strict Release One read-only isolation (showing copyable prefilled text instead).
+4. **Change requests & `Twin write-through`:** Post-freeze additions or removals enter as pending Change Requests (`CR-5A-*`) requiring TAR Manager approval. **`Twin write-through` defaults to ON**, letting `J. Planner` (or Admin) start IMPACT Web's own pending change-request workflow directly from the Twin (it never writes scope decisions back). Presenter opening line: *"The switch is on so you can see the loop. Release one ships read-only, and I will turn it off in a moment."* Admin in `TAR Controls` or `M. Turnaround` via the IMPACT Web top-bar toggle can switch `Twin write-through` OFF at any time to demonstrate strict Release One read-only isolation (showing copyable prefilled text instead).
 
 ### TAR Controls: what each sandbox action does
 
@@ -179,7 +179,7 @@ Real turnaround work lists mix clean tags (`E-5101B`), spacing typos (`e 5101 b`
 ### Duplicate pairs and shared-setup clusters (`Clusters & cut line`)
 
 - **Duplicate pairs (`12` at initial sync, starting with `DUP-01`):** Computed dynamically from active scope items across disciplines on the same equipment tag (updating live as ambiguous tags are resolved in `Review`) so planners remove double-counted hours before DRB.
-- **Shared-setup clusters (`16` total: `6` isolation, `7` scaffold, `3` access):** Computed dynamically from DEXPI isolation envelopes, 2D plot-plan equipment coordinates (`<= 14 m` proximity), and heavy-lift crane bays so newly added work requests join clusters automatically. Planners click **Confirm** or **Reject** with a rationale note; **only planner-confirmed clusters credit `confirmed_shared_hours_saved` into `Baseline & KPIs`**.
+- **Shared-setup clusters (`16` total: `6` isolation, `7` scaffold, `3` access):** Computed dynamically from DEXPI isolation envelopes, 2D plot-plan equipment coordinates (`<= 14 m` proximity and `<= 3 m` elevation band across tags with `>= 1` scaffolder job each), and per-area heavy-lift crane bays so newly added work requests join clusters automatically. Planners click **Confirm** or **Reject** with a rationale note; **only planner-confirmed clusters credit `confirmed_shared_hours_saved` into `Baseline & KPIs`**.
 
 ### Exact Cut-Line Criteria (What goes IN vs OUT)
 

@@ -21,6 +21,7 @@ _DEFAULT_CRAFT_RATES: dict[str, int] = {
 }
 _HEAVY_LIFT_CLASSES: frozenset[str] = frozenset({"reactor", "exchanger", "compressor", "turbine"})
 _SCAFFOLD_PROXIMITY_M: float = 14.0
+_SCAFFOLD_ELEVATION_BAND_M: float = 3.0
 _SCAFFOLD_MIN_CLUSTER_HOURS: int = 1000
 _ACCESS_MIN_CLUSTER_HOURS: int = 1500
 _BLIND_HOURS_PER_BLIND: int = 36
@@ -204,10 +205,12 @@ def compute_clusters_and_duplicates(
         )
 
     # 2. Scaffold clusters: connected components on 2D plot plan within same area (<= 14.0 m)
+    # and elevation band (<= 3.0 m) across tags with >= 1 scaffolder job each, requiring >= 2 total
+    # scaffolder jobs and >= 1,000 h across the component (so 1 job on each of two adjacent assets bundles).
     # IDs are keyed deterministically by physical location (area + first tag) so stored planner
     # validations never re-target when new work requests change craft hour totals.
     eligible_scaf_tags = sorted(
-        tg for tg, items in scaf_items_by_tag.items() if tg in pos_by_tag and len(items) >= 2
+        tg for tg, items in scaf_items_by_tag.items() if tg in pos_by_tag and len(items) >= 1
     )
     visited: set[str] = set()
     raw_scaf: list[tuple[str, list[str], int]] = []
@@ -230,12 +233,14 @@ def compute_clusters_and_duplicates(
                         float(p_cur["x_m"]) - float(p_nxt["x_m"]),
                         float(p_cur["y_m"]) - float(p_nxt["y_m"]),
                     )
-                    if dist <= _SCAFFOLD_PROXIMITY_M:
+                    elev_diff = abs(float(p_cur.get("elevation_m", 0.0)) - float(p_nxt.get("elevation_m", 0.0)))
+                    if dist <= _SCAFFOLD_PROXIMITY_M and elev_diff <= _SCAFFOLD_ELEVATION_BAND_M:
                         visited.add(nxt)
                         stack.append(nxt)
         comp_sorted = sorted(comp)
+        total_scaf_jobs = sum(len(scaf_items_by_tag[tg]) for tg in comp_sorted)
         total_scaf_h = sum(_craft_hours(it, "scaffolder") for tg in comp_sorted for it in scaf_items_by_tag[tg])
-        if total_scaf_h < _SCAFFOLD_MIN_CLUSTER_HOURS:
+        if total_scaf_jobs < 2 or total_scaf_h < _SCAFFOLD_MIN_CLUSTER_HOURS:
             continue
         area_code = str(pos_by_tag[comp_sorted[0]]["area"])
         shared_hrs = scaffold_shared_hours(comp_sorted, pos_by_tag, eq_by_tag)

@@ -1081,8 +1081,18 @@ class SyncEngine:
             for ac in answer_clusters:
                 ctype = str(ac.get("type", ""))
                 etags = [str(t) for t in ac.get("equipment_tags", [])]
-                sig = (ctype, frozenset(etags))
+                etags_set = frozenset(etags)
+                sig = (ctype, etags_set)
                 det = detected_by_sig.get(sig) or detected_by_id.get(ac["id"])
+                if det is None:
+                    det = next(
+                        (
+                            c
+                            for c in all_detected
+                            if str(c.get("type", "")) == ctype and etags_set.issubset(frozenset(c.get("equipment_tags", [])))
+                        ),
+                        None,
+                    )
                 if det and len(det.get("request_ids", [])) >= 2:
                     bundled_clusters.append(det)
                 else:

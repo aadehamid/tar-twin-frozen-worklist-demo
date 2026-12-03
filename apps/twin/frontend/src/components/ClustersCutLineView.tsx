@@ -726,7 +726,7 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
                             {c.computed_from === "dexpi_isolation_envelopes"
                               ? "Computed from DEXPI isolation envelopes"
                               : c.computed_from === "plot_plan_proximity"
-                                ? "Computed from 2D plot-plan proximity (<= 14 m)"
+                                ? "Computed from 2D plot-plan proximity (<= 14 m, <= 3 m elev)"
                                 : c.computed_from === "plot_plan_heavy_lift_bay"
                                   ? "Computed from plot-plan heavy-lift crane bay"
                                   : c.computed_from}

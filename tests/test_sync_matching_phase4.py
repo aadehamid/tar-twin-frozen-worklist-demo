@@ -634,10 +634,17 @@ def test_dynamic_clusters_computed_without_answer_key_and_include_new_requests(t
 
     # Verify every answer-key cluster tag group is reproduced dynamically AND pin exact physical shared hours/costs
     answer_key = json.loads((SCENARIO_DIR / "clusters-and-duplicates.json").read_text(encoding="utf-8"))
-    for key_field in ("isolation_clusters", "scaffold_clusters", "access_clusters"):
+    for key_field in ("isolation_clusters", "access_clusters"):
         expected_tag_sets = {frozenset(c["equipment_tags"]) for c in answer_key[key_field]}
         computed_tag_sets = {frozenset(c["equipment_tags"]) for c in computed[key_field]}
         assert computed_tag_sets == expected_tag_sets, f"Mismatch for {key_field}: {computed_tag_sets} vs {expected_tag_sets}"
+    # For scaffold clusters, across-tag eligibility (>= 1 scaffolder job per tag within 14 m and 3 m elev)
+    # naturally includes D-5105 (1 job, 8 m from E-5103 at 3.0 m elev) alongside C-5101 and E-5103 in 510-G.
+    computed_scaf_sets = {frozenset(c["equipment_tags"]) for c in computed["scaffold_clusters"]}
+    for ac in answer_key["scaffold_clusters"]:
+        ac_tags = frozenset(ac["equipment_tags"])
+        assert any(ac_tags.issubset(cs) for cs in computed_scaf_sets), f"Missing scaffold tags {ac_tags} in {computed_scaf_sets}"
+    assert frozenset({"C-5101", "D-5105", "E-5103"}) in computed_scaf_sets
 
     expected_scaf_hours = {
         "CL-SCAF-510-B-R-5101": 1440,
@@ -646,7 +653,7 @@ def test_dynamic_clusters_computed_without_answer_key_and_include_new_requests(t
         "CL-SCAF-510-E-A-5101": 980,
         "CL-SCAF-510-E-D-5102": 740,
         "CL-SCAF-510-F-C-5102": 780,
-        "CL-SCAF-510-G-C-5101": 990,
+        "CL-SCAF-510-G-C-5101": 1380,
     }
     assert {c["id"]: c["shared_hours"] for c in computed["scaffold_clusters"]} == expected_scaf_hours
     assert all(c["shared_cost_usd"] == c["shared_hours"] * 195 for c in computed["scaffold_clusters"])
@@ -858,3 +865,94 @@ def test_debrief_missed_clusters_use_physical_geometry_and_scenario_craft_rates(
     # Isolation missed: ENV-510-01 = 16 blinds * 36 h = 576 h * $300/h (not answer-key $129,600)
     assert missed_by_id["ENV-510-01"]["shared_hours"] == 576
     assert missed_by_id["ENV-510-01"]["shared_cost_usd"] == 576 * 300
+
+
+def test_scaffold_across_tags_one_job_each_and_elevation_band(tmp_path: Path):
+    """One scaffolder job on each of two adjacent tags bundles when within 14 m and 3 m elevation, and stays split above 3 m elevation."""
+    import json
+    import shutil
+
+    _ensure_paths()
+    from twin.clusters import compute_clusters_and_duplicates
+
+    # 1. Workshop core case: 1 job on R-5101 + 1 job on adjacent R-5102 (11 m apart, both el=0.0 m)
+    two_jobs = [
+        {
+            "request_id": "WR-5A-9001",
+            "status": "candidate",
+            "resolved_tag": "R-5101",
+            "source_group": "fixed_equipment",
+            "work_type_label": "CatalystChangeout",
+            "title": "R-5101 top head manway",
+            "estimate_hours": 900,
+            "estimate_cost_usd": 200000,
+            "estimate_hours_by_craft": {"scaffolder": 600, "boilermaker": 300},
+        },
+        {
+            "request_id": "WR-5A-9002",
+            "status": "candidate",
+            "resolved_tag": "R-5102",
+            "source_group": "operations",
+            "work_type_label": "VesselInspection",
+            "title": "R-5102 top head inspection",
+            "estimate_hours": 900,
+            "estimate_cost_usd": 200000,
+            "estimate_hours_by_craft": {"scaffolder": 600, "inspector_nde": 300},
+        },
+    ]
+    res_adj = compute_clusters_and_duplicates(scope_items=two_jobs, scenario_dir=SCENARIO_DIR)
+    assert len(res_adj["scaffold_clusters"]) == 1
+    scaf = res_adj["scaffold_clusters"][0]
+    assert scaf["id"] == "CL-SCAF-510-B-R-5101"
+    assert scaf["equipment_tags"] == ["R-5101", "R-5102"]
+    assert scaf["request_ids"] == ["WR-5A-9001", "WR-5A-9002"]
+    assert scaf["shared_hours"] == 1440
+
+    # 2. Elevation band check: place A-5101 (el=6.0 m) 9.2 m from D-5102 (el=2.0 m) in same area 510-E.
+    #    |6.0 - 2.0| = 4.0 m > 3.0 m -> MUST NOT merge; lowering A-5101 to el=5.0 m (|5.0 - 2.0| = 3.0 m) -> MUST merge.
+    elev_dir = tmp_path / "elev_band"
+    elev_dir.mkdir()
+    for fname in ("isolation-envelopes.json", "equipment-master.json"):
+        shutil.copy2(SCENARIO_DIR / fname, elev_dir / fname)
+    pp_doc = json.loads((SCENARIO_DIR / "plot-plan.json").read_text(encoding="utf-8"))
+    for eq in pp_doc["equipment"]:
+        if eq["tag"] == "A-5101":
+            eq["x_m"] = 78.0
+            eq["y_m"] = 60.0  # hypot(78-71, 60-54) = 9.22 m <= 14.0 m from D-5102 (71, 54)
+            eq["elevation_m"] = 6.0
+    (elev_dir / "plot-plan.json").write_text(json.dumps(pp_doc), encoding="utf-8")
+
+    elev_jobs = [
+        {
+            "request_id": "WR-5A-9011",
+            "status": "candidate",
+            "resolved_tag": "A-5101",
+            "source_group": "fixed_equipment",
+            "work_type_label": "AirCoolerClean",
+            "title": "A-5101 upper deck",
+            "estimate_hours": 700,
+            "estimate_cost_usd": 150000,
+            "estimate_hours_by_craft": {"scaffolder": 600},
+        },
+        {
+            "request_id": "WR-5A-9012",
+            "status": "candidate",
+            "resolved_tag": "D-5102",
+            "source_group": "inspection",
+            "work_type_label": "VesselInspection",
+            "title": "D-5102 lower deck",
+            "estimate_hours": 700,
+            "estimate_cost_usd": 150000,
+            "estimate_hours_by_craft": {"scaffolder": 600},
+        },
+    ]
+    res_split = compute_clusters_and_duplicates(scope_items=elev_jobs, scenario_dir=elev_dir)
+    assert res_split["scaffold_clusters"] == []  # separated by 4.0 m elevation (> 3.0 m band)
+
+    for eq in pp_doc["equipment"]:
+        if eq["tag"] == "A-5101":
+            eq["elevation_m"] = 5.0  # |5.0 - 2.0| = 3.0 m (inside band)
+    (elev_dir / "plot-plan.json").write_text(json.dumps(pp_doc), encoding="utf-8")
+    res_merged = compute_clusters_and_duplicates(scope_items=elev_jobs, scenario_dir=elev_dir)
+    assert len(res_merged["scaffold_clusters"]) == 1
+    assert res_merged["scaffold_clusters"][0]["equipment_tags"] == ["A-5101", "D-5102"]
