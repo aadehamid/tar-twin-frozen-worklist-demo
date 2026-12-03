@@ -486,11 +486,13 @@ def test_offline_bundled_fonts_and_landing_assets() -> None:
     twin_css = REPO_ROOT / "apps" / "twin" / "frontend" / "src" / "styles.css"
     external_font_re = re.compile(r"(?:fonts\.googleapis\.com|fonts\.gstatic\.com|url\(\s*[\"']?https?://)", re.IGNORECASE)
     external_link_re = re.compile(r"<link[^>]+href=[\"']https?://", re.IGNORECASE)
+    external_img_re = re.compile(r"<img[^>]+src=[\"']https?://", re.IGNORECASE)
 
     for html_path in (LANDING_HTML, twin_index, WALKTHROUGH_HTML, WORKBOOK_HTML, RUNBOOK_HTML):
         text = _read_lf_text(html_path)
         assert not external_font_re.search(text), f"{html_path.name} must not load external font URLs"
         assert not external_link_re.search(text), f"{html_path.name} must not depend on external <link> stylesheets"
+        assert not external_img_re.search(text), f"{html_path.name} must not depend on external <img> URLs"
 
     landing_text = _read_lf_text(LANDING_HTML)
     assert "@font-face" in landing_text and 'url("/assets/fonts/hanken-grotesk-var.woff2")' in landing_text
@@ -547,6 +549,10 @@ def test_landing_page_examples_and_cutline_curve_match_backend(tmp_path: Path) -
     assert f'Estimate: {wr147["estimate_hours"]:,} h · ${wr147["estimate_cost_usd"]:,}' in landing
     for rid in ("WR-5A-0147", "WR-5A-0015", "WR-5A-0053"):
         eq_text = wrs[rid]["equipment_text"]
+        sg_label = wrs[rid]["source_group"].replace("_", " ").title()
+        assert f'<span class="frag-req">{rid} · {sg_label}</span>' in landing, (
+            f"Landing hero preview must show exact source_group label {sg_label!r} for {rid}"
+        )
         assert f'<span class="frag-raw">"{eq_text}"</span>' in landing, (
             f"Landing hero preview must quote exact seeded equipment_text {eq_text!r} for {rid}"
         )
@@ -570,14 +576,14 @@ def test_landing_page_examples_and_cutline_curve_match_backend(tmp_path: Path) -
     tc = TestClient(twin_app)
     assert tc.post("/api/v1/sync?exercise_id=EX-DEMO").status_code == 200
 
-    curve_matches = dict(
-        (int(m.group(1)), (int(m.group(2)), m.group(3) == "true"))
+    curve_matches = {
+        int(m.group(1)): (int(m.group(2)), float(m.group(3)), m.group(4) == "true", m.group(5))
         for m in re.finditer(
-            r"^\s*(\d+):\s*\{\s*jobs:\s*(\d+),\s*cost:\s*[0-9.]+,\s*feasible:\s*(true|false),",
+            r'^\s*(\d+):\s*\{\s*jobs:\s*(\d+),\s*cost:\s*([0-9.]+),\s*feasible:\s*(true|false),\s*note:\s*"([^"]+)"\s*\}',
             landing,
             re.MULTILINE,
         )
-    )
+    }
     assert set(curve_matches.keys()) == set(range(10, 25)), f"Expected $10M..$24M curve, got {sorted(curve_matches)}"
 
     for millions in range(10, 25):
@@ -586,13 +592,32 @@ def test_landing_page_examples_and_cutline_curve_match_backend(tmp_path: Path) -
             json={"exercise_id": "EX-DEMO", "budget_usd": millions * 1_000_000},
         ).json()
         expected_jobs = int(res["above_count"])
+        expected_below = int(res["below_count"])
         expected_feasible = bool(res["feasible"])
-        assert curve_matches[millions] == (expected_jobs, expected_feasible), (
-            f"Landing curve mismatch at ${millions}M: got {curve_matches[millions]}, backend returned {(expected_jobs, expected_feasible)}"
+        expected_cost_m = round(res["above_cost_usd"] / 1_000_000, 2)
+        floor_m = round(res["mandatory_cost_usd"] / 1_000_000, 2)
+        shortfall_m = round(res["shortfall_usd"] / 1_000_000, 2)
+        got_jobs, got_cost, got_feasible, got_note = curve_matches[millions]
+        assert (got_jobs, got_cost, got_feasible) == (expected_jobs, expected_cost_m, expected_feasible), (
+            f"Landing curve mismatch at ${millions}M: got {(got_jobs, got_cost, got_feasible)}, "
+            f"backend returned {(expected_jobs, expected_cost_m, expected_feasible)}"
         )
+        assert f"${floor_m:.2f}M" in got_note, f"Missing mandatory floor ${floor_m:.2f}M in ${millions}M note: {got_note}"
+        if expected_feasible:
+            assert f"${expected_cost_m:.2f}M clustered scope funded ({expected_below} jobs deferred)" in got_note, (
+                f"Mismatched funded cost/deferral note at ${millions}M: {got_note}"
+            )
+        else:
+            assert f"(${shortfall_m:.2f}M shortfall)" in got_note, (
+                f"Mismatched shortfall note at ${millions}M: {got_note}"
+            )
         if millions == 22:
-            floor_m = round(res["mandatory_cost_usd"] / 1_000_000, 2)
             assert f'<span id="cutline-jobs">{expected_jobs}</span>' in landing
-            assert f"${floor_m:.2f}M mandatory floor" in landing
+            status_m = re.search(r'<p[^>]*id="cutline-status"[^>]*>(.*?)</p>', landing, re.DOTALL)
+            assert status_m is not None, "Missing #cutline-status element on landing page"
+            expected_status = f"Feasible above ${floor_m:.2f}M mandatory floor · ${expected_cost_m:.2f}M clustered scope funded ({expected_below} jobs deferred)"
+            assert status_m.group(1).strip() == expected_status, (
+                f"Static #cutline-status mismatch: got {status_m.group(1).strip()!r}, expected {expected_status!r}"
+            )
 
 
