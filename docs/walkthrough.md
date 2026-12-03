@@ -17,24 +17,6 @@ Want to practice hands-on by switching roles and entering new data? Open the com
 
 **Pearland Petroleum Corporation (PPC)** is an executable synthetic refinery world model built on closed process physics and layered verification rather than disconnected mock tables. Every equipment tag, P&ID connection, isolation boundary, operating limit, and financial driver is checked by ontology shapes, engineering schemas, and property tests in CI, paired with bounded formal workflow specs so drawings, blind lists, emails, and work requests stay consistent as data changes.
 
-Three governing equations drive the Unit `5A` Diesel Hydrotreater turnaround scenario (`jobs/scenario/physics.py`):
-
-1. **Catalyst WABT aging (`WM-3`):** `WABT(t) = WABT_SOR + (t / 1000) * r_base * [1 + alpha * (S - S_ref) / S_ref]`
-   - *What it means:* As hydrotreating catalyst deactivates over run hours, operators raise reactor temperature to keep diesel sulfur on spec. Unit `5A` sits at `382.1 C` after `26,700` run hours (`335.0 C` start-of-run, `385.0 C` end-of-run limit), which sets the turnaround window.
-   - *Source:* Synthetic PPC aging parameterization (Unit `5A` base rate `1.8 C` per 1,000 hours, reference sulfur `1.5 wt%`, sulfur sensitivity `0.2`).
-2. **Mass, sulfur, and chemical hydrogen balance (`EQ-02` & `EQ-07`):** `m_feed + m_H2 = m_ULSD + m_naphtha + m_sour_offgas` and `m_H2,chem = m_feed * (0.0045 * w_SRGO + 0.0160 * w_LCO)`
-   - *What it means:* Every ton of `85 wt%` SRGO and `15 wt%` LCO feed plus makeup hydrogen from Unit 6 SMR closes exactly to ULSD (`9.2 ppmw S` vs `< 15 ppmw` spec), wild naphtha, and H2S routed to Unit 9 SRU, keeping throughput, hydrogen supply, and sulfur limits physically consistent.
-   - *Sources:* R. H. Perry & D. W. Green, *Perry's Chemical Engineers' Handbook*, 9th ed. (McGraw-Hill, 2019), Sec. 4; J. H. Gary, G. E. Handwerk, & M. J. Kaiser, *Petroleum Refining: Technology and Economics*, 5th ed. (CRC Press, 2007), Ch. 16; EPA 40 CFR Part 1090 / ASTM D975 S15.
-3. **Refinery LP lost profit opportunity (`Pyomo + HiGHS`):** `LPO = Margin_base - Margin_U5A_offline` (LP delta: `$1,979,059/day`; rounded margins: `$2,386,300/day` baseline vs `$407,240/day` offline)
-   - *What it means:* Each day Unit `5A` stays offline costs Pearland Refinery A nearly `$1.98M/day` in lost ULSD margin, anchoring critical-path scope and DRB cut-line trade-offs.
-   - *Sources:* R. E. Maples, *Petroleum Refinery Process Economics*, 2nd ed. (PennWell, 2000); Pyomo and HiGHS.
-
-Formal verification and validation libraries used in this repository (`docs/verification.md`):
-
-- **[Quint](https://quint-lang.org/) (TLA, checked with Apalache & TLC):** Model-checks workflow invariants (every reachable state up to a bounded trace) across IMPACT Web, the Digital Twin, sync windows, human review, freeze lock, and post-freeze change logs (`specs/worklist.qnt`, `specs/planning_mode.qnt`), covering *Baseline fixed*, *Freeze is exact*, *Nothing missed*, and *Humans decide*.
-- **[W3C SHACL](https://www.w3.org/TR/shacl/) (`pyshacl`, `rdflib`, Neo4j `n10s`) & `pyDEXPI` ([DEXPI 2.0.1](https://dexpi.org/)):** On every twin load, SHACL checks plant node shapes, PSV protection links, and envelope structure (`specs/shapes.ttl`) while Python graph checks verify closed isolation envelopes; `pyDEXPI` reloads generated sheets on write and runs XSD validation and byte-equality round-trip checks in CI.
-- **[Hypothesis](https://hypothesis.readthedocs.io/) & Pydantic (plus optional Phase 0 Bend 2 / Lean spike):** Pydantic validates schemas on every write and Hypothesis property-tests cluster savings, cut-line feasibility, match-rate bounds, and sync idempotency in CI; the optional Bend 2 / Lean spike stays off the build path and proved the single shared-setup cluster cost rule (`docs/spikes/bend-cost.md`).
-
 ### The turnaround demo (`TAR-5A-2028`)
 
 With Unit `5A` running at `42,000 BPSD` (`60,000 BPSD` nameplate) and reactor WABT nearing its `385.0 C` end-of-run limit, Pearland Refinery A is preparing a `28`-day, `$22M` turnaround (`TAR-5A-2028`). `6` discipline teams have submitted `200` candidate work requests in free text, including field nicknames, duplicates, shared isolation setups, and wrong-unit traps. IMPACT Web and the Unit `5A` Digital Twin work together to turn that messy intake into an auditable `3.1` Frozen Work List and govern late post-freeze scope growth.
