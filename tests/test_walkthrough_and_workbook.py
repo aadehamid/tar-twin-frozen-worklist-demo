@@ -481,18 +481,37 @@ def test_user_guides_document_all_seeded_roles_and_personas() -> None:
 
 
 def test_offline_bundled_fonts_and_landing_assets() -> None:
-    """Landing page, Twin workspace, and companion HTML guides must run 100% offline with local assets."""
+    """Landing page, Twin workspace, and companion HTML guides must run 100% offline with wired local fonts and assets."""
     twin_index = REPO_ROOT / "apps" / "twin" / "frontend" / "index.html"
+    twin_css = REPO_ROOT / "apps" / "twin" / "frontend" / "src" / "styles.css"
+    external_font_re = re.compile(r"(?:fonts\.googleapis\.com|fonts\.gstatic\.com|url\(\s*[\"']?https?://)", re.IGNORECASE)
+    external_link_re = re.compile(r"<link[^>]+href=[\"']https?://", re.IGNORECASE)
+
     for html_path in (LANDING_HTML, twin_index, WALKTHROUGH_HTML, WORKBOOK_HTML, RUNBOOK_HTML):
         text = _read_lf_text(html_path)
-        assert "fonts.googleapis.com" not in text, f"{html_path.name} must not depend on Google Fonts CDN"
-        assert "fonts.gstatic.com" not in text, f"{html_path.name} must not depend on gstatic CDN"
+        assert not external_font_re.search(text), f"{html_path.name} must not load external font URLs"
+        assert not external_link_re.search(text), f"{html_path.name} must not depend on external <link> stylesheets"
+
+    landing_text = _read_lf_text(LANDING_HTML)
+    assert "@font-face" in landing_text and 'url("/assets/fonts/hanken-grotesk-var.woff2")' in landing_text
+
+    for guide_path in (WALKTHROUGH_HTML, WORKBOOK_HTML, RUNBOOK_HTML):
+        guide_text = _read_lf_text(guide_path)
+        assert "@font-face" in guide_text
+        assert 'url("/assets/fonts/hanken-grotesk-var.woff2")' in guide_text, f"{guide_path.name} missing Hanken Grotesk @font-face"
+        assert 'url("/assets/fonts/jetbrains-mono-var.woff2")' in guide_text, f"{guide_path.name} missing JetBrains Mono @font-face"
+
+    twin_css_text = _read_lf_text(twin_css)
+    assert not external_font_re.search(twin_css_text), "Twin styles.css must not load external font URLs"
+    assert 'url("./fonts/hanken-grotesk-var.woff2")' in twin_css_text
+    assert 'url("./fonts/jetbrains-mono-var.woff2")' in twin_css_text
 
     for font_name in ("hanken-grotesk-var.woff2", "jetbrains-mono-var.woff2"):
         caddy_font = REPO_ROOT / "deploy" / "caddy" / "assets" / "fonts" / font_name
         twin_font = REPO_ROOT / "apps" / "twin" / "frontend" / "src" / "fonts" / font_name
         assert caddy_font.is_file() and caddy_font.stat().st_size > 10_000, f"Missing Caddy font {caddy_font}"
         assert twin_font.is_file() and twin_font.stat().st_size > 10_000, f"Missing Twin font {twin_font}"
+        assert caddy_font.read_bytes() == twin_font.read_bytes(), f"Font mismatch between Caddy and Twin for {font_name}"
 
     for shot_name in (
         "unit5a-plot-plan.png",
@@ -502,11 +521,78 @@ def test_offline_bundled_fonts_and_landing_assets() -> None:
     ):
         shot_path = REPO_ROOT / "deploy" / "caddy" / "assets" / "shots" / shot_name
         assert shot_path.is_file() and shot_path.stat().st_size > 20_000, f"Missing landing capture {shot_path}"
-        assert f"/assets/shots/{shot_name}" in _read_lf_text(LANDING_HTML)
+        assert f"/assets/shots/{shot_name}" in landing_text
 
     for compose_file in (COMPOSE_YML, COMPOSE_LOCAL_YML):
         txt = _read_lf_text(compose_file)
         assert "./deploy/caddy/assets:/srv/landing/assets:ro" in txt, (
             f"{compose_file.name} must mount ./deploy/caddy/assets into Caddy /srv/landing/assets"
         )
+
+
+def test_landing_page_examples_and_cutline_curve_match_backend(tmp_path: Path) -> None:
+    """Every WR example and cut-line slider point on deploy/caddy/index.html must match the real Twin backend."""
+    from impactweb.app import create_app as create_iw_app
+    from twin.app import create_app as create_twin_app
+    from twin.clients import CmmsClient, ImpactWebClient
+
+    landing = _read_lf_text(LANDING_HTML)
+    wrs = {
+        w["request_id"]: w
+        for w in json.loads((REPO_ROOT / "data" / "scenario" / "work-requests.json").read_text(encoding="utf-8"))[
+            "work_requests"
+        ]
+    }
+    wr147 = wrs["WR-5A-0147"]
+    assert f'Estimate: {wr147["estimate_hours"]:,} h · ${wr147["estimate_cost_usd"]:,}' in landing
+    for rid in ("WR-5A-0147", "WR-5A-0015", "WR-5A-0053"):
+        eq_text = wrs[rid]["equipment_text"]
+        assert f'<span class="frag-raw">"{eq_text}"</span>' in landing, (
+            f"Landing hero preview must quote exact seeded equipment_text {eq_text!r} for {rid}"
+        )
+
+    iw_app = create_iw_app(
+        database_url=f"sqlite:///{(tmp_path / 'iw_landing_curve.db').as_posix()}",
+        scenario_dir=REPO_ROOT / "data" / "scenario",
+        auth_mode="local",
+        twin_sync_token="sync-tok-landing",
+    )
+    iw_tc = TestClient(iw_app)
+    iw_cli = ImpactWebClient(base_url="http://testserver", sync_token="sync-tok-landing", http_client=iw_tc)
+    cmms_cli = CmmsClient(base_url="http://testserver", sync_token="sync-tok-landing", http_client=iw_tc)
+    twin_app = create_twin_app(
+        scenario_dir=REPO_ROOT / "data" / "scenario",
+        shapes_path=REPO_ROOT / "specs" / "shapes.ttl",
+        impactweb_client=iw_cli,
+        cmms_client=cmms_cli,
+        auth_mode="local",
+    )
+    tc = TestClient(twin_app)
+    assert tc.post("/api/v1/sync?exercise_id=EX-DEMO").status_code == 200
+
+    curve_matches = dict(
+        (int(m.group(1)), (int(m.group(2)), m.group(3) == "true"))
+        for m in re.finditer(
+            r"^\s*(\d+):\s*\{\s*jobs:\s*(\d+),\s*cost:\s*[0-9.]+,\s*feasible:\s*(true|false),",
+            landing,
+            re.MULTILINE,
+        )
+    )
+    assert set(curve_matches.keys()) == set(range(10, 25)), f"Expected $10M..$24M curve, got {sorted(curve_matches)}"
+
+    for millions in range(10, 25):
+        res = tc.post(
+            "/api/v1/cut-line/evaluate",
+            json={"exercise_id": "EX-DEMO", "budget_usd": millions * 1_000_000},
+        ).json()
+        expected_jobs = int(res["above_count"])
+        expected_feasible = bool(res["feasible"])
+        assert curve_matches[millions] == (expected_jobs, expected_feasible), (
+            f"Landing curve mismatch at ${millions}M: got {curve_matches[millions]}, backend returned {(expected_jobs, expected_feasible)}"
+        )
+        if millions == 22:
+            floor_m = round(res["mandatory_cost_usd"] / 1_000_000, 2)
+            assert f'<span id="cutline-jobs">{expected_jobs}</span>' in landing
+            assert f"${floor_m:.2f}M mandatory floor" in landing
+
 

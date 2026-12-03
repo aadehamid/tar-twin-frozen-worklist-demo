@@ -1059,15 +1059,15 @@
               <button type="button" class="frag-row" role="option" aria-selected="false" data-sample="1">
                 <span>
                   <span class="frag-req">WR-5A-0015 · Inspection</span>
-                  <span class="frag-raw">"E-4101B channel cover gasket"</span>
+                  <span class="frag-raw">"E-4101B"</span>
                 </span>
                 <span class="frag-arrow" aria-hidden="true">-&gt;</span>
                 <span class="frag-res warn">Wrong unit 4A · Review</span>
               </button>
               <button type="button" class="frag-row" role="option" aria-selected="false" data-sample="2">
                 <span>
-                  <span class="frag-req">WR-5A-0053 · Operations</span>
-                  <span class="frag-raw">"510-C-5101 stripper trays"</span>
+                  <span class="frag-req">WR-5A-0053 · Fixed Equipment</span>
+                  <span class="frag-raw">"C-5101"</span>
                 </span>
                 <span class="frag-arrow" aria-hidden="true">-&gt;</span>
                 <span class="frag-res ok">C-5101 · Exact rule</span>
@@ -1193,7 +1193,7 @@
               <p class="stage-card-title">E-5101B feed/eff exch: blind, pull bundle, hydroblast</p>
               <div class="stage-card-meta">
                 <span>Text: "feed eff exchanger middle shell"</span>
-                <span>Estimate: 588 h · $138,180</span>
+                <span>Estimate: 1,128 h · $278,420</span>
                 <span>System: IMPACT Web</span>
               </div>
             </div>
@@ -1274,10 +1274,10 @@
           <div class="slider-bottom">
             <div data-reveal>
               <p class="big-figure" aria-live="polite">
-                <span id="cutline-jobs">139</span><span class="big-unit">of 200 jobs</span>
+                <span id="cutline-jobs">120</span><span class="big-unit">of 200 jobs</span>
               </p>
               <p class="big-status" id="cutline-status">
-                Feasible above $16.4M mandatory floor · $21.9M clustered scope funded
+                Feasible above $15.93M mandatory floor · $21.97M clustered scope funded (80 jobs deferred)
               </p>
             </div>
             <p class="slider-explain" data-reveal>
@@ -1393,7 +1393,7 @@
           {
             tag: "C-5101 · Product stripper column",
             badge: "510-PID-005 · ENV-510-06",
-            body: "Normalizing the 510- prefix resolves C-5101 deterministically with zero external AI calls. It joins isolation ENV-510-06 (936 h) and the linked C-5101/E-5103/D-5105 scaffold zone CL-SCAF-510-G-C-5101 (1,380 h)."
+            body: "Exact deterministic tag matching resolves C-5101 with zero external AI calls. It joins isolation ENV-510-06 (936 h) and the linked C-5101/E-5103/D-5105 scaffold zone CL-SCAF-510-G-C-5101 (1,380 h)."
           }
         ];
 
@@ -1474,23 +1474,23 @@
           }, 5500);
         }
 
-        /* 3. Live cut-line slider grounded in Unit 5A seeded scope curve ($16.4M mandatory floor, $28.0M full scope) */
+        /* 3. Live cut-line slider matched directly to twin.clusters.evaluate_cut_line ($15.93M mandatory floor, 87 mandatory jobs) */
         var curve = {
-          10: { jobs: 96, cost: 16.4, feasible: false, note: "Infeasible: mandatory safety, regulatory, and 2025 Lookback floor requires $16.4M ($6.4M shortfall)" },
-          11: { jobs: 96, cost: 16.4, feasible: false, note: "Infeasible: mandatory floor requires $16.4M ($5.4M shortfall)" },
-          12: { jobs: 96, cost: 16.4, feasible: false, note: "Infeasible: mandatory floor requires $16.4M ($4.4M shortfall)" },
-          13: { jobs: 96, cost: 16.4, feasible: false, note: "Infeasible: mandatory floor requires $16.4M ($3.4M shortfall)" },
-          14: { jobs: 96, cost: 16.4, feasible: false, note: "Infeasible: mandatory floor requires $16.4M ($2.4M shortfall)" },
-          15: { jobs: 96, cost: 16.4, feasible: false, note: "Infeasible: mandatory floor requires $16.4M ($1.4M shortfall)" },
-          16: { jobs: 96, cost: 16.4, feasible: false, note: "Infeasible: mandatory floor requires $16.4M ($0.4M shortfall)" },
-          17: { jobs: 102, cost: 16.9, feasible: true, note: "Feasible above $16.4M mandatory floor · $16.9M clustered scope funded (98 jobs deferred)" },
-          18: { jobs: 110, cost: 17.9, feasible: true, note: "Feasible above $16.4M mandatory floor · $17.9M clustered scope funded (90 jobs deferred)" },
-          19: { jobs: 117, cost: 18.9, feasible: true, note: "Feasible above $16.4M mandatory floor · $18.9M clustered scope funded (83 jobs deferred)" },
-          20: { jobs: 124, cost: 19.9, feasible: true, note: "Feasible above $16.4M mandatory floor · $19.9M clustered scope funded (76 jobs deferred)" },
-          21: { jobs: 131, cost: 20.9, feasible: true, note: "Feasible above $16.4M mandatory floor · $20.9M clustered scope funded (69 jobs deferred)" },
-          22: { jobs: 139, cost: 21.9, feasible: true, note: "Feasible above $16.4M mandatory floor · $21.9M clustered scope funded (61 jobs deferred)" },
-          23: { jobs: 147, cost: 22.9, feasible: true, note: "Feasible above $16.4M mandatory floor · $22.9M clustered scope funded (53 jobs deferred)" },
-          24: { jobs: 156, cost: 23.9, feasible: true, note: "Feasible above $16.4M mandatory floor · $23.9M clustered scope funded (44 jobs deferred)" }
+          10: { jobs: 87, cost: 15.93, feasible: false, note: "Infeasible: mandatory safety, regulatory, and 2025 Lookback floor requires $15.93M ($5.93M shortfall)" },
+          11: { jobs: 87, cost: 15.93, feasible: false, note: "Infeasible: mandatory floor requires $15.93M ($4.93M shortfall)" },
+          12: { jobs: 87, cost: 15.93, feasible: false, note: "Infeasible: mandatory floor requires $15.93M ($3.93M shortfall)" },
+          13: { jobs: 87, cost: 15.93, feasible: false, note: "Infeasible: mandatory floor requires $15.93M ($2.93M shortfall)" },
+          14: { jobs: 87, cost: 15.93, feasible: false, note: "Infeasible: mandatory floor requires $15.93M ($1.93M shortfall)" },
+          15: { jobs: 87, cost: 15.93, feasible: false, note: "Infeasible: mandatory floor requires $15.93M ($0.93M shortfall)" },
+          16: { jobs: 88, cost: 15.98, feasible: true, note: "Feasible above $15.93M mandatory floor · $15.98M clustered scope funded (112 jobs deferred)" },
+          17: { jobs: 95, cost: 16.99, feasible: true, note: "Feasible above $15.93M mandatory floor · $16.99M clustered scope funded (105 jobs deferred)" },
+          18: { jobs: 101, cost: 17.98, feasible: true, note: "Feasible above $15.93M mandatory floor · $17.98M clustered scope funded (99 jobs deferred)" },
+          19: { jobs: 107, cost: 18.98, feasible: true, note: "Feasible above $15.93M mandatory floor · $18.98M clustered scope funded (93 jobs deferred)" },
+          20: { jobs: 111, cost: 19.98, feasible: true, note: "Feasible above $15.93M mandatory floor · $19.98M clustered scope funded (89 jobs deferred)" },
+          21: { jobs: 119, cost: 21.00, feasible: true, note: "Feasible above $15.93M mandatory floor · $21.00M clustered scope funded (81 jobs deferred)" },
+          22: { jobs: 120, cost: 21.97, feasible: true, note: "Feasible above $15.93M mandatory floor · $21.97M clustered scope funded (80 jobs deferred)" },
+          23: { jobs: 128, cost: 22.96, feasible: true, note: "Feasible above $15.93M mandatory floor · $22.96M clustered scope funded (72 jobs deferred)" },
+          24: { jobs: 137, cost: 24.00, feasible: true, note: "Feasible above $15.93M mandatory floor · $24.00M clustered scope funded (63 jobs deferred)" }
         };
 
         var slider = document.getElementById("budget-slider");
