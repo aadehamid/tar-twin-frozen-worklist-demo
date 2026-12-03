@@ -507,7 +507,7 @@ def _ensure_additive_columns(engine) -> None:
         )
         # One-time migration for EX-DEMO after D9 updated default twin_write_through to ON (2026-12-03).
         # Scoped strictly to EX-DEMO so custom exercises explicitly switched OFF by a TAR Manager stay OFF.
-        mig_id_true = "2026-12-03-default-twin-write-through-true"
+        mig_id_true = "2026-12-03-default-ex-demo-twin-write-through-true"
         already_true = conn.execute(
             text("SELECT 1 FROM schema_migration WHERE id = :mid"),
             {"mid": mig_id_true},

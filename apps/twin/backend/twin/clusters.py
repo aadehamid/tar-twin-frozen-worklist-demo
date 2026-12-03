@@ -68,6 +68,24 @@ def scaffold_shared_hours(
     return int(round(raw / 10.0) * 10)
 
 
+def load_craft_rates(scenario_dir: Path) -> dict[str, int]:
+    """Load craft billing rates from scenario work-requests.json with fallback to defaults."""
+    craft_rates = dict(_DEFAULT_CRAFT_RATES)
+    wr_path = scenario_dir / "work-requests.json"
+    if wr_path.is_file():
+        wr_rates = json.loads(wr_path.read_text(encoding="utf-8")).get("craft_rates_usd_per_hr") or {}
+        for k in ("pipefitter", "scaffolder", "crane_rigging"):
+            if k in wr_rates:
+                craft_rates[k] = int(wr_rates[k])
+    return craft_rates
+
+
+def isolation_shared_hours(env: dict[str, Any]) -> int:
+    """Compute shared isolation blinding hours directly from a DEXPI isolation envelope."""
+    blinds = int(env.get("blind_estimate") or len(env.get("boundary_valves", [])) or 1)
+    return blinds * _BLIND_HOURS_PER_BLIND
+
+
 def access_shared_hours(
     tags: list[str],
     eq_by_tag: dict[str, dict[str, Any]],
@@ -131,13 +149,7 @@ def compute_clusters_and_duplicates(
     eq_master_doc = json.loads((scenario_dir / "equipment-master.json").read_text(encoding="utf-8"))
 
     # Use scenario craft rates if present in work-requests.json, else defaults
-    craft_rates = dict(_DEFAULT_CRAFT_RATES)
-    wr_path = scenario_dir / "work-requests.json"
-    if wr_path.is_file():
-        wr_rates = json.loads(wr_path.read_text(encoding="utf-8")).get("craft_rates_usd_per_hr") or {}
-        for k in ("pipefitter", "scaffolder", "crane_rigging"):
-            if k in wr_rates:
-                craft_rates[k] = int(wr_rates[k])
+    craft_rates = load_craft_rates(scenario_dir)
 
     pos_by_tag: dict[str, dict[str, Any]] = {str(e["tag"]): e for e in plot_doc.get("equipment", [])}
     area_name_by_code: dict[str, str] = {str(a["code"]): str(a["name"]) for a in plot_doc.get("areas", [])}
@@ -173,8 +185,7 @@ def compute_clusters_and_duplicates(
     for env in envelopes_doc.get("envelopes", []):
         etags = [str(t) for t in env.get("equipment_tags", [])]
         req_ids = _req_ids_for_tags(etags)
-        blinds = int(env.get("blind_estimate") or len(env.get("boundary_valves", [])) or 1)
-        shared_hrs = blinds * _BLIND_HOURS_PER_BLIND
+        shared_hrs = isolation_shared_hours(env)
         shared_cost = shared_hrs * craft_rates["pipefitter"]
         first_area = str(pos_by_tag.get(etags[0], {}).get("area", "")) if etags else ""
         isolation_clusters.append(

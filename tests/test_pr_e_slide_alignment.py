@@ -396,7 +396,7 @@ def test_existing_database_with_write_through_false_migrates_once_to_true_and_pr
     # Simulate a pre-upgrade DB where EX-DEMO had twin_write_through=0 and the new migration has not yet run
     conn = sqlite3.connect(db_path)
     conn.execute("UPDATE exercise SET twin_write_through = 0 WHERE id = 'EX-DEMO'")
-    conn.execute("DELETE FROM schema_migration WHERE id = '2026-12-03-default-twin-write-through-true'")
+    conn.execute("DELETE FROM schema_migration WHERE id = '2026-12-03-default-ex-demo-twin-write-through-true'")
     conn.commit()
     conn.close()
 

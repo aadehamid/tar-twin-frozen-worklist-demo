@@ -327,7 +327,7 @@ class SyncEngine:
                     "mode": "demo",
                     "starting_fixture": "seeded",
                     "clock_step": "candidate_list",
-                    "twin_write_through": True,
+                    "twin_write_through": False,
                     "allow_external_ai": True,
                     "frozen": False,
                     "freeze_id": None,
@@ -1053,14 +1053,22 @@ class SyncEngine:
         bundled_clusters: list[dict[str, Any]] = []
         missed_clusters: list[dict[str, Any]] = []
         if starting_fixture in {"seeded", "partial"}:
-            from twin.clusters import access_shared_hours, scaffold_shared_hours
+            from twin.clusters import (
+                access_shared_hours,
+                isolation_shared_hours,
+                load_craft_rates,
+                scaffold_shared_hours,
+            )
 
             cd_path = self.scenario_dir / "clusters-and-duplicates.json"
             planted = json.loads(cd_path.read_text(encoding="utf-8")) if cd_path.is_file() else {}
             plot_doc = json.loads((self.scenario_dir / "plot-plan.json").read_text(encoding="utf-8"))
             eq_doc = json.loads((self.scenario_dir / "equipment-master.json").read_text(encoding="utf-8"))
+            env_doc = json.loads((self.scenario_dir / "isolation-envelopes.json").read_text(encoding="utf-8"))
             pos_by_tag = {str(e["tag"]): e for e in plot_doc.get("equipment", [])}
             eq_by_tag = {str(e["tag"]): e for e in eq_doc.get("major_equipment", [])}
+            env_by_id = {str(e["id"]): e for e in env_doc.get("envelopes", [])}
+            craft_rates = load_craft_rates(self.scenario_dir)
             answer_clusters = (
                 planted.get("isolation_clusters", [])
                 + planted.get("scaffold_clusters", [])
@@ -1080,10 +1088,13 @@ class SyncEngine:
                 else:
                     if ctype == "scaffold":
                         m_hrs = scaffold_shared_hours(etags, pos_by_tag, eq_by_tag)
-                        m_cost = m_hrs * 195
+                        m_cost = m_hrs * craft_rates["scaffolder"]
                     elif ctype == "access":
                         m_hrs = access_shared_hours(etags, eq_by_tag)
-                        m_cost = m_hrs * 275
+                        m_cost = m_hrs * craft_rates["crane_rigging"]
+                    elif ctype == "isolation" and ac.get("id") in env_by_id:
+                        m_hrs = isolation_shared_hours(env_by_id[ac["id"]])
+                        m_cost = m_hrs * craft_rates["pipefitter"]
                     else:
                         m_hrs = int(ac.get("shared_hours", 0))
                         m_cost = int(ac.get("shared_cost_usd", 0))
