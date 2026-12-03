@@ -327,7 +327,7 @@ class SyncEngine:
                     "mode": "demo",
                     "starting_fixture": "seeded",
                     "clock_step": "candidate_list",
-                    "twin_write_through": False,
+                    "twin_write_through": True,
                     "allow_external_ai": True,
                     "frozen": False,
                     "freeze_id": None,
@@ -1061,8 +1061,12 @@ class SyncEngine:
                 + planted.get("access_clusters", [])
             )
             detected_by_id = {c["id"]: c for c in all_detected}
+            detected_by_sig = {
+                (str(c.get("type", "")), frozenset(c.get("equipment_tags", []))): c for c in all_detected
+            }
             for ac in answer_clusters:
-                det = detected_by_id.get(ac["id"])
+                sig = (str(ac.get("type", "")), frozenset(ac.get("equipment_tags", [])))
+                det = detected_by_sig.get(sig) or detected_by_id.get(ac["id"])
                 if det and len(det.get("request_ids", [])) >= 2:
                     bundled_clusters.append(det)
                 else:
@@ -1621,7 +1625,7 @@ class SyncEngine:
             "frozen": baseline["frozen"],
             "freeze_id": baseline["freeze_id"],
             "ready_for_use": baseline["ready_for_use"],
-            "twin_write_through": bool(ex_meta.get("twin_write_through", False)),
+            "twin_write_through": bool(ex_meta.get("twin_write_through", True)),
             "baseline_hours": baseline_hours,
             "baseline_item_count": baseline["baseline_item_count"],
             "growth_hours": growth_hours,
@@ -1781,7 +1785,7 @@ class SyncEngine:
             "area": eq["area"],
             "sheet": eq["sheet"],
             "frozen": bool(ex_meta.get("frozen", state.baseline_freeze_id is not None)),
-            "twin_write_through": bool(ex_meta.get("twin_write_through", False)),
+            "twin_write_through": bool(ex_meta.get("twin_write_through", True)),
             "already_open_job_count": len(matching_jobs),
             "already_open_jobs": [{"request_id": j["request_id"], "title": j["title"]} for j in matching_jobs[:8]],
             "shared_envelopes": shared_envelopes,

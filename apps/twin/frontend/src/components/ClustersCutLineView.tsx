@@ -96,7 +96,7 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
         <div>
           <h1 className="view-title">Clusters and cut line</h1>
           <p className="view-subtitle">
-            Shared scaffold, isolation, and crane access costs are counted once per cluster. Slide the budget target to test what-if cuts and review recommended actions to streamline duplicates and shared setups before DRB freeze.
+            Isolation, scaffold, and crane-access bundles are computed from DEXPI isolation envelopes and 2D plot-plan positions, with each shared setup counted once per active bundle. Slide the target to preview scope ranking and review duplicates before DRB freeze.
           </p>
         </div>
         <button type="button" className="btn-primary" onClick={onColorCutLineOnPlot}>
@@ -246,9 +246,12 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
         {/* Separable Direct Job vs Shared Setup Breakdown */}
         {cutLine && cutLine.direct_hours_above !== undefined && (
           <div style={{ marginTop: "0.85rem", padding: "0.75rem", borderRadius: 6, background: "rgba(15, 23, 42, 0.45)", border: "1px solid var(--border-subtle)" }}>
-            <h3 className="panel-heading" style={{ marginBottom: "0.45rem" }}>
+            <h3 className="panel-heading" style={{ marginBottom: "0.3rem" }}>
               Direct execution vs shared setup (scaffold, blinding, access)
             </h3>
+            <p style={{ margin: "0 0 0.55rem", fontSize: "var(--text-xs)", color: "var(--ink-secondary)", lineHeight: 1.45 }}>
+              <strong>Allocation rule:</strong> IMPACT Web work-request estimates stay untouched as direct execution hours and cost. Shared scaffold, isolation blinding, and heavy-lift crane setups are computed at the cluster level from the 2D plot plan and DEXPI envelopes, counted once per active bundle, and shown pro-rata by active job count in the ranking preview below.
+            </p>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: "0.6rem", fontSize: "var(--text-sm)" }}>
               <div>
                 <div style={{ color: "var(--ink-muted)", fontSize: "var(--text-xs)" }}>Direct job execution</div>
@@ -401,16 +404,16 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
         )}
       </section>
 
-      {/* Interactive Set-Based What-If Borderline Job Toggles */}
+      {/* Scope Ranking and Shared-Setup Preview (What-If Toggles) */}
       {cutLine && cutLine.item_breakdowns && cutLine.item_breakdowns.length > 0 && (
         <section className="surface-panel" style={{ marginBottom: "1rem" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap", marginBottom: "0.6rem" }}>
             <div>
               <h2 className="panel-heading" style={{ marginBottom: "0.15rem" }}>
-                Interactive set-based what-if job toggles
+                Scope ranking and shared-setup preview (what-if toggles)
               </h2>
               <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)" }}>
-                Force-keep or force-cut specific borderline jobs as a combined set to see net hours, net cost, broken-bundle savings loss, and upstream/downstream knock-on warnings.
+                Force-keep or force-cut borderline jobs as a set to preview net cut-line totals, bundled setup savings, craft utilization, and upstream/downstream knock-on warnings. This is a ranking preview only; individual job Norms estimates are not re-estimated.
               </div>
             </div>
             <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
@@ -718,6 +721,17 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
                       <td className="mono tone-code">{c.id}</td>
                       <td>
                         <div>{c.name}</div>
+                        {c.computed_from && (
+                          <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-muted)" }}>
+                            {c.computed_from === "dexpi_isolation_envelopes"
+                              ? "Computed from DEXPI isolation envelopes"
+                              : c.computed_from === "plot_plan_proximity"
+                                ? "Computed from 2D plot-plan proximity (<= 14 m)"
+                                : c.computed_from === "plot_plan_heavy_lift_bay"
+                                  ? "Computed from plot-plan heavy-lift crane bay"
+                                  : c.computed_from}
+                          </div>
+                        )}
                         {c.validated_by && (
                           <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-muted)" }}>
                             {status === "confirmed" ? "Confirmed" : "Rejected"} by {c.validated_by}

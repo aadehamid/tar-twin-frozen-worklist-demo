@@ -359,6 +359,7 @@ export interface ClusterRecord {
   request_ids: string[];
   shared_hours: number;
   shared_cost_usd: number;
+  computed_from?: string;
   validation_status?: "pending" | "confirmed" | "rejected";
   validated_by?: string | null;
   validated_at?: string | null;

@@ -446,7 +446,7 @@ def create_app(
                 "mode": "demo",
                 "starting_fixture": "seeded",
                 "clock_step": "candidate_list",
-                "twin_write_through": False,
+                "twin_write_through": True,
                 "allow_external_ai": True,
                 "epoch": 1,
                 "frozen": False,

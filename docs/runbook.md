@@ -414,7 +414,7 @@ Open `http://127.0.0.1:8000/twin/` (or `https://tar-frozen-work-list.exe.xyz/twi
 4. **Matching Lab** shows the side-by-side deterministic vs AI decision example with 7-step mapping trace.
 5. **Clusters & Cut Line** lists shared-setup bundles with planner validation and interactive what-if budget controls.
 6. **Baseline & KPIs** shows match-rate readiness separately from freeze status and displays unvalidated value labels clearly.
-7. **TAR Controls** confirms `twin_write_through` is **OFF** (read-only Release One default) unless you plan to demonstrate delegated raising after freeze.
+7. **TAR Controls** confirms `twin_write_through` is **ON** by default (and can be toggled **OFF** anytime to demonstrate strict Release One read-only fallback).
 
 ### Step 4: Run the scripted post-freeze late-scope simulation (local laptop only)
 

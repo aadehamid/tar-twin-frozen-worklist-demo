@@ -185,7 +185,7 @@ Pipefitter hours: 64
 - **Goal:** Resolve a cross-discipline duplicate, validate a shared-setup cluster with planner rationale, and test dynamic budget and man-hour cut lines.
 
 ### Steps
-1. Open Twin **Clusters & cut line** and select the **Duplicate pairs (9)** tab. Inspect **`DUP-01`** to see overlapping scope on the same equipment.
+1. Open Twin **Clusters & cut line** and select the **Duplicate pairs (12)** tab. Inspect **`DUP-01`** to see overlapping scope on the same equipment.
 2. Switch to the **Isolation (6)**, **Scaffold (7)**, or **Access (3)** tab (`16` shared-setup clusters total). Pick a pending cluster near `E-5101B` or `ENV-510-02`.
 3. Paste **Sample 2** (or generate a custom rationale with **Prompt 2**) into the planner validation note and click **Confirm** (or **Reject** to simulate a safety clash). Watch `confirmed_shared_hours_saved` update in **Baseline & KPIs** (only planner-confirmed bundles credit KPI savings, while the cut-line optimizer counts shared setup once per active candidate cluster regardless of `validation_status`).
 4. In the cut-line simulator on the same **Clusters & cut line** screen, remember the rule: **Above the line = IN scope**, **Below the line = OUT (deferred)**, ranked mandatory floor -> highest RIPT -> efficiency tie-breaker, with shared setup counted once per active candidate cluster.
@@ -233,7 +233,7 @@ Confirmed shared isolation and scaffold bundle for E-5101B work under ENV-510-02
 - **Goal:** Raise the planted post-freeze discretionary Change Request on `C-5101` from the Twin, review read-only **One-In, One-Out** offset suggestions, approve it in IMPACT Web, and verify the read-only fallback when write-through is OFF.
 
 ### Steps
-1. Enable **`Twin write-through`**: either open **IMPACT Web** -> **TAR Controls** as `A. Facilitator` / `Admin (All actions)` and toggle **`Twin write-through`** ON, OR switch to `M. Turnaround` and use the top-bar write-through toggle in IMPACT Web.
+1. Confirm **`Twin write-through`** is **ON** (it starts ON by default; Admin in **IMPACT Web** -> **TAR Controls** or `M. Turnaround` via the IMPACT Web top-bar toggle can turn it OFF anytime to demonstrate read-only fallback).
 2. Open Digital Twin as **`J. Planner`** (or `Admin (All actions)`), select **`C-5101`** (Product Stripper, Area `510-G`, `ENV-510-06`) on **Plot plan** (or use **Raise change request (C-5101 N3)** on **Baseline & KPIs**).
 3. Notice the modal automatically displays shared-setup hours already open on `C-5101` (`420` hours avoided) plus **read-only One-In, One-Out discretionary offset suggestions** for DRB review (the modal displays those candidates as read-only reference rows rather than submitting a selected offset field).
 4. Review or paste **Sample 3** (or generate an alternative using **Prompt 3**; note that the modal submits `Change request title`, `Equipment text`, `Incremental hours`, `Incremental cost (USD)`, `Mandatory driver`, and `Reason and twin evidence (editable)`, while schedule impact defaults to `0.0` days and outage risk uses the UI default unless noted in the editable reason text). Click **Submit to IMPACT Web** and confirm it returns a pending `CR-5A-*` ID (`raised_via = twin`).

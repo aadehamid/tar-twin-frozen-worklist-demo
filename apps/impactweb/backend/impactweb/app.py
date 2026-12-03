@@ -240,7 +240,7 @@ class CreateExerciseBody(BaseModel):
     name: str = Field(min_length=3, max_length=200)
     mode: Literal["demo", "planning"] = "planning"
     starting_fixture: Literal["seeded", "partial", "blank"] = "seeded"
-    twin_write_through: bool = False
+    twin_write_through: bool = True
     allow_external_ai: bool | None = None
 
 
@@ -516,6 +516,19 @@ def _ensure_additive_columns(engine) -> None:
             conn.execute(
                 text("INSERT INTO schema_migration (id, applied_at) VALUES (:mid, :ts)"),
                 {"mid": mig_id, "ts": datetime.now(timezone.utc).isoformat()},
+            )
+
+        mig_id_true = "2026-12-03-default-twin-write-through-true"
+        already_true = conn.execute(
+            text("SELECT 1 FROM schema_migration WHERE id = :mid"),
+            {"mid": mig_id_true},
+        ).first()
+        if already_true is None:
+            if inspector.has_table("exercise"):
+                conn.execute(text("UPDATE exercise SET twin_write_through = TRUE WHERE twin_write_through = FALSE"))
+            conn.execute(
+                text("INSERT INTO schema_migration (id, applied_at) VALUES (:mid, :ts)"),
+                {"mid": mig_id_true, "ts": datetime.now(timezone.utc).isoformat()},
             )
 
 
@@ -1263,7 +1276,7 @@ def create_app(
                     mode="demo",
                     starting_fixture=body.starting_fixture,
                     clock_step="candidate_list",
-                    twin_write_through=False,
+                    twin_write_through=True,
                     allow_external_ai=False,
                     epoch=1,
                 )

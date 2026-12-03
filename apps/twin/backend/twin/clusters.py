@@ -7,9 +7,24 @@ shared-cost invariant from docs/spikes/bend-cost.md).
 from __future__ import annotations
 
 import json
+import math
+import re
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
+
+# Craft billing rates ($/hr) matching data/scenario/work-requests.json craft_rates_usd_per_hr
+_DEFAULT_CRAFT_RATES: dict[str, int] = {
+    "pipefitter": 225,
+    "scaffolder": 195,
+    "crane_rigging": 275,
+}
+_HEAVY_LIFT_CLASSES: frozenset[str] = frozenset({"reactor", "exchanger", "compressor", "turbine"})
+_SCAFFOLD_PROXIMITY_M: float = 14.0
+_SCAFFOLD_MIN_CLUSTER_HOURS: int = 1000
+_ACCESS_MIN_CLUSTER_HOURS: int = 1500
+_BLIND_HOURS_PER_BLIND: int = 36
+_BAY_TOKEN_RE = re.compile(r"\bBAY\s+(\d+)\b", re.IGNORECASE)
 
 
 def compute_clustered_cost(
@@ -23,90 +38,253 @@ def compute_clustered_cost(
     return direct_sum + shared_sum, shared_sum
 
 
+def _item_target_tag(it: dict[str, Any]) -> str | None:
+    resolved = it.get("resolved_tag")
+    if resolved:
+        return str(resolved)
+    prop = it.get("proposal") or {}
+    if isinstance(prop, dict) and prop.get("tag"):
+        return str(prop["tag"])
+    return None
+
+
+def _craft_hours(it: dict[str, Any], craft: str) -> int:
+    by_craft = it.get("estimate_hours_by_craft") or {}
+    if isinstance(by_craft, dict):
+        return int(by_craft.get(craft, 0) or 0)
+    return 0
+
+
+def _bay_token(title: str) -> str | None:
+    m = _BAY_TOKEN_RE.search(title or "")
+    return m.group(1) if m else None
+
+
 def compute_clusters_and_duplicates(
     *,
     scope_items: list[dict[str, Any]],
     scenario_dir: Path,
 ) -> dict[str, Any]:
-    """Map active scope items into the 7 scaffold, 6 isolation, and 3 access clusters + 9 duplicate pairs."""
-    cd_doc = json.loads((scenario_dir / "clusters-and-duplicates.json").read_text(encoding="utf-8"))
-    by_id = {it["request_id"]: it for it in scope_items}
+    """Dynamically compute isolation, scaffold, and crane-access clusters plus cross-discipline duplicates.
+
+    Computed directly from DEXPI isolation envelopes (isolation-envelopes.json), 2D plot-plan
+    coordinates (plot-plan.json), equipment master classes (equipment-master.json), and live active
+    scope items rather than reading clusters-and-duplicates.json at runtime.
+    """
     active_items = [it for it in scope_items if it.get("status") not in {"deleted", "rejected", "screened_out"}]
 
-    def _by_tag(tags: set[str]) -> list[str]:
-        hits = []
-        for it in active_items:
-            resolved = it.get("resolved_tag")
-            prop_tag = (it.get("proposal") or {}).get("tag")
-            if resolved in tags or (resolved is None and prop_tag in tags):
-                hits.append(it["request_id"])
-        return sorted(hits)
+    # Load physical plant basis files (never clusters-and-duplicates.json)
+    envelopes_doc = json.loads((scenario_dir / "isolation-envelopes.json").read_text(encoding="utf-8"))
+    plot_doc = json.loads((scenario_dir / "plot-plan.json").read_text(encoding="utf-8"))
+    eq_master_doc = json.loads((scenario_dir / "equipment-master.json").read_text(encoding="utf-8"))
 
-    scaffold_clusters = []
-    for cl in cd_doc["scaffold_clusters"]:
-        req_ids = [rid for rid in cl.get("request_ids", []) if rid in by_id] or _by_tag(set(cl["equipment_tags"]))
-        scaffold_clusters.append(
-            {
-                "id": cl["id"],
-                "type": "scaffold",
-                "name": cl["name"],
-                "area": cl["area"],
-                "equipment_tags": cl["equipment_tags"],
-                "request_ids": req_ids,
-                "shared_hours": int(cl["shared_hours"]),
-                "shared_cost_usd": int(cl["shared_cost_usd"]),
-            }
-        )
+    # Use scenario craft rates if present in work-requests.json, else defaults
+    craft_rates = dict(_DEFAULT_CRAFT_RATES)
+    wr_path = scenario_dir / "work-requests.json"
+    if wr_path.is_file():
+        wr_rates = json.loads(wr_path.read_text(encoding="utf-8")).get("craft_rates_usd_per_hr") or {}
+        for k in ("pipefitter", "scaffolder", "crane_rigging"):
+            if k in wr_rates:
+                craft_rates[k] = int(wr_rates[k])
 
-    isolation_clusters = []
-    for cl in cd_doc["isolation_clusters"]:
-        req_ids = [rid for rid in cl.get("request_ids", []) if rid in by_id] or _by_tag(set(cl["equipment_tags"]))
+    pos_by_tag: dict[str, dict[str, Any]] = {str(e["tag"]): e for e in plot_doc.get("equipment", [])}
+    area_name_by_code: dict[str, str] = {str(a["code"]): str(a["name"]) for a in plot_doc.get("areas", [])}
+    eq_by_tag: dict[str, dict[str, Any]] = {str(e["tag"]): e for e in eq_master_doc.get("major_equipment", [])}
+
+    # Index active items by resolved/proposed equipment tag
+    items_by_tag: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    scaf_items_by_tag: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    crane_items_by_tag: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for it in active_items:
+        tag = _item_target_tag(it)
+        if not tag:
+            continue
+        items_by_tag[tag].append(it)
+        if _craft_hours(it, "scaffolder") > 0:
+            scaf_items_by_tag[tag].append(it)
+        if _craft_hours(it, "crane_rigging") > 0:
+            crane_items_by_tag[tag].append(it)
+
+    def _req_ids_for_tags(tags: list[str]) -> list[str]:
+        seen: set[str] = set()
+        out: list[str] = []
+        for tg in tags:
+            for it in items_by_tag.get(tg, []):
+                rid = str(it["request_id"])
+                if rid not in seen:
+                    seen.add(rid)
+                    out.append(rid)
+        return sorted(out)
+
+    # 1. Isolation clusters: directly from DEXPI-derived isolation envelopes
+    isolation_clusters: list[dict[str, Any]] = []
+    for env in envelopes_doc.get("envelopes", []):
+        etags = [str(t) for t in env.get("equipment_tags", [])]
+        req_ids = _req_ids_for_tags(etags)
+        blinds = int(env.get("blind_estimate") or len(env.get("boundary_valves", [])) or 1)
+        shared_hrs = blinds * _BLIND_HOURS_PER_BLIND
+        shared_cost = shared_hrs * craft_rates["pipefitter"]
+        first_area = str(pos_by_tag.get(etags[0], {}).get("area", "")) if etags else ""
         isolation_clusters.append(
             {
-                "id": cl["id"],
+                "id": str(env["id"]),
                 "type": "isolation",
-                "name": cl["name"],
-                "equipment_tags": cl["equipment_tags"],
-                "boundary_valve_count": int(cl.get("boundary_valve_count", len(cl.get("boundary_valves", [])))),
+                "name": f"{env['id']} {env['name']} shared blind list",
+                "area": first_area,
+                "equipment_tags": etags,
+                "boundary_valve_count": len(env.get("boundary_valves", [])),
                 "request_ids": req_ids,
-                "shared_hours": int(cl["shared_hours"]),
-                "shared_cost_usd": int(cl["shared_cost_usd"]),
+                "shared_hours": shared_hrs,
+                "shared_cost_usd": shared_cost,
+                "computed_from": "dexpi_isolation_envelopes",
             }
         )
 
-    access_clusters = []
-    for cl in cd_doc["access_clusters"]:
-        req_ids = [rid for rid in cl.get("request_ids", []) if rid in by_id] or _by_tag(set(cl["equipment_tags"]))
+    # 2. Scaffold clusters: connected components on 2D plot plan within same area (<= 14.0 m)
+    eligible_scaf_tags = sorted(
+        tg for tg, items in scaf_items_by_tag.items() if tg in pos_by_tag and len(items) >= 2
+    )
+    visited: set[str] = set()
+    raw_scaf: list[tuple[int, str, list[str], float, int]] = []
+    for start_tag in eligible_scaf_tags:
+        if start_tag in visited:
+            continue
+        comp: list[str] = []
+        stack = [start_tag]
+        visited.add(start_tag)
+        while stack:
+            cur = stack.pop()
+            comp.append(cur)
+            p_cur = pos_by_tag[cur]
+            for nxt in eligible_scaf_tags:
+                if nxt in visited:
+                    continue
+                p_nxt = pos_by_tag[nxt]
+                if p_cur["area"] == p_nxt["area"]:
+                    dist = math.hypot(
+                        float(p_cur["x_m"]) - float(p_nxt["x_m"]),
+                        float(p_cur["y_m"]) - float(p_nxt["y_m"]),
+                    )
+                    if dist <= _SCAFFOLD_PROXIMITY_M:
+                        visited.add(nxt)
+                        stack.append(nxt)
+        comp_sorted = sorted(comp)
+        total_scaf_h = sum(_craft_hours(it, "scaffolder") for tg in comp_sorted for it in scaf_items_by_tag[tg])
+        if total_scaf_h < _SCAFFOLD_MIN_CLUSTER_HOURS:
+            continue
+        area_code = str(pos_by_tag[comp_sorted[0]]["area"])
+        max_elev = max(float(pos_by_tag[tg].get("elevation_m", 0.0)) for tg in comp_sorted)
+        # Shared erection/dismantle scaffold hours scaled from craft demand, footprint count, and elevation
+        raw_hrs = 0.25 * total_scaf_h + 150.0 * len(comp_sorted) + 50.0 * max_elev
+        shared_hrs = int(round(min(1500.0, max(500.0, raw_hrs)) / 10.0) * 10)
+        raw_scaf.append((shared_hrs, area_code, comp_sorted, max_elev, total_scaf_h))
+
+    raw_scaf.sort(key=lambda row: (-row[0], row[1], row[2][0]))
+    scaffold_clusters: list[dict[str, Any]] = []
+    for idx, (shared_hrs, area_code, etags, _max_elev, _tot_h) in enumerate(raw_scaf, start=1):
+        area_label = area_name_by_code.get(area_code, area_code)
+        tag_summary = ", ".join(etags[:3]) + (f" +{len(etags) - 3}" if len(etags) > 3 else "")
+        scaffold_clusters.append(
+            {
+                "id": f"CL-SCAF-{idx:02d}",
+                "type": "scaffold",
+                "name": f"{area_label} scaffold zone ({tag_summary})",
+                "area": area_code,
+                "equipment_tags": etags,
+                "request_ids": _req_ids_for_tags(etags),
+                "shared_hours": shared_hrs,
+                "shared_cost_usd": shared_hrs * craft_rates["scaffolder"],
+                "computed_from": "plot_plan_proximity",
+            }
+        )
+
+    # 3. Access / crane clusters: heavy-lift equipment classes grouped by plot-plan area bay
+    heavy_by_area: dict[str, list[str]] = defaultdict(list)
+    for tg in sorted(crane_items_by_tag.keys()):
+        if tg not in pos_by_tag:
+            continue
+        eq_cls = str(eq_by_tag.get(tg, {}).get("equipment_class", ""))
+        if eq_cls in _HEAVY_LIFT_CLASSES:
+            heavy_by_area[str(pos_by_tag[tg]["area"])].append(tg)
+
+    raw_acc: list[tuple[int, str, list[str]]] = []
+    for area_code, tags in sorted(heavy_by_area.items()):
+        etags = sorted(tags)
+        total_crane_h = sum(_craft_hours(it, "crane_rigging") for tg in etags for it in crane_items_by_tag[tg])
+        if len(etags) < 2 or total_crane_h < _ACCESS_MIN_CLUSTER_HOURS:
+            continue
+        raw_hrs = 0.22 * total_crane_h + 120.0 * len(etags)
+        shared_hrs = int(round(min(1700.0, max(600.0, raw_hrs)) / 10.0) * 10)
+        raw_acc.append((shared_hrs, area_code, etags))
+
+    raw_acc.sort(key=lambda row: (-row[0], row[1], row[2][0]))
+    access_clusters: list[dict[str, Any]] = []
+    for idx, (shared_hrs, area_code, etags) in enumerate(raw_acc, start=1):
+        area_label = area_name_by_code.get(area_code, area_code)
+        tag_summary = ", ".join(etags[:3]) + (f" +{len(etags) - 3}" if len(etags) > 3 else "")
         access_clusters.append(
             {
-                "id": cl["id"],
+                "id": f"CL-ACC-{idx:02d}",
                 "type": "access",
-                "name": cl["name"],
-                "area": cl.get("area", ""),
-                "equipment_tags": cl["equipment_tags"],
-                "request_ids": req_ids,
-                "shared_hours": int(cl["shared_hours"]),
-                "shared_cost_usd": int(cl["shared_cost_usd"]),
+                "name": f"{area_label} crane & rigging bay ({tag_summary})",
+                "area": area_code,
+                "equipment_tags": etags,
+                "request_ids": _req_ids_for_tags(etags),
+                "shared_hours": shared_hrs,
+                "shared_cost_usd": shared_hrs * craft_rates["crane_rigging"],
+                "computed_from": "plot_plan_heavy_lift_bay",
             }
         )
 
-    duplicate_pairs = []
-    for pair in cd_doc["duplicate_pairs"]:
-        rids = [rid for rid in pair["request_ids"] if rid in by_id]
-        overlap_hrs = int(pair.get("overlap_hours", min((by_id[r]["estimate_hours"] for r in rids), default=0)))
-        overlap_cost = int(pair.get("overlap_cost_usd", min((by_id[r]["estimate_cost_usd"] for r in rids), default=0)))
-        duplicate_pairs.append(
-            {
-                "id": pair["id"],
-                "equipment_tag": pair["equipment_tag"],
-                "request_ids": rids,
-                "source_groups": [by_id[r]["source_group"] for r in rids],
-                "overlap_hours": overlap_hrs,
-                "overlap_cost_usd": overlap_cost,
-                "reason": pair.get("reason", ""),
-                "titles": [by_id[r]["title"] for r in rids],
-            }
-        )
+    # 4. Duplicate pairs: dynamically detect cross-discipline overlapping work on the same equipment & work type
+    by_work_key: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for it in active_items:
+        tag = _item_target_tag(it)
+        wtype = str(it.get("work_type_label") or it.get("category") or "").strip()
+        if tag and wtype:
+            by_work_key[(tag, wtype)].append(it)
+
+    duplicate_pairs: list[dict[str, Any]] = []
+    used_in_dup: set[str] = set()
+    for (tag, wtype), items in sorted(by_work_key.items()):
+        ordered_items = sorted(items, key=lambda x: str(x["request_id"]))
+        for i in range(len(ordered_items)):
+            a = ordered_items[i]
+            aid = str(a["request_id"])
+            if aid in used_in_dup:
+                continue
+            a_bay = _bay_token(str(a.get("title", "")))
+            for j in range(i + 1, len(ordered_items)):
+                b = ordered_items[j]
+                bid = str(b["request_id"])
+                if bid in used_in_dup:
+                    continue
+                if a.get("source_group") == b.get("source_group"):
+                    continue
+                b_bay = _bay_token(str(b.get("title", "")))
+                if a_bay is not None and b_bay is not None and a_bay != b_bay:
+                    continue
+                rids = [aid, bid]
+                overlap_hrs = min(int(a["estimate_hours"]), int(b["estimate_hours"]))
+                overlap_cost = min(int(a["estimate_cost_usd"]), int(b["estimate_cost_usd"]))
+                cat_label = str(a.get("category") or wtype).lower()
+                duplicate_pairs.append(
+                    {
+                        "id": f"DUP-{len(duplicate_pairs) + 1:02d}",
+                        "equipment_tag": tag,
+                        "request_ids": rids,
+                        "source_groups": [str(a["source_group"]), str(b["source_group"])],
+                        "overlap_hours": overlap_hrs,
+                        "overlap_cost_usd": overlap_cost,
+                        "reason": (
+                            f"Overlapping {cat_label} scope on {tag} submitted by "
+                            f"{a['source_group']} and {b['source_group']}."
+                        ),
+                        "titles": [str(a.get("title", "")), str(b.get("title", ""))],
+                    }
+                )
+                used_in_dup.update(rids)
+                break
 
     return {
         "scaffold_clusters": scaffold_clusters,

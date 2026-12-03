@@ -340,7 +340,10 @@ def test_clusters_and_cut_line_endpoint(tmp_path: Path):
     assert len(cl["scaffold_clusters"]) == 7
     assert len(cl["isolation_clusters"]) == 6
     assert len(cl["access_clusters"]) == 3
-    assert len(cl["duplicate_pairs"]) == 9
+    assert len(cl["duplicate_pairs"]) == 12
+    assert all(c.get("computed_from") == "dexpi_isolation_envelopes" for c in cl["isolation_clusters"])
+    assert all(c.get("computed_from") == "plot_plan_proximity" for c in cl["scaffold_clusters"])
+    assert all(c.get("computed_from") == "plot_plan_heavy_lift_bay" for c in cl["access_clusters"])
 
     # Budget at $22M target is feasible or reports exact shortfall if mandatory > budget
     cut22 = twin.post("/api/v1/cut-line/evaluate", json={"exercise_id": "EX-DEMO", "budget_usd": 22_000_000}).json()
@@ -501,7 +504,7 @@ def test_natural_language_twin_explorer_safe_read_only_intents(tmp_path: Path):
     r_dup = twin.post("/api/v1/explore/query", json={"exercise_id": "EX-DEMO", "query": "Show all duplicate work requests"})
     assert r_dup.status_code == 200
     assert r_dup.json()["intent"] == "duplicates"
-    assert len(r_dup.json()["rows"]) == 9
+    assert len(r_dup.json()["rows"]) == 12
 
     # 3. Cut-line budget what-if
     r_cut = twin.post("/api/v1/explore/query", json={"exercise_id": "EX-DEMO", "query": "What drops below a $20M cut line?"})
@@ -600,3 +603,109 @@ def test_live_neo4j_sync_scope_persistence_and_restart_recovery():
         assert "WR-5A-0147" in cypher and "RESOLVES_TO" in cypher
     finally:
         store2.close()
+
+
+def test_dynamic_clusters_computed_without_answer_key_and_include_new_requests(tmp_path: Path):
+    """Clusters and duplicates compute strictly from DEXPI envelopes, 2D plot plan, and live scope items (never clusters-and-duplicates.json)."""
+    import json
+    import shutil
+
+    _ensure_paths()
+    from twin.clusters import compute_clusters_and_duplicates
+
+    # 1. Copy only plant geometry/envelopes/equipment into a temp scenario_dir with NO clusters-and-duplicates.json
+    no_key_dir = tmp_path / "scenario_no_key"
+    no_key_dir.mkdir()
+    for fname in ("isolation-envelopes.json", "plot-plan.json", "equipment-master.json"):
+        shutil.copy2(SCENARIO_DIR / fname, no_key_dir / fname)
+    assert not (no_key_dir / "clusters-and-duplicates.json").exists()
+
+    # Sync 200 live work requests through the real pipeline
+    iw, twin = _make_pair(tmp_path)
+    assert twin.post("/api/v1/sync?exercise_id=EX-DEMO").status_code == 200
+    scope_items = twin.get("/api/v1/scope-items?exercise_id=EX-DEMO").json()
+    assert len(scope_items) == 200
+
+    computed = compute_clusters_and_duplicates(scope_items=scope_items, scenario_dir=no_key_dir)
+    assert len(computed["isolation_clusters"]) == 6
+    assert len(computed["scaffold_clusters"]) == 7
+    assert len(computed["access_clusters"]) == 3
+    assert len(computed["duplicate_pairs"]) == 12
+
+    # Verify every answer-key cluster tag group is reproduced dynamically
+    answer_key = json.loads((SCENARIO_DIR / "clusters-and-duplicates.json").read_text(encoding="utf-8"))
+    for key_field in ("isolation_clusters", "scaffold_clusters", "access_clusters"):
+        expected_tag_sets = {frozenset(c["equipment_tags"]) for c in answer_key[key_field]}
+        computed_tag_sets = {frozenset(c["equipment_tags"]) for c in computed[key_field]}
+        assert computed_tag_sets == expected_tag_sets, f"Mismatch for {key_field}: {computed_tag_sets} vs {expected_tag_sets}"
+
+    # Before tag review, the 7 already-tagged benchmark pairs are detected; resolving the 3 ambiguous items
+    # (WR-5A-0015 wrong-unit E-4101B -> E-5101B, and WR-5A-0042/0043 area 510-D general -> H-5101)
+    # dynamically surfaces ALL 9 planted benchmark duplicate pairs with zero reads of clusters-and-duplicates.json.
+    expected_dup_pairs = {frozenset(p["request_ids"]) for p in answer_key["duplicate_pairs"]}
+    computed_dup_pairs = {frozenset(p["request_ids"]) for p in computed["duplicate_pairs"]}
+    assert len(expected_dup_pairs & computed_dup_pairs) == 7
+
+    resolved_items = [dict(it) for it in scope_items]
+    for it in resolved_items:
+        if it["request_id"] == "WR-5A-0015":
+            it["resolved_tag"] = "E-5101B"
+        elif it["request_id"] in {"WR-5A-0042", "WR-5A-0043"}:
+            it["resolved_tag"] = "H-5101"
+    computed_after_review = compute_clusters_and_duplicates(scope_items=resolved_items, scenario_dir=no_key_dir)
+    computed_after_dup_pairs = {frozenset(p["request_ids"]) for p in computed_after_review["duplicate_pairs"]}
+    assert expected_dup_pairs.issubset(computed_after_dup_pairs)
+
+    # 2. Add a brand-new live work request on E-5101B via IMPACT Web and confirm it dynamically joins isolation, scaffold, and access clusters
+    login = iw.post("/api/v1/auth/login", json={"email": "j.planner@demo.local", "password": "demo-pass-2028"})
+    planner_hdr = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    r_new = iw.post(
+        "/api/v1/work-requests",
+        json={
+            "exercise_id": "EX-DEMO",
+            "title": "E-5101B LIVE ADD: CHANNEL NOZZLE WELD REPAIR",
+            "description": "Live dynamic cluster membership test on E-5101B.",
+            "equipment_text": "E-5101B",
+            "category": "Exchanger bundle work",
+            "work_type_label": "BundlePull",
+            "driver": "reliability",
+            "source_group": "fixed_equipment",
+            "area": "510-C",
+            "ript_score": 18,
+            "mandatory": False,
+            "requires_downtime": True,
+            "estimate_hours_by_craft": {
+                "boilermaker": 140,
+                "pipefitter": 80,
+                "scaffolder": 160,
+                "crane_rigging": 120,
+            },
+        },
+        headers=planner_hdr,
+    )
+    assert r_new.status_code == 201, r_new.text
+    new_rid = r_new.json()["id"]
+
+    assert twin.post("/api/v1/sync?exercise_id=EX-DEMO").status_code == 200
+    cl_after = twin.get("/api/v1/clusters?exercise_id=EX-DEMO").json()
+
+    env2 = next(c for c in cl_after["isolation_clusters"] if c["id"] == "ENV-510-02")
+    scaf_510c = next(c for c in cl_after["scaffold_clusters"] if "E-5101B" in c["equipment_tags"])
+    acc_510c = next(c for c in cl_after["access_clusters"] if "E-5101B" in c["equipment_tags"])
+    assert new_rid in env2["request_ids"]
+    assert new_rid in scaf_510c["request_ids"]
+    assert new_rid in acc_510c["request_ids"]
+
+
+def test_clusters_ui_allocation_rule_ranking_preview_and_design_doc_header():
+    """ClustersCutLineView states the shared-setup allocation rule and ranking preview scope; design.md drops stale 'not built' header."""
+    ui_text = (REPO_ROOT / "apps" / "twin" / "frontend" / "src" / "components" / "ClustersCutLineView.tsx").read_text(
+        encoding="utf-8"
+    )
+    assert "Scope ranking and shared-setup preview (what-if toggles)" in ui_text
+    assert "Interactive set-based what-if job toggles" not in ui_text
+    assert "Allocation rule:" in ui_text
+    assert "pro-rata" in ui_text
+
+    design_text = (REPO_ROOT / "docs" / "design.md").read_text(encoding="utf-8")
+    assert "Nothing in this document has been built yet." not in design_text

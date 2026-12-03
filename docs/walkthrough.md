@@ -104,7 +104,7 @@ You can test turnaround roles from a single browser session using the exact menu
 1. **Review queue:** Filter items by Fit-to-Frame, Challenge, or DRB stage. A DRB Member can record a recommendation; the TAR Manager records final Accept or Defer decisions.
 2. **Stale decision protection (`Needs re-review`):** If a work request's scope, hours, or equipment text is edited *after* a decision was recorded, its version increments and the item automatically flags **`Needs re-review`** in IMPACT Web's Review queue so stale approvals cannot slip into freeze.
 3. **Freeze work list (`FRZ-EX-DEMO-V1`):** Once decisions are recorded, the TAR Manager locks the baseline snapshot. Pre-freeze direct edits close immediately.
-4. **Change requests & `Twin write-through`:** Post-freeze additions or removals enter as pending Change Requests (`CR-5A-*`) requiring TAR Manager approval. **`Twin write-through` defaults to OFF**, keeping IMPACT Web strictly isolated unless enabled by Admin in `TAR Controls` or by `M. Turnaround` using the top-bar toggle. Delegated submission from the Twin requires `J. Planner` (or Admin).
+4. **Change requests & `Twin write-through`:** Post-freeze additions or removals enter as pending Change Requests (`CR-5A-*`) requiring TAR Manager approval. **`Twin write-through` defaults to ON**, letting `J. Planner` (or Admin) raise prefilled pending Change Requests directly from the Twin through IMPACT Web's own handler. Admin in `TAR Controls` or `M. Turnaround` via the top-bar toggle can switch `Twin write-through` OFF at any time to demonstrate strict Release One read-only isolation (showing copyable prefilled text instead).
 
 ### TAR Controls: what each sandbox action does
 
@@ -174,23 +174,23 @@ Real turnaround work lists mix clean tags (`E-5101B`), spacing typos (`e 5101 b`
 
 ---
 
-## Chapter 6: Digital Twin Part 3 - Shared-Setup Clusters, Duplicates & Live What-If Cut Line
+## Chapter 6: Digital Twin Part 3 - Shared-Setup Clusters, Duplicates & Cut-Line Ranking Preview
 
 ### Duplicate pairs and shared-setup clusters (`Clusters & cut line`)
 
-- **Duplicate pairs (`9`, starting with `DUP-01`):** Surfaces overlapping scope submitted by different discipline groups on the same asset so planners remove double-counted hours before DRB.
-- **Shared-setup clusters (`16` total: `6` isolation, `7` scaffold, `3` access):** Groups nearby or co-isolated jobs that can share blinding, scaffolding, or crane access. Planners click **Confirm** or **Reject** with a rationale note; **only planner-confirmed clusters credit `confirmed_shared_hours_saved` into `Baseline & KPIs`**.
+- **Duplicate pairs (`12` at initial sync, starting with `DUP-01`):** Computed dynamically from active scope items across disciplines on the same equipment tag (updating live as ambiguous tags are resolved in `Review`) so planners remove double-counted hours before DRB.
+- **Shared-setup clusters (`16` total: `6` isolation, `7` scaffold, `3` access):** Computed dynamically from DEXPI isolation envelopes, 2D plot-plan equipment coordinates (`<= 14 m` proximity), and heavy-lift crane bays so newly added work requests join clusters automatically. Planners click **Confirm** or **Reject** with a rationale note; **only planner-confirmed clusters credit `confirmed_shared_hours_saved` into `Baseline & KPIs`**.
 
 ### Exact Cut-Line Criteria (What goes IN vs OUT)
 
-In the live what-if simulator:
+In the cut-line ranking and shared-setup preview:
 - **Above the line = IN scope** (funded and kept in the turnaround).
 - **Below the line = OUT of scope** (deferred to the next turnaround or online execution).
 - **Ranking order:**
   1. **Mandatory floor first** (safety, regulatory, integrity, and 2025 Lookback temporary-repair expiry locks cannot be silently cut).
   2. **Highest RIPT risk score next** (`8` to `25`, highest risk-priority items stay above the line first).
   3. **Lowest direct cost or hours per RIPT point** as the efficiency tie-breaker.
-  4. **Shared setup counted once per active candidate cluster:** The cut-line optimizer counts shared setup once for each active candidate cluster regardless of `validation_status`, while planner confirmation separately gates `confirmed_shared_hours_saved` in `Baseline & KPIs`.
+  4. **Shared setup counted once per active candidate cluster:** IMPACT Web keeps each work request's lump-sum estimate unchanged. The Twin counts shared setup once per active candidate cluster (with cluster-level pro-rata allocation across included jobs when a cluster spans multiple jobs) regardless of `validation_status`, while planner confirmation separately gates `confirmed_shared_hours_saved` in `Baseline & KPIs`.
 
 ### Live controls and interactive warnings
 
@@ -198,7 +198,7 @@ In the live what-if simulator:
 - **Force-exclude or force-include** any item: force-excluding `WR-5A-0001` on `R-5101` fires **critical-path** and **mandatory override** warnings; force-excluding a lookback-linked request such as `WR-5A-0157` (`TR-510-01` temporary clamp on `510-P-0412`) fires the **2025 Lookback repair expiry lock** warning; splitting a co-isolated pair fires **broken bundle** and **knock-on isolation** warnings.
 - Click **`Save cut-line option`** and **`Color cut line on plot plan`** to project above-the-line vs below-the-line scope onto the 2D layout.
 
-> **Preview scope note (`31-f3` / `31-d8`):** Set-level budget and man-hour what-if modeling previews target-state decision support ahead of standardized Phase 3 Norms estimates.
+> **Preview scope note (`31-f3` / `31-d8`):** The cut-line toggles provide a scope ranking and shared-setup preview (recalculating cut-line totals, bundled setup savings, craft utilization, and knock-on warnings) without re-estimating individual job Norms ahead of Phase 3 Norms estimates.
 
 ---
 

@@ -65,7 +65,7 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
 
   const effRole = authMember?.effective_role ?? authMember?.role;
   const isPlanner = effRole === "planner" || effRole === "admin_all";
-  const writeThroughOn = prefill?.twin_write_through ?? false;
+  const writeThroughOn = prefill?.twin_write_through ?? true;
 
   const copyableBlock = [
     `Title: ${title}`,

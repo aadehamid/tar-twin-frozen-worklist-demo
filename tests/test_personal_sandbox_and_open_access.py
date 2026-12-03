@@ -88,7 +88,7 @@ def test_open_access_colleague_can_clone_isolated_sandbox_without_affecting_ex_d
     assert sb_id.startswith("EX-SANDBOX-")
     assert sb["seeded_count"] == 200
     assert sb["allow_external_ai"] is False
-    assert sb["twin_write_through"] is False
+    assert sb["twin_write_through"] is True
 
     # 2. Colleague can mutate their sandbox without touching EX-DEMO
     create_wr = iw.post(
