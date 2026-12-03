@@ -259,7 +259,7 @@ Equipment text: C-5101
 Incremental hours: 140
 Incremental cost (USD): 32900
 Mandatory driver: false
-Reason and twin evidence (editable): Discretionary post-freeze request (email-01-c5101-nozzle-n3-late-add.eml) to add nozzle N3 on C-5101 while the 30-tray column is already open inside ENV-510-06 and scaffold cluster CL-SCAF-02 (avoiding 420 hours of separate setup; 140 incremental direct hours). Submitted for DRB review under the One-In, One-Out rule with an illustrative discretionary offset noted for review.
+Reason and twin evidence (editable): Discretionary post-freeze request (email-01-c5101-nozzle-n3-late-add.eml) to add nozzle N3 on C-5101 while the 30-tray column is already open inside ENV-510-06 and scaffold cluster CL-SCAF-510-G-C-5101 (avoiding 420 hours of separate setup; 140 incremental direct hours). Submitted for DRB review under the One-In, One-Out rule with an illustrative discretionary offset noted for review.
 ```
 
 - **What just happened:** `J. Planner` raised a governed post-freeze Change Request with prefilled isolation savings and read-only One-In, One-Out suggestions, `M. Turnaround` approved it in IMPACT Web, and toggling write-through OFF restored strict read-only isolation.

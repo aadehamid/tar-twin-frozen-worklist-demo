@@ -374,7 +374,7 @@
             </div>
             <div class="mini-card">
               <h4>Unit 5A Digital Twin (<code>/twin/</code>)</h4>
-              <p>Reads from IMPACT Web (read-only by default) and adds tag resolution, interactive 2D plant layout, linked ISA 5.1 P&amp;ID sheets, plant graph exploration, duplicate/bundle detection, live what-if cut lines, and baseline KPIs.</p>
+              <p>Reads from IMPACT Web (with delegated write-through ON by default, toggleable OFF in IMPACT Web for strict read-only mode) and adds tag resolution, interactive 2D plant layout, linked ISA 5.1 P&amp;ID sheets, plant graph exploration, dynamic duplicate/bundle detection, cut-line ranking preview, and baseline KPIs.</p>
             </div>
           </div>
 
@@ -472,7 +472,7 @@
                   <td><code>31-f4</code></td>
                   <td>Detect cross-discipline duplicates and bundle shared scaffold, isolation, and crane access</td>
                   <td><span class="badge badge-built">Release 1 built</span></td>
-                  <td>Twin <strong>Clusters &amp; cut line</strong> (<code>DUP-01</code>..<code>09</code>, <code>16</code> clusters)</td>
+                  <td>Twin <strong>Clusters &amp; cut line</strong> (<code>DUP-01</code>..<code>12</code> at initial sync, <code>16</code> clusters)</td>
                 </tr>
                 <tr data-status="built">
                   <td><code>31-f5</code></td>

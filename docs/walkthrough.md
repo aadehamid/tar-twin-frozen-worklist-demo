@@ -30,7 +30,7 @@ With Unit `5A` running at `42,000 BPSD` (`60,000 BPSD` nameplate) and reactor WA
 In turnaround preparation, teams need a clean separation between **governance** and **engineering context**:
 
 - **IMPACT Web (`/impactweb/`) is the system of record.** Discipline groups submit work requests with free-text equipment descriptions, planners review supporting documents, the DRB records Fit-to-Frame, Challenge, and Accept/Defer decisions, and the TAR Manager locks the frozen work list (`FRZ-EX-DEMO-V1`). After freeze, every late addition or scope change goes through formal Change Requests.
-- **Unit 5A Digital Twin (`/twin/`) is the spatial, relational, and scenario workspace.** It reads from IMPACT Web (staying read-only by default), resolves messy free-text entries onto real Unit `5A` assets, maps work onto an interactive 2D plant layout and five ISA 5.1 P&ID sheets, spots duplicates and shared scaffold/isolation bundles, simulates live budget and man-hour cut lines, and tracks post-freeze scope growth.
+- **Unit 5A Digital Twin (`/twin/`) is the spatial, relational, and scenario workspace.** It reads from IMPACT Web (with delegated post-freeze change-request write-through ON by default, toggleable OFF in IMPACT Web for strict read-only mode), resolves messy free-text entries onto real Unit `5A` assets, maps work onto an interactive 2D plant layout and five ISA 5.1 P&ID sheets, spots duplicates and shared scaffold/isolation bundles, previews budget and man-hour cut lines, and tracks post-freeze scope growth.
 
 ### Data foundation: structured deterministic data vs unstructured and visual documents
 
@@ -58,7 +58,7 @@ Downstream Phase 4 and 5 execution roles (such as **Turnaround Scheduler**, **Ma
 | `31-f1` | Consolidate scope across 6 discipline groups into one register | **Release 1 built** | IMPACT Web `Dashboard`, `Work requests (200)` |
 | `31-f2` | Resolve free-text equipment descriptions to real Unit `5A` tags with human review | **Release 1 built** | Twin `Trace`, `Review`, `Matching lab` |
 | `31-f3` / `31-d8` | Set-level what-if budget and man-hour cut line with shared-setup savings | **Beyond Release 1 preview** | Twin `Clusters & cut line` (previews target-state capability ahead of standardized Phase 3 Norms estimates) |
-| `31-f4` | Duplicate scope detection and shared scaffold/isolation/access bundling | **Release 1 built** | Twin `Clusters & cut line` (`DUP-01`..`09`, `16` clusters) |
+| `31-f4` | Duplicate scope detection and shared scaffold/isolation/access bundling | **Release 1 built** | Twin `Clusters & cut line` (`DUP-01`..`12` at initial sync, `16` clusters) |
 | `31-f5` | Immutable frozen work list, Cold Eyes 5-gate readiness, and late-scope governance | **Release 1 built** | IMPACT Web `Review queue`, `Change requests`; Twin `Baseline & KPIs`, `Freeze audit` |
 | `31-d1`..`31-d4` | Equipment master, 2D plot plan, linked P&IDs, and isolation envelopes | **Release 1 built** | Twin `Plot plan`, `P&ID`, `Graph` |
 | `31-d5`..`31-d7` | Supporting evidence library (emails, RBI/API 571 briefs, lookback, blinds list) | **Release 1 built** | Read-only `Documents` drawer in both apps |

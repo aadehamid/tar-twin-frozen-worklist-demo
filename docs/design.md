@@ -1,6 +1,6 @@
 # Design: frozen work list demo
 
-Phase 0 design baseline (implemented in this repository; see [README.md](../README.md) for current build status and later decisions D16 to D18 in [decisions.md](decisions.md)).
+Phase 0 design baseline (implemented in this repository; see [README.md](../README.md) for current build status and later decisions D16 to D19 in [decisions.md](decisions.md)).
 
 ## 1. Purpose
 
@@ -157,10 +157,12 @@ The trace is stored on the `RESOLVES_TO` relationship and its `MatchProposal`, s
 
 ### 5.5 Clusters and the cut line
 
-- **Isolation clusters.** Scope items whose resolved equipment sits in the same isolation envelope. The shared blinding and isolation cost is counted once.
-- **Scaffold clusters.** Scope items whose equipment is close together at similar elevation.
-- **Access clusters.** Scope items in the same congested area that need the same crane or laydown.
-- **Cut line.** Scope is ranked by RIPT score, mandatory drivers first, then by cost per risk point using clustered (not summed) shared costs. The budget target sets the line. The plot plan colours above and below the line.
+Clusters and duplicate pairs are computed dynamically from plant geometry, DEXPI envelopes, and live active scope items rather than read from `clusters-and-duplicates.json` at runtime ([D19](decisions.md)). Cluster IDs are keyed on physical location so stored planner validations never shift when jobs are added or matches are resolved, and shared setup hours are computed strictly from physical plant properties so they never drift within an exercise:
+
+- **Isolation clusters (`ENV-510-xx`).** Scope items whose resolved or proposed equipment sits in the same DEXPI isolation envelope (`isolation-envelopes.json`). Shared blinding hours equal `blind_estimate * 36 h` at pipefitter rate (`$225/h`), counted once.
+- **Scaffold clusters (`CL-SCAF-{area}-{first_tag}`).** Connected components on the 2D plot plan (`plot-plan.json`, `<= 14.0 m` center-to-center in the same area) across tags with `>= 2` active scaffolder jobs and `>= 1,000 h` total scaffolder demand. Shared erection/dismantle hours equal `round_to_10(sum(class_base + 4 * footprint_m2 + 40 * elevation_m))` at scaffolder rate (`$195/h`), with physical class bases (`reactor: 600`, `column: 420`, `heater: 410`, `air_cooler: 290`, `exchanger: 290`, `vessel: 170`, default `250`).
+- **Access clusters (`CL-ACC-{area}`).** Heavy-lift equipment classes (`reactor`, `exchanger`, `compressor`, `turbine`) with active crane/rigging jobs grouped by area (`>= 2` tags, `>= 1,500 h` crane demand). Shared setup hours equal `300 h` crane-pad mobilization plus per-unit class rigging (`reactor: 540`, `exchanger: 264`, `compressor: 160`, `turbine: 160`, default `200`) at crane/rigging rate (`$275/h`).
+- **Cut-line ranking preview.** Scope is ranked by RIPT score, mandatory drivers first, then by direct cost or hours per risk point using clustered (not summed) shared costs. IMPACT Web keeps each work request's lump-sum estimate unchanged; the Twin states its cluster-level pro-rata allocation rule explicitly and labels interactive include/exclude toggles as a ranking and shared-setup preview rather than an individual-job Norms re-estimate (`31-f3`). The plot plan colours above and below the line.
 
 ### 5.6 Freeze and change simulation
 

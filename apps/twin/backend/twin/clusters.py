@@ -26,6 +26,58 @@ _ACCESS_MIN_CLUSTER_HOURS: int = 1500
 _BLIND_HOURS_PER_BLIND: int = 36
 _BAY_TOKEN_RE = re.compile(r"\bBAY\s+(\d+)\b", re.IGNORECASE)
 
+# Physical scaffold erection/dismantle base hours by equipment class (docs/design.md section 5.5, D19).
+# Each equipment tag contributes: class_base + 4 h/m^2 footprint + 40 h/m elevation, rounded to 10 h.
+_SCAFFOLD_CLASS_BASE_HRS: dict[str, int] = {
+    "reactor": 600,
+    "column": 420,
+    "heater": 410,
+    "air_cooler": 290,
+    "exchanger": 290,
+    "vessel": 170,
+}
+_SCAFFOLD_DEFAULT_BASE_HRS: int = 250
+_SCAFFOLD_HRS_PER_M2: float = 4.0
+_SCAFFOLD_HRS_PER_ELEV_M: float = 40.0
+
+# Physical heavy-lift crane-bay mobilization + per-unit rigging norms by class (docs/design.md section 5.5, D19).
+_ACCESS_BAY_MOBILIZATION_HRS: int = 300
+_ACCESS_CLASS_RIGGING_HRS: dict[str, int] = {
+    "reactor": 540,
+    "exchanger": 264,
+    "compressor": 160,
+    "turbine": 160,
+}
+_ACCESS_DEFAULT_RIGGING_HRS: int = 200
+
+
+def scaffold_shared_hours(
+    tags: list[str],
+    pos_by_tag: dict[str, dict[str, Any]],
+    eq_by_tag: dict[str, dict[str, Any]],
+) -> int:
+    """Compute shared scaffold setup hours purely from physical equipment class, footprint area, and elevation."""
+    raw = 0.0
+    for tg in tags:
+        eq_cls = str(eq_by_tag.get(tg, {}).get("equipment_class", ""))
+        base = _SCAFFOLD_CLASS_BASE_HRS.get(eq_cls, _SCAFFOLD_DEFAULT_BASE_HRS)
+        pos = pos_by_tag.get(tg, {})
+        footprint_m2 = float(pos.get("width_m", 4.0)) * float(pos.get("depth_m", 4.0))
+        elev_m = float(pos.get("elevation_m", 0.0))
+        raw += base + _SCAFFOLD_HRS_PER_M2 * footprint_m2 + _SCAFFOLD_HRS_PER_ELEV_M * elev_m
+    return int(round(raw / 10.0) * 10)
+
+
+def access_shared_hours(
+    tags: list[str],
+    eq_by_tag: dict[str, dict[str, Any]],
+) -> int:
+    """Compute shared crane-bay mobilization and heavy-lift rigging hours purely from equipment classes."""
+    return _ACCESS_BAY_MOBILIZATION_HRS + sum(
+        _ACCESS_CLASS_RIGGING_HRS.get(str(eq_by_tag.get(tg, {}).get("equipment_class", "")), _ACCESS_DEFAULT_RIGGING_HRS)
+        for tg in tags
+    )
+
 
 def compute_clustered_cost(
     jobs: list[tuple[int, str | None]],
@@ -141,11 +193,13 @@ def compute_clusters_and_duplicates(
         )
 
     # 2. Scaffold clusters: connected components on 2D plot plan within same area (<= 14.0 m)
+    # IDs are keyed deterministically by physical location (area + first tag) so stored planner
+    # validations never re-target when new work requests change craft hour totals.
     eligible_scaf_tags = sorted(
         tg for tg, items in scaf_items_by_tag.items() if tg in pos_by_tag and len(items) >= 2
     )
     visited: set[str] = set()
-    raw_scaf: list[tuple[int, str, list[str], float, int]] = []
+    raw_scaf: list[tuple[str, list[str], int]] = []
     for start_tag in eligible_scaf_tags:
         if start_tag in visited:
             continue
@@ -173,20 +227,17 @@ def compute_clusters_and_duplicates(
         if total_scaf_h < _SCAFFOLD_MIN_CLUSTER_HOURS:
             continue
         area_code = str(pos_by_tag[comp_sorted[0]]["area"])
-        max_elev = max(float(pos_by_tag[tg].get("elevation_m", 0.0)) for tg in comp_sorted)
-        # Shared erection/dismantle scaffold hours scaled from craft demand, footprint count, and elevation
-        raw_hrs = 0.25 * total_scaf_h + 150.0 * len(comp_sorted) + 50.0 * max_elev
-        shared_hrs = int(round(min(1500.0, max(500.0, raw_hrs)) / 10.0) * 10)
-        raw_scaf.append((shared_hrs, area_code, comp_sorted, max_elev, total_scaf_h))
+        shared_hrs = scaffold_shared_hours(comp_sorted, pos_by_tag, eq_by_tag)
+        raw_scaf.append((area_code, comp_sorted, shared_hrs))
 
-    raw_scaf.sort(key=lambda row: (-row[0], row[1], row[2][0]))
+    raw_scaf.sort(key=lambda row: (row[0], row[1][0]))
     scaffold_clusters: list[dict[str, Any]] = []
-    for idx, (shared_hrs, area_code, etags, _max_elev, _tot_h) in enumerate(raw_scaf, start=1):
+    for area_code, etags, shared_hrs in raw_scaf:
         area_label = area_name_by_code.get(area_code, area_code)
         tag_summary = ", ".join(etags[:3]) + (f" +{len(etags) - 3}" if len(etags) > 3 else "")
         scaffold_clusters.append(
             {
-                "id": f"CL-SCAF-{idx:02d}",
+                "id": f"CL-SCAF-{area_code}-{etags[0]}",
                 "type": "scaffold",
                 "name": f"{area_label} scaffold zone ({tag_summary})",
                 "area": area_code,
@@ -207,24 +258,23 @@ def compute_clusters_and_duplicates(
         if eq_cls in _HEAVY_LIFT_CLASSES:
             heavy_by_area[str(pos_by_tag[tg]["area"])].append(tg)
 
-    raw_acc: list[tuple[int, str, list[str]]] = []
+    raw_acc: list[tuple[str, list[str], int]] = []
     for area_code, tags in sorted(heavy_by_area.items()):
         etags = sorted(tags)
         total_crane_h = sum(_craft_hours(it, "crane_rigging") for tg in etags for it in crane_items_by_tag[tg])
         if len(etags) < 2 or total_crane_h < _ACCESS_MIN_CLUSTER_HOURS:
             continue
-        raw_hrs = 0.22 * total_crane_h + 120.0 * len(etags)
-        shared_hrs = int(round(min(1700.0, max(600.0, raw_hrs)) / 10.0) * 10)
-        raw_acc.append((shared_hrs, area_code, etags))
+        shared_hrs = access_shared_hours(etags, eq_by_tag)
+        raw_acc.append((area_code, etags, shared_hrs))
 
-    raw_acc.sort(key=lambda row: (-row[0], row[1], row[2][0]))
+    raw_acc.sort(key=lambda row: row[0])
     access_clusters: list[dict[str, Any]] = []
-    for idx, (shared_hrs, area_code, etags) in enumerate(raw_acc, start=1):
+    for area_code, etags, shared_hrs in raw_acc:
         area_label = area_name_by_code.get(area_code, area_code)
         tag_summary = ", ".join(etags[:3]) + (f" +{len(etags) - 3}" if len(etags) > 3 else "")
         access_clusters.append(
             {
-                "id": f"CL-ACC-{idx:02d}",
+                "id": f"CL-ACC-{area_code}",
                 "type": "access",
                 "name": f"{area_label} crane & rigging bay ({tag_summary})",
                 "area": area_code,

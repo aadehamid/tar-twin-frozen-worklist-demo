@@ -1053,8 +1053,14 @@ class SyncEngine:
         bundled_clusters: list[dict[str, Any]] = []
         missed_clusters: list[dict[str, Any]] = []
         if starting_fixture in {"seeded", "partial"}:
+            from twin.clusters import access_shared_hours, scaffold_shared_hours
+
             cd_path = self.scenario_dir / "clusters-and-duplicates.json"
             planted = json.loads(cd_path.read_text(encoding="utf-8")) if cd_path.is_file() else {}
+            plot_doc = json.loads((self.scenario_dir / "plot-plan.json").read_text(encoding="utf-8"))
+            eq_doc = json.loads((self.scenario_dir / "equipment-master.json").read_text(encoding="utf-8"))
+            pos_by_tag = {str(e["tag"]): e for e in plot_doc.get("equipment", [])}
+            eq_by_tag = {str(e["tag"]): e for e in eq_doc.get("major_equipment", [])}
             answer_clusters = (
                 planted.get("isolation_clusters", [])
                 + planted.get("scaffold_clusters", [])
@@ -1065,17 +1071,28 @@ class SyncEngine:
                 (str(c.get("type", "")), frozenset(c.get("equipment_tags", []))): c for c in all_detected
             }
             for ac in answer_clusters:
-                sig = (str(ac.get("type", "")), frozenset(ac.get("equipment_tags", [])))
+                ctype = str(ac.get("type", ""))
+                etags = [str(t) for t in ac.get("equipment_tags", [])]
+                sig = (ctype, frozenset(etags))
                 det = detected_by_sig.get(sig) or detected_by_id.get(ac["id"])
                 if det and len(det.get("request_ids", [])) >= 2:
                     bundled_clusters.append(det)
                 else:
+                    if ctype == "scaffold":
+                        m_hrs = scaffold_shared_hours(etags, pos_by_tag, eq_by_tag)
+                        m_cost = m_hrs * 195
+                    elif ctype == "access":
+                        m_hrs = access_shared_hours(etags, eq_by_tag)
+                        m_cost = m_hrs * 275
+                    else:
+                        m_hrs = int(ac.get("shared_hours", 0))
+                        m_cost = int(ac.get("shared_cost_usd", 0))
                     missed_clusters.append(
                         {
                             "id": ac["id"],
                             "name": ac.get("name", ac["id"]),
-                            "shared_hours": int(ac.get("shared_hours", 0)),
-                            "shared_cost_usd": int(ac.get("shared_cost_usd", 0)),
+                            "shared_hours": m_hrs,
+                            "shared_cost_usd": m_cost,
                             "reason": "Fewer than 2 active matched jobs remained bundled in this cluster",
                         }
                     )
@@ -1625,7 +1642,7 @@ class SyncEngine:
             "frozen": baseline["frozen"],
             "freeze_id": baseline["freeze_id"],
             "ready_for_use": baseline["ready_for_use"],
-            "twin_write_through": bool(ex_meta.get("twin_write_through", True)),
+            "twin_write_through": bool(ex_meta.get("twin_write_through", False)),
             "baseline_hours": baseline_hours,
             "baseline_item_count": baseline["baseline_item_count"],
             "growth_hours": growth_hours,
@@ -1785,7 +1802,7 @@ class SyncEngine:
             "area": eq["area"],
             "sheet": eq["sheet"],
             "frozen": bool(ex_meta.get("frozen", state.baseline_freeze_id is not None)),
-            "twin_write_through": bool(ex_meta.get("twin_write_through", True)),
+            "twin_write_through": bool(ex_meta.get("twin_write_through", False)),
             "already_open_job_count": len(matching_jobs),
             "already_open_jobs": [{"request_id": j["request_id"], "title": j["title"]} for j in matching_jobs[:8]],
             "shared_envelopes": shared_envelopes,

@@ -505,19 +505,8 @@ def _ensure_additive_columns(engine) -> None:
                 ")"
             )
         )
-        mig_id = "2026-11-28-default-twin-write-through-false"
-        already = conn.execute(
-            text("SELECT 1 FROM schema_migration WHERE id = :mid"),
-            {"mid": mig_id},
-        ).first()
-        if already is None:
-            if inspector.has_table("exercise"):
-                conn.execute(text("UPDATE exercise SET twin_write_through = FALSE WHERE twin_write_through = TRUE"))
-            conn.execute(
-                text("INSERT INTO schema_migration (id, applied_at) VALUES (:mid, :ts)"),
-                {"mid": mig_id, "ts": datetime.now(timezone.utc).isoformat()},
-            )
-
+        # One-time migration for EX-DEMO after D9 updated default twin_write_through to ON (2026-12-03).
+        # Scoped strictly to EX-DEMO so custom exercises explicitly switched OFF by a TAR Manager stay OFF.
         mig_id_true = "2026-12-03-default-twin-write-through-true"
         already_true = conn.execute(
             text("SELECT 1 FROM schema_migration WHERE id = :mid"),
@@ -525,7 +514,9 @@ def _ensure_additive_columns(engine) -> None:
         ).first()
         if already_true is None:
             if inspector.has_table("exercise"):
-                conn.execute(text("UPDATE exercise SET twin_write_through = TRUE WHERE twin_write_through = FALSE"))
+                conn.execute(
+                    text("UPDATE exercise SET twin_write_through = TRUE WHERE id = 'EX-DEMO' AND twin_write_through = FALSE")
+                )
             conn.execute(
                 text("INSERT INTO schema_migration (id, applied_at) VALUES (:mid, :ts)"),
                 {"mid": mig_id_true, "ts": datetime.now(timezone.utc).isoformat()},

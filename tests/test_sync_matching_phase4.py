@@ -632,16 +632,41 @@ def test_dynamic_clusters_computed_without_answer_key_and_include_new_requests(t
     assert len(computed["access_clusters"]) == 3
     assert len(computed["duplicate_pairs"]) == 12
 
-    # Verify every answer-key cluster tag group is reproduced dynamically
+    # Verify every answer-key cluster tag group is reproduced dynamically AND pin exact physical shared hours/costs
     answer_key = json.loads((SCENARIO_DIR / "clusters-and-duplicates.json").read_text(encoding="utf-8"))
     for key_field in ("isolation_clusters", "scaffold_clusters", "access_clusters"):
         expected_tag_sets = {frozenset(c["equipment_tags"]) for c in answer_key[key_field]}
         computed_tag_sets = {frozenset(c["equipment_tags"]) for c in computed[key_field]}
         assert computed_tag_sets == expected_tag_sets, f"Mismatch for {key_field}: {computed_tag_sets} vs {expected_tag_sets}"
 
+    expected_scaf_hours = {
+        "CL-SCAF-510-B-R-5101": 1440,
+        "CL-SCAF-510-C-E-5101A": 1270,
+        "CL-SCAF-510-D-H-5101": 890,
+        "CL-SCAF-510-E-A-5101": 980,
+        "CL-SCAF-510-E-D-5102": 740,
+        "CL-SCAF-510-F-C-5102": 780,
+        "CL-SCAF-510-G-C-5101": 990,
+    }
+    assert {c["id"]: c["shared_hours"] for c in computed["scaffold_clusters"]} == expected_scaf_hours
+    assert all(c["shared_cost_usd"] == c["shared_hours"] * 195 for c in computed["scaffold_clusters"])
+
+    expected_acc_hours = {
+        "CL-ACC-510-B": 1380,
+        "CL-ACC-510-C": 1620,
+        "CL-ACC-510-F": 940,
+    }
+    assert {c["id"]: c["shared_hours"] for c in computed["access_clusters"]} == expected_acc_hours
+    assert all(c["shared_cost_usd"] == c["shared_hours"] * 275 for c in computed["access_clusters"])
+
+    expected_iso_hours = {c["id"]: c["shared_hours"] for c in answer_key["isolation_clusters"]}
+    assert {c["id"]: c["shared_hours"] for c in computed["isolation_clusters"]} == expected_iso_hours
+    assert all(c["shared_cost_usd"] == c["shared_hours"] * 225 for c in computed["isolation_clusters"])
+
     # Before tag review, the 7 already-tagged benchmark pairs are detected; resolving the 3 ambiguous items
     # (WR-5A-0015 wrong-unit E-4101B -> E-5101B, and WR-5A-0042/0043 area 510-D general -> H-5101)
-    # dynamically surfaces ALL 9 planted benchmark duplicate pairs with zero reads of clusters-and-duplicates.json.
+    # dynamically surfaces ALL 9 planted benchmark duplicate pairs with zero reads of clusters-and-duplicates.json
+    # AND keeps every physical cluster ID and shared_hours identical (zero drift across review!).
     expected_dup_pairs = {frozenset(p["request_ids"]) for p in answer_key["duplicate_pairs"]}
     computed_dup_pairs = {frozenset(p["request_ids"]) for p in computed["duplicate_pairs"]}
     assert len(expected_dup_pairs & computed_dup_pairs) == 7
@@ -655,10 +680,23 @@ def test_dynamic_clusters_computed_without_answer_key_and_include_new_requests(t
     computed_after_review = compute_clusters_and_duplicates(scope_items=resolved_items, scenario_dir=no_key_dir)
     computed_after_dup_pairs = {frozenset(p["request_ids"]) for p in computed_after_review["duplicate_pairs"]}
     assert expected_dup_pairs.issubset(computed_after_dup_pairs)
+    assert {c["id"]: c["shared_hours"] for c in computed_after_review["scaffold_clusters"]} == expected_scaf_hours
+    assert {c["id"]: c["shared_hours"] for c in computed_after_review["access_clusters"]} == expected_acc_hours
 
-    # 2. Add a brand-new live work request on E-5101B via IMPACT Web and confirm it dynamically joins isolation, scaffold, and access clusters
+    # 2. Confirm a scaffold bundle (CL-SCAF-510-D-H-5101), then add two live work requests:
+    #    - one on E-5101B (joins isolation, scaffold, and access clusters)
+    #    - one heavy scaffolder job (+600 h) on C-5102 (proves location-keyed IDs never renumber and stored
+    #      planner confirmation stays pinned to H-5101 with identical confirmed_shared_hours_saved!)
     login = iw.post("/api/v1/auth/login", json={"email": "j.planner@demo.local", "password": "demo-pass-2028"})
     planner_hdr = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    r_val = twin.post(
+        "/api/v1/clusters/CL-SCAF-510-D-H-5101/validate?exercise_id=EX-DEMO",
+        json={"decision": "confirm", "note": "Verified heater deck scaffold"},
+        headers=planner_hdr,
+    )
+    assert r_val.status_code == 200 and r_val.json()["validation_status"] == "confirmed"
+    assert twin.get("/api/v1/kpis?exercise_id=EX-DEMO").json()["confirmed_shared_hours_saved"] == 890
+
     r_new = iw.post(
         "/api/v1/work-requests",
         json={
@@ -686,15 +724,47 @@ def test_dynamic_clusters_computed_without_answer_key_and_include_new_requests(t
     assert r_new.status_code == 201, r_new.text
     new_rid = r_new.json()["id"]
 
+    r_c5102 = iw.post(
+        "/api/v1/work-requests",
+        json={
+            "exercise_id": "EX-DEMO",
+            "title": "C-5102 HEAVY SCAFFOLD DECK EXTENSION",
+            "description": "Tests stable cluster IDs when C-5102 scaffolder hours increase sharply.",
+            "equipment_text": "C-5102",
+            "category": "Columns and vessels",
+            "work_type_label": "TrayInspection",
+            "driver": "reliability",
+            "source_group": "fixed_equipment",
+            "area": "510-F",
+            "ript_score": 15,
+            "mandatory": False,
+            "requires_downtime": True,
+            "estimate_hours_by_craft": {
+                "boilermaker": 120,
+                "scaffolder": 600,
+            },
+        },
+        headers=planner_hdr,
+    )
+    assert r_c5102.status_code == 201, r_c5102.text
+
     assert twin.post("/api/v1/sync?exercise_id=EX-DEMO").status_code == 200
     cl_after = twin.get("/api/v1/clusters?exercise_id=EX-DEMO").json()
 
     env2 = next(c for c in cl_after["isolation_clusters"] if c["id"] == "ENV-510-02")
-    scaf_510c = next(c for c in cl_after["scaffold_clusters"] if "E-5101B" in c["equipment_tags"])
-    acc_510c = next(c for c in cl_after["access_clusters"] if "E-5101B" in c["equipment_tags"])
+    scaf_510c = next(c for c in cl_after["scaffold_clusters"] if c["id"] == "CL-SCAF-510-C-E-5101A")
+    acc_510c = next(c for c in cl_after["access_clusters"] if c["id"] == "CL-ACC-510-C")
     assert new_rid in env2["request_ids"]
     assert new_rid in scaf_510c["request_ids"]
     assert new_rid in acc_510c["request_ids"]
+
+    # Stable location-keyed IDs and unchanged physical hours preserve planner confirmation on H-5101
+    assert {c["id"]: c["shared_hours"] for c in cl_after["scaffold_clusters"]} == expected_scaf_hours
+    scaf_h5101 = next(c for c in cl_after["scaffold_clusters"] if c["id"] == "CL-SCAF-510-D-H-5101")
+    scaf_c5102 = next(c for c in cl_after["scaffold_clusters"] if c["id"] == "CL-SCAF-510-F-C-5102")
+    assert scaf_h5101["validation_status"] == "confirmed"
+    assert scaf_c5102["validation_status"] == "pending"
+    assert twin.get("/api/v1/kpis?exercise_id=EX-DEMO").json()["confirmed_shared_hours_saved"] == 890
 
 
 def test_clusters_ui_allocation_rule_ranking_preview_and_design_doc_header():

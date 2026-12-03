@@ -367,7 +367,7 @@ def test_bundle_validation_rejects_missing_stale_epoch_and_unresynced_reset_in_p
 def test_existing_database_with_write_through_false_migrates_once_to_true_and_preserves_later_toggle(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """Upgrading a pre-existing DB where EX-DEMO had twin_write_through=False migrates once to True without clobbering later explicit toggles."""
+    """Upgrading a pre-existing DB migrates EX-DEMO once to True, preserves custom exercises explicitly set OFF, and preserves later toggles."""
     import sqlite3
 
     monkeypatch.setenv("AUTH_MODE", "local")
@@ -376,22 +376,31 @@ def test_existing_database_with_write_through_false_migrates_once_to_true_and_pr
     monkeypatch.setenv("FACILITATOR_EMAILS", "facilitator@demo.local")
     db_path = tmp_path / "upgrade_wt.db"
 
-    # Initial boot creates schema and seeds EX-DEMO
-    create_impactweb_app(
+    # Initial boot creates schema and seeds EX-DEMO; facilitator creates a custom exercise explicitly set OFF
+    app_v1 = create_impactweb_app(
         database_url=f"sqlite:///{db_path}",
         scenario_dir=REPO_ROOT / "data" / "scenario",
         auth_mode="local",
         jwt_secret="jwt-pr-e-mig",
         edge_auth_secret="edge-pr-e-mig",
     )
-    # Simulate a pre-upgrade DB that had the 2026-11-28 migration applied and EX-DEMO set to twin_write_through=0
+    iw1 = TestClient(app_v1)
+    fac_hdr = _login(iw1, "facilitator@demo.local")
+    r_cust = iw1.post(
+        "/api/v1/exercises",
+        json={"id": "EX-CUSTOM-OFF", "name": "Deliberately Read-Only", "mode": "planning", "twin_write_through": False},
+        headers=fac_hdr,
+    )
+    assert r_cust.status_code == 201 and r_cust.json()["twin_write_through"] is False
+
+    # Simulate a pre-upgrade DB where EX-DEMO had twin_write_through=0 and the new migration has not yet run
     conn = sqlite3.connect(db_path)
     conn.execute("UPDATE exercise SET twin_write_through = 0 WHERE id = 'EX-DEMO'")
     conn.execute("DELETE FROM schema_migration WHERE id = '2026-12-03-default-twin-write-through-true'")
     conn.commit()
     conn.close()
 
-    # First startup after upgrade migrates EX-DEMO to True
+    # First startup after upgrade migrates EX-DEMO to True while preserving EX-CUSTOM-OFF as False
     app_v2 = create_impactweb_app(
         database_url=f"sqlite:///{db_path}",
         scenario_dir=REPO_ROOT / "data" / "scenario",
@@ -400,10 +409,10 @@ def test_existing_database_with_write_through_false_migrates_once_to_true_and_pr
         edge_auth_secret="edge-pr-e-mig",
     )
     iw2 = TestClient(app_v2)
-    fac_hdr = _login(iw2, "facilitator@demo.local")
     assert iw2.get("/api/v1/exercises/EX-DEMO", headers=fac_hdr).json()["twin_write_through"] is True
+    assert iw2.get("/api/v1/exercises/EX-CUSTOM-OFF", headers=fac_hdr).json()["twin_write_through"] is False
 
-    # Facilitator explicitly disables write-through to demo read-only fallback; subsequent restart MUST preserve False
+    # Facilitator explicitly disables write-through on EX-DEMO; subsequent restart MUST preserve False
     assert (
         iw2.patch(
             "/api/v1/exercises/EX-DEMO/write-through",
@@ -421,3 +430,4 @@ def test_existing_database_with_write_through_false_migrates_once_to_true_and_pr
     )
     iw3 = TestClient(app_v3)
     assert iw3.get("/api/v1/exercises/EX-DEMO", headers=fac_hdr).json()["twin_write_through"] is False
+    assert iw3.get("/api/v1/exercises/EX-CUSTOM-OFF", headers=fac_hdr).json()["twin_write_through"] is False
