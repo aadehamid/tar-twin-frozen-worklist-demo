@@ -779,3 +779,82 @@ def test_clusters_ui_allocation_rule_ranking_preview_and_design_doc_header():
 
     design_text = (REPO_ROOT / "docs" / "design.md").read_text(encoding="utf-8")
     assert "Nothing in this document has been built yet." not in design_text
+
+
+def test_standalone_twin_fails_closed_for_write_through():
+    """Without an IMPACT Web connection, standalone Twin synthesizes twin_write_through=False across exercises, KPIs, and prefill (D9)."""
+    _ensure_paths()
+    from fastapi.testclient import TestClient
+    from twin.app import create_app as create_twin_app
+
+    twin = TestClient(
+        create_twin_app(
+            scenario_dir=SCENARIO_DIR,
+            auth_mode="local",
+            jwt_secret="standalone-wt-secret",
+            edge_auth_secret="standalone-wt-edge",
+        )
+    )
+    exercises = twin.get("/api/v1/exercises").json()
+    assert len(exercises) == 1 and exercises[0]["twin_write_through"] is False
+
+    assert twin.post("/api/v1/sync?exercise_id=EX-DEMO").status_code == 200
+    assert twin.get("/api/v1/kpis?exercise_id=EX-DEMO").json()["twin_write_through"] is False
+    assert (
+        twin.get("/api/v1/change-requests/prefill?exercise_id=EX-DEMO&tag=C-5101").json()["twin_write_through"]
+        is False
+    )
+
+
+def test_debrief_missed_clusters_use_physical_geometry_and_scenario_craft_rates(tmp_path: Path):
+    """Debrief missed-cluster scoring uses physical geometry hours and scenario craft_rates_usd_per_hr (not hardcoded rates or answer-key costs)."""
+    import json
+    import shutil
+
+    _ensure_paths()
+    from fastapi.testclient import TestClient
+    from twin.app import create_app as create_twin_app
+
+    custom_dir = tmp_path / "scenario_custom_rates"
+    shutil.copytree(SCENARIO_DIR, custom_dir)
+
+    # Override craft rates in work-requests.json and drop all requests so every planted cluster is scored as missed
+    wr_path = custom_dir / "work-requests.json"
+    wr_doc = json.loads(wr_path.read_text(encoding="utf-8"))
+    wr_doc["craft_rates_usd_per_hr"] = {
+        **wr_doc.get("craft_rates_usd_per_hr", {}),
+        "pipefitter": 300,
+        "scaffolder": 250,
+        "crane_rigging": 400,
+    }
+    wr_doc["work_requests"] = []
+    wr_path.write_text(json.dumps(wr_doc), encoding="utf-8")
+
+    twin = TestClient(
+        create_twin_app(
+            scenario_dir=custom_dir,
+            auth_mode="local",
+            jwt_secret="debrief-rates-secret",
+            edge_auth_secret="debrief-rates-edge",
+        )
+    )
+    assert twin.post("/api/v1/sync?exercise_id=EX-DEMO").status_code == 200
+    debrief = twin.get("/api/v1/debrief?exercise_id=EX-DEMO").json()
+    missed_by_id = {c["id"]: c for c in debrief["shared_costs"]["missed_clusters"]}
+    assert debrief["shared_costs"]["bundled_clusters"] == []
+
+    # Scaffold missed: H-5101 = 890 h * $250/h (not hardcoded $195/h or answer-key $173,550)
+    assert missed_by_id["CL-SCAF-05"]["shared_hours"] == 890
+    assert missed_by_id["CL-SCAF-05"]["shared_cost_usd"] == 890 * 250
+
+    # Scaffold missed: C-5101/E-5103 uses D19 geometry (990 h) * $250/h (not answer-key 1120 h)
+    assert missed_by_id["CL-SCAF-02"]["shared_hours"] == 990
+    assert missed_by_id["CL-SCAF-02"]["shared_cost_usd"] == 990 * 250
+
+    # Access missed: R-5101/R-5102 = 1380 h * $400/h (not hardcoded $275/h)
+    assert missed_by_id["CL-ACC-02"]["shared_hours"] == 1380
+    assert missed_by_id["CL-ACC-02"]["shared_cost_usd"] == 1380 * 400
+
+    # Isolation missed: ENV-510-01 = 16 blinds * 36 h = 576 h * $300/h (not answer-key $129,600)
+    assert missed_by_id["ENV-510-01"]["shared_hours"] == 576
+    assert missed_by_id["ENV-510-01"]["shared_cost_usd"] == 576 * 300
