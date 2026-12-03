@@ -128,10 +128,13 @@ function doExpandNode(nodeKey: string) {
     throw new Error("Relate store not seeded");
   }
   const t0 = performance.now();
-  const neighbors = runNodeNeighborsQuery(db, nodeKey);
+  const out = runNodeNeighborsQuery(db, nodeKey);
   return {
     nodeKey,
-    neighbors,
+    neighbors: out.neighbors,
+    truncatedOut: out.truncatedOut,
+    truncatedIn: out.truncatedIn,
+    limitPerDirection: out.limitPerDirection,
     ms: Math.round((performance.now() - t0) * 10) / 10,
   };
 }

@@ -486,6 +486,9 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
 
     return () => {
       cancelled = true;
+      for (const slot of pending.values()) {
+        slot.reject(new Error("Relate worker reset"));
+      }
       pending.clear();
       w.terminate();
       workerRef.current = null;
@@ -620,6 +623,8 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
   // Reset expanded neighbors whenever the base query target changes
   useEffect(() => {
     graphGenRef.current += 1;
+    expandingRef.current = false;
+    setExpandingNodeId(null);
     setExpandedNodes([]);
     setExpandedRels([]);
     setExpandedMeta({});
@@ -655,6 +660,9 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
   }, [syncZoomFromNvl]);
 
   const handleResetExpanded = useCallback(() => {
+    graphGenRef.current += 1;
+    expandingRef.current = false;
+    setExpandingNodeId(null);
     setExpandedNodes([]);
     setExpandedRels([]);
     setExpandedMeta({});
@@ -676,6 +684,9 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
         const res = (await callWorker({ type: "expand_node", nodeKey: relateKey })) as {
           nodeKey: string;
           neighbors: NodeNeighborRow[];
+          truncatedOut?: boolean;
+          truncatedIn?: boolean;
+          limitPerDirection?: number;
           ms: number;
         };
         if (graphGenRef.current !== genAtStart) return;
@@ -719,16 +730,23 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
           }
         }
 
+        const truncNote =
+          res.truncatedOut || res.truncatedIn
+            ? ` (capped at ${res.limitPerDirection ?? 30} links per direction; additional links not shown)`
+            : "";
+
         if (addedNodes.length > 0 || addedRels.length > 0) {
           setExpandedNodes((prev) => [...prev, ...addedNodes]);
           setExpandedRels((prev) => [...prev, ...addedRels]);
           setExpandedMeta((prev) => ({ ...prev, ...addedMeta }));
           setExpandedCount((prev) => prev + addedNodes.length);
           setExpandStatus(
-            `Expanded ${nodeLabel}: +${addedNodes.length} node${addedNodes.length === 1 ? "" : "s"}, +${addedRels.length} link${addedRels.length === 1 ? "" : "s"} (${res.ms} ms)`
+            `Expanded ${nodeLabel}: +${addedNodes.length} node${addedNodes.length === 1 ? "" : "s"}, +${addedRels.length} link${addedRels.length === 1 ? "" : "s"} (${res.ms} ms)${truncNote}`
           );
         } else if (res.neighbors.length > 0) {
-          setExpandStatus(`${nodeLabel}: all ${res.neighbors.length} connected links are already shown`);
+          setExpandStatus(
+            `${nodeLabel}: all ${res.neighbors.length} queried links are already shown${truncNote}`
+          );
         } else {
           setExpandStatus(`${nodeLabel}: no additional links in this graph snapshot`);
         }
@@ -739,8 +757,10 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
           );
         }
       } finally {
-        expandingRef.current = false;
-        setExpandingNodeId(null);
+        if (graphGenRef.current === genAtStart) {
+          expandingRef.current = false;
+          setExpandingNodeId(null);
+        }
       }
     },
     [stats, exerciseId]

@@ -53,13 +53,26 @@ def test_graph_panel_wires_desktop_and_mobile_interactivity_and_node_expansion()
     assert "Expand neighbors" in panel
     assert "Reset expanded" in panel
 
-    # Worker and Relate query module support parameterized read-only 1-hop node expansion
+    # Worker and Relate query module support parameterized read-only 1-hop node expansion with truncation detection
     assert 'type === "expand_node"' in worker
     assert "runNodeNeighborsQuery" in worker
     assert "export function runNodeNeighborsQuery(" in queries
     assert "WHERE NOT m:PlotPosition AND NOT m:PlotPlanMeta" in queries
     assert "NODE_KEY_RE" in queries
+    assert "EXPAND_DIRECTION_LIMIT = 30" in queries
+    assert "truncatedOut" in panel and "truncatedIn" in panel
     assert "graphGenRef" in panel
+    # Reset handler bumps graphGenRef and worker cleanup rejects pending promises so expandingRef never latches
+    assert "slot.reject(new Error(\"Relate worker reset\"))" in panel
+    reset_block = panel.split("const handleResetExpanded = useCallback(", 1)[1].split("}, [handleFitGraph]);", 1)[0]
+    assert "graphGenRef.current += 1" in reset_block
+    assert "expandingRef.current = false" in reset_block
+
+    # Docs match Neo4j NVL implementation (no stale Cytoscape.js stack claim)
+    for doc_path in (REPO_ROOT / "README.md", REPO_ROOT / "docs" / "design.md"):
+        doc_text = doc_path.read_text(encoding="utf-8")
+        assert "Cytoscape.js" not in doc_text, f"{doc_path.name} still has stale Cytoscape.js claim"
+        assert "Neo4j NVL" in doc_text
 
 
 def test_graph_interaction_helper_pinch_math_and_key_mapping() -> None:
@@ -147,6 +160,23 @@ const fakeDb = { execute: () => { throw new Error("should not run"); } };
 for (const bad of ["", "eq:E-5101B' DELETE n //", "a b c", "x".repeat(121)]) {
   assert.throws(() => runNodeNeighborsQuery(fakeDb, bad), /Invalid node_key/);
 }
+
+// Truncation detection: 31 outgoing rows -> slices to 30 and flags truncatedOut; 30 rows -> not truncated
+const makeRows = (n) => Array.from({ length: n }, (_, i) => ({
+  target_key: `valve:HV-${5100 + i}`,
+  target_labels: ["Valve"],
+  rel_type: "BOUNDED_BY",
+  tag: `HV-${5100 + i}`,
+}));
+let callIdx = 0;
+const truncDb = {
+  execute: () => JSON.stringify({ rows: callIdx++ === 0 ? makeRows(31) : makeRows(30) }),
+};
+const truncRes = runNodeNeighborsQuery(truncDb, "env:ENV-510-02");
+assert.equal(truncRes.truncatedOut, true);
+assert.equal(truncRes.truncatedIn, false);
+assert.equal(truncRes.limitPerDirection, 30);
+assert.equal(truncRes.neighbors.length, 60);
 """,
         ],
         cwd=str(FRONTEND_DIR),
