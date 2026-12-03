@@ -1078,13 +1078,28 @@ class SyncEngine:
             detected_by_sig = {
                 (str(c.get("type", "")), frozenset(c.get("equipment_tags", []))): c for c in all_detected
             }
+            credited_det_ids: set[str] = set()
             for ac in answer_clusters:
                 ctype = str(ac.get("type", ""))
                 etags = [str(t) for t in ac.get("equipment_tags", [])]
-                sig = (ctype, frozenset(etags))
+                etags_set = frozenset(etags)
+                sig = (ctype, etags_set)
                 det = detected_by_sig.get(sig) or detected_by_id.get(ac["id"])
+                if det is None:
+                    superset_matches = [
+                        c
+                        for c in all_detected
+                        if str(c.get("type", "")) == ctype
+                        and etags_set.issubset(frozenset(c.get("equipment_tags", [])))
+                    ]
+                    if superset_matches:
+                        superset_matches.sort(key=lambda c: (len(c.get("equipment_tags", [])), str(c.get("id", ""))))
+                        det = superset_matches[0]
                 if det and len(det.get("request_ids", [])) >= 2:
-                    bundled_clusters.append(det)
+                    det_id = str(det["id"])
+                    if det_id not in credited_det_ids:
+                        credited_det_ids.add(det_id)
+                        bundled_clusters.append(det)
                 else:
                     if ctype == "scaffold":
                         m_hrs = scaffold_shared_hours(etags, pos_by_tag, eq_by_tag)
