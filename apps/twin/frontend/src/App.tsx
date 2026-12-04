@@ -3,7 +3,7 @@ import { ACT_AS_OPTIONS, getSavedActAs, setSavedActAs, twinApi } from "./api";
 import { BaselineKpisView } from "./components/BaselineKpisView";
 import { ClustersCutLineView } from "./components/ClustersCutLineView";
 import { DebriefView } from "./components/DebriefView";
-import { ExploreBar } from "./components/ExploreBar";
+import { ExploreBar, ExploreDrawer } from "./components/ExploreBar";
 import { GraphPanel } from "./components/GraphPanel";
 import { MappingTraceView } from "./components/MappingTraceView";
 import { MatchingLabView } from "./components/MatchingLabView";
@@ -121,6 +121,7 @@ export default function App() {
   const [exploreSuggestions, setExploreSuggestions] = useState<ExploreSuggestion[]>([]);
   const [exploreResult, setExploreResult] = useState<ExploreResponse | null>(null);
   const [exploreCollapsed, setExploreCollapsed] = useState<boolean>(false);
+  const [exploreStartersOpen, setExploreStartersOpen] = useState<boolean>(false);
   const [exploreLoading, setExploreLoading] = useState<boolean>(false);
   const [exploreError, setExploreError] = useState<string | null>(null);
 
@@ -131,7 +132,7 @@ export default function App() {
   const [authMember, setAuthMember] = useState<AuthMember | null>(null);
   const [actAsValue, setActAsValue] = useState<string>(() => getSavedActAs());
   const [guideOpen, setGuideOpen] = useState<boolean>(false);
-  const [showTips, setShowTips] = useState<boolean>(true);
+  const [showTips, setShowTips] = useState<boolean>(false);
   const [loginModalOpen, setLoginModalOpen] = useState<boolean>(false);
   const [loginEmail, setLoginEmail] = useState<string>("j.planner@demo.local");
   const [loginPassword, setLoginPassword] = useState<string>("demo-pass-2028");
@@ -494,16 +495,31 @@ export default function App() {
     await refreshScopeData(budgetUsd, exerciseId);
   };
 
-  const navItems: { id: TwinView; label: string }[] = [
-    { id: "plot", label: "Plot plan" },
-    { id: "pid", label: "P&ID" },
-    { id: "graph", label: "Graph" },
-    { id: "trace", label: "Trace" },
-    { id: "review", label: "Review" },
-    { id: "lab", label: "Matching lab" },
-    { id: "clusters", label: "Clusters & cut line" },
-    { id: "kpis", label: "Baseline & KPIs" },
-    { id: "debrief", label: "Freeze audit" },
+  const navGroups: { title: string; items: { id: TwinView; label: string; badge?: number }[] }[] = [
+    {
+      title: "Plant",
+      items: [
+        { id: "plot", label: "Plot plan" },
+        { id: "pid", label: "P&ID" },
+        { id: "graph", label: "Graph" },
+      ],
+    },
+    {
+      title: "Scope",
+      items: [
+        { id: "review", label: "Review", badge: reviewQueue.length > 0 ? reviewQueue.length : undefined },
+        { id: "trace", label: "Trace" },
+        { id: "lab", label: "Matching lab" },
+      ],
+    },
+    {
+      title: "Freeze",
+      items: [
+        { id: "clusters", label: "Clusters & cut line" },
+        { id: "kpis", label: "Baseline & KPIs" },
+        { id: "debrief", label: "Freeze audit" },
+      ],
+    },
   ];
 
   const activeExMeta = exercises.find((e) => e.id === exerciseId);
@@ -512,66 +528,139 @@ export default function App() {
     : null;
 
   return (
-    <>
-      <header className="twin-header">
-        <div className="twin-header-inner">
-          <div className="brand-block">
-            <a className="brand-home" href="/" title="Back to Unit 5A overview">
-              <svg
-                className="brand-mark"
-                width="20"
-                height="20"
-                viewBox="0 0 20 20"
-                fill="none"
-                aria-hidden="true"
-              >
-                <rect x="2.5" y="4" width="5.5" height="12" rx="2.75" stroke="#ff4a1f" strokeWidth="1.6" />
-                <rect x="12" y="2.5" width="5.5" height="15" rx="2.75" stroke="#ff4a1f" strokeWidth="1.6" />
-                <line x1="8" y1="10" x2="12" y2="10" stroke="#eff0f1" strokeWidth="1.5" />
-              </svg>
-              <span className="brand-wordmark">Unit 5A Twin</span>
-            </a>
-            {exercises.length > 0 ? (
-              <select
-                aria-label="Active TAR event"
-                className="exercise-select"
-                value={exerciseId}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  setExerciseId(next);
-                  persistExerciseSelection(next);
-                  setExploreResult(null);
-                  setHighlightedTags([]);
-                  setBootError(null);
-                }}
-              >
-                {exercises.map((ex) => (
-                  <option key={ex.id} value={ex.id}>
-                    {ex.id === "EX-DEMO" ? "TAR-5A-2028 Live" : ex.name || ex.id}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <span className="brand-sub">{activeExMeta?.id ?? exerciseId}</span>
-            )}
-          </div>
+    <div className="twin-shell">
+      <a className="skip-link" href="#twin-main">
+        Skip to workspace
+      </a>
 
-          <nav className="primary-nav" role="tablist" aria-label="Digital twin views">
-            {navItems.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                aria-selected={view === item.id}
-                onClick={() => {
-                  setView(item.id);
-                  if (exploreResult) setExploreCollapsed(true);
-                }}
-              >
-                {item.label}
-              </button>
-            ))}
-          </nav>
+      <aside className="twin-rail" aria-label="Unit 5A Digital Twin navigation">
+        <div className="rail-head">
+          <a className="brand-home" href="/" title="Back to Unit 5A overview">
+            <svg
+              className="brand-mark"
+              width="22"
+              height="22"
+              viewBox="0 0 20 20"
+              fill="none"
+              aria-hidden="true"
+            >
+              <rect x="2.5" y="4" width="5.5" height="12" rx="2.75" stroke="#ff4a1f" strokeWidth="1.7" />
+              <rect x="12" y="2.5" width="5.5" height="15" rx="2.75" stroke="#ff4a1f" strokeWidth="1.7" />
+              <line x1="8" y1="10" x2="12" y2="10" stroke="#eff0f1" strokeWidth="1.5" />
+            </svg>
+            <span className="brand-wordmark">Unit 5A Twin</span>
+          </a>
+        </div>
+
+        <div className="rail-exercise">
+          {exercises.length > 0 ? (
+            <select
+              aria-label="Active TAR event"
+              className="exercise-select rail-select"
+              value={exerciseId}
+              onChange={(e) => {
+                const next = e.target.value;
+                setExerciseId(next);
+                persistExerciseSelection(next);
+                setExploreResult(null);
+                setHighlightedTags([]);
+                setBootError(null);
+              }}
+            >
+              {exercises.map((ex) => (
+                <option key={ex.id} value={ex.id}>
+                  {ex.id === "EX-DEMO" ? "TAR-5A-2028 Live" : ex.name || ex.id}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="brand-sub">{activeExMeta?.id ?? exerciseId}</span>
+          )}
+        </div>
+
+        <nav className="rail-nav" role="tablist" aria-label="Digital twin views">
+          {navGroups.map((grp) => (
+            <div key={grp.title} className="rail-group">
+              <div className="rail-group-title">{grp.title}</div>
+              {grp.items.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  className="rail-tab"
+                  aria-selected={view === item.id}
+                  onClick={() => {
+                    setView(item.id);
+                    if (exploreResult) setExploreCollapsed(true);
+                  }}
+                >
+                  <span>{item.label}</span>
+                  {item.badge !== undefined && (
+                    <>
+                      {" "}
+                      <span className="rail-badge">
+                        {item.badge}
+                        <span className="sr-only"> pending</span>
+                      </span>
+                    </>
+                  )}
+                </button>
+              ))}
+            </div>
+          ))}
+        </nav>
+
+        <div className="rail-footer">
+          <button
+            type="button"
+            className="rail-util-btn"
+            onClick={() => {
+              setDocsInitTag("");
+              setDocsInitReqId("");
+              setDocsOpen(true);
+            }}
+          >
+            Documents
+          </button>
+          <button
+            type="button"
+            className="rail-util-btn"
+            onClick={() => setGuideOpen(true)}
+          >
+            ? Guide
+          </button>
+          <a className="rail-util-link" href={`/impactweb/?exercise=${encodeURIComponent(exerciseId)}`}>
+            IMPACT Web -&gt;
+          </a>
+          <a className="rail-util-link" href="/">
+            Overview -&gt;
+          </a>
+        </div>
+      </aside>
+
+      <div className="twin-stage">
+        <header className="twin-topbar">
+          <div className="twin-topbar-left">
+            <ExploreBar
+              query={exploreQuery}
+              onQueryChange={setExploreQuery}
+              onSubmit={handleExploreSubmit}
+              onAdhocAiSubmit={(q) => void handleAdhocAiExplore(q)}
+              adhocLoading={adhocLoading}
+              loading={exploreLoading}
+              hasSuggestions={exploreSuggestions.length > 0}
+              startersOpen={exploreStartersOpen}
+              onToggleStarters={() => setExploreStartersOpen((v) => !v)}
+              onCloseStarters={() => setExploreStartersOpen(false)}
+              hasResult={Boolean(exploreResult)}
+              onClear={() => {
+                setExploreResult(null);
+                setExploreCollapsed(false);
+                setExploreError(null);
+                setHighlightedTags([]);
+              }}
+            />
+          </div>
 
           <div className="header-actions">
             {lastSyncShort && (
@@ -607,21 +696,13 @@ export default function App() {
             )}
             <button
               type="button"
-              className="btn-subtle"
-              onClick={() => {
-                setDocsInitTag("");
-                setDocsInitReqId("");
-                setDocsOpen(true);
-              }}
+              className={`btn-subtle ${showTips ? "is-active-toggle" : ""}`}
+              aria-pressed={showTips}
+              onClick={() => setShowTips((v) => !v)}
+              title="Toggle contextual screen guidance"
             >
-              Documents
+              ? Tip
             </button>
-            <button type="button" className="btn-subtle" onClick={() => setGuideOpen(true)}>
-              ? Guide
-            </button>
-            <a className="header-link" href={`/impactweb/?exercise=${encodeURIComponent(exerciseId)}`}>
-              IMPACT Web
-            </a>
             {authMember ? (
               <button type="button" className="btn-subtle" onClick={authMode === "local" ? handleSignOut : undefined}>
                 {authMember.full_name}
@@ -632,63 +713,49 @@ export default function App() {
               </button>
             ) : null}
           </div>
-        </div>
-      </header>
+        </header>
 
-      <ExploreBar
-        query={exploreQuery}
-        onQueryChange={setExploreQuery}
-        onSubmit={handleExploreSubmit}
-        onAdhocAiSubmit={(q) => void handleAdhocAiExplore(q)}
-        adhocLoading={adhocLoading}
-        loading={exploreLoading}
-        suggestions={exploreSuggestions}
-        result={exploreResult}
-        collapsed={exploreCollapsed}
-        onToggleCollapsed={() => setExploreCollapsed((c) => !c)}
-        error={exploreError}
-        onClear={() => {
-          setExploreResult(null);
-          setExploreCollapsed(false);
-          setExploreError(null);
-          setHighlightedTags([]);
-        }}
-        onFollowUp={handleExploreFollowUp}
-        onSelectRow={(row) => {
-          handleExploreRowSelect(row);
-          setExploreCollapsed(true);
-        }}
-      />
+        <ExploreDrawer
+          suggestions={exploreSuggestions}
+          startersOpen={exploreStartersOpen}
+          onCloseStarters={() => setExploreStartersOpen(false)}
+          onPickSuggestion={(q) => {
+            setExploreQuery(q);
+            void handleExploreSubmit(q);
+          }}
+          result={exploreResult}
+          collapsed={exploreCollapsed}
+          onToggleCollapsed={() => setExploreCollapsed((c) => !c)}
+          error={exploreError}
+          onClear={() => {
+            setExploreResult(null);
+            setExploreCollapsed(false);
+            setExploreError(null);
+            setHighlightedTags([]);
+          }}
+          onFollowUp={handleExploreFollowUp}
+          onSelectRow={(row) => {
+            handleExploreRowSelect(row);
+            setExploreCollapsed(true);
+          }}
+        />
 
-      <main className="twin-main">
-        {showTips && (
-          <div
-            className="surface-panel"
-            style={{
-              marginBottom: "0.85rem",
-              padding: "0.55rem 0.85rem",
-              borderLeft: "3px solid var(--accent-code, #38bdf8)",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: "0.75rem",
-              fontSize: "var(--text-sm)",
-            }}
-          >
-            <span>
-              <strong>What to do here:</strong> {VIEW_TIPS[view]}
-            </span>
-            <div style={{ display: "flex", gap: "0.35rem", flexShrink: 0 }}>
-              <button type="button" className="btn-subtle" onClick={() => setGuideOpen(true)}>
-                Workflow guide
-              </button>
-              <button type="button" className="btn-subtle" onClick={() => setShowTips(false)}>
-                Hide tip
-              </button>
+        <main className="twin-main" id="twin-main" tabIndex={-1}>
+          {showTips && (
+            <div className="screen-tip-banner">
+              <span>
+                <strong>What to do here:</strong> {VIEW_TIPS[view]}
+              </span>
+              <div style={{ display: "flex", gap: "0.35rem", flexShrink: 0 }}>
+                <button type="button" className="btn-subtle" onClick={() => setGuideOpen(true)}>
+                  Workflow guide
+                </button>
+                <button type="button" className="btn-subtle" onClick={() => setShowTips(false)}>
+                  Hide tip
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          )}
         {bootError && (
           <div className="notice err" role="alert">
             {bootError}
@@ -1022,6 +1089,7 @@ export default function App() {
           onClose={() => setDocsOpen(false)}
         />
       )}
-    </>
+      </div>
+    </div>
   );
 }

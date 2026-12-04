@@ -1823,7 +1823,7 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
               <pre className="cypher-code">{runnableCypher || "MATCH (e:Equipment) RETURN e LIMIT 25"}</pre>
             </div>
             {copiedMsg && <div className="notice ok" style={{ margin: 0, fontSize: "var(--text-xs)" }}>{copiedMsg}</div>}
-            <div style={{ padding: "0.75rem", borderRadius: 6, background: "rgba(15, 23, 42, 0.55)", border: "1px solid var(--border-subtle)" }}>
+            <div style={{ padding: "0.75rem", borderRadius: 4, background: "var(--bg-inset)", border: "1px solid var(--border-subtle)" }}>
               <strong style={{ fontSize: "var(--text-sm)", display: "block", marginBottom: 6 }}>
                 {isLocalHost ? "Local laptop connection" : "Hosted exe.dev SSH tunnel (port 7474 stays private)"}
               </strong>

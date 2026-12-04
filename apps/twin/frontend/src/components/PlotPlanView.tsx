@@ -518,7 +518,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
                     {impact.knock_on_summary}
                   </p>
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem", marginBottom: "0.5rem" }}>
-                    <div style={{ padding: "0.45rem", borderRadius: 6, background: "rgba(15, 23, 42, 0.45)", border: "1px solid var(--border-subtle)" }}>
+                    <div style={{ padding: "0.5rem", borderRadius: 4, background: "var(--bg-inset)", border: "1px solid var(--border-subtle)" }}>
                       <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-muted)", marginBottom: 4 }}>Upstream feeds</div>
                       <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
                         {impact.upstream_tags.length > 0 ? (
@@ -539,7 +539,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
                         )}
                       </div>
                     </div>
-                    <div style={{ padding: "0.45rem", borderRadius: 6, background: "rgba(15, 23, 42, 0.45)", border: "1px solid var(--border-subtle)" }}>
+                    <div style={{ padding: "0.5rem", borderRadius: 4, background: "var(--bg-inset)", border: "1px solid var(--border-subtle)" }}>
                       <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-muted)", marginBottom: 4 }}>Downstream targets</div>
                       <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
                         {impact.downstream_tags.length > 0 ? (
@@ -565,7 +565,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
               )}
 
               {assetCtx && assetCtx.tag === activeEq.tag && (
-                <div style={{ marginBottom: "0.85rem", padding: "0.6rem", borderRadius: 6, background: "rgba(15, 23, 42, 0.45)", border: "1px solid var(--border-subtle)" }}>
+                <div style={{ marginBottom: "0.85rem", padding: "0.65rem", borderRadius: 4, background: "var(--bg-inset)", border: "1px solid var(--border-subtle)" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
                     <h3 className="panel-heading" style={{ margin: 0 }}>Asset context (remote estimating)</h3>
                     <span className="pill" style={{ fontSize: "10px" }}>SYNTHETIC</span>
@@ -639,28 +639,35 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
         </aside>
       </div>
 
-      {/* Phase 7 Lookback: Searchable Open Temporary Repairs Register */}
-      <section className="surface-panel" style={{ marginTop: "1rem" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap", marginBottom: "0.6rem" }}>
-          <div>
-            <h2 className="panel-heading" style={{ marginBottom: "0.15rem" }}>
-              Phase 7 lookback: open temporary repairs ({tempRepairs.length})
-            </h2>
+      {/* Phase 7 Lookback: Collapsible Searchable Open Temporary Repairs Register */}
+      <details className="surface-panel lookback-accordion" style={{ marginTop: "1rem" }}>
+        <summary className="lookback-summary">
+          <h2 className="panel-heading lookback-heading">
+            Phase 7 lookback: open temporary repairs ({tempRepairs.length})
+          </h2>
+          <span className="lookback-subtitle">
+            Clamps, wraps, tube plugs, and temporary bypasses installed since the 2024 TAR
+          </span>
+          <span className="lookback-chevron" aria-hidden="true">
+            Expand / collapse
+          </span>
+        </summary>
+        <div className="lookback-body">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap", marginBottom: "0.75rem" }}>
             <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)" }}>
-              Search clamps, wraps, tube plugs, and temporary bypasses installed since the 2024 TAR to verify permanent scope coverage before freeze.
+              Click any repair row to highlight its equipment tag on the 2D plot plan and inspect permanent scope coverage.
             </div>
+            <input
+              type="search"
+              aria-label="Search temporary repairs"
+              placeholder="Filter by tag, clamp, wrap, plug..."
+              value={tempSearch}
+              onChange={(e) => setTempSearch(e.target.value)}
+              style={{ width: 240 }}
+            />
           </div>
-          <input
-            type="search"
-            aria-label="Search temporary repairs"
-            placeholder="Filter by tag, clamp, wrap, plug..."
-            value={tempSearch}
-            onChange={(e) => setTempSearch(e.target.value)}
-            style={{ width: 240 }}
-          />
-        </div>
-        <div style={{ overflowX: "auto" }}>
-          <table className="data-table">
+          <div style={{ overflowX: "auto" }}>
+            <table className="data-table">
             <thead>
               <tr>
                 <th>Repair ID</th>
@@ -699,10 +706,11 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
                   </td>
                 </tr>
               )}
-            </tbody>
-          </table>
+              </tbody>
+            </table>
+          </div>
         </div>
-      </section>
+      </details>
     </div>
   );
 };
