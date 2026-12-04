@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 
 interface WorkflowGuideModalProps {
   onClose: () => void;
@@ -11,6 +11,14 @@ export const WorkflowGuideModal: React.FC<WorkflowGuideModalProps> = ({
   onJumpTab,
   twinUrl = "/twin/",
 }) => {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
   const steps = [
     {
       num: "1",
@@ -18,7 +26,15 @@ export const WorkflowGuideModal: React.FC<WorkflowGuideModalProps> = ({
       owner: "Discipline Teams / Planners",
       detail:
         "Six discipline groups (Fixed Equipment, Rotating, Inspection, Operations, Projects, Instrumentation) enter turnaround work requests into IMPACT Web. Equipment references stay free text, just as in production.",
-      cta: onJumpTab ? { label: "Open Work requests", action: () => { onJumpTab("work-requests"); onClose(); } } : null,
+      cta: onJumpTab
+        ? {
+            label: "Open Work requests",
+            action: () => {
+              onJumpTab("work-requests");
+              onClose();
+            },
+          }
+        : null,
     },
     {
       num: "2",
@@ -42,7 +58,15 @@ export const WorkflowGuideModal: React.FC<WorkflowGuideModalProps> = ({
       owner: "TAR Manager / DRB",
       detail:
         "In IMPACT Web Review queue, record Fit-to-Frame, Challenge, and final DRB decisions (or click Simulate DRB review for a fast walkthrough), then click Freeze work list to lock the immutable baseline snapshot.",
-      cta: onJumpTab ? { label: "Open Review queue", action: () => { onJumpTab("review-queue"); onClose(); } } : null,
+      cta: onJumpTab
+        ? {
+            label: "Open Review queue",
+            action: () => {
+              onJumpTab("review-queue");
+              onClose();
+            },
+          }
+        : null,
     },
     {
       num: "5",
@@ -50,30 +74,27 @@ export const WorkflowGuideModal: React.FC<WorkflowGuideModalProps> = ({
       owner: "Planner raises / TAR Manager approves",
       detail:
         "After freeze, direct edits close. Any late discovery (such as UT piping thinning) enters through Change requests in IMPACT Web or via demo write-through from the Twin, and Baseline & KPIs tracks net growth against the locked baseline.",
-      cta: onJumpTab ? { label: "Open Change requests", action: () => { onJumpTab("change-requests"); onClose(); } } : null,
+      cta: onJumpTab
+        ? {
+            label: "Open Change requests",
+            action: () => {
+              onJumpTab("change-requests");
+              onClose();
+            },
+          }
+        : null,
     },
   ];
 
   return (
     <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(15, 23, 42, 0.55)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        zIndex: 90,
-        padding: 16,
-      }}
+      className="modal-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label="3.1 Frozen Work List workflow guide"
+      onClick={onClose}
     >
-      <div
-        className="panel"
-        style={{ maxWidth: 780, width: "100%", maxHeight: "88vh", overflowY: "auto", margin: 0 }}
-      >
+      <div className="panel guide-modal" onClick={(e) => e.stopPropagation()}>
         <div className="panel-header">
           <div>
             <h2 className="panel-title">3.1 Frozen Work List workflow guide</h2>
@@ -91,27 +112,16 @@ export const WorkflowGuideModal: React.FC<WorkflowGuideModalProps> = ({
               <strong>TAR Lead (Admin) tip:</strong> Use the <strong>Acting as</strong> menu in the top bar to demonstrate every step in <strong>Admin (All actions)</strong> or preview exact role permissions (TAR Manager, Planner, Fixed Equipment Lead, DRB, Viewer). To clear and restart a scenario cleanly, open <strong>TAR Controls</strong> and click <strong>Reset / Clear scenario</strong>.
             </span>
           </div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <a className="btn btn-sm" style={{ textDecoration: "none" }} href="/walkthrough.html" target="_blank" rel="noreferrer">
+          <div className="action-row">
+            <a className="btn btn-sm" href="/walkthrough.html" target="_blank" rel="noreferrer">
               Open full System Walkthrough Guide
             </a>
-            <a className="btn btn-sm" style={{ textDecoration: "none" }} href="/workbook.html" target="_blank" rel="noreferrer">
+            <a className="btn btn-sm" href="/workbook.html" target="_blank" rel="noreferrer">
               Open Day-in-the-Life Workbook
             </a>
           </div>
           {steps.map((s) => (
-            <div
-              key={s.num}
-              style={{
-                border: "1px solid var(--border-hairline)",
-                borderRadius: 6,
-                padding: "12px 14px",
-                display: "flex",
-                justifyContent: "space-between",
-                gap: 12,
-                alignItems: "flex-start",
-              }}
-            >
+            <div key={s.num} className="guide-step-card">
               <div>
                 <div style={{ fontWeight: 600, marginBottom: 4 }}>
                   Step {s.num}. {s.title}{" "}
@@ -121,17 +131,20 @@ export const WorkflowGuideModal: React.FC<WorkflowGuideModalProps> = ({
                 </div>
                 <p style={{ margin: 0, fontSize: 13, color: "var(--ink-secondary)" }}>{s.detail}</p>
               </div>
-              {s.cta && (
-                "action" in s.cta && s.cta.action ? (
+              {s.cta &&
+                ("action" in s.cta && s.cta.action ? (
                   <button type="button" className="btn btn-sm" style={{ flexShrink: 0 }} onClick={s.cta.action}>
                     {s.cta.label}
                   </button>
                 ) : (
-                  <a className="btn btn-sm" style={{ flexShrink: 0, textDecoration: "none" }} href={(s.cta as { href: string }).href}>
+                  <a
+                    className="btn btn-sm"
+                    style={{ flexShrink: 0 }}
+                    href={(s.cta as { href: string }).href}
+                  >
                     {s.cta.label}
                   </a>
-                )
-              )}
+                ))}
             </div>
           ))}
         </div>

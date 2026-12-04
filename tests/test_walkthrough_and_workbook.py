@@ -508,12 +508,24 @@ def test_offline_bundled_fonts_and_landing_assets() -> None:
     assert 'url("./fonts/hanken-grotesk-var.woff2")' in twin_css_text
     assert 'url("./fonts/jetbrains-mono-var.woff2")' in twin_css_text
 
+    impactweb_index = REPO_ROOT / "apps" / "impactweb" / "frontend" / "index.html"
+    impactweb_css = REPO_ROOT / "apps" / "impactweb" / "frontend" / "src" / "styles.css"
+    iw_index_text = _read_lf_text(impactweb_index)
+    assert not external_font_re.search(iw_index_text), "IMPACT Web index.html must not load external font URLs"
+    iw_css_text = _read_lf_text(impactweb_css)
+    assert not external_font_re.search(iw_css_text), "IMPACT Web styles.css must not load external font URLs"
+    assert 'url("./fonts/hanken-grotesk-var.woff2")' in iw_css_text
+    assert 'url("./fonts/jetbrains-mono-var.woff2")' in iw_css_text
+
     for font_name in ("hanken-grotesk-var.woff2", "jetbrains-mono-var.woff2"):
         caddy_font = REPO_ROOT / "deploy" / "caddy" / "assets" / "fonts" / font_name
         twin_font = REPO_ROOT / "apps" / "twin" / "frontend" / "src" / "fonts" / font_name
+        iw_font = REPO_ROOT / "apps" / "impactweb" / "frontend" / "src" / "fonts" / font_name
         assert caddy_font.is_file() and caddy_font.stat().st_size > 10_000, f"Missing Caddy font {caddy_font}"
         assert twin_font.is_file() and twin_font.stat().st_size > 10_000, f"Missing Twin font {twin_font}"
+        assert iw_font.is_file() and iw_font.stat().st_size > 10_000, f"Missing IMPACT Web font {iw_font}"
         assert caddy_font.read_bytes() == twin_font.read_bytes(), f"Font mismatch between Caddy and Twin for {font_name}"
+        assert caddy_font.read_bytes() == iw_font.read_bytes(), f"Font mismatch between Caddy and IMPACT Web for {font_name}"
 
     for shot_name in (
         "unit5a-plot-plan.png",
