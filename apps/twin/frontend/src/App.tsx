@@ -633,7 +633,7 @@ export default function App() {
             IMPACT Web -&gt;
           </a>
           <a className="rail-util-link" href="/">
-            Overview -&gt;
+            Home -&gt;
           </a>
         </div>
       </aside>
@@ -663,6 +663,9 @@ export default function App() {
           </div>
 
           <div className="header-actions">
+            <a className="header-link home-nav-btn" href="/">
+              Home
+            </a>
             {lastSyncShort && (
               <span className="sync-stamp" title={`Last synced at ${kpis?.last_synced_at}`}>
                 Synced {lastSyncShort}

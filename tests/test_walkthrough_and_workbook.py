@@ -543,6 +543,21 @@ def test_offline_bundled_fonts_and_landing_assets() -> None:
             f"{compose_file.name} must mount ./deploy/caddy/assets into Caddy /srv/landing/assets"
         )
 
+    for caddy_path in (REPO_ROOT / "deploy" / "caddy" / "Caddyfile", REPO_ROOT / "deploy" / "caddy" / "Caddyfile.laptop"):
+        caddy_txt = _read_lf_text(caddy_path)
+        assert 'Cache-Control "no-cache, must-revalidate"' in caddy_txt, (
+            f"{caddy_path.name} must set no-cache on HTML files so browsers never stay on stale builds"
+        )
+
+    for guide_path in (WALKTHROUGH_HTML, WORKBOOK_HTML, RUNBOOK_HTML):
+        guide_txt = _read_lf_text(guide_path)
+        assert 'class="home-btn" href="/"' in guide_txt, f"{guide_path.name} must show an always-visible Home button"
+
+    twin_app_tsx = _read_lf_text(REPO_ROOT / "apps" / "twin" / "frontend" / "src" / "App.tsx")
+    iw_app_tsx = _read_lf_text(REPO_ROOT / "apps" / "impactweb" / "frontend" / "src" / "App.tsx")
+    assert 'className="header-link home-nav-btn" href="/"' in twin_app_tsx, "Twin topbar must include a visible Home button"
+    assert 'className="masthead-btn masthead-home-btn" href="/"' in iw_app_tsx, "IMPACT Web masthead must include a visible Home button"
+
 
 def test_landing_page_examples_and_cutline_curve_match_backend(tmp_path: Path) -> None:
     """Every WR example and cut-line slider point on deploy/caddy/index.html must match the real Twin backend."""

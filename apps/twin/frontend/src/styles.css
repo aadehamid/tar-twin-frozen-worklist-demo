@@ -480,6 +480,18 @@ button:focus-visible {
   text-decoration: none;
 }
 
+.home-nav-btn {
+  color: var(--ink-primary);
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+  font-weight: 600;
+}
+
+.home-nav-btn:hover {
+  border-color: var(--accent-brand);
+  color: var(--ink-primary);
+}
+
 .is-active-toggle {
   background: var(--bg-raised) !important;
   border-color: var(--accent-brand) !important;
