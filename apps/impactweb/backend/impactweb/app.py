@@ -3081,7 +3081,11 @@ def create_app(
         target = docs_dir / filename
         if not target.is_file():
             raise HTTPException(status_code=404, detail=f"Companion guide {filename} not found")
-        return FileResponse(target, media_type="text/html; charset=utf-8")
+        return FileResponse(
+            target,
+            media_type="text/html; charset=utf-8",
+            headers={"Cache-Control": "no-cache, must-revalidate"},
+        )
 
     @app.get("/walkthrough.html")
     def serve_walkthrough_html():
@@ -3106,6 +3110,9 @@ def create_app(
         @app.get("/impactweb")
         @app.get("/impactweb/")
         def serve_index():
-            return FileResponse(dist_dir / "index.html")
+            return FileResponse(
+                dist_dir / "index.html",
+                headers={"Cache-Control": "no-cache, must-revalidate"},
+            )
 
     return app

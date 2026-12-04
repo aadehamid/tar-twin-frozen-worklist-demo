@@ -619,113 +619,119 @@ export default function App() {
         Skip to workspace
       </a>
       <header className="topbar">
-        <div className="topbar-tier topbar-identity">
-          <a className="brand-home" href="/" title="Back to Unit 5A overview">
-            <svg
-              className="brand-icon"
-              width="20"
-              height="20"
-              viewBox="0 0 20 20"
-              fill="none"
-              aria-hidden="true"
-            >
-              <rect x="2.5" y="2.5" width="15" height="15" rx="2.5" stroke="#1d4e89" strokeWidth="1.7" />
-              <line x1="6" y1="7" x2="14" y2="7" stroke="#1d4e89" strokeWidth="1.5" />
-              <line x1="6" y1="10.25" x2="14" y2="10.25" stroke="#18191b" strokeWidth="1.5" />
-              <line x1="6" y1="13.5" x2="11" y2="13.5" stroke="#18191b" strokeWidth="1.5" />
-            </svg>
-            <span className="brand-mark">IMPACT Web</span>
-            <span className="brand-sep" aria-hidden="true">/</span>
-            <span className="brand-unit">
-              {scenarioConfig?.event_id ?? "TAR-5A-2028"} · {scenarioConfig?.unit ?? "Unit 5A Diesel Hydrotreater"}
-            </span>
-          </a>
-          <div className="user-controls">
-            {exercises.length > 0 && (
-              <select
-                aria-label="Active TAR event"
-                className="persona-select"
-                value={exerciseId}
-                onChange={(e) => {
-                  const nextId = e.target.value;
-                  selectExerciseId(nextId);
-                  void loadWorkspace(token, nextId);
-                }}
-              >
-                {exercises.map((ex) => (
-                  <option key={ex.id} value={ex.id}>
-                    {ex.id === "EX-DEMO" ? `${scenarioConfig?.event_id ?? "TAR-5A-2028"} Live` : ex.name || ex.id}
-                  </option>
-                ))}
-              </select>
-            )}
-            {user && role !== "viewer" && (
+        <div className="topbar-masthead">
+          <div className="topbar-tier topbar-identity">
+            <div className="brand-left">
+              <a className="brand-home" href="/" title="Back to Unit 5A home">
+                <svg
+                  className="brand-icon"
+                  width="20"
+                  height="20"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <rect x="2.5" y="4" width="5.5" height="12" rx="2.75" stroke="#ff4a1f" strokeWidth="1.7" />
+                  <rect x="12" y="2.5" width="5.5" height="15" rx="2.75" stroke="#ff4a1f" strokeWidth="1.7" />
+                  <line x1="8" y1="10" x2="12" y2="10" stroke="#eff0f1" strokeWidth="1.5" />
+                </svg>
+                <span className="brand-mark">IMPACT Web</span>
+                <span className="brand-sep" aria-hidden="true">/</span>
+                <span className="brand-unit">
+                  {scenarioConfig?.event_id ?? "TAR-5A-2028"} · {scenarioConfig?.unit ?? "Unit 5A Diesel Hydrotreater"}
+                </span>
+              </a>
+              <a className="masthead-btn masthead-home-btn" href="/">
+                Home
+              </a>
+            </div>
+            <div className="user-controls">
+              {exercises.length > 0 && (
+                <select
+                  aria-label="Active TAR event"
+                  className="persona-select masthead-select"
+                  value={exerciseId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    selectExerciseId(nextId);
+                    void loadWorkspace(token, nextId);
+                  }}
+                >
+                  {exercises.map((ex) => (
+                    <option key={ex.id} value={ex.id}>
+                      {ex.id === "EX-DEMO" ? `${scenarioConfig?.event_id ?? "TAR-5A-2028"} Live` : ex.name || ex.id}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {user && role !== "viewer" && (
+                <button
+                  type="button"
+                  className="masthead-btn"
+                  disabled={creatingSandbox}
+                  onClick={() => void handleCreateSandbox()}
+                  title="Clone all 200 Unit 5A work requests into a separate EX-SANDBOX-* sandbox without affecting Live (EX-DEMO)"
+                >
+                  {creatingSandbox ? "Creating sandbox..." : "New sandbox"}
+                </button>
+              )}
+              {isGlobalAdmin && (
+                <select
+                  aria-label="Acting as role"
+                  className="persona-select masthead-select"
+                  value={actAsValue}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setSavedActAs(next);
+                    setActAsValue(next);
+                    void loadWorkspace(token, exerciseId);
+                  }}
+                  title="TAR Lead (Admin) can perform all actions or preview any turnaround role"
+                >
+                  {ACT_AS_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      Acting as: {opt.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {!exeMode && user && (
+                <select
+                  aria-label="Active persona"
+                  className="persona-select masthead-select"
+                  value={user.email}
+                  onChange={(e) => handleSwitchPersona(e.target.value)}
+                >
+                  {DEMO_PERSONAS.map((p) => (
+                    <option key={p.email} value={p.email}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {exeMode && user && !isGlobalAdmin && (
+                <span className="masthead-user">
+                  {user.full_name} ({labelize(role)})
+                </span>
+              )}
               <button
                 type="button"
-                className="btn btn-sm"
-                disabled={creatingSandbox}
-                onClick={() => void handleCreateSandbox()}
-                title="Clone all 200 Unit 5A work requests into a separate EX-SANDBOX-* sandbox without affecting Live (EX-DEMO)"
-              >
-                {creatingSandbox ? "Creating sandbox..." : "New sandbox"}
-              </button>
-            )}
-            {isGlobalAdmin && (
-              <select
-                aria-label="Acting as role"
-                className="persona-select"
-                value={actAsValue}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  setSavedActAs(next);
-                  setActAsValue(next);
-                  void loadWorkspace(token, exerciseId);
+                className="masthead-btn"
+                onClick={() => {
+                  setDocsInitTag("");
+                  setDocsInitReqId("");
+                  setDocsOpen(true);
                 }}
-                title="TAR Lead (Admin) can perform all actions or preview any turnaround role"
               >
-                {ACT_AS_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    Acting as: {opt.label}
-                  </option>
-                ))}
-              </select>
-            )}
-            {!exeMode && user && (
-              <select
-                aria-label="Active persona"
-                className="persona-select"
-                value={user.email}
-                onChange={(e) => handleSwitchPersona(e.target.value)}
-              >
-                {DEMO_PERSONAS.map((p) => (
-                  <option key={p.email} value={p.email}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-            )}
-            {exeMode && user && !isGlobalAdmin && (
-              <span className="field-hint">
-                {user.full_name} ({labelize(role)})
-              </span>
-            )}
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => {
-                setDocsInitTag("");
-                setDocsInitReqId("");
-                setDocsOpen(true);
-              }}
-            >
-              Documents
-            </button>
-            <button type="button" className="btn btn-sm" onClick={() => setGuideOpen(true)}>
-              ? Guide
-            </button>
-            <a className="twin-link" href={`/twin/?exercise=${encodeURIComponent(exerciseId)}`}>
-              Open digital twin
-            </a>
+                Documents
+              </button>
+              <button type="button" className="masthead-btn" onClick={() => setGuideOpen(true)}>
+                ? Guide
+              </button>
+              <a className="twin-link" href={`/twin/?exercise=${encodeURIComponent(exerciseId)}`}>
+                Open digital twin
+              </a>
+            </div>
           </div>
         </div>
 

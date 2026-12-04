@@ -34,6 +34,8 @@
 
 		handle {
 			root * /srv/landing
+			@html path / /*.html
+			header @html Cache-Control "no-cache, must-revalidate"
 			file_server
 		}
 	}

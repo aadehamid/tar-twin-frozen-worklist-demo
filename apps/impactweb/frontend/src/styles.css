@@ -110,14 +110,19 @@ select {
   text-align: right;
 }
 
-/* Top enterprise header: two crisp tiers */
+/* Top enterprise header: Graphite masthead matching suite + crisp light nav bar */
 .topbar {
   background: var(--bg-surface);
-  box-shadow: inset 0 3px 0 var(--ink-accent);
   border-bottom: 1px solid var(--border-hairline);
   position: sticky;
   top: 0;
   z-index: 30;
+}
+
+.topbar-masthead {
+  background: #18191b;
+  color: #eff0f1;
+  box-shadow: inset 0 3px 0 #ff4a1f;
 }
 
 .topbar-tier {
@@ -131,23 +136,29 @@ select {
 }
 
 .topbar-identity {
-  min-height: 52px;
+  min-height: 56px;
   padding-top: 3px;
-  border-bottom: 1px solid #eceef2;
   flex-wrap: wrap;
+}
+
+.brand-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
 }
 
 .brand-home {
   display: inline-flex;
   align-items: center;
   gap: 9px;
-  color: var(--ink-primary);
+  color: #eff0f1;
   text-decoration: none;
   white-space: nowrap;
 }
 
 .brand-home:hover {
-  opacity: 0.88;
+  opacity: 0.9;
 }
 
 .brand-icon {
@@ -159,21 +170,21 @@ select {
   font-size: 16px;
   font-weight: 700;
   letter-spacing: -0.025em;
-  color: var(--ink-primary);
+  color: #ffffff;
 }
 
 .brand-sep {
-  color: var(--border-strong);
+  color: #4f5560;
   font-weight: 400;
 }
 
 .brand-unit {
   font-size: 13px;
-  color: var(--ink-secondary);
+  color: #a6adb8;
   font-weight: 500;
 }
 
-@media (max-width: 1240px) {
+@media (max-width: 1320px) {
   .brand-sep,
   .brand-unit {
     display: none;
@@ -197,23 +208,91 @@ select {
   max-width: 210px;
 }
 
+.masthead-select {
+  background: #23252a;
+  border-color: #3a3e47;
+  color: #eff0f1;
+}
+
+.masthead-select option {
+  background: #23252a;
+  color: #eff0f1;
+}
+
+.masthead-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid #3a3e47;
+  border-radius: var(--radius-sm);
+  background: #23252a;
+  color: #eff0f1;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  text-decoration: none;
+  transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), border-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.masthead-btn:hover:not(:disabled) {
+  background: #2e3138;
+  border-color: #6c727d;
+}
+
+.masthead-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.masthead-home-btn {
+  font-weight: 600;
+  border-color: #555b66;
+}
+
+.masthead-home-btn:hover {
+  border-color: #ff4a1f;
+}
+
+.masthead-user {
+  font-size: 12.5px;
+  color: #b7bdc7;
+  white-space: nowrap;
+}
+
 .twin-link {
   display: inline-flex;
   align-items: center;
-  height: 32px;
-  padding: 0 11px;
-  border: 1px solid var(--ink-accent);
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid #ff4a1f;
   border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  color: var(--ink-accent);
+  background: #ff4a1f;
+  color: #ffffff;
   text-decoration: none;
   font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
-  transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), border-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .twin-link:hover {
+  background: #e13d15;
+  border-color: #e13d15;
+  color: #ffffff;
+}
+
+.drawer-header .twin-link {
+  height: 28px;
+  background: var(--bg-surface);
+  border-color: var(--ink-accent);
+  color: var(--ink-accent);
+}
+
+.drawer-header .twin-link:hover {
   background: var(--ink-accent);
   color: #ffffff;
 }
@@ -411,7 +490,7 @@ select {
 }
 
 .metric-cell {
-  padding: 16px 20px;
+  padding: 20px 22px;
   border-right: 1px solid var(--border-hairline);
   min-width: 0;
 }
@@ -424,14 +503,14 @@ select {
   font-size: 12.5px;
   font-weight: 500;
   color: var(--ink-secondary);
-  margin-bottom: 5px;
+  margin-bottom: 6px;
 }
 
 .metric-value {
-  font-size: 26px;
+  font-size: 30px;
   font-weight: 700;
-  letter-spacing: -0.025em;
-  line-height: 1.15;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
   font-variant-numeric: tabular-nums;
   color: var(--ink-primary);
 }

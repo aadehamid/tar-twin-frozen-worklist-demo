@@ -62,7 +62,7 @@ docker compose --env-file "${REMOTE_DIR}/.env" pull </dev/null
 
 echo "==> Restarting stack with --no-build"
 docker compose --env-file "${REMOTE_DIR}/.env" up -d --no-build --remove-orphans </dev/null
-docker compose --env-file "${REMOTE_DIR}/.env" restart edge </dev/null
+docker compose --env-file "${REMOTE_DIR}/.env" up -d --no-build --no-deps --force-recreate edge </dev/null
 
 echo "==> Waiting for health checks on /impactweb/ and /twin/"
 HEALTHY=0

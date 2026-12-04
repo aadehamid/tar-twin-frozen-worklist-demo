@@ -140,6 +140,19 @@
         transition: background-color 160ms var(--ease), border-color 160ms var(--ease);
       }
       .print-btn:hover { background: #2d3036; border-color: var(--accent-bar); }
+      .top-links a.home-btn {
+        background: #222427;
+        color: var(--bar-ink);
+        border: 1px solid #4c515c;
+        border-radius: var(--radius);
+        padding: 0.34rem 0.72rem;
+        font-weight: 600;
+      }
+      .top-links a.home-btn:hover {
+        background: #2d3036;
+        border-color: var(--accent-bar);
+        color: var(--bar-ink);
+      }
 
       .shell {
         max-width: 1320px;
@@ -398,7 +411,7 @@
           <span>Pearland Refinery A · Unit 5A</span>
         </a>
         <nav class="top-links" aria-label="Primary navigation">
-          <a href="/">Home</a>
+          <a class="home-btn" href="/">Home</a>
           <a href="/impactweb/">IMPACT Web</a>
           <a href="/twin/">Digital Twin</a>
           <a class="current" href="/walkthrough.html" aria-current="page">Walkthrough Guide</a>
