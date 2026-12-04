@@ -27,6 +27,8 @@ import type {
   PlotPlanData,
   ScenarioConfig,
   ScopeItem,
+  SideQuestionsEvalResponse,
+  SideQuestionsSummaryResponse,
   SupportingDocumentItem,
   TemporaryRepairRecord,
   ValuePanelData,
@@ -185,6 +187,21 @@ export const twinApi = {
     ),
   labCompare: (exerciseId = "EX-DEMO") =>
     apiFetch<LabCompareResponse>(`/api/v1/matching/lab/compare?exercise_id=${encodeURIComponent(exerciseId)}`),
+  sideQuestionsSummary: (exerciseId = "EX-DEMO") =>
+    apiFetch<SideQuestionsSummaryResponse>(
+      `/api/v1/matching/side-questions?exercise_id=${encodeURIComponent(exerciseId)}`
+    ),
+  evaluateSideQuestions: (payload: {
+    exercise_id: string;
+    task_id: "match_gate" | "duplicate_pair" | "fit_to_frame_online";
+    state: string;
+    example_id?: string | null;
+    use_live_ai: boolean;
+  }) =>
+    apiFetch<SideQuestionsEvalResponse>("/api/v1/matching/side-questions/evaluate", {
+      method: "POST",
+      body: payload,
+    }),
 
   clusters: (exerciseId = "EX-DEMO") =>
     apiFetch<ClustersPayload>(`/api/v1/clusters?exercise_id=${encodeURIComponent(exerciseId)}`),
