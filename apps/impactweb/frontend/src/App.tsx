@@ -86,7 +86,7 @@ export default function App() {
   const [docsInitTag, setDocsInitTag] = useState("");
   const [docsInitReqId, setDocsInitReqId] = useState("");
   const [scenarioConfig, setScenarioConfig] = useState<ScenarioConfig | null>(null);
-  const [showInstructions, setShowInstructions] = useState(true);
+  const [showInstructions, setShowInstructions] = useState(false);
   const [actAsValue, setActAsValue] = useState<string>(() => getSavedActAs());
   const [searchText, setSearchText] = useState("");
   const [filterArea, setFilterArea] = useState("");
@@ -615,55 +615,31 @@ export default function App() {
 
   return (
     <div>
+      <a className="skip-link" href="#iw-main">
+        Skip to workspace
+      </a>
       <header className="topbar">
-        <div className="topbar-inner">
-          <div className="brand-group">
-            <div className="brand">
-              <span className="brand-mark">IMPACT Web</span>
-              <span className="brand-unit">
-                {scenarioConfig?.event_id ?? "TAR-5A-2028"} · {scenarioConfig?.unit ?? "Unit 5A Diesel Hydrotreater"}
-              </span>
-            </div>
-            <nav className="nav-tabs" aria-label="Primary navigation">
-              <button
-                type="button"
-                className={`nav-tab ${activeTab === "dashboard" ? "active" : ""}`}
-                onClick={() => setActiveTab("dashboard")}
-              >
-                Dashboard
-              </button>
-              <button
-                type="button"
-                className={`nav-tab ${activeTab === "work-requests" ? "active" : ""}`}
-                onClick={() => setActiveTab("work-requests")}
-              >
-                Work requests ({workRequests.length})
-              </button>
-              <button
-                type="button"
-                className={`nav-tab ${activeTab === "review-queue" ? "active" : ""}`}
-                onClick={() => setActiveTab("review-queue")}
-              >
-                Review queue
-              </button>
-              <button
-                type="button"
-                className={`nav-tab ${activeTab === "change-requests" ? "active" : ""}`}
-                onClick={() => setActiveTab("change-requests")}
-              >
-                Change requests ({changeRequests.length})
-              </button>
-              {canUseTarControls && (
-                <button
-                  type="button"
-                  className={`nav-tab ${activeTab === "facilitator" ? "active" : ""}`}
-                  onClick={() => setActiveTab("facilitator")}
-                >
-                  TAR Controls
-                </button>
-              )}
-            </nav>
-          </div>
+        <div className="topbar-tier topbar-identity">
+          <a className="brand-home" href="/" title="Back to Unit 5A overview">
+            <svg
+              className="brand-icon"
+              width="20"
+              height="20"
+              viewBox="0 0 20 20"
+              fill="none"
+              aria-hidden="true"
+            >
+              <rect x="2.5" y="2.5" width="15" height="15" rx="2.5" stroke="#1d4e89" strokeWidth="1.7" />
+              <line x1="6" y1="7" x2="14" y2="7" stroke="#1d4e89" strokeWidth="1.5" />
+              <line x1="6" y1="10.25" x2="14" y2="10.25" stroke="#18191b" strokeWidth="1.5" />
+              <line x1="6" y1="13.5" x2="11" y2="13.5" stroke="#18191b" strokeWidth="1.5" />
+            </svg>
+            <span className="brand-mark">IMPACT Web</span>
+            <span className="brand-sep" aria-hidden="true">/</span>
+            <span className="brand-unit">
+              {scenarioConfig?.event_id ?? "TAR-5A-2028"} · {scenarioConfig?.unit ?? "Unit 5A Diesel Hydrotreater"}
+            </span>
+          </a>
           <div className="user-controls">
             {exercises.length > 0 && (
               <select
@@ -752,24 +728,58 @@ export default function App() {
             </a>
           </div>
         </div>
-      </header>
 
-      <div className="gov-strip">
-        <div className="gov-inner">
-          <span>
-            IMPACT Web system of record for {scenarioConfig?.event_id ?? "TAR-5A-2028"} (
-            {scenarioConfig?.site ?? "Pearland Refinery A, Unit 5A"} · stage:{" "}
-            {exercise ? labelize(exercise.clock_step) : "Candidate list"}, rev {exercise?.epoch ?? 1}).
-          </span>
-          <div className="gov-meta">
-            <span>
-              List state:{" "}
+        <div className="topbar-tier topbar-nav-row">
+          <nav className="nav-tabs" aria-label="Primary navigation">
+            <button
+              type="button"
+              className={`nav-tab ${activeTab === "dashboard" ? "active" : ""}`}
+              onClick={() => setActiveTab("dashboard")}
+            >
+              Dashboard
+            </button>
+            <button
+              type="button"
+              className={`nav-tab ${activeTab === "work-requests" ? "active" : ""}`}
+              onClick={() => setActiveTab("work-requests")}
+            >
+              Work requests ({workRequests.length})
+            </button>
+            <button
+              type="button"
+              className={`nav-tab ${activeTab === "review-queue" ? "active" : ""}`}
+              onClick={() => setActiveTab("review-queue")}
+            >
+              Review queue
+            </button>
+            <button
+              type="button"
+              className={`nav-tab ${activeTab === "change-requests" ? "active" : ""}`}
+              onClick={() => setActiveTab("change-requests")}
+            >
+              Change requests ({changeRequests.length})
+            </button>
+            {canUseTarControls && (
+              <button
+                type="button"
+                className={`nav-tab ${activeTab === "facilitator" ? "active" : ""}`}
+                onClick={() => setActiveTab("facilitator")}
+              >
+                TAR Controls
+              </button>
+            )}
+          </nav>
+
+          <div className="gov-controls">
+            <span className="gov-pill">
+              <span className={`gov-dot ${exercise?.frozen ? "frozen" : ""}`} aria-hidden="true" />
+              <span>List state:</span>{" "}
               <span className="gov-state">
                 {exercise?.frozen ? `Frozen (${exercise.freeze_id})` : "Open for review"}
               </span>
             </span>
-            <span>
-              Twin write-through:{" "}
+            <span className="gov-pill">
+              <span>Twin write-through:</span>{" "}
               <span className="gov-state">{exercise?.twin_write_through ? "On" : "Off"}</span>
             </span>
             {canToggleWriteThrough && (
@@ -779,60 +789,59 @@ export default function App() {
             )}
             <button
               type="button"
-              className="btn btn-sm"
+              className={`btn btn-sm ${showInstructions ? "btn-active-toggle" : ""}`}
+              aria-pressed={showInstructions}
               onClick={() => setShowInstructions((v) => !v)}
             >
-              {showInstructions ? "Hide tips" : "Show tips"}
+              ? Tip
             </button>
           </div>
         </div>
+      </header>
+
+      <div className="gov-strip">
+        <div className="gov-inner">
+          <span>
+            IMPACT Web system of record for {scenarioConfig?.event_id ?? "TAR-5A-2028"} (
+            {scenarioConfig?.site ?? "Pearland Refinery A, Unit 5A"} · stage:{" "}
+            <strong>{exercise ? labelize(exercise.clock_step) : "Candidate list"}</strong>, rev {exercise?.epoch ?? 1}).
+          </span>
+        </div>
       </div>
 
-      <main className="workspace">
+      <main className="workspace" id="iw-main" tabIndex={-1}>
         {showInstructions && (
-          <div
-            className="panel"
-            style={{
-              marginBottom: 14,
-              background: "var(--surface-subtle, #f8fafc)",
-              borderLeft: "3px solid var(--accent, #0284c7)",
-            }}
-          >
-            <div
-              className="panel-body"
-              style={{ padding: "10px 14px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, fontSize: 13 }}
-            >
-              <span>
-                {activeTab === "dashboard" && (
-                  <>
-                    <strong>What to do here:</strong> Review total incoming scope across all six discipline teams, click any area or discipline row to filter the Work requests register, or jump to Review queue to approve scope and freeze the baseline.
-                  </>
-                )}
-                {activeTab === "work-requests" && (
-                  <>
-                    <strong>What to do here:</strong> Inspect or add free-text turnaround work requests submitted in IMPACT Web. Filter dropdowns only list categories with active items. Open the Digital Twin afterward to see how messy text resolves to Unit 5A equipment tags and physical locations.
-                  </>
-                )}
-                {activeTab === "review-queue" && (
-                  <>
-                    <strong>What to do here:</strong> Walk scope through Fit-to-Frame, Challenge, and DRB decisions (or click Simulate DRB review for a quick walkthrough), check the Freeze preview count, then click Freeze work list to lock the immutable baseline.
-                  </>
-                )}
-                {activeTab === "change-requests" && (
-                  <>
-                    <strong>What to do here:</strong> After freeze, direct edits close. Raise late discoveries here or from the Twin, then approve or reject pending change requests (typical owner: TAR Manager) to watch net growth update in the Twin.
-                  </>
-                )}
-                {activeTab === "facilitator" && (
-                  <>
-                    <strong>What to do here:</strong> Manage TAR scenarios, advance turnaround review stages, assign team roles, toggle AI matching and write-through, fire realistic field events, or click Reset / Clear scenario to start fresh.
-                  </>
-                )}
-              </span>
-              <button type="button" className="btn btn-sm" style={{ flexShrink: 0 }} onClick={() => setGuideOpen(true)}>
-                Full workflow guide
-              </button>
-            </div>
+          <div className="tip-banner">
+            <span>
+              {activeTab === "dashboard" && (
+                <>
+                  <strong>What to do here:</strong> Review total incoming scope across all six discipline teams, click any area or discipline row to filter the Work requests register, or jump to Review queue to approve scope and freeze the baseline.
+                </>
+              )}
+              {activeTab === "work-requests" && (
+                <>
+                  <strong>What to do here:</strong> Inspect or add free-text turnaround work requests submitted in IMPACT Web. Filter dropdowns only list categories with active items. Open the Digital Twin afterward to see how messy text resolves to Unit 5A equipment tags and physical locations.
+                </>
+              )}
+              {activeTab === "review-queue" && (
+                <>
+                  <strong>What to do here:</strong> Walk scope through Fit-to-Frame, Challenge, and DRB decisions (or click Simulate DRB review for a quick walkthrough), check the Freeze preview count, then click Freeze work list to lock the immutable baseline.
+                </>
+              )}
+              {activeTab === "change-requests" && (
+                <>
+                  <strong>What to do here:</strong> After freeze, direct edits close. Raise late discoveries here or from the Twin, then approve or reject pending change requests (typical owner: TAR Manager) to watch net growth update in the Twin.
+                </>
+              )}
+              {activeTab === "facilitator" && (
+                <>
+                  <strong>What to do here:</strong> Manage TAR scenarios, advance turnaround review stages, assign team roles, toggle AI matching and write-through, fire realistic field events, or click Reset / Clear scenario to start fresh.
+                </>
+              )}
+            </span>
+            <button type="button" className="btn btn-sm" style={{ flexShrink: 0 }} onClick={() => setGuideOpen(true)}>
+              Full workflow guide
+            </button>
           </div>
         )}
         {feedback && (
@@ -846,6 +855,26 @@ export default function App() {
 
         {activeTab === "dashboard" && (
           <>
+            <div className="page-head">
+              <div>
+                <h1 className="page-title">Turnaround scope overview</h1>
+                <p className="page-sub">
+                  Candidate work list, six-team intake totals, and 3.1 freeze readiness for {scenarioConfig?.event_id ?? "TAR-5A-2028"}.
+                </p>
+              </div>
+              <div className="action-row">
+                {canCreateWr && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => setShowNewWrModal(true)}
+                  >
+                    + New work request
+                  </button>
+                )}
+              </div>
+            </div>
+
             <section className="metrics-strip" aria-label="Work list totals">
               <div className="metric-cell">
                 <div className="metric-label">Work requests</div>
@@ -899,7 +928,7 @@ export default function App() {
                   })()}
                 </span>
               </div>
-              <div className="panel-body" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
+              <div className="panel-body lifecycle-grid">
                 {[
                   {
                     step: "1. Capture scope",
@@ -936,35 +965,24 @@ export default function App() {
                     <a
                       key={s.step}
                       href={s.href}
-                      style={{
-                        border: "1px solid var(--border-hairline)",
-                        borderRadius: 6,
-                        padding: "10px 12px",
-                        textDecoration: "none",
-                        color: "inherit",
-                        background: s.done ? "rgba(22, 163, 74, 0.06)" : "transparent",
-                      }}
+                      className={`lifecycle-step ${s.done ? "is-done" : ""}`}
                     >
-                      <div style={{ fontWeight: 600, fontSize: 13 }}>{s.step}</div>
-                      <div className="field-hint" style={{ marginTop: 4 }}>{s.desc}</div>
+                      <div className="lifecycle-step-head">
+                        <span className="lifecycle-step-title">{s.step}</span>
+                      </div>
+                      <div className="lifecycle-step-desc">{s.desc}</div>
                     </a>
                   ) : (
                     <button
                       key={s.step}
                       type="button"
                       onClick={s.onClick}
-                      style={{
-                        textAlign: "left",
-                        border: "1px solid var(--border-hairline)",
-                        borderRadius: 6,
-                        padding: "10px 12px",
-                        cursor: "pointer",
-                        background: s.done ? "rgba(22, 163, 74, 0.06)" : "transparent",
-                        color: "inherit",
-                      }}
+                      className={`lifecycle-step ${s.done ? "is-done" : ""}`}
                     >
-                      <div style={{ fontWeight: 600, fontSize: 13 }}>{s.step}</div>
-                      <div className="field-hint" style={{ marginTop: 4 }}>{s.desc}</div>
+                      <div className="lifecycle-step-head">
+                        <span className="lifecycle-step-title">{s.step}</span>
+                      </div>
+                      <div className="lifecycle-step-desc">{s.desc}</div>
                     </button>
                   ),
                 )}
@@ -984,36 +1002,28 @@ export default function App() {
                   {workRequests.length - stats.acceptedCount} awaiting DRB approval
                 </span>
               </div>
-              <div className="panel-body" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
+              <div className="panel-body intake-grid">
                 {stats.bySource.map((row) => {
                   const pct = workRequests.length > 0 ? Math.round((row.count / workRequests.length) * 100) : 0;
                   return (
                     <button
                       key={row.sg}
                       type="button"
+                      className="intake-card"
                       onClick={() => {
                         setFilterSource(row.sg);
                         setFilterArea("");
                         setActiveTab("work-requests");
                       }}
-                      style={{
-                        textAlign: "left",
-                        border: "1px solid var(--border-hairline)",
-                        borderRadius: 6,
-                        padding: "10px 12px",
-                        cursor: "pointer",
-                        background: "transparent",
-                        color: "inherit",
-                      }}
                     >
-                      <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 600, fontSize: 13 }}>
+                      <div className="intake-head">
                         <span>{labelize(row.sg)}</span>
                         <span className="mono">{row.count} ({pct}%)</span>
                       </div>
-                      <div style={{ height: 6, background: "var(--border-hairline)", borderRadius: 3, margin: "6px 0" }}>
-                        <div style={{ height: "100%", width: `${Math.max(4, pct)}%`, background: "var(--accent, #0284c7)", borderRadius: 3 }} />
+                      <div className="intake-bar-track">
+                        <div className="intake-bar-fill" style={{ width: `${Math.max(4, pct)}%` }} />
                       </div>
-                      <div className="field-hint">
+                      <div className="intake-meta">
                         {fmtNum(row.hours)} hrs · {fmtUsd(row.cost)}
                       </div>
                     </button>
@@ -1146,7 +1156,7 @@ export default function App() {
           <section className="panel">
             <div className="panel-header">
               <div>
-                <h2 className="panel-title">Work requests</h2>
+                <h1 className="panel-title">Work requests</h1>
                 <p className="panel-subtitle">
                   Equipment references are free-text entries submitted in IMPACT Web by discipline teams (Fixed Equipment, Rotating, Inspection, Operations, Projects, Instrumentation). Select any row to inspect or edit.
                 </p>
@@ -1350,7 +1360,7 @@ export default function App() {
           <section className="panel">
             <div className="panel-header">
               <div>
-                <h2 className="panel-title">Review queue</h2>
+                <h1 className="panel-title">Review queue</h1>
                 <p className="panel-subtitle">
                   Decisions attach to the request version shown. Editing a request marks earlier
                   decisions stale and requires re-review before freeze.
@@ -1434,18 +1444,7 @@ export default function App() {
             </div>
 
             {!exercise?.frozen && (
-              <div
-                style={{
-                  padding: "8px 16px",
-                  borderBottom: "1px solid var(--border-hairline)",
-                  fontSize: 13,
-                  color: "var(--ink-secondary)",
-                  display: "flex",
-                  justifyContent: "space-between",
-                  gap: 12,
-                  flexWrap: "wrap",
-                }}
-              >
+              <div className="freeze-preview-bar">
                 <span>
                   <strong>Freeze preview:</strong> {stats.acceptedCount} of {workRequests.length} work requests hold a current-version final DRB accept decision and will lock into the immutable baseline when frozen.
                 </span>
@@ -1610,7 +1609,7 @@ export default function App() {
           <section className="panel">
             <div className="panel-header">
               <div>
-                <h2 className="panel-title">Post-freeze change requests</h2>
+                <h1 className="panel-title">Post-freeze change requests</h1>
                 <p className="panel-subtitle">
                   All scope changes after freeze land here as pending requests for TAR Manager
                   approval, showing whether raised directly in IMPACT Web or via the digital twin.
@@ -1853,17 +1852,27 @@ export default function App() {
         )}
 
         {activeTab === "facilitator" && exercise && canUseTarControls && (
-          <FacilitatorConsole
-            token={token}
-            exercise={exercise}
-            exercises={exercises}
-            onSelectExercise={(nextId) => {
-              selectExerciseId(nextId);
-              void loadWorkspace(token, nextId);
-            }}
-            onRefreshWorkspace={() => loadWorkspace(token)}
-            onFeedback={(msg) => setFeedback(msg)}
-          />
+          <>
+            <div className="page-head">
+              <div>
+                <h1 className="page-title">TAR Controls</h1>
+                <p className="page-sub">
+                  Manage rehearsal scenarios, advance the stage clock, assign turnaround roles, and trigger field events.
+                </p>
+              </div>
+            </div>
+            <FacilitatorConsole
+              token={token}
+              exercise={exercise}
+              exercises={exercises}
+              onSelectExercise={(nextId) => {
+                selectExerciseId(nextId);
+                void loadWorkspace(token, nextId);
+              }}
+              onRefreshWorkspace={() => loadWorkspace(token)}
+              onFeedback={(msg) => setFeedback(msg)}
+            />
+          </>
         )}
       </main>
 
