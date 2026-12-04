@@ -70,7 +70,7 @@ jobs:
         run: |
           uv run --no-project --python 3.12 `
             --with pydexpi==2.1.0 --with lxml --with pydantic --with pyshacl --with rdflib `
-            --with fastapi --with sqlmodel --with httpx --with rapidfuzz --with hypothesis --with pypdf --with pytest `
+            --with fastapi --with "opentelemetry-api<1.46" --with sqlmodel --with httpx --with rapidfuzz --with hypothesis --with pypdf --with pytest `
             python -m pytest -p no:cacheprovider -v `
             tests/test_ppc_unit5a_alignment.py `
             tests/test_pid_sheet_graph_context.py `
@@ -93,7 +93,7 @@ jobs:
         run: |
           uv run --no-project --python 3.12 `
             --with pydexpi==2.1.0 --with lxml --with pydantic --with pyshacl --with rdflib `
-            --with fastapi --with "uvicorn[standard]" --with sqlmodel --with httpx --with rapidfuzz `
+            --with fastapi --with "opentelemetry-api<1.46" --with "uvicorn[standard]" --with sqlmodel --with httpx --with rapidfuzz `
             python scripts/windows_native_smoke.py --cloudflared-bin "$env:RUNNER_TEMP\cloudflared.exe"
 
   laptop-compose-stack-smoke:
