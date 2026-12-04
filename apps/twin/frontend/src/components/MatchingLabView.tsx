@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { twinApi } from "../api";
 import type { FeaturedWalkthroughResponse, LabCompareResponse, LabStepResponse, ScopeItem } from "../types";
+import { SideQuestionsPanel } from "./SideQuestionsPanel";
 
 interface MatchingLabViewProps {
   exerciseId: string;
@@ -342,6 +343,8 @@ export const MatchingLabView: React.FC<MatchingLabViewProps> = ({
           </div>
         </section>
       )}
+
+      <SideQuestionsPanel exerciseId={exerciseId} />
     </div>
   );
 };

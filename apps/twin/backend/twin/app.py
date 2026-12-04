@@ -32,6 +32,7 @@ from twin.explorer import (
 from twin.graph_store import MemoryPlantStore
 from twin.matcher import AiClientConfig
 from twin.plant_loader import build_plant_graph
+from twin.side_questions import SideQuestionsEngine
 from twin.sync import SyncEngine
 
 
@@ -132,6 +133,16 @@ class GraphExplainPayload(BaseModel):
     use_ai: bool = False
 
 
+class SideQuestionsEvalPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    exercise_id: str = "EX-DEMO"
+    task_id: Literal["match_gate", "duplicate_pair", "fit_to_frame_online"] = "match_gate"
+    state: str = Field(min_length=5, max_length=2400)
+    example_id: str | None = None
+    use_live_ai: bool = False
+
+
 def create_app(
     *,
     scenario_dir: Path | None = None,
@@ -209,6 +220,8 @@ def create_app(
     app.state.store = store
     app.state.sync_engine = sync_engine
     app.state.scenario_dir = scen_dir
+    sq_engine = SideQuestionsEngine(scen_dir)
+    app.state.side_questions_engine = sq_engine
 
     api = APIRouter()
 
@@ -597,6 +610,42 @@ def create_app(
     ) -> dict:
         return sync_engine.matching_lab_compare(exercise_id, live_ai=live_ai)
 
+    def _resolve_external_ai_allowed(exercise_id: str, requested: bool) -> bool:
+        """Fail closed: allow external AI only when exercise policy is successfully read and explicitly permits it."""
+        if not requested or iw_cli is None:
+            return False
+        try:
+            ex_meta = iw_cli.get_exercise(exercise_id)
+            return bool(isinstance(ex_meta, dict) and ex_meta.get("allow_external_ai") is True)
+        except Exception:
+            return False
+
+    @api.get("/api/v1/matching/side-questions")
+    def matching_side_questions(
+        exercise_id: str = Query(default="EX-DEMO"),
+    ) -> dict:
+        ai_cfg = AiClientConfig.from_env()
+        data = sq_engine.get_summary()
+        data["live_ai_configured"] = bool(ai_cfg.api_key and ai_cfg.decider_url and ai_cfg.decider_model)
+        data["exercise_allow_external_ai"] = _resolve_external_ai_allowed(exercise_id, True)
+        return data
+
+    @api.post("/api/v1/matching/side-questions/evaluate")
+    def matching_side_questions_evaluate(
+        body: SideQuestionsEvalPayload,
+    ) -> dict:
+        ai_cfg = AiClientConfig.from_env()
+        try:
+            return sq_engine.evaluate(
+                task_id=body.task_id,
+                state=body.state,
+                example_id=body.example_id,
+                allow_external_ai=_resolve_external_ai_allowed(body.exercise_id, body.use_live_ai),
+                ai_config=ai_cfg,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
     @api.get("/api/v1/clusters")
     def get_clusters(exercise_id: str = Query(default="EX-DEMO")) -> dict:
         return sync_engine.clusters_and_duplicates(exercise_id)
@@ -702,16 +751,6 @@ def create_app(
     @api.get("/api/v1/explore/suggestions")
     def explore_suggestions() -> list[dict]:
         return STARTER_PROMPTS
-
-    def _resolve_external_ai_allowed(exercise_id: str, requested: bool) -> bool:
-        """Fail closed: allow external AI only when exercise policy is successfully read and explicitly permits it."""
-        if not requested or iw_cli is None:
-            return False
-        try:
-            ex_meta = iw_cli.get_exercise(exercise_id)
-            return bool(isinstance(ex_meta, dict) and ex_meta.get("allow_external_ai") is True)
-        except Exception:
-            return False
 
     @api.post("/api/v1/explore/query")
     def post_explore_query(body: ExploreQueryPayload) -> dict:

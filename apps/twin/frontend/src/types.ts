@@ -998,3 +998,111 @@ export interface ChangeRequestPrefill {
   default_source_group: string;
   default_driver: string;
 }
+
+export interface SideQuestionsMetrics {
+  count: number;
+  accuracy: number;
+  precision: number;
+  recall: number;
+  f1: number;
+  brier_score: number;
+  false_positive_rate: number;
+  false_negative_rate: number;
+  tp: number;
+  fp: number;
+  tn: number;
+  fn: number;
+}
+
+export interface SideQuestionsBreakdownItem {
+  id: string;
+  short_label: string;
+  instructions: string;
+  yes_prob: number;
+  weight: number;
+  contribution: number;
+  answer: "yes" | "no";
+}
+
+export interface SideQuestionsTestTrace {
+  id: string;
+  category: string;
+  label: number;
+  title: string;
+  state: string;
+  direct_prob: number;
+  direct_correct: boolean;
+  side_questions_prob: number;
+  side_questions_correct: boolean;
+  flipped_to_correct: boolean;
+  flipped_to_wrong: boolean;
+  breakdown: SideQuestionsBreakdownItem[];
+}
+
+export interface SideQuestionsTaskSummary {
+  name: string;
+  description: string;
+  positive_label: string;
+  negative_label: string;
+  base_question: {
+    short_label: string;
+    instructions: string;
+    yes_criteria: string;
+    no_criteria: string;
+  };
+  selected_side_questions: {
+    id: string;
+    short_label: string;
+    instructions: string;
+    yes_criteria: string;
+    no_criteria: string;
+  }[];
+  combiner: {
+    feature_ids: string[];
+    weights: number[];
+    bias: number;
+    threshold: number;
+    l2: number;
+    use_logit: boolean;
+  };
+  avg_batched_latency_ms: number;
+  questions_per_single_call: number;
+  val_metrics: {
+    direct: SideQuestionsMetrics;
+    side_questions: SideQuestionsMetrics;
+  };
+  test_metrics: {
+    direct: SideQuestionsMetrics;
+    side_questions: SideQuestionsMetrics;
+    flips_to_correct: number;
+    flips_to_wrong: number;
+  };
+  test_examples: SideQuestionsTestTrace[];
+}
+
+export interface SideQuestionsSummaryResponse {
+  available: boolean;
+  version?: string;
+  generated_at?: string;
+  model_label?: string;
+  live_ai_configured?: boolean;
+  exercise_allow_external_ai?: boolean;
+  benchmark_counts?: Record<string, { train: number; val: number; test: number; total: number }>;
+  task_order?: ("match_gate" | "duplicate_pair" | "fit_to_frame_online")[];
+  tasks: Record<string, SideQuestionsTaskSummary>;
+}
+
+export interface SideQuestionsEvalResponse {
+  task_id: string;
+  source: "live_ai_decision" | "recorded_test_trace" | "offline_heuristic_preview" | string;
+  latency_ms: number;
+  state: string;
+  direct_prob: number;
+  direct_label: string;
+  side_questions_prob: number;
+  side_questions_label: string;
+  threshold: number;
+  flipped: boolean;
+  ground_truth: string | null;
+  breakdown: SideQuestionsBreakdownItem[];
+}
