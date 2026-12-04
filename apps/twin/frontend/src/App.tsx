@@ -3,7 +3,7 @@ import { ACT_AS_OPTIONS, getSavedActAs, setSavedActAs, twinApi } from "./api";
 import { BaselineKpisView } from "./components/BaselineKpisView";
 import { ClustersCutLineView } from "./components/ClustersCutLineView";
 import { DebriefView } from "./components/DebriefView";
-import { ExploreBar } from "./components/ExploreBar";
+import { ExploreBar, ExploreDrawer } from "./components/ExploreBar";
 import { GraphPanel } from "./components/GraphPanel";
 import { MappingTraceView } from "./components/MappingTraceView";
 import { MatchingLabView } from "./components/MatchingLabView";
@@ -121,6 +121,7 @@ export default function App() {
   const [exploreSuggestions, setExploreSuggestions] = useState<ExploreSuggestion[]>([]);
   const [exploreResult, setExploreResult] = useState<ExploreResponse | null>(null);
   const [exploreCollapsed, setExploreCollapsed] = useState<boolean>(false);
+  const [exploreStartersOpen, setExploreStartersOpen] = useState<boolean>(false);
   const [exploreLoading, setExploreLoading] = useState<boolean>(false);
   const [exploreError, setExploreError] = useState<string | null>(null);
 
@@ -577,7 +578,7 @@ export default function App() {
           )}
         </div>
 
-        <nav className="rail-nav" role="tablist" aria-label="Digital twin views" aria-orientation="vertical">
+        <nav className="rail-nav" role="tablist" aria-label="Digital twin views">
           {navGroups.map((grp) => (
             <div key={grp.title} className="rail-group">
               <div className="rail-group-title">{grp.title}</div>
@@ -587,7 +588,6 @@ export default function App() {
                   type="button"
                   role="tab"
                   className="rail-tab"
-                  aria-label={item.label}
                   aria-selected={view === item.id}
                   onClick={() => {
                     setView(item.id);
@@ -596,9 +596,13 @@ export default function App() {
                 >
                   <span>{item.label}</span>
                   {item.badge !== undefined && (
-                    <span className="rail-badge" aria-hidden="true">
-                      {item.badge}
-                    </span>
+                    <>
+                      {" "}
+                      <span className="rail-badge">
+                        {item.badge}
+                        <span className="sr-only"> pending</span>
+                      </span>
+                    </>
                   )}
                 </button>
               ))}
@@ -644,21 +648,16 @@ export default function App() {
               onAdhocAiSubmit={(q) => void handleAdhocAiExplore(q)}
               adhocLoading={adhocLoading}
               loading={exploreLoading}
-              suggestions={exploreSuggestions}
-              result={exploreResult}
-              collapsed={exploreCollapsed}
-              onToggleCollapsed={() => setExploreCollapsed((c) => !c)}
-              error={exploreError}
+              hasSuggestions={exploreSuggestions.length > 0}
+              startersOpen={exploreStartersOpen}
+              onToggleStarters={() => setExploreStartersOpen((v) => !v)}
+              onCloseStarters={() => setExploreStartersOpen(false)}
+              hasResult={Boolean(exploreResult)}
               onClear={() => {
                 setExploreResult(null);
                 setExploreCollapsed(false);
                 setExploreError(null);
                 setHighlightedTags([]);
-              }}
-              onFollowUp={handleExploreFollowUp}
-              onSelectRow={(row) => {
-                handleExploreRowSelect(row);
-                setExploreCollapsed(true);
               }}
             />
           </div>
@@ -715,6 +714,31 @@ export default function App() {
             ) : null}
           </div>
         </header>
+
+        <ExploreDrawer
+          suggestions={exploreSuggestions}
+          startersOpen={exploreStartersOpen}
+          onCloseStarters={() => setExploreStartersOpen(false)}
+          onPickSuggestion={(q) => {
+            setExploreQuery(q);
+            void handleExploreSubmit(q);
+          }}
+          result={exploreResult}
+          collapsed={exploreCollapsed}
+          onToggleCollapsed={() => setExploreCollapsed((c) => !c)}
+          error={exploreError}
+          onClear={() => {
+            setExploreResult(null);
+            setExploreCollapsed(false);
+            setExploreError(null);
+            setHighlightedTags([]);
+          }}
+          onFollowUp={handleExploreFollowUp}
+          onSelectRow={(row) => {
+            handleExploreRowSelect(row);
+            setExploreCollapsed(true);
+          }}
+        />
 
         <main className="twin-main" id="twin-main" tabIndex={-1}>
           {showTips && (
