@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { ExploreFollowUp, ExploreResponse, ExploreSuggestion } from "../types";
 
 interface ExploreBarProps {
@@ -35,6 +35,8 @@ export const ExploreBar: React.FC<ExploreBarProps> = ({
   onSelectRow,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [startersOpen, setStartersOpen] = useState(false);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -42,6 +44,7 @@ export const ExploreBar: React.FC<ExploreBarProps> = ({
         e.preventDefault();
         inputRef.current?.focus();
         inputRef.current?.select();
+        setStartersOpen(true);
       } else if (
         e.key === "/" &&
         document.activeElement?.tagName !== "INPUT" &&
@@ -50,84 +53,115 @@ export const ExploreBar: React.FC<ExploreBarProps> = ({
       ) {
         e.preventDefault();
         inputRef.current?.focus();
+        setStartersOpen(true);
+      } else if (e.key === "Escape") {
+        setStartersOpen(false);
+      }
+    };
+    const onClickOutside = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setStartersOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("mousedown", onClickOutside);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("mousedown", onClickOutside);
+    };
   }, []);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = query.trim();
     if (trimmed.length >= 2) {
+      setStartersOpen(false);
       onSubmit(trimmed);
     }
   };
 
   return (
-    <section className="explore-bar" aria-label="Unit 5A natural language explorer">
-      <div className="explore-bar-inner">
-        <form className="explore-form" onSubmit={handleSubmit}>
-          <div className="explore-input-wrap">
-            <input
-              ref={inputRef}
-              type="text"
-              className="explore-input"
-              aria-label="Explore Unit 5A in plain English"
-              placeholder="Explore Unit 5A: shared isolation on E-5101B, duplicates, $20M cut line, C-5101 bundles, area 510-C..."
-              value={query}
-              onChange={(e) => onQueryChange(e.target.value)}
-            />
-            <span className="explore-shortcut" aria-hidden="true">
-              Cmd+K
-            </span>
-          </div>
-          <button type="submit" className="btn-primary" disabled={loading || query.trim().length < 2}>
-            {loading ? "Exploring..." : "Explore"}
-          </button>
-          {onAdhocAiSubmit && (
-            <button
-              type="button"
-              className="btn-subtle"
-              disabled={adhocLoading || query.trim().length < 3}
-              onClick={() => onAdhocAiSubmit(query.trim())}
-              title="Translate broader English questions into a read-only Cypher query and execute locally in the browser Relate WASM graph"
-            >
-              {adhocLoading ? "Generating Cypher..." : "Ask AI (Ad-Hoc Cypher)"}
-            </button>
-          )}
-          {result && (
-            <button type="button" className="btn-subtle" onClick={onClear}>
-              Clear
-            </button>
-          )}
-        </form>
-
-        <div className="explore-starters" role="group" aria-label="Quick planning explorations">
-          <span className="explore-starter-label">Quick queries:</span>
-          {suggestions.map((s) => (
-            <button
-              key={s.label}
-              type="button"
-              className="explore-starter-btn"
-              onClick={() => {
-                onQueryChange(s.query);
-                onSubmit(s.query);
-              }}
-            >
-              {s.label}
-            </button>
-          ))}
+    <section className="explore-bar" ref={rootRef} aria-label="Unit 5A natural language explorer">
+      <form className="explore-form" onSubmit={handleSubmit}>
+        <div className="explore-input-wrap">
+          <input
+            ref={inputRef}
+            type="text"
+            className="explore-input"
+            aria-label="Explore Unit 5A in plain English"
+            placeholder="Explore Unit 5A: ENV-510-02, duplicates, $20M cut line, C-5101..."
+            value={query}
+            onFocus={() => setStartersOpen(true)}
+            onChange={(e) => onQueryChange(e.target.value)}
+          />
+          <span className="explore-shortcut" aria-hidden="true">
+            Cmd+K
+          </span>
         </div>
-
-        {error && (
-          <div className="notice err" role="alert" style={{ marginBottom: 0 }}>
-            {error}
-          </div>
+        <button type="submit" className="btn-primary" disabled={loading || query.trim().length < 2}>
+          {loading ? "Exploring..." : "Explore"}
+        </button>
+        {onAdhocAiSubmit && (
+          <button
+            type="button"
+            className="btn-subtle"
+            disabled={adhocLoading || query.trim().length < 3}
+            onClick={() => {
+              setStartersOpen(false);
+              onAdhocAiSubmit(query.trim());
+            }}
+            title="Translate broader English questions into a read-only Cypher query and execute locally in the browser Relate WASM graph"
+          >
+            {adhocLoading ? "Generating Cypher..." : "Ask AI (Ad-Hoc Cypher)"}
+          </button>
         )}
-
+        {suggestions.length > 0 && (
+          <button
+            type="button"
+            className={`btn-subtle ${startersOpen ? "is-active-toggle" : ""}`}
+            aria-expanded={startersOpen}
+            onClick={() => setStartersOpen((v) => !v)}
+          >
+            Prompts
+          </button>
+        )}
         {result && (
-          <div className="explore-panel" role="region" aria-label="Explore query results">
+          <button type="button" className="btn-subtle" onClick={onClear}>
+            Clear
+          </button>
+        )}
+      </form>
+
+      {startersOpen && suggestions.length > 0 && (
+        <div className="explore-starters-popover" role="group" aria-label="Quick planning explorations">
+          <div className="explore-starter-label">Quick queries</div>
+          <div className="explore-starters-list">
+            {suggestions.map((s) => (
+              <button
+                key={s.label}
+                type="button"
+                className="explore-starter-btn"
+                onClick={() => {
+                  setStartersOpen(false);
+                  onQueryChange(s.query);
+                  onSubmit(s.query);
+                }}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {error && (
+        <div className="notice err explore-floating-panel" role="alert">
+          {error}
+        </div>
+      )}
+
+      {result && (
+        <div className="explore-panel explore-floating-panel" role="region" aria-label="Explore query results">
             <div className="explore-panel-head">
               <div>
                 <p className="explore-headline">{result.headline}</p>
@@ -210,7 +244,6 @@ export const ExploreBar: React.FC<ExploreBarProps> = ({
             )}
           </div>
         )}
-      </div>
     </section>
   );
 };

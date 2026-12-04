@@ -98,14 +98,14 @@ export const BaselineKpisView: React.FC<BaselineKpisViewProps> = ({
           </span>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "0.75rem" }}>
-          <div style={{ padding: "0.7rem", borderRadius: 6, background: "rgba(15, 23, 42, 0.45)", border: "1px solid var(--border-subtle)" }}>
+          <div style={{ padding: "0.75rem 0.85rem", borderRadius: 4, background: "var(--bg-inset)", border: "1px solid var(--border-subtle)" }}>
             <div className="metric-label">1. Confirmed equipment &amp; location coverage</div>
             <div className="metric-value tone-ok">{siteRatePct}</div>
             <div className="metric-note">
               {kpis?.confirmed_match_count ?? 0} confirmed · {kpis?.unresolved_match_count ?? 0} unresolved items
             </div>
           </div>
-          <div style={{ padding: "0.7rem", borderRadius: 6, background: "rgba(15, 23, 42, 0.45)", border: "1px solid var(--border-subtle)" }}>
+          <div style={{ padding: "0.75rem 0.85rem", borderRadius: 4, background: "var(--bg-inset)", border: "1px solid var(--border-subtle)" }}>
             <div className="metric-label">2. Post-freeze additions &amp; removals</div>
             <div className="metric-value">
               +{kpis?.adds_approved ?? 0} adds / -{kpis?.deletes_approved ?? 0} removals
@@ -114,7 +114,7 @@ export const BaselineKpisView: React.FC<BaselineKpisViewProps> = ({
               {kpis ? `${kpis.growth_hours >= 0 ? "+" : ""}${kpis.growth_hours.toLocaleString()} net hrs (${kpis.growth_pct_of_baseline.toFixed(1)}% of baseline)` : "0 net hrs"}
             </div>
           </div>
-          <div style={{ padding: "0.7rem", borderRadius: 6, background: "rgba(15, 23, 42, 0.45)", border: "1px solid var(--border-subtle)" }}>
+          <div style={{ padding: "0.75rem 0.85rem", borderRadius: 4, background: "var(--bg-inset)", border: "1px solid var(--border-subtle)" }}>
             <div className="metric-label">3. Planner-confirmed shared-setup reduction</div>
             <div className="metric-value tone-code">
               {(kpis?.confirmed_shared_hours_saved ?? 0).toLocaleString()} hrs
@@ -124,7 +124,7 @@ export const BaselineKpisView: React.FC<BaselineKpisViewProps> = ({
             </div>
           </div>
           {kpis?.prior_tar_2025_comparison && (
-            <div style={{ padding: "0.7rem", borderRadius: 6, background: "rgba(15, 23, 42, 0.45)", border: "1px solid var(--border-subtle)" }}>
+            <div style={{ padding: "0.75rem 0.85rem", borderRadius: 4, background: "var(--bg-inset)", border: "1px solid var(--border-subtle)" }}>
               <div className="metric-label">4. Prior {kpis.prior_tar_2025_comparison.prior_event_id} comparison</div>
               <div className="metric-value mono">
                 {kpis.prior_tar_2025_comparison.delta_hours >= 0 ? "+" : ""}

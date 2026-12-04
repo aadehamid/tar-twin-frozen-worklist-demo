@@ -114,40 +114,42 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
 
       {/* Budget & Man-Hours Cut Line Control */}
       <section className="surface-panel" style={{ marginBottom: "1rem" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap", marginBottom: "0.7rem" }}>
-          <div>
-            <div style={{ display: "flex", gap: "0.4rem", marginBottom: "0.45rem" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "1rem", flexWrap: "wrap", marginBottom: "0.85rem" }}>
+          <div style={{ minWidth: 0, flex: "1 1 320px" }}>
+            <div className="segmented" role="radiogroup" aria-label="Cut line constraint mode" style={{ marginBottom: "0.6rem" }}>
               <button
                 type="button"
-                className={budgetMode === "usd" ? "btn-primary" : "btn-subtle"}
+                role="radio"
+                aria-checked={budgetMode === "usd"}
                 onClick={() => onBudgetModeChange("usd")}
               >
                 Dollar budget ($)
               </button>
               <button
                 type="button"
-                className={budgetMode === "hours" ? "btn-primary" : "btn-subtle"}
+                role="radio"
+                aria-checked={budgetMode === "hours"}
                 onClick={() => onBudgetModeChange("hours")}
               >
-                Man-hours & craft bottlenecks (h)
+                Man-hours &amp; craft caps (h)
               </button>
             </div>
-            <h2 className="panel-heading" style={{ marginBottom: "0.15rem" }}>
+            <h2 className="panel-heading" style={{ marginBottom: "0.2rem", fontSize: "1.1rem" }}>
               {budgetMode === "hours" ? (
                 <>
                   Man-hours target: <span className="mono tone-code">{hoursTarget.toLocaleString()} h</span>
                 </>
               ) : (
                 <>
-                  Budget target: <span className="mono tone-code">${(budgetUsd / 1_000_000).toFixed(2)}M</span>
+                  Budget target: <span className="mono" style={{ color: "var(--accent-brand)" }}>${(budgetUsd / 1_000_000).toFixed(2)}M</span>
                 </>
               )}
             </h2>
-            <div style={{ fontSize: "var(--text-sm)", color: "var(--ink-secondary)" }}>
+            <div style={{ fontSize: "var(--text-sm)", color: "var(--ink-secondary)", maxWidth: "66ch" }}>
               Mandatory drivers stay above the line first, followed by discretionary scope ranked by RIPT score and direct execution efficiency. Shared setup (scaffold, blinding, crane access) is counted once per active cluster.
             </div>
           </div>
-          <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap", alignItems: "center" }}>
             {budgetMode === "hours"
               ? HOURS_PRESETS.map((p) => (
                   <button
@@ -245,7 +247,7 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
 
         {/* Separable Direct Job vs Shared Setup Breakdown */}
         {cutLine && cutLine.direct_hours_above !== undefined && (
-          <div style={{ marginTop: "0.85rem", padding: "0.75rem", borderRadius: 6, background: "rgba(15, 23, 42, 0.45)", border: "1px solid var(--border-subtle)" }}>
+          <div style={{ marginTop: "0.85rem", padding: "0.85rem", borderRadius: 4, background: "var(--bg-inset)", border: "1px solid var(--border-subtle)" }}>
             <h3 className="panel-heading" style={{ marginBottom: "0.3rem" }}>
               Direct execution vs shared setup (scaffold, blinding, access)
             </h3>
@@ -275,7 +277,7 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
 
         {/* Craft Bottleneck Monitor */}
         {cutLine && cutLine.craft_hours_above && Object.keys(cutLine.craft_hours_above).length > 0 && (
-          <div style={{ marginTop: "0.85rem", padding: "0.75rem", borderRadius: 6, background: "rgba(15, 23, 42, 0.45)", border: "1px solid var(--border-subtle)" }}>
+          <div style={{ marginTop: "0.85rem", padding: "0.85rem", borderRadius: 4, background: "var(--bg-inset)", border: "1px solid var(--border-subtle)" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.45rem", flexWrap: "wrap", gap: 6 }}>
               <h3 className="panel-heading" style={{ margin: 0 }}>
                 Craft man-hours &amp; bottleneck monitor (synthetic Unit 5A craft caps)
@@ -286,7 +288,7 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
                 </span>
               )}
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "0.5rem" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: "0.55rem" }}>
               {Object.entries(cutLine.craft_hours_above)
                 .sort((a, b) => b[1] - a[1])
                 .map(([craft, hrs]) => {
@@ -295,10 +297,10 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
                   const over = hrs > cap;
                   const near = pct >= 85;
                   return (
-                    <div key={craft} style={{ padding: "0.45rem 0.55rem", borderRadius: 5, border: `1px solid ${over ? "#f87171" : near ? "#f59e0b" : "var(--border-subtle)"}` }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--text-xs)", marginBottom: 4 }}>
-                        <span style={{ textTransform: "capitalize" }}>{craft.replace(/_/g, " ")}</span>
-                        <span className="mono" style={{ color: over ? "#f87171" : near ? "#f59e0b" : "var(--ink-secondary)" }}>
+                    <div key={craft} style={{ padding: "0.55rem 0.65rem", borderRadius: 4, border: `1px solid ${over ? "#f87171" : near ? "#f59e0b" : "var(--border-subtle)"}` }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "0.5rem", flexWrap: "wrap", fontSize: "var(--text-xs)", marginBottom: 6 }}>
+                        <span style={{ textTransform: "capitalize", fontWeight: 500 }}>{craft.replace(/_/g, " ")}</span>
+                        <span className="mono" style={{ color: over ? "#f87171" : near ? "#f59e0b" : "var(--ink-secondary)", whiteSpace: "nowrap" }}>
                           {hrs.toLocaleString()} / {cap.toLocaleString()} h ({pct}%)
                         </span>
                       </div>
