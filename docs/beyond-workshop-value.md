@@ -2,7 +2,7 @@
 
 Prepared 2026-12-05 for Pearland Petroleum Corporation Refinery A Unit 5A (`TAR-5A-2028`) planning and stakeholder presentations.
 
-This document records the planned value and roadmap for evolving the 3.1 Frozen Work List digital twin beyond the workshop's Release One tool constraints while grounding every cross-domain data feed in `pearland-petroleum-corporation` (PPC) as the root world model (`D22`; parallel PPC `ADR-0082`, pending merge in PPC). Only the Release One 3.1 MVP and `unit5a-v1/` bundle are shipped at the current baseline; Waves A, B, and C below are planned post-workshop capabilities. Every value statement separates published industry benchmarks and standards from synthetic Unit 5A LP outage economics (`$1,979,059/day`, `$55.4M` over 28 days) and unvalidated business-case assumptions.
+This document records the planned value and roadmap for evolving the 3.1 Frozen Work List digital twin beyond the workshop's Release One tool constraints while grounding every cross-domain data feed in `pearland-petroleum-corporation` (PPC) as the root world model (`D22`; parallel PPC `ADR-0082`, merged in PPC). Only the Release One 3.1 MVP and `unit5a-v1/` bundle are shipped at the current baseline; Waves A, B, and C below are planned post-workshop capabilities. Every value statement separates published industry benchmarks and standards from synthetic Unit 5A LP outage economics (`$1,979,059/day`, `$55.4M` over 28 days) and unvalidated business-case assumptions.
 
 ## Core message for colleagues
 
@@ -30,20 +30,27 @@ Because both the baseline stack and the active development stack use loopback po
 ```bash
 (
   set -euo pipefail
+  DEV_ROOT="$(pwd)"
 
-  # 1. Stop any running local development stack first (volumes stay intact)
-  docker compose -f compose.yml -f compose.local.yml down
-
-  # 2. Check out the tagged baseline in a separate worktree and verify HEAD
-  git worktree add ../tar-twin-baseline v1.0-workshop-baseline
+  # 1. Create or reuse the baseline worktree and verify HEAD while the active stack stays up
+  if [ ! -d ../tar-twin-baseline ]; then
+    git worktree add ../tar-twin-baseline v1.0-workshop-baseline
+  fi
   cd ../tar-twin-baseline
   test "$(git rev-parse HEAD)" = "396dd245bcb2bd00e8324e800d120f0c062f5a40"
 
-  # 3a. Local build replay with isolated volumes and baseline-specific image tags
+  # 2. Build baseline-tagged images before taking the active stack offline
   IMPACTWEB_IMAGE=tar-twin-impactweb:v1.0-workshop-baseline \
   TWIN_IMAGE=tar-twin-twin:v1.0-workshop-baseline \
   NEO4J_IMAGE=tar-twin-neo4j:v1.0-workshop-baseline \
-  docker compose -f compose.yml -f compose.local.yml -p tar-baseline up --build -d
+  docker compose -f compose.yml -f compose.local.yml -p tar-baseline build
+
+  # 3. Cut over port 8000 only after preflight and build succeed (active volumes stay intact)
+  docker compose -f "$DEV_ROOT/compose.yml" -f "$DEV_ROOT/compose.local.yml" down
+  IMPACTWEB_IMAGE=tar-twin-impactweb:v1.0-workshop-baseline \
+  TWIN_IMAGE=tar-twin-twin:v1.0-workshop-baseline \
+  NEO4J_IMAGE=tar-twin-neo4j:v1.0-workshop-baseline \
+  docker compose -f compose.yml -f compose.local.yml -p tar-baseline up --no-build -d
 
   # 4. Verify both proxied services answer on http://127.0.0.1:8000
   curl -fsS http://127.0.0.1:8000/impactweb/api/v1/utils/health-check/
@@ -51,26 +58,28 @@ Because both the baseline stack and the active development stack use loopback po
 )
 ```
 
-To replay the exact published SHA-tagged container images for commit `396dd245bcb2bd00e8324e800d120f0c062f5a40` instead of building from source, verify the worktree checkout and HEAD first, then run `pull` followed by `up --no-build` so a failed worktree checkout or registry pull stops cleanly instead of building the wrong revision:
+To replay the exact immutable published container images for commit `396dd245bcb2bd00e8324e800d120f0c062f5a40` instead of building from source, verify the worktree checkout and pull the digest-pinned `@sha256:` images before stopping the active stack:
 
 ```bash
 (
   set -euo pipefail
+  DEV_ROOT="$(pwd)"
 
-  # Stop any running local development stack and enter the verified baseline worktree
-  docker compose -f compose.yml -f compose.local.yml down
-  git worktree add ../tar-twin-baseline v1.0-workshop-baseline
+  # 1. Create or reuse the baseline worktree and verify HEAD while the active stack stays up
+  if [ ! -d ../tar-twin-baseline ]; then
+    git worktree add ../tar-twin-baseline v1.0-workshop-baseline
+  fi
   cd ../tar-twin-baseline
   test "$(git rev-parse HEAD)" = "396dd245bcb2bd00e8324e800d120f0c062f5a40"
 
-  IMPACTWEB_IMAGE=ghcr.io/aadehamid/tar-twin-impactweb:396dd245bcb2bd00e8324e800d120f0c062f5a40 \
-  TWIN_IMAGE=ghcr.io/aadehamid/tar-twin-twin:396dd245bcb2bd00e8324e800d120f0c062f5a40 \
-  NEO4J_IMAGE=ghcr.io/aadehamid/tar-twin-neo4j:396dd245bcb2bd00e8324e800d120f0c062f5a40 \
+  # 2. Pull immutable digest-pinned baseline images before taking the active stack offline
+  export IMPACTWEB_IMAGE="ghcr.io/aadehamid/tar-twin-impactweb@sha256:2323d4595597a326abd074a2cd141cc2b0b6b8f56cf55bcd52b8250e6e887de2"
+  export TWIN_IMAGE="ghcr.io/aadehamid/tar-twin-twin@sha256:41e64b8623f4a7f523963aeb6e5eec4ccac306278af463d1f6fd4f67ca05e6f8"
+  export NEO4J_IMAGE="ghcr.io/aadehamid/tar-twin-neo4j@sha256:88807c6a193ad1e57d0f902cf4c4915363bd84dd4c767a75a6ab2e84ba1c5389"
   docker compose -f compose.yml -f compose.local.yml -p tar-baseline pull
 
-  IMPACTWEB_IMAGE=ghcr.io/aadehamid/tar-twin-impactweb:396dd245bcb2bd00e8324e800d120f0c062f5a40 \
-  TWIN_IMAGE=ghcr.io/aadehamid/tar-twin-twin:396dd245bcb2bd00e8324e800d120f0c062f5a40 \
-  NEO4J_IMAGE=ghcr.io/aadehamid/tar-twin-neo4j:396dd245bcb2bd00e8324e800d120f0c062f5a40 \
+  # 3. Cut over port 8000 only after worktree verification and image pull succeed
+  docker compose -f "$DEV_ROOT/compose.yml" -f "$DEV_ROOT/compose.local.yml" down
   docker compose -f compose.yml -f compose.local.yml -p tar-baseline up --no-build -d
 
   curl -fsS http://127.0.0.1:8000/impactweb/api/v1/utils/health-check/
@@ -78,16 +87,17 @@ To replay the exact published SHA-tagged container images for commit `396dd245bc
 )
 ```
 
-When finished inspecting the baseline, stop the isolated stack and remove the temporary worktree before restarting your development stack:
+If baseline startup fails after cutover, stop the baseline project and bring your development stack back up with `docker compose -f ../tar-twin-baseline/compose.yml -f ../tar-twin-baseline/compose.local.yml -p tar-baseline down -v && docker compose -f compose.yml -f compose.local.yml up -d`. When finished inspecting the baseline, stop the isolated stack and remove the temporary worktree before restarting your development stack:
 
 ```bash
 docker compose -f ../tar-twin-baseline/compose.yml -f ../tar-twin-baseline/compose.local.yml -p tar-baseline down -v
 git worktree remove ../tar-twin-baseline
+docker compose -f compose.yml -f compose.local.yml up -d
 ```
 
 ## Cohesive ecosystem rooted in PPC
 
-`tar-twin-frozen-worklist-demo` does not author competing copies of refinery data. `pearland-petroleum-corporation` (PPC) is the single root world model for all sibling capability repositories (`enterprise-performance-model`, `engineering-drawing-intelligence`, `industrial-context-engineering`, `enterprise-context-engineering`, `enterprise-people-graph`, and `tar-twin-frozen-worklist-demo`), codified in pending PPC `ADR-0082`. All cross-domain data reinforces PPC's mechanistic physics (`EQ-01` through `EQ-08`, `WM-3` catalyst aging, Refinery A design basis, and Pyomo LP economics).
+`tar-twin-frozen-worklist-demo` does not author competing copies of refinery data. `pearland-petroleum-corporation` (PPC) is the single root world model for all sibling capability repositories (`enterprise-performance-model`, `engineering-drawing-intelligence`, `industrial-context-engineering`, `enterprise-context-engineering`, `enterprise-people-graph`, and `tar-twin-frozen-worklist-demo`), codified in PPC `ADR-0082`. All cross-domain data reinforces PPC's mechanistic physics (`EQ-01` through `EQ-08`, `WM-3` catalyst aging, Refinery A design basis, and Pyomo LP economics).
 
 | Turnaround domain | Authoritative system or repo in PPC ecosystem | Status and connection pattern |
 |---|---|---|
