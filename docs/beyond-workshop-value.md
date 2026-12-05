@@ -23,29 +23,46 @@ Keeping messy inputs ensures the app demonstrates real value under field conditi
 
 Before post-workshop changes begin, the Release One workshop baseline is preserved permanently as annotated Git tag `v1.0-workshop-baseline` at commit `396dd245bcb2bd00e8324e800d120f0c062f5a40`. That tag keeps the 3.1 Frozen Work List MVP, the six `D18` enhancements, `D19` dynamic clustering, `D20` SideQuestions triage, and `D21` vendored `unit5a-v1/` bundle intact with all workshop constraints active.
 
-Because both the baseline stack and the active development stack bind loopback ports `8000` (Caddy edge in host network mode), `18001` (IMPACT Web), and `18002` (Twin), replay the baseline using a **stop-and-replay** workflow in a separate `git worktree` with its own Compose project name (`-p tar-baseline`) and explicit baseline image tags so neither ports nor database volumes nor `:latest` images collide:
+**Local unshared laptop replay only.** Do not run the unauthenticated local replay below on a shared hosted `exe.dev` VM (a fresh worktree defaults to local demo logins and an empty `FACILITATOR_PASSWORD`). For hosted rollbacks, follow the authenticated `.env` and `scripts/deploy.sh` procedure in [docs/runbook.md](runbook.md) instead.
+
+Because both the baseline stack and the active development stack use loopback port `8000`, replay the baseline on your laptop using a **stop-and-replay** workflow in a separate `git worktree` with `compose.local.yml` (matching [docs/runbook.md](runbook.md) for macOS and Windows Docker Desktop), an isolated Compose project name (`-p tar-baseline`), and explicit baseline image names:
 
 ```bash
-# 1. Stop any running development stack first (volumes stay intact)
-docker compose down
+# 1. Stop any running local development stack first (volumes stay intact)
+docker compose -f compose.yml -f compose.local.yml down
 
 # 2. Check out the tagged baseline in a separate worktree
 git worktree add ../tar-twin-baseline v1.0-workshop-baseline
 cd ../tar-twin-baseline
 
-# 3. Start the baseline with isolated volumes and baseline-specific image names
+# 3a. Local build replay with isolated volumes and baseline-specific image tags
 IMPACTWEB_IMAGE=tar-twin-impactweb:v1.0-workshop-baseline \
 TWIN_IMAGE=tar-twin-twin:v1.0-workshop-baseline \
 NEO4J_IMAGE=tar-twin-neo4j:v1.0-workshop-baseline \
-docker compose -p tar-baseline up --build
+docker compose -f compose.yml -f compose.local.yml -p tar-baseline up --build -d
+
+# 4. Verify both proxied services answer on http://127.0.0.1:8000
+curl -fsS http://127.0.0.1:8000/impactweb/api/v1/utils/health-check/
+curl -fsS http://127.0.0.1:8000/twin/api/v1/utils/health-check/
 ```
 
-To pull the published SHA-tagged container images for commit `396dd245bcb2bd00e8324e800d120f0c062f5a40` instead of building locally, omit `--build` and pass `ghcr.io/aadehamid/tar-twin-{impactweb,twin,neo4j}:396dd245bcb2bd00e8324e800d120f0c062f5a40` in the three `*_IMAGE` variables above.
+To replay the exact published SHA-tagged container images for commit `396dd245bcb2bd00e8324e800d120f0c062f5a40` instead of building from source, run `pull` first and then `up --no-build` so a failed registry pull stops cleanly instead of triggering a local rebuild:
+
+```bash
+IMPACTWEB_IMAGE=ghcr.io/aadehamid/tar-twin-impactweb:396dd245bcb2bd00e8324e800d120f0c062f5a40 \
+TWIN_IMAGE=ghcr.io/aadehamid/tar-twin-twin:396dd245bcb2bd00e8324e800d120f0c062f5a40 \
+NEO4J_IMAGE=ghcr.io/aadehamid/tar-twin-neo4j:396dd245bcb2bd00e8324e800d120f0c062f5a40 \
+docker compose -f compose.yml -f compose.local.yml -p tar-baseline pull && \
+IMPACTWEB_IMAGE=ghcr.io/aadehamid/tar-twin-impactweb:396dd245bcb2bd00e8324e800d120f0c062f5a40 \
+TWIN_IMAGE=ghcr.io/aadehamid/tar-twin-twin:396dd245bcb2bd00e8324e800d120f0c062f5a40 \
+NEO4J_IMAGE=ghcr.io/aadehamid/tar-twin-neo4j:396dd245bcb2bd00e8324e800d120f0c062f5a40 \
+docker compose -f compose.yml -f compose.local.yml -p tar-baseline up --no-build -d
+```
 
 When finished inspecting the baseline, stop the isolated stack and remove the temporary worktree before restarting your development stack:
 
 ```bash
-docker compose -p tar-baseline down -v
+docker compose -f compose.yml -f compose.local.yml -p tar-baseline down -v
 cd -
 git worktree remove ../tar-twin-baseline
 ```
