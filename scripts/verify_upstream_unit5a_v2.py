@@ -21,7 +21,7 @@ def main(argv: list[str] | None = None) -> int:
     twin_backend = repo_root / "apps" / "twin" / "backend"
     if str(twin_backend) not in sys.path:
         sys.path.insert(0, str(twin_backend))
-    from twin.contracts import verify_unit5a_v2_bundle
+    from twin.v2_bundle_verify import verify_unit5a_v2_bundle
 
     summary = verify_unit5a_v2_bundle(
         repo_root / "data" / "upstream" / "unit5a-v2",
