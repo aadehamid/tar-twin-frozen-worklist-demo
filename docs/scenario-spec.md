@@ -133,7 +133,7 @@ Expected match results (targets):
 | Stage | Result |
 |---|---|
 | Code acceptance only (exact tags and alias rules) | 146 of 200, a 73% match rate |
-| After fuzzy and AI proposals, before review | about 91% proposal coverage (accepted or with a pending proposal), reported rather than gated |
+| After fuzzy and AI proposals, before review | 193 of 200 (96.5% proposal coverage: 146 code accepted plus 47 AI proposals, with 7 safe AI abstentions), reported rather than gated |
 | After planner review | 193 of 200, a 96.5% match rate, which passes a 95% gate |
 
 The remaining 7 are the honest "unit general" items that don't belong to one tag. They stay visible on the dashboard. The definitions and the arithmetic are in [matching-showcase.md](matching-showcase.md) section 3.

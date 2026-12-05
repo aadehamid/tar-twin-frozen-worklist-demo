@@ -207,6 +207,37 @@ export interface NodeNeighborsResult {
   limitPerDirection: number;
 }
 
+export interface NodePropertiesResult {
+  nodeKey: string;
+  labels: string[];
+  props: Record<string, unknown>;
+}
+
+const NODE_PROPS_CYPHER =
+  "MATCH (n {key: $node_key}) RETURN labels(n) AS labels, properties(n) AS props LIMIT 1";
+
+export function runNodePropertiesQuery(
+  db: { execute: (cypher: string, params: string | null) => string },
+  nodeKey: string
+): NodePropertiesResult {
+  if (typeof nodeKey !== "string" || !NODE_KEY_RE.test(nodeKey)) {
+    throw new Error("Invalid node_key parameter for property lookup");
+  }
+  const parsed = JSON.parse(db.execute(NODE_PROPS_CYPHER, JSON.stringify({ node_key: nodeKey }))) as {
+    error?: string | null;
+    rows?: { labels?: string[]; props?: Record<string, unknown> }[];
+  };
+  if (parsed.error != null) {
+    throw new Error(`get_node_props: ${parsed.error}`);
+  }
+  const row = parsed.rows?.[0];
+  return {
+    nodeKey,
+    labels: Array.isArray(row?.labels) ? row.labels : [],
+    props: row?.props && typeof row.props === "object" ? row.props : {},
+  };
+}
+
 export const EXPAND_DIRECTION_LIMIT = 30;
 // Admits real piping-segment inch marks (e.g. pipe:8"-P-5101-15A1); parameter is JSON-bound, never interpolated
 export const NODE_KEY_RE = /^[A-Za-z0-9_.:/"-]{1,120}$/;

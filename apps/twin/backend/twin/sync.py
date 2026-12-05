@@ -146,6 +146,8 @@ class SyncEngine:
         st.epoch = int(snap.get("epoch", 1))
         st.exercise_meta = dict(snap.get("exercise_meta", {}))
         st.scope_items = dict(snap.get("scope_items", {}))
+        for it in st.scope_items.values():
+            self._stamp_classification(it)
         st.manual_reviews = dict(snap.get("manual_reviews", {}))
         st.baseline_freeze_id = snap.get("baseline_freeze_id")
         st.baseline_frozen_at = snap.get("baseline_frozen_at")
@@ -201,6 +203,9 @@ class SyncEngine:
                         "estimate_cost_usd": max(1, int(it["estimate_cost_usd"])),
                         "status": it["status"],
                         "match_status": it["match_status"],
+                        "match_method": it.get("match_method", ""),
+                        "classification_origin": it.get("classification_origin", ""),
+                        "ai_source": it.get("ai_source", "none"),
                         "resolved_tag": it["resolved_tag"] or "",
                     },
                 }
@@ -352,7 +357,10 @@ class SyncEngine:
                     and existing["equipment_text"] == wr["equipment_text"]
                     and existing["status"] == wr["status"]
                     and existing["estimate_hours"] == wr["estimate_hours"]
+                    and existing.get("matched_with_ai") == effective_use_ai
+                    and (not effective_live_ai or existing.get("matched_with_live_ai"))
                 ):
+                    self._stamp_classification(existing)
                     new_scope[rid] = existing
                     continue
 
@@ -390,10 +398,14 @@ class SyncEngine:
                     "confidence": matched["confidence"],
                     "proposal": matched["proposal"],
                     "mapping_trace": matched["mapping_trace"],
+                    "matched_with_ai": effective_use_ai,
+                    "matched_with_live_ai": bool(effective_live_ai and not (matched["mapping_trace"] or {}).get("ai_error")),
                 }
                 # Re-apply manual review decision if equipment_text did not change
                 if manual and manual["equipment_text"] == wr["equipment_text"]:
                     self._apply_manual_decision_to_item(item, manual)
+                else:
+                    self._stamp_classification(item)
                 new_scope[rid] = item
                 state.match_by_version[f"{rid}@v{item['version']}"] = self._match_snapshot(item)
 
@@ -493,6 +505,52 @@ class SyncEngine:
                 "last_synced_at": state.last_synced_at,
             }
 
+    @staticmethod
+    def _stamp_classification(item: dict[str, Any]) -> None:
+        """Set explicit classification_origin and ai_source so UI never guesses Code vs AI."""
+        trace = item.get("mapping_trace") or {}
+        ai_prop = trace.get("ai_proposal")
+        ai_error = trace.get("ai_error")
+        if isinstance(ai_prop, dict):
+            raw_src = str(ai_prop.get("source") or "")
+            if raw_src in {"live", "live_ai"}:
+                ai_source = "live_ai"
+            elif raw_src == "recorded_fixture":
+                ai_source = "recorded_fixture"
+            else:
+                ai_source = "unknown"
+            verdict = ai_prop.get("verdict") or {}
+            outcome = str(verdict.get("outcome") or "")
+            picked = ai_prop.get("picked_tag") or (verdict.get("tag") if outcome == "proposal" else None)
+        else:
+            ai_source = "unavailable" if ai_error else "none"
+            outcome = ""
+            picked = None
+
+        status = item.get("match_status")
+        method = item.get("match_method")
+        proposal = item.get("proposal") or {}
+        decided_origin = (trace.get("decision") or {}).get("classification_origin")
+
+        if decided_origin in {"human_override", "ai_proposed", "deterministic_code"}:
+            origin = decided_origin
+        elif status == "rejected" or method == "human_review":
+            origin = "human_override"
+        elif isinstance(ai_prop, dict):
+            if picked or proposal.get("method") == "ai":
+                origin = "ai_proposed"
+            elif outcome == "rejected":
+                origin = "ai_rejected"
+            else:
+                origin = "ai_abstained"
+        elif method in {"exact", "alias", "fuzzy"}:
+            origin = "deterministic_code"
+        else:
+            origin = "code_unmatched"
+
+        item["classification_origin"] = origin
+        item["ai_source"] = ai_source
+
     def _apply_manual_decision_to_item(self, item: dict[str, Any], manual: dict[str, Any]) -> None:
         pipeline = self._ensure_pipeline()
         action = manual["action"]
@@ -502,13 +560,27 @@ class SyncEngine:
             eq_meta = pipeline.plant_by_tag.get(tag, {})
             item["match_status"] = "accepted"
             item["resolved_tag"] = tag
-            item["match_method"] = "human_review" if action == "pick_another" else (item["proposal"]["method"] if item.get("proposal") else "human_review")
+            recorded_method = manual.get("proposal_method")
+            recorded_tag = manual.get("proposal_tag")
+            if recorded_method is not None:
+                matches_proposal = bool(action == "accept" and recorded_tag == tag)
+                item["match_method"] = recorded_method if matches_proposal else "human_review"
+            else:
+                prop = item.get("proposal")
+                matches_proposal = bool(action == "accept" and prop and tag == prop.get("tag"))
+                item["match_method"] = prop["method"] if matches_proposal else "human_review"
+            decided_origin = (
+                "ai_proposed"
+                if (matches_proposal and item["match_method"] == "ai")
+                else "human_override"
+            )
             item["confidence"] = 1.0
             item["mapping_trace"]["decision"] = {
                 "outcome": "accepted",
                 "decided_by": manual["reviewer"],
                 "decided_at": manual["decided_at"],
                 "reason": manual["reason"],
+                "classification_origin": decided_origin,
             }
             item["mapping_trace"]["result"] = {
                 "tag": tag,
@@ -525,8 +597,10 @@ class SyncEngine:
                 "decided_by": manual["reviewer"],
                 "decided_at": manual["decided_at"],
                 "reason": manual["reason"],
+                "classification_origin": "human_override",
             }
             item["mapping_trace"]["result"] = None
+        self._stamp_classification(item)
 
     def decide_review(
         self,
@@ -574,12 +648,15 @@ class SyncEngine:
                 if not chosen_tag or chosen_tag not in pipeline.active_u5a_tags:
                     raise ValueError(f"Tag {chosen_tag!r} is not an active Unit 5A tag")
 
+            prop_at_decision = item.get("proposal") or {}
             manual = {
                 "action": action,
                 "tag": chosen_tag,
                 "reviewer": reviewer,
                 "reason": reason,
                 "equipment_text": item["equipment_text"],
+                "proposal_method": prop_at_decision.get("method"),
+                "proposal_tag": prop_at_decision.get("tag"),
                 "decided_at": datetime.now(timezone.utc).isoformat(),
             }
             state.manual_reviews[request_id] = manual
@@ -618,7 +695,18 @@ class SyncEngine:
 
         by_area: dict[str, dict[str, Any]] = {}
         by_source: dict[str, dict[str, Any]] = {}
+        by_origin: dict[str, int] = {
+            "deterministic_code": 0,
+            "code_unmatched": 0,
+            "ai_proposed": 0,
+            "ai_abstained": 0,
+            "ai_rejected": 0,
+            "human_override": 0,
+        }
         for it in active:
+            self._stamp_classification(it)
+            origin_key = str(it.get("classification_origin") or "code_unmatched")
+            by_origin[origin_key] = by_origin.get(origin_key, 0) + 1
             for grp_map, key in ((by_area, it["area"]), (by_source, it["source_group"])):
                 b = grp_map.setdefault(key, {"key": key, "total": 0, "accepted": 0, "needs_review": 0})
                 b["total"] += 1
@@ -643,6 +731,7 @@ class SyncEngine:
             "gate_passed": bool(rate is not None and rate >= self.match_rate_gate),
             "by_area": sorted(by_area.values(), key=lambda x: x["key"]),
             "by_source_group": sorted(by_source.values(), key=lambda x: x["key"]),
+            "by_origin": by_origin,
             "ai_cache": ai_cache_stats(),
         }
 
@@ -662,12 +751,17 @@ class SyncEngine:
             ),
             items[0] if items else None,
         )
+        def _ai_picked(it: dict[str, Any]) -> str | None:
+            ap = (it.get("mapping_trace") or {}).get("ai_proposal") or {}
+            verdict = ap.get("verdict") or {}
+            return ap.get("picked_tag") or (verdict.get("tag") if verdict.get("outcome") == "proposal" else None)
+
         ai_item = next(
             (
                 it
                 for it in items
                 if (it.get("mapping_trace") or {}).get("ai_proposal")
-                and ((it.get("mapping_trace") or {}).get("ai_proposal") or {}).get("picked_tag") in pipeline.plant_by_tag
+                and _ai_picked(it) in pipeline.plant_by_tag
             ),
             next((it for it in items if (it.get("mapping_trace") or {}).get("ai_proposal")), det_item),
         )

@@ -127,6 +127,9 @@ export default function App() {
     }
   });
   const exerciseIdRef = useRef<string>(exerciseId);
+  const deepLinkReqRef = useRef<string | null>(
+    new URLSearchParams(window.location.search).get("request")?.trim().toUpperCase() || null,
+  );
   const loadSeqRef = useRef<number>(0);
 
   const persistExerciseSelection = useCallback((nextId: string) => {
@@ -184,7 +187,29 @@ export default function App() {
       if (cfg) setScenarioConfig(cfg);
       setWorkRequests(wrs);
       setChangeRequests(crs);
-      setSelectedWr((prev) => (prev ? wrs.find((w) => w.id === prev.id) ?? null : null));
+      if (deepLinkReqRef.current) {
+        const targetId = deepLinkReqRef.current;
+        deepLinkReqRef.current = null;
+        const found = wrs.find((w) => w.id.toUpperCase() === targetId) ?? null;
+        if (found) {
+          setActiveTab("work-requests");
+          setSelectedWr(found);
+        } else {
+          setFeedback({
+            kind: "error",
+            text: `Work request ${targetId} was not found in exercise ${resolvedId}.`,
+          });
+        }
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.delete("request");
+          window.history.replaceState({}, "", url.toString());
+        } catch {
+          // ignore history errors
+        }
+      } else {
+        setSelectedWr((prev) => (prev ? wrs.find((w) => w.id === prev.id) ?? null : null));
+      }
     },
     [persistExerciseSelection],
   );

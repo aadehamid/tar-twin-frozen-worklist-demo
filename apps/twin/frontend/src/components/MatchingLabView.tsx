@@ -1,5 +1,12 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { twinApi } from "../api";
+import {
+  countByOrigin,
+  formatRuntimeSource,
+  getScopeClassification,
+  getScopeOrigin,
+  type ClassificationFilter,
+} from "../classification";
 import type { FeaturedWalkthroughResponse, LabCompareResponse, LabStepResponse, ScopeItem } from "../types";
 import { SideQuestionsPanel } from "./SideQuestionsPanel";
 
@@ -16,12 +23,20 @@ export const MatchingLabView: React.FC<MatchingLabViewProps> = ({
   initialRequestId,
   onJumpToLocation,
 }) => {
+  const [originFilter, setOriginFilter] = useState<ClassificationFilter>("all");
   const [selectedId, setSelectedId] = useState<string>(initialRequestId || "WR-5A-0147");
   const [stepData, setStepData] = useState<LabStepResponse | null>(null);
   const [compareData, setCompareData] = useState<LabCompareResponse | null>(null);
   const [walkthrough, setWalkthrough] = useState<FeaturedWalkthroughResponse | null>(null);
   const [loadingCompare, setLoadingCompare] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+
+  const originCounts = useMemo(() => countByOrigin(scopeItems), [scopeItems]);
+
+  const filteredItems = useMemo(() => {
+    if (originFilter === "all") return scopeItems;
+    return scopeItems.filter((it) => getScopeOrigin(it) === originFilter);
+  }, [scopeItems, originFilter]);
 
   useEffect(() => {
     let cancelled = false;
@@ -84,14 +99,45 @@ export const MatchingLabView: React.FC<MatchingLabViewProps> = ({
           aria-label="Step through work request in matching lab"
           value={selectedId}
           onChange={(e) => setSelectedId(e.target.value)}
-          style={{ maxWidth: "340px" }}
+          style={{ maxWidth: "360px" }}
         >
-          {scopeItems.map((it) => (
-            <option key={it.request_id} value={it.request_id}>
-              {it.request_id}: {it.equipment_text.slice(0, 36) || "(blank)"}
-            </option>
-          ))}
+          {filteredItems.map((it) => {
+            const b = getScopeClassification(it);
+            return (
+              <option key={it.request_id} value={it.request_id}>
+                [{b.shortLabel}] {it.request_id}: {it.equipment_text.slice(0, 32) || "(blank)"}
+              </option>
+            );
+          })}
         </select>
+      </div>
+
+      <div className="origin-filter-bar" role="group" aria-label="Filter step-through items by Code vs AI" style={{ marginBottom: "0.9rem" }}>
+        {(
+          [
+            { id: "all", label: `All (${originCounts.all})` },
+            { id: "deterministic_code", label: `Deterministic code (${originCounts.deterministic_code})` },
+            ...(originCounts.ai_proposed > 0 ? [{ id: "ai_proposed" as const, label: `AI proposed (${originCounts.ai_proposed})` }] : []),
+            ...(originCounts.ai_abstained > 0 ? [{ id: "ai_abstained" as const, label: `AI abstained (${originCounts.ai_abstained})` }] : []),
+            ...(originCounts.ai_rejected > 0 ? [{ id: "ai_rejected" as const, label: `AI rejected (${originCounts.ai_rejected})` }] : []),
+            ...(originCounts.code_unmatched > 0 ? [{ id: "code_unmatched" as const, label: `Code unmatched (${originCounts.code_unmatched})` }] : []),
+          ] as { id: ClassificationFilter; label: string }[]
+        ).map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            className={`origin-filter-btn ${originFilter === f.id ? "active" : ""}`}
+            onClick={() => {
+              setOriginFilter(f.id);
+              const nextPool = f.id === "all" ? scopeItems : scopeItems.filter((s) => getScopeOrigin(s) === f.id);
+              if (nextPool.length > 0 && !nextPool.some((s) => s.request_id === selectedId)) {
+                setSelectedId(nextPool[0].request_id);
+              }
+            }}
+          >
+            {f.label}
+          </button>
+        ))}
       </div>
 
       {error && (
@@ -233,26 +279,46 @@ export const MatchingLabView: React.FC<MatchingLabViewProps> = ({
           </section>
 
           <section className="surface-panel panel-ai">
-            <h2 className="panel-heading tone-ai">What the AI decision model + checker did</h2>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", marginBottom: "0.35rem" }}>
+              <h2 className="panel-heading tone-ai" style={{ margin: 0 }}>What the AI decision model + checker did</h2>
+              {stepData.item.mapping_trace.ai_proposal && (() => {
+                const src = formatRuntimeSource(stepData.item.mapping_trace.ai_proposal.source);
+                return <span className={`pill origin-pill origin-${src.tone}`}>{src.label}</span>;
+              })()}
+            </div>
             {stepData.item.mapping_trace.ai_proposal ? (
               <dl className="kv-list">
                 <dt>Model</dt>
-                <dd className="mono">{stepData.item.mapping_trace.ai_proposal.model_version}</dd>
+                <dd className="mono">
+                  {stepData.item.mapping_trace.ai_proposal.model_version ??
+                    stepData.item.mapping_trace.ai_proposal.model ??
+                    "decision-model"}
+                </dd>
                 <dt>Verdict</dt>
                 <dd className="mono">{stepData.item.mapping_trace.ai_proposal.verdict?.outcome}</dd>
                 <dt>Picked tag</dt>
                 <dd className="mono tone-ai">
-                  {stepData.item.mapping_trace.ai_proposal.picked_tag ?? "none (abstained)"}
+                  {stepData.item.mapping_trace.ai_proposal.verdict?.outcome === "rejected"
+                    ? "none (rejected by checker)"
+                    : stepData.item.mapping_trace.ai_proposal.verdict?.outcome === "proposal"
+                      ? (stepData.item.mapping_trace.ai_proposal.picked_tag ??
+                          stepData.item.mapping_trace.ai_proposal.verdict.tag ??
+                          "none (abstained)")
+                      : "none (abstained)"}
                 </dd>
                 <dt>Evidence fact</dt>
-                <dd>{stepData.item.mapping_trace.ai_proposal.evidence_text ?? "None"}</dd>
+                <dd>
+                  {stepData.item.mapping_trace.ai_proposal.evidence_text ??
+                    stepData.item.mapping_trace.ai_proposal.verdict?.evidence_text ??
+                    "None"}
+                </dd>
                 <dt>AI summary</dt>
                 <dd>{stepData.item.mapping_trace.ai_proposal.ai_reason ?? "Not generated"}</dd>
               </dl>
             ) : (
               <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ink-secondary)" }}>
                 Deterministic rules resolved {stepData.item.request_id} to{" "}
-                <span className="mono tone-code">{stepData.item.resolved_tag ?? "review"}</span> without calling an LLM.
+                <span className="mono tone-code">{stepData.item.resolved_tag ?? "review"}</span> without calling AI.
               </p>
             )}
           </section>

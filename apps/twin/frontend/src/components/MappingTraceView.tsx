@@ -1,7 +1,15 @@
 import React, { useMemo, useState } from "react";
+import {
+  buildImpactWebRequestUrl,
+  countByOrigin,
+  getScopeClassification,
+  getScopeOrigin,
+  type ClassificationFilter,
+} from "../classification";
 import type { EquipmentDetail, ScopeItem } from "../types";
 
 interface MappingTraceViewProps {
+  exerciseId: string;
   scopeItems: ScopeItem[];
   equipment: EquipmentDetail[];
   selectedRequestId: string;
@@ -12,6 +20,7 @@ interface MappingTraceViewProps {
 }
 
 export const MappingTraceView: React.FC<MappingTraceViewProps> = ({
+  exerciseId,
   scopeItems,
   equipment,
   selectedRequestId,
@@ -21,23 +30,28 @@ export const MappingTraceView: React.FC<MappingTraceViewProps> = ({
   onOpenGraph,
 }) => {
   const [search, setSearch] = useState("");
+  const [originFilter, setOriginFilter] = useState<ClassificationFilter>("all");
   const [sideBySide, setSideBySide] = useState(false);
+
+  const originCounts = useMemo(() => countByOrigin(scopeItems), [scopeItems]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return scopeItems;
-    return scopeItems.filter(
-      (it) =>
+    return scopeItems.filter((it) => {
+      if (originFilter !== "all" && getScopeOrigin(it) !== originFilter) return false;
+      if (!q) return true;
+      return (
         it.request_id.toLowerCase().includes(q) ||
         it.title.toLowerCase().includes(q) ||
         it.equipment_text.toLowerCase().includes(q) ||
         (it.resolved_tag ?? "").toLowerCase().includes(q)
-    );
-  }, [scopeItems, search]);
+      );
+    });
+  }, [scopeItems, search, originFilter]);
 
   const item = useMemo(
-    () => scopeItems.find((s) => s.request_id === selectedRequestId) ?? scopeItems[0] ?? null,
-    [scopeItems, selectedRequestId]
+    () => filtered.find((s) => s.request_id === selectedRequestId) ?? filtered[0] ?? null,
+    [filtered, selectedRequestId]
   );
 
   const resolvedEq = useMemo(
@@ -45,13 +59,14 @@ export const MappingTraceView: React.FC<MappingTraceViewProps> = ({
     [equipment, item]
   );
 
-  if (!item) {
+  if (scopeItems.length === 0) {
     return <div className="surface-panel">No synced work requests available.</div>;
   }
 
-  const trace = item.mapping_trace;
-  const ai = trace.ai_proposal;
-  const resolvedTag = item.resolved_tag;
+  const trace = item?.mapping_trace ?? null;
+  const ai = trace?.ai_proposal ?? null;
+  const resolvedTag = item?.resolved_tag ?? null;
+  const badge = item ? getScopeClassification(item) : null;
 
   return (
     <div>
@@ -59,7 +74,7 @@ export const MappingTraceView: React.FC<MappingTraceViewProps> = ({
         <div>
           <h1 className="view-title">Mapping trace</h1>
           <p className="view-subtitle">
-            Seven-step audit trail showing how an IMPACT Web free-text work request resolves to Unit 5A equipment, P&ID sheet, plot position, and isolation envelope.
+            Seven-step audit trail showing how an IMPACT Web free-text work request resolves to Unit 5A equipment, P&amp;ID sheet, plot position, and isolation envelope.
           </p>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
@@ -73,16 +88,33 @@ export const MappingTraceView: React.FC<MappingTraceViewProps> = ({
           />
           <select
             aria-label="Select work request"
-            value={item.request_id}
+            value={item?.request_id ?? ""}
+            disabled={filtered.length === 0}
             onChange={(e) => onSelectRequestId(e.target.value)}
-            style={{ maxWidth: "320px" }}
+            style={{ maxWidth: "340px" }}
           >
-            {filtered.map((s) => (
-              <option key={s.request_id} value={s.request_id}>
-                {s.request_id} ({s.resolved_tag ?? "review"}) - {s.title.slice(0, 42)}
-              </option>
-            ))}
+            {filtered.length === 0 ? (
+              <option value="">No matching work requests</option>
+            ) : (
+              filtered.map((s) => {
+                const sb = getScopeClassification(s);
+                return (
+                  <option key={s.request_id} value={s.request_id}>
+                    [{sb.shortLabel}] {s.request_id} ({s.resolved_tag ?? s.proposal?.tag ?? "unmatched"}) - {s.title.slice(0, 36)}
+                  </option>
+                );
+              })
+            )}
           </select>
+          {item && (
+            <a
+              href={buildImpactWebRequestUrl(exerciseId, item.request_id)}
+              className="btn-subtle"
+              style={{ textDecoration: "none" }}
+            >
+              Open in IMPACT Web
+            </a>
+          )}
           <label style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", fontSize: "var(--text-sm)", cursor: "pointer" }}>
             <input
               type="checkbox"
@@ -93,6 +125,49 @@ export const MappingTraceView: React.FC<MappingTraceViewProps> = ({
           </label>
         </div>
       </div>
+
+      <div className="origin-filter-bar" role="group" aria-label="Filter work requests by classification origin" style={{ marginBottom: "0.85rem" }}>
+        {(
+          [
+            { id: "all", label: `All (${originCounts.all})` },
+            { id: "deterministic_code", label: `Deterministic code (${originCounts.deterministic_code})` },
+            ...(originCounts.ai_proposed > 0 ? [{ id: "ai_proposed" as const, label: `AI proposed (${originCounts.ai_proposed})` }] : []),
+            ...(originCounts.ai_abstained > 0 ? [{ id: "ai_abstained" as const, label: `AI abstained (${originCounts.ai_abstained})` }] : []),
+            ...(originCounts.ai_rejected > 0 ? [{ id: "ai_rejected" as const, label: `AI rejected (${originCounts.ai_rejected})` }] : []),
+            ...(originCounts.code_unmatched > 0 ? [{ id: "code_unmatched" as const, label: `Code unmatched (${originCounts.code_unmatched})` }] : []),
+            ...(originCounts.human_override > 0
+              ? [{ id: "human_override" as const, label: `Human override (${originCounts.human_override})` }]
+              : []),
+          ] as { id: ClassificationFilter; label: string }[]
+        ).map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            className={`origin-filter-btn ${originFilter === f.id ? "active" : ""}`}
+            onClick={() => {
+              setOriginFilter(f.id);
+              const nextPool = f.id === "all" ? scopeItems : scopeItems.filter((s) => getScopeOrigin(s) === f.id);
+              if (nextPool.length > 0 && !nextPool.some((s) => s.request_id === selectedRequestId)) {
+                onSelectRequestId(nextPool[0].request_id);
+              }
+            }}
+          >
+            {f.label}
+          </button>
+        ))}
+        {badge && (
+          <span className={`pill origin-pill origin-${badge.tone}`} style={{ marginLeft: "auto" }}>
+            {badge.shortLabel}: {badge.detailLabel} ({badge.sourceNote})
+          </span>
+        )}
+      </div>
+
+      {!item || !trace ? (
+        <div className="surface-panel">
+          No work requests match the current search and classification filter. Clear the filter to view all items.
+        </div>
+      ) : (
+        <>
 
       {sideBySide && (
         <div className="split-even" style={{ marginBottom: "1rem" }}>
@@ -335,6 +410,8 @@ export const MappingTraceView: React.FC<MappingTraceViewProps> = ({
           </li>
         </ol>
       </div>
+        </>
+      )}
     </div>
   );
 };

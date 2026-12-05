@@ -69,7 +69,7 @@ Two measures, both over the 200 active requests:
 | Stage | Count | Rate | What it assumes |
 |---|---|---|---|
 | Code acceptance only | 146 | 73% match rate | Clean, variant and alias rows all pass the acceptance rule |
-| After fuzzy and AI, before review | about 182 | about 91% proposal coverage | 146 accepted, plus a proposal on all 12 fuzzy rows, the 4 finding rows and the 2 instruction rows, plus the AI proposing on about 18 of the 22 sibling and process-context rows. The AI proposes on none of the 14 general rows |
+| After fuzzy and AI, before review | 193 (47 AI proposals + 146 code) | 96.5% proposal coverage | 146 accepted by code, plus 47 AI proposals (12 misspelled/shorthand, 4 wrong-unit/retired, 2 instruction-text, 14 sibling names, 8 process-context, and 7 area/unit-general rows). AI abstains on the remaining 7 general rows with no fuzzy fallback proposal |
 | After planner review | 193 | 96.5% match rate | The scripted demo review follows the answer key, so it accepts or corrects every row with a true tag. The 7 "none" rows stay unmatched |
 
 Phase 1 checks the class counts and the answer key. Phase 4 checks 146 exactly, because it's all code. Proposal coverage depends on how often the model abstains, so phase 4 reports it rather than gating on it. The gate is the 193 after the scripted review, which also needs every true tag to reach the planner, either as a proposal or through pick-another.

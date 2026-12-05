@@ -138,10 +138,10 @@ def run_explore_query(
     if not q_clean:
         raise ValueError("Explore query cannot be empty")
 
-    # Ensure exercise has synced scope if empty
+    # Ensure exercise has synced scope if empty (sync_exercise still enforces exercise allow_external_ai)
     items = sync_engine.list_scope_items(exercise_id)
     if not items:
-        sync_engine.sync_exercise(exercise_id)
+        sync_engine.sync_exercise(exercise_id, use_ai=True)
         items = sync_engine.list_scope_items(exercise_id)
 
     envelopes = plant_store.list_envelopes()
