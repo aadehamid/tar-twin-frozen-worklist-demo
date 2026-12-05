@@ -248,15 +248,16 @@ def test_ppc_ot_instrument_tags_match_exact_and_parse_in_explorer() -> None:
 
 
 def test_filter_accepts_all_70_unit5a_piping_lines_and_blocks_bare_non_synthetic_tags() -> None:
-    """All 70 Unit 5A piping_segments line numbers pass assert_synthetic_text, while bare P-1001/G-4001 fail closed."""
+    """All 70 Unit 5A piping_segments line numbers pass assert_synthetic_text, while bare or invented lines fail closed."""
     import pytest
-    from impactweb.filter import assert_synthetic_text
+    from impactweb.filter import UNIT5A_SIZED_PIPING_LINES, assert_synthetic_text
 
     master = json.loads(
         (REPO_ROOT / "data" / "upstream" / "unit5a-v1" / "plant" / "equipment-master.json").read_text(encoding="utf-8")
     )
     line_numbers = [seg["line_number"] for seg in master["piping_segments"]]
     assert len(line_numbers) == 70
+    assert UNIT5A_SIZED_PIPING_LINES == {ln for ln in line_numbers if '"' in ln}
     for ln in line_numbers:
         assert_synthetic_text(f"Ultrasonic thickness inspection on Unit 5A piping segment {ln}")
 
@@ -266,6 +267,9 @@ def test_filter_accepts_all_70_unit5a_piping_lines_and_blocks_bare_non_synthetic
         "Inspect header G-4001 flange",
         "Inspect pump P-5001 discharge",
         'Inspect unknown line 12"-P-9999-300CS',
+        'Inspect invented line 3"-P-1001-1A1',
+        'Inspect invented line 8"-P-5007-3A1',
+        'Inspect invented line 4"-S-1001-6A1',
     ):
         with pytest.raises(ValueError):
             assert_synthetic_text(blocked)
