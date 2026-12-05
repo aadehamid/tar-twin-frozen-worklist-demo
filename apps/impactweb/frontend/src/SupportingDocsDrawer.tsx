@@ -1,5 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { SupportingDocumentItem, apiFetch, documentFileUrl } from "./api";
+import {
+  buildTypeFilterOptions,
+  formatPlainTextPreview,
+  resolveDocumentFormat,
+} from "./supportingDocFormat";
 
 interface SupportingDocsDrawerProps {
   token: string | null;
@@ -7,13 +12,6 @@ interface SupportingDocsDrawerProps {
   initialRequestId?: string;
   onClose: () => void;
 }
-
-const DOC_TYPE_LABELS: Record<string, string> = {
-  email: "Email (.eml)",
-  pdf: "Report (.pdf)",
-  blinds_list: "Blinds list (.csv)",
-  csv: "Blinds list (.csv)",
-};
 
 export const SupportingDocsDrawer: React.FC<SupportingDocsDrawerProps> = ({
   token,
@@ -29,6 +27,13 @@ export const SupportingDocsDrawer: React.FC<SupportingDocsDrawerProps> = ({
   const [selected, setSelected] = useState<SupportingDocumentItem | null>(null);
   const [rawContent, setRawContent] = useState<string | null>(null);
   const [rawLoading, setRawLoading] = useState(false);
+
+  const selectedFormat = useMemo(
+    () => (selected ? resolveDocumentFormat(selected) : null),
+    [selected],
+  );
+
+  const typeFilterOptions = useMemo(() => buildTypeFilterOptions(docs), [docs]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -75,12 +80,14 @@ export const SupportingDocsDrawer: React.FC<SupportingDocsDrawerProps> = ({
   }, [token, initialTag, initialRequestId]);
 
   useEffect(() => {
-    if (!selected || selected.doc_type === "pdf") {
+    if (!selected || !selectedFormat || !selectedFormat.fetchText) {
       setRawContent(null);
+      setRawLoading(false);
       return;
     }
     let cancelled = false;
     async function loadRaw() {
+      setRawContent(null);
       setRawLoading(true);
       try {
         const resp = await fetch(documentFileUrl(selected!.filename));
@@ -97,7 +104,7 @@ export const SupportingDocsDrawer: React.FC<SupportingDocsDrawerProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [selected]);
+  }, [selected, selectedFormat]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -115,6 +122,12 @@ export const SupportingDocsDrawer: React.FC<SupportingDocsDrawerProps> = ({
     });
   }, [docs, typeFilter, query]);
 
+  const renderedPlainText = useMemo(() => {
+    if (!selected || !selectedFormat || selectedFormat.renderMode !== "text") return "";
+    const text = rawContent ?? selected.preview_text ?? "";
+    return formatPlainTextPreview(text, selected.filename);
+  }, [selected, selectedFormat, rawContent]);
+
   return (
     <div className="drawer-backdrop" onClick={onClose}>
       <div
@@ -128,7 +141,7 @@ export const SupportingDocsDrawer: React.FC<SupportingDocsDrawerProps> = ({
           <div>
             <h2 className="panel-title">Supporting documents (read-only)</h2>
             <p className="panel-subtitle">
-              Unit 5A turnaround emails, engineering and inspection PDFs, and the Master Blinds List.
+              Unit 5A turnaround emails, PDFs, transcripts, JSON baselines, offline Plotly snapshots, Office files, and blinds list.
             </p>
           </div>
           <button type="button" className="btn btn-sm" onClick={onClose}>
@@ -152,9 +165,11 @@ export const SupportingDocsDrawer: React.FC<SupportingDocsDrawerProps> = ({
             onChange={(e) => setTypeFilter(e.target.value)}
           >
             <option value="">All types ({docs.length})</option>
-            <option value="email">Emails (.eml)</option>
-            <option value="pdf">Reports (.pdf)</option>
-            <option value="blinds_list">Blinds list (.csv)</option>
+            {typeFilterOptions.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
           </select>
           {query && (
             <button type="button" className="btn btn-sm" onClick={() => setQuery("")}>
@@ -172,6 +187,7 @@ export const SupportingDocsDrawer: React.FC<SupportingDocsDrawerProps> = ({
             )}
             {filtered.map((doc) => {
               const active = selected?.filename === doc.filename;
+              const fmt = resolveDocumentFormat(doc);
               return (
                 <button
                   key={doc.filename}
@@ -180,7 +196,7 @@ export const SupportingDocsDrawer: React.FC<SupportingDocsDrawerProps> = ({
                   onClick={() => setSelected(doc)}
                 >
                   <div className="doc-item-head">
-                    <span className="doc-kind-label">{DOC_TYPE_LABELS[doc.doc_type] ?? doc.doc_type}</span>
+                    <span className="doc-kind-label">{fmt.label}</span>
                     <span className="mono doc-author">{doc.authored_by}</span>
                   </div>
                   <div className="doc-item-title">{doc.title}</div>
@@ -197,7 +213,7 @@ export const SupportingDocsDrawer: React.FC<SupportingDocsDrawerProps> = ({
           </div>
 
           <div className="docs-preview">
-            {!selected ? (
+            {!selected || !selectedFormat ? (
               <div className="docs-empty">Select a document to preview its contents.</div>
             ) : (
               <>
@@ -208,14 +224,24 @@ export const SupportingDocsDrawer: React.FC<SupportingDocsDrawerProps> = ({
                       {selected.filename} · {selected.authored_by}
                     </div>
                   </div>
-                  <a
-                    className="btn btn-sm btn-primary"
-                    href={documentFileUrl(selected.filename)}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Open raw file
-                  </a>
+                  {selectedFormat.isDownloadOnly ? (
+                    <a
+                      className="btn btn-sm btn-primary"
+                      href={documentFileUrl(selected.filename)}
+                      download={selected.filename}
+                    >
+                      Download file
+                    </a>
+                  ) : (
+                    <a
+                      className="btn btn-sm btn-primary"
+                      href={documentFileUrl(selected.filename)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open raw file
+                    </a>
+                  )}
                 </div>
 
                 {(selected.equipment_tags.length > 0 || selected.work_request_ids.length > 0) && (
@@ -235,7 +261,7 @@ export const SupportingDocsDrawer: React.FC<SupportingDocsDrawerProps> = ({
                   </div>
                 )}
 
-                {selected.doc_type === "pdf" ? (
+                {selectedFormat.renderMode === "pdf" && (
                   <div className="docs-pdf-wrap">
                     <iframe
                       title={selected.title}
@@ -243,10 +269,82 @@ export const SupportingDocsDrawer: React.FC<SupportingDocsDrawerProps> = ({
                       className="docs-pdf-frame"
                     />
                   </div>
-                ) : (
+                )}
+
+                {selectedFormat.renderMode === "sandbox_html" && (
+                  <div className="docs-pdf-wrap">
+                    {rawLoading ? (
+                      <div className="docs-empty">Loading offline HTML snapshot...</div>
+                    ) : (
+                      <iframe
+                        title={`Sandboxed preview of ${selected.title}`}
+                        sandbox=""
+                        srcDoc={rawContent ?? selected.preview_text}
+                        className="docs-html-iframe"
+                      />
+                    )}
+                  </div>
+                )}
+
+                {selectedFormat.renderMode === "text" && (
                   <pre className="docs-raw-pre">
-                    {rawLoading ? "Loading file..." : rawContent ?? selected.preview_text}
+                    {rawLoading ? "Loading file..." : renderedPlainText}
                   </pre>
+                )}
+
+                {selectedFormat.renderMode === "office_summary" && (
+                  <div className="docs-office-card">
+                    <div className="docs-office-badge">{selectedFormat.label}</div>
+                    <h3 className="docs-office-title">{selected.title}</h3>
+                    <p className="docs-office-summary">{selected.summary}</p>
+                    <dl className="docs-office-meta">
+                      <div>
+                        <dt>Filename</dt>
+                        <dd className="mono">{selected.filename}</dd>
+                      </div>
+                      <div>
+                        <dt>Authored by</dt>
+                        <dd>{selected.authored_by}</dd>
+                      </div>
+                      <div>
+                        <dt>Category</dt>
+                        <dd>{selected.category}</dd>
+                      </div>
+                      {selected.timeline_stage && (
+                        <div>
+                          <dt>Timeline stage</dt>
+                          <dd>{selected.timeline_stage}</dd>
+                        </div>
+                      )}
+                      {selected.authored_at && (
+                        <div>
+                          <dt>Authored at</dt>
+                          <dd className="mono">{selected.authored_at}</dd>
+                        </div>
+                      )}
+                      {selected.sha256 && (
+                        <div>
+                          <dt>SHA-256</dt>
+                          <dd className="mono">{selected.sha256}</dd>
+                        </div>
+                      )}
+                    </dl>
+                    {selected.preview_text && (
+                      <div className="docs-office-excerpt">
+                        <div className="docs-office-excerpt-label">Indexed excerpt</div>
+                        <pre className="docs-office-excerpt-pre">{selected.preview_text}</pre>
+                      </div>
+                    )}
+                    <div className="docs-office-actions">
+                      <a
+                        className="btn btn-sm btn-primary"
+                        href={documentFileUrl(selected.filename)}
+                        download={selected.filename}
+                      >
+                        Download {selected.filename}
+                      </a>
+                    </div>
+                  </div>
                 )}
               </>
             )}

@@ -327,12 +327,27 @@ def create_app(
         if docs_root not in target.parents or not target.is_file():
             raise HTTPException(status_code=404, detail=f"Document {filename} missing on disk")
         ext = target.suffix.lower()
-        media = (
-            "application/pdf"
-            if ext == ".pdf"
-            else ("text/plain; charset=utf-8" if ext == ".eml" else ("text/csv; charset=utf-8" if ext == ".csv" else "text/plain; charset=utf-8"))
-        )
-        return FileResponse(target, media_type=media, headers={"Content-Disposition": f'inline; filename="{filename}"'})
+        media_map = {
+            ".pdf": ("application/pdf", "inline"),
+            ".eml": ("text/plain; charset=utf-8", "inline"),
+            ".csv": ("text/csv; charset=utf-8", "inline"),
+            ".vtt": ("text/vtt; charset=utf-8", "inline"),
+            ".json": ("application/json; charset=utf-8", "inline"),
+            ".html": ("text/html; charset=utf-8", "inline"),
+            ".htm": ("text/html; charset=utf-8", "inline"),
+            ".docx": ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "attachment"),
+            ".pptx": ("application/vnd.openxmlformats-officedocument.presentationml.presentation", "attachment"),
+            ".xlsx": ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "attachment"),
+        }
+        media, disposition = media_map.get(ext, ("application/octet-stream", "attachment"))
+        safe_disp_name = target.name.replace('"', "").replace("\r", "").replace("\n", "")
+        headers = {
+            "Content-Disposition": f'{disposition}; filename="{safe_disp_name}"',
+            "X-Content-Type-Options": "nosniff",
+        }
+        if ext in {".html", ".htm"}:
+            headers["Content-Security-Policy"] = "sandbox"
+        return FileResponse(target, media_type=media, headers=headers)
 
     # --- Plant Graph Endpoints (Phase 3) ---
 
