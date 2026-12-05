@@ -16,6 +16,8 @@ interface TelemetryEngineeringViewProps {
   onOpenPid: (sheetNo: string, tag: string) => void;
 }
 
+type TriState = "" | "yes" | "no";
+
 const MONTHS = [
   "T-12", "T-11", "T-10", "T-9", "T-8", "T-7", "T-6", "T-5", "T-4", "T-3", "T-2", "T-1", "T-0",
 ];
@@ -36,7 +38,14 @@ const STATUS_LABELS: Record<string, string> = {
   informational_alert: "Informational IOW",
   standard_exceedance: "Standard IOW",
   critical_exceedance: "Critical IOW",
+  no_data_as_of_cutoff: "No data at cutoff",
 };
+
+function triToBool(v: TriState): boolean | null {
+  if (v === "yes") return true;
+  if (v === "no") return false;
+  return null;
+}
 
 export function TelemetryEngineeringView({
   selectedTag,
@@ -46,91 +55,119 @@ export function TelemetryEngineeringView({
   onOpenPid,
 }: TelemetryEngineeringViewProps) {
   const [asOfMonth, setAsOfMonth] = useState<string>("T-0");
-  const [iowData, setIowData] = useState<TelemetryIowResponse | null>(null);
-  const [activeStreamTag, setActiveStreamTag] = useState<string>(selectedTag || "R-5102");
+  const [selectedAssetTag, setSelectedAssetTag] = useState<string>(selectedTag || "R-5102");
   const [workType, setWorkType] = useState<string>("");
-  const [isolation, setIsolation] = useState<IsolationVerifyResponse | null>(null);
-  const [assessment, setAssessment] = useState<EngineeringAssessResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
-  // Engineering / MOC screening controls
-  const [replacementInKind, setReplacementInKind] = useState<boolean>(true);
-  const [changesMetallurgy, setChangesMetallurgy] = useState<boolean>(false);
-  const [modifiesPsv, setModifiesPsv] = useState<boolean>(false);
-  const [changesEnvelope, setChangesEnvelope] = useState<boolean>(false);
-  const [tempRepairExt, setTempRepairExt] = useState<boolean>(false);
+  const [iowData, setIowData] = useState<TelemetryIowResponse | null>(null);
+  const [iowLoading, setIowLoading] = useState<boolean>(true);
+  const [iowError, setIowError] = useState<string | null>(null);
+
+  const [isolation, setIsolation] = useState<IsolationVerifyResponse | null>(null);
+  const [isolationLoading, setIsolationLoading] = useState<boolean>(true);
+  const [isolationError, setIsolationError] = useState<string | null>(null);
+
+  const [assessment, setAssessment] = useState<EngineeringAssessResponse | null>(null);
+  const [assessmentLoading, setAssessmentLoading] = useState<boolean>(true);
+  const [assessmentError, setAssessmentError] = useState<string | null>(null);
+
+  // Explicit tri-state MOC screening inputs (never auto-pass Replacement-in-Kind when unanswered)
+  const [replacementInKind, setReplacementInKind] = useState<TriState>("");
+  const [changesMetallurgy, setChangesMetallurgy] = useState<TriState>("");
+  const [modifiesPsv, setModifiesPsv] = useState<TriState>("");
+  const [changesEnvelope, setChangesEnvelope] = useState<TriState>("");
+  const [tempRepairExt, setTempRepairExt] = useState<TriState>("");
 
   useEffect(() => {
     let active = true;
+    setIowLoading(true);
+    setIowError(null);
     twinApi
       .telemetryIow(asOfMonth)
       .then((res) => {
         if (!active) return;
         setIowData(res);
-        setError(null);
-        const hasTag = res.streams.some((s) => s.equipment_tag === activeStreamTag);
-        if (!hasTag && res.streams.length > 0) {
-          setActiveStreamTag(res.streams[0].equipment_tag);
-        }
+        setIowLoading(false);
       })
       .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : "Failed to load OT telemetry");
+        if (!active) return;
+        setIowData(null);
+        setIowLoading(false);
+        setIowError(err instanceof Error ? err.message : "Failed to load OT telemetry");
       });
     return () => {
       active = false;
     };
   }, [asOfMonth]);
 
-  const activeStream = useMemo(() => {
-    if (!iowData) return null;
-    return (
-      iowData.streams.find((s) => s.equipment_tag === activeStreamTag) ||
-      iowData.streams[0] ||
-      null
-    );
-  }, [iowData, activeStreamTag]);
+  // Only show OT data when response cutoff strictly matches the selected cutoff control
+  const syncedIow = iowData && iowData.as_of_month === asOfMonth ? iowData : null;
 
-  const inspectTag = activeStream?.equipment_tag || selectedTag || "R-5102";
+  // Look up OT stream strictly for selectedAssetTag (never silently substituting a different asset)
+  const activeStream = useMemo(() => {
+    if (!syncedIow) return null;
+    return syncedIow.streams.find((s) => s.equipment_tag === selectedAssetTag) || null;
+  }, [syncedIow, selectedAssetTag]);
 
   useEffect(() => {
     let active = true;
+    setIsolationLoading(true);
+    setIsolationError(null);
     twinApi
-      .verifyIsolation(inspectTag, workType || undefined)
+      .verifyIsolation(selectedAssetTag, workType || undefined)
       .then((res) => {
-        if (active) setIsolation(res);
+        if (!active) return;
+        setIsolation(res);
+        setIsolationLoading(false);
       })
-      .catch(() => {
-        if (active) setIsolation(null);
+      .catch((err: unknown) => {
+        if (!active) return;
+        setIsolation(null);
+        setIsolationLoading(false);
+        setIsolationError(err instanceof Error ? err.message : "Failed to verify isolation");
       });
     return () => {
       active = false;
     };
-  }, [inspectTag, workType]);
+  }, [selectedAssetTag, workType]);
+
+  const syncedIsolation =
+    isolation &&
+    isolation.equipment_tag === selectedAssetTag &&
+    (!workType || isolation.work_type === workType)
+      ? isolation
+      : null;
 
   useEffect(() => {
     let active = true;
+    setAssessmentLoading(true);
+    setAssessmentError(null);
     twinApi
       .assessEngineering({
-        equipment_tag: inspectTag,
+        equipment_tag: selectedAssetTag,
         proposed_deferral_cycle: "TAR-5A-2032",
-        replacement_in_kind: replacementInKind,
-        changes_metallurgy: changesMetallurgy,
-        modifies_psv_or_safety_device: modifiesPsv,
-        changes_operating_envelope: changesEnvelope,
-        temporary_repair_extension: tempRepairExt,
+        replacement_in_kind: triToBool(replacementInKind),
+        changes_metallurgy: triToBool(changesMetallurgy),
+        modifies_psv_or_safety_device: triToBool(modifiesPsv),
+        changes_operating_envelope: triToBool(changesEnvelope),
+        temporary_repair_extension: triToBool(tempRepairExt),
         as_of_month: asOfMonth,
       })
       .then((res) => {
-        if (active) setAssessment(res);
+        if (!active) return;
+        setAssessment(res);
+        setAssessmentLoading(false);
       })
-      .catch(() => {
-        if (active) setAssessment(null);
+      .catch((err: unknown) => {
+        if (!active) return;
+        setAssessment(null);
+        setAssessmentLoading(false);
+        setAssessmentError(err instanceof Error ? err.message : "Failed to run engineering assessment");
       });
     return () => {
       active = false;
     };
   }, [
-    inspectTag,
+    selectedAssetTag,
     replacementInKind,
     changesMetallurgy,
     modifiesPsv,
@@ -139,8 +176,15 @@ export function TelemetryEngineeringView({
     asOfMonth,
   ]);
 
+  const syncedAssessment =
+    assessment &&
+    assessment.engineering_basis.equipment_tag === selectedAssetTag &&
+    assessment.engineering_basis.as_of_month === asOfMonth
+      ? assessment
+      : null;
+
   const trendChartData = useMemo(() => {
-    if (!activeStream) return [];
+    if (!activeStream || activeStream.points.length === 0) return [];
     const xs = activeStream.points.map((p) => p.month_label);
     const ys = activeStream.points.map((p) => p.value);
     const { informational, standard, critical } = activeStream.limits;
@@ -209,7 +253,7 @@ export function TelemetryEngineeringView({
   }, [activeStream]);
 
   const excursionChartData = useMemo(() => {
-    if (!activeStream) return [];
+    if (!activeStream || activeStream.points.length === 0) return [];
     const xs = activeStream.points.map((p) => p.month_label);
     return [
       {
@@ -247,7 +291,7 @@ export function TelemetryEngineeringView({
         <div>
           <h2>OT telemetry, API RP 584 IOW drift, and engineering checks</h2>
           <p className="wave-a-sub">
-            {iowData?.safety_boundary_note ||
+            {syncedIow?.safety_boundary_note ||
               "Operating context rooted in Pearland Petroleum Corporation WM-3 physics and DEXPI plant connectivity."}
           </p>
         </div>
@@ -272,22 +316,22 @@ export function TelemetryEngineeringView({
             <span>Monitored asset</span>
             <select
               aria-label="Monitored asset"
-              value={inspectTag}
+              value={selectedAssetTag}
               onChange={(e) => {
-                setActiveStreamTag(e.target.value);
+                setSelectedAssetTag(e.target.value);
                 onSelectTag(e.target.value);
               }}
             >
-              {(iowData?.streams || []).map((s) => (
+              {(syncedIow?.streams || []).map((s) => (
                 <option key={s.stream_id} value={s.equipment_tag}>
                   {s.equipment_tag} ({s.instrument_tag})
                 </option>
               ))}
               {equipment
-                .filter((eq) => !(iowData?.streams || []).some((s) => s.equipment_tag === eq.tag))
+                .filter((eq) => !(syncedIow?.streams || []).some((s) => s.equipment_tag === eq.tag))
                 .map((eq) => (
                   <option key={eq.tag} value={eq.tag}>
-                    {eq.tag} ({eq.equipment_class})
+                    {eq.tag} ({eq.equipment_class}, no OT stream)
                   </option>
                 ))}
             </select>
@@ -295,48 +339,52 @@ export function TelemetryEngineeringView({
         </div>
       </div>
 
-      {error && (
+      {iowError && (
         <div className="notice err" role="alert">
-          {error}
+          {iowError}
         </div>
       )}
 
-      {iowData && (
+      {iowLoading && !syncedIow && (
+        <div className="wave-a-panel">Loading Unit 5A OT telemetry as of {asOfMonth}...</div>
+      )}
+
+      {syncedIow && (
         <div className="wave-a-metrics" aria-label="Operating context summary">
           <div className="wave-a-metric">
             <span className="wave-a-metric-label">Source mode</span>
             <strong className="wave-a-metric-val">
-              {iowData.envelope.data_mode === "ppc_live" ? "PPC live" : "PPC unit5a-v2 projection"}
+              {syncedIow.envelope.data_mode === "ppc_live" ? "PPC live" : "PPC unit5a-v2 projection"}
             </strong>
           </div>
           <div className="wave-a-metric">
-            <span className="wave-a-metric-label">Critical IOW assets</span>
+            <span className="wave-a-metric-label">Critical IOW assets ({syncedIow.as_of_month})</span>
             <strong className="wave-a-metric-val tabular-nums">
-              {iowData.summary.critical_exceedance_count}
+              {syncedIow.summary.critical_exceedance_count}
             </strong>
           </div>
           <div className="wave-a-metric">
-            <span className="wave-a-metric-label">Standard IOW assets</span>
+            <span className="wave-a-metric-label">Standard IOW assets ({syncedIow.as_of_month})</span>
             <strong className="wave-a-metric-val tabular-nums">
-              {iowData.summary.standard_exceedance_count}
+              {syncedIow.summary.standard_exceedance_count}
             </strong>
           </div>
           <div className="wave-a-metric">
             <span className="wave-a-metric-label">HOIS-RP-103 NII candidates</span>
             <strong className="wave-a-metric-val tabular-nums">
-              {iowData.summary.nii_candidate_count}
+              {syncedIow.summary.nii_candidate_count}
             </strong>
           </div>
           <div className="wave-a-metric">
-            <span className="wave-a-metric-label">Total excursion hours ({asOfMonth})</span>
+            <span className="wave-a-metric-label">Total excursion hours ({syncedIow.as_of_month})</span>
             <strong className="wave-a-metric-val tabular-nums">
-              {iowData.summary.total_excursion_hours_as_of} h
+              {syncedIow.summary.total_excursion_hours_as_of} h
             </strong>
           </div>
         </div>
       )}
 
-      {activeStream && (
+      {syncedIow && activeStream && activeStream.points.length > 0 && (
         <div className="wave-a-charts-grid">
           <div className="wave-a-panel">
             <PlotlyChart
@@ -360,34 +408,47 @@ export function TelemetryEngineeringView({
               theme={theme}
             />
             <p className="wave-a-footnote">
-              Current status ({asOfMonth}): {STATUS_LABELS[activeStream.latest_iow_status_as_of] || activeStream.latest_iow_status_as_of}, {activeStream.latest_value_as_of} {activeStream.unit}, {activeStream.cumulative_excursion_hours_as_of} cumulative excursion hours.
+              Current status ({syncedIow.as_of_month}):{" "}
+              {STATUS_LABELS[activeStream.latest_iow_status_as_of] || activeStream.latest_iow_status_as_of},{" "}
+              {activeStream.latest_value_as_of} {activeStream.unit},{" "}
+              {activeStream.cumulative_excursion_hours_as_of} cumulative excursion hours.
             </p>
           </div>
         </div>
       )}
 
-      {iowData && (
+      {syncedIow && !activeStream && (
         <div className="wave-a-panel">
-          <h3>Monitored Unit 5A streams and HOIS-RP-103 NII screening</h3>
+          <h3>OT historian stream ({selectedAssetTag})</h3>
+          <p className="wave-a-footnote">
+            No API RP 584 IOW historian stream is mapped to {selectedAssetTag} in `unit5a-v2/ot/`. Isolation and
+            engineering checks below still evaluate {selectedAssetTag} directly.
+          </p>
+        </div>
+      )}
+
+      {syncedIow && (
+        <div className="wave-a-panel">
+          <h3>Monitored Unit 5A streams and HOIS-RP-103 NII screening ({syncedIow.as_of_month})</h3>
           <div className="wave-a-table-wrap">
             <table className="wave-a-table">
               <thead>
                 <tr>
                   <th>Equipment</th>
                   <th>Instrument</th>
-                  <th>Latest ({asOfMonth})</th>
+                  <th>Latest ({syncedIow.as_of_month})</th>
                   <th>IOW status</th>
                   <th>Excursion hours</th>
                   <th>NII candidate</th>
                 </tr>
               </thead>
               <tbody>
-                {iowData.streams.map((s) => (
+                {syncedIow.streams.map((s) => (
                   <tr
                     key={s.stream_id}
-                    className={s.equipment_tag === inspectTag ? "is-selected-row" : ""}
+                    className={s.equipment_tag === selectedAssetTag ? "is-selected-row" : ""}
                     onClick={() => {
-                      setActiveStreamTag(s.equipment_tag);
+                      setSelectedAssetTag(s.equipment_tag);
                       onSelectTag(s.equipment_tag);
                     }}
                   >
@@ -396,7 +457,7 @@ export function TelemetryEngineeringView({
                     </td>
                     <td>{s.instrument_tag}</td>
                     <td className="tabular-nums">
-                      {s.latest_value_as_of} {s.unit}
+                      {s.latest_value_as_of !== null ? `${s.latest_value_as_of} ${s.unit}` : "No data"}
                     </td>
                     <td>{STATUS_LABELS[s.latest_iow_status_as_of] || s.latest_iow_status_as_of}</td>
                     <td className="tabular-nums">{s.cumulative_excursion_hours_as_of} h</td>
@@ -412,7 +473,7 @@ export function TelemetryEngineeringView({
       <div className="wave-a-split-grid">
         <div className="wave-a-panel">
           <div className="wave-a-panel-head">
-            <h3>Positive-isolation check and child-scope cascade ({inspectTag})</h3>
+            <h3>Positive-isolation check and child-scope cascade ({selectedAssetTag})</h3>
             <select
               aria-label="Work type for child-scope cascade"
               value={workType}
@@ -426,152 +487,236 @@ export function TelemetryEngineeringView({
             </select>
           </div>
 
-          {isolation && (
+          {isolationError && (
+            <div className="notice err" role="alert">
+              {isolationError}
+            </div>
+          )}
+          {isolationLoading && !syncedIsolation && (
+            <p className="wave-a-footnote">Checking DEXPI isolation graph for {selectedAssetTag}...</p>
+          )}
+
+          {syncedIsolation && (
             <>
               <p className="wave-a-advisory-box">
-                <strong>Advisory label:</strong> {isolation.safety_advisory_label}. {isolation.advisory_note}
+                <strong>Advisory label:</strong> {syncedIsolation.safety_advisory_label} (closure:{" "}
+                {syncedIsolation.closure_status.replaceAll("_", " ")}). {syncedIsolation.advisory_note}
               </p>
               <div className="wave-a-kv-row">
                 <span>
                   Candidate envelopes:{" "}
-                  <strong>{isolation.candidate_envelopes.join(", ") || "None (utility driver)"}</strong>
+                  <strong>{syncedIsolation.candidate_envelopes.join(", ") || "None (utility driver)"}</strong>
                 </span>
                 <span className="tabular-nums">
-                  Boundary valves: <strong>{isolation.boundary_valve_count}</strong>
+                  Boundary valves: <strong>{syncedIsolation.boundary_valve_count}</strong>
                 </span>
                 <span className="tabular-nums">
-                  Protected PSVs: <strong>{isolation.protected_relief_valves.length}</strong>
+                  Protected PSVs: <strong>{syncedIsolation.protected_relief_valves.length}</strong>
                 </span>
-                {isolation.sheet && (
+                {syncedIsolation.sheet && (
                   <button
                     type="button"
                     className="btn-subtle"
-                    onClick={() => onOpenPid(isolation.sheet, isolation.equipment_tag)}
+                    onClick={() => onOpenPid(syncedIsolation.sheet, syncedIsolation.equipment_tag)}
                   >
-                    Open {isolation.sheet}
+                    Open {syncedIsolation.sheet}
                   </button>
                 )}
               </div>
 
-              {isolation.protected_relief_valves.length > 0 && (
+              {syncedIsolation.protected_relief_valves.length > 0 && (
                 <div className="wave-a-psv-list">
-                  <strong>PSV relief-path checks (:ReliefValve PROTECTS):</strong>
-                  <ul>
-                    {isolation.protected_relief_valves.slice(0, 6).map((p) => (
-                      <li key={p.psv_tag}>
-                        <strong>{p.psv_tag}</strong> protects {p.protects_tag}
-                        {p.set_pressure_barg ? ` (${p.set_pressure_barg} barg)` : ""}: {p.isolation_check}
-                      </li>
-                    ))}
-                  </ul>
+                  <strong>
+                    All {syncedIsolation.protected_relief_valves.length} PSV relief-path checks (:ReliefValve PROTECTS,{" "}
+                    selected asset first):
+                  </strong>
+                  <div className="wave-a-psv-scroll">
+                    <table className="wave-a-table">
+                      <thead>
+                        <tr>
+                          <th>PSV</th>
+                          <th>Protects</th>
+                          <th>Set (barg)</th>
+                          <th>Evidence</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {syncedIsolation.protected_relief_valves.map((p) => (
+                          <tr
+                            key={`${p.psv_tag}-${p.protects_tag}`}
+                            className={p.protects_selected_equipment ? "is-selected-row" : ""}
+                          >
+                            <td>
+                              <strong>{p.psv_tag}</strong>
+                            </td>
+                            <td>
+                              {p.protects_tag}
+                              {p.protects_selected_equipment ? " (selected)" : ""}
+                            </td>
+                            <td className="tabular-nums">{p.set_pressure_barg ?? "n/a"}</td>
+                            <td>{p.relief_path_evidence.replaceAll("_", " ")}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               )}
 
               <h4>
-                Child-scope cascade ({isolation.work_type.replaceAll("_", " ")},{" "}
-                <span className="tabular-nums">{isolation.child_scope_cascade.total_cascade_hours} h</span> total)
+                Child-scope cascade ({syncedIsolation.work_type.replaceAll("_", " ")},{" "}
+                <span className="tabular-nums">
+                  {syncedIsolation.child_scope_cascade.total_cascade_hours} h
+                </span>{" "}
+                total)
               </h4>
-              <table className="wave-a-table">
-                <thead>
-                  <tr>
-                    <th>Category</th>
-                    <th>Craft</th>
-                    <th>Est. hours</th>
-                    <th>Scope detail</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {isolation.child_scope_cascade.tasks.map((t) => (
-                    <tr key={t.category}>
-                      <td>{t.category.replaceAll("_", " ")}</td>
-                      <td>{t.craft}</td>
-                      <td className="tabular-nums">{t.estimated_hours} h</td>
-                      <td>{t.summary}</td>
+              {syncedIsolation.child_scope_cascade.withheld ? (
+                <p className="wave-a-advisory-box">{syncedIsolation.child_scope_cascade.reason}</p>
+              ) : (
+                <table className="wave-a-table">
+                  <thead>
+                    <tr>
+                      <th>Category</th>
+                      <th>Craft</th>
+                      <th>Est. hours</th>
+                      <th>Scope detail</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {syncedIsolation.child_scope_cascade.tasks.map((t) => (
+                      <tr key={t.category}>
+                        <td>{t.category.replaceAll("_", " ")}</td>
+                        <td>{t.craft}</td>
+                        <td className="tabular-nums">{t.estimated_hours} h</td>
+                        <td>{t.summary}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </>
           )}
         </div>
 
         <div className="wave-a-panel">
-          <h3>Engineering basis, deferral assessment, and OSHA 1910.119(l) MOC</h3>
-          <div className="wave-a-checkbox-grid">
-            <label>
-              <input
-                type="checkbox"
-                checked={replacementInKind}
-                onChange={(e) => setReplacementInKind(e.target.checked)}
-              />
-              Replacement-in-kind (RIK)
+          <h3>Engineering basis, deferral assessment, and OSHA 1910.119(l) MOC ({selectedAssetTag})</h3>
+          <div className="wave-a-moc-grid">
+            <label className="wave-a-field">
+              <span>Replacement-in-kind (RIK)</span>
+              <select
+                aria-label="Replacement-in-kind (RIK)"
+                value={replacementInKind}
+                onChange={(e) => setReplacementInKind(e.target.value as TriState)}
+              >
+                <option value="">Unanswered</option>
+                <option value="yes">Yes</option>
+                <option value="no">No</option>
+              </select>
             </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={changesMetallurgy}
-                onChange={(e) => setChangesMetallurgy(e.target.checked)}
-              />
-              Metallurgy or material change
+            <label className="wave-a-field">
+              <span>Metallurgy or material change</span>
+              <select
+                aria-label="Metallurgy or material change"
+                value={changesMetallurgy}
+                onChange={(e) => setChangesMetallurgy(e.target.value as TriState)}
+              >
+                <option value="">Unanswered</option>
+                <option value="no">No</option>
+                <option value="yes">Yes</option>
+              </select>
             </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={modifiesPsv}
-                onChange={(e) => setModifiesPsv(e.target.checked)}
-              />
-              Modifies PSV or safety device
+            <label className="wave-a-field">
+              <span>Modifies PSV or safety device</span>
+              <select
+                aria-label="Modifies PSV or safety device"
+                value={modifiesPsv}
+                onChange={(e) => setModifiesPsv(e.target.value as TriState)}
+              >
+                <option value="">Unanswered</option>
+                <option value="no">No</option>
+                <option value="yes">Yes</option>
+              </select>
             </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={changesEnvelope}
-                onChange={(e) => setChangesEnvelope(e.target.checked)}
-              />
-              Changes operating envelope
+            <label className="wave-a-field">
+              <span>Changes operating envelope</span>
+              <select
+                aria-label="Changes operating envelope"
+                value={changesEnvelope}
+                onChange={(e) => setChangesEnvelope(e.target.value as TriState)}
+              >
+                <option value="">Unanswered</option>
+                <option value="no">No</option>
+                <option value="yes">Yes</option>
+              </select>
             </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={tempRepairExt}
-                onChange={(e) => setTempRepairExt(e.target.checked)}
-              />
-              Extends temporary repair
+            <label className="wave-a-field">
+              <span>Extends temporary repair</span>
+              <select
+                aria-label="Extends temporary repair"
+                value={tempRepairExt}
+                onChange={(e) => setTempRepairExt(e.target.value as TriState)}
+              >
+                <option value="">Unanswered</option>
+                <option value="no">No</option>
+                <option value="yes">Yes</option>
+              </select>
             </label>
           </div>
 
-          {assessment && (
+          {assessmentError && (
+            <div className="notice err" role="alert">
+              {assessmentError}
+            </div>
+          )}
+          {assessmentLoading && !syncedAssessment && (
+            <p className="wave-a-footnote">Evaluating engineering basis for {selectedAssetTag}...</p>
+          )}
+
+          {syncedAssessment && (
             <div className="wave-a-assessment">
-              <div className="wave-a-assess-block">
-                <h4>Deferral disposition ({assessment.deferral_assessment.proposed_deferral_cycle})</h4>
-                <p>
-                  <strong>{assessment.deferral_assessment.disposition.replaceAll("_", " ")}</strong>
+              {syncedAssessment.engineering_basis.active_temporary_repairs.length > 0 && (
+                <p className="wave-a-advisory-box">
+                  <strong>Open temporary repair detected on register:</strong>{" "}
+                  {syncedAssessment.engineering_basis.active_temporary_repairs.length} active record(s) on{" "}
+                  {selectedAssetTag}.
                 </p>
-                <p>{assessment.deferral_assessment.rationale}</p>
+              )}
+
+              <div className="wave-a-assess-block">
+                <h4>Deferral disposition ({syncedAssessment.deferral_assessment.proposed_deferral_cycle})</h4>
+                <p>
+                  <strong>{syncedAssessment.deferral_assessment.disposition.replaceAll("_", " ")}</strong>
+                </p>
+                <p>{syncedAssessment.deferral_assessment.rationale}</p>
                 <p className="wave-a-footnote">
-                  Required human sign-off roles: {assessment.deferral_assessment.required_signoff_roles.join(", ")}.
+                  Required human sign-off roles:{" "}
+                  {syncedAssessment.deferral_assessment.required_signoff_roles.join(", ")}.
                 </p>
               </div>
 
               <div className="wave-a-assess-block">
-                <h4>{assessment.moc_screening.regulation_ref} screening</h4>
+                <h4>{syncedAssessment.moc_screening.regulation_ref} screening</h4>
                 <p>
                   <strong>
-                    {assessment.moc_screening.moc_required ? "MOC required" : "No MOC trigger detected"}
+                    {syncedAssessment.moc_screening.moc_required === true
+                      ? "MOC required"
+                      : syncedAssessment.moc_screening.moc_required === false
+                        ? "Replacement-in-Kind screened"
+                        : "Incomplete screening (inputs required)"}
                   </strong>{" "}
-                  (routes to {assessment.moc_screening.routing_role})
+                  (routes to {syncedAssessment.moc_screening.routing_role})
                 </p>
-                <p>{assessment.moc_screening.screening_summary}</p>
-                {assessment.moc_screening.triggers.length > 0 && (
+                <p>{syncedAssessment.moc_screening.screening_summary}</p>
+                {syncedAssessment.moc_screening.triggers.length > 0 && (
                   <ul>
-                    {assessment.moc_screening.triggers.map((tr) => (
+                    {syncedAssessment.moc_screening.triggers.map((tr) => (
                       <li key={tr}>{tr}</li>
                     ))}
                   </ul>
                 )}
               </div>
 
-              <p className="wave-a-footnote">{assessment.human_authority_note}</p>
+              <p className="wave-a-footnote">{syncedAssessment.human_authority_note}</p>
             </div>
           )}
         </div>

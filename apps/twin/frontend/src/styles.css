@@ -2535,3 +2535,18 @@ input.explore-input {
   padding: 0;
   font-size: 0.85rem;
 }
+
+.wave-a-psv-scroll {
+  max-height: 220px;
+  overflow-y: auto;
+  margin-top: 0.4rem;
+  border: 1px solid var(--border-subtle, rgba(15, 23, 42, 0.1));
+  border-radius: 6px;
+}
+
+.wave-a-moc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0.65rem;
+  margin-bottom: 0.9rem;
+}

@@ -991,6 +991,7 @@ def create_app(
                 payload=payload,
                 plant_store=store,
                 ot_client=ot_client,
+                scope_items=sync_engine.list_scope_items("EX-DEMO"),
             )
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc

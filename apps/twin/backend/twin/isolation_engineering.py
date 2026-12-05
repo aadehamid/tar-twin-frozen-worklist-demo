@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from twin.asset_context import list_temporary_repairs
 from twin.telemetry_iow import OtHistorianClient, VALID_MONTH_LABELS
 
 WorkTypeKey = Literal[
@@ -22,7 +23,6 @@ WorkTypeKey = Literal[
 
 SAFETY_ADVISORY_LABEL = "graph-derived candidate isolation envelope"
 
-# Deterministic child-scope cascade norms (base craft hours per category by work type)
 _CASCADE_NORMS: dict[str, dict[str, tuple[str, float, str]]] = {
     "catalyst_reload": {
         "scaffold": ("scaffolder", 96.0, "Multi-level reactor head and manway access deck"),
@@ -84,16 +84,22 @@ _CASCADE_NORMS: dict[str, dict[str, tuple[str, float, str]]] = {
 
 
 class EngineeringAssessRequest(BaseModel):
+    """Engineering basis, deferral, and OSHA 1910.119(l) MOC screening inputs.
+
+    The five MOC screening flags default to None so omitted inputs never produce an
+    automatic Replacement-in-Kind pass.
+    """
+
     model_config = ConfigDict(extra="forbid")
 
     equipment_tag: str = Field(min_length=2, max_length=32)
     request_id: str | None = Field(default=None, max_length=40)
     proposed_deferral_cycle: str = Field(default="TAR-5A-2032", max_length=32)
-    replacement_in_kind: bool = True
-    changes_metallurgy: bool = False
-    modifies_psv_or_safety_device: bool = False
-    changes_operating_envelope: bool = False
-    temporary_repair_extension: bool = False
+    replacement_in_kind: bool | None = None
+    changes_metallurgy: bool | None = None
+    modifies_psv_or_safety_device: bool | None = None
+    changes_operating_envelope: bool | None = None
+    temporary_repair_extension: bool | None = None
     as_of_month: str = Field(default="T-0", max_length=8)
 
 
@@ -110,6 +116,26 @@ def _infer_work_type(equipment_class: str) -> WorkTypeKey:
     return mapping.get(equipment_class, "general_mechanical")
 
 
+def _extract_graph_protects_links(plant_store: Any) -> dict[str, set[str]]:
+    """Read `:ReliefValve -[:PROTECTS]-> :Equipment` pairs directly from the loaded plant graph when available."""
+    plant_dict = getattr(plant_store, "_plant", None)
+    if not isinstance(plant_dict, dict):
+        return {}
+    by_key = {n["key"]: n for n in plant_dict.get("nodes", [])}
+    links: dict[str, set[str]] = {}
+    for rel in plant_dict.get("rels", []):
+        if rel.get("type") != "PROTECTS":
+            continue
+        src = by_key.get(rel.get("from"))
+        dst = by_key.get(rel.get("to"))
+        if src and dst and "ReliefValve" in src.get("labels", []):
+            psv_tag = src.get("props", {}).get("tag")
+            eq_tag = dst.get("props", {}).get("tag")
+            if psv_tag and eq_tag:
+                links.setdefault(str(psv_tag), set()).add(str(eq_tag))
+    return links
+
+
 def verify_positive_isolation(
     *,
     equipment_tag: str,
@@ -117,7 +143,7 @@ def verify_positive_isolation(
     data_dir: Path,
     work_type: WorkTypeKey | None = None,
 ) -> dict[str, Any]:
-    """Derive candidate isolation envelope, PSV relief path checks, and child-scope cascade from DEXPI topology."""
+    """Derive candidate isolation envelope, graph closure check, PSV PROTECTS links, and child-scope cascade."""
     eq = plant_store.get_equipment(equipment_tag)
     if eq is None:
         raise KeyError(f"Unknown Unit 5A equipment tag: {equipment_tag}")
@@ -135,50 +161,125 @@ def verify_positive_isolation(
         tag for env in matching_envs for tag in env.get("equipment_tags", [])
     } or {equipment_tag}
 
-    # Check :ReliefValve PROTECTS links from canonical DEXPI/equipment-master PSV registry
-    protected_psvs: list[dict[str, Any]] = []
-    for psv in master.get("psvs", []):
-        target_eq = psv.get("protects_tag") or psv.get("parent_tag")
-        if target_eq in enveloped_equipment:
-            protected_psvs.append(
-                {
-                    "psv_tag": psv["tag"],
-                    "protects_tag": target_eq,
-                    "set_pressure_barg": psv.get("set_pressure_barg"),
-                    "sheet": psv.get("sheet"),
-                    "isolation_check": (
-                        "Verify relief path stays unblocked while pressurized; isolate only after full depressurization "
-                        "and Area Operations Authority LOTO sign-off."
-                    ),
-                }
-            )
-
-    effective_work_type: WorkTypeKey = work_type or _infer_work_type(str(eq.get("equipment_class", "")))
-    norms = _CASCADE_NORMS[effective_work_type]
-    valve_scale = max(1, min(len(boundary_valves), 24)) if boundary_valves else 1
-
-    cascade_tasks: list[dict[str, Any]] = []
-    for category, (craft, base_hours, summary) in norms.items():
-        hours = round(base_hours * (valve_scale * 0.25 if category == "blinding" else 1.0), 1)
-        cascade_tasks.append(
+    # Evaluate explicit graph closure and leaked_targets for every matching envelope
+    envelope_closures: list[dict[str, Any]] = []
+    closure_failed = False
+    for env in sorted(matching_envs, key=lambda e: str(e.get("id", ""))):
+        is_closed = bool(env.get("closed", False))
+        leaked = list(env.get("leaked_targets", []) or [])
+        if (not is_closed) or bool(leaked):
+            closure_failed = True
+        envelope_closures.append(
             {
-                "category": category,
-                "craft": craft,
-                "estimated_hours": hours,
-                "summary": summary,
+                "envelope_id": env["id"],
+                "closed": is_closed,
+                "leaked_targets": leaked,
+                "boundary_valve_count": len(env.get("boundary_valves", [])),
             }
         )
 
-    non_envelope_note = (
-        "Non-hydrocarbon steam/utility driver outside hydrocarbon process isolation envelopes; "
-        "apply electrical/mechanical steam-header LOTO with Area Operations Authority."
-        if not candidate_env_ids
-        else (
+    if not matching_envs:
+        closure_status = "no_hydrocarbon_envelope"
+    elif closure_failed:
+        closure_status = "closure_failed"
+    else:
+        closure_status = "graph_closed"
+
+    # Extract :ReliefValve PROTECTS edges from loaded plant graph, enriched with set pressure/sheet from master
+    graph_protects = _extract_graph_protects_links(plant_store)
+    master_psv_by_tag = {p["tag"]: p for p in master.get("psvs", [])}
+    protected_psvs: list[dict[str, Any]] = []
+
+    if graph_protects:
+        for psv_tag, targets in sorted(graph_protects.items()):
+            for target_eq in sorted(targets):
+                if target_eq in enveloped_equipment:
+                    meta = master_psv_by_tag.get(psv_tag, {})
+                    protected_psvs.append(
+                        {
+                            "psv_tag": psv_tag,
+                            "protects_tag": target_eq,
+                            "protects_selected_equipment": target_eq == equipment_tag,
+                            "set_pressure_barg": meta.get("set_pressure_barg"),
+                            "sheet": meta.get("sheet"),
+                            "relief_path_evidence": "graph_protects_link",
+                            "isolation_check": (
+                                "Graph :ReliefValve PROTECTS link found; verify relief path stays unblocked while "
+                                "pressurized and isolate only under Area Operations Authority LOTO sign-off."
+                            ),
+                        }
+                    )
+    else:
+        for psv in master.get("psvs", []):
+            target_eq = psv.get("protects_tag") or psv.get("parent_tag")
+            if target_eq in enveloped_equipment:
+                protected_psvs.append(
+                    {
+                        "psv_tag": psv["tag"],
+                        "protects_tag": target_eq,
+                        "protects_selected_equipment": target_eq == equipment_tag,
+                        "set_pressure_barg": psv.get("set_pressure_barg"),
+                        "sheet": psv.get("sheet"),
+                        "relief_path_evidence": "unknown_graph_connectivity_master_only",
+                        "isolation_check": (
+                            "Master registry lists PSV protection, but graph connectivity was not queried; "
+                            "treat relief-path status as unknown until field P&ID verification."
+                        ),
+                    }
+                )
+
+    # Sort so PSVs protecting the selected equipment appear first, then by tag
+    protected_psvs.sort(key=lambda r: (not r["protects_selected_equipment"], r["protects_tag"], r["psv_tag"]))
+
+    effective_work_type: WorkTypeKey = work_type or _infer_work_type(str(eq.get("equipment_class", "")))
+
+    if closure_failed:
+        child_scope_cascade: dict[str, Any] = {
+            "withheld": True,
+            "reason": (
+                "Graph envelope closure failed or reported leaked targets; resolve unclosed boundary paths "
+                "with Area Operations Authority before using automated blinding and child-scope estimates."
+            ),
+            "total_cascade_hours": 0.0,
+            "tasks": [],
+        }
+    else:
+        norms = _CASCADE_NORMS[effective_work_type]
+        valve_scale = max(1, min(len(boundary_valves), 24)) if boundary_valves else 1
+        cascade_tasks: list[dict[str, Any]] = []
+        for category, (craft, base_hours, summary) in norms.items():
+            hours = round(base_hours * (valve_scale * 0.25 if category == "blinding" else 1.0), 1)
+            cascade_tasks.append(
+                {
+                    "category": category,
+                    "craft": craft,
+                    "estimated_hours": hours,
+                    "summary": summary,
+                }
+            )
+        child_scope_cascade = {
+            "withheld": False,
+            "reason": None,
+            "total_cascade_hours": round(sum(t["estimated_hours"] for t in cascade_tasks), 1),
+            "tasks": cascade_tasks,
+        }
+
+    if not candidate_env_ids:
+        advisory_note = (
+            "Non-hydrocarbon steam/utility driver outside hydrocarbon process isolation envelopes; "
+            "apply electrical/mechanical steam-header LOTO with Area Operations Authority."
+        )
+    elif closure_failed:
+        advisory_note = (
+            "Graph closure check FAILED on one or more candidate isolation envelopes (open path or leaked targets). "
+            "Child-scope cascade estimates are withheld pending Area Operations Authority boundary resolution."
+        )
+    else:
+        advisory_note = (
             "Candidate isolation boundary derived from DEXPI connectivity. "
             "Requires Area Operations Authority physical field verification, blind-list check, "
             "and formal site LOTO/PTW authorization before line breaking."
         )
-    )
 
     return {
         "equipment_tag": equipment_tag,
@@ -188,7 +289,9 @@ def verify_positive_isolation(
         "sheet": eq.get("sheet", ""),
         "safety_advisory_label": SAFETY_ADVISORY_LABEL,
         "human_authority_role": "Area Operations Authority",
-        "advisory_note": non_envelope_note,
+        "advisory_note": advisory_note,
+        "closure_status": closure_status,
+        "envelope_closures": envelope_closures,
         "candidate_envelopes": candidate_env_ids,
         "shared_envelope_equipment": sorted(enveloped_equipment),
         "boundary_valve_count": len(boundary_valves),
@@ -196,10 +299,7 @@ def verify_positive_isolation(
         "protected_relief_valves": protected_psvs,
         "psv_relief_path_warning": bool(protected_psvs),
         "work_type": effective_work_type,
-        "child_scope_cascade": {
-            "total_cascade_hours": round(sum(t["estimated_hours"] for t in cascade_tasks), 1),
-            "tasks": cascade_tasks,
-        },
+        "child_scope_cascade": child_scope_cascade,
     }
 
 
@@ -208,6 +308,7 @@ def evaluate_engineering_assessment(
     payload: EngineeringAssessRequest,
     plant_store: Any,
     ot_client: OtHistorianClient,
+    scope_items: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Produce structured EngineeringBasis, DeferralAssessment, and OSHA 29 CFR 1910.119(l) MOC screening."""
     eq = plant_store.get_equipment(payload.equipment_tag)
@@ -222,6 +323,7 @@ def evaluate_engineering_assessment(
 
     excursion_hours = primary_stream["cumulative_excursion_hours_as_of"] if primary_stream else 0
     latest_status = primary_stream["latest_iow_status_as_of"] if primary_stream else "no_iow_stream"
+    iow_tier = primary_stream["iow_tier"] if primary_stream else "informational"
     damage_mechanism = (
         primary_stream["damage_mechanism"]
         if primary_stream
@@ -229,20 +331,44 @@ def evaluate_engineering_assessment(
     )
     nii_eligible = bool(primary_stream["nii_eligible_as_of"]) if primary_stream else False
 
-    iow_tier = primary_stream["iow_tier"] if primary_stream else "informational"
+    # Cross-check the live temporary-repair register on this asset (e.g., D-5102 open 2028 repair)
+    active_temp_repairs = [
+        r
+        for r in list_temporary_repairs(scope_items or [])
+        if payload.equipment_tag in {r.get("tag"), r.get("parent_equipment")}
+    ]
+    has_registered_temp_repair = bool(active_temp_repairs)
 
-    # Deferral assessment grounded in IOW status, cumulative critical-tier exposure, and temporary-repair exposure
+    # Check whether all five MOC screening inputs were explicitly supplied
+    screening_fields = {
+        "replacement_in_kind": payload.replacement_in_kind,
+        "changes_metallurgy": payload.changes_metallurgy,
+        "modifies_psv_or_safety_device": payload.modifies_psv_or_safety_device,
+        "changes_operating_envelope": payload.changes_operating_envelope,
+        "temporary_repair_extension": payload.temporary_repair_extension,
+    }
+    missing_fields = [name for name, val in screening_fields.items() if val is None]
+
+    # Deferral assessment grounded in IOW status, cumulative critical-tier exposure, and registered temporary repairs
     if (
         latest_status == "critical_exceedance"
         or (iow_tier == "critical" and excursion_hours >= 400)
-        or payload.temporary_repair_extension
+        or payload.temporary_repair_extension is True
+        or has_registered_temp_repair
     ):
         disposition = "not_deferrable_without_rbi_exception"
         rationale = (
-            "Critical API RP 584 IOW exceedance or temporary-repair extension precludes routine deferral; "
+            "Critical API RP 584 IOW exceedance or open temporary repair on this asset precludes routine deferral; "
             "requires formal RBI exception and Process Safety Lead + Lead Inspection Engineer review."
         )
         required_signoffs = ["Lead Inspection Engineer", "Process Safety Lead", "Area Operations Authority", "TAR Manager"]
+    elif missing_fields:
+        disposition = "incomplete_inputs_review_required"
+        rationale = (
+            f"Deferral screening incomplete because required engineering inputs were omitted ({', '.join(missing_fields)}). "
+            "Complete all screening inputs before proposing cycle deferral."
+        )
+        required_signoffs = ["Lead Inspection Engineer", "Process Safety Lead", "TAR Manager"]
     elif latest_status == "standard_exceedance":
         disposition = "conditional_deferral_requires_rbi_reassessment"
         rationale = (
@@ -253,29 +379,49 @@ def evaluate_engineering_assessment(
     elif nii_eligible:
         disposition = "candidate_for_nii_or_deferral_review"
         rationale = (
-            "Zero IOW excursions across observed operating window; eligible for HOIS-RP-103 Non-Intrusive "
-            "Inspection or cycle deferral review by Lead Inspection Engineer."
+            "Zero IOW excursions across observed operating window and no open temporary repairs; eligible for "
+            "HOIS-RP-103 Non-Intrusive Inspection or cycle deferral review by Lead Inspection Engineer."
         )
         required_signoffs = ["Lead Inspection Engineer", "Area Operations Authority"]
     else:
         disposition = "standard_drb_deferral_review"
-        rationale = "No critical IOW exceedances observed; route through standard DRB risk ranking."
+        rationale = "No critical IOW exceedances or open temporary repairs observed; route through standard DRB risk ranking."
         required_signoffs = ["Lead Inspection Engineer", "TAR Manager"]
 
     # OSHA 29 CFR 1910.119(l) Management of Change screening
     moc_triggers: list[str] = []
-    if not payload.replacement_in_kind:
+    if payload.replacement_in_kind is False:
         moc_triggers.append("Not a Replacement-in-Kind (RIK)")
-    if payload.changes_metallurgy:
+    if payload.changes_metallurgy is True:
         moc_triggers.append("Metallurgy or material-of-construction change")
-    if payload.modifies_psv_or_safety_device:
+    if payload.modifies_psv_or_safety_device is True:
         moc_triggers.append("Pressure-relief or safety-instrumented device modification")
-    if payload.changes_operating_envelope:
+    if payload.changes_operating_envelope is True:
         moc_triggers.append("Operating temperature, pressure, or IOW envelope change")
-    if payload.temporary_repair_extension:
+    if payload.temporary_repair_extension is True:
         moc_triggers.append("Temporary repair extended beyond approved interval")
+    if has_registered_temp_repair:
+        tr_ids = ", ".join(str(r.get("repair_id") or r.get("id") or "TR") for r in active_temp_repairs)
+        moc_triggers.append(f"Open temporary repair on asset register ({tr_ids}) requires formal closure or MOC extension")
 
-    moc_required = bool(moc_triggers)
+    if moc_triggers:
+        moc_status = "moc_required"
+        moc_required: bool | None = True
+        routing_role = "Process Safety Lead"
+        screening_summary = "MOC package required prior to execution or deferral; route to Process Safety Lead."
+    elif missing_fields:
+        moc_status = "incomplete_inputs_pending_review"
+        moc_required = None
+        routing_role = "Process Safety Lead"
+        screening_summary = (
+            f"MOC screening incomplete ({', '.join(missing_fields)} omitted). "
+            "Answer all five engineering change questions before clearing Replacement-in-Kind."
+        )
+    else:
+        moc_status = "rik_screened"
+        moc_required = False
+        routing_role = "Lead Inspection Engineer"
+        screening_summary = "Replacement-in-Kind screening passed; no MOC trigger detected from supplied inputs."
 
     return {
         "advisory_role": "engineering_decision_support_only",
@@ -292,6 +438,7 @@ def evaluate_engineering_assessment(
             "latest_iow_status": latest_status,
             "cumulative_iow_excursion_hours": excursion_hours,
             "nii_eligible_operating_context": nii_eligible,
+            "active_temporary_repairs": active_temp_repairs,
         },
         "deferral_assessment": {
             "proposed_deferral_cycle": payload.proposed_deferral_cycle,
@@ -301,13 +448,11 @@ def evaluate_engineering_assessment(
         },
         "moc_screening": {
             "regulation_ref": "OSHA 29 CFR 1910.119(l)",
+            "status": moc_status,
             "moc_required": moc_required,
+            "missing_inputs": missing_fields,
             "triggers": moc_triggers,
-            "routing_role": "Process Safety Lead" if moc_required else "Lead Inspection Engineer",
-            "screening_summary": (
-                "MOC package required prior to execution; route to Process Safety Lead."
-                if moc_required
-                else "Replacement-in-Kind screening passed; no MOC trigger detected from supplied inputs."
-            ),
+            "routing_role": routing_role,
+            "screening_summary": screening_summary,
         },
     }

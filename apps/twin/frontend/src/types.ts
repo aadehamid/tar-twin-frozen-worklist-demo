@@ -982,8 +982,8 @@ export interface TelemetryStream {
   damage_mechanism: string;
   limits: { informational: number; standard: number; critical: number };
   physics_source: string;
-  latest_value_as_of: number;
-  latest_iow_status_as_of: TelemetryPoint["iow_status"];
+  latest_value_as_of: number | null;
+  latest_iow_status_as_of: TelemetryPoint["iow_status"] | "no_data_as_of_cutoff";
   cumulative_excursion_hours_as_of: number;
   nii_eligible_as_of: boolean;
   nii_rationale?: string;
@@ -1008,6 +1008,8 @@ export interface TelemetryIowResponse {
   timeline_months: string[];
   advisory_role: string;
   safety_boundary_note: string;
+  live_source_status: string;
+  live_source_error: string | null;
   envelope: ConnectorEnvelope;
   summary: {
     stream_count: number;
@@ -1029,6 +1031,13 @@ export interface IsolationVerifyResponse {
   safety_advisory_label: string;
   human_authority_role: string;
   advisory_note: string;
+  closure_status: string;
+  envelope_closures: {
+    envelope_id: string;
+    closed: boolean;
+    leaked_targets: string[];
+    boundary_valve_count: number;
+  }[];
   candidate_envelopes: string[];
   shared_envelope_equipment: string[];
   boundary_valve_count: number;
@@ -1036,13 +1045,17 @@ export interface IsolationVerifyResponse {
   protected_relief_valves: {
     psv_tag: string;
     protects_tag: string;
+    protects_selected_equipment: boolean;
     set_pressure_barg: number | null;
     sheet: string | null;
+    relief_path_evidence: string;
     isolation_check: string;
   }[];
   psv_relief_path_warning: boolean;
   work_type: string;
   child_scope_cascade: {
+    withheld: boolean;
+    reason: string | null;
     total_cascade_hours: number;
     tasks: {
       category: string;
@@ -1065,6 +1078,7 @@ export interface EngineeringAssessResponse {
     latest_iow_status: string;
     cumulative_iow_excursion_hours: number;
     nii_eligible_operating_context: boolean;
+    active_temporary_repairs: Record<string, unknown>[];
   };
   deferral_assessment: {
     proposed_deferral_cycle: string;
@@ -1074,7 +1088,9 @@ export interface EngineeringAssessResponse {
   };
   moc_screening: {
     regulation_ref: string;
-    moc_required: boolean;
+    status: string;
+    moc_required: boolean | null;
+    missing_inputs: string[];
     triggers: string[];
     routing_role: string;
     screening_summary: string;

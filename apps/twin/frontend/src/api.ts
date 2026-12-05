@@ -328,11 +328,11 @@ export const twinApi = {
     equipment_tag: string;
     request_id?: string | null;
     proposed_deferral_cycle?: string;
-    replacement_in_kind: boolean;
-    changes_metallurgy: boolean;
-    modifies_psv_or_safety_device: boolean;
-    changes_operating_envelope: boolean;
-    temporary_repair_extension: boolean;
+    replacement_in_kind?: boolean | null;
+    changes_metallurgy?: boolean | null;
+    modifies_psv_or_safety_device?: boolean | null;
+    changes_operating_envelope?: boolean | null;
+    temporary_repair_extension?: boolean | null;
     as_of_month: string;
   }) =>
     apiFetch<EngineeringAssessResponse>("/api/v1/engineering/assess", {
