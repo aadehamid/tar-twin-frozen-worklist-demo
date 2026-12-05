@@ -1,0 +1,1140 @@
+{
+  "activities": [
+    {
+      "activity_id": "ACT-5A-010",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-B",
+      "baseline_finish_shift": 4,
+      "baseline_start_shift": 1,
+      "current_finish_shift": 4,
+      "current_start_shift": 1,
+      "elevation_m": 0.0,
+      "equipment_tags": [
+        "R-5101",
+        "R-5102"
+      ],
+      "hazard_flags": [
+        "confined_space"
+      ],
+      "headcount_per_shift": 14,
+      "is_critical": true,
+      "name": "Unit 5A Hydrocarbon Sweep, Steam-Out & Depressurize",
+      "primary_craft": "operator",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "total_float_hours": 0
+    },
+    {
+      "activity_id": "ACT-5A-020",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-A",
+      "baseline_finish_shift": 6,
+      "baseline_start_shift": 3,
+      "current_finish_shift": 6,
+      "current_start_shift": 3,
+      "elevation_m": 3.0,
+      "equipment_tags": [
+        "D-5101",
+        "FL-5101A",
+        "FL-5101B",
+        "P-5101A",
+        "P-5101B"
+      ],
+      "hazard_flags": [
+        "loto"
+      ],
+      "headcount_per_shift": 12,
+      "is_critical": false,
+      "name": "Install Isolation Blinds ENV-510-01 Feed Surge",
+      "primary_craft": "pipefitter",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "total_float_hours": 24
+    },
+    {
+      "activity_id": "ACT-5A-030",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-B",
+      "baseline_finish_shift": 7,
+      "baseline_start_shift": 4,
+      "current_finish_shift": 7,
+      "current_start_shift": 4,
+      "elevation_m": 6.0,
+      "equipment_tags": [
+        "R-5101",
+        "R-5102",
+        "E-5101A",
+        "E-5101B",
+        "E-5101C"
+      ],
+      "hazard_flags": [
+        "loto"
+      ],
+      "headcount_per_shift": 18,
+      "is_critical": true,
+      "name": "Install Isolation Blinds ENV-510-02 Reactor & Feed/Effluent",
+      "primary_craft": "pipefitter",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "total_float_hours": 0
+    },
+    {
+      "activity_id": "ACT-5A-040",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-D",
+      "baseline_finish_shift": 7,
+      "baseline_start_shift": 4,
+      "current_finish_shift": 8,
+      "current_start_shift": 4,
+      "elevation_m": 4.0,
+      "equipment_tags": [
+        "H-5101"
+      ],
+      "hazard_flags": [
+        "loto"
+      ],
+      "headcount_per_shift": 10,
+      "is_critical": false,
+      "name": "Install Isolation Blinds ENV-510-03 Charge Heater",
+      "primary_craft": "pipefitter",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "total_float_hours": 12
+    },
+    {
+      "activity_id": "ACT-5A-050",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-E",
+      "baseline_finish_shift": 8,
+      "baseline_start_shift": 5,
+      "current_finish_shift": 8,
+      "current_start_shift": 5,
+      "elevation_m": 8.0,
+      "equipment_tags": [
+        "A-5101",
+        "D-5102",
+        "D-5103"
+      ],
+      "hazard_flags": [
+        "loto"
+      ],
+      "headcount_per_shift": 10,
+      "is_critical": false,
+      "name": "Install Isolation Blinds ENV-510-04 Cold HP Separator & Air Cooler",
+      "primary_craft": "pipefitter",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "total_float_hours": 36
+    },
+    {
+      "activity_id": "ACT-5A-060",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-F",
+      "baseline_finish_shift": 8,
+      "baseline_start_shift": 5,
+      "current_finish_shift": 8,
+      "current_start_shift": 5,
+      "elevation_m": 4.0,
+      "equipment_tags": [
+        "D-5104",
+        "C-5102",
+        "K-5101",
+        "D-5106"
+      ],
+      "hazard_flags": [
+        "loto"
+      ],
+      "headcount_per_shift": 12,
+      "is_critical": false,
+      "name": "Install Isolation Blinds ENV-510-05 Recycle H2 Compression",
+      "primary_craft": "pipefitter",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "total_float_hours": 24
+    },
+    {
+      "activity_id": "ACT-5A-070",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-G",
+      "baseline_finish_shift": 8,
+      "baseline_start_shift": 5,
+      "current_finish_shift": 8,
+      "current_start_shift": 5,
+      "elevation_m": 6.0,
+      "equipment_tags": [
+        "C-5101",
+        "E-5103",
+        "D-5105",
+        "E-5104"
+      ],
+      "hazard_flags": [
+        "loto"
+      ],
+      "headcount_per_shift": 12,
+      "is_critical": false,
+      "name": "Install Isolation Blinds ENV-510-06 Product Stripper",
+      "primary_craft": "pipefitter",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "total_float_hours": 36
+    },
+    {
+      "activity_id": "ACT-5A-080",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-C",
+      "baseline_finish_shift": 10,
+      "baseline_start_shift": 6,
+      "current_finish_shift": 10,
+      "current_start_shift": 6,
+      "elevation_m": 12.0,
+      "equipment_tags": [
+        "E-5101A",
+        "E-5101B",
+        "E-5101C",
+        "R-5101"
+      ],
+      "hazard_flags": [
+        "work_at_height"
+      ],
+      "headcount_per_shift": 16,
+      "is_critical": true,
+      "name": "Erect Shared Scaffold Complex Area 510-B/C",
+      "primary_craft": "scaffolder",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "total_float_hours": 0
+    },
+    {
+      "activity_id": "ACT-5A-090",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-B",
+      "baseline_finish_shift": 18,
+      "baseline_start_shift": 8,
+      "current_finish_shift": 19,
+      "current_start_shift": 8,
+      "elevation_m": 14.0,
+      "equipment_tags": [
+        "R-5101"
+      ],
+      "hazard_flags": [
+        "confined_space",
+        "inert_entry"
+      ],
+      "headcount_per_shift": 18,
+      "is_critical": false,
+      "name": "R-5101 Guard Reactor Catalyst Unload & Screen",
+      "primary_craft": "boilermaker",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "total_float_hours": 12
+    },
+    {
+      "activity_id": "ACT-5A-100",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-B",
+      "baseline_finish_shift": 22,
+      "baseline_start_shift": 8,
+      "current_finish_shift": 22,
+      "current_start_shift": 8,
+      "elevation_m": 18.0,
+      "equipment_tags": [
+        "R-5102"
+      ],
+      "hazard_flags": [
+        "confined_space",
+        "inert_entry"
+      ],
+      "headcount_per_shift": 24,
+      "is_critical": true,
+      "name": "R-5102 Main Reactor Inert Catalyst Dump (Critical Path)",
+      "primary_craft": "boilermaker",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "total_float_hours": 0
+    },
+    {
+      "activity_id": "ACT-5A-110",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-B",
+      "baseline_finish_shift": 30,
+      "baseline_start_shift": 23,
+      "current_finish_shift": 31,
+      "current_start_shift": 23,
+      "elevation_m": 18.0,
+      "equipment_tags": [
+        "R-5102"
+      ],
+      "hazard_flags": [
+        "confined_space",
+        "hot_work"
+      ],
+      "headcount_per_shift": 14,
+      "is_critical": true,
+      "name": "R-5102 Internal HTHA UT Inspection & Quench Tray Repair",
+      "primary_craft": "inspector",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "total_float_hours": 0
+    },
+    {
+      "activity_id": "ACT-5A-120",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-B",
+      "baseline_finish_shift": 44,
+      "baseline_start_shift": 31,
+      "current_finish_shift": 45,
+      "current_start_shift": 32,
+      "elevation_m": 18.0,
+      "equipment_tags": [
+        "R-5102"
+      ],
+      "hazard_flags": [
+        "confined_space",
+        "heavy_lift"
+      ],
+      "headcount_per_shift": 24,
+      "is_critical": true,
+      "name": "R-5102 Dense-Load Catalyst Reload & Head Closure",
+      "primary_craft": "boilermaker",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "total_float_hours": 0
+    },
+    {
+      "activity_id": "ACT-5A-130",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-C",
+      "baseline_finish_shift": 18,
+      "baseline_start_shift": 11,
+      "current_finish_shift": 19,
+      "current_start_shift": 11,
+      "elevation_m": 10.0,
+      "equipment_tags": [
+        "E-5101B"
+      ],
+      "hazard_flags": [
+        "heavy_lift"
+      ],
+      "headcount_per_shift": 16,
+      "is_critical": false,
+      "name": "E-5101B Tube Bundle Pull via 300T Crane CR-5A-01",
+      "primary_craft": "boilermaker",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "total_float_hours": 12
+    },
+    {
+      "activity_id": "ACT-5A-140",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-C",
+      "baseline_finish_shift": 30,
+      "baseline_start_shift": 19,
+      "current_finish_shift": 32,
+      "current_start_shift": 20,
+      "elevation_m": 2.0,
+      "equipment_tags": [
+        "E-5101B"
+      ],
+      "hazard_flags": [
+        "hot_work"
+      ],
+      "headcount_per_shift": 14,
+      "is_critical": false,
+      "name": "E-5101B Hydroblast, IRIS Inspection & Weld Overlay",
+      "primary_craft": "welder",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "total_float_hours": 12
+    },
+    {
+      "activity_id": "ACT-5A-150",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-C",
+      "baseline_finish_shift": 24,
+      "baseline_start_shift": 12,
+      "current_finish_shift": 24,
+      "current_start_shift": 12,
+      "elevation_m": 10.0,
+      "equipment_tags": [
+        "E-5101A",
+        "E-5101C"
+      ],
+      "hazard_flags": [
+        "work_at_height"
+      ],
+      "headcount_per_shift": 16,
+      "is_critical": false,
+      "name": "E-5101A/C Hydroblast & Re-Gasket Cluster",
+      "primary_craft": "boilermaker",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "total_float_hours": 24
+    },
+    {
+      "activity_id": "ACT-5A-160",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-C",
+      "baseline_finish_shift": 38,
+      "baseline_start_shift": 31,
+      "current_finish_shift": 40,
+      "current_start_shift": 33,
+      "elevation_m": 10.0,
+      "equipment_tags": [
+        "E-5101B"
+      ],
+      "hazard_flags": [
+        "heavy_lift",
+        "hydrotest"
+      ],
+      "headcount_per_shift": 16,
+      "is_critical": false,
+      "name": "E-5101B Bundle Re-Insertion & ASME PCC-1 Bolt-Up",
+      "primary_craft": "boilermaker",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "total_float_hours": 12
+    },
+    {
+      "activity_id": "ACT-5A-170",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-D",
+      "baseline_finish_shift": 20,
+      "baseline_start_shift": 9,
+      "current_finish_shift": 21,
+      "current_start_shift": 9,
+      "elevation_m": 8.0,
+      "equipment_tags": [
+        "H-5101"
+      ],
+      "hazard_flags": [
+        "confined_space"
+      ],
+      "headcount_per_shift": 12,
+      "is_critical": false,
+      "name": "H-5101 Charge Heater Decoke & Smart-Pig UT",
+      "primary_craft": "inspector",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "total_float_hours": 12
+    },
+    {
+      "activity_id": "ACT-5A-180",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-D",
+      "baseline_finish_shift": 34,
+      "baseline_start_shift": 21,
+      "current_finish_shift": 35,
+      "current_start_shift": 22,
+      "elevation_m": 8.0,
+      "equipment_tags": [
+        "H-5101"
+      ],
+      "hazard_flags": [
+        "hot_work",
+        "radiography"
+      ],
+      "headcount_per_shift": 14,
+      "is_critical": false,
+      "name": "H-5101 Radiant Pass P91 Weld Repair & Radiography",
+      "primary_craft": "welder",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "total_float_hours": 12
+    },
+    {
+      "activity_id": "ACT-5A-190",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-F",
+      "baseline_finish_shift": 28,
+      "baseline_start_shift": 10,
+      "current_finish_shift": 28,
+      "current_start_shift": 10,
+      "elevation_m": 4.0,
+      "equipment_tags": [
+        "K-5101",
+        "KT-5101"
+      ],
+      "hazard_flags": [
+        "heavy_lift"
+      ],
+      "headcount_per_shift": 12,
+      "is_critical": false,
+      "name": "K-5101 Dry Gas Seal Cartridge Swap & Rotor Check",
+      "primary_craft": "millwright",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "total_float_hours": 24
+    },
+    {
+      "activity_id": "ACT-5A-200",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-G",
+      "baseline_finish_shift": 32,
+      "baseline_start_shift": 12,
+      "current_finish_shift": 33,
+      "current_start_shift": 12,
+      "elevation_m": 20.0,
+      "equipment_tags": [
+        "C-5101",
+        "E-5103"
+      ],
+      "hazard_flags": [
+        "confined_space",
+        "hot_work"
+      ],
+      "headcount_per_shift": 16,
+      "is_critical": false,
+      "name": "C-5101 Top-Tray Monel Deck Replacement & Overhead Welding",
+      "primary_craft": "boilermaker",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "total_float_hours": 18
+    },
+    {
+      "activity_id": "ACT-5A-210",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-C",
+      "baseline_finish_shift": 28,
+      "baseline_start_shift": 24,
+      "current_finish_shift": 28,
+      "current_start_shift": 24,
+      "elevation_m": 6.0,
+      "equipment_tags": [
+        "E-5101B",
+        "H-5101"
+      ],
+      "hazard_flags": [
+        "radiography"
+      ],
+      "headcount_per_shift": 6,
+      "is_critical": false,
+      "name": "Night-Shift Radiography Sweep Area 510-C/D Weld Closures",
+      "primary_craft": "inspector",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "total_float_hours": 24
+    },
+    {
+      "activity_id": "ACT-5A-220",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-E",
+      "baseline_finish_shift": 26,
+      "baseline_start_shift": 14,
+      "current_finish_shift": 26,
+      "current_start_shift": 14,
+      "elevation_m": 14.0,
+      "equipment_tags": [
+        "A-5101",
+        "D-5102"
+      ],
+      "hazard_flags": [
+        "work_at_height"
+      ],
+      "headcount_per_shift": 10,
+      "is_critical": false,
+      "name": "A-5101 Fin-Fan Cleaning & Header Box Re-Gasket",
+      "primary_craft": "boilermaker",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "total_float_hours": 48
+    },
+    {
+      "activity_id": "ACT-5A-230",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-B",
+      "baseline_finish_shift": 40,
+      "baseline_start_shift": 16,
+      "current_finish_shift": 40,
+      "current_start_shift": 16,
+      "elevation_m": 12.0,
+      "equipment_tags": [
+        "R-5101",
+        "R-5102",
+        "C-5101",
+        "D-5102"
+      ],
+      "hazard_flags": [
+        "work_at_height"
+      ],
+      "headcount_per_shift": 10,
+      "is_critical": false,
+      "name": "30-PSV Bench Recertification & Reinstall Campaign",
+      "primary_craft": "pipefitter",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "total_float_hours": 24
+    },
+    {
+      "activity_id": "ACT-5A-240",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-B",
+      "baseline_finish_shift": 48,
+      "baseline_start_shift": 45,
+      "current_finish_shift": 49,
+      "current_start_shift": 46,
+      "elevation_m": 6.0,
+      "equipment_tags": [
+        "R-5102",
+        "E-5101B",
+        "H-5101",
+        "C-5101",
+        "K-5101"
+      ],
+      "hazard_flags": [
+        "hydrotest"
+      ],
+      "headcount_per_shift": 14,
+      "is_critical": true,
+      "name": "Mechanical Completion Walkdowns & Punchlist Closure",
+      "primary_craft": "inspector",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "total_float_hours": 0
+    },
+    {
+      "activity_id": "ACT-5A-250",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-B",
+      "baseline_finish_shift": 52,
+      "baseline_start_shift": 49,
+      "current_finish_shift": 53,
+      "current_start_shift": 50,
+      "elevation_m": 6.0,
+      "equipment_tags": [
+        "R-5101",
+        "R-5102",
+        "E-5101B",
+        "H-5101",
+        "C-5101"
+      ],
+      "hazard_flags": [
+        "loto",
+        "hydrotest"
+      ],
+      "headcount_per_shift": 20,
+      "is_critical": true,
+      "name": "Blind Removal, N2 Purge & Tightness Test",
+      "primary_craft": "pipefitter",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "total_float_hours": 0
+    },
+    {
+      "activity_id": "ACT-5A-260",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-B",
+      "baseline_finish_shift": 56,
+      "baseline_start_shift": 53,
+      "current_finish_shift": 56,
+      "current_start_shift": 54,
+      "elevation_m": 0.0,
+      "equipment_tags": [
+        "R-5101",
+        "R-5102",
+        "E-5101A",
+        "E-5101B",
+        "H-5101",
+        "C-5101",
+        "K-5101"
+      ],
+      "hazard_flags": [
+        "pssr"
+      ],
+      "headcount_per_shift": 12,
+      "is_critical": true,
+      "name": "PSSR Evidence Verification & Operations Handback",
+      "primary_craft": "operator",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "total_float_hours": 0
+    }
+  ],
+  "baseline_id": "BL-TAR-5A-2028-REV1",
+  "calendars": [
+    {
+      "calendar_id": "CAL-5A-24X7",
+      "description": "24/7 turnaround 2x12h shift calendar",
+      "shifts_per_day": 2
+    },
+    {
+      "calendar_id": "CAL-5A-NIGHT-RT",
+      "description": "Night-shift radiography clearance window (18:00-06:00)",
+      "shifts_per_day": 1
+    }
+  ],
+  "data_date_utc": "2028-03-15T00:00:00Z",
+  "economics": {
+    "allowed_roles": [
+      "Planner",
+      "Operator",
+      "Shift Supervisor",
+      "Risk Analyst",
+      "Auditor",
+      "TAR Manager"
+    ],
+    "lp_daily_outage_margin_usd": 1979059.4,
+    "planned_duration_days": 28,
+    "planned_total_lpo_usd": 55413663.2,
+    "published_at_utc": "2026-06-05T00:00:00Z",
+    "source_artifact": "ART-U5A-03-XLSX (PPC ADR-0079 Pyomo LP)"
+  },
+  "logistics_objects": [
+    {
+      "active_end_shift": 44,
+      "active_start_shift": 11,
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-C",
+      "hazard_type": "heavy_lift",
+      "name": "300T Mobile Lattice Crane (Area 510-B/C)",
+      "object_id": "CR-5A-01",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "radius_m": 28.0,
+      "type": "crane",
+      "x": 380,
+      "y": 290
+    },
+    {
+      "active_end_shift": 34,
+      "active_start_shift": 12,
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-G",
+      "hazard_type": "heavy_lift",
+      "name": "150T Hydraulic Crane (Area 510-G Stripper)",
+      "object_id": "CR-5A-02",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "radius_m": 22.0,
+      "type": "crane",
+      "x": 760,
+      "y": 240
+    },
+    {
+      "active_end_shift": 28,
+      "active_start_shift": 24,
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-C",
+      "hazard_type": "radiography",
+      "name": "Gamma Radiography Exclusion Perimeter 510-C/D",
+      "object_id": "RT-ZONE-5A-01",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "radius_m": 35.0,
+      "type": "radiography_exclusion",
+      "x": 420,
+      "y": 360
+    },
+    {
+      "active_end_shift": 42,
+      "active_start_shift": 10,
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-C",
+      "hazard_type": "congestion",
+      "name": "Exchanger Bundle Cleaning & Staging Pad",
+      "object_id": "LAY-5A-01",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "radius_m": 20.0,
+      "type": "laydown",
+      "x": 310,
+      "y": 410
+    },
+    {
+      "active_end_shift": 48,
+      "active_start_shift": 6,
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-C",
+      "hazard_type": "work_at_height",
+      "name": "Multi-Level Scaffold Deck Area 510-B/C",
+      "object_id": "SCF-5A-01",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "radius_m": 16.0,
+      "type": "scaffold",
+      "x": 365,
+      "y": 270
+    }
+  ],
+  "permits": [
+    {
+      "activity_id": "ACT-5A-140",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-C",
+      "elevation_m": 2.0,
+      "end_shift": 32,
+      "equipment_tag": "E-5101B",
+      "issuer_role": "Area Operations Authority",
+      "permit_id": "PTW-5A-001",
+      "permit_type": "hot_work",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "start_shift": 20,
+      "status": "draft_planned"
+    },
+    {
+      "activity_id": "ACT-5A-210",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-C",
+      "elevation_m": 6.0,
+      "end_shift": 28,
+      "equipment_tag": "E-5101B",
+      "issuer_role": "Process Safety Lead",
+      "permit_id": "PTW-5A-002",
+      "permit_type": "radiography",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "start_shift": 24,
+      "status": "draft_planned"
+    },
+    {
+      "activity_id": "ACT-5A-130",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-C",
+      "elevation_m": 10.0,
+      "end_shift": 19,
+      "equipment_tag": "E-5101B",
+      "issuer_role": "Area Operations Authority",
+      "permit_id": "PTW-5A-003",
+      "permit_type": "heavy_lift",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "start_shift": 11,
+      "status": "draft_planned"
+    },
+    {
+      "activity_id": "ACT-5A-100",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-B",
+      "elevation_m": 18.0,
+      "end_shift": 22,
+      "equipment_tag": "R-5102",
+      "issuer_role": "Area Operations Authority",
+      "permit_id": "PTW-5A-004",
+      "permit_type": "confined_space",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "start_shift": 8,
+      "status": "draft_planned"
+    },
+    {
+      "activity_id": "ACT-5A-180",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-D",
+      "elevation_m": 8.0,
+      "end_shift": 35,
+      "equipment_tag": "H-5101",
+      "issuer_role": "Area Operations Authority",
+      "permit_id": "PTW-5A-005",
+      "permit_type": "hot_work",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "start_shift": 22,
+      "status": "draft_planned"
+    },
+    {
+      "activity_id": "ACT-5A-200",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-G",
+      "elevation_m": 20.0,
+      "end_shift": 33,
+      "equipment_tag": "C-5101",
+      "issuer_role": "Area Operations Authority",
+      "permit_id": "PTW-5A-006",
+      "permit_type": "confined_space",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "start_shift": 12,
+      "status": "draft_planned"
+    },
+    {
+      "activity_id": "ACT-5A-030",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "area": "510-B",
+      "elevation_m": 6.0,
+      "end_shift": 53,
+      "equipment_tag": "R-5102",
+      "issuer_role": "Area Operations Authority",
+      "permit_id": "LOTO-5A-ENV02",
+      "permit_type": "loto_isolation",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "start_shift": 4,
+      "status": "draft_planned"
+    }
+  ],
+  "provenance": "SYNTHETIC",
+  "schema_version": "2.0.0",
+  "shift_hours": 12,
+  "site_code": "SITE-REF-A",
+  "timestamp_basis": "logical",
+  "total_shifts": 56,
+  "unit_id": "5A",
+  "window_end_utc": "2028-05-29T06:00:00Z",
+  "window_start_utc": "2028-05-01T06:00:00Z"
+}

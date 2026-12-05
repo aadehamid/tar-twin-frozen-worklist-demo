@@ -1,0 +1,1165 @@
+{
+  "erp_system": "ERPNext v15.58.0",
+  "historical_actuals_2025": [
+    {
+      "actual_cost_usd": 189000.0,
+      "actual_hours": 685.0,
+      "actual_id": "ACT-2025-01",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "craft_actual_hours": {
+        "boilermaker": 420.0,
+        "inspector": 120.0,
+        "pipefitter": 145.0
+      },
+      "cycle_id": "TAR-5A-2025",
+      "equipment_class": "reactor",
+      "equipment_tag": "R-5101",
+      "iso14224_failure_mode": "PLU",
+      "no_defect_found": false,
+      "planned_cost_usd": 168000.0,
+      "planned_hours": 620.0,
+      "published_at_utc": "2025-05-15T15:00:00Z",
+      "scope_bucket": "Base",
+      "variance_cause": "catalyst_crusting_delay"
+    },
+    {
+      "actual_cost_usd": 412000.0,
+      "actual_hours": 1460.0,
+      "actual_id": "ACT-2025-02",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "craft_actual_hours": {
+        "boilermaker": 880.0,
+        "inspector": 150.0,
+        "pipefitter": 190.0,
+        "welder": 240.0
+      },
+      "cycle_id": "TAR-5A-2025",
+      "equipment_class": "reactor",
+      "equipment_tag": "R-5102",
+      "iso14224_failure_mode": "PLU",
+      "no_defect_found": false,
+      "planned_cost_usd": 340000.0,
+      "planned_hours": 1240.0,
+      "published_at_utc": "2025-05-15T15:00:00Z",
+      "scope_bucket": "Base",
+      "variance_cause": "discovery_quench_tray_distortion"
+    },
+    {
+      "actual_cost_usd": 91500.0,
+      "actual_hours": 340.0,
+      "actual_id": "ACT-2025-03",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "craft_actual_hours": {
+        "boilermaker": 210.0,
+        "pipefitter": 90.0,
+        "scaffolder": 40.0
+      },
+      "cycle_id": "TAR-5A-2025",
+      "equipment_class": "exchanger",
+      "equipment_tag": "E-5101A",
+      "iso14224_failure_mode": "FOU",
+      "no_defect_found": false,
+      "planned_cost_usd": 82000.0,
+      "planned_hours": 310.0,
+      "published_at_utc": "2025-05-15T15:00:00Z",
+      "scope_bucket": "Base",
+      "variance_cause": "hydroblast_repass"
+    },
+    {
+      "actual_cost_usd": 196000.0,
+      "actual_hours": 590.0,
+      "actual_id": "ACT-2025-04",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "craft_actual_hours": {
+        "boilermaker": 310.0,
+        "inspector": 70.0,
+        "scaffolder": 50.0,
+        "welder": 160.0
+      },
+      "cycle_id": "TAR-5A-2025",
+      "equipment_class": "exchanger",
+      "equipment_tag": "E-5101B",
+      "iso14224_failure_mode": "COR",
+      "no_defect_found": false,
+      "planned_cost_usd": 88000.0,
+      "planned_hours": 320.0,
+      "published_at_utc": "2025-05-15T15:00:00Z",
+      "scope_bucket": "Discovery",
+      "variance_cause": "discovery_tube_baffle_corrosion"
+    },
+    {
+      "actual_cost_usd": 81000.0,
+      "actual_hours": 305.0,
+      "actual_id": "ACT-2025-05",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "craft_actual_hours": {
+        "boilermaker": 190.0,
+        "pipefitter": 80.0,
+        "scaffolder": 35.0
+      },
+      "cycle_id": "TAR-5A-2025",
+      "equipment_class": "exchanger",
+      "equipment_tag": "E-5101C",
+      "iso14224_failure_mode": "FOU",
+      "no_defect_found": false,
+      "planned_cost_usd": 76000.0,
+      "planned_hours": 290.0,
+      "published_at_utc": "2025-05-15T15:00:00Z",
+      "scope_bucket": "Base",
+      "variance_cause": "within_norm"
+    },
+    {
+      "actual_cost_usd": 55400.0,
+      "actual_hours": 210.0,
+      "actual_id": "ACT-2025-06",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "craft_actual_hours": {
+        "boilermaker": 130.0,
+        "inspector": 25.0,
+        "pipefitter": 55.0
+      },
+      "cycle_id": "TAR-5A-2025",
+      "equipment_class": "exchanger",
+      "equipment_tag": "E-5102",
+      "iso14224_failure_mode": "FOU",
+      "no_defect_found": false,
+      "planned_cost_usd": 58000.0,
+      "planned_hours": 220.0,
+      "published_at_utc": "2025-05-15T15:00:00Z",
+      "scope_bucket": "Base",
+      "variance_cause": "within_norm"
+    },
+    {
+      "actual_cost_usd": 128000.0,
+      "actual_hours": 410.0,
+      "actual_id": "ACT-2025-07",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "craft_actual_hours": {
+        "boilermaker": 220.0,
+        "inspector": 80.0,
+        "welder": 110.0
+      },
+      "cycle_id": "TAR-5A-2025",
+      "equipment_class": "exchanger",
+      "equipment_tag": "E-5103",
+      "iso14224_failure_mode": "COR",
+      "no_defect_found": false,
+      "planned_cost_usd": 64000.0,
+      "planned_hours": 240.0,
+      "published_at_utc": "2025-05-15T15:00:00Z",
+      "scope_bucket": "Discovery",
+      "variance_cause": "discovery_hcl_tube_pitting"
+    },
+    {
+      "actual_cost_usd": 44800.0,
+      "actual_hours": 175.0,
+      "actual_id": "ACT-2025-08",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "craft_actual_hours": {
+        "boilermaker": 110.0,
+        "inspector": 20.0,
+        "pipefitter": 45.0
+      },
+      "cycle_id": "TAR-5A-2025",
+      "equipment_class": "exchanger",
+      "equipment_tag": "E-5104",
+      "iso14224_failure_mode": "NOF",
+      "no_defect_found": true,
+      "planned_cost_usd": 46000.0,
+      "planned_hours": 180.0,
+      "published_at_utc": "2025-05-15T15:00:00Z",
+      "scope_bucket": "Base",
+      "variance_cause": "no_defect_found_rbws_candidate"
+    },
+    {
+      "actual_cost_usd": 268000.0,
+      "actual_hours": 825.0,
+      "actual_id": "ACT-2025-09",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "craft_actual_hours": {
+        "boilermaker": 360.0,
+        "inspector": 115.0,
+        "scaffolder": 60.0,
+        "welder": 290.0
+      },
+      "cycle_id": "TAR-5A-2025",
+      "equipment_class": "heater",
+      "equipment_tag": "H-5101",
+      "iso14224_failure_mode": "OHT",
+      "no_defect_found": false,
+      "planned_cost_usd": 155000.0,
+      "planned_hours": 540.0,
+      "published_at_utc": "2025-05-15T15:00:00Z",
+      "scope_bucket": "Discovery",
+      "variance_cause": "discovery_radiant_coil_bulge"
+    },
+    {
+      "actual_cost_usd": 184000.0,
+      "actual_hours": 640.0,
+      "actual_id": "ACT-2025-10",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "craft_actual_hours": {
+        "boilermaker": 390.0,
+        "inspector": 70.0,
+        "scaffolder": 40.0,
+        "welder": 140.0
+      },
+      "cycle_id": "TAR-5A-2025",
+      "equipment_class": "column",
+      "equipment_tag": "C-5101",
+      "iso14224_failure_mode": "COR",
+      "no_defect_found": false,
+      "planned_cost_usd": 132000.0,
+      "planned_hours": 480.0,
+      "published_at_utc": "2025-05-15T15:00:00Z",
+      "scope_bucket": "Emergent",
+      "variance_cause": "top_tray_corroded_valves"
+    },
+    {
+      "actual_cost_usd": 75800.0,
+      "actual_hours": 275.0,
+      "actual_id": "ACT-2025-11",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "craft_actual_hours": {
+        "boilermaker": 180.0,
+        "inspector": 35.0,
+        "pipefitter": 60.0
+      },
+      "cycle_id": "TAR-5A-2025",
+      "equipment_class": "column",
+      "equipment_tag": "C-5102",
+      "iso14224_failure_mode": "FOU",
+      "no_defect_found": false,
+      "planned_cost_usd": 71000.0,
+      "planned_hours": 260.0,
+      "published_at_utc": "2025-05-15T15:00:00Z",
+      "scope_bucket": "Base",
+      "variance_cause": "within_norm"
+    },
+    {
+      "actual_cost_usd": 152000.0,
+      "actual_hours": 485.0,
+      "actual_id": "ACT-2025-12",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "craft_actual_hours": {
+        "e_and_i": 95.0,
+        "inspector": 70.0,
+        "millwright": 320.0
+      },
+      "cycle_id": "TAR-5A-2025",
+      "equipment_class": "compressor",
+      "equipment_tag": "K-5101",
+      "iso14224_failure_mode": "VIB",
+      "no_defect_found": false,
+      "planned_cost_usd": 128000.0,
+      "planned_hours": 420.0,
+      "published_at_utc": "2025-05-15T15:00:00Z",
+      "scope_bucket": "Base",
+      "variance_cause": "seal_cavity_alignment"
+    },
+    {
+      "actual_cost_usd": 87000.0,
+      "actual_hours": 295.0,
+      "actual_id": "ACT-2025-13",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "craft_actual_hours": {
+        "e_and_i": 85.0,
+        "millwright": 210.0
+      },
+      "cycle_id": "TAR-5A-2025",
+      "equipment_class": "turbine",
+      "equipment_tag": "KT-5101",
+      "iso14224_failure_mode": "VIB",
+      "no_defect_found": false,
+      "planned_cost_usd": 82000.0,
+      "planned_hours": 280.0,
+      "published_at_utc": "2025-05-15T15:00:00Z",
+      "scope_bucket": "Base",
+      "variance_cause": "within_norm"
+    },
+    {
+      "actual_cost_usd": 61500.0,
+      "actual_hours": 225.0,
+      "actual_id": "ACT-2025-14",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "craft_actual_hours": {
+        "boilermaker": 135.0,
+        "inspector": 40.0,
+        "welder": 50.0
+      },
+      "cycle_id": "TAR-5A-2025",
+      "equipment_class": "vessel",
+      "equipment_tag": "D-5102",
+      "iso14224_failure_mode": "COR",
+      "no_defect_found": false,
+      "planned_cost_usd": 51000.0,
+      "planned_hours": 190.0,
+      "published_at_utc": "2025-05-15T15:00:00Z",
+      "scope_bucket": "Base",
+      "variance_cause": "boot_weld_repair"
+    },
+    {
+      "actual_cost_usd": 37800.0,
+      "actual_hours": 145.0,
+      "actual_id": "ACT-2025-15",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "craft_actual_hours": {
+        "boilermaker": 95.0,
+        "inspector": 30.0,
+        "scaffolder": 20.0
+      },
+      "cycle_id": "TAR-5A-2025",
+      "equipment_class": "vessel",
+      "equipment_tag": "D-5104",
+      "iso14224_failure_mode": "NOF",
+      "no_defect_found": true,
+      "planned_cost_usd": 39000.0,
+      "planned_hours": 150.0,
+      "published_at_utc": "2025-05-15T15:00:00Z",
+      "scope_bucket": "Base",
+      "variance_cause": "no_defect_found_rbws_candidate"
+    },
+    {
+      "actual_cost_usd": 35900.0,
+      "actual_hours": 138.0,
+      "actual_id": "ACT-2025-16",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "craft_actual_hours": {
+        "boilermaker": 88.0,
+        "inspector": 30.0,
+        "scaffolder": 20.0
+      },
+      "cycle_id": "TAR-5A-2025",
+      "equipment_class": "vessel",
+      "equipment_tag": "D-5105",
+      "iso14224_failure_mode": "NOF",
+      "no_defect_found": true,
+      "planned_cost_usd": 36500.0,
+      "planned_hours": 140.0,
+      "published_at_utc": "2025-05-15T15:00:00Z",
+      "scope_bucket": "Base",
+      "variance_cause": "no_defect_found_rbws_candidate"
+    },
+    {
+      "actual_cost_usd": 33100.0,
+      "actual_hours": 126.0,
+      "actual_id": "ACT-2025-17",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "craft_actual_hours": {
+        "boilermaker": 80.0,
+        "inspector": 26.0,
+        "scaffolder": 20.0
+      },
+      "cycle_id": "TAR-5A-2025",
+      "equipment_class": "vessel",
+      "equipment_tag": "D-5106",
+      "iso14224_failure_mode": "NOF",
+      "no_defect_found": true,
+      "planned_cost_usd": 34000.0,
+      "planned_hours": 130.0,
+      "published_at_utc": "2025-05-15T15:00:00Z",
+      "scope_bucket": "Base",
+      "variance_cause": "no_defect_found_rbws_candidate"
+    },
+    {
+      "actual_cost_usd": 98500.0,
+      "actual_hours": 355.0,
+      "actual_id": "ACT-2025-18",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "craft_actual_hours": {
+        "boilermaker": 195.0,
+        "pipefitter": 95.0,
+        "scaffolder": 65.0
+      },
+      "cycle_id": "TAR-5A-2025",
+      "equipment_class": "air_cooler",
+      "equipment_tag": "A-5101",
+      "iso14224_failure_mode": "ELP",
+      "no_defect_found": false,
+      "planned_cost_usd": 69000.0,
+      "planned_hours": 260.0,
+      "published_at_utc": "2025-05-15T15:00:00Z",
+      "scope_bucket": "Emergent",
+      "variance_cause": "header_box_gasket_leak"
+    },
+    {
+      "actual_cost_usd": 45600.0,
+      "actual_hours": 160.0,
+      "actual_id": "ACT-2025-19",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "craft_actual_hours": {
+        "millwright": 105.0,
+        "pipefitter": 55.0
+      },
+      "cycle_id": "TAR-5A-2025",
+      "equipment_class": "pump",
+      "equipment_tag": "P-5101A",
+      "iso14224_failure_mode": "ELP",
+      "no_defect_found": false,
+      "planned_cost_usd": 41000.0,
+      "planned_hours": 145.0,
+      "published_at_utc": "2025-05-15T15:00:00Z",
+      "scope_bucket": "Base",
+      "variance_cause": "seal_flush_tubing"
+    },
+    {
+      "actual_cost_usd": 69800.0,
+      "actual_hours": 235.0,
+      "actual_id": "ACT-2025-20",
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "craft_actual_hours": {
+        "e_and_i": 60.0,
+        "millwright": 175.0
+      },
+      "cycle_id": "TAR-5A-2025",
+      "equipment_class": "compressor",
+      "equipment_tag": "K-5102A",
+      "iso14224_failure_mode": "VIB",
+      "no_defect_found": false,
+      "planned_cost_usd": 62000.0,
+      "planned_hours": 210.0,
+      "published_at_utc": "2025-05-15T15:00:00Z",
+      "scope_bucket": "Base",
+      "variance_cause": "rider_band_wear"
+    }
+  ],
+  "items": [
+    {
+      "equipment_tag": "R-5102",
+      "item_code": "REFA-U5A-MAT-001",
+      "item_group": "Unit 5A Long-Lead",
+      "item_name": "CoMo/NiMo Hydrotreating Catalyst Charge (R-5101/R-5102)",
+      "standard_lead_weeks": 46,
+      "stock_uom": "m3",
+      "unit_cost_usd": 420000.0
+    },
+    {
+      "equipment_tag": "E-5101B",
+      "item_code": "REFA-U5A-MAT-002",
+      "item_group": "Unit 5A Long-Lead",
+      "item_name": "E-5101B Alloy 825 Replacement Tube Bundle",
+      "standard_lead_weeks": 48,
+      "stock_uom": "ea",
+      "unit_cost_usd": 385000.0
+    },
+    {
+      "equipment_tag": "K-5101",
+      "item_code": "REFA-U5A-MAT-003",
+      "item_group": "Unit 5A Long-Lead",
+      "item_name": "K-5101 Tandem Dry Gas Seal Cartridge",
+      "standard_lead_weeks": 42,
+      "stock_uom": "ea",
+      "unit_cost_usd": 195000.0
+    },
+    {
+      "equipment_tag": "H-5101",
+      "item_code": "REFA-U5A-MAT-004",
+      "item_group": "Unit 5A Long-Lead",
+      "item_name": "H-5101 Radiant Coil P91 Return-Bend Kit",
+      "standard_lead_weeks": 44,
+      "stock_uom": "kit",
+      "unit_cost_usd": 148000.0
+    },
+    {
+      "equipment_tag": "E-5101A",
+      "item_code": "REFA-U5A-MAT-005",
+      "item_group": "Unit 5A Turnaround Spares",
+      "item_name": "E-5101A/B/C Spiral-Wound Inconel 625 Gasket Kit",
+      "standard_lead_weeks": 16,
+      "stock_uom": "kit",
+      "unit_cost_usd": 24500.0
+    },
+    {
+      "equipment_tag": "C-5101",
+      "item_code": "REFA-U5A-MAT-006",
+      "item_group": "Unit 5A Long-Lead",
+      "item_name": "C-5101 Top 6 Trays Monel 400 Valve Deck Kit",
+      "standard_lead_weeks": 36,
+      "stock_uom": "kit",
+      "unit_cost_usd": 112000.0
+    },
+    {
+      "equipment_tag": "R-5101",
+      "item_code": "REFA-U5A-MAT-007",
+      "item_group": "Unit 5A Long-Lead",
+      "item_name": "R-5101/R-5102 Reactor Quench Distributor Internals",
+      "standard_lead_weeks": 40,
+      "stock_uom": "set",
+      "unit_cost_usd": 164000.0
+    },
+    {
+      "equipment_tag": "E-5101C",
+      "item_code": "REFA-U5A-MAT-008",
+      "item_group": "Unit 5A Turnaround Spares",
+      "item_name": "Unit 5A ASME PCC-1 B7/2H Stud Bolt Master Pack",
+      "standard_lead_weeks": 10,
+      "stock_uom": "pack",
+      "unit_cost_usd": 31000.0
+    },
+    {
+      "equipment_tag": "R-5102",
+      "item_code": "REFA-U5A-MAT-009",
+      "item_group": "Unit 5A Safety Relief",
+      "item_name": "Unit 5A PSV Soft-Goods & Nozzle Lap Kit (30 PSVs)",
+      "standard_lead_weeks": 14,
+      "stock_uom": "kit",
+      "unit_cost_usd": 42000.0
+    },
+    {
+      "equipment_tag": "E-5103",
+      "item_code": "REFA-U5A-MAT-010",
+      "item_group": "Unit 5A Turnaround Spares",
+      "item_name": "E-5103 Overhead Condenser Titanium Tube Plug Kit",
+      "standard_lead_weeks": 12,
+      "stock_uom": "kit",
+      "unit_cost_usd": 18500.0
+    },
+    {
+      "equipment_tag": "P-5101A",
+      "item_code": "REFA-U5A-MAT-011",
+      "item_group": "Unit 5A Rotating",
+      "item_name": "P-5101A/B High-Pressure API 682 Mechanical Seal Kit",
+      "standard_lead_weeks": 18,
+      "stock_uom": "kit",
+      "unit_cost_usd": 34000.0
+    },
+    {
+      "equipment_tag": "E-5101B",
+      "item_code": "REFA-U5A-MAT-012",
+      "item_group": "Unit 5A Discovery Kits",
+      "item_name": "If-Found Weld-Overlay & Alloy Patch Kit (H-5101/E-5101B)",
+      "standard_lead_weeks": 20,
+      "stock_uom": "kit",
+      "unit_cost_usd": 52000.0
+    }
+  ],
+  "provenance": "SYNTHETIC",
+  "purchase_orders": [
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "equipment_tag": "R-5102",
+      "item_code": "REFA-U5A-MAT-001",
+      "kitting_status": "Partial",
+      "lead_time_weeks": 46,
+      "lifecycle_events": [
+        {
+          "event_type": "po_issued",
+          "kitting_status": "Not Kitted",
+          "published_at_utc": "2027-05-12T00:00:00Z",
+          "status": "Ordered"
+        },
+        {
+          "event_type": "fulfillment_update",
+          "kitting_status": "Partial",
+          "published_at_utc": "2028-02-15T00:00:00Z",
+          "status": "In Transit"
+        }
+      ],
+      "ordered_at_utc": "2027-05-12T00:00:00Z",
+      "po_number": "PO-REF-A-2027-0101",
+      "promised_eta_utc": "2028-04-05T00:00:00Z",
+      "published_at_utc": "2027-05-12T00:00:00Z",
+      "status": "In Transit",
+      "status_published_at_utc": "2028-02-15T00:00:00Z",
+      "supplier": "Gulf Catalyst Corp (Synthetic)",
+      "warehouse": "Laydown Yard 5A - REF-A"
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "equipment_tag": "E-5101B",
+      "item_code": "REFA-U5A-MAT-002",
+      "kitting_status": "Backordered",
+      "lead_time_weeks": 48,
+      "lifecycle_events": [
+        {
+          "event_type": "po_issued",
+          "kitting_status": "Not Kitted",
+          "published_at_utc": "2027-06-20T00:00:00Z",
+          "status": "Ordered"
+        },
+        {
+          "event_type": "fulfillment_update",
+          "kitting_status": "Backordered",
+          "published_at_utc": "2028-02-20T00:00:00Z",
+          "status": "At Risk"
+        }
+      ],
+      "ordered_at_utc": "2027-06-20T00:00:00Z",
+      "po_number": "PO-REF-A-2027-0104",
+      "promised_eta_utc": "2028-05-14T00:00:00Z",
+      "published_at_utc": "2027-06-20T00:00:00Z",
+      "status": "At Risk",
+      "status_published_at_utc": "2028-02-20T00:00:00Z",
+      "supplier": "Brazos Heat Transfer Fabrication (Synthetic)",
+      "warehouse": "Laydown Yard 5A - REF-A"
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "equipment_tag": "K-5101",
+      "item_code": "REFA-U5A-MAT-003",
+      "kitting_status": "Kitted",
+      "lead_time_weeks": 42,
+      "lifecycle_events": [
+        {
+          "event_type": "po_issued",
+          "kitting_status": "Not Kitted",
+          "published_at_utc": "2027-06-01T00:00:00Z",
+          "status": "Ordered"
+        },
+        {
+          "event_type": "fulfillment_update",
+          "kitting_status": "Kitted",
+          "published_at_utc": "2028-03-22T00:00:00Z",
+          "status": "On Hand"
+        }
+      ],
+      "ordered_at_utc": "2027-06-01T00:00:00Z",
+      "po_number": "PO-REF-A-2027-0108",
+      "promised_eta_utc": "2028-03-22T00:00:00Z",
+      "published_at_utc": "2027-06-01T00:00:00Z",
+      "status": "On Hand",
+      "status_published_at_utc": "2028-03-22T00:00:00Z",
+      "supplier": "Sabine Turbomachinery Seals (Synthetic)",
+      "warehouse": "Stores - REF-A"
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "equipment_tag": "H-5101",
+      "item_code": "REFA-U5A-MAT-004",
+      "kitting_status": "Backordered",
+      "lead_time_weeks": 44,
+      "lifecycle_events": [
+        {
+          "event_type": "po_issued",
+          "kitting_status": "Not Kitted",
+          "published_at_utc": "2027-08-05T00:00:00Z",
+          "status": "Ordered"
+        },
+        {
+          "event_type": "fulfillment_update",
+          "kitting_status": "Backordered",
+          "published_at_utc": "2028-02-25T00:00:00Z",
+          "status": "At Risk"
+        }
+      ],
+      "ordered_at_utc": "2027-08-05T00:00:00Z",
+      "po_number": "PO-REF-A-2027-0115",
+      "promised_eta_utc": "2028-06-02T00:00:00Z",
+      "published_at_utc": "2027-08-05T00:00:00Z",
+      "status": "At Risk",
+      "status_published_at_utc": "2028-02-25T00:00:00Z",
+      "supplier": "PADD-3 Alloy Piping Works (Synthetic)",
+      "warehouse": "Laydown Yard 5A - REF-A"
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "equipment_tag": "E-5101A",
+      "item_code": "REFA-U5A-MAT-005",
+      "kitting_status": "Kitted",
+      "lead_time_weeks": 16,
+      "lifecycle_events": [
+        {
+          "event_type": "po_issued",
+          "kitting_status": "Not Kitted",
+          "published_at_utc": "2027-10-15T00:00:00Z",
+          "status": "Ordered"
+        },
+        {
+          "event_type": "fulfillment_update",
+          "kitting_status": "Kitted",
+          "published_at_utc": "2028-02-10T00:00:00Z",
+          "status": "On Hand"
+        }
+      ],
+      "ordered_at_utc": "2027-10-15T00:00:00Z",
+      "po_number": "PO-REF-A-2027-0122",
+      "promised_eta_utc": "2028-02-10T00:00:00Z",
+      "published_at_utc": "2027-10-15T00:00:00Z",
+      "status": "On Hand",
+      "status_published_at_utc": "2028-02-10T00:00:00Z",
+      "supplier": "Coastal Flange & Sealing (Synthetic)",
+      "warehouse": "Stores - REF-A"
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "equipment_tag": "C-5101",
+      "item_code": "REFA-U5A-MAT-006",
+      "kitting_status": "Substitution Pending",
+      "lead_time_weeks": 36,
+      "lifecycle_events": [
+        {
+          "event_type": "po_issued",
+          "kitting_status": "Not Kitted",
+          "published_at_utc": "2027-07-18T00:00:00Z",
+          "status": "Ordered"
+        },
+        {
+          "event_type": "fulfillment_update",
+          "kitting_status": "Substitution Pending",
+          "published_at_utc": "2028-02-25T00:00:00Z",
+          "status": "In Transit"
+        }
+      ],
+      "ordered_at_utc": "2027-07-18T00:00:00Z",
+      "po_number": "PO-REF-A-2027-0129",
+      "promised_eta_utc": "2028-03-28T00:00:00Z",
+      "published_at_utc": "2027-07-18T00:00:00Z",
+      "status": "In Transit",
+      "status_published_at_utc": "2028-02-25T00:00:00Z",
+      "supplier": "Galveston Mass Transfer Internals (Synthetic)",
+      "warehouse": "Laydown Yard 5A - REF-A"
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "equipment_tag": "R-5101",
+      "item_code": "REFA-U5A-MAT-007",
+      "kitting_status": "Kitted",
+      "lead_time_weeks": 40,
+      "lifecycle_events": [
+        {
+          "event_type": "po_issued",
+          "kitting_status": "Not Kitted",
+          "published_at_utc": "2027-06-14T00:00:00Z",
+          "status": "Ordered"
+        },
+        {
+          "event_type": "fulfillment_update",
+          "kitting_status": "Kitted",
+          "published_at_utc": "2028-03-18T00:00:00Z",
+          "status": "On Hand"
+        }
+      ],
+      "ordered_at_utc": "2027-06-14T00:00:00Z",
+      "po_number": "PO-REF-A-2027-0133",
+      "promised_eta_utc": "2028-03-18T00:00:00Z",
+      "published_at_utc": "2027-06-14T00:00:00Z",
+      "status": "On Hand",
+      "status_published_at_utc": "2028-03-18T00:00:00Z",
+      "supplier": "Gulf Catalyst Corp (Synthetic)",
+      "warehouse": "Stores - REF-A"
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "equipment_tag": "E-5101C",
+      "item_code": "REFA-U5A-MAT-008",
+      "kitting_status": "Kitted",
+      "lead_time_weeks": 10,
+      "lifecycle_events": [
+        {
+          "event_type": "po_issued",
+          "kitting_status": "Not Kitted",
+          "published_at_utc": "2028-01-04T00:00:00Z",
+          "status": "Ordered"
+        },
+        {
+          "event_type": "fulfillment_update",
+          "kitting_status": "Kitted",
+          "published_at_utc": "2028-03-14T00:00:00Z",
+          "status": "On Hand"
+        }
+      ],
+      "ordered_at_utc": "2028-01-04T00:00:00Z",
+      "po_number": "PO-REF-A-2028-0141",
+      "promised_eta_utc": "2028-03-14T00:00:00Z",
+      "published_at_utc": "2028-01-04T00:00:00Z",
+      "status": "On Hand",
+      "status_published_at_utc": "2028-03-14T00:00:00Z",
+      "supplier": "Texas Fastener Supply (Synthetic)",
+      "warehouse": "Stores - REF-A"
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "equipment_tag": "R-5102",
+      "item_code": "REFA-U5A-MAT-009",
+      "kitting_status": "Kitted",
+      "lead_time_weeks": 14,
+      "lifecycle_events": [
+        {
+          "event_type": "po_issued",
+          "kitting_status": "Not Kitted",
+          "published_at_utc": "2027-12-08T00:00:00Z",
+          "status": "Ordered"
+        },
+        {
+          "event_type": "fulfillment_update",
+          "kitting_status": "Kitted",
+          "published_at_utc": "2028-03-15T00:00:00Z",
+          "status": "On Hand"
+        }
+      ],
+      "ordered_at_utc": "2027-12-08T00:00:00Z",
+      "po_number": "PO-REF-A-2028-0145",
+      "promised_eta_utc": "2028-03-15T00:00:00Z",
+      "published_at_utc": "2027-12-08T00:00:00Z",
+      "status": "On Hand",
+      "status_published_at_utc": "2028-03-15T00:00:00Z",
+      "supplier": "PADD-3 Relief Valve Services (Synthetic)",
+      "warehouse": "Stores - REF-A"
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "equipment_tag": "E-5101B",
+      "item_code": "REFA-U5A-MAT-012",
+      "kitting_status": "Kitted",
+      "lead_time_weeks": 20,
+      "lifecycle_events": [
+        {
+          "event_type": "po_issued",
+          "kitting_status": "Not Kitted",
+          "published_at_utc": "2027-11-01T00:00:00Z",
+          "status": "Ordered"
+        },
+        {
+          "event_type": "fulfillment_update",
+          "kitting_status": "Kitted",
+          "published_at_utc": "2028-03-20T00:00:00Z",
+          "status": "On Hand"
+        }
+      ],
+      "ordered_at_utc": "2027-11-01T00:00:00Z",
+      "po_number": "PO-REF-A-2028-0149",
+      "promised_eta_utc": "2028-03-20T00:00:00Z",
+      "published_at_utc": "2027-11-01T00:00:00Z",
+      "status": "On Hand",
+      "status_published_at_utc": "2028-03-20T00:00:00Z",
+      "supplier": "Brazos Heat Transfer Fabrication (Synthetic)",
+      "warehouse": "Laydown Yard 5A - REF-A"
+    }
+  ],
+  "schema_version": "2.0.0",
+  "shadow_work_orders": [
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "equipment_tag": "E-5101B",
+      "erp_wo_id": "MFG-WO-2028-5101",
+      "estimated_cost_usd": 38500.0,
+      "estimated_hours": 140.0,
+      "impactweb_request_id": null,
+      "material_reserved_code": "REFA-U5A-MAT-005",
+      "origin_channel": "erpnext_routine_maintenance",
+      "planned_window": "2028-05-06..2028-05-08",
+      "published_at_utc": "2028-03-22T00:00:00Z",
+      "title": "Routine maintenance reservation: E-5101B shell drain nozzle flange replacement during unit outage"
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "equipment_tag": "P-5102A",
+      "erp_wo_id": "MFG-WO-2028-5104",
+      "estimated_cost_usd": 29400.0,
+      "estimated_hours": 96.0,
+      "impactweb_request_id": null,
+      "material_reserved_code": "REFA-U5A-MAT-011",
+      "origin_channel": "erpnext_material_reservation",
+      "planned_window": "2028-05-10..2028-05-12",
+      "published_at_utc": "2028-03-24T00:00:00Z",
+      "title": "Unregistered mechanical seal upgrade + baseplate regrout staged against TAR outage window"
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "equipment_tag": "C-5101",
+      "erp_wo_id": "MFG-WO-2028-5109",
+      "estimated_cost_usd": 34200.0,
+      "estimated_hours": 115.0,
+      "impactweb_request_id": null,
+      "material_reserved_code": "REFA-U5A-MAT-006",
+      "origin_channel": "erpnext_engineering_wo",
+      "planned_window": "2028-05-08..2028-05-10",
+      "published_at_utc": "2028-03-26T00:00:00Z",
+      "title": "Reliability engineering tie-in for overhead corrosion probe quill during TAR blinding"
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "equipment_tag": "K-5102A",
+      "erp_wo_id": "MFG-WO-2028-5112",
+      "estimated_cost_usd": 47800.0,
+      "estimated_hours": 168.0,
+      "impactweb_request_id": null,
+      "material_reserved_code": "REFA-U5A-MAT-008",
+      "origin_channel": "erpnext_routine_maintenance",
+      "planned_window": "2028-05-11..2028-05-14",
+      "published_at_utc": "2028-03-28T00:00:00Z",
+      "title": "Reciprocating valve plate & packing overhaul booked on routine cost center for May outage"
+    }
+  ],
+  "site_code": "SITE-REF-A",
+  "substitutions": [
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "engineering_review_required": true,
+      "equipment_tag": "C-5101",
+      "item_code": "REFA-U5A-MAT-006",
+      "kind": "technical",
+      "metallurgy_signoff_status": "pending",
+      "po_number": "PO-REF-A-2027-0129",
+      "proposed_material": "Alloy 400 alternate heat lot with Duplex 2205 valve caps",
+      "published_at_utc": "2028-02-25T00:00:00Z",
+      "substitution_id": "SUB-5A-001"
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "engineering_review_required": false,
+      "equipment_tag": "E-5101C",
+      "item_code": "REFA-U5A-MAT-008",
+      "kind": "commercial_like_for_like",
+      "metallurgy_signoff_status": "not_required",
+      "po_number": "PO-REF-A-2028-0141",
+      "proposed_material": "Equivalent ASTM A193 Gr B7 PTFE-coated stud pack from secondary warehouse",
+      "published_at_utc": "2028-02-28T00:00:00Z",
+      "substitution_id": "SUB-5A-002"
+    }
+  ],
+  "timestamp_basis": "logical",
+  "unit_id": "5A"
+}

@@ -1,0 +1,1772 @@
+{
+  "advisory_role": "operating_context_only",
+  "asset_streams": [
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "assessment_published_at_utc": "2028-04-01T00:00:00Z",
+      "cumulative_excursion_hours_t12_t0": 482,
+      "damage_mechanism": "API 571 Catalyst Deactivation & High-Temp H2 Attack (HTHA)",
+      "equipment_tag": "R-5102",
+      "instrument_range": [
+        0.0,
+        450.0
+      ],
+      "instrument_tag": "TT-5202",
+      "intrusive_required_regardless_of_iow": true,
+      "iow_tier": "critical",
+      "limits": {
+        "critical": 384.0,
+        "informational": 374.0,
+        "standard": 380.0
+      },
+      "metric_name": "Main Reactor WABT",
+      "nii_eligible_operating_context": false,
+      "nii_rationale": "Catalyst dump/reload and hot-wall HTHA inspection require intrusive entry.",
+      "opc_ua_tag": "REFA.DHT.TT_5202.PV",
+      "physics_source": "WM-3 HydroprocessingWABTAgingModel (unit_id=5A, EOR=385.0 C)",
+      "points": [
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-12",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-04-01T00:00:00Z",
+          "timestamp_utc": "2027-04-01T00:00:00Z",
+          "value": 366.5
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-11",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-05-01T00:00:00Z",
+          "timestamp_utc": "2027-05-01T00:00:00Z",
+          "value": 367.83
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-10",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-06-01T00:00:00Z",
+          "timestamp_utc": "2027-06-01T00:00:00Z",
+          "value": 369.16
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-9",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-07-01T00:00:00Z",
+          "timestamp_utc": "2027-07-01T00:00:00Z",
+          "value": 370.49
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-8",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-08-01T00:00:00Z",
+          "timestamp_utc": "2027-08-01T00:00:00Z",
+          "value": 371.83
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-7",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-09-01T00:00:00Z",
+          "timestamp_utc": "2027-09-01T00:00:00Z",
+          "value": 373.17
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "informational_alert",
+          "month_label": "T-6",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-10-01T00:00:00Z",
+          "timestamp_utc": "2027-10-01T00:00:00Z",
+          "value": 374.52
+        },
+        {
+          "cumulative_excursion_hours": 6,
+          "iow_status": "informational_alert",
+          "month_label": "T-5",
+          "monthly_excursion_hours": 6,
+          "published_at_utc": "2027-11-01T00:00:00Z",
+          "timestamp_utc": "2027-11-01T00:00:00Z",
+          "value": 375.87
+        },
+        {
+          "cumulative_excursion_hours": 24,
+          "iow_status": "informational_alert",
+          "month_label": "T-4",
+          "monthly_excursion_hours": 18,
+          "published_at_utc": "2027-12-01T00:00:00Z",
+          "timestamp_utc": "2027-12-01T00:00:00Z",
+          "value": 377.24
+        },
+        {
+          "cumulative_excursion_hours": 66,
+          "iow_status": "informational_alert",
+          "month_label": "T-3",
+          "monthly_excursion_hours": 42,
+          "published_at_utc": "2028-01-01T00:00:00Z",
+          "timestamp_utc": "2028-01-01T00:00:00Z",
+          "value": 378.61
+        },
+        {
+          "cumulative_excursion_hours": 152,
+          "iow_status": "standard_exceedance",
+          "month_label": "T-2",
+          "monthly_excursion_hours": 86,
+          "published_at_utc": "2028-02-01T00:00:00Z",
+          "timestamp_utc": "2028-02-01T00:00:00Z",
+          "value": 380.0
+        },
+        {
+          "cumulative_excursion_hours": 286,
+          "iow_status": "standard_exceedance",
+          "month_label": "T-1",
+          "monthly_excursion_hours": 134,
+          "published_at_utc": "2028-03-01T00:00:00Z",
+          "timestamp_utc": "2028-03-01T00:00:00Z",
+          "value": 381.4
+        },
+        {
+          "cumulative_excursion_hours": 482,
+          "iow_status": "standard_exceedance",
+          "month_label": "T-0",
+          "monthly_excursion_hours": 196,
+          "published_at_utc": "2028-04-01T00:00:00Z",
+          "timestamp_utc": "2028-04-01T00:00:00Z",
+          "value": 382.8
+        }
+      ],
+      "published_at_utc": "2027-04-01T00:00:00Z",
+      "recommended_scope_action": "Retain full catalyst reload and internal ultrasonic shear-wave inspection.",
+      "stream_id": "IOW-5A-R5102-WABT",
+      "unit": "degC"
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "assessment_published_at_utc": "2028-04-01T00:00:00Z",
+      "cumulative_excursion_hours_t12_t0": 338,
+      "damage_mechanism": "API 571 Guard Bed Fouling & Pressure Drop Rise",
+      "equipment_tag": "R-5101",
+      "instrument_range": [
+        0.0,
+        450.0
+      ],
+      "instrument_tag": "TT-5221",
+      "intrusive_required_regardless_of_iow": true,
+      "iow_tier": "standard",
+      "limits": {
+        "critical": 378.0,
+        "informational": 366.0,
+        "standard": 372.0
+      },
+      "metric_name": "Guard Reactor WABT",
+      "nii_eligible_operating_context": false,
+      "nii_rationale": "Top-bed crusting and grading replacement require intrusive catalyst unload.",
+      "opc_ua_tag": "REFA.DHT.TT_5221.PV",
+      "physics_source": "WM-3 HydroprocessingWABTAgingModel (unit_id=5A offset -6.8 C)",
+      "points": [
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-12",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-04-01T00:00:00Z",
+          "timestamp_utc": "2027-04-01T00:00:00Z",
+          "value": 359.7
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-11",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-05-01T00:00:00Z",
+          "timestamp_utc": "2027-05-01T00:00:00Z",
+          "value": 361.03
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-10",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-06-01T00:00:00Z",
+          "timestamp_utc": "2027-06-01T00:00:00Z",
+          "value": 362.36
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-9",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-07-01T00:00:00Z",
+          "timestamp_utc": "2027-07-01T00:00:00Z",
+          "value": 363.69
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-8",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-08-01T00:00:00Z",
+          "timestamp_utc": "2027-08-01T00:00:00Z",
+          "value": 365.03
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "informational_alert",
+          "month_label": "T-7",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-09-01T00:00:00Z",
+          "timestamp_utc": "2027-09-01T00:00:00Z",
+          "value": 366.37
+        },
+        {
+          "cumulative_excursion_hours": 4,
+          "iow_status": "informational_alert",
+          "month_label": "T-6",
+          "monthly_excursion_hours": 4,
+          "published_at_utc": "2027-10-01T00:00:00Z",
+          "timestamp_utc": "2027-10-01T00:00:00Z",
+          "value": 367.72
+        },
+        {
+          "cumulative_excursion_hours": 16,
+          "iow_status": "informational_alert",
+          "month_label": "T-5",
+          "monthly_excursion_hours": 12,
+          "published_at_utc": "2027-11-01T00:00:00Z",
+          "timestamp_utc": "2027-11-01T00:00:00Z",
+          "value": 369.07
+        },
+        {
+          "cumulative_excursion_hours": 40,
+          "iow_status": "informational_alert",
+          "month_label": "T-4",
+          "monthly_excursion_hours": 24,
+          "published_at_utc": "2027-12-01T00:00:00Z",
+          "timestamp_utc": "2027-12-01T00:00:00Z",
+          "value": 370.44
+        },
+        {
+          "cumulative_excursion_hours": 78,
+          "iow_status": "informational_alert",
+          "month_label": "T-3",
+          "monthly_excursion_hours": 38,
+          "published_at_utc": "2028-01-01T00:00:00Z",
+          "timestamp_utc": "2028-01-01T00:00:00Z",
+          "value": 371.81
+        },
+        {
+          "cumulative_excursion_hours": 138,
+          "iow_status": "standard_exceedance",
+          "month_label": "T-2",
+          "monthly_excursion_hours": 60,
+          "published_at_utc": "2028-02-01T00:00:00Z",
+          "timestamp_utc": "2028-02-01T00:00:00Z",
+          "value": 373.2
+        },
+        {
+          "cumulative_excursion_hours": 226,
+          "iow_status": "standard_exceedance",
+          "month_label": "T-1",
+          "monthly_excursion_hours": 88,
+          "published_at_utc": "2028-03-01T00:00:00Z",
+          "timestamp_utc": "2028-03-01T00:00:00Z",
+          "value": 374.6
+        },
+        {
+          "cumulative_excursion_hours": 338,
+          "iow_status": "standard_exceedance",
+          "month_label": "T-0",
+          "monthly_excursion_hours": 112,
+          "published_at_utc": "2028-04-01T00:00:00Z",
+          "timestamp_utc": "2028-04-01T00:00:00Z",
+          "value": 376.0
+        }
+      ],
+      "published_at_utc": "2027-04-01T00:00:00Z",
+      "recommended_scope_action": "Keep guard bed catalyst skim/reload in frozen scope.",
+      "stream_id": "IOW-5A-R5101-WABT",
+      "unit": "degC"
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "assessment_published_at_utc": "2028-04-01T00:00:00Z",
+      "cumulative_excursion_hours_t12_t0": 574,
+      "damage_mechanism": "API 571 High-Temperature Sulfidation & Radiant Coil Coke Creep",
+      "equipment_tag": "H-5101",
+      "instrument_range": [
+        0.0,
+        450.0
+      ],
+      "instrument_tag": "TT-5216",
+      "intrusive_required_regardless_of_iow": true,
+      "iow_tier": "critical",
+      "limits": {
+        "critical": 400.0,
+        "informational": 386.0,
+        "standard": 394.0
+      },
+      "metric_name": "Charge Heater Coil Outlet Temperature",
+      "nii_eligible_operating_context": false,
+      "nii_rationale": "Critical coil outlet IOW exceedances require radiant pass smart-pigging and UT thickness.",
+      "opc_ua_tag": "REFA.DHT.TT_5216.PV",
+      "physics_source": "WM-3 Unit 5A WABT + 12.5 C heater approach and end-of-run firing drift (TT-5216 0-450 C)",
+      "points": [
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-12",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-04-01T00:00:00Z",
+          "timestamp_utc": "2027-04-01T00:00:00Z",
+          "value": 379.0
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-11",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-05-01T00:00:00Z",
+          "timestamp_utc": "2027-05-01T00:00:00Z",
+          "value": 380.78
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-10",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-06-01T00:00:00Z",
+          "timestamp_utc": "2027-06-01T00:00:00Z",
+          "value": 382.56
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-9",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-07-01T00:00:00Z",
+          "timestamp_utc": "2027-07-01T00:00:00Z",
+          "value": 384.34
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "informational_alert",
+          "month_label": "T-8",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-08-01T00:00:00Z",
+          "timestamp_utc": "2027-08-01T00:00:00Z",
+          "value": 386.13
+        },
+        {
+          "cumulative_excursion_hours": 4,
+          "iow_status": "informational_alert",
+          "month_label": "T-7",
+          "monthly_excursion_hours": 4,
+          "published_at_utc": "2027-09-01T00:00:00Z",
+          "timestamp_utc": "2027-09-01T00:00:00Z",
+          "value": 387.92
+        },
+        {
+          "cumulative_excursion_hours": 14,
+          "iow_status": "informational_alert",
+          "month_label": "T-6",
+          "monthly_excursion_hours": 10,
+          "published_at_utc": "2027-10-01T00:00:00Z",
+          "timestamp_utc": "2027-10-01T00:00:00Z",
+          "value": 389.72
+        },
+        {
+          "cumulative_excursion_hours": 32,
+          "iow_status": "informational_alert",
+          "month_label": "T-5",
+          "monthly_excursion_hours": 18,
+          "published_at_utc": "2027-11-01T00:00:00Z",
+          "timestamp_utc": "2027-11-01T00:00:00Z",
+          "value": 391.52
+        },
+        {
+          "cumulative_excursion_hours": 66,
+          "iow_status": "informational_alert",
+          "month_label": "T-4",
+          "monthly_excursion_hours": 34,
+          "published_at_utc": "2027-12-01T00:00:00Z",
+          "timestamp_utc": "2027-12-01T00:00:00Z",
+          "value": 393.34
+        },
+        {
+          "cumulative_excursion_hours": 124,
+          "iow_status": "standard_exceedance",
+          "month_label": "T-3",
+          "monthly_excursion_hours": 58,
+          "published_at_utc": "2028-01-01T00:00:00Z",
+          "timestamp_utc": "2028-01-01T00:00:00Z",
+          "value": 395.16
+        },
+        {
+          "cumulative_excursion_hours": 216,
+          "iow_status": "standard_exceedance",
+          "month_label": "T-2",
+          "monthly_excursion_hours": 92,
+          "published_at_utc": "2028-02-01T00:00:00Z",
+          "timestamp_utc": "2028-02-01T00:00:00Z",
+          "value": 397.0
+        },
+        {
+          "cumulative_excursion_hours": 364,
+          "iow_status": "standard_exceedance",
+          "month_label": "T-1",
+          "monthly_excursion_hours": 148,
+          "published_at_utc": "2028-03-01T00:00:00Z",
+          "timestamp_utc": "2028-03-01T00:00:00Z",
+          "value": 398.85
+        },
+        {
+          "cumulative_excursion_hours": 574,
+          "iow_status": "critical_exceedance",
+          "month_label": "T-0",
+          "monthly_excursion_hours": 210,
+          "published_at_utc": "2028-04-01T00:00:00Z",
+          "timestamp_utc": "2028-04-01T00:00:00Z",
+          "value": 400.7
+        }
+      ],
+      "published_at_utc": "2027-04-01T00:00:00Z",
+      "recommended_scope_action": "Escalate H-5101 radiant pass inspection and reserve P91 return-bend kit.",
+      "stream_id": "IOW-5A-H5101-COT",
+      "unit": "degC"
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "assessment_published_at_utc": "2028-04-01T00:00:00Z",
+      "cumulative_excursion_hours_t12_t0": 730,
+      "damage_mechanism": "API 571 Ammonium Bisulfide (NH4HS) Fouling & Erosion-Corrosion",
+      "equipment_tag": "E-5101B",
+      "instrument_range": [
+        0.0,
+        125.0
+      ],
+      "instrument_tag": "PT-5109",
+      "intrusive_required_regardless_of_iow": true,
+      "iow_tier": "critical",
+      "limits": {
+        "critical": 2.6,
+        "informational": 1.6,
+        "standard": 2.1
+      },
+      "metric_name": "Feed/Effluent Exchanger Shell Pressure Drop Proxy",
+      "nii_eligible_operating_context": false,
+      "nii_rationale": "Severe dP fouling and NH4HS excursion history require full bundle pull and hydroblast.",
+      "opc_ua_tag": "REFA.DHT.PT_5109.PV",
+      "physics_source": "Unit 5A NH4HS fouling curve aligned with T-12 to T-0 feed sulfur",
+      "points": [
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-12",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-04-01T00:00:00Z",
+          "timestamp_utc": "2027-04-01T00:00:00Z",
+          "value": 1.15
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-11",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-05-01T00:00:00Z",
+          "timestamp_utc": "2027-05-01T00:00:00Z",
+          "value": 1.22
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-10",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-06-01T00:00:00Z",
+          "timestamp_utc": "2027-06-01T00:00:00Z",
+          "value": 1.31
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-9",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-07-01T00:00:00Z",
+          "timestamp_utc": "2027-07-01T00:00:00Z",
+          "value": 1.4
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-8",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-08-01T00:00:00Z",
+          "timestamp_utc": "2027-08-01T00:00:00Z",
+          "value": 1.52
+        },
+        {
+          "cumulative_excursion_hours": 8,
+          "iow_status": "informational_alert",
+          "month_label": "T-7",
+          "monthly_excursion_hours": 8,
+          "published_at_utc": "2027-09-01T00:00:00Z",
+          "timestamp_utc": "2027-09-01T00:00:00Z",
+          "value": 1.68
+        },
+        {
+          "cumulative_excursion_hours": 24,
+          "iow_status": "informational_alert",
+          "month_label": "T-6",
+          "monthly_excursion_hours": 16,
+          "published_at_utc": "2027-10-01T00:00:00Z",
+          "timestamp_utc": "2027-10-01T00:00:00Z",
+          "value": 1.84
+        },
+        {
+          "cumulative_excursion_hours": 54,
+          "iow_status": "informational_alert",
+          "month_label": "T-5",
+          "monthly_excursion_hours": 30,
+          "published_at_utc": "2027-11-01T00:00:00Z",
+          "timestamp_utc": "2027-11-01T00:00:00Z",
+          "value": 2.02
+        },
+        {
+          "cumulative_excursion_hours": 106,
+          "iow_status": "standard_exceedance",
+          "month_label": "T-4",
+          "monthly_excursion_hours": 52,
+          "published_at_utc": "2027-12-01T00:00:00Z",
+          "timestamp_utc": "2027-12-01T00:00:00Z",
+          "value": 2.2
+        },
+        {
+          "cumulative_excursion_hours": 190,
+          "iow_status": "standard_exceedance",
+          "month_label": "T-3",
+          "monthly_excursion_hours": 84,
+          "published_at_utc": "2028-01-01T00:00:00Z",
+          "timestamp_utc": "2028-01-01T00:00:00Z",
+          "value": 2.39
+        },
+        {
+          "cumulative_excursion_hours": 318,
+          "iow_status": "standard_exceedance",
+          "month_label": "T-2",
+          "monthly_excursion_hours": 128,
+          "published_at_utc": "2028-02-01T00:00:00Z",
+          "timestamp_utc": "2028-02-01T00:00:00Z",
+          "value": 2.58
+        },
+        {
+          "cumulative_excursion_hours": 492,
+          "iow_status": "critical_exceedance",
+          "month_label": "T-1",
+          "monthly_excursion_hours": 174,
+          "published_at_utc": "2028-03-01T00:00:00Z",
+          "timestamp_utc": "2028-03-01T00:00:00Z",
+          "value": 2.74
+        },
+        {
+          "cumulative_excursion_hours": 730,
+          "iow_status": "critical_exceedance",
+          "month_label": "T-0",
+          "monthly_excursion_hours": 238,
+          "published_at_utc": "2028-04-01T00:00:00Z",
+          "timestamp_utc": "2028-04-01T00:00:00Z",
+          "value": 2.91
+        }
+      ],
+      "published_at_utc": "2027-04-01T00:00:00Z",
+      "recommended_scope_action": "Prioritize E-5101B bundle pull; stage replacement tube bundle kit.",
+      "stream_id": "IOW-5A-E5101B-DP",
+      "unit": "bar"
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "assessment_published_at_utc": "2028-04-01T00:00:00Z",
+      "cumulative_excursion_hours_t12_t0": 292,
+      "damage_mechanism": "API 571 Preheat Train Fouling",
+      "equipment_tag": "E-5101A",
+      "instrument_range": [
+        0.0,
+        450.0
+      ],
+      "instrument_tag": "TT-5215",
+      "intrusive_required_regardless_of_iow": true,
+      "iow_tier": "standard",
+      "limits": {
+        "critical": 265.0,
+        "informational": 245.0,
+        "standard": 255.0
+      },
+      "metric_name": "Feed/Effluent Shell 1 Approach Temperature Drift",
+      "nii_eligible_operating_context": false,
+      "nii_rationale": "Bundled with E-5101B/C scaffold and isolation envelope ENV-510-02.",
+      "opc_ua_tag": "REFA.DHT.TT_5215.PV",
+      "physics_source": "Unit 5A preheat approach balance",
+      "points": [
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-12",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-04-01T00:00:00Z",
+          "timestamp_utc": "2027-04-01T00:00:00Z",
+          "value": 236.0
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-11",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-05-01T00:00:00Z",
+          "timestamp_utc": "2027-05-01T00:00:00Z",
+          "value": 237.5
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-10",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-06-01T00:00:00Z",
+          "timestamp_utc": "2027-06-01T00:00:00Z",
+          "value": 239.0
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-9",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-07-01T00:00:00Z",
+          "timestamp_utc": "2027-07-01T00:00:00Z",
+          "value": 241.0
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-8",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-08-01T00:00:00Z",
+          "timestamp_utc": "2027-08-01T00:00:00Z",
+          "value": 243.0
+        },
+        {
+          "cumulative_excursion_hours": 2,
+          "iow_status": "informational_alert",
+          "month_label": "T-7",
+          "monthly_excursion_hours": 2,
+          "published_at_utc": "2027-09-01T00:00:00Z",
+          "timestamp_utc": "2027-09-01T00:00:00Z",
+          "value": 245.5
+        },
+        {
+          "cumulative_excursion_hours": 8,
+          "iow_status": "informational_alert",
+          "month_label": "T-6",
+          "monthly_excursion_hours": 6,
+          "published_at_utc": "2027-10-01T00:00:00Z",
+          "timestamp_utc": "2027-10-01T00:00:00Z",
+          "value": 248.0
+        },
+        {
+          "cumulative_excursion_hours": 20,
+          "iow_status": "informational_alert",
+          "month_label": "T-5",
+          "monthly_excursion_hours": 12,
+          "published_at_utc": "2027-11-01T00:00:00Z",
+          "timestamp_utc": "2027-11-01T00:00:00Z",
+          "value": 250.5
+        },
+        {
+          "cumulative_excursion_hours": 42,
+          "iow_status": "informational_alert",
+          "month_label": "T-4",
+          "monthly_excursion_hours": 22,
+          "published_at_utc": "2027-12-01T00:00:00Z",
+          "timestamp_utc": "2027-12-01T00:00:00Z",
+          "value": 253.0
+        },
+        {
+          "cumulative_excursion_hours": 80,
+          "iow_status": "standard_exceedance",
+          "month_label": "T-3",
+          "monthly_excursion_hours": 38,
+          "published_at_utc": "2028-01-01T00:00:00Z",
+          "timestamp_utc": "2028-01-01T00:00:00Z",
+          "value": 255.8
+        },
+        {
+          "cumulative_excursion_hours": 134,
+          "iow_status": "standard_exceedance",
+          "month_label": "T-2",
+          "monthly_excursion_hours": 54,
+          "published_at_utc": "2028-02-01T00:00:00Z",
+          "timestamp_utc": "2028-02-01T00:00:00Z",
+          "value": 258.1
+        },
+        {
+          "cumulative_excursion_hours": 204,
+          "iow_status": "standard_exceedance",
+          "month_label": "T-1",
+          "monthly_excursion_hours": 70,
+          "published_at_utc": "2028-03-01T00:00:00Z",
+          "timestamp_utc": "2028-03-01T00:00:00Z",
+          "value": 260.4
+        },
+        {
+          "cumulative_excursion_hours": 292,
+          "iow_status": "standard_exceedance",
+          "month_label": "T-0",
+          "monthly_excursion_hours": 88,
+          "published_at_utc": "2028-04-01T00:00:00Z",
+          "timestamp_utc": "2028-04-01T00:00:00Z",
+          "value": 262.0
+        }
+      ],
+      "published_at_utc": "2027-04-01T00:00:00Z",
+      "recommended_scope_action": "Keep mechanical cleaning in shared E-5101A/B/C bundle cluster.",
+      "stream_id": "IOW-5A-E5101A-OUT",
+      "unit": "degC"
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "assessment_published_at_utc": "2028-04-01T00:00:00Z",
+      "cumulative_excursion_hours_t12_t0": 382,
+      "damage_mechanism": "API 571 Hydrochloric Acid (HCl) Dew-Point Corrosion",
+      "equipment_tag": "C-5101",
+      "instrument_range": [
+        0.0,
+        30.0
+      ],
+      "instrument_tag": "AT-5518",
+      "intrusive_required_regardless_of_iow": true,
+      "iow_tier": "standard",
+      "limits": {
+        "critical": 25.0,
+        "informational": 14.0,
+        "standard": 20.0
+      },
+      "metric_name": "Stripper Overhead Chloride / HCl Dew-Point Index",
+      "nii_eligible_operating_context": false,
+      "nii_rationale": "Overhead chloride spikes exceed standard and critical IOW; top-tray visual + UT required.",
+      "opc_ua_tag": "REFA.DHT.AT_5518.PV",
+      "physics_source": "Unit 5A stripper overhead wash-water chloride balance (AT-5518 0-30 ppmw)",
+      "points": [
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-12",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-04-01T00:00:00Z",
+          "timestamp_utc": "2027-04-01T00:00:00Z",
+          "value": 8.5
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-11",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-05-01T00:00:00Z",
+          "timestamp_utc": "2027-05-01T00:00:00Z",
+          "value": 9.2
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-10",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-06-01T00:00:00Z",
+          "timestamp_utc": "2027-06-01T00:00:00Z",
+          "value": 10.1
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-9",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-07-01T00:00:00Z",
+          "timestamp_utc": "2027-07-01T00:00:00Z",
+          "value": 11.4
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-8",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-08-01T00:00:00Z",
+          "timestamp_utc": "2027-08-01T00:00:00Z",
+          "value": 12.6
+        },
+        {
+          "cumulative_excursion_hours": 4,
+          "iow_status": "informational_alert",
+          "month_label": "T-7",
+          "monthly_excursion_hours": 4,
+          "published_at_utc": "2027-09-01T00:00:00Z",
+          "timestamp_utc": "2027-09-01T00:00:00Z",
+          "value": 14.2
+        },
+        {
+          "cumulative_excursion_hours": 14,
+          "iow_status": "informational_alert",
+          "month_label": "T-6",
+          "monthly_excursion_hours": 10,
+          "published_at_utc": "2027-10-01T00:00:00Z",
+          "timestamp_utc": "2027-10-01T00:00:00Z",
+          "value": 15.8
+        },
+        {
+          "cumulative_excursion_hours": 32,
+          "iow_status": "informational_alert",
+          "month_label": "T-5",
+          "monthly_excursion_hours": 18,
+          "published_at_utc": "2027-11-01T00:00:00Z",
+          "timestamp_utc": "2027-11-01T00:00:00Z",
+          "value": 17.5
+        },
+        {
+          "cumulative_excursion_hours": 60,
+          "iow_status": "informational_alert",
+          "month_label": "T-4",
+          "monthly_excursion_hours": 28,
+          "published_at_utc": "2027-12-01T00:00:00Z",
+          "timestamp_utc": "2027-12-01T00:00:00Z",
+          "value": 19.6
+        },
+        {
+          "cumulative_excursion_hours": 104,
+          "iow_status": "standard_exceedance",
+          "month_label": "T-3",
+          "monthly_excursion_hours": 44,
+          "published_at_utc": "2028-01-01T00:00:00Z",
+          "timestamp_utc": "2028-01-01T00:00:00Z",
+          "value": 21.8
+        },
+        {
+          "cumulative_excursion_hours": 170,
+          "iow_status": "standard_exceedance",
+          "month_label": "T-2",
+          "monthly_excursion_hours": 66,
+          "published_at_utc": "2028-02-01T00:00:00Z",
+          "timestamp_utc": "2028-02-01T00:00:00Z",
+          "value": 23.7
+        },
+        {
+          "cumulative_excursion_hours": 262,
+          "iow_status": "critical_exceedance",
+          "month_label": "T-1",
+          "monthly_excursion_hours": 92,
+          "published_at_utc": "2028-03-01T00:00:00Z",
+          "timestamp_utc": "2028-03-01T00:00:00Z",
+          "value": 25.4
+        },
+        {
+          "cumulative_excursion_hours": 382,
+          "iow_status": "critical_exceedance",
+          "month_label": "T-0",
+          "monthly_excursion_hours": 120,
+          "published_at_utc": "2028-04-01T00:00:00Z",
+          "timestamp_utc": "2028-04-01T00:00:00Z",
+          "value": 26.8
+        }
+      ],
+      "published_at_utc": "2027-04-01T00:00:00Z",
+      "recommended_scope_action": "Retain top-tray corrosion inspection and E-5103 overhead condenser check.",
+      "stream_id": "IOW-5A-C5101-CL",
+      "unit": "ppmw"
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "assessment_published_at_utc": "2028-04-01T00:00:00Z",
+      "cumulative_excursion_hours_t12_t0": 246,
+      "damage_mechanism": "Product Spec Margin Erosion (ULSD 10 ppmw cap)",
+      "equipment_tag": "E-5104",
+      "instrument_range": [
+        0.0,
+        30.0
+      ],
+      "instrument_tag": "AI-5102",
+      "intrusive_required_regardless_of_iow": true,
+      "iow_tier": "informational",
+      "limits": {
+        "critical": 11.0,
+        "informational": 8.0,
+        "standard": 9.5
+      },
+      "metric_name": "ULSD Product Sulfur Slip",
+      "nii_eligible_operating_context": false,
+      "nii_rationale": "Tracks R-5102 EOR sulfur breakthrough governing turnaround timing.",
+      "opc_ua_tag": "REFA.DHT.AI_5102.PV",
+      "physics_source": "Frozen PPC tag REFA.DHT.AI_5102.PV coupled to WM-3 WABT",
+      "points": [
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-12",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-04-01T00:00:00Z",
+          "timestamp_utc": "2027-04-01T00:00:00Z",
+          "value": 5.2
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-11",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-05-01T00:00:00Z",
+          "timestamp_utc": "2027-05-01T00:00:00Z",
+          "value": 5.4
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-10",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-06-01T00:00:00Z",
+          "timestamp_utc": "2027-06-01T00:00:00Z",
+          "value": 5.6
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-9",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-07-01T00:00:00Z",
+          "timestamp_utc": "2027-07-01T00:00:00Z",
+          "value": 5.9
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-8",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-08-01T00:00:00Z",
+          "timestamp_utc": "2027-08-01T00:00:00Z",
+          "value": 6.2
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-7",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-09-01T00:00:00Z",
+          "timestamp_utc": "2027-09-01T00:00:00Z",
+          "value": 6.6
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-6",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-10-01T00:00:00Z",
+          "timestamp_utc": "2027-10-01T00:00:00Z",
+          "value": 7.1
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-5",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-11-01T00:00:00Z",
+          "timestamp_utc": "2027-11-01T00:00:00Z",
+          "value": 7.6
+        },
+        {
+          "cumulative_excursion_hours": 12,
+          "iow_status": "informational_alert",
+          "month_label": "T-4",
+          "monthly_excursion_hours": 12,
+          "published_at_utc": "2027-12-01T00:00:00Z",
+          "timestamp_utc": "2027-12-01T00:00:00Z",
+          "value": 8.2
+        },
+        {
+          "cumulative_excursion_hours": 38,
+          "iow_status": "informational_alert",
+          "month_label": "T-3",
+          "monthly_excursion_hours": 26,
+          "published_at_utc": "2028-01-01T00:00:00Z",
+          "timestamp_utc": "2028-01-01T00:00:00Z",
+          "value": 8.8
+        },
+        {
+          "cumulative_excursion_hours": 82,
+          "iow_status": "informational_alert",
+          "month_label": "T-2",
+          "monthly_excursion_hours": 44,
+          "published_at_utc": "2028-02-01T00:00:00Z",
+          "timestamp_utc": "2028-02-01T00:00:00Z",
+          "value": 9.3
+        },
+        {
+          "cumulative_excursion_hours": 150,
+          "iow_status": "standard_exceedance",
+          "month_label": "T-1",
+          "monthly_excursion_hours": 68,
+          "published_at_utc": "2028-03-01T00:00:00Z",
+          "timestamp_utc": "2028-03-01T00:00:00Z",
+          "value": 9.7
+        },
+        {
+          "cumulative_excursion_hours": 246,
+          "iow_status": "standard_exceedance",
+          "month_label": "T-0",
+          "monthly_excursion_hours": 96,
+          "published_at_utc": "2028-04-01T00:00:00Z",
+          "timestamp_utc": "2028-04-01T00:00:00Z",
+          "value": 10.1
+        }
+      ],
+      "published_at_utc": "2027-04-01T00:00:00Z",
+      "recommended_scope_action": "Use as operating context confirming TAR-5A-2028 catalyst turnaround date.",
+      "stream_id": "IOW-5A-E5104-SULFUR",
+      "unit": "ppmw"
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "assessment_published_at_utc": "2028-04-01T00:00:00Z",
+      "cumulative_excursion_hours_t12_t0": 276,
+      "damage_mechanism": "API 617 Rotor Fouling & Dry Gas Seal Wear",
+      "equipment_tag": "K-5101",
+      "instrument_range": [
+        0.0,
+        450.0
+      ],
+      "instrument_tag": "TT-5224",
+      "intrusive_required_regardless_of_iow": true,
+      "iow_tier": "standard",
+      "limits": {
+        "critical": 94.0,
+        "informational": 78.0,
+        "standard": 85.0
+      },
+      "metric_name": "Recycle Compressor Bearing Temperature Drift",
+      "nii_eligible_operating_context": false,
+      "nii_rationale": "Bearing temp drift warrants dry gas seal cartridge swap and alignment check.",
+      "opc_ua_tag": "REFA.DHT.TT_5224.PV",
+      "physics_source": "Unit 5A recycle hydrogen loop compressor thermal profile",
+      "points": [
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-12",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-04-01T00:00:00Z",
+          "timestamp_utc": "2027-04-01T00:00:00Z",
+          "value": 71.0
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-11",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-05-01T00:00:00Z",
+          "timestamp_utc": "2027-05-01T00:00:00Z",
+          "value": 71.5
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-10",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-06-01T00:00:00Z",
+          "timestamp_utc": "2027-06-01T00:00:00Z",
+          "value": 72.2
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-9",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-07-01T00:00:00Z",
+          "timestamp_utc": "2027-07-01T00:00:00Z",
+          "value": 73.0
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-8",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-08-01T00:00:00Z",
+          "timestamp_utc": "2027-08-01T00:00:00Z",
+          "value": 74.1
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-7",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-09-01T00:00:00Z",
+          "timestamp_utc": "2027-09-01T00:00:00Z",
+          "value": 75.5
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-6",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-10-01T00:00:00Z",
+          "timestamp_utc": "2027-10-01T00:00:00Z",
+          "value": 77.2
+        },
+        {
+          "cumulative_excursion_hours": 8,
+          "iow_status": "informational_alert",
+          "month_label": "T-5",
+          "monthly_excursion_hours": 8,
+          "published_at_utc": "2027-11-01T00:00:00Z",
+          "timestamp_utc": "2027-11-01T00:00:00Z",
+          "value": 79.0
+        },
+        {
+          "cumulative_excursion_hours": 24,
+          "iow_status": "informational_alert",
+          "month_label": "T-4",
+          "monthly_excursion_hours": 16,
+          "published_at_utc": "2027-12-01T00:00:00Z",
+          "timestamp_utc": "2027-12-01T00:00:00Z",
+          "value": 81.4
+        },
+        {
+          "cumulative_excursion_hours": 52,
+          "iow_status": "informational_alert",
+          "month_label": "T-3",
+          "monthly_excursion_hours": 28,
+          "published_at_utc": "2028-01-01T00:00:00Z",
+          "timestamp_utc": "2028-01-01T00:00:00Z",
+          "value": 83.8
+        },
+        {
+          "cumulative_excursion_hours": 100,
+          "iow_status": "standard_exceedance",
+          "month_label": "T-2",
+          "monthly_excursion_hours": 48,
+          "published_at_utc": "2028-02-01T00:00:00Z",
+          "timestamp_utc": "2028-02-01T00:00:00Z",
+          "value": 86.2
+        },
+        {
+          "cumulative_excursion_hours": 172,
+          "iow_status": "standard_exceedance",
+          "month_label": "T-1",
+          "monthly_excursion_hours": 72,
+          "published_at_utc": "2028-03-01T00:00:00Z",
+          "timestamp_utc": "2028-03-01T00:00:00Z",
+          "value": 88.5
+        },
+        {
+          "cumulative_excursion_hours": 276,
+          "iow_status": "standard_exceedance",
+          "month_label": "T-0",
+          "monthly_excursion_hours": 104,
+          "published_at_utc": "2028-04-01T00:00:00Z",
+          "timestamp_utc": "2028-04-01T00:00:00Z",
+          "value": 90.4
+        }
+      ],
+      "published_at_utc": "2027-04-01T00:00:00Z",
+      "recommended_scope_action": "Confirm REFA-U5A-MAT-003 dry gas seal cartridge is on site before freeze.",
+      "stream_id": "IOW-5A-K5101-TEMP",
+      "unit": "degC"
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "assessment_published_at_utc": "2028-04-01T00:00:00Z",
+      "cumulative_excursion_hours_t12_t0": 0,
+      "damage_mechanism": "Low-Corrosion Sweet/Amine-Scrubbed Gas Service",
+      "equipment_tag": "D-5104",
+      "instrument_range": [
+        0.0,
+        125.0
+      ],
+      "instrument_tag": "PT-5111",
+      "intrusive_required_regardless_of_iow": false,
+      "iow_tier": "informational",
+      "limits": {
+        "critical": 70.0,
+        "informational": 64.0,
+        "standard": 67.0
+      },
+      "metric_name": "Recycle Gas KO Drum Operating Pressure Stability",
+      "nii_eligible_operating_context": true,
+      "nii_rationale": "Zero IOW excursions across T-12 to T-0; strong HOIS-RP-103 / API 580 NII candidate to avoid confined-space entry.",
+      "opc_ua_tag": "REFA.DHT.PT_5111.PV",
+      "physics_source": "Unit 5A clean gas KO drum historian rollup",
+      "points": [
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-12",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-04-01T00:00:00Z",
+          "timestamp_utc": "2027-04-01T00:00:00Z",
+          "value": 58.1
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-11",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-05-01T00:00:00Z",
+          "timestamp_utc": "2027-05-01T00:00:00Z",
+          "value": 58.3
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-10",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-06-01T00:00:00Z",
+          "timestamp_utc": "2027-06-01T00:00:00Z",
+          "value": 58.0
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-9",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-07-01T00:00:00Z",
+          "timestamp_utc": "2027-07-01T00:00:00Z",
+          "value": 58.2
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-8",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-08-01T00:00:00Z",
+          "timestamp_utc": "2027-08-01T00:00:00Z",
+          "value": 58.4
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-7",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-09-01T00:00:00Z",
+          "timestamp_utc": "2027-09-01T00:00:00Z",
+          "value": 58.1
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-6",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-10-01T00:00:00Z",
+          "timestamp_utc": "2027-10-01T00:00:00Z",
+          "value": 58.2
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-5",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-11-01T00:00:00Z",
+          "timestamp_utc": "2027-11-01T00:00:00Z",
+          "value": 58.3
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-4",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-12-01T00:00:00Z",
+          "timestamp_utc": "2027-12-01T00:00:00Z",
+          "value": 58.0
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-3",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2028-01-01T00:00:00Z",
+          "timestamp_utc": "2028-01-01T00:00:00Z",
+          "value": 58.2
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-2",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2028-02-01T00:00:00Z",
+          "timestamp_utc": "2028-02-01T00:00:00Z",
+          "value": 58.3
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-1",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2028-03-01T00:00:00Z",
+          "timestamp_utc": "2028-03-01T00:00:00Z",
+          "value": 58.1
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-0",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2028-04-01T00:00:00Z",
+          "timestamp_utc": "2028-04-01T00:00:00Z",
+          "value": 58.2
+        }
+      ],
+      "published_at_utc": "2027-04-01T00:00:00Z",
+      "recommended_scope_action": "Flag for Lead Inspection Engineer NII review (external PAUT/TOFD in lieu of vessel entry).",
+      "stream_id": "IOW-5A-D5104-CLEAN",
+      "unit": "bar"
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "assessment_published_at_utc": "2028-04-01T00:00:00Z",
+      "cumulative_excursion_hours_t12_t0": 0,
+      "damage_mechanism": "Mild Overhead Hydrocarbon Service",
+      "equipment_tag": "D-5105",
+      "instrument_range": [
+        0.0,
+        450.0
+      ],
+      "instrument_tag": "TT-5219",
+      "intrusive_required_regardless_of_iow": false,
+      "iow_tier": "informational",
+      "limits": {
+        "critical": 82.0,
+        "informational": 68.0,
+        "standard": 74.0
+      },
+      "metric_name": "Stripper Overhead Drum Temperature Stability",
+      "nii_eligible_operating_context": true,
+      "nii_rationale": "Zero IOW excursions and stable operating window across T-12 to T-0; candidate for HOIS-RP-103 NII screening.",
+      "opc_ua_tag": "REFA.DHT.TT_5219.PV",
+      "physics_source": "Unit 5A stripper overhead drum historian rollup",
+      "points": [
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-12",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-04-01T00:00:00Z",
+          "timestamp_utc": "2027-04-01T00:00:00Z",
+          "value": 54.2
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-11",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-05-01T00:00:00Z",
+          "timestamp_utc": "2027-05-01T00:00:00Z",
+          "value": 54.0
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-10",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-06-01T00:00:00Z",
+          "timestamp_utc": "2027-06-01T00:00:00Z",
+          "value": 54.5
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-9",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-07-01T00:00:00Z",
+          "timestamp_utc": "2027-07-01T00:00:00Z",
+          "value": 54.3
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-8",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-08-01T00:00:00Z",
+          "timestamp_utc": "2027-08-01T00:00:00Z",
+          "value": 54.1
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-7",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-09-01T00:00:00Z",
+          "timestamp_utc": "2027-09-01T00:00:00Z",
+          "value": 54.6
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-6",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-10-01T00:00:00Z",
+          "timestamp_utc": "2027-10-01T00:00:00Z",
+          "value": 54.4
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-5",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-11-01T00:00:00Z",
+          "timestamp_utc": "2027-11-01T00:00:00Z",
+          "value": 54.2
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-4",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-12-01T00:00:00Z",
+          "timestamp_utc": "2027-12-01T00:00:00Z",
+          "value": 54.5
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-3",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2028-01-01T00:00:00Z",
+          "timestamp_utc": "2028-01-01T00:00:00Z",
+          "value": 54.3
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-2",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2028-02-01T00:00:00Z",
+          "timestamp_utc": "2028-02-01T00:00:00Z",
+          "value": 54.1
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-1",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2028-03-01T00:00:00Z",
+          "timestamp_utc": "2028-03-01T00:00:00Z",
+          "value": 54.4
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-0",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2028-04-01T00:00:00Z",
+          "timestamp_utc": "2028-04-01T00:00:00Z",
+          "value": 54.2
+        }
+      ],
+      "published_at_utc": "2027-04-01T00:00:00Z",
+      "recommended_scope_action": "Flag for Lead Inspection Engineer NII review; keep final inspection method authority with RBI engineer.",
+      "stream_id": "IOW-5A-D5105-CLEAN",
+      "unit": "degC"
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager"
+      ],
+      "assessment_published_at_utc": "2028-04-01T00:00:00Z",
+      "cumulative_excursion_hours_t12_t0": 0,
+      "damage_mechanism": "Clean Makeup Hydrogen Service",
+      "equipment_tag": "D-5106",
+      "instrument_range": [
+        0.0,
+        450.0
+      ],
+      "instrument_tag": "TT-5218",
+      "intrusive_required_regardless_of_iow": false,
+      "iow_tier": "informational",
+      "limits": {
+        "critical": 70.0,
+        "informational": 55.0,
+        "standard": 62.0
+      },
+      "metric_name": "Makeup H2 KO Drum Temperature Stability",
+      "nii_eligible_operating_context": true,
+      "nii_rationale": "Zero IOW excursions in clean hydrogen service; candidate for HOIS-RP-103 external NII screening.",
+      "opc_ua_tag": "REFA.DHT.TT_5218.PV",
+      "physics_source": "Unit 5A makeup H2 KO drum historian rollup",
+      "points": [
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-12",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-04-01T00:00:00Z",
+          "timestamp_utc": "2027-04-01T00:00:00Z",
+          "value": 41.0
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-11",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-05-01T00:00:00Z",
+          "timestamp_utc": "2027-05-01T00:00:00Z",
+          "value": 41.2
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-10",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-06-01T00:00:00Z",
+          "timestamp_utc": "2027-06-01T00:00:00Z",
+          "value": 41.1
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-9",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-07-01T00:00:00Z",
+          "timestamp_utc": "2027-07-01T00:00:00Z",
+          "value": 40.9
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-8",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-08-01T00:00:00Z",
+          "timestamp_utc": "2027-08-01T00:00:00Z",
+          "value": 41.3
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-7",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-09-01T00:00:00Z",
+          "timestamp_utc": "2027-09-01T00:00:00Z",
+          "value": 41.0
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-6",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-10-01T00:00:00Z",
+          "timestamp_utc": "2027-10-01T00:00:00Z",
+          "value": 41.2
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-5",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-11-01T00:00:00Z",
+          "timestamp_utc": "2027-11-01T00:00:00Z",
+          "value": 41.1
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-4",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2027-12-01T00:00:00Z",
+          "timestamp_utc": "2027-12-01T00:00:00Z",
+          "value": 41.0
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-3",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2028-01-01T00:00:00Z",
+          "timestamp_utc": "2028-01-01T00:00:00Z",
+          "value": 41.2
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-2",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2028-02-01T00:00:00Z",
+          "timestamp_utc": "2028-02-01T00:00:00Z",
+          "value": 41.1
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-1",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2028-03-01T00:00:00Z",
+          "timestamp_utc": "2028-03-01T00:00:00Z",
+          "value": 41.0
+        },
+        {
+          "cumulative_excursion_hours": 0,
+          "iow_status": "normal",
+          "month_label": "T-0",
+          "monthly_excursion_hours": 0,
+          "published_at_utc": "2028-04-01T00:00:00Z",
+          "timestamp_utc": "2028-04-01T00:00:00Z",
+          "value": 41.2
+        }
+      ],
+      "published_at_utc": "2027-04-01T00:00:00Z",
+      "recommended_scope_action": "Flag for Lead Inspection Engineer NII review to cut confined-space entry risk.",
+      "stream_id": "IOW-5A-D5106-CLEAN",
+      "unit": "degC"
+    }
+  ],
+  "provenance": "SYNTHETIC",
+  "safety_boundary_note": "Telemetry and API RP 584 IOW rollups provide operating context only. Human RBI, corrosion, and operations authorities retain final scope and inspection approval.",
+  "schema_version": "2.0.0",
+  "site_code": "SITE-REF-A",
+  "timeline_months": [
+    {
+      "index": "0",
+      "label": "T-12",
+      "timestamp_utc": "2027-04-01T00:00:00Z"
+    },
+    {
+      "index": "1",
+      "label": "T-11",
+      "timestamp_utc": "2027-05-01T00:00:00Z"
+    },
+    {
+      "index": "2",
+      "label": "T-10",
+      "timestamp_utc": "2027-06-01T00:00:00Z"
+    },
+    {
+      "index": "3",
+      "label": "T-9",
+      "timestamp_utc": "2027-07-01T00:00:00Z"
+    },
+    {
+      "index": "4",
+      "label": "T-8",
+      "timestamp_utc": "2027-08-01T00:00:00Z"
+    },
+    {
+      "index": "5",
+      "label": "T-7",
+      "timestamp_utc": "2027-09-01T00:00:00Z"
+    },
+    {
+      "index": "6",
+      "label": "T-6",
+      "timestamp_utc": "2027-10-01T00:00:00Z"
+    },
+    {
+      "index": "7",
+      "label": "T-5",
+      "timestamp_utc": "2027-11-01T00:00:00Z"
+    },
+    {
+      "index": "8",
+      "label": "T-4",
+      "timestamp_utc": "2027-12-01T00:00:00Z"
+    },
+    {
+      "index": "9",
+      "label": "T-3",
+      "timestamp_utc": "2028-01-01T00:00:00Z"
+    },
+    {
+      "index": "10",
+      "label": "T-2",
+      "timestamp_utc": "2028-02-01T00:00:00Z"
+    },
+    {
+      "index": "11",
+      "label": "T-1",
+      "timestamp_utc": "2028-03-01T00:00:00Z"
+    },
+    {
+      "index": "12",
+      "label": "T-0",
+      "timestamp_utc": "2028-04-01T00:00:00Z"
+    }
+  ],
+  "timestamp_basis": "logical",
+  "unit_id": "5A"
+}

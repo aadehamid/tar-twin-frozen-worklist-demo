@@ -1,0 +1,128 @@
+{
+  "allowed_roles": [
+    "Planner",
+    "Operator",
+    "Shift Supervisor",
+    "Risk Analyst",
+    "Auditor",
+    "TAR Manager",
+    "Contractor Reviewer"
+  ],
+  "authorities": [
+    {
+      "authority_scope": "Frozen list governance, DRB chair, cut-line sign-off",
+      "display_name": "Elena Vance (Synthetic)",
+      "role": "TAR Manager"
+    },
+    {
+      "authority_scope": "LOTO/blind sign-off, SIMOPS clearance, PSSR startup acceptance",
+      "display_name": "Marcus Cole (Synthetic)",
+      "role": "Area Operations Authority"
+    },
+    {
+      "authority_scope": "OSHA 1910.119(l) MOC screening, radiography clearance, deferral risk review",
+      "display_name": "Priya Nair (Synthetic)",
+      "role": "Process Safety Lead"
+    },
+    {
+      "authority_scope": "API 580/584 RBI basis, HOIS-RP-103 NII approval, API 579 FFS disposition",
+      "display_name": "David Okafor (Synthetic)",
+      "role": "Lead Inspection Engineer"
+    },
+    {
+      "authority_scope": "ERPNext PO tracking, long-lead kitting, Cold Eyes material gate",
+      "display_name": "Hannah Lind (Synthetic)",
+      "role": "Materials & Logistics Lead"
+    },
+    {
+      "authority_scope": "Primavera P6 baseline control, critical-path float, 4D shift deconfliction",
+      "display_name": "Carlos Mendez (Synthetic)",
+      "role": "Lead Scheduler"
+    },
+    {
+      "authority_scope": "EPM-aligned ValueClaim validation and cost variance sign-off",
+      "display_name": "Rachel Cho (Synthetic)",
+      "role": "Finance Controller"
+    }
+  ],
+  "contractors": [
+    {
+      "allowed_actions": [
+        "comment",
+        "acknowledge_revision",
+        "flag_field_constraint"
+      ],
+      "assigned_areas": [
+        "510-A",
+        "510-C",
+        "510-D",
+        "510-E",
+        "510-G"
+      ],
+      "contractor_id": "CONT-5A-MECH",
+      "disciplines": [
+        "boilermaker",
+        "pipefitter",
+        "welder",
+        "scaffolder"
+      ],
+      "name": "Gulf Coast Mechanical Services (Synthetic)",
+      "review_lane_role": "Contractor Reviewer"
+    },
+    {
+      "allowed_actions": [
+        "comment",
+        "acknowledge_revision",
+        "flag_field_constraint"
+      ],
+      "assigned_areas": [
+        "510-B"
+      ],
+      "contractor_id": "CONT-5A-CAT",
+      "disciplines": [
+        "boilermaker",
+        "inert_entry"
+      ],
+      "name": "Bayou Specialty Catalysts (Synthetic)",
+      "review_lane_role": "Contractor Reviewer"
+    },
+    {
+      "allowed_actions": [
+        "comment",
+        "acknowledge_revision",
+        "flag_field_constraint"
+      ],
+      "assigned_areas": [
+        "510-B",
+        "510-C",
+        "510-D",
+        "510-F",
+        "510-G"
+      ],
+      "contractor_id": "CONT-5A-NDE",
+      "disciplines": [
+        "inspector",
+        "millwright",
+        "e_and_i"
+      ],
+      "name": "PADD-3 NDE & Rotating Services (Synthetic)",
+      "review_lane_role": "Contractor Reviewer"
+    }
+  ],
+  "craft_daily_caps": {
+    "boilermaker": 92,
+    "e_and_i": 24,
+    "inspector": 28,
+    "millwright": 26,
+    "operator": 24,
+    "pipefitter": 64,
+    "scaffolder": 38,
+    "welder": 40
+  },
+  "provenance": "SYNTHETIC",
+  "published_at_utc": "2028-01-15T00:00:00Z",
+  "schema_version": "2.0.0",
+  "site_code": "SITE-REF-A",
+  "timestamp_basis": "logical",
+  "unit_id": "5A"
+}
