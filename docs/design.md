@@ -1,6 +1,6 @@
 # Design: frozen work list demo
 
-Phase 0 design baseline (implemented in this repository; see [README.md](../README.md) for current build status and later decisions D16 to D20 in [decisions.md](decisions.md)).
+Phase 0 design baseline (implemented in this repository; see [README.md](../README.md) for current build status and later decisions D16 to D21 in [decisions.md](decisions.md)).
 
 ## 1. Purpose
 

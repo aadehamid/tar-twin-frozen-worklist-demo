@@ -257,7 +257,8 @@ def test_docs_record_hybrid_split_and_d18():
     assert "## D18." in decisions
     assert "## D19." in decisions
     assert "## D20." in decisions
-    assert "D1 to D20" in agents
+    assert "## D21." in decisions
+    assert "D1 to D21" in agents
 
 
 def test_supporting_documents_and_six_enhancements_api_contracts(tmp_path: Path):
