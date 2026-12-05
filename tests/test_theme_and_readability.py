@@ -196,6 +196,94 @@ console.log(JSON.stringify(out));
     ]
 
 
+def _parse_css_color(value: str) -> tuple[int, int, int, float]:
+    value = value.strip()
+    if value.startswith("#") and len(value) == 7:
+        return (int(value[1:3], 16), int(value[3:5], 16), int(value[5:7], 16), 1.0)
+    m = re.match(r"rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([0-9.]+))?\s*\)", value)
+    assert m, f"Unsupported color literal: {value}"
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3)), float(m.group(4)) if m.group(4) else 1.0)
+
+
+def _blend_over(fg: tuple[int, int, int, float], bg: tuple[int, int, int]) -> tuple[int, int, int]:
+    r, g, b, a = fg
+    return (
+        round(r * a + bg[0] * (1.0 - a)),
+        round(g * a + bg[1] * (1.0 - a)),
+        round(b * a + bg[2] * (1.0 - a)),
+    )
+
+
+def _wcag_ratio(c1: tuple[int, int, int], c2: tuple[int, int, int]) -> float:
+    def lum(rgb: tuple[int, int, int]) -> float:
+        ch = []
+        for v in rgb:
+            s = v / 255.0
+            ch.append(s / 12.92 if s <= 0.03928 else ((s + 0.055) / 1.055) ** 2.4)
+        return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2]
+
+    l1, l2 = lum(c1), lum(c2)
+    return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+
+
+def _extract_vars(css: str, selector_pattern: str) -> dict[str, str]:
+    m = re.search(selector_pattern + r"\s*\{([^}]*)\}", css, re.MULTILINE | re.DOTALL)
+    assert m, f"Missing CSS block matching {selector_pattern}"
+    return dict(re.findall(r"(--[a-zA-Z0-9-]+)\s*:\s*([^;]+);", m.group(1)))
+
+
+def test_theme_token_contrast_meets_wcag_aa() -> None:
+    """Compute real WCAG 2.1 contrast ratios (>= 4.5:1) for ink/badge pairs in both Dark and Light themes."""
+    twin_css = (REPO_ROOT / "apps" / "twin" / "frontend" / "src" / "styles.css").read_text(encoding="utf-8")
+    twin_blocks = {
+        "dark": _extract_vars(twin_css, r':root,\s*:root\[data-theme="dark"\]'),
+        "light": _extract_vars(twin_css, r':root\[data-theme="light"\]'),
+    }
+    for mode, v in twin_blocks.items():
+        canvas = _parse_css_color(v["--bg-canvas"])[:3]
+        surface = _parse_css_color(v["--bg-surface"])[:3]
+        for ink_var in ("--ink-primary", "--ink-secondary", "--ink-muted"):
+            ink = _parse_css_color(v[ink_var])[:3]
+            assert _wcag_ratio(ink, canvas) >= 4.5, f"Twin {mode} {ink_var} on --bg-canvas < 4.5"
+            assert _wcag_ratio(ink, surface) >= 4.5, f"Twin {mode} {ink_var} on --bg-surface < 4.5"
+        # Primary CTA button contrast
+        cta_fg = _parse_css_color(v["--accent-brand-ink"])[:3]
+        cta_bg = _parse_css_color(v["--accent-brand"])[:3]
+        assert _wcag_ratio(cta_fg, cta_bg) >= 4.5, f"Twin {mode} primary CTA contrast < 4.5"
+        # Semantic badge pairs over --bg-surface
+        for fg_var, dim_var in (
+            ("--accent-brand-text", "--accent-brand-dim"),
+            ("--accent-code", "--accent-code-dim"),
+            ("--accent-ai", "--accent-ai-dim"),
+            ("--accent-ok", "--accent-ok-dim"),
+            ("--accent-danger", "--accent-danger-dim"),
+        ):
+            fg = _parse_css_color(v[fg_var])[:3]
+            bg = _blend_over(_parse_css_color(v[dim_var]), surface)
+            cr = _wcag_ratio(fg, bg)
+            assert cr >= 4.5, f"Twin {mode} {fg_var} on {dim_var} over surface = {cr:.2f} < 4.5"
+
+    iw_css = (REPO_ROOT / "apps" / "impactweb" / "frontend" / "src" / "styles.css").read_text(encoding="utf-8")
+    iw_blocks = {
+        "dark": _extract_vars(iw_css, r':root,\s*:root\[data-theme="dark"\]'),
+        "light": _extract_vars(iw_css, r':root\[data-theme="light"\]'),
+    }
+    for mode, v in iw_blocks.items():
+        surface = _parse_css_color(v["--bg-surface"])[:3]
+        for ink_var in ("--ink-primary", "--ink-secondary", "--ink-muted", "--ink-accent"):
+            ink = _parse_css_color(v[ink_var])[:3]
+            assert _wcag_ratio(ink, surface) >= 4.5, f"IMPACT Web {mode} {ink_var} on --bg-surface < 4.5"
+        btn_bg = _parse_css_color(v["--ink-accent-btn"])[:3]
+        assert _wcag_ratio((255, 255, 255), btn_bg) >= 4.5, f"IMPACT Web {mode} primary btn < 4.5"
+
+    # Verify IMPACT Web topbar CTA (#18191b on #ff4a1f -> 5.23:1)
+    m = re.search(r"\.twin-link\s*\{([^}]*)\}", iw_css)
+    assert m
+    tl_fg = _parse_css_color(re.search(r"color:\s*(#[0-9a-fA-F]{6})", m.group(1)).group(1))[:3]
+    tl_bg = _parse_css_color(re.search(r"background:\s*(#[0-9a-fA-F]{6})", m.group(1)).group(1))[:3]
+    assert _wcag_ratio(tl_fg, tl_bg) >= 4.5, "IMPACT Web .twin-link contrast < 4.5"
+
+
 def test_all_ui_and_html_files_have_zero_em_or_en_dashes() -> None:
     checked = 0
     paths: list[Path] = list(UI_EXTRA_FILES)

@@ -141,9 +141,9 @@ export const SideQuestionsPanel: React.FC<SideQuestionsPanelProps> = ({ exercise
   const sq = task.test_metrics.side_questions;
   const accDeltaLabel = formatAccuracyDelta(sq.accuracy, direct.accuracy);
   const brierDeltaLabel = formatBrierDelta(direct.brier_score, sq.brier_score);
-  const totalBench = Object.values(summary.benchmark_counts ?? {}).reduce((acc, c) => acc + (c.total ?? 0), 0);
+  const totalTrain = Object.values(summary.benchmark_counts ?? {}).reduce((acc, c) => acc + (c.train ?? 0), 0);
+  const totalVal = Object.values(summary.benchmark_counts ?? {}).reduce((acc, c) => acc + (c.val ?? 0), 0);
   const totalTest = Object.values(summary.benchmark_counts ?? {}).reduce((acc, c) => acc + (c.test ?? 0), 0);
-  const totalTrainVal = Math.max(0, totalBench - totalTest);
 
   const activeBreakdown: SideQuestionsBreakdownItem[] = evalResult?.breakdown ?? selectedTrace?.breakdown ?? [];
 
@@ -155,7 +155,7 @@ export const SideQuestionsPanel: React.FC<SideQuestionsPanelProps> = ({ exercise
             SideQuestions triage studio
           </h2>
           <p className="view-subtitle" style={{ margin: 0 }}>
-            Double-checks risky triage calls by asking the AI a short yes/no checklist in one request. Trained on {totalTrainVal} and tested on {totalTest} held-out Unit 5A cases.
+            Double-checks risky triage calls by asking the AI a short yes/no checklist in one request. Fit on {totalTrain}, tuned on {totalVal}, and tested on {totalTest} held-out Unit 5A cases.
           </p>
         </div>
 

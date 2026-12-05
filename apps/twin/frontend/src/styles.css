@@ -32,6 +32,7 @@
   --accent-brand: #ff4a1f;
   --accent-brand-hover: #e63e15;
   --accent-brand-ink: #18191b;
+  --accent-brand-text: #ff7a59;
   --accent-brand-dim: rgba(255, 74, 31, 0.16);
 
   --accent-code: #38bdf8;
@@ -74,6 +75,7 @@
   --accent-brand: #c22e0c;
   --accent-brand-hover: #a62508;
   --accent-brand-ink: #ffffff;
+  --accent-brand-text: #c22e0c;
   --accent-brand-dim: rgba(194, 46, 12, 0.11);
 
   --accent-code: #0369a1;
@@ -1831,7 +1833,7 @@ input.explore-input {
 
 .sq-tag-fixed {
   background: var(--accent-brand-dim);
-  color: var(--accent-brand);
+  color: var(--accent-brand-text);
 }
 
 .sq-tag-ok {
