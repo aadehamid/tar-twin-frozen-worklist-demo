@@ -38,7 +38,7 @@ export const BaselineKpisView: React.FC<BaselineKpisViewProps> = ({
           <strong>{baseline?.frozen ? "Baseline locked:" : "Not frozen yet:"}</strong>{" "}
           {baseline?.frozen
             ? `Freeze ${baseline.freeze_id} holds ${baseline.baseline_item_count} items (${baseline.baseline_hours.toLocaleString()} hrs). Approved change requests add to post-freeze growth below.`
-            : "Accept and freeze the scope in IMPACT Web, then click Sync now to lock the baseline."}
+            : "Accept and freeze the scope in IMPACT Web, then click Sync now to load the frozen baseline."}
         </span>
         {!baseline?.frozen && (
           <a href="/impactweb/" className="btn-subtle" style={{ textDecoration: "none", whiteSpace: "nowrap" }}>

@@ -55,7 +55,9 @@ def test_all_pages_expose_both_theme_palettes_and_rendered_toggle_controls() -> 
         "Twin App must render a theme-toggle-btn wired to toggleTheme"
     )
     # Prevent high-specificity generic light button hover from overriding dark NVL zoom controls
-    assert ":root[data-theme=\"light\"] button:not(" not in twin_css
+    assert ':root[data-theme="light"] button:not(' not in twin_css
+    assert "--bg-hover:" in twin_css and "--bg-row-hover:" in twin_css
+    assert "a.btn-subtle" in twin_css
 
     iw_css = (REPO_ROOT / "apps" / "impactweb" / "frontend" / "src" / "styles.css").read_text(encoding="utf-8")
     iw_app = (REPO_ROOT / "apps" / "impactweb" / "frontend" / "src" / "App.tsx").read_text(encoding="utf-8")

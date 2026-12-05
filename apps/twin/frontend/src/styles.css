@@ -20,6 +20,8 @@
   --bg-surface: #202226;
   --bg-raised: #272a30;
   --bg-inset: #131417;
+  --bg-hover: #30343b;
+  --bg-row-hover: rgba(255, 255, 255, 0.04);
   --border-subtle: #2d3037;
   --border-strong: #434853;
   --ink-primary: #f2f3f5;
@@ -61,6 +63,8 @@
   --bg-surface: #ffffff;
   --bg-raised: #f4f6f9;
   --bg-inset: #e6e9ef;
+  --bg-hover: #e2e6ee;
+  --bg-row-hover: rgba(24, 25, 27, 0.05);
   --border-subtle: #d2d7e0;
   --border-strong: #aeb6c4;
   --ink-primary: #18191b;
@@ -100,10 +104,6 @@
 
 :root[data-theme="light"] .btn-danger:hover:not(:disabled) {
   background: #fee2e2;
-}
-
-:root[data-theme="light"] .btn-subtle:hover:not(:disabled) {
-  background: #e2e6ee;
 }
 
 :root[data-theme="light"] .twin-rail {
@@ -236,7 +236,7 @@ button {
 }
 
 button:hover:not(:disabled) {
-  background: #30343b;
+  background: var(--bg-hover);
   border-color: var(--ink-secondary);
 }
 
@@ -277,15 +277,30 @@ button.btn-danger:hover:not(:disabled) {
   background: #5c1b20;
 }
 
-button.btn-subtle {
+button.btn-subtle,
+a.btn-subtle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 0.45rem 0.8rem;
   background: transparent;
-  border-color: var(--border-subtle);
   color: var(--ink-secondary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-decoration: none;
+  transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-button.btn-subtle:hover:not(:disabled) {
-  background: var(--bg-raised);
+button.btn-subtle:hover:not(:disabled),
+a.btn-subtle:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
   color: var(--ink-primary);
+  text-decoration: none;
 }
 
 input[type="text"],
@@ -434,7 +449,7 @@ button:focus-visible {
 }
 
 .rail-tab:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--bg-row-hover);
   color: var(--ink-primary);
 }
 
@@ -493,7 +508,7 @@ button:focus-visible {
 
 .rail-util-btn:hover,
 .rail-util-link:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--bg-row-hover);
   color: var(--ink-primary);
   text-decoration: none;
 }
@@ -1164,7 +1179,7 @@ input.explore-input {
 }
 
 .data-table tbody tr:hover {
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--bg-row-hover);
 }
 
 .mono {
