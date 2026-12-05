@@ -235,7 +235,7 @@ def test_check_passes_on_current_repo_in_docs_mode_and_matches_repo_facts():
     assert payload["counts"]["work_requests_target"] == 200
     assert payload["counts"]["work_requests"] == 200
     assert payload["counts"]["work_request_categories"] == 12
-    assert payload["counts"]["decisions"] == 20
+    assert payload["counts"]["decisions"] == 21
     assert payload["counts"]["rules"] >= 20
 
 
