@@ -14,9 +14,9 @@ The 3.1 MVP ships five core capabilities plus six turnaround best-practice enhan
 
 ## Hybrid synthetic data generation split
 
-Synthetic scenario generation is split cleanly by responsibility (see [D18](docs/decisions.md)):
+Synthetic scenario generation is split cleanly by responsibility (see [D18](docs/decisions.md), amended by [D21](docs/decisions.md)):
 
-- **Deterministic Python (`jobs/scenario/`):** Owns all structured, repeatable data (`seed=20280510`, verified in `data/scenario/manifest.json`): PPC Refinery A `EQ-07`/`WM-3` process physics, site-specific Pyomo LP LPO basis, `scenario-config.json`, equipment master, 2D plot plan, 6 isolation envelopes (112 boundary valves), 200 work requests, 29 late-scope items, 5 pyDEXPI 2.0.1 XML sheets, Master Blinds List CSV, and exercise fixtures.
+- **Deterministic Python (`jobs/scenario/`) and planned upstream PPC bundle (`D21`):** Currently owns structured, repeatable data in `data/scenario/` (`seed=20280510`, verified in `data/scenario/manifest.json`): PPC Refinery A `EQ-07`/`WM-3` process physics, site-specific Pyomo LP LPO basis, `scenario-config.json`, equipment master, 2D plot plan, 6 isolation envelopes (112 boundary valves), 200 work requests, 29 late-scope items, 5 pyDEXPI 2.0.1 XML sheets, Master Blinds List CSV, and exercise fixtures. Under D21, once the planned upstream vendoring PR lands `data/upstream/unit5a-v1/`, PPC becomes the upstream author of the Unit 5A plant, OT, and context baseline while `jobs/scenario/` continues owning turnaround scenario data.
 - **AI-assisted unstructured and visual authoring:** Owns all non-deterministic visual and unstructured artifacts (tracked in `data/scenario/unstructured-manifest.json`): the 5 interactive ISA 5.1 / ISO 10628-2 P&ID SVGs (`510-PID-001.svg` to `005.svg`) preserving exact `<g id="...">` highlight wrappers, 4 Outlook `.eml` emails, and 5 engineering/inspection/governance PDFs grounded in the frozen Python JSON facts. Every authored artifact is validated automatically for XML validity, 100% `<g id>` parity, `filter.py` privacy compliance, and zero conflicting numbers or tags.
 
 ## Running the demo with one command
