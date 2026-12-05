@@ -46,7 +46,7 @@ Because both the baseline stack and the active development stack use loopback po
   docker compose -f compose.yml -f compose.local.yml -p tar-baseline build
 
   # 3. Cut over port 8000 only after preflight and build succeed (active volumes stay intact)
-  docker compose -f "$DEV_ROOT/compose.yml" -f "$DEV_ROOT/compose.local.yml" down
+  docker compose -f "$DEV_ROOT/compose.yml" -f "$DEV_ROOT/compose.local.yml" --env-file "$DEV_ROOT/.env.local" down
   IMPACTWEB_IMAGE=tar-twin-impactweb:v1.0-workshop-baseline \
   TWIN_IMAGE=tar-twin-twin:v1.0-workshop-baseline \
   NEO4J_IMAGE=tar-twin-neo4j:v1.0-workshop-baseline \
@@ -79,7 +79,7 @@ To replay the exact immutable published container images for commit `396dd245bcb
   docker compose -f compose.yml -f compose.local.yml -p tar-baseline pull
 
   # 3. Cut over port 8000 only after worktree verification and image pull succeed
-  docker compose -f "$DEV_ROOT/compose.yml" -f "$DEV_ROOT/compose.local.yml" down
+  docker compose -f "$DEV_ROOT/compose.yml" -f "$DEV_ROOT/compose.local.yml" --env-file "$DEV_ROOT/.env.local" down
   docker compose -f compose.yml -f compose.local.yml -p tar-baseline up --no-build -d
 
   curl -fsS http://127.0.0.1:8000/impactweb/api/v1/utils/health-check/
@@ -87,12 +87,12 @@ To replay the exact immutable published container images for commit `396dd245bcb
 )
 ```
 
-If baseline startup fails after cutover, stop the baseline project and bring your development stack back up with `docker compose -f ../tar-twin-baseline/compose.yml -f ../tar-twin-baseline/compose.local.yml -p tar-baseline down -v && docker compose -f compose.yml -f compose.local.yml up -d`. When finished inspecting the baseline, stop the isolated stack and remove the temporary worktree before restarting your development stack:
+If baseline startup fails after cutover, stop the baseline project and bring your development stack back up with `docker compose -f ../tar-twin-baseline/compose.yml -f ../tar-twin-baseline/compose.local.yml -p tar-baseline down -v && docker compose -f compose.yml -f compose.local.yml --env-file .env.local up -d`. When finished inspecting the baseline, stop the isolated stack and remove the temporary worktree before restarting your development stack:
 
 ```bash
 docker compose -f ../tar-twin-baseline/compose.yml -f ../tar-twin-baseline/compose.local.yml -p tar-baseline down -v
 git worktree remove ../tar-twin-baseline
-docker compose -f compose.yml -f compose.local.yml up -d
+docker compose -f compose.yml -f compose.local.yml --env-file .env.local up -d
 ```
 
 ## Cohesive ecosystem rooted in PPC
