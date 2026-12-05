@@ -67,43 +67,32 @@
         --ease: cubic-bezier(0.22, 1, 0.36, 1);
       }
 
-      :root[data-theme="dark"] {
-        color-scheme: dark;
-        --bg: #18191b;
-        --surface: #202226;
-        --surface-alt: #272a30;
-        --surface-soft: #1a1c20;
-        --border: #2f333c;
-        --border-strong: #464c59;
-        --ink: #f2f3f5;
-        --muted: #c4c8d0;
-        --accent: #ff6b45;
-        --accent-hover: #ff8566;
-        --accent-tint: rgba(255, 74, 31, 0.14);
-        --ok-ink: #34d399;
-        --ok-bg: rgba(52, 211, 153, 0.14);
-        --ok-border: rgba(52, 211, 153, 0.35);
-        --preview-ink: #60a5fa;
-        --preview-bg: rgba(96, 165, 250, 0.14);
-        --preview-border: rgba(96, 165, 250, 0.35);
-        --warn-ink: #fbbf24;
-        --warn-bg: rgba(245, 158, 11, 0.14);
-        --warn-border: rgba(245, 158, 11, 0.35);
-        --code-bg: #131417;
-        --code-head: #1b1d22;
-        --code-ink: #eff0f1;
-      }
-
-      @media print {
-        :root, :root[data-theme="dark"] {
-          --bg: #ffffff;
-          --surface: #ffffff;
-          --surface-alt: #f3f4f6;
-          --surface-soft: #f8f9fa;
-          --border: #d0d4db;
-          --border-strong: #adb3be;
-          --ink: #18191b;
-          --muted: #464a52;
+      @media screen {
+        :root[data-theme="dark"] {
+          color-scheme: dark;
+          --bg: #18191b;
+          --surface: #202226;
+          --surface-alt: #272a30;
+          --surface-soft: #1a1c20;
+          --border: #2f333c;
+          --border-strong: #464c59;
+          --ink: #f2f3f5;
+          --muted: #c4c8d0;
+          --accent: #ff6b45;
+          --accent-hover: #ff8566;
+          --accent-tint: rgba(255, 74, 31, 0.14);
+          --ok-ink: #34d399;
+          --ok-bg: rgba(52, 211, 153, 0.14);
+          --ok-border: rgba(52, 211, 153, 0.35);
+          --preview-ink: #60a5fa;
+          --preview-bg: rgba(96, 165, 250, 0.14);
+          --preview-border: rgba(96, 165, 250, 0.35);
+          --warn-ink: #fbbf24;
+          --warn-bg: rgba(245, 158, 11, 0.14);
+          --warn-border: rgba(245, 158, 11, 0.35);
+          --code-bg: #131417;
+          --code-head: #1b1d22;
+          --code-ink: #eff0f1;
         }
       }
 
@@ -316,7 +305,7 @@
         transition: background-color 160ms var(--ease), color 160ms var(--ease), border-color 160ms var(--ease);
       }
       .pill:hover { color: var(--ink); border-color: var(--ink); }
-      .pill.active { background: var(--ink); color: #eff0f1; border-color: var(--ink); font-weight: 600; }
+      .pill.active { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
 
       section.chapter {
         padding: 2.25rem 0;

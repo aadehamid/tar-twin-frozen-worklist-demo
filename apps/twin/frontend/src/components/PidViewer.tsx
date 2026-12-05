@@ -107,7 +107,7 @@ export const PidViewer: React.FC<PidViewerProps> = ({
         <div>
           <h1 className="view-title">P&ID sheet viewer</h1>
           <p className="view-subtitle">
-            Inspect the five Unit 5A P&amp;ID drawings. Click any equipment tag or isolation envelope to highlight the asset in cyan and its boundary valves in amber.
+            Inspect the five Unit 5A P&amp;ID drawings. Selected equipment highlights in cyan. Active envelope boundary valves highlight in amber.
           </p>
         </div>
         <div className="segmented" role="tablist" aria-label="P&ID sheets">

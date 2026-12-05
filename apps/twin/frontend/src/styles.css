@@ -102,8 +102,7 @@
   background: #fee2e2;
 }
 
-:root[data-theme="light"] .btn-subtle:hover:not(:disabled),
-:root[data-theme="light"] button:not(.btn-primary):not(.btn-ok):not(.btn-danger):not(.rail-tab):not(.origin-filter-btn):hover:not(:disabled) {
+:root[data-theme="light"] .btn-subtle:hover:not(:disabled) {
   background: #e2e6ee;
 }
 
