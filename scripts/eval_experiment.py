@@ -1,21 +1,37 @@
 #!/usr/bin/env python3
 """Deterministic single-command experiment evaluation harness (pi-autoresearch 2.0 pattern, D22).
 
-Measures a single deterministic primary metric plus secondary diagnostics for an offline
-TAR Twin algorithmic target (currently `matcher`; extendable to `cutline` in Wave C),
-optionally gates keeping the candidate on `scripts/check.sh`, and appends a structured
-JSONL experiment record for reproducible keep/discard tracking.
+Measures a single deterministic primary metric against pinned Unit 5A fixtures and a
+pinned baseline reference score, gates `keep` strictly on BOTH a non-regressing score
+(`metric_value >= baseline_score`) AND a passing `scripts/check.sh` run, and appends a
+structured JSONL experiment record.
+
+Statuses emitted:
+  - `keep`: `checks_passed is True` and `metric_value >= baseline_score` (exit 0)
+  - `discard`: `metric_value < baseline_score` (exit 1)
+  - `checks_failed`: `checks_passed is False` (exit 1)
+  - `unevaluated`: `--skip-checks` was requested; metric computed against pinned fixtures
+    but never promoted to `keep` (exit 0 if `metric_value >= baseline_score`, else exit 1)
 """
 from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
+import hashlib
 import json
 import subprocess
 import sys
 import time
 from pathlib import Path
 from typing import Any
+
+PINNED_WORK_REQUESTS_SHA256 = "434acf7a739ac5aa5f4e960ee5a9dd350070324b289e73869bf9e289fa985a4e"
+PINNED_ANSWER_KEY_SHA256 = "fffbc92ff39040d2a0c8ff400fec40921174562943e834759f8db371098b9bbc"
+BASELINE_MATCHER_F1 = 0.861357
+
+
+def _sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def _git_short_head(repo_root: Path) -> str:
@@ -27,6 +43,15 @@ def _git_short_head(repo_root: Path) -> str:
         check=False,
     )
     return proc.stdout.strip() if proc.returncode == 0 else "unknown"
+
+
+def _normalize_true_tag(raw: Any) -> str | None:
+    if raw is None:
+        return None
+    s = str(raw).strip()
+    if not s or s.lower() == "none":
+        return None
+    return s
 
 
 def evaluate_matcher(repo_root: Path) -> dict[str, Any]:
@@ -41,6 +66,32 @@ def evaluate_matcher(repo_root: Path) -> dict[str, Any]:
 
     scenario_dir = repo_root / "data" / "scenario"
     shapes_path = repo_root / "specs" / "shapes.ttl"
+    wr_path = scenario_dir / "work-requests.json"
+    ak_path = scenario_dir / "answer-key.json"
+
+    wr_sha = _sha256_file(wr_path)
+    ak_sha = _sha256_file(ak_path)
+    if wr_sha != PINNED_WORK_REQUESTS_SHA256:
+        raise ValueError(f"Pinned work-requests.json SHA-256 mismatch: {wr_sha}")
+    if ak_sha != PINNED_ANSWER_KEY_SHA256:
+        raise ValueError(f"Pinned answer-key.json SHA-256 mismatch: {ak_sha}")
+
+    work_requests = json.loads(wr_path.read_text(encoding="utf-8"))["work_requests"]
+    answer_rows = json.loads(ak_path.read_text(encoding="utf-8"))["rows"]
+
+    # Reject missing or duplicate answer-key IDs fail-closed
+    truth_by_id: dict[str, str | None] = {}
+    for row in answer_rows:
+        rid = str(row["request_id"])
+        if rid in truth_by_id:
+            raise ValueError(f"Duplicate answer-key request_id: {rid}")
+        truth_by_id[rid] = _normalize_true_tag(row.get("true_tag"))
+
+    wr_ids = [str(wr["request_id"]) for wr in work_requests]
+    if len(set(wr_ids)) != len(wr_ids):
+        raise ValueError("Duplicate request_id in work-requests.json")
+    if set(wr_ids) != set(truth_by_id.keys()):
+        raise ValueError("work-requests.json and answer-key.json request_id sets do not match")
 
     t0 = time.perf_counter()
     store = MemoryPlantStore(shapes_path=shapes_path)
@@ -53,18 +104,14 @@ def evaluate_matcher(repo_root: Path) -> dict[str, Any]:
         envelopes=store.list_envelopes(),
     )
 
-    work_requests = json.loads((scenario_dir / "work-requests.json").read_text(encoding="utf-8"))["work_requests"]
-    answer_rows = json.loads((scenario_dir / "answer-key.json").read_text(encoding="utf-8"))["rows"]
-    truth_by_id = {r["request_id"]: r["true_tag"] for r in answer_rows}
-
     tp = fp = fn = tn = 0
     for wr in work_requests:
         rid = wr["request_id"]
-        true_tag = truth_by_id.get(rid)
+        true_tag = truth_by_id[rid]
         res = pipeline.match_work_request({**wr, "id": rid}, use_ai=False)
         pred_tag = res.get("resolved_tag") if res.get("match_status") == "accepted" else None
 
-        if true_tag:
+        if true_tag is not None:
             if pred_tag == true_tag:
                 tp += 1
             elif pred_tag is None:
@@ -88,6 +135,10 @@ def evaluate_matcher(repo_root: Path) -> dict[str, Any]:
         "metric_name": "exact_match_f1",
         "metric_value": round(f1, 6),
         "direction": "higher",
+        "fixtures_sha256": {
+            "work_requests": wr_sha,
+            "answer_key": ak_sha,
+        },
         "secondary_metrics": {
             "total_requests": len(work_requests),
             "true_positives": tp,
@@ -105,16 +156,19 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run deterministic TAR Twin experiment evaluation.")
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parent.parent)
     parser.add_argument("--target", choices=("matcher",), default="matcher")
+    parser.add_argument("--baseline-score", type=float, default=BASELINE_MATCHER_F1)
     parser.add_argument("--log-jsonl", type=Path, default=None, help="Optional JSONL file to append experiment record")
     parser.add_argument("--description", type=str, default="baseline evaluation")
     parser.add_argument(
         "--skip-checks",
         action="store_true",
-        help="Skip running scripts/check.sh gate (for fast unit tests or dry runs; default runs check.sh)",
+        help="Skip running scripts/check.sh gate; emits status 'unevaluated' instead of 'keep'",
     )
     args = parser.parse_args(argv)
 
     result = evaluate_matcher(args.repo)
+    meets_baseline = float(result["metric_value"]) >= float(args.baseline_score)
+
     checks_passed: bool | None = None
     if not args.skip_checks:
         check_proc = subprocess.run(
@@ -126,13 +180,28 @@ def main(argv: list[str] | None = None) -> int:
         )
         checks_passed = check_proc.returncode == 0
 
+    if not meets_baseline:
+        status = "discard"
+        exit_code = 1
+    elif checks_passed is False:
+        status = "checks_failed"
+        exit_code = 1
+    elif checks_passed is None:
+        status = "unevaluated"
+        exit_code = 0
+    else:
+        status = "keep"
+        exit_code = 0
+
     record: dict[str, Any] = {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "commit": _git_short_head(args.repo),
         "description": args.description,
+        "baseline_score": args.baseline_score,
+        "delta_vs_baseline": round(float(result["metric_value"]) - float(args.baseline_score), 6),
         **result,
         "checks_passed": checks_passed,
-        "status": "keep" if (checks_passed is not False) else "checks_failed",
+        "status": status,
     }
 
     if args.log_jsonl is not None:
@@ -141,7 +210,7 @@ def main(argv: list[str] | None = None) -> int:
             fh.write(json.dumps(record, sort_keys=True) + "\n")
 
     print(json.dumps(record, indent=2, sort_keys=True))
-    return 0 if checks_passed is not False else 1
+    return exit_code
 
 
 if __name__ == "__main__":
