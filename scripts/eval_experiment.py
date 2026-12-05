@@ -165,20 +165,25 @@ def main(argv: list[str] | None = None) -> int:
         help="Skip running scripts/check.sh gate; emits status 'unevaluated' instead of 'keep'",
     )
     args = parser.parse_args(argv)
+    repo_root = args.repo.resolve()
 
-    result = evaluate_matcher(args.repo)
+    result = evaluate_matcher(repo_root)
     meets_baseline = float(result["metric_value"]) >= float(args.baseline_score)
 
     checks_passed: bool | None = None
+    checks_stderr_tail: str | None = None
     if not args.skip_checks:
         check_proc = subprocess.run(
-            ["bash", str(args.repo / "scripts" / "check.sh")],
-            cwd=args.repo,
+            ["bash", str(repo_root / "scripts" / "check.sh")],
+            cwd=repo_root,
             capture_output=True,
             text=True,
             check=False,
         )
         checks_passed = check_proc.returncode == 0
+        if not checks_passed:
+            combined = ((check_proc.stderr or "") + "\n" + (check_proc.stdout or "")).strip()
+            checks_stderr_tail = combined[-600:] if combined else f"exit code {check_proc.returncode}"
 
     if not meets_baseline:
         status = "discard"
@@ -195,12 +200,13 @@ def main(argv: list[str] | None = None) -> int:
 
     record: dict[str, Any] = {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-        "commit": _git_short_head(args.repo),
+        "commit": _git_short_head(repo_root),
         "description": args.description,
         "baseline_score": args.baseline_score,
         "delta_vs_baseline": round(float(result["metric_value"]) - float(args.baseline_score), 6),
         **result,
         "checks_passed": checks_passed,
+        "checks_stderr_tail": checks_stderr_tail,
         "status": status,
     }
 

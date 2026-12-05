@@ -12,7 +12,7 @@ from pathlib import Path
 import sys
 from typing import Any
 
-PINNED_UNIT5A_V2_MANIFEST_SHA256 = "3371084ee62df3bde765177efc7f1016638391c1a97516e996d894b5a893c52d"
+PINNED_UNIT5A_V2_MANIFEST_SHA256 = "a58b63c9e0a8b6cc836d9f5032b16379c1ea04129691c5bb748c4b239d48df4c"
 
 EXPECTED_V2_FILES: tuple[str, ...] = (
     "erp/unit5a-erpnext-projection.json",
@@ -131,7 +131,8 @@ def verify_unit5a_v2_bundle(
         verified_docs[rel_path] = parsed
 
     master = json.loads(v1_master_path.read_text(encoding="utf-8"))
-    valid_eq = {e["tag"] for e in master["major_equipment"]}
+    eq_by_tag = {e["tag"]: e for e in master["major_equipment"]}
+    valid_eq = set(eq_by_tag.keys())
     inst_by_tag = {i["tag"]: i for i in master["instruments"]}
 
     ot_doc = verified_docs["ot/unit5a-iow-telemetry-t12-t0.json"]
@@ -140,6 +141,7 @@ def verify_unit5a_v2_bundle(
         inst_tag = stream["instrument_tag"]
         if eq_tag not in valid_eq:
             raise ValueError(f"OT stream references unknown equipment tag: {eq_tag}")
+        eq = eq_by_tag[eq_tag]
         inst = inst_by_tag.get(inst_tag)
         if inst is None or inst.get("parent_tag") != eq_tag or inst.get("unit") != stream["unit"]:
             raise ValueError(f"OT stream {stream['stream_id']} mismatches unit5a-v1 instrument {inst_tag}")
@@ -148,8 +150,21 @@ def verify_unit5a_v2_bundle(
             if not (r_low <= float(lim_val) <= r_high):
                 raise ValueError(f"OT stream {stream['stream_id']} limit out of canonical range")
         for pt in stream["points"]:
-            if not (r_low <= float(pt["value"]) <= r_high):
+            val = float(pt["value"])
+            if not (r_low <= val <= r_high):
                 raise ValueError(f"OT stream {stream['stream_id']} value out of canonical range")
+            if stream["unit"] == "bar" and val > float(eq["design_pressure_barg"]):
+                raise ValueError(f"OT stream {stream['stream_id']} pressure exceeds canonical design_pressure_barg")
+            if stream["unit"] == "degC" and val > float(eq["design_temp_c"]):
+                raise ValueError(f"OT stream {stream['stream_id']} temperature exceeds canonical design_temp_c")
+        if stream.get("nii_eligible_operating_context"):
+            basis = float(eq["operating_pressure_barg"]) if stream["unit"] == "bar" else float(eq["operating_temp_c"])
+            tol = max(1.0, basis * 0.05)
+            for pt in stream["points"]:
+                if abs(float(pt["value"]) - basis) > tol:
+                    raise ValueError(
+                        f"NII stream {stream['stream_id']} value {pt['value']} deviates from canonical operating basis {basis}"
+                    )
 
     erp_doc = verified_docs["erp/unit5a-erpnext-projection.json"]
     for section in ("items", "purchase_orders", "substitutions", "shadow_work_orders", "historical_actuals_2025"):
