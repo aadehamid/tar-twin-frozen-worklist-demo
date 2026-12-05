@@ -6,14 +6,14 @@ This document records the planned value and roadmap for evolving the 3.1 Frozen 
 
 ## Core message for colleagues
 
-The workshop baseline (`v1.0-workshop-baseline`) proves that a plant-graph digital twin can clean messy turnaround scope intake, map jobs onto P&IDs and a 2D plot plan, bundle shared setups, and govern post-freeze change requests. However, four artificial workshop constraints kept the baseline from solving the biggest reasons refinery turnarounds still overrun cost, schedule, and safety targets today: IMPACT Web stayed under a code freeze (limiting the twin to read-only sync plus the default-on D9 delegated change-request endpoint, with a strict read-only fallback when `twin_write_through` is off), estimates stayed as single lump sums, work packages (`4.1`) and schedules (`4.2`) stayed empty, and live plant telemetry stayed disconnected.
+The workshop baseline (`v1.0-workshop-baseline`) proves that a plant-graph digital twin can clean messy turnaround scope intake, map jobs onto P&IDs and a 2D plot plan, bundle shared setups, and govern post-freeze change requests. However, four artificial workshop constraints kept the baseline from solving the biggest reasons refinery turnarounds still overrun cost, schedule, and safety targets today: IMPACT Web stayed under a code freeze (limiting the twin to read-only sync plus the default-on D9 delegated change-request endpoint, with a strict read-only fallback when `twin_write_through` is off), work-request estimates stayed fixed (with craft breakdowns, but without standardized Phase 3 estimates or craft-level actual hours), work packages (`4.1`) and schedules (`4.2`) stayed empty, and live plant telemetry stayed disconnected.
 
 The planned next stage keeps all real-world operational messiness intact while removing those artificial tool constraints and integrating with PPC's operational systems rather than inventing separate copies of plant data.
 
 | What stays messy (real plant life) | What we plan to remove (artificial workshop limits) |
 |---|---|
 | Free-text equipment entries with typos, nicknames, neighboring-unit traps, and retired tags | IMPACT Web code freeze blocking audited write-back of verified tags, bundles, and dispositions beside raw text |
-| Cross-discipline duplicate requests across six source groups | Single lump-sum estimates without standardized Phase 3 estimates (`31-d8`, blocking set-level what-if `31-f3`) or craft-level actual hours (`31-n6`, blocking remote estimating `31-f6`) |
+| Cross-discipline duplicate requests across six source groups | Fixed work-request estimates (craft breakdowns exist, but no standardized Phase 3 estimates `31-d8` for set-level what-if `31-f3` and no recorded craft-level actual hours `31-n6` for remote estimating `31-f6`) |
 | Scattered evidence across Outlook emails, inspection PDFs, lookback reports, and blind lists | Empty schema placeholders for `4.1` work packs/materials and `4.2` schedules/permits |
 | Post-freeze scope pressure, T-12 to T-0 plant degradation, field discovery surprises, and shadow-work attempts | Static 2D snapshot with no time axis and no live OT/IOW drift connection |
 
@@ -28,42 +28,60 @@ Before post-workshop changes begin, the Release One workshop baseline is preserv
 Because both the baseline stack and the active development stack use loopback port `8000`, replay the baseline on your laptop using a **stop-and-replay** workflow in a separate `git worktree` with `compose.local.yml` (matching [docs/runbook.md](runbook.md) for macOS and Windows Docker Desktop), an isolated Compose project name (`-p tar-baseline`), and explicit baseline image names:
 
 ```bash
-# 1. Stop any running local development stack first (volumes stay intact)
-docker compose -f compose.yml -f compose.local.yml down
+(
+  set -euo pipefail
 
-# 2. Check out the tagged baseline in a separate worktree
-git worktree add ../tar-twin-baseline v1.0-workshop-baseline
-cd ../tar-twin-baseline
+  # 1. Stop any running local development stack first (volumes stay intact)
+  docker compose -f compose.yml -f compose.local.yml down
 
-# 3a. Local build replay with isolated volumes and baseline-specific image tags
-IMPACTWEB_IMAGE=tar-twin-impactweb:v1.0-workshop-baseline \
-TWIN_IMAGE=tar-twin-twin:v1.0-workshop-baseline \
-NEO4J_IMAGE=tar-twin-neo4j:v1.0-workshop-baseline \
-docker compose -f compose.yml -f compose.local.yml -p tar-baseline up --build -d
+  # 2. Check out the tagged baseline in a separate worktree and verify HEAD
+  git worktree add ../tar-twin-baseline v1.0-workshop-baseline
+  cd ../tar-twin-baseline
+  test "$(git rev-parse HEAD)" = "396dd245bcb2bd00e8324e800d120f0c062f5a40"
 
-# 4. Verify both proxied services answer on http://127.0.0.1:8000
-curl -fsS http://127.0.0.1:8000/impactweb/api/v1/utils/health-check/
-curl -fsS http://127.0.0.1:8000/twin/api/v1/utils/health-check/
+  # 3a. Local build replay with isolated volumes and baseline-specific image tags
+  IMPACTWEB_IMAGE=tar-twin-impactweb:v1.0-workshop-baseline \
+  TWIN_IMAGE=tar-twin-twin:v1.0-workshop-baseline \
+  NEO4J_IMAGE=tar-twin-neo4j:v1.0-workshop-baseline \
+  docker compose -f compose.yml -f compose.local.yml -p tar-baseline up --build -d
+
+  # 4. Verify both proxied services answer on http://127.0.0.1:8000
+  curl -fsS http://127.0.0.1:8000/impactweb/api/v1/utils/health-check/
+  curl -fsS http://127.0.0.1:8000/twin/api/v1/utils/health-check/
+)
 ```
 
-To replay the exact published SHA-tagged container images for commit `396dd245bcb2bd00e8324e800d120f0c062f5a40` instead of building from source, run `pull` first and then `up --no-build` so a failed registry pull stops cleanly instead of triggering a local rebuild:
+To replay the exact published SHA-tagged container images for commit `396dd245bcb2bd00e8324e800d120f0c062f5a40` instead of building from source, verify the worktree checkout and HEAD first, then run `pull` followed by `up --no-build` so a failed worktree checkout or registry pull stops cleanly instead of building the wrong revision:
 
 ```bash
-IMPACTWEB_IMAGE=ghcr.io/aadehamid/tar-twin-impactweb:396dd245bcb2bd00e8324e800d120f0c062f5a40 \
-TWIN_IMAGE=ghcr.io/aadehamid/tar-twin-twin:396dd245bcb2bd00e8324e800d120f0c062f5a40 \
-NEO4J_IMAGE=ghcr.io/aadehamid/tar-twin-neo4j:396dd245bcb2bd00e8324e800d120f0c062f5a40 \
-docker compose -f compose.yml -f compose.local.yml -p tar-baseline pull && \
-IMPACTWEB_IMAGE=ghcr.io/aadehamid/tar-twin-impactweb:396dd245bcb2bd00e8324e800d120f0c062f5a40 \
-TWIN_IMAGE=ghcr.io/aadehamid/tar-twin-twin:396dd245bcb2bd00e8324e800d120f0c062f5a40 \
-NEO4J_IMAGE=ghcr.io/aadehamid/tar-twin-neo4j:396dd245bcb2bd00e8324e800d120f0c062f5a40 \
-docker compose -f compose.yml -f compose.local.yml -p tar-baseline up --no-build -d
+(
+  set -euo pipefail
+
+  # Stop any running local development stack and enter the verified baseline worktree
+  docker compose -f compose.yml -f compose.local.yml down
+  git worktree add ../tar-twin-baseline v1.0-workshop-baseline
+  cd ../tar-twin-baseline
+  test "$(git rev-parse HEAD)" = "396dd245bcb2bd00e8324e800d120f0c062f5a40"
+
+  IMPACTWEB_IMAGE=ghcr.io/aadehamid/tar-twin-impactweb:396dd245bcb2bd00e8324e800d120f0c062f5a40 \
+  TWIN_IMAGE=ghcr.io/aadehamid/tar-twin-twin:396dd245bcb2bd00e8324e800d120f0c062f5a40 \
+  NEO4J_IMAGE=ghcr.io/aadehamid/tar-twin-neo4j:396dd245bcb2bd00e8324e800d120f0c062f5a40 \
+  docker compose -f compose.yml -f compose.local.yml -p tar-baseline pull
+
+  IMPACTWEB_IMAGE=ghcr.io/aadehamid/tar-twin-impactweb:396dd245bcb2bd00e8324e800d120f0c062f5a40 \
+  TWIN_IMAGE=ghcr.io/aadehamid/tar-twin-twin:396dd245bcb2bd00e8324e800d120f0c062f5a40 \
+  NEO4J_IMAGE=ghcr.io/aadehamid/tar-twin-neo4j:396dd245bcb2bd00e8324e800d120f0c062f5a40 \
+  docker compose -f compose.yml -f compose.local.yml -p tar-baseline up --no-build -d
+
+  curl -fsS http://127.0.0.1:8000/impactweb/api/v1/utils/health-check/
+  curl -fsS http://127.0.0.1:8000/twin/api/v1/utils/health-check/
+)
 ```
 
 When finished inspecting the baseline, stop the isolated stack and remove the temporary worktree before restarting your development stack:
 
 ```bash
-docker compose -f compose.yml -f compose.local.yml -p tar-baseline down -v
-cd -
+docker compose -f ../tar-twin-baseline/compose.yml -f ../tar-twin-baseline/compose.local.yml -p tar-baseline down -v
 git worktree remove ../tar-twin-baseline
 ```
 
