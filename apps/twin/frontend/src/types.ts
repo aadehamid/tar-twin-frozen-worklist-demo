@@ -449,7 +449,11 @@ export interface SupportingDocumentItem {
   id: string;
   filename: string;
   title: string;
-  doc_type: "email" | "pdf" | "csv" | string;
+  doc_type: "email" | "pdf" | "csv" | "vtt" | "json" | "plotly_html" | "docx" | "pptx" | "xlsx" | string;
+  file_format?: string;
+  media_type?: string;
+  timeline_stage?: string;
+  authored_at?: string;
   category: string;
   authored_by: string;
   summary: string;

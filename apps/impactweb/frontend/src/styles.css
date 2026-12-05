@@ -1289,6 +1289,99 @@ table.data-table tbody tr.selected-row {
   border: 0;
 }
 
+.docs-html-iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #ffffff;
+}
+
+.docs-office-card {
+  flex: 1;
+  overflow: auto;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--ink-primary);
+  background: var(--bg-surface);
+}
+
+.docs-office-badge {
+  align-self: flex-start;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-accent);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+}
+
+.docs-office-title {
+  margin: 0;
+  font-size: 16px;
+  color: var(--ink-primary);
+}
+
+.docs-office-summary {
+  margin: 0;
+  color: var(--ink-secondary);
+  line-height: 1.5;
+}
+
+.docs-office-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px 16px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+}
+
+.docs-office-meta dt {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  margin-bottom: 2px;
+}
+
+.docs-office-meta dd {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-primary);
+  word-break: break-all;
+}
+
+.docs-office-excerpt-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  margin-bottom: 6px;
+}
+
+.docs-office-excerpt-pre {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.docs-office-actions {
+  display: flex;
+  gap: 10px;
+  padding-top: 4px;
+}
+
 .docs-raw-pre {
   flex: 1;
   margin: 0;

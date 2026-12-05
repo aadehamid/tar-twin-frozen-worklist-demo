@@ -3065,12 +3065,30 @@ def create_app(
         docs_root = (scen_dir / "documents").resolve()
         if docs_root not in fpath.parents or not fpath.is_file():
             raise HTTPException(status_code=404, detail=f"Document file {safe} missing")
+        ext = fpath.suffix.lower()
         media_map = {
-            ".pdf": "application/pdf",
-            ".eml": "text/plain; charset=utf-8",
-            ".csv": "text/csv; charset=utf-8",
+            ".pdf": ("application/pdf", "inline"),
+            ".eml": ("text/plain; charset=utf-8", "inline"),
+            ".txt": ("text/plain; charset=utf-8", "inline"),
+            ".md": ("text/markdown; charset=utf-8", "inline"),
+            ".csv": ("text/csv; charset=utf-8", "inline"),
+            ".vtt": ("text/vtt; charset=utf-8", "inline"),
+            ".json": ("application/json; charset=utf-8", "inline"),
+            ".html": ("text/html; charset=utf-8", "inline"),
+            ".htm": ("text/html; charset=utf-8", "inline"),
+            ".docx": ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "attachment"),
+            ".pptx": ("application/vnd.openxmlformats-officedocument.presentationml.presentation", "attachment"),
+            ".xlsx": ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "attachment"),
         }
-        return FileResponse(fpath, media_type=media_map.get(fpath.suffix.lower(), "application/octet-stream"))
+        media, disposition = media_map.get(ext, ("application/octet-stream", "attachment"))
+        safe_disp_name = safe.replace('"', "").replace("\r", "").replace("\n", "")
+        headers = {
+            "Content-Disposition": f'{disposition}; filename="{safe_disp_name}"',
+            "X-Content-Type-Options": "nosniff",
+        }
+        if ext in {".html", ".htm"}:
+            headers["Content-Security-Policy"] = "sandbox"
+        return FileResponse(fpath, media_type=media, headers=headers)
 
     app.include_router(api)
     app.include_router(api, prefix="/impactweb")
