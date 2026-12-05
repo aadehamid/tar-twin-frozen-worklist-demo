@@ -13,7 +13,7 @@ The planned next stage keeps all real-world operational messiness intact while r
 | What stays messy (real plant life) | What we plan to remove (artificial workshop limits) |
 |---|---|
 | Free-text equipment entries with typos, nicknames, neighboring-unit traps, and retired tags | IMPACT Web code freeze blocking audited write-back of verified tags, bundles, and dispositions beside raw text |
-| Cross-discipline duplicate requests across six source groups | Single lump-sum estimates without Norms re-estimation (`31-f3`) or craft actuals (`31-f6`) |
+| Cross-discipline duplicate requests across six source groups | Single lump-sum estimates without standardized Phase 3 estimates (`31-d8`, blocking set-level what-if `31-f3`) or craft-level actual hours (`31-n6`, blocking remote estimating `31-f6`) |
 | Scattered evidence across Outlook emails, inspection PDFs, lookback reports, and blind lists | Empty schema placeholders for `4.1` work packs/materials and `4.2` schedules/permits |
 | Post-freeze scope pressure, T-12 to T-0 plant degradation, field discovery surprises, and shadow-work attempts | Static 2D snapshot with no time axis and no live OT/IOW drift connection |
 
