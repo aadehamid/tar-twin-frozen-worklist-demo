@@ -1,7 +1,15 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  buildImpactWebRequestUrl,
+  countByOrigin,
+  getScopeClassification,
+  getScopeOrigin,
+  type ClassificationFilter,
+} from "../classification";
 import type { ActiveTagOption, AuthMember, MatchingSummary, ScopeItem } from "../types";
 
 interface MatchReviewViewProps {
+  exerciseId: string;
   summary: MatchingSummary | null;
   queue: ScopeItem[];
   activeTags: ActiveTagOption[];
@@ -17,6 +25,7 @@ interface MatchReviewViewProps {
 }
 
 export const MatchReviewView: React.FC<MatchReviewViewProps> = ({
+  exerciseId,
   summary,
   queue,
   activeTags,
@@ -27,16 +36,36 @@ export const MatchReviewView: React.FC<MatchReviewViewProps> = ({
   onDecide,
   onOpenTrace,
 }) => {
+  const [originFilter, setOriginFilter] = useState<ClassificationFilter>("all");
   const [selectedId, setSelectedId] = useState<string>(queue[0]?.request_id ?? "");
   const [pickTag, setPickTag] = useState<string>("");
   const [reason, setReason] = useState<string>("");
   const [busy, setBusy] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
-  const selected = useMemo(() => {
-    if (queue.length === 0) return null;
-    return queue.find((q) => q.request_id === selectedId) ?? queue[0];
-  }, [queue, selectedId]);
+  const originCounts = useMemo(() => countByOrigin(queue), [queue]);
+
+  useEffect(() => {
+    if (originFilter !== "all" && originCounts[originFilter] === 0) {
+      setOriginFilter("all");
+    }
+  }, [originFilter, originCounts]);
+
+  const filteredQueue = useMemo(() => {
+    if (originFilter === "all") return queue;
+    return queue.filter((it) => getScopeOrigin(it) === originFilter);
+  }, [queue, originFilter]);
+
+  const selectedIndex = useMemo(() => {
+    if (filteredQueue.length === 0) return -1;
+    const idx = filteredQueue.findIndex((q) => q.request_id === selectedId);
+    return idx >= 0 ? idx : 0;
+  }, [filteredQueue, selectedId]);
+
+  const selected = selectedIndex >= 0 ? filteredQueue[selectedIndex] : null;
+  const selectedBadge = selected ? getScopeClassification(selected) : null;
+  const proposalReason = selected?.proposal?.ai_reason ?? selected?.proposal?.reason ?? null;
+  const proposalReasonLabel = selected?.proposal?.ai_reason_label ?? selected?.proposal?.reason_label ?? "AI summary of selected facts";
 
   const effRole = authMember?.effective_role ?? authMember?.role;
   const canReview = Boolean(authMember && (effRole === "admin_all" || effRole === "planner" || effRole === "ta_manager"));
@@ -141,6 +170,69 @@ export const MatchReviewView: React.FC<MatchReviewViewProps> = ({
         </div>
       )}
 
+      {summary?.by_origin && summary.total_active > 0 && (
+        <div className="origin-split-card surface-panel" style={{ marginBottom: "1rem", padding: "0.75rem 1rem" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.45rem" }}>
+            <strong style={{ fontSize: "var(--text-sm)" }}>How active scope was classified (Code vs AI)</strong>
+            <span style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)" }}>
+              Deterministic code handles exact and alias matches first. Only unresolved items go to AI or human review.
+            </span>
+          </div>
+          <div className="origin-split-bar" aria-label="Classification origin breakdown">
+            {summary.by_origin.deterministic_code > 0 && (
+              <div
+                className="origin-seg origin-seg-code"
+                style={{ width: `${(summary.by_origin.deterministic_code / summary.total_active) * 100}%` }}
+                title={`Deterministic code: ${summary.by_origin.deterministic_code}`}
+              />
+            )}
+            {summary.by_origin.ai_proposed > 0 && (
+              <div
+                className="origin-seg origin-seg-ai"
+                style={{ width: `${(summary.by_origin.ai_proposed / summary.total_active) * 100}%` }}
+                title={`AI proposed: ${summary.by_origin.ai_proposed}`}
+              />
+            )}
+            {summary.by_origin.human_override > 0 && (
+              <div
+                className="origin-seg origin-seg-ok"
+                style={{ width: `${(summary.by_origin.human_override / summary.total_active) * 100}%` }}
+                title={`Human decided: ${summary.by_origin.human_override}`}
+              />
+            )}
+            {summary.by_origin.ai_abstained + summary.by_origin.ai_rejected + summary.by_origin.code_unmatched > 0 && (
+              <div
+                className="origin-seg origin-seg-muted"
+                style={{
+                  width: `${
+                    ((summary.by_origin.ai_abstained + summary.by_origin.ai_rejected + summary.by_origin.code_unmatched) /
+                      summary.total_active) *
+                    100
+                  }%`,
+                }}
+                title={`Unmatched or abstained: ${summary.by_origin.ai_abstained + summary.by_origin.ai_rejected + summary.by_origin.code_unmatched}`}
+              />
+            )}
+          </div>
+          <div className="origin-legend">
+            <span><span className="pill origin-pill origin-code">Code</span> {summary.by_origin.deterministic_code}</span>
+            <span><span className="pill origin-pill origin-ai">AI</span> {summary.by_origin.ai_proposed}</span>
+            {summary.by_origin.ai_abstained > 0 && (
+              <span><span className="pill origin-pill origin-muted">AI abstained</span> {summary.by_origin.ai_abstained}</span>
+            )}
+            {summary.by_origin.ai_rejected > 0 && (
+              <span><span className="pill origin-pill origin-muted">AI rejected</span> {summary.by_origin.ai_rejected}</span>
+            )}
+            {summary.by_origin.code_unmatched > 0 && (
+              <span><span className="pill origin-pill origin-muted">Code unmatched</span> {summary.by_origin.code_unmatched}</span>
+            )}
+            {summary.by_origin.human_override > 0 && (
+              <span><span className="pill origin-pill origin-ok">Human</span> {summary.by_origin.human_override}</span>
+            )}
+          </div>
+        </div>
+      )}
+
       {feedback && (
         <div className={`notice ${feedback.kind}`} role="status">
           {feedback.text}
@@ -150,10 +242,35 @@ export const MatchReviewView: React.FC<MatchReviewViewProps> = ({
       <div className="split-workspace">
         {/* Queue table */}
         <div className="surface-panel">
-          <h2 className="panel-heading">Items needing review ({queue.length})</h2>
-          {queue.length === 0 ? (
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", marginBottom: "0.65rem" }}>
+            <h2 className="panel-heading" style={{ margin: 0 }}>Items needing review ({filteredQueue.length})</h2>
+            <div className="origin-filter-bar" role="group" aria-label="Filter review queue by classification origin">
+              {(
+                [
+                  { id: "all", label: `All (${originCounts.all})` },
+                  ...(originCounts.ai_proposed > 0 ? [{ id: "ai_proposed" as const, label: `AI proposed (${originCounts.ai_proposed})` }] : []),
+                  ...(originCounts.deterministic_code > 0 ? [{ id: "deterministic_code" as const, label: `Code fuzzy (${originCounts.deterministic_code})` }] : []),
+                  ...(originCounts.ai_abstained > 0 ? [{ id: "ai_abstained" as const, label: `AI abstained (${originCounts.ai_abstained})` }] : []),
+                  ...(originCounts.ai_rejected > 0 ? [{ id: "ai_rejected" as const, label: `AI rejected (${originCounts.ai_rejected})` }] : []),
+                  ...(originCounts.code_unmatched > 0 ? [{ id: "code_unmatched" as const, label: `Code unmatched (${originCounts.code_unmatched})` }] : []),
+                ] as { id: ClassificationFilter; label: string }[]
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  className={`origin-filter-btn ${originFilter === f.id ? "active" : ""}`}
+                  onClick={() => setOriginFilter(f.id)}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {filteredQueue.length === 0 ? (
             <p className="tone-ok" style={{ margin: 0, fontSize: "var(--text-sm)" }}>
-              All active scope items have been reviewed.
+              {queue.length === 0
+                ? "All active scope items have been reviewed."
+                : "No review items match this filter."}
             </p>
           ) : (
             <div className="table-wrap" style={{ maxHeight: "480px", overflowY: "auto" }}>
@@ -163,13 +280,14 @@ export const MatchReviewView: React.FC<MatchReviewViewProps> = ({
                     <th>Request</th>
                     <th>Raw equipment text</th>
                     <th>Proposed tag</th>
-                    <th>Method</th>
+                    <th>Classified by</th>
                     <th className="num">Confidence</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {queue.map((it) => {
+                  {filteredQueue.map((it) => {
                     const isSel = selected?.request_id === it.request_id;
+                    const badge = getScopeClassification(it);
                     return (
                       <tr
                         key={it.request_id}
@@ -182,7 +300,14 @@ export const MatchReviewView: React.FC<MatchReviewViewProps> = ({
                         <td className="mono tone-code">{it.request_id}</td>
                         <td>{it.equipment_text || "(blank)"}</td>
                         <td className="mono tone-ai">{it.proposal?.tag ?? "none"}</td>
-                        <td className="mono">{it.proposal?.method ?? it.match_method}</td>
+                        <td>
+                          <span className={`pill origin-pill origin-${badge.tone}`} title={badge.sourceNote}>
+                            {badge.shortLabel}
+                          </span>{" "}
+                          <span style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)" }}>
+                            {badge.detailLabel}
+                          </span>
+                        </td>
                         <td className="num mono">
                           {it.proposal ? `${Math.round(it.proposal.confidence * 100)}%` : "0%"}
                         </td>
@@ -199,18 +324,58 @@ export const MatchReviewView: React.FC<MatchReviewViewProps> = ({
         <aside className="surface-panel" aria-label="Review decision panel">
           {selected ? (
             <>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "0.5rem" }}>
-                <h2 className="panel-heading mono" style={{ marginBottom: "0.2rem" }}>
-                  {selected.request_id}
-                </h2>
-                <button
-                  type="button"
-                  className="btn-subtle"
-                  style={{ padding: "0.18rem 0.5rem" }}
-                  onClick={() => onOpenTrace(selected.request_id)}
-                >
-                  Full trace
-                </button>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.4rem", flexWrap: "wrap", marginBottom: "0.35rem" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
+                  <h2 className="panel-heading mono" style={{ margin: 0 }}>
+                    {selected.request_id}
+                  </h2>
+                  {selectedBadge && (
+                    <span className={`pill origin-pill origin-${selectedBadge.tone}`}>
+                      {selectedBadge.shortLabel}
+                    </span>
+                  )}
+                </div>
+                <div style={{ display: "flex", gap: "0.3rem", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="btn-subtle"
+                    style={{ padding: "0.18rem 0.45rem" }}
+                    disabled={selectedIndex <= 0}
+                    onClick={() => {
+                      const prev = filteredQueue[selectedIndex - 1];
+                      if (prev) setSelectedId(prev.request_id);
+                    }}
+                  >
+                    Prev
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-subtle"
+                    style={{ padding: "0.18rem 0.45rem" }}
+                    disabled={selectedIndex < 0 || selectedIndex >= filteredQueue.length - 1}
+                    onClick={() => {
+                      const next = filteredQueue[selectedIndex + 1];
+                      if (next) setSelectedId(next.request_id);
+                    }}
+                  >
+                    Next
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-subtle"
+                    style={{ padding: "0.18rem 0.5rem" }}
+                    onClick={() => onOpenTrace(selected.request_id)}
+                  >
+                    Full trace
+                  </button>
+                  <a
+                    href={buildImpactWebRequestUrl(exerciseId, selected.request_id)}
+                    className="btn-subtle"
+                    style={{ padding: "0.18rem 0.5rem", textDecoration: "none" }}
+                  >
+                    IMPACT Web
+                  </a>
+                </div>
               </div>
               <p style={{ margin: "0 0 0.65rem", fontSize: "var(--text-sm)", color: "var(--ink-primary)" }}>
                 {selected.title}
@@ -227,6 +392,14 @@ export const MatchReviewView: React.FC<MatchReviewViewProps> = ({
                 <dd className="mono tone-ai" style={{ fontWeight: 600 }}>
                   {selected.proposal?.tag ?? "No proposal (abstained)"}
                 </dd>
+                {selectedBadge && (
+                  <>
+                    <dt>Classified by</dt>
+                    <dd>
+                      {selectedBadge.detailLabel} ({selectedBadge.sourceNote})
+                    </dd>
+                  </>
+                )}
               </dl>
 
               {selected.mapping_trace.findings.length > 0 && (
@@ -252,7 +425,7 @@ export const MatchReviewView: React.FC<MatchReviewViewProps> = ({
                 </div>
               )}
 
-              {selected.proposal?.reason && (
+              {proposalReason && (
                 <div
                   style={{
                     marginTop: "0.65rem",
@@ -263,9 +436,9 @@ export const MatchReviewView: React.FC<MatchReviewViewProps> = ({
                   }}
                 >
                   <div style={{ color: "var(--accent-ai)", fontWeight: 600 }}>
-                    {selected.proposal.reason_label ?? "AI summary of selected facts"}
+                    {proposalReasonLabel}
                   </div>
-                  <div style={{ marginTop: "0.15rem" }}>{selected.proposal.reason}</div>
+                  <div style={{ marginTop: "0.15rem" }}>{proposalReason}</div>
                 </div>
               )}
 

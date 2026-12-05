@@ -3,7 +3,13 @@
 // and refuses any arbitrary Cypher text (docs/design.md section 5.7).
 
 import init, { RelateDb } from "@relate/relate-wasm";
-import { NAMED_QUERIES, runAdhocReadonlyQuery, runNamedQuery, runNodeNeighborsQuery } from "./relateQueries";
+import {
+  NAMED_QUERIES,
+  runAdhocReadonlyQuery,
+  runNamedQuery,
+  runNodeNeighborsQuery,
+  runNodePropertiesQuery,
+} from "./relateQueries";
 
 let db: RelateDb | null = null;
 let seeded = false;
@@ -139,6 +145,18 @@ function doExpandNode(nodeKey: string) {
   };
 }
 
+function doGetNodeProps(nodeKey: string) {
+  if (db === null) {
+    throw new Error("Relate store not seeded");
+  }
+  const t0 = performance.now();
+  const out = runNodePropertiesQuery(db, nodeKey);
+  return {
+    ...out,
+    ms: Math.round((performance.now() - t0) * 10) / 10,
+  };
+}
+
 self.onmessage = async (event: MessageEvent) => {
   const { id, type } = event.data as { id: number; type: string; [k: string]: unknown };
   try {
@@ -149,6 +167,8 @@ self.onmessage = async (event: MessageEvent) => {
       result = doQuery(String(event.data.name ?? ""), (event.data.params as Record<string, unknown>) ?? {});
     } else if (type === "expand_node") {
       result = doExpandNode(String(event.data.nodeKey ?? ""));
+    } else if (type === "get_node_props") {
+      result = doGetNodeProps(String(event.data.nodeKey ?? ""));
     } else if (type === "adhoc_readonly") {
       result = doAdhocReadonly(String(event.data.cypher ?? ""));
     } else if (type === "texts") {

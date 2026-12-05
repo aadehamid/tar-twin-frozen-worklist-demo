@@ -954,6 +954,7 @@ class MatchingPipeline:
 
         # Unresolved by code -> optionally run AI disambiguation (still goes to review queue!)
         ai_block: dict[str, Any] | None = None
+        ai_error: str | None = None
         proposal: dict[str, Any] | None = None
 
         if use_ai and candidates:
@@ -981,8 +982,13 @@ class MatchingPipeline:
                 raw_resp = rec.get("response")
                 model_served = str(rec.get("model_served") or model_served)
                 latency_ms = float(rec.get("latency_ms") or 0.0)
-            elif live_ai and self.ai_config.api_key:
-                raw_resp, model_served, latency_ms = call_live_decider(self.ai_config, decider_req)
+            elif live_ai:
+                if self.ai_config.api_key and self.ai_config.decider_url:
+                    raw_resp, model_served, latency_ms = call_live_decider(self.ai_config, decider_req)
+                    if raw_resp is None:
+                        ai_error = "Live AI endpoint unavailable or returned an invalid response"
+                else:
+                    ai_error = "Live AI requested but AI decision endpoint is not configured"
 
             if raw_resp is not None:
                 verdict = check_decider_response(
@@ -1024,8 +1030,14 @@ class MatchingPipeline:
 
                 ai_block = {
                     "model": model_served,
+                    "model_version": model_served,
+                    "source": "recorded_fixture" if rid in self.recorded_ai_responses else "live_ai",
                     "question_version": DECIDER_QUESTION_VERSION,
                     "latency_ms": latency_ms,
+                    "picked_tag": verdict.get("tag") if verdict["outcome"] == "proposal" else None,
+                    "confidence": verdict.get("confidence", 0.0),
+                    "evidence_id": verdict.get("evidence_id"),
+                    "evidence_text": verdict.get("evidence_text"),
                     "verdict": verdict,
                     "ai_reason": ai_reason,
                 }
@@ -1038,7 +1050,7 @@ class MatchingPipeline:
                     }
                 )
 
-        if proposal is None and candidates:
+        if proposal is None and ai_block is None and candidates:
             # Fuzzy fallback proposal (still goes to review queue, NEVER auto-accepted!)
             top = candidates[0]
             if not any(k in normalized for k in ("UNIT 5A GENERAL", "HP LOOP", "AREA 510-")):
@@ -1074,6 +1086,7 @@ class MatchingPipeline:
                 "instruction_hits": instr_hits,
                 "candidates": candidates[:12],
                 "ai_proposal": ai_block,
+                "ai_error": ai_error,
                 "decision": {
                     "outcome": "pending_review",
                     "decided_by": None,

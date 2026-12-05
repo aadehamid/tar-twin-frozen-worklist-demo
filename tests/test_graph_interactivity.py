@@ -13,6 +13,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FRONTEND_DIR = REPO_ROOT / "apps" / "twin" / "frontend"
 GRAPH_PANEL = FRONTEND_DIR / "src" / "components" / "GraphPanel.tsx"
+GRAPH_INSPECTOR = FRONTEND_DIR / "src" / "components" / "GraphNodeInspector.tsx"
 GRAPH_INTERACTION = FRONTEND_DIR / "src" / "graphInteraction.ts"
 RELATE_QUERIES = FRONTEND_DIR / "src" / "relateQueries.ts"
 RELATE_WORKER = FRONTEND_DIR / "src" / "relateWorker.ts"
@@ -24,6 +25,7 @@ sys.path.insert(0, str(REPO_ROOT / "apps" / "twin" / "backend"))
 
 def test_graph_panel_wires_desktop_and_mobile_interactivity_and_node_expansion() -> None:
     panel = GRAPH_PANEL.read_text(encoding="utf-8")
+    inspector = GRAPH_INSPECTOR.read_text(encoding="utf-8")
     css = STYLES_CSS.read_text(encoding="utf-8")
     worker = RELATE_WORKER.read_text(encoding="utf-8")
     queries = RELATE_QUERIES.read_text(encoding="utf-8")
@@ -50,8 +52,10 @@ def test_graph_panel_wires_desktop_and_mobile_interactivity_and_node_expansion()
     assert 'aria-label="Zoom in graph"' in panel
     assert 'aria-label="Zoom out graph"' in panel
     assert 'aria-label="Fit graph to view"' in panel
-    assert "Expand neighbors" in panel
+    assert "Expand neighbors" in (panel + inspector)
     assert "Reset expanded" in panel
+    assert 'type === "get_node_props"' in worker
+    assert "export function runNodePropertiesQuery(" in queries
 
     # Worker and Relate query module support parameterized read-only 1-hop node expansion with truncation detection
     assert 'type === "expand_node"' in worker

@@ -5,6 +5,7 @@ import type { SupportingDocumentItem } from "../types";
 interface SupportingDocsDrawerProps {
   initialTag?: string;
   initialRequestId?: string;
+  initialDocId?: string;
   onClose: () => void;
 }
 
@@ -18,13 +19,14 @@ const DOC_TYPE_LABELS: Record<string, string> = {
 export const SupportingDocsDrawer: React.FC<SupportingDocsDrawerProps> = ({
   initialTag = "",
   initialRequestId = "",
+  initialDocId = "",
   onClose,
 }) => {
   const [docs, setDocs] = useState<SupportingDocumentItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [typeFilter, setTypeFilter] = useState("");
-  const [query, setQuery] = useState(initialRequestId || initialTag);
+  const [query, setQuery] = useState(initialDocId ? "" : initialRequestId || initialTag);
   const [selected, setSelected] = useState<SupportingDocumentItem | null>(null);
   const [rawContent, setRawContent] = useState<string | null>(null);
   const [rawLoading, setRawLoading] = useState(false);
@@ -40,6 +42,8 @@ export const SupportingDocsDrawer: React.FC<SupportingDocsDrawerProps> = ({
         setDocs(list);
         if (list.length > 0) {
           const preferred =
+            (initialDocId &&
+              list.find((d) => d.id.toUpperCase() === initialDocId.toUpperCase())) ||
             (initialRequestId &&
               list.find((d) =>
                 d.work_request_ids.some((r) => r.toUpperCase() === initialRequestId.toUpperCase()),
@@ -61,7 +65,7 @@ export const SupportingDocsDrawer: React.FC<SupportingDocsDrawerProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [initialTag, initialRequestId]);
+  }, [initialTag, initialRequestId, initialDocId]);
 
   useEffect(() => {
     if (!selected || selected.doc_type === "pdf") {

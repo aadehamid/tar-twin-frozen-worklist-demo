@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { select } from "d3-selection";
 import { zoom, zoomIdentity, type ZoomBehavior } from "d3-zoom";
 import { twinApi } from "../api";
+import { getScopeClassification } from "../classification";
 import type {
   AssetContextResponse,
   ClustersPayload,
@@ -616,20 +617,26 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
                 </p>
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem", maxHeight: "260px", overflowY: "auto" }}>
-                  {activeJobs.map((job) => (
-                    <button
-                      key={job.request_id}
-                      type="button"
-                      className="explore-row-btn"
-                      onClick={() => onOpenTrace(job.request_id)}
-                    >
-                      <span className="explore-row-id">{job.request_id}</span>
-                      <span className="explore-row-desc">{job.title}</span>
-                      <span className="explore-row-desc" style={{ color: "var(--ink-muted)" }}>
-                        RIPT {job.ript_score} · {job.estimate_hours.toLocaleString()} hrs · ${job.estimate_cost_usd.toLocaleString()}
-                      </span>
-                    </button>
-                  ))}
+                  {activeJobs.map((job) => {
+                    const badge = getScopeClassification(job);
+                    return (
+                      <button
+                        key={job.request_id}
+                        type="button"
+                        className="explore-row-btn"
+                        onClick={() => onOpenTrace(job.request_id)}
+                      >
+                        <span className="explore-row-id" style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem" }}>
+                          {job.request_id}
+                          <span className={`pill origin-pill origin-${badge.tone}`}>{badge.shortLabel}</span>
+                        </span>
+                        <span className="explore-row-desc">{job.title}</span>
+                        <span className="explore-row-desc" style={{ color: "var(--ink-muted)" }}>
+                          RIPT {job.ript_score} · {job.estimate_hours.toLocaleString()} hrs · ${job.estimate_cost_usd.toLocaleString()}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </>

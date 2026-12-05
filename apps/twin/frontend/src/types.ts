@@ -201,6 +201,7 @@ export interface MatchFinding {
 
 export interface AiProposalBlock {
   source?: string;
+  model?: string;
   model_version?: string;
   question_version?: string;
   latency_ms?: number;
@@ -213,6 +214,9 @@ export interface AiProposalBlock {
   ai_reason_label?: string | null;
   verdict?: {
     outcome: string;
+    tag?: string | null;
+    confidence?: number;
+    evidence_text?: string | null;
     reason?: string;
   };
 }
@@ -267,7 +271,21 @@ export interface ScopeItem {
   match_status: "accepted" | "needs_review" | "rejected";
   resolved_tag: string | null;
   match_method: string;
+  classification_origin?:
+    | "deterministic_code"
+    | "code_unmatched"
+    | "ai_proposed"
+    | "ai_abstained"
+    | "ai_rejected"
+    | "human_override";
+  ai_source?: "none" | "recorded_fixture" | "live_ai" | "unknown" | "unavailable";
+  matched_with_ai?: boolean;
   confidence: number;
+  requires_downtime?: boolean;
+  damage_mechanism?: string;
+  rbi_tier?: string;
+  critical_path?: boolean;
+  lookback_temp_repair_id?: string | null;
   proposal: {
     tag: string;
     method: string;
@@ -275,6 +293,8 @@ export interface ScopeItem {
     probabilities?: Record<string, number>;
     evidence_id?: string | null;
     evidence_text?: string | null;
+    ai_reason?: string | null;
+    ai_reason_label?: string | null;
     reason?: string | null;
     reason_label?: string | null;
     model_version?: string;
@@ -303,6 +323,14 @@ export interface MatchingSummary {
   gate_passed: boolean;
   by_area: MatchingSummaryBucket[];
   by_source_group: MatchingSummaryBucket[];
+  by_origin?: {
+    deterministic_code: number;
+    code_unmatched: number;
+    ai_proposed: number;
+    ai_abstained: number;
+    ai_rejected: number;
+    human_override: number;
+  };
   ai_cache?: {
     entries: number;
     hits: number;

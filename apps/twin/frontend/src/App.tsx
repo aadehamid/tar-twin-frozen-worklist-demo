@@ -104,6 +104,7 @@ export default function App() {
   const [docsOpen, setDocsOpen] = useState<boolean>(false);
   const [docsInitTag, setDocsInitTag] = useState<string>("");
   const [docsInitReqId, setDocsInitReqId] = useState<string>("");
+  const [docsInitDocId, setDocsInitDocId] = useState<string>("");
   const [graphMode, setGraphMode] = useState<NamedQueryId>("equipment_neighborhood");
   const [graphOrigin, setGraphOrigin] = useState<string>("graph");
   const [adhocCypher, setAdhocCypher] = useState<{
@@ -261,17 +262,23 @@ export default function App() {
             });
         }
 
-        let items = await twinApi.scopeItems(exerciseId);
-        if (items.length === 0) {
+        const [items, exMetaList] = await Promise.all([
+          twinApi.scopeItems(exerciseId),
+          exercises.length > 0 ? Promise.resolve(exercises) : twinApi.exercises().catch(() => [] as ExerciseSummary[]),
+        ]);
+        const activeExMeta = exMetaList.find((e) => e.id === exerciseId);
+        const needsAiUpgrade =
+          items.length > 0 &&
+          activeExMeta?.allow_external_ai === true &&
+          items.some((it) => it.match_status === "needs_review" && !it.matched_with_ai);
+        if (items.length === 0 || needsAiUpgrade) {
           try {
             await twinApi.sync(exerciseId, true, savedToken);
-            items = await twinApi.scopeItems(exerciseId);
           } catch {
             // Planning exercises require facilitator/TA/planner sign-in before triggering Sync now
           }
         }
         if (cancelled) return;
-        setScopeItems(items);
         await refreshScopeData(budgetUsd, exerciseId);
       } catch (err) {
         if (!cancelled) setBootError(err instanceof Error ? err.message : String(err));
@@ -870,13 +877,21 @@ export default function App() {
               setHighlightedTags([tag]);
               setView("plot");
             }}
-            onNavigateToPid={(sheetNo) => {
+            onNavigateToPid={(sheetNo, tag) => {
               setActiveSheet(sheetNo);
+              if (tag) {
+                setSelectedTag(tag);
+                setHighlightedTags([tag]);
+              }
               setView("pid");
             }}
-            onOpenDocuments={() => {
+            onNavigateToClusters={() => {
+              setView("clusters");
+            }}
+            onOpenDocuments={(docId?: string) => {
               setDocsInitTag("");
               setDocsInitReqId("");
+              setDocsInitDocId(docId ?? "");
               setDocsOpen(true);
             }}
           />
@@ -884,6 +899,7 @@ export default function App() {
 
         {view === "trace" && (
           <MappingTraceView
+            exerciseId={exerciseId}
             scopeItems={scopeItems}
             equipment={equipment}
             selectedRequestId={selectedRequestId}
@@ -909,6 +925,7 @@ export default function App() {
 
         {view === "review" && (
           <MatchReviewView
+            exerciseId={exerciseId}
             summary={matchingSummary}
             queue={reviewQueue}
             activeTags={activeTags}
@@ -1089,7 +1106,11 @@ export default function App() {
         <SupportingDocsDrawer
           initialTag={docsInitTag}
           initialRequestId={docsInitReqId}
-          onClose={() => setDocsOpen(false)}
+          initialDocId={docsInitDocId}
+          onClose={() => {
+            setDocsOpen(false);
+            setDocsInitDocId("");
+          }}
         />
       )}
       </div>

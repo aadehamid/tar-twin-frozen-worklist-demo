@@ -8,8 +8,9 @@ import {
   computePinchZoomAndPan,
   toRelateKey,
 } from "../graphInteraction";
-import type { NamedQueryId, NodeNeighborRow } from "../relateQueries";
+import type { NamedQueryId, NodeNeighborRow, NodePropertiesResult } from "../relateQueries";
 import type { EquipmentDetail, GraphExplainResponse, IsolationEnvelope, PidSheet, ScopeItem } from "../types";
+import { GraphNodeInspector } from "./GraphNodeInspector";
 
 interface AdhocCypherPayload {
   question: string;
@@ -43,8 +44,9 @@ interface GraphPanelProps {
   onSelectSheet: (sheetNo: string) => void;
   onNavigateToTrace: (reqId: string) => void;
   onNavigateToPlot: (tag: string) => void;
-  onNavigateToPid: (sheetNo: string) => void;
-  onOpenDocuments: () => void;
+  onNavigateToPid: (sheetNo: string, tag?: string) => void;
+  onNavigateToClusters?: () => void;
+  onOpenDocuments: (docId?: string) => void;
 }
 
 interface WorkerStats {
@@ -381,6 +383,7 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
   onNavigateToTrace,
   onNavigateToPlot,
   onNavigateToPid,
+  onNavigateToClusters,
   onOpenDocuments,
 }) => {
   const [mode, setMode] = useState<NamedQueryId>(initialMode);
@@ -391,6 +394,9 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
   const [adhocOutput, setAdhocOutput] = useState<AdhocRunOutput | null>(null);
   const [textQuestion, setTextQuestion] = useState<string>("");
   const [clickedNode, setClickedNode] = useState<GraphNodeMeta | null>(null);
+  const [nodePropsResult, setNodePropsResult] = useState<NodePropertiesResult | null>(null);
+  const [nodePropsLoading, setNodePropsLoading] = useState<boolean>(false);
+  const [nodePropsError, setNodePropsError] = useState<string | null>(null);
   const [expandedNodes, setExpandedNodes] = useState<NvlNode[]>([]);
   const [expandedRels, setExpandedRels] = useState<NvlRel[]>([]);
   const [expandedMeta, setExpandedMeta] = useState<Record<string, GraphNodeMeta>>({});
@@ -503,6 +509,85 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
   const matchedRequests = useMemo(
     () => scopeItems.filter((s) => s.match_status === "accepted" && s.resolved_tag),
     [scopeItems]
+  );
+
+  // O(1) lookup maps for instant node inspection without linear scans
+  const scopeById = useMemo(() => {
+    const m = new Map<string, ScopeItem>();
+    for (const s of scopeItems) m.set(s.request_id, s);
+    return m;
+  }, [scopeItems]);
+
+  const equipmentByTag = useMemo(() => {
+    const m = new Map<string, EquipmentDetail>();
+    for (const e of equipment) m.set(e.tag, e);
+    return m;
+  }, [equipment]);
+
+  const envelopeById = useMemo(() => {
+    const m = new Map<string, IsolationEnvelope>();
+    for (const env of envelopes) m.set(env.id, env);
+    return m;
+  }, [envelopes]);
+
+  const sheetByNumber = useMemo(() => {
+    const m = new Map<string, PidSheet>();
+    for (const sh of sheets) m.set(sh.number, sh);
+    return m;
+  }, [sheets]);
+
+  // Fetch full node properties from local Relate WASM whenever a node is clicked
+  const workerReady = stats !== null;
+  useEffect(() => {
+    setNodePropsResult(null);
+    setNodePropsError(null);
+    if (!clickedNode || !workerReady || !clickedNode.relateKey) {
+      setNodePropsLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setNodePropsLoading(true);
+    callWorker({ type: "get_node_props", nodeKey: clickedNode.relateKey })
+      .then((res) => {
+        if (!cancelled) {
+          setNodePropsResult(res as NodePropertiesResult);
+          setNodePropsLoading(false);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setNodePropsResult(null);
+          setNodePropsError(err instanceof Error ? err.message : String(err));
+          setNodePropsLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [clickedNode, workerReady]);
+
+  const activeNodeProps =
+    clickedNode && nodePropsResult && nodePropsResult.nodeKey === clickedNode.relateKey
+      ? nodePropsResult
+      : null;
+
+  const handleFocusGraphNode = useCallback(
+    (node: GraphNodeMeta) => {
+      if (node.kind === "scope" || node.kind === "peer_scope") {
+        onSelectRequest(node.label);
+        setMode("work_request_chain");
+      } else if (node.kind === "equipment" || node.kind === "peer_equipment") {
+        onSelectTag(node.label);
+        setMode("equipment_neighborhood");
+      } else if (node.kind === "envelope") {
+        onSelectEnvelope(node.label);
+        setMode("envelope_subgraph");
+      } else if (node.kind === "pid_sheet" || node.kind === "peer_sheet") {
+        onSelectSheet(node.label);
+        setMode("pid_sheet_context");
+      }
+    },
+    [onSelectEnvelope, onSelectRequest, onSelectSheet, onSelectTag]
   );
 
   const effectiveRequestId = useMemo(() => {
@@ -1499,66 +1584,18 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
           <div className="metric-value" style={{ fontSize: "var(--text-body)" }}>
             {queryOutput ? `${queryOutput.ms} ms (local WASM)` : "Waiting"}
           </div>
-          <div className="metric-note">Read-only Relate WASM; write Cypher strictly blocked</div>
+          <div className="metric-note">Read-only local graph; write Cypher blocked</div>
         </div>
         <div>
           <div className="metric-label">Selected node</div>
           <div className="metric-value" style={{ fontSize: "var(--text-body)" }}>
-            {clickedNode ? `${clickedNode.label} (${clickedNode.kind})` : "Click or tap any node"}
+            {clickedNode ? clickedNode.label : "Click any node on the canvas"}
           </div>
-          {clickedNode && (
-            <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap", marginTop: "0.25rem" }}>
-              <button
-                type="button"
-                className="btn-primary"
-                style={{ padding: "0.18rem 0.55rem", fontSize: "var(--text-xs)" }}
-                disabled={expandingNodeId === clickedNode.id}
-                onClick={() => void expandNodeById(clickedNode.id)}
-              >
-                {expandingNodeId === clickedNode.id ? "Expanding..." : "Expand neighbors"}
-              </button>
-              {(clickedNode.kind === "equipment" || clickedNode.kind === "peer_equipment") && (
-                <button
-                  type="button"
-                  className="btn-subtle"
-                  style={{ padding: "0.18rem 0.5rem" }}
-                  onClick={() => onNavigateToPlot(clickedNode.label)}
-                >
-                  Show on plot plan
-                </button>
-              )}
-              {(clickedNode.kind === "scope" || clickedNode.kind === "peer_scope") && (
-                <button
-                  type="button"
-                  className="btn-subtle"
-                  style={{ padding: "0.18rem 0.5rem" }}
-                  onClick={() => onNavigateToTrace(clickedNode.label)}
-                >
-                  Open mapping trace
-                </button>
-              )}
-              {(clickedNode.kind === "pid_sheet" || clickedNode.kind === "peer_sheet") && (
-                <button
-                  type="button"
-                  className="btn-subtle"
-                  style={{ padding: "0.18rem 0.5rem" }}
-                  onClick={() => onNavigateToPid(clickedNode.label)}
-                >
-                  Open P&amp;ID sheet
-                </button>
-              )}
-              {clickedNode.kind === "document" && (
-                <button
-                  type="button"
-                  className="btn-subtle"
-                  style={{ padding: "0.18rem 0.5rem" }}
-                  onClick={() => onOpenDocuments()}
-                >
-                  Open supporting docs
-                </button>
-              )}
-            </div>
-          )}
+          <div className="metric-note">
+            {clickedNode
+              ? "Details and direct links are shown in the Node inspector"
+              : "Properties and links open in the right panel"}
+          </div>
         </div>
       </div>
 
@@ -1718,54 +1755,120 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
         </div>
 
         {!fullScreen && (
-          <aside className="surface-panel" aria-label="Named Cypher query">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, marginBottom: 6 }}>
-              <h2 className="panel-heading" style={{ margin: 0 }}>Executed named Cypher</h2>
-              <button
-                type="button"
-                className="btn-subtle"
-                style={{ padding: "2px 8px", fontSize: "var(--text-xs)" }}
-                onClick={() => void copyText(runnableCypher, "Cypher query")}
-              >
-                Copy Cypher
-              </button>
-            </div>
-            {copiedMsg && (
-              <div className="notice ok" style={{ padding: "0.35rem 0.55rem", fontSize: "var(--text-xs)", marginBottom: 6 }}>
-                {copiedMsg}
-              </div>
-            )}
-            <pre className="cypher-code">
-              {queryOutput?.displayCypher ?? "Waiting for Relate WASM query..."}
-            </pre>
+          <aside className="surface-panel" aria-label="Node inspector and query details">
+            <GraphNodeInspector
+              exerciseId={exerciseId}
+              clickedNode={clickedNode}
+              nodeLabels={activeNodeProps?.labels ?? []}
+              nodeProps={activeNodeProps?.props ?? null}
+              propsLoading={nodePropsLoading}
+              propsError={nodePropsError}
+              scopeItem={clickedNode ? (scopeById.get(clickedNode.label) ?? null) : null}
+              equipmentItem={clickedNode ? (equipmentByTag.get(clickedNode.label) ?? null) : null}
+              envelopeItem={clickedNode ? (envelopeById.get(clickedNode.label) ?? null) : null}
+              sheetItem={clickedNode ? (sheetByNumber.get(clickedNode.label) ?? null) : null}
+              expanding={Boolean(clickedNode && expandingNodeId === clickedNode.id)}
+              onExpandNeighbors={(id) => void expandNodeById(id)}
+              onFocusGraphNode={handleFocusGraphNode}
+              onNavigateToPlot={onNavigateToPlot}
+              onNavigateToTrace={onNavigateToTrace}
+              onNavigateToPid={onNavigateToPid}
+              onNavigateToClusters={() => onNavigateToClusters?.()}
+              onOpenDocument={(docId) => onOpenDocuments(docId)}
+            />
             <hr className="section-divider" />
-            <h3 className="panel-heading">Parameters</h3>
-            <dl className="kv-list">
-              {mode === "equipment_neighborhood" && (
-                <>
-                  <dt>$tag</dt>
-                  <dd className="mono">{selectedTag}</dd>
-                </>
-              )}
-              {mode === "envelope_subgraph" && (
-                <>
-                  <dt>$envelope_id</dt>
-                  <dd className="mono">{selectedEnvelopeId}</dd>
-                </>
-              )}
-              {mode === "work_request_chain" && (
-                <>
-                  <dt>$request_id</dt>
-                  <dd className="mono">{effectiveRequestId}</dd>
-                </>
-              )}
-              {mode === "pid_sheet_context" && (
-                <>
-                  <dt>$sheet</dt>
-                  <dd className="mono">{selectedSheet}</dd>
-                </>
-              )}
-            </dl>
+            <details className="tech-details">
+              <summary className="tech-details-summary">
+                <span>Executed Cypher and parameters</span>
+                <span className="tech-details-hint">Technical details</span>
+              </summary>
+              <div style={{ marginTop: "0.6rem" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, marginBottom: 6 }}>
+                  <span style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)" }}>Read-only named query</span>
+                  <button
+                    type="button"
+                    className="btn-subtle"
+                    style={{ padding: "2px 8px", fontSize: "var(--text-xs)" }}
+                    onClick={() => void copyText(runnableCypher, "Cypher query")}
+                  >
+                    Copy Cypher
+                  </button>
+                </div>
+                {copiedMsg && (
+                  <div className="notice ok" style={{ padding: "0.35rem 0.55rem", fontSize: "var(--text-xs)", marginBottom: 6 }}>
+                    {copiedMsg}
+                  </div>
+                )}
+                <pre className="cypher-code">
+                  {queryOutput?.displayCypher ?? "Waiting for Relate WASM query..."}
+                </pre>
+                <dl className="kv-list" style={{ marginTop: "0.6rem" }}>
+                  {mode === "equipment_neighborhood" && (
+                    <>
+                      <dt>$tag</dt>
+                      <dd className="mono">{selectedTag}</dd>
+                    </>
+                  )}
+                  {mode === "envelope_subgraph" && (
+                    <>
+                      <dt>$envelope_id</dt>
+                      <dd className="mono">{selectedEnvelopeId}</dd>
+                    </>
+                  )}
+                  {mode === "work_request_chain" && (
+                    <>
+                      <dt>$request_id</dt>
+                      <dd className="mono">{effectiveRequestId}</dd>
+                    </>
+                  )}
+                  {mode === "pid_sheet_context" && (
+                    <>
+                      <dt>$sheet</dt>
+                      <dd className="mono">{selectedSheet}</dd>
+                    </>
+                  )}
+                </dl>
+              </div>
+            </details>
+          </aside>
+        )}
+        {fullScreen && clickedNode && (
+          <aside className="surface-panel graph-fullscreen-inspector" aria-label="Selected node properties">
+            <GraphNodeInspector
+              exerciseId={exerciseId}
+              clickedNode={clickedNode}
+              nodeLabels={activeNodeProps?.labels ?? []}
+              nodeProps={activeNodeProps?.props ?? null}
+              propsLoading={nodePropsLoading}
+              propsError={nodePropsError}
+              scopeItem={scopeById.get(clickedNode.label) ?? null}
+              equipmentItem={equipmentByTag.get(clickedNode.label) ?? null}
+              envelopeItem={envelopeById.get(clickedNode.label) ?? null}
+              sheetItem={sheetByNumber.get(clickedNode.label) ?? null}
+              expanding={expandingNodeId === clickedNode.id}
+              onExpandNeighbors={(id) => void expandNodeById(id)}
+              onFocusGraphNode={handleFocusGraphNode}
+              onNavigateToPlot={(tag) => {
+                setFullScreen(false);
+                onNavigateToPlot(tag);
+              }}
+              onNavigateToTrace={(reqId) => {
+                setFullScreen(false);
+                onNavigateToTrace(reqId);
+              }}
+              onNavigateToPid={(sheetNo, tag) => {
+                setFullScreen(false);
+                onNavigateToPid(sheetNo, tag);
+              }}
+              onNavigateToClusters={() => {
+                setFullScreen(false);
+                onNavigateToClusters?.();
+              }}
+              onOpenDocument={(docId) => {
+                setFullScreen(false);
+                onOpenDocuments(docId);
+              }}
+            />
           </aside>
         )}
       </div>
