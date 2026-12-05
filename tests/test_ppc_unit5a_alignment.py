@@ -292,16 +292,23 @@ def test_supporting_documents_pack_indexed_hashed_and_synthetic_clean():
 
 
 def test_docs_record_hybrid_split_and_d18():
+    from impactweb.filter import assert_synthetic_text
+
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     agents = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
     decisions = (REPO_ROOT / "docs" / "decisions.md").read_text(encoding="utf-8")
+    beyond = (REPO_ROOT / "docs" / "beyond-workshop-value.md").read_text(encoding="utf-8")
     assert "unstructured-manifest.json" in readme
     assert "unstructured-manifest.json" in agents
     assert "## D18." in decisions
     assert "## D19." in decisions
     assert "## D20." in decisions
     assert "## D21." in decisions
-    assert "D1 to D21" in agents
+    assert "## D22." in decisions
+    assert "D1 to D22" in agents
+    assert "docs/beyond-workshop-value.md" in readme
+    assert "v1.0-workshop-baseline" in beyond
+    assert_synthetic_text(beyond)
 
 
 def test_supporting_documents_and_six_enhancements_api_contracts(tmp_path: Path):
