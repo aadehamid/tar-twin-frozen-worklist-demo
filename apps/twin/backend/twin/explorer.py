@@ -20,7 +20,7 @@ from twin.matcher import (
 ENV_RE = re.compile(r"\b(ENV-510-0[1-6])\b", re.IGNORECASE)
 AREA_RE = re.compile(r"\b(510-[A-G])\b", re.IGNORECASE)
 WR_RE = re.compile(r"\b(WR-5A-\d{4})\b", re.IGNORECASE)
-TAG_RE = re.compile(r"\b((?:PSV|FL|KT|HV|XV|FV|LV|PV|PT|TT|FT|LT|AT|D|P|R|E|H|A|C|K)-5\d{3}[A-Z]?)\b", re.IGNORECASE)
+TAG_RE = re.compile(r"\b((?:PSV|AIC|FL|KT|HV|XV|FV|LV|PV|PT|TT|FT|FI|LT|AT|AI|D|P|R|E|H|A|C|K)-5\d{3}[A-Z]?)\b", re.IGNORECASE)
 BUDGET_M_RE = re.compile(r"\$?\s*(\d+(?:\.\d+)?)\s*(?:m|million)\b", re.IGNORECASE)
 BUDGET_RAW_RE = re.compile(r"\$\s*(\d{1,3}(?:,\d{3})+|\d{6,9})\b")
 
@@ -794,7 +794,7 @@ _LOCAL_AREA = r"(?P<area>510-[A-G])"
 _LOCAL_EQ = r"(?P<eq>(?:FL|D|P|R|E|H|A|C|K|KT)-51\d{2}[A-Z]?)"
 _LOCAL_VALVE = r"(?P<valve>(?:HV|XV|FV|LV|PV)-5\d{3}[A-Z]?)"
 _LOCAL_PSV = r"(?P<psv>PSV-5\d{3}[A-Z]?)"
-_LOCAL_INST = r"(?P<inst>(?:PT|TT|FT|LT|AT|PI|TI|FI|LI|AI)-5\d{3}[A-Z]?)"
+_LOCAL_INST = r"(?P<inst>(?:AIC|PT|TT|FT|LT|AT|PI|TI|FI|LI|AI)-5\d{3}[A-Z]?)"
 
 _LOCAL_CLASS_MAP: dict[str, tuple[str, str | None]] = {
     "exchanger": ("Exchanger", "exchanger"),

@@ -1,0 +1,195 @@
+{
+  "schema_version": "1.0.0",
+  "facility_id": "SITE-REF-A",
+  "unit_id": "5A",
+  "provenance": "SYNTHETIC",
+  "design_basis_source": "fixtures/golden/refinery_a_design_basis.yaml",
+  "external_process_connectors": [
+    {
+      "opc_number": "OPC-11",
+      "sheet": "510-PID-001",
+      "direction": "in",
+      "drawing_ref": "UNIT-1A-CDU",
+      "description": "SRGO FEED FROM CDU 1A/1B",
+      "design_basis_stream_id": "STR-CDU-DIST-DHT",
+      "source_unit_id": "CDU",
+      "destination_unit_id": "5A",
+      "ot_tag": null
+    },
+    {
+      "opc_number": "OPC-12",
+      "sheet": "510-PID-001",
+      "direction": "in",
+      "drawing_ref": "UNIT-4A-FCC",
+      "description": "LCO FEED FROM FCC 4A",
+      "design_basis_stream_id": "STR-FCC-LCO-DHT",
+      "source_unit_id": "4A",
+      "destination_unit_id": "5A",
+      "ot_tag": null
+    },
+    {
+      "opc_number": "OPC-43",
+      "sheet": "510-PID-004",
+      "direction": "in",
+      "drawing_ref": "UNIT-6-SMR",
+      "description": "MAKEUP H2 FROM SMR UNIT 6",
+      "design_basis_stream_id": null,
+      "source_unit_id": "6",
+      "destination_unit_id": "5A",
+      "ot_tag": "REFA.DHT.FI_5101.PV",
+      "note": "Mapped by OT tag REFA.DHT.FI_5101.PV; fixtures/golden/refinery_a_design_basis.yaml has no STR-* row for Unit 5A hydrogen supply (EQ-07 lives in the world kernel)."
+    },
+    {
+      "opc_number": "OPC-52",
+      "sheet": "510-PID-005",
+      "direction": "out",
+      "drawing_ref": "UNIT-9-SRU",
+      "description": "SOUR OFFGAS & WILD NAPHTHA",
+      "design_basis_stream_id": "STR-HT-SOURGAS-SRU",
+      "source_unit_id": "5A",
+      "destination_unit_id": "9",
+      "ot_tag": null
+    },
+    {
+      "opc_number": "OPC-53",
+      "sheet": "510-PID-005",
+      "direction": "out",
+      "drawing_ref": "ULSD-TANKS",
+      "description": "ULSD PRODUCT TO SITE-REF-A TANKS",
+      "design_basis_stream_id": "STR-DHT-DIST-BL",
+      "source_unit_id": "5A",
+      "destination_unit_id": "BL",
+      "ot_tag": "REFA.DHT.AI_5102.PV"
+    }
+  ],
+  "utility_headers": [
+    {
+      "header_id": "CW-SUPPLY",
+      "service": "Cooling water supply",
+      "connectors": [
+        {
+          "opc_number": "OPC-37",
+          "sheet": "510-PID-003",
+          "direction": "in",
+          "equipment_tag": "E-5102"
+        },
+        {
+          "opc_number": "OPC-57",
+          "sheet": "510-PID-005",
+          "direction": "in",
+          "equipment_tag": "E-5103"
+        },
+        {
+          "opc_number": "OPC-59",
+          "sheet": "510-PID-005",
+          "direction": "in",
+          "equipment_tag": "E-5104"
+        }
+      ]
+    },
+    {
+      "header_id": "CW-RETURN",
+      "service": "Cooling water return",
+      "connectors": [
+        {
+          "opc_number": "OPC-38",
+          "sheet": "510-PID-003",
+          "direction": "out",
+          "equipment_tag": "E-5102"
+        },
+        {
+          "opc_number": "OPC-58",
+          "sheet": "510-PID-005",
+          "direction": "out",
+          "equipment_tag": "E-5103"
+        },
+        {
+          "opc_number": "OPC-60",
+          "sheet": "510-PID-005",
+          "direction": "out",
+          "equipment_tag": "E-5104"
+        }
+      ]
+    },
+    {
+      "header_id": "STEAM-HDR",
+      "service": "HP/MP steam supply and exhaust",
+      "connectors": [
+        {
+          "opc_number": "OPC-46",
+          "sheet": "510-PID-004",
+          "direction": "in",
+          "equipment_tag": "KT-5101"
+        },
+        {
+          "opc_number": "OPC-47",
+          "sheet": "510-PID-004",
+          "direction": "out",
+          "equipment_tag": "KT-5101"
+        }
+      ]
+    },
+    {
+      "header_id": "UTILITIES",
+      "service": "Wash water supply",
+      "connectors": [
+        {
+          "opc_number": "OPC-34",
+          "sheet": "510-PID-003",
+          "direction": "in",
+          "equipment_tag": "P-5104A"
+        }
+      ]
+    },
+    {
+      "header_id": "WW-HEADER",
+      "service": "Wash water injection header",
+      "connectors": [
+        {
+          "opc_number": "OPC-36",
+          "sheet": "510-PID-003",
+          "direction": "out",
+          "equipment_tag": "P-5104A"
+        }
+      ]
+    }
+  ],
+  "internal_cross_sheet_connectors": [
+    {
+      "opc_number": "OPC-21",
+      "from_sheet": "510-PID-001",
+      "to_sheet": "510-PID-002",
+      "description": "FEED FROM P-5101A/B DISCHARGE"
+    },
+    {
+      "opc_number": "OPC-22",
+      "from_sheet": "510-PID-004",
+      "to_sheet": "510-PID-002",
+      "description": "RECYCLE GAS FROM K-5101"
+    },
+    {
+      "opc_number": "OPC-23",
+      "from_sheet": "510-PID-004",
+      "to_sheet": "510-PID-002",
+      "description": "QUENCH GAS FROM K-5101"
+    },
+    {
+      "opc_number": "OPC-24",
+      "from_sheet": "510-PID-002",
+      "to_sheet": "510-PID-003",
+      "description": "REACTOR EFFLUENT TO A-5101"
+    },
+    {
+      "opc_number": "OPC-32",
+      "from_sheet": "510-PID-003",
+      "to_sheet": "510-PID-004",
+      "description": "HP GAS TO C-5102"
+    },
+    {
+      "opc_number": "OPC-33",
+      "from_sheet": "510-PID-003",
+      "to_sheet": "510-PID-005",
+      "description": "LP LIQUID TO C-5101"
+    }
+  ]
+}

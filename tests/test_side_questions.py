@@ -111,9 +111,10 @@ def test_benchmark_byte_determinism_and_canonical_tag_consistency(tmp_path: Path
     committed_bytes = (SCENARIO_DIR / "side-questions-benchmark.json").read_bytes()
     assert out_tmp.read_bytes() == committed_bytes, "side-questions-benchmark.json drifted from generator output"
 
-    # Verify every 510-series primary & secondary tag exists in equipment-master.json
+    # Verify every 510-series primary & secondary tag exists in vendored upstream equipment-master.json
     # and every TR-510-XX lookback ID matches its canonical equipment tag in work-requests.json + answer-key.json.
-    eq = json.loads((SCENARIO_DIR / "equipment-master.json").read_text(encoding="utf-8"))
+    eq_path = REPO_ROOT / "data" / "upstream" / "unit5a-v1" / "plant" / "equipment-master.json"
+    eq = json.loads(eq_path.read_text(encoding="utf-8"))
     valid_all_tags: set[str] = set()
     for sec in ("major_equipment", "psvs", "valves", "instruments", "inactive_or_external_tags"):
         for item in eq.get(sec, []):

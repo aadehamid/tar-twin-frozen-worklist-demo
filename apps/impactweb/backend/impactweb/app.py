@@ -31,6 +31,10 @@ from impactweb.auth import (
     resolve_caller,
     verify_password,
 )
+from impactweb.upstream_paths import (
+    load_supporting_documents_index,
+    resolve_supporting_document_path,
+)
 from impactweb.filter import assert_synthetic_text
 from impactweb.models import (
     ArchivedEventLog,
@@ -3031,10 +3035,7 @@ def create_app(
         request_id: str | None = Query(default=None),
         doc_type: str | None = Query(default=None),
     ) -> list[dict]:
-        idx_path = scen_dir / "documents" / "index.json"
-        if not idx_path.is_file():
-            return []
-        docs = json.loads(idx_path.read_text(encoding="utf-8")).get("documents", [])
+        docs = load_supporting_documents_index(scen_dir)
         out = []
         tag_u = tag.strip().upper() if tag else None
         rid_u = request_id.strip().upper() if request_id else None
@@ -3054,16 +3055,15 @@ def create_app(
         safe = Path(filename).name
         if safe != filename or "/" in filename or "\\" in filename or ".." in filename:
             raise HTTPException(status_code=400, detail="Invalid document filename")
-        idx_path = scen_dir / "documents" / "index.json"
-        if not idx_path.is_file():
+        docs = load_supporting_documents_index(scen_dir)
+        if not docs:
             raise HTTPException(status_code=404, detail="Supporting documents index not found")
-        allowed = {d["filename"]: d for d in json.loads(idx_path.read_text(encoding="utf-8")).get("documents", [])}
+        allowed = {d["filename"]: d for d in docs}
         meta = allowed.get(safe)
         if meta is None:
             raise HTTPException(status_code=404, detail=f"Document {safe} not found")
-        fpath = (scen_dir / "documents" / safe).resolve()
-        docs_root = (scen_dir / "documents").resolve()
-        if docs_root not in fpath.parents or not fpath.is_file():
+        fpath = resolve_supporting_document_path(scen_dir, safe)
+        if fpath is None or not fpath.is_file():
             raise HTTPException(status_code=404, detail=f"Document file {safe} missing")
         ext = fpath.suffix.lower()
         media_map = {

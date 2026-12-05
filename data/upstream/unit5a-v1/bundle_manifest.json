@@ -1,0 +1,197 @@
+{
+  "bundle_id": "unit5a-v1",
+  "contracts": {
+    "ece": "ece-contracts-v1.0.0",
+    "edi": "structured-dexpi-v1.0.0",
+    "ice": "ice-contracts-v1.2.0",
+    "pydexpi": "pydexpi==2.1.0"
+  },
+  "files": {
+    "context/artifact-manifest.json": {
+      "bytes": 12394,
+      "sha256": "f769d101368600857c62c29c55482e56604ee8d0bfa639e299ab866b2bb1e94c"
+    },
+    "context/documents/art-u5a-01-rel.docx": {
+      "bytes": 38138,
+      "sha256": "a0c591f9dc13453228fc090eb0ea529876e84c2a9c73b684a7fc4062ee48abd8"
+    },
+    "context/documents/art-u5a-02-plotly.html": {
+      "bytes": 4828048,
+      "sha256": "2541f4f26b874b8bc17af9dfe015c9e1016f336f9a04917f655666d8ea8b533e"
+    },
+    "context/documents/art-u5a-03-xlsx.xlsx": {
+      "bytes": 7821,
+      "sha256": "fba678795327b5daa34ca7ddc1662c1ee5057cf663ddbfa8767d1a855ad5a979"
+    },
+    "context/documents/art-u5a-04-deck.pptx": {
+      "bytes": 44311,
+      "sha256": "c4530463e94a59f088bece157e3f64f2854c3115b1dc945c44ff0462fbf226ac"
+    },
+    "context/documents/art-u5a-05-vtt.vtt": {
+      "bytes": 2253,
+      "sha256": "3c6b9b9b5ed3fc2911bc45dc602f0311c612cab86f353afce49e7efdadd98af5"
+    },
+    "context/documents/art-u5a-06-eml.eml": {
+      "bytes": 3511,
+      "sha256": "a7988b7af3c73211f68c06b68a38be54d0d2a534c7ae4acd25ecba360a171087"
+    },
+    "context/documents/art-u5a-07-pdf.pdf": {
+      "bytes": 5049,
+      "sha256": "53e4b6dd7155124ee5dcf6382b3cc99610661b6ff5978cc50f721bbaa0dcc45f"
+    },
+    "context/documents/art-u5a-08-otjson.json": {
+      "bytes": 3804,
+      "sha256": "c608d157f75016c9669ceb0f2d06001b55fa9adc0bde44bbea521ec58fe540b9"
+    },
+    "context/documents/brief-api510-inspection-d5102-a5101-c5102.pdf": {
+      "bytes": 239975,
+      "sha256": "522284ba08e85ab7272689a4aa99eb0899c402446b45874efcad6a4bf2e93a52"
+    },
+    "context/documents/email-01-c5101-nozzle-n3-late-add.eml": {
+      "bytes": 1925,
+      "sha256": "3c1a5c4d3a3793c09cd23d367ba30876bfa993f1eb7f5be2f647834dd17a119e"
+    },
+    "context/documents/email-02-k5101-dry-gas-seal-late-add.eml": {
+      "bytes": 1788,
+      "sha256": "ffc21370c58eaf9330669781184dae91bc6a84ed0c4d0e3a6fceb4c3a3618a77"
+    },
+    "context/documents/email-03-online-executable-downtime-reject.eml": {
+      "bytes": 2768,
+      "sha256": "5c5d78a15aa3648832d070835fc2959375abfe097b705ab5f7c31418cd017855"
+    },
+    "context/documents/email-04-d5102-late-capital-missing-ifc.eml": {
+      "bytes": 2080,
+      "sha256": "0c348d8753588783ea0516a13686241c9d14a0ed61b3dbfb5804a3a260cf9243"
+    },
+    "context/documents/lookback-2025-unit5a-phase7.pdf": {
+      "bytes": 257135,
+      "sha256": "d62ca179191ba2e3b5033154ebc96c968c40f5acce6d83bf41f216ff96302a9b"
+    },
+    "context/documents/memo-wm3-catalyst-eor-r5101-r5102.pdf": {
+      "bytes": 241170,
+      "sha256": "7f424e57a609e9ada05919d63c9ed9ac36f3eea3e0fb1ae4dd6111b534e38ab3"
+    },
+    "context/documents/minutes-drb-scope-challenge-tar5a.pdf": {
+      "bytes": 276812,
+      "sha256": "177d339f98c35a5c245a245deb1639f148c6222b86f5a57d5a345955b096963d"
+    },
+    "context/documents/report-e5101-exchanger-fouling-ep.pdf": {
+      "bytes": 254857,
+      "sha256": "f1614e55a7bdde2eb5bda89dc1cb942953cbd25ce714ea6db24a463ed6770a9b"
+    },
+    "context/documents/unit-5a-master-blinds-list.csv": {
+      "bytes": 16520,
+      "sha256": "36d7ebd652259e6ff30b6698de8310cc3f92ca9a21ff63b8d377fb354230c875"
+    },
+    "context/evidence-items.json": {
+      "bytes": 28152,
+      "sha256": "2bd26ea9f9a2463dfdc2431a343eaf87a41f31c24ce223fd11ccc91d07bae54c"
+    },
+    "context/timeline-crosswalk.json": {
+      "bytes": 59326,
+      "sha256": "909a78cbbf72c6c2484d21a836c01226d0185da5b16f297c2e79cc5dd016e805"
+    },
+    "ot/unit5a-ice-mapping.yaml": {
+      "bytes": 157140,
+      "sha256": "0b3aa3080bcae4a6b700752ade082d0d7b941573c466ea7ae70274e7f535b5f4"
+    },
+    "plant/battery-limit-stream-map.json": {
+      "byte_size": 5186,
+      "sha256": "5bf27dee1fbc88cb6f9ce123fcc82ef3405e74ad8a6e71b87c8484fbaca52307"
+    },
+    "plant/dexpi/510-PID-001.xml": {
+      "byte_size": 447247,
+      "sha256": "e46a2d427be3de5a4c1c57443674bf5c84d8d33136265543f41338f0c3e5518e"
+    },
+    "plant/dexpi/510-PID-002.xml": {
+      "byte_size": 619246,
+      "sha256": "428529ed774b4cb17231ed2795b079e66d9e3515bff439d2120a640323030b47"
+    },
+    "plant/dexpi/510-PID-003.xml": {
+      "byte_size": 603601,
+      "sha256": "82c0ae8513dbf3789009759ff18f452180f11a84cf522980f1e8879c69654579"
+    },
+    "plant/dexpi/510-PID-004.xml": {
+      "byte_size": 576852,
+      "sha256": "2663af569e5aa5201d3c33a14c500d4a2d1c3ceea062c45d7bc59c3ab9730682"
+    },
+    "plant/dexpi/510-PID-005.xml": {
+      "byte_size": 722935,
+      "sha256": "03de956da52284f476dfb0ca4d50d525a88af26ee94b46d3544fc7fdabe11a35"
+    },
+    "plant/equipment-master.json": {
+      "byte_size": 162789,
+      "sha256": "a5ad42adcd1a8ff4dcdc6390227fe453dc2b0c90cba0ea9b99d9d79e57e347b2"
+    },
+    "plant/process-basis.json": {
+      "byte_size": 4063,
+      "sha256": "bb638ad1d8b42067e6b81d01e135f52600db3ef2efea3d04f8aaba86941e2e61"
+    }
+  },
+  "governing_adrs": [
+    "ADR-0057",
+    "ADR-0079",
+    "ADR-0081"
+  ],
+  "ot_unit_projection": {
+    "enforcement": "ppc_pre_ice_projection_helper",
+    "helper": "generators.unit5a_ot_context_bundle.project_native_observation_for_ice",
+    "ice_scaling_behavior": "none (source_unit='P1', scale=None under frozen ice-contracts-v1.2.0)",
+    "many_to_one_bridges": {
+      "AIC-5102": [
+        "REFA.DHT.AIC_5102.OP",
+        "REFA.DHT.AIC_5102.SP"
+      ]
+    },
+    "ppmw_projected_tags": [
+      "REFA.DHT.AIC_5102.SP",
+      "REFA.DHT.AI_5102.PV",
+      "REFA.DHT.AT_5501.PV",
+      "REFA.DHT.AT_5502.PV",
+      "REFA.DHT.AT_5503.PV",
+      "REFA.DHT.AT_5504.PV",
+      "REFA.DHT.AT_5505.PV",
+      "REFA.DHT.AT_5506.PV",
+      "REFA.DHT.AT_5507.PV",
+      "REFA.DHT.AT_5508.PV",
+      "REFA.DHT.AT_5509.PV",
+      "REFA.DHT.AT_5510.PV",
+      "REFA.DHT.AT_5511.PV",
+      "REFA.DHT.AT_5512.PV",
+      "REFA.DHT.AT_5513.PV",
+      "REFA.DHT.AT_5514.PV",
+      "REFA.DHT.AT_5515.PV",
+      "REFA.DHT.AT_5516.PV",
+      "REFA.DHT.AT_5517.PV",
+      "REFA.DHT.AT_5518.PV",
+      "REFA.DHT.AT_5519.PV",
+      "REFA.DHT.AT_5520.PV",
+      "REFA.DHT.AT_5521.PV",
+      "REFA.DHT.AT_5522.PV",
+      "REFA.DHT.AT_5523.PV",
+      "REFA.DHT.AT_5524.PV",
+      "REFA.DHT.AT_5525.PV",
+      "REFA.DHT.AT_5526.PV",
+      "REFA.DHT.AT_5527.PV"
+    ],
+    "ppmw_to_p1_factor": 0.0001
+  },
+  "ppc_source_commit": "c55f0fa5c2b76e9b92af8a26533288edff80939d",
+  "provenance": "SYNTHETIC",
+  "schema_version": "1.0.0",
+  "slice_counts": {
+    "context_files": 21,
+    "ot_files": 1,
+    "plant_files": 8,
+    "total_files": 30
+  },
+  "timestamp_basis": "logical",
+  "zero_leak_scan": {
+    "container_scan_scope": "PDFs: all non-font indirect StreamObjects decompressed + page text + metadata via scan_observable_bytes_v2 (embedded /Length1 TTF/OTF font binaries receive direct case-insensitive marker sweep); OOXML (.docx/.xlsx/.pptx): all ZIP member XML text and attributes via scan_observable_bytes_v2 + full member byte sweep; HTML: visible DOM via scan_observable_bytes_v2 + full raw UTF-8 sweep including inline scripts.",
+    "decompressed_container_v2_files": 10,
+    "leaks": 0,
+    "raw_byte_v2_files": 20,
+    "scanned_files": 30,
+    "scanner": "scan_observable_bytes_v2"
+  }
+}

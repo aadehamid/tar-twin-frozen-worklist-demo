@@ -1,0 +1,81 @@
+{
+  "schema": "ppc.unstructured_structured_notice.v1",
+  "artifact_id": "ART-U5A-08-OTJSON",
+  "title": "Unit 5A Feed Tag REFA.DHT.FI_5101.PV Baseline Summary",
+  "scenario_id": "TAR-5A-2028-PREP",
+  "artifact_family": "Data/Technology",
+  "artifact_type": "historian_baseline_summary",
+  "value_provenance_classes": [
+    "SYNTHETIC",
+    "DERIVED"
+  ],
+  "as_of_utc": "2026-06-08T12:00:00Z",
+  "world_alignment_digest": "461e7ba667d0f8cbb909473be3d541012424e42fe7e76a252c8d7561fe09a06f",
+  "author": {
+    "name": "Owen Gallagher",
+    "role": "Data Engineer",
+    "email": "owen.gallagher@pearland-petro.example",
+    "department": "Data & Technology"
+  },
+  "decision_ids": [
+    "DEC-PPC-M11"
+  ],
+  "entity_refs": [
+    "SITE-REF-A",
+    "5A",
+    "REFA.DHT.FI_5101.PV",
+    "TK-301",
+    "TK-302"
+  ],
+  "structured_facts": {
+    "unit_id": "5A",
+    "unit_name": "Diesel Hydrotreater",
+    "capacity_bpsd": 60000.0,
+    "flow_tag": "REFA.DHT.FI_5101.PV",
+    "sor_wabt_c": 335.0,
+    "eor_wabt_c": 385.0,
+    "aging_rate_c_per_1000h": 1.8,
+    "current_wabt_c_m11": 371.15,
+    "current_wabt_c_m12": 372.44,
+    "baseline_lp_margin_usd_per_day": 2386299.87,
+    "ulsd_cap_outage_proxy_usd_per_day": 407240.47,
+    "daily_outage_margin_delta_usd": 1979059.4,
+    "turnaround_id": "TAR-5A-2028"
+  },
+  "table_rows": [
+    {
+      "case": "Refinery A Baseline LP",
+      "margin_usd_per_day": 2386299.87,
+      "ulsd_cap_bpd": 85000.0,
+      "wabt_c": 371.15
+    },
+    {
+      "case": "Unit 5A Outage ULSD-Cap Proxy",
+      "margin_usd_per_day": 407240.47,
+      "ulsd_cap_bpd": 17200.0,
+      "wabt_c": 385.0
+    },
+    {
+      "case": "Daily Outage Margin Delta",
+      "margin_usd_per_day": 1979059.4,
+      "ulsd_cap_bpd": 67800.0,
+      "wabt_c": 13.85
+    }
+  ],
+  "narrative": {
+    "summary": "This baseline binds feed tag REFA.DHT.FI_5101.PV to the 60,000 bpsd Unit 5A Diesel Hydrotreater for DEC-PPC-M11 and TAR-5A-2028. Its comparison records show WABT of 371.15 C for M11 and 372.44 C for M12, with baseline and outage-proxy margins of $2,386,299.87/day and $407,240.47/day.",
+    "body_paragraphs": [
+      "The Refinery A Baseline LP case records a margin of $2,386,299.87/day, ULSD capacity of 85,000 bpd, and WABT of 371.15 C. The Unit 5A Outage ULSD-Cap Proxy records $407,240.47/day, 17,200 bpd, and 385.0 C. The Daily Outage Margin Delta case records $1,979,059.40/day, a 67,800 bpd capacity delta, and a 13.85 C WABT delta. These are named comparison values and are not represented here as historian observations from the feed flow tag.",
+      "The Unit 5A operating basis contains a 335.0 C start-of-run WABT, a 385.0 C end-of-run WABT, and an aging rate of 1.8 C per 1,000 hours. Current WABT values are stored separately as 371.15 C for M11 and 372.44 C for M12. REFA.DHT.FI_5101.PV is the designated feed flow reference, but no flow measurement, sample count, quality flag, or time-series statistic is supplied in this baseline. TK-301 and TK-302 remain entity references for feed-context validation rather than sources of asserted tank readings."
+    ],
+    "bullet_points": [
+      "Preserve REFA.DHT.FI_5101.PV exactly as the Unit 5A feed tag and retain SITE-REF-A, TK-301, and TK-302 as entity references.",
+      "Keep the 67,800 bpd ULSD-cap delta and $1,979,059.40/day margin delta tied to the Daily Outage Margin Delta comparison case.",
+      "Retain SYNTHETIC and DERIVED provenance labels and do not recast the LP or WABT comparison fields as raw historian samples."
+    ],
+    "open_questions_or_uncertainties": [
+      "Historian coverage, sampling frequency, flow values, and quality flags for REFA.DHT.FI_5101.PV are not provided.",
+      "Validation status and operating context for TK-301 and TK-302 remain unspecified in the baseline inputs."
+    ]
+  }
+}

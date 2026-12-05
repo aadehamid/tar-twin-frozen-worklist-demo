@@ -29,7 +29,9 @@ SEED = 202805
 
 
 def _load_equipment() -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
-    raw = json.loads((SCENARIO_DIR / "equipment-master.json").read_text(encoding="utf-8"))
+    upstream_master = REPO_ROOT / "data" / "upstream" / "unit5a-v1" / "plant" / "equipment-master.json"
+    master_path = upstream_master if upstream_master.is_file() else (SCENARIO_DIR / "equipment-master.json")
+    raw = json.loads(master_path.read_text(encoding="utf-8"))
     by_tag: dict[str, dict[str, Any]] = {}
     for sec in ("major_equipment", "psvs", "valves", "instruments"):
         for item in raw.get(sec, []):

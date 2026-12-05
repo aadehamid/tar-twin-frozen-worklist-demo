@@ -26,6 +26,8 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCENARIO_DIR = REPO_ROOT / "data" / "scenario"
+UPSTREAM_DIR = REPO_ROOT / "data" / "upstream" / "unit5a-v1"
+UPSTREAM_PLANT_DIR = UPSTREAM_DIR / "plant"
 GENERATOR = REPO_ROOT / "jobs" / "generate_scenario.py"
 SHAPES_PATH = REPO_ROOT / "specs" / "shapes.ttl"
 XSD_PATH = REPO_ROOT / "spikes" / "dexpi-sheet" / "vendor" / "DEXPI_XML_Schema.xsd"
@@ -84,7 +86,10 @@ EXPECTED_DIFFICULTY_COUNTS: dict[str, int] = {
 
 
 def _load_json(name: str) -> dict:
-    path = SCENARIO_DIR / name
+    if name in {"equipment-master.json", "process-basis.json", "battery-limit-stream-map.json"}:
+        path = UPSTREAM_PLANT_DIR / name
+    else:
+        path = SCENARIO_DIR / name
     assert path.exists(), f"missing generated file {path}"
     return json.loads(path.read_text(encoding="utf-8"))
 
@@ -101,21 +106,32 @@ def test_manifest_lists_every_artifact_with_valid_sha256():
     files = manifest["files"]
     expected_rel = {
         "scenario-config.json",
-        "process-basis.json",
-        "equipment-master.json",
         "plot-plan.json",
         "isolation-envelopes.json",
         "work-requests.json",
         "answer-key.json",
         "clusters-and-duplicates.json",
         "late-scope.json",
-        *(f"dexpi/{sheet}.xml" for sheet in EXPECTED_MAJOR_BY_SHEET),
+        "fixtures/blank.json",
+        "fixtures/partial.json",
+        "fixtures/seeded.json",
     }
-    assert expected_rel.issubset(set(files))
+    assert expected_rel == set(files)
     for rel, expected_hash in files.items():
         actual = SCENARIO_DIR / rel
         assert actual.exists(), f"manifest lists missing file {rel}"
         assert _sha256(actual) == expected_hash, f"hash mismatch for {rel}"
+
+    # Verify vendored upstream PPC unit5a-v1/ bundle_manifest.json digests as well
+    bundle_manifest = json.loads((UPSTREAM_DIR / "bundle_manifest.json").read_text(encoding="utf-8"))
+    assert bundle_manifest["provenance"] == "SYNTHETIC"
+    assert bundle_manifest["timestamp_basis"] == "logical"
+    manifest_files = bundle_manifest["files"]
+    assert len(manifest_files) == 30
+    for rel, meta in manifest_files.items():
+        actual = UPSTREAM_DIR / rel
+        assert actual.is_file(), f"missing vendored upstream file {rel}"
+        assert _sha256(actual) == meta["sha256"], f"hash mismatch for upstream {rel}"
 
 
 def test_generator_is_byte_deterministic(tmp_path: Path):
@@ -317,8 +333,15 @@ class TestScenarioCountsAndGeometry:
         assert len(master["major_equipment"]) == 32
         assert len(master["psvs"]) == 30
         assert len(master["valves"]) == 120
-        assert len(master["instruments"]) == 140
+        assert len(master["instruments"]) == 143
         assert len(master["piping_segments"]) >= 58
+
+        inst_by_tag = {i["tag"]: i for i in master["instruments"]}
+        for req_inst in ("FI-5101", "AI-5102", "AIC-5102"):
+            assert req_inst in inst_by_tag
+        for inst in master["instruments"]:
+            assert str(inst.get("unit") or "").strip(), f"Instrument {inst['tag']} missing engineering unit"
+            assert str(inst.get("parent_tag") or "").strip() == str(inst.get("measures_tag") or "").strip()
 
         total_unit200 = (
             len(master["major_equipment"])
@@ -534,19 +557,22 @@ class TestDexpiSheets:
         parser = etree.XMLParser(load_dtd=True, resolve_entities=True)
         schema = etree.XMLSchema(etree.parse(str(XSD_PATH), parser))
 
-        dexpi_dir = SCENARIO_DIR / "dexpi"
+        xml_dir = UPSTREAM_PLANT_DIR / "dexpi"
+        svg_dir = SCENARIO_DIR / "dexpi"
         all_found_major: set[str] = set()
+        xml_psv_tags: set[str] = set()
+        xml_inst_tags: set[str] = set()
 
         for sheet_no, expected_major in EXPECTED_MAJOR_BY_SHEET.items():
-            xml_path = dexpi_dir / f"{sheet_no}.xml"
-            svg_path = dexpi_dir / f"{sheet_no}.svg"
+            xml_path = xml_dir / f"{sheet_no}.xml"
+            svg_path = svg_dir / f"{sheet_no}.svg"
             assert xml_path.exists(), f"missing {xml_path}"
             assert svg_path.exists(), f"missing {svg_path}"
 
             tree = etree.parse(str(xml_path))
             assert schema.validate(tree), f"{sheet_no} XSD failed: {schema.error_log}"
 
-            reloaded = DexpiXmlSerializer().load(dexpi_dir, sheet_no)
+            reloaded = DexpiXmlSerializer().load(xml_dir, sheet_no)
             issues = validate(reloaded)
             assert issues == [], (sheet_no, [(i.level_of_recommendation, i.short_description) for i in issues])
             assert sg.structural_problems(reloaded) == [], sheet_no
@@ -557,7 +583,17 @@ class TestDexpiSheets:
             DexpiXmlSerializer().save(reloaded, rt_dir, sheet_no)
             assert (rt_dir / f"{sheet_no}.xml").read_bytes() == xml_path.read_bytes(), sheet_no
 
-            # Equipment coverage on this sheet
+            # Equipment, PSV, and instrument coverage on this sheet
+            for obj in sg.objects(reloaded):
+                cls_name = type(obj).__name__
+                if cls_name == "SpringLoadedAngleGlobeSafetyValve":
+                    ptag = getattr(obj, "positionNumber", None)
+                    if ptag:
+                        xml_psv_tags.add(str(ptag))
+                elif cls_name == "ProcessInstrumentationFunction":
+                    itag = getattr(obj, "processInstrumentationFunctions", None)
+                    if itag:
+                        xml_inst_tags.add(str(itag))
             eq_tags = {
                 obj.tagName
                 for obj in sg.objects(reloaded)
@@ -575,6 +611,9 @@ class TestDexpiSheets:
                 assert svg_texts.count(tag) >= 1, (sheet_no, tag, svg_texts.count(tag))
 
         assert all_found_major == EXPECTED_MAJOR_TAGS
+        assert len(xml_psv_tags) == 30
+        assert len(xml_inst_tags) == 143
+        assert {"FI-5101", "AI-5102", "AIC-5102"}.issubset(xml_inst_tags)
 
     def test_sheet_200_pid_002_preserves_spike_flow_edges_and_matcher_facts(self):
         warnings.filterwarnings("ignore", category=DeprecationWarning)
@@ -584,7 +623,7 @@ class TestDexpiSheets:
         import expected as X  # noqa: E402
         import sheet_graph as sg  # noqa: E402
 
-        dexpi_dir = SCENARIO_DIR / "dexpi"
+        dexpi_dir = UPSTREAM_PLANT_DIR / "dexpi"
         assert (dexpi_dir / "510-PID-002.xml").exists()
         reloaded = DexpiXmlSerializer().load(dexpi_dir, "510-PID-002")
         edges = sg.flow_edges(reloaded)

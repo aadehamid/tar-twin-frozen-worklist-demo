@@ -34,6 +34,13 @@ from twin.matcher import AiClientConfig
 from twin.plant_loader import build_plant_graph
 from twin.side_questions import SideQuestionsEngine
 from twin.sync import SyncEngine
+from twin.upstream_paths import (
+    load_supporting_documents_index,
+    resolve_dexpi_svg_dir,
+    resolve_dexpi_xml_dir,
+    resolve_process_basis_path,
+    resolve_supporting_document_path,
+)
 
 
 class ExploreQueryPayload(BaseModel):
@@ -183,13 +190,13 @@ def create_app(
         store.ensure_constraints()
         if not store.guard_ready():
             store.install_shacl_guard()
-        if (scen_dir / "dexpi").is_dir():
+        if resolve_dexpi_xml_dir(scen_dir).is_dir():
             plant_graph = build_plant_graph(scen_dir)
             if store.needs_plant_reload(plant_graph):
                 store.load_plant_graph(plant_graph)
     else:
         store = MemoryPlantStore(shapes_path=sh_path)
-        if (scen_dir / "dexpi").is_dir():
+        if resolve_dexpi_xml_dir(scen_dir).is_dir():
             store.load_plant_graph(build_plant_graph(scen_dir))
 
     iw_cli = impactweb_client
@@ -284,17 +291,13 @@ def create_app(
 
     @api.get("/api/v1/process-basis")
     def get_process_basis() -> dict:
-        pb_path = scen_dir / "process-basis.json"
+        pb_path = resolve_process_basis_path(scen_dir)
         if not pb_path.is_file():
             raise HTTPException(status_code=404, detail="process-basis.json not found")
         return json.loads(pb_path.read_text(encoding="utf-8"))
 
     def _load_documents_index() -> list[dict]:
-        idx_path = scen_dir / "documents" / "index.json"
-        if not idx_path.is_file():
-            return []
-        payload = json.loads(idx_path.read_text(encoding="utf-8"))
-        return list(payload.get("documents", []))
+        return load_supporting_documents_index(scen_dir)
 
     @api.get("/api/v1/documents")
     def list_documents(
@@ -322,9 +325,8 @@ def create_app(
         entry = next((d for d in docs if d.get("filename") == filename), None)
         if entry is None:
             raise HTTPException(status_code=404, detail=f"Document {filename} not found")
-        docs_root = (scen_dir / "documents").resolve()
-        target = (docs_root / filename).resolve()
-        if docs_root not in target.parents or not target.is_file():
+        target = resolve_supporting_document_path(scen_dir, filename)
+        if target is None or not target.is_file():
             raise HTTPException(status_code=404, detail=f"Document {filename} missing on disk")
         ext = target.suffix.lower()
         media_map = {
@@ -429,7 +431,7 @@ def create_app(
     @api.get("/api/v1/plant/sheets/{sheet_no}.svg")
     def get_sheet_svg(sheet_no: str):
         safe = Path(sheet_no).name
-        svg_path = scen_dir / "dexpi" / f"{safe}.svg"
+        svg_path = resolve_dexpi_svg_dir(scen_dir) / f"{safe}.svg"
         if not svg_path.is_file():
             raise HTTPException(status_code=404, detail=f"P&ID sheet {safe} SVG not found")
         return FileResponse(svg_path, media_type="image/svg+xml")

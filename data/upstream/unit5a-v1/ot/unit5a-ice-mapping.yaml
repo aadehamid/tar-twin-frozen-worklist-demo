@@ -1,0 +1,4813 @@
+schema_version: 1.0.0
+contract_release: mapping-contracts-v1.2.0
+metrics:
+- friendly_name: u5a_aic_5102_op
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AIC-5102
+  parent_equipment: E-5104
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5104
+  sparkplug_metric_path: E-5104/AIC-5102_OP
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AIC-5102 (ulsd_product_sulfur_op, OPC REFA.DHT.AIC_5102.OP, sheet 510-PID-005). Native
+      unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: fixtures/golden/refinery_a_ot_tags_v2.yaml#REFA.DHT.AIC_5102.OP;plant/dexpi/510-PID-005.xml#AIC-5102
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AIC_5102.OP
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_aic_5102_sp
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AIC-5102
+  parent_equipment: E-5104
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5104
+  sparkplug_metric_path: E-5104/AIC-5102_SP
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: step
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AIC-5102 (ulsd_product_sulfur_sp, OPC REFA.DHT.AIC_5102.SP, sheet 510-PID-005). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: fixtures/golden/refinery_a_ot_tags_v2.yaml#REFA.DHT.AIC_5102.SP;plant/dexpi/510-PID-005.xml#AIC-5102
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AIC_5102.SP
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ai_5102_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AI-5102
+  parent_equipment: E-5104
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5104
+  sparkplug_metric_path: E-5104/AI-5102_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AI-5102 (ulsd_product_sulfur, OPC REFA.DHT.AI_5102.PV, sheet 510-PID-005). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: fixtures/golden/refinery_a_ot_tags_v2.yaml#REFA.DHT.AI_5102.PV;plant/dexpi/510-PID-005.xml#AI-5102
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AI_5102.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_fi_5101_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FI-5101
+  parent_equipment: D-5106
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: vessel
+  equipment_id: D-5106
+  sparkplug_metric_path: D-5106/FI-5101_PV
+  unit: KGS
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FI-5101 (dht_h2_draw, OPC REFA.DHT.FI_5101.PV, sheet 510-PID-004). Native unit t/day
+      (L71) conformed by ICE to UNECE KGS.
+    lineage: fixtures/golden/refinery_a_ot_tags_v2.yaml#REFA.DHT.FI_5101.PV;plant/dexpi/510-PID-004.xml#FI-5101
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FI_5101.PV
+    raw_representation: eu_float
+    source_unit: L71
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_at_5501_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AT-5501
+  parent_equipment: P-5101B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5101B
+  sparkplug_metric_path: P-5101B/AT-5501_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AT-5501 (P-5101B process analyzer, OPC REFA.DHT.AT_5501.PV, sheet 510-PID-001). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: plant/dexpi/510-PID-001.xml#AT-5501;plant/equipment-master.json#AT-5501
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AT_5501.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_at_5502_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AT-5502
+  parent_equipment: E-5101C
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5101C
+  sparkplug_metric_path: E-5101C/AT-5502_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AT-5502 (E-5101C process analyzer, OPC REFA.DHT.AT_5502.PV, sheet 510-PID-002). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: plant/dexpi/510-PID-002.xml#AT-5502;plant/equipment-master.json#AT-5502
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AT_5502.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_at_5503_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AT-5503
+  parent_equipment: D-5102
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: vessel
+  equipment_id: D-5102
+  sparkplug_metric_path: D-5102/AT-5503_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AT-5503 (D-5102 process analyzer, OPC REFA.DHT.AT_5503.PV, sheet 510-PID-003). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: plant/dexpi/510-PID-003.xml#AT-5503;plant/equipment-master.json#AT-5503
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AT_5503.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_at_5504_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AT-5504
+  parent_equipment: C-5102
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: column
+  equipment_id: C-5102
+  sparkplug_metric_path: C-5102/AT-5504_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AT-5504 (C-5102 process analyzer, OPC REFA.DHT.AT_5504.PV, sheet 510-PID-004). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: plant/dexpi/510-PID-004.xml#AT-5504;plant/equipment-master.json#AT-5504
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AT_5504.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_at_5505_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AT-5505
+  parent_equipment: K-5102B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: compressor
+  equipment_id: K-5102B
+  sparkplug_metric_path: K-5102B/AT-5505_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AT-5505 (K-5102B process analyzer, OPC REFA.DHT.AT_5505.PV, sheet 510-PID-004). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: plant/dexpi/510-PID-004.xml#AT-5505;plant/equipment-master.json#AT-5505
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AT_5505.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_at_5506_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AT-5506
+  parent_equipment: P-5102B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5102B
+  sparkplug_metric_path: P-5102B/AT-5506_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AT-5506 (P-5102B process analyzer, OPC REFA.DHT.AT_5506.PV, sheet 510-PID-005). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: plant/dexpi/510-PID-005.xml#AT-5506;plant/equipment-master.json#AT-5506
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AT_5506.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_at_5507_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AT-5507
+  parent_equipment: D-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: vessel
+  equipment_id: D-5101
+  sparkplug_metric_path: D-5101/AT-5507_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AT-5507 (D-5101 process analyzer, OPC REFA.DHT.AT_5507.PV, sheet 510-PID-001). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: plant/dexpi/510-PID-001.xml#AT-5507;plant/equipment-master.json#AT-5507
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AT_5507.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_at_5508_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AT-5508
+  parent_equipment: E-5101A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5101A
+  sparkplug_metric_path: E-5101A/AT-5508_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AT-5508 (E-5101A process analyzer, OPC REFA.DHT.AT_5508.PV, sheet 510-PID-002). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: plant/dexpi/510-PID-002.xml#AT-5508;plant/equipment-master.json#AT-5508
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AT_5508.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_at_5509_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AT-5509
+  parent_equipment: H-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: heater
+  equipment_id: H-5101
+  sparkplug_metric_path: H-5101/AT-5509_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AT-5509 (H-5101 process analyzer, OPC REFA.DHT.AT_5509.PV, sheet 510-PID-002). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: plant/dexpi/510-PID-002.xml#AT-5509;plant/equipment-master.json#AT-5509
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AT_5509.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_at_5510_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AT-5510
+  parent_equipment: P-5104B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5104B
+  sparkplug_metric_path: P-5104B/AT-5510_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AT-5510 (P-5104B process analyzer, OPC REFA.DHT.AT_5510.PV, sheet 510-PID-003). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: plant/dexpi/510-PID-003.xml#AT-5510;plant/equipment-master.json#AT-5510
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AT_5510.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_at_5511_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AT-5511
+  parent_equipment: D-5106
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: vessel
+  equipment_id: D-5106
+  sparkplug_metric_path: D-5106/AT-5511_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AT-5511 (D-5106 process analyzer, OPC REFA.DHT.AT_5511.PV, sheet 510-PID-004). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: plant/dexpi/510-PID-004.xml#AT-5511;plant/equipment-master.json#AT-5511
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AT_5511.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_at_5512_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AT-5512
+  parent_equipment: D-5105
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: vessel
+  equipment_id: D-5105
+  sparkplug_metric_path: D-5105/AT-5512_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AT-5512 (D-5105 process analyzer, OPC REFA.DHT.AT_5512.PV, sheet 510-PID-005). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: plant/dexpi/510-PID-005.xml#AT-5512;plant/equipment-master.json#AT-5512
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AT_5512.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_at_5513_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AT-5513
+  parent_equipment: FL-5101A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: filter
+  equipment_id: FL-5101A
+  sparkplug_metric_path: FL-5101A/AT-5513_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AT-5513 (FL-5101A process analyzer, OPC REFA.DHT.AT_5513.PV, sheet 510-PID-001). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: plant/dexpi/510-PID-001.xml#AT-5513;plant/equipment-master.json#AT-5513
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AT_5513.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_at_5514_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AT-5514
+  parent_equipment: R-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: reactor
+  equipment_id: R-5101
+  sparkplug_metric_path: R-5101/AT-5514_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AT-5514 (R-5101 process analyzer, OPC REFA.DHT.AT_5514.PV, sheet 510-PID-002). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: plant/dexpi/510-PID-002.xml#AT-5514;plant/equipment-master.json#AT-5514
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AT_5514.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_at_5515_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AT-5515
+  parent_equipment: E-5102
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5102
+  sparkplug_metric_path: E-5102/AT-5515_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AT-5515 (E-5102 process analyzer, OPC REFA.DHT.AT_5515.PV, sheet 510-PID-003). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: plant/dexpi/510-PID-003.xml#AT-5515;plant/equipment-master.json#AT-5515
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AT_5515.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_at_5516_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AT-5516
+  parent_equipment: D-5103
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: vessel
+  equipment_id: D-5103
+  sparkplug_metric_path: D-5103/AT-5516_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AT-5516 (D-5103 process analyzer, OPC REFA.DHT.AT_5516.PV, sheet 510-PID-003). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: plant/dexpi/510-PID-003.xml#AT-5516;plant/equipment-master.json#AT-5516
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AT_5516.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_at_5517_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AT-5517
+  parent_equipment: K-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: compressor
+  equipment_id: K-5101
+  sparkplug_metric_path: K-5101/AT-5517_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AT-5517 (K-5101 process analyzer, OPC REFA.DHT.AT_5517.PV, sheet 510-PID-004). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: plant/dexpi/510-PID-004.xml#AT-5517;plant/equipment-master.json#AT-5517
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AT_5517.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_at_5518_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AT-5518
+  parent_equipment: C-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: column
+  equipment_id: C-5101
+  sparkplug_metric_path: C-5101/AT-5518_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AT-5518 (C-5101 process analyzer, OPC REFA.DHT.AT_5518.PV, sheet 510-PID-005). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: plant/dexpi/510-PID-005.xml#AT-5518;plant/equipment-master.json#AT-5518
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AT_5518.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_at_5519_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AT-5519
+  parent_equipment: P-5103A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5103A
+  sparkplug_metric_path: P-5103A/AT-5519_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AT-5519 (P-5103A process analyzer, OPC REFA.DHT.AT_5519.PV, sheet 510-PID-005). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: plant/dexpi/510-PID-005.xml#AT-5519;plant/equipment-master.json#AT-5519
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AT_5519.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_at_5520_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AT-5520
+  parent_equipment: P-5101A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5101A
+  sparkplug_metric_path: P-5101A/AT-5520_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AT-5520 (P-5101A process analyzer, OPC REFA.DHT.AT_5520.PV, sheet 510-PID-001). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: plant/dexpi/510-PID-001.xml#AT-5520;plant/equipment-master.json#AT-5520
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AT_5520.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_at_5521_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AT-5521
+  parent_equipment: E-5101B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5101B
+  sparkplug_metric_path: E-5101B/AT-5521_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AT-5521 (E-5101B process analyzer, OPC REFA.DHT.AT_5521.PV, sheet 510-PID-002). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: plant/dexpi/510-PID-002.xml#AT-5521;plant/equipment-master.json#AT-5521
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AT_5521.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_at_5522_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AT-5522
+  parent_equipment: A-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: air_cooler
+  equipment_id: A-5101
+  sparkplug_metric_path: A-5101/AT-5522_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AT-5522 (A-5101 process analyzer, OPC REFA.DHT.AT_5522.PV, sheet 510-PID-003). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: plant/dexpi/510-PID-003.xml#AT-5522;plant/equipment-master.json#AT-5522
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AT_5522.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_at_5523_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AT-5523
+  parent_equipment: D-5104
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: vessel
+  equipment_id: D-5104
+  sparkplug_metric_path: D-5104/AT-5523_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AT-5523 (D-5104 process analyzer, OPC REFA.DHT.AT_5523.PV, sheet 510-PID-004). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: plant/dexpi/510-PID-004.xml#AT-5523;plant/equipment-master.json#AT-5523
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AT_5523.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_at_5524_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AT-5524
+  parent_equipment: K-5102A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: compressor
+  equipment_id: K-5102A
+  sparkplug_metric_path: K-5102A/AT-5524_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AT-5524 (K-5102A process analyzer, OPC REFA.DHT.AT_5524.PV, sheet 510-PID-004). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: plant/dexpi/510-PID-004.xml#AT-5524;plant/equipment-master.json#AT-5524
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AT_5524.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_at_5525_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AT-5525
+  parent_equipment: P-5102A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5102A
+  sparkplug_metric_path: P-5102A/AT-5525_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AT-5525 (P-5102A process analyzer, OPC REFA.DHT.AT_5525.PV, sheet 510-PID-005). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: plant/dexpi/510-PID-005.xml#AT-5525;plant/equipment-master.json#AT-5525
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AT_5525.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_at_5526_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AT-5526
+  parent_equipment: FL-5101B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: filter
+  equipment_id: FL-5101B
+  sparkplug_metric_path: FL-5101B/AT-5526_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AT-5526 (FL-5101B process analyzer, OPC REFA.DHT.AT_5526.PV, sheet 510-PID-001). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: plant/dexpi/510-PID-001.xml#AT-5526;plant/equipment-master.json#AT-5526
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AT_5526.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_at_5527_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: AT-5527
+  parent_equipment: R-5102
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: reactor
+  equipment_id: R-5102
+  sparkplug_metric_path: R-5102/AT-5527_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument AT-5527 (R-5102 process analyzer, OPC REFA.DHT.AT_5527.PV, sheet 510-PID-002). Native
+      unit is ppmw; PPC pre-ICE publisher projection (project_native_observation_for_ice) applies factor 1e-4 before ICE ingestion
+      (0-30 ppmw -> 0.0-0.003% P1) because frozen ice-contracts-v1.2.0 carries source_unit='P1' with scale=None and performs
+      no ppmw scaling. Native ppmw stays unchanged in refinery_a_ot_tags_v2.yaml, equipment-master.json, and process-basis.json.
+    lineage: plant/dexpi/510-PID-002.xml#AT-5527;plant/equipment-master.json#AT-5527
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.AT_5527.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5401_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5401
+  parent_equipment: D-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: vessel
+  equipment_id: D-5101
+  sparkplug_metric_path: D-5101/FT-5401_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5401 (D-5101 flow transmitter, OPC REFA.DHT.FT_5401.PV, sheet 510-PID-001). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-001.xml#FT-5401;plant/equipment-master.json#FT-5401
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5401.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5402_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5402
+  parent_equipment: E-5101A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5101A
+  sparkplug_metric_path: E-5101A/FT-5402_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5402 (E-5101A flow transmitter, OPC REFA.DHT.FT_5402.PV, sheet 510-PID-002). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-002.xml#FT-5402;plant/equipment-master.json#FT-5402
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5402.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5403_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5403
+  parent_equipment: H-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: heater
+  equipment_id: H-5101
+  sparkplug_metric_path: H-5101/FT-5403_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5403 (H-5101 flow transmitter, OPC REFA.DHT.FT_5403.PV, sheet 510-PID-002). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-002.xml#FT-5403;plant/equipment-master.json#FT-5403
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5403.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5404_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5404
+  parent_equipment: P-5104B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5104B
+  sparkplug_metric_path: P-5104B/FT-5404_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5404 (P-5104B flow transmitter, OPC REFA.DHT.FT_5404.PV, sheet 510-PID-003). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-003.xml#FT-5404;plant/equipment-master.json#FT-5404
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5404.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5405_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5405
+  parent_equipment: D-5106
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: vessel
+  equipment_id: D-5106
+  sparkplug_metric_path: D-5106/FT-5405_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5405 (D-5106 flow transmitter, OPC REFA.DHT.FT_5405.PV, sheet 510-PID-004). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-004.xml#FT-5405;plant/equipment-master.json#FT-5405
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5405.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5406_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5406
+  parent_equipment: D-5105
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: vessel
+  equipment_id: D-5105
+  sparkplug_metric_path: D-5105/FT-5406_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5406 (D-5105 flow transmitter, OPC REFA.DHT.FT_5406.PV, sheet 510-PID-005). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-005.xml#FT-5406;plant/equipment-master.json#FT-5406
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5406.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5407_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5407
+  parent_equipment: FL-5101A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: filter
+  equipment_id: FL-5101A
+  sparkplug_metric_path: FL-5101A/FT-5407_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5407 (FL-5101A flow transmitter, OPC REFA.DHT.FT_5407.PV, sheet 510-PID-001). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-001.xml#FT-5407;plant/equipment-master.json#FT-5407
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5407.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5408_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5408
+  parent_equipment: R-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: reactor
+  equipment_id: R-5101
+  sparkplug_metric_path: R-5101/FT-5408_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5408 (R-5101 flow transmitter, OPC REFA.DHT.FT_5408.PV, sheet 510-PID-002). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-002.xml#FT-5408;plant/equipment-master.json#FT-5408
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5408.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5409_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5409
+  parent_equipment: E-5102
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5102
+  sparkplug_metric_path: E-5102/FT-5409_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5409 (E-5102 flow transmitter, OPC REFA.DHT.FT_5409.PV, sheet 510-PID-003). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-003.xml#FT-5409;plant/equipment-master.json#FT-5409
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5409.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5410_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5410
+  parent_equipment: D-5103
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: vessel
+  equipment_id: D-5103
+  sparkplug_metric_path: D-5103/FT-5410_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5410 (D-5103 flow transmitter, OPC REFA.DHT.FT_5410.PV, sheet 510-PID-003). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-003.xml#FT-5410;plant/equipment-master.json#FT-5410
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5410.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5411_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5411
+  parent_equipment: K-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: compressor
+  equipment_id: K-5101
+  sparkplug_metric_path: K-5101/FT-5411_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5411 (K-5101 flow transmitter, OPC REFA.DHT.FT_5411.PV, sheet 510-PID-004). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-004.xml#FT-5411;plant/equipment-master.json#FT-5411
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5411.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5412_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5412
+  parent_equipment: C-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: column
+  equipment_id: C-5101
+  sparkplug_metric_path: C-5101/FT-5412_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5412 (C-5101 flow transmitter, OPC REFA.DHT.FT_5412.PV, sheet 510-PID-005). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-005.xml#FT-5412;plant/equipment-master.json#FT-5412
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5412.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5413_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5413
+  parent_equipment: P-5103A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5103A
+  sparkplug_metric_path: P-5103A/FT-5413_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5413 (P-5103A flow transmitter, OPC REFA.DHT.FT_5413.PV, sheet 510-PID-005). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-005.xml#FT-5413;plant/equipment-master.json#FT-5413
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5413.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5414_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5414
+  parent_equipment: P-5101A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5101A
+  sparkplug_metric_path: P-5101A/FT-5414_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5414 (P-5101A flow transmitter, OPC REFA.DHT.FT_5414.PV, sheet 510-PID-001). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-001.xml#FT-5414;plant/equipment-master.json#FT-5414
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5414.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5415_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5415
+  parent_equipment: E-5101B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5101B
+  sparkplug_metric_path: E-5101B/FT-5415_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5415 (E-5101B flow transmitter, OPC REFA.DHT.FT_5415.PV, sheet 510-PID-002). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-002.xml#FT-5415;plant/equipment-master.json#FT-5415
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5415.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5416_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5416
+  parent_equipment: A-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: air_cooler
+  equipment_id: A-5101
+  sparkplug_metric_path: A-5101/FT-5416_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5416 (A-5101 flow transmitter, OPC REFA.DHT.FT_5416.PV, sheet 510-PID-003). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-003.xml#FT-5416;plant/equipment-master.json#FT-5416
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5416.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5417_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5417
+  parent_equipment: D-5104
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: vessel
+  equipment_id: D-5104
+  sparkplug_metric_path: D-5104/FT-5417_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5417 (D-5104 flow transmitter, OPC REFA.DHT.FT_5417.PV, sheet 510-PID-004). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-004.xml#FT-5417;plant/equipment-master.json#FT-5417
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5417.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5418_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5418
+  parent_equipment: K-5102A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: compressor
+  equipment_id: K-5102A
+  sparkplug_metric_path: K-5102A/FT-5418_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5418 (K-5102A flow transmitter, OPC REFA.DHT.FT_5418.PV, sheet 510-PID-004). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-004.xml#FT-5418;plant/equipment-master.json#FT-5418
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5418.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5419_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5419
+  parent_equipment: P-5102A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5102A
+  sparkplug_metric_path: P-5102A/FT-5419_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5419 (P-5102A flow transmitter, OPC REFA.DHT.FT_5419.PV, sheet 510-PID-005). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-005.xml#FT-5419;plant/equipment-master.json#FT-5419
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5419.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5420_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5420
+  parent_equipment: FL-5101B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: filter
+  equipment_id: FL-5101B
+  sparkplug_metric_path: FL-5101B/FT-5420_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5420 (FL-5101B flow transmitter, OPC REFA.DHT.FT_5420.PV, sheet 510-PID-001). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-001.xml#FT-5420;plant/equipment-master.json#FT-5420
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5420.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5421_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5421
+  parent_equipment: R-5102
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: reactor
+  equipment_id: R-5102
+  sparkplug_metric_path: R-5102/FT-5421_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5421 (R-5102 flow transmitter, OPC REFA.DHT.FT_5421.PV, sheet 510-PID-002). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-002.xml#FT-5421;plant/equipment-master.json#FT-5421
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5421.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5422_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5422
+  parent_equipment: E-5104
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5104
+  sparkplug_metric_path: E-5104/FT-5422_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5422 (E-5104 flow transmitter, OPC REFA.DHT.FT_5422.PV, sheet 510-PID-005). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-005.xml#FT-5422;plant/equipment-master.json#FT-5422
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5422.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5423_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5423
+  parent_equipment: P-5104A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5104A
+  sparkplug_metric_path: P-5104A/FT-5423_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5423 (P-5104A flow transmitter, OPC REFA.DHT.FT_5423.PV, sheet 510-PID-003). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-003.xml#FT-5423;plant/equipment-master.json#FT-5423
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5423.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5424_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5424
+  parent_equipment: KT-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: turbine
+  equipment_id: KT-5101
+  sparkplug_metric_path: KT-5101/FT-5424_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5424 (KT-5101 flow transmitter, OPC REFA.DHT.FT_5424.PV, sheet 510-PID-004). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-004.xml#FT-5424;plant/equipment-master.json#FT-5424
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5424.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5425_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5425
+  parent_equipment: E-5103
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5103
+  sparkplug_metric_path: E-5103/FT-5425_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5425 (E-5103 flow transmitter, OPC REFA.DHT.FT_5425.PV, sheet 510-PID-005). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-005.xml#FT-5425;plant/equipment-master.json#FT-5425
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5425.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5426_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5426
+  parent_equipment: P-5103B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5103B
+  sparkplug_metric_path: P-5103B/FT-5426_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5426 (P-5103B flow transmitter, OPC REFA.DHT.FT_5426.PV, sheet 510-PID-005). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-005.xml#FT-5426;plant/equipment-master.json#FT-5426
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5426.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5427_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5427
+  parent_equipment: P-5101B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5101B
+  sparkplug_metric_path: P-5101B/FT-5427_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5427 (P-5101B flow transmitter, OPC REFA.DHT.FT_5427.PV, sheet 510-PID-001). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-001.xml#FT-5427;plant/equipment-master.json#FT-5427
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5427.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_ft_5428_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: FT-5428
+  parent_equipment: E-5101C
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5101C
+  sparkplug_metric_path: E-5101C/FT-5428_PV
+  unit: MQH
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument FT-5428 (E-5101C flow transmitter, OPC REFA.DHT.FT_5428.PV, sheet 510-PID-002). Native
+      unit bbl/h (J62) conformed by ICE to UNECE MQH.
+    lineage: plant/dexpi/510-PID-002.xml#FT-5428;plant/equipment-master.json#FT-5428
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.FT_5428.PV
+    raw_representation: eu_float
+    source_unit: J62
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5302_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5302
+  parent_equipment: D-5102
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: vessel
+  equipment_id: D-5102
+  sparkplug_metric_path: D-5102/LT-5302_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5302 (HP separator D-5102 hydrocarbon/water interface level transmitter, OPC REFA.DHT.LT_5302.PV,
+      sheet 510-PID-003). Native unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-003.xml#LT-5302;plant/equipment-master.json#LT-5302
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5302.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5303_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5303
+  parent_equipment: P-5101A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5101A
+  sparkplug_metric_path: P-5101A/LT-5303_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5303 (P-5101A level transmitter, OPC REFA.DHT.LT_5303.PV, sheet 510-PID-001). Native
+      unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-001.xml#LT-5303;plant/equipment-master.json#LT-5303
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5303.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5304_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5304
+  parent_equipment: E-5101B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5101B
+  sparkplug_metric_path: E-5101B/LT-5304_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5304 (E-5101B level transmitter, OPC REFA.DHT.LT_5304.PV, sheet 510-PID-002). Native
+      unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-002.xml#LT-5304;plant/equipment-master.json#LT-5304
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5304.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5305_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5305
+  parent_equipment: A-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: air_cooler
+  equipment_id: A-5101
+  sparkplug_metric_path: A-5101/LT-5305_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5305 (A-5101 level transmitter, OPC REFA.DHT.LT_5305.PV, sheet 510-PID-003). Native
+      unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-003.xml#LT-5305;plant/equipment-master.json#LT-5305
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5305.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5306_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5306
+  parent_equipment: D-5104
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: vessel
+  equipment_id: D-5104
+  sparkplug_metric_path: D-5104/LT-5306_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5306 (D-5104 level transmitter, OPC REFA.DHT.LT_5306.PV, sheet 510-PID-004). Native
+      unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-004.xml#LT-5306;plant/equipment-master.json#LT-5306
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5306.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5307_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5307
+  parent_equipment: K-5102A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: compressor
+  equipment_id: K-5102A
+  sparkplug_metric_path: K-5102A/LT-5307_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5307 (K-5102A level transmitter, OPC REFA.DHT.LT_5307.PV, sheet 510-PID-004). Native
+      unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-004.xml#LT-5307;plant/equipment-master.json#LT-5307
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5307.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5308_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5308
+  parent_equipment: P-5102A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5102A
+  sparkplug_metric_path: P-5102A/LT-5308_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5308 (P-5102A level transmitter, OPC REFA.DHT.LT_5308.PV, sheet 510-PID-005). Native
+      unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-005.xml#LT-5308;plant/equipment-master.json#LT-5308
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5308.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5309_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5309
+  parent_equipment: FL-5101B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: filter
+  equipment_id: FL-5101B
+  sparkplug_metric_path: FL-5101B/LT-5309_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5309 (FL-5101B level transmitter, OPC REFA.DHT.LT_5309.PV, sheet 510-PID-001).
+      Native unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-001.xml#LT-5309;plant/equipment-master.json#LT-5309
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5309.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5310_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5310
+  parent_equipment: R-5102
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: reactor
+  equipment_id: R-5102
+  sparkplug_metric_path: R-5102/LT-5310_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5310 (R-5102 level transmitter, OPC REFA.DHT.LT_5310.PV, sheet 510-PID-002). Native
+      unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-002.xml#LT-5310;plant/equipment-master.json#LT-5310
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5310.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5311_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5311
+  parent_equipment: E-5104
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5104
+  sparkplug_metric_path: E-5104/LT-5311_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5311 (E-5104 level transmitter, OPC REFA.DHT.LT_5311.PV, sheet 510-PID-005). Native
+      unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-005.xml#LT-5311;plant/equipment-master.json#LT-5311
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5311.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5312_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5312
+  parent_equipment: P-5104A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5104A
+  sparkplug_metric_path: P-5104A/LT-5312_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5312 (P-5104A level transmitter, OPC REFA.DHT.LT_5312.PV, sheet 510-PID-003). Native
+      unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-003.xml#LT-5312;plant/equipment-master.json#LT-5312
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5312.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5313_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5313
+  parent_equipment: KT-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: turbine
+  equipment_id: KT-5101
+  sparkplug_metric_path: KT-5101/LT-5313_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5313 (KT-5101 level transmitter, OPC REFA.DHT.LT_5313.PV, sheet 510-PID-004). Native
+      unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-004.xml#LT-5313;plant/equipment-master.json#LT-5313
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5313.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5314_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5314
+  parent_equipment: E-5103
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5103
+  sparkplug_metric_path: E-5103/LT-5314_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5314 (E-5103 level transmitter, OPC REFA.DHT.LT_5314.PV, sheet 510-PID-005). Native
+      unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-005.xml#LT-5314;plant/equipment-master.json#LT-5314
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5314.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5315_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5315
+  parent_equipment: P-5103B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5103B
+  sparkplug_metric_path: P-5103B/LT-5315_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5315 (P-5103B level transmitter, OPC REFA.DHT.LT_5315.PV, sheet 510-PID-005). Native
+      unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-005.xml#LT-5315;plant/equipment-master.json#LT-5315
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5315.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5316_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5316
+  parent_equipment: P-5101B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5101B
+  sparkplug_metric_path: P-5101B/LT-5316_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5316 (P-5101B level transmitter, OPC REFA.DHT.LT_5316.PV, sheet 510-PID-001). Native
+      unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-001.xml#LT-5316;plant/equipment-master.json#LT-5316
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5316.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5317_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5317
+  parent_equipment: E-5101C
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5101C
+  sparkplug_metric_path: E-5101C/LT-5317_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5317 (E-5101C level transmitter, OPC REFA.DHT.LT_5317.PV, sheet 510-PID-002). Native
+      unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-002.xml#LT-5317;plant/equipment-master.json#LT-5317
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5317.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5318_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5318
+  parent_equipment: D-5102
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: vessel
+  equipment_id: D-5102
+  sparkplug_metric_path: D-5102/LT-5318_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5318 (D-5102 level transmitter, OPC REFA.DHT.LT_5318.PV, sheet 510-PID-003). Native
+      unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-003.xml#LT-5318;plant/equipment-master.json#LT-5318
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5318.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5319_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5319
+  parent_equipment: C-5102
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: column
+  equipment_id: C-5102
+  sparkplug_metric_path: C-5102/LT-5319_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5319 (C-5102 level transmitter, OPC REFA.DHT.LT_5319.PV, sheet 510-PID-004). Native
+      unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-004.xml#LT-5319;plant/equipment-master.json#LT-5319
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5319.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5320_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5320
+  parent_equipment: K-5102B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: compressor
+  equipment_id: K-5102B
+  sparkplug_metric_path: K-5102B/LT-5320_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5320 (K-5102B level transmitter, OPC REFA.DHT.LT_5320.PV, sheet 510-PID-004). Native
+      unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-004.xml#LT-5320;plant/equipment-master.json#LT-5320
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5320.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5321_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5321
+  parent_equipment: P-5102B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5102B
+  sparkplug_metric_path: P-5102B/LT-5321_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5321 (P-5102B level transmitter, OPC REFA.DHT.LT_5321.PV, sheet 510-PID-005). Native
+      unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-005.xml#LT-5321;plant/equipment-master.json#LT-5321
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5321.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5322_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5322
+  parent_equipment: D-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: vessel
+  equipment_id: D-5101
+  sparkplug_metric_path: D-5101/LT-5322_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5322 (D-5101 level transmitter, OPC REFA.DHT.LT_5322.PV, sheet 510-PID-001). Native
+      unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-001.xml#LT-5322;plant/equipment-master.json#LT-5322
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5322.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5323_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5323
+  parent_equipment: E-5101A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5101A
+  sparkplug_metric_path: E-5101A/LT-5323_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5323 (E-5101A level transmitter, OPC REFA.DHT.LT_5323.PV, sheet 510-PID-002). Native
+      unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-002.xml#LT-5323;plant/equipment-master.json#LT-5323
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5323.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5324_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5324
+  parent_equipment: H-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: heater
+  equipment_id: H-5101
+  sparkplug_metric_path: H-5101/LT-5324_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5324 (H-5101 level transmitter, OPC REFA.DHT.LT_5324.PV, sheet 510-PID-002). Native
+      unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-002.xml#LT-5324;plant/equipment-master.json#LT-5324
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5324.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5325_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5325
+  parent_equipment: P-5104B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5104B
+  sparkplug_metric_path: P-5104B/LT-5325_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5325 (P-5104B level transmitter, OPC REFA.DHT.LT_5325.PV, sheet 510-PID-003). Native
+      unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-003.xml#LT-5325;plant/equipment-master.json#LT-5325
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5325.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5326_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5326
+  parent_equipment: D-5106
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: vessel
+  equipment_id: D-5106
+  sparkplug_metric_path: D-5106/LT-5326_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5326 (D-5106 level transmitter, OPC REFA.DHT.LT_5326.PV, sheet 510-PID-004). Native
+      unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-004.xml#LT-5326;plant/equipment-master.json#LT-5326
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5326.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5327_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5327
+  parent_equipment: D-5105
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: vessel
+  equipment_id: D-5105
+  sparkplug_metric_path: D-5105/LT-5327_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5327 (D-5105 level transmitter, OPC REFA.DHT.LT_5327.PV, sheet 510-PID-005). Native
+      unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-005.xml#LT-5327;plant/equipment-master.json#LT-5327
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5327.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5328_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5328
+  parent_equipment: FL-5101A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: filter
+  equipment_id: FL-5101A
+  sparkplug_metric_path: FL-5101A/LT-5328_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5328 (FL-5101A level transmitter, OPC REFA.DHT.LT_5328.PV, sheet 510-PID-001).
+      Native unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-001.xml#LT-5328;plant/equipment-master.json#LT-5328
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5328.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5329_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5329
+  parent_equipment: R-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: reactor
+  equipment_id: R-5101
+  sparkplug_metric_path: R-5101/LT-5329_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5329 (R-5101 level transmitter, OPC REFA.DHT.LT_5329.PV, sheet 510-PID-002). Native
+      unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-002.xml#LT-5329;plant/equipment-master.json#LT-5329
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5329.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_lt_5330_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: LT-5330
+  parent_equipment: E-5102
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5102
+  sparkplug_metric_path: E-5102/LT-5330_PV
+  unit: P1
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument LT-5330 (E-5102 level transmitter, OPC REFA.DHT.LT_5330.PV, sheet 510-PID-003). Native
+      unit pct (P1) conformed by ICE to UNECE P1.
+    lineage: plant/dexpi/510-PID-003.xml#LT-5330;plant/equipment-master.json#LT-5330
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.LT_5330.PV
+    raw_representation: eu_float
+    source_unit: P1
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5101_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5101
+  parent_equipment: FL-5101A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: filter
+  equipment_id: FL-5101A
+  sparkplug_metric_path: FL-5101A/PT-5101_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5101 (FL-5101A pressure transmitter, OPC REFA.DHT.PT_5101.PV, sheet 510-PID-001).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-001.xml#PT-5101;plant/equipment-master.json#PT-5101
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5101.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5102_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5102
+  parent_equipment: R-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: reactor
+  equipment_id: R-5101
+  sparkplug_metric_path: R-5101/PT-5102_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5102 (R-5101 pressure transmitter, OPC REFA.DHT.PT_5102.PV, sheet 510-PID-002).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-002.xml#PT-5102;plant/equipment-master.json#PT-5102
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5102.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5103_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5103
+  parent_equipment: E-5102
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5102
+  sparkplug_metric_path: E-5102/PT-5103_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5103 (E-5102 pressure transmitter, OPC REFA.DHT.PT_5103.PV, sheet 510-PID-003).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-003.xml#PT-5103;plant/equipment-master.json#PT-5103
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5103.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5104_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5104
+  parent_equipment: D-5103
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: vessel
+  equipment_id: D-5103
+  sparkplug_metric_path: D-5103/PT-5104_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5104 (D-5103 pressure transmitter, OPC REFA.DHT.PT_5104.PV, sheet 510-PID-003).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-003.xml#PT-5104;plant/equipment-master.json#PT-5104
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5104.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5105_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5105
+  parent_equipment: K-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: compressor
+  equipment_id: K-5101
+  sparkplug_metric_path: K-5101/PT-5105_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5105 (K-5101 pressure transmitter, OPC REFA.DHT.PT_5105.PV, sheet 510-PID-004).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-004.xml#PT-5105;plant/equipment-master.json#PT-5105
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5105.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5106_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5106
+  parent_equipment: C-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: column
+  equipment_id: C-5101
+  sparkplug_metric_path: C-5101/PT-5106_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5106 (C-5101 pressure transmitter, OPC REFA.DHT.PT_5106.PV, sheet 510-PID-005).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-005.xml#PT-5106;plant/equipment-master.json#PT-5106
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5106.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5107_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5107
+  parent_equipment: P-5103A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5103A
+  sparkplug_metric_path: P-5103A/PT-5107_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5107 (P-5103A pressure transmitter, OPC REFA.DHT.PT_5107.PV, sheet 510-PID-005).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-005.xml#PT-5107;plant/equipment-master.json#PT-5107
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5107.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5108_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5108
+  parent_equipment: P-5101A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5101A
+  sparkplug_metric_path: P-5101A/PT-5108_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5108 (P-5101A pressure transmitter, OPC REFA.DHT.PT_5108.PV, sheet 510-PID-001).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-001.xml#PT-5108;plant/equipment-master.json#PT-5108
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5108.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5109_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5109
+  parent_equipment: E-5101B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5101B
+  sparkplug_metric_path: E-5101B/PT-5109_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5109 (E-5101B pressure transmitter, OPC REFA.DHT.PT_5109.PV, sheet 510-PID-002).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-002.xml#PT-5109;plant/equipment-master.json#PT-5109
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5109.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5110_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5110
+  parent_equipment: A-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: air_cooler
+  equipment_id: A-5101
+  sparkplug_metric_path: A-5101/PT-5110_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5110 (A-5101 pressure transmitter, OPC REFA.DHT.PT_5110.PV, sheet 510-PID-003).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-003.xml#PT-5110;plant/equipment-master.json#PT-5110
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5110.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5111_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5111
+  parent_equipment: D-5104
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: vessel
+  equipment_id: D-5104
+  sparkplug_metric_path: D-5104/PT-5111_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5111 (D-5104 pressure transmitter, OPC REFA.DHT.PT_5111.PV, sheet 510-PID-004).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-004.xml#PT-5111;plant/equipment-master.json#PT-5111
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5111.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5112_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5112
+  parent_equipment: K-5102A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: compressor
+  equipment_id: K-5102A
+  sparkplug_metric_path: K-5102A/PT-5112_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5112 (K-5102A pressure transmitter, OPC REFA.DHT.PT_5112.PV, sheet 510-PID-004).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-004.xml#PT-5112;plant/equipment-master.json#PT-5112
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5112.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5113_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5113
+  parent_equipment: P-5102A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5102A
+  sparkplug_metric_path: P-5102A/PT-5113_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5113 (P-5102A pressure transmitter, OPC REFA.DHT.PT_5113.PV, sheet 510-PID-005).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-005.xml#PT-5113;plant/equipment-master.json#PT-5113
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5113.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5114_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5114
+  parent_equipment: FL-5101B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: filter
+  equipment_id: FL-5101B
+  sparkplug_metric_path: FL-5101B/PT-5114_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5114 (FL-5101B pressure transmitter, OPC REFA.DHT.PT_5114.PV, sheet 510-PID-001).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-001.xml#PT-5114;plant/equipment-master.json#PT-5114
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5114.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5115_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5115
+  parent_equipment: R-5102
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: reactor
+  equipment_id: R-5102
+  sparkplug_metric_path: R-5102/PT-5115_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5115 (R-5102 pressure transmitter, OPC REFA.DHT.PT_5115.PV, sheet 510-PID-002).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-002.xml#PT-5115;plant/equipment-master.json#PT-5115
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5115.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5116_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5116
+  parent_equipment: E-5104
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5104
+  sparkplug_metric_path: E-5104/PT-5116_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5116 (E-5104 pressure transmitter, OPC REFA.DHT.PT_5116.PV, sheet 510-PID-005).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-005.xml#PT-5116;plant/equipment-master.json#PT-5116
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5116.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5117_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5117
+  parent_equipment: P-5104A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5104A
+  sparkplug_metric_path: P-5104A/PT-5117_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5117 (P-5104A pressure transmitter, OPC REFA.DHT.PT_5117.PV, sheet 510-PID-003).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-003.xml#PT-5117;plant/equipment-master.json#PT-5117
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5117.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5118_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5118
+  parent_equipment: KT-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: turbine
+  equipment_id: KT-5101
+  sparkplug_metric_path: KT-5101/PT-5118_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5118 (KT-5101 pressure transmitter, OPC REFA.DHT.PT_5118.PV, sheet 510-PID-004).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-004.xml#PT-5118;plant/equipment-master.json#PT-5118
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5118.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5119_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5119
+  parent_equipment: E-5103
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5103
+  sparkplug_metric_path: E-5103/PT-5119_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5119 (E-5103 pressure transmitter, OPC REFA.DHT.PT_5119.PV, sheet 510-PID-005).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-005.xml#PT-5119;plant/equipment-master.json#PT-5119
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5119.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5120_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5120
+  parent_equipment: P-5103B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5103B
+  sparkplug_metric_path: P-5103B/PT-5120_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5120 (P-5103B pressure transmitter, OPC REFA.DHT.PT_5120.PV, sheet 510-PID-005).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-005.xml#PT-5120;plant/equipment-master.json#PT-5120
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5120.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5121_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5121
+  parent_equipment: P-5101B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5101B
+  sparkplug_metric_path: P-5101B/PT-5121_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5121 (P-5101B pressure transmitter, OPC REFA.DHT.PT_5121.PV, sheet 510-PID-001).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-001.xml#PT-5121;plant/equipment-master.json#PT-5121
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5121.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5122_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5122
+  parent_equipment: E-5101C
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5101C
+  sparkplug_metric_path: E-5101C/PT-5122_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5122 (E-5101C pressure transmitter, OPC REFA.DHT.PT_5122.PV, sheet 510-PID-002).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-002.xml#PT-5122;plant/equipment-master.json#PT-5122
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5122.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5123_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5123
+  parent_equipment: D-5102
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: vessel
+  equipment_id: D-5102
+  sparkplug_metric_path: D-5102/PT-5123_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5123 (D-5102 pressure transmitter, OPC REFA.DHT.PT_5123.PV, sheet 510-PID-003).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-003.xml#PT-5123;plant/equipment-master.json#PT-5123
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5123.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5124_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5124
+  parent_equipment: C-5102
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: column
+  equipment_id: C-5102
+  sparkplug_metric_path: C-5102/PT-5124_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5124 (C-5102 pressure transmitter, OPC REFA.DHT.PT_5124.PV, sheet 510-PID-004).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-004.xml#PT-5124;plant/equipment-master.json#PT-5124
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5124.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5125_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5125
+  parent_equipment: K-5102B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: compressor
+  equipment_id: K-5102B
+  sparkplug_metric_path: K-5102B/PT-5125_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5125 (K-5102B pressure transmitter, OPC REFA.DHT.PT_5125.PV, sheet 510-PID-004).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-004.xml#PT-5125;plant/equipment-master.json#PT-5125
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5125.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5126_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5126
+  parent_equipment: P-5102B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5102B
+  sparkplug_metric_path: P-5102B/PT-5126_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5126 (P-5102B pressure transmitter, OPC REFA.DHT.PT_5126.PV, sheet 510-PID-005).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-005.xml#PT-5126;plant/equipment-master.json#PT-5126
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5126.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5127_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5127
+  parent_equipment: D-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: vessel
+  equipment_id: D-5101
+  sparkplug_metric_path: D-5101/PT-5127_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5127 (D-5101 pressure transmitter, OPC REFA.DHT.PT_5127.PV, sheet 510-PID-001).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-001.xml#PT-5127;plant/equipment-master.json#PT-5127
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5127.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_pt_5128_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: PT-5128
+  parent_equipment: E-5101A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5101A
+  sparkplug_metric_path: E-5101A/PT-5128_PV
+  unit: KPA
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument PT-5128 (E-5101A pressure transmitter, OPC REFA.DHT.PT_5128.PV, sheet 510-PID-002).
+      Native unit bar (BAR) conformed by ICE to UNECE KPA.
+    lineage: plant/dexpi/510-PID-002.xml#PT-5128;plant/equipment-master.json#PT-5128
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.PT_5128.PV
+    raw_representation: eu_float
+    source_unit: BAR
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5201_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5201
+  parent_equipment: FL-5101B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: filter
+  equipment_id: FL-5101B
+  sparkplug_metric_path: FL-5101B/TT-5201_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5201 (FL-5101B temperature transmitter, OPC REFA.DHT.TT_5201.PV, sheet 510-PID-001).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-001.xml#TT-5201;plant/equipment-master.json#TT-5201
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5201.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5202_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5202
+  parent_equipment: R-5102
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: reactor
+  equipment_id: R-5102
+  sparkplug_metric_path: R-5102/TT-5202_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5202 (R-5102 temperature transmitter, OPC REFA.DHT.TT_5202.PV, sheet 510-PID-002).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-002.xml#TT-5202;plant/equipment-master.json#TT-5202
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5202.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5203_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5203
+  parent_equipment: E-5104
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5104
+  sparkplug_metric_path: E-5104/TT-5203_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5203 (E-5104 temperature transmitter, OPC REFA.DHT.TT_5203.PV, sheet 510-PID-005).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-005.xml#TT-5203;plant/equipment-master.json#TT-5203
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5203.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5204_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5204
+  parent_equipment: P-5104A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5104A
+  sparkplug_metric_path: P-5104A/TT-5204_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5204 (P-5104A temperature transmitter, OPC REFA.DHT.TT_5204.PV, sheet 510-PID-003).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-003.xml#TT-5204;plant/equipment-master.json#TT-5204
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5204.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5205_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5205
+  parent_equipment: KT-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: turbine
+  equipment_id: KT-5101
+  sparkplug_metric_path: KT-5101/TT-5205_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5205 (KT-5101 temperature transmitter, OPC REFA.DHT.TT_5205.PV, sheet 510-PID-004).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-004.xml#TT-5205;plant/equipment-master.json#TT-5205
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5205.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5206_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5206
+  parent_equipment: E-5103
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5103
+  sparkplug_metric_path: E-5103/TT-5206_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5206 (E-5103 temperature transmitter, OPC REFA.DHT.TT_5206.PV, sheet 510-PID-005).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-005.xml#TT-5206;plant/equipment-master.json#TT-5206
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5206.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5207_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5207
+  parent_equipment: P-5103B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5103B
+  sparkplug_metric_path: P-5103B/TT-5207_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5207 (P-5103B temperature transmitter, OPC REFA.DHT.TT_5207.PV, sheet 510-PID-005).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-005.xml#TT-5207;plant/equipment-master.json#TT-5207
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5207.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5208_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5208
+  parent_equipment: P-5101B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5101B
+  sparkplug_metric_path: P-5101B/TT-5208_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5208 (P-5101B temperature transmitter, OPC REFA.DHT.TT_5208.PV, sheet 510-PID-001).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-001.xml#TT-5208;plant/equipment-master.json#TT-5208
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5208.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5209_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5209
+  parent_equipment: E-5101C
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5101C
+  sparkplug_metric_path: E-5101C/TT-5209_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5209 (E-5101C temperature transmitter, OPC REFA.DHT.TT_5209.PV, sheet 510-PID-002).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-002.xml#TT-5209;plant/equipment-master.json#TT-5209
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5209.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5210_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5210
+  parent_equipment: D-5102
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: vessel
+  equipment_id: D-5102
+  sparkplug_metric_path: D-5102/TT-5210_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5210 (D-5102 temperature transmitter, OPC REFA.DHT.TT_5210.PV, sheet 510-PID-003).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-003.xml#TT-5210;plant/equipment-master.json#TT-5210
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5210.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5211_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5211
+  parent_equipment: C-5102
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: column
+  equipment_id: C-5102
+  sparkplug_metric_path: C-5102/TT-5211_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5211 (C-5102 temperature transmitter, OPC REFA.DHT.TT_5211.PV, sheet 510-PID-004).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-004.xml#TT-5211;plant/equipment-master.json#TT-5211
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5211.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5212_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5212
+  parent_equipment: K-5102B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: compressor
+  equipment_id: K-5102B
+  sparkplug_metric_path: K-5102B/TT-5212_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5212 (K-5102B temperature transmitter, OPC REFA.DHT.TT_5212.PV, sheet 510-PID-004).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-004.xml#TT-5212;plant/equipment-master.json#TT-5212
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5212.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5213_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5213
+  parent_equipment: P-5102B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5102B
+  sparkplug_metric_path: P-5102B/TT-5213_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5213 (P-5102B temperature transmitter, OPC REFA.DHT.TT_5213.PV, sheet 510-PID-005).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-005.xml#TT-5213;plant/equipment-master.json#TT-5213
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5213.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5214_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5214
+  parent_equipment: D-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: vessel
+  equipment_id: D-5101
+  sparkplug_metric_path: D-5101/TT-5214_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5214 (D-5101 temperature transmitter, OPC REFA.DHT.TT_5214.PV, sheet 510-PID-001).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-001.xml#TT-5214;plant/equipment-master.json#TT-5214
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5214.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5215_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5215
+  parent_equipment: E-5101A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5101A
+  sparkplug_metric_path: E-5101A/TT-5215_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5215 (E-5101A temperature transmitter, OPC REFA.DHT.TT_5215.PV, sheet 510-PID-002).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-002.xml#TT-5215;plant/equipment-master.json#TT-5215
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5215.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5216_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5216
+  parent_equipment: H-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: heater
+  equipment_id: H-5101
+  sparkplug_metric_path: H-5101/TT-5216_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5216 (H-5101 temperature transmitter, OPC REFA.DHT.TT_5216.PV, sheet 510-PID-002).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-002.xml#TT-5216;plant/equipment-master.json#TT-5216
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5216.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5217_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5217
+  parent_equipment: P-5104B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5104B
+  sparkplug_metric_path: P-5104B/TT-5217_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5217 (P-5104B temperature transmitter, OPC REFA.DHT.TT_5217.PV, sheet 510-PID-003).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-003.xml#TT-5217;plant/equipment-master.json#TT-5217
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5217.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5218_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5218
+  parent_equipment: D-5106
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: vessel
+  equipment_id: D-5106
+  sparkplug_metric_path: D-5106/TT-5218_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5218 (D-5106 temperature transmitter, OPC REFA.DHT.TT_5218.PV, sheet 510-PID-004).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-004.xml#TT-5218;plant/equipment-master.json#TT-5218
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5218.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5219_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5219
+  parent_equipment: D-5105
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: vessel
+  equipment_id: D-5105
+  sparkplug_metric_path: D-5105/TT-5219_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5219 (D-5105 temperature transmitter, OPC REFA.DHT.TT_5219.PV, sheet 510-PID-005).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-005.xml#TT-5219;plant/equipment-master.json#TT-5219
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5219.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5220_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5220
+  parent_equipment: FL-5101A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: filter
+  equipment_id: FL-5101A
+  sparkplug_metric_path: FL-5101A/TT-5220_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5220 (FL-5101A temperature transmitter, OPC REFA.DHT.TT_5220.PV, sheet 510-PID-001).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-001.xml#TT-5220;plant/equipment-master.json#TT-5220
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5220.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5221_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5221
+  parent_equipment: R-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: reactor
+  equipment_id: R-5101
+  sparkplug_metric_path: R-5101/TT-5221_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5221 (R-5101 temperature transmitter, OPC REFA.DHT.TT_5221.PV, sheet 510-PID-002).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-002.xml#TT-5221;plant/equipment-master.json#TT-5221
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5221.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5222_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5222
+  parent_equipment: E-5102
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5102
+  sparkplug_metric_path: E-5102/TT-5222_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5222 (E-5102 temperature transmitter, OPC REFA.DHT.TT_5222.PV, sheet 510-PID-003).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-003.xml#TT-5222;plant/equipment-master.json#TT-5222
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5222.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5223_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5223
+  parent_equipment: D-5103
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: vessel
+  equipment_id: D-5103
+  sparkplug_metric_path: D-5103/TT-5223_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5223 (D-5103 temperature transmitter, OPC REFA.DHT.TT_5223.PV, sheet 510-PID-003).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-003.xml#TT-5223;plant/equipment-master.json#TT-5223
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5223.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5224_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5224
+  parent_equipment: K-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: compressor
+  equipment_id: K-5101
+  sparkplug_metric_path: K-5101/TT-5224_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5224 (K-5101 temperature transmitter, OPC REFA.DHT.TT_5224.PV, sheet 510-PID-004).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-004.xml#TT-5224;plant/equipment-master.json#TT-5224
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5224.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5225_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5225
+  parent_equipment: C-5101
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: column
+  equipment_id: C-5101
+  sparkplug_metric_path: C-5101/TT-5225_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5225 (C-5101 temperature transmitter, OPC REFA.DHT.TT_5225.PV, sheet 510-PID-005).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-005.xml#TT-5225;plant/equipment-master.json#TT-5225
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5225.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5226_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5226
+  parent_equipment: P-5103A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5103A
+  sparkplug_metric_path: P-5103A/TT-5226_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5226 (P-5103A temperature transmitter, OPC REFA.DHT.TT_5226.PV, sheet 510-PID-005).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-005.xml#TT-5226;plant/equipment-master.json#TT-5226
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5226.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5227_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5227
+  parent_equipment: P-5101A
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: pump
+  equipment_id: P-5101A
+  sparkplug_metric_path: P-5101A/TT-5227_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5227 (P-5101A temperature transmitter, OPC REFA.DHT.TT_5227.PV, sheet 510-PID-001).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-001.xml#TT-5227;plant/equipment-master.json#TT-5227
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5227.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad
+- friendly_name: u5a_tt_5228_pv
+  source_dataset: ppc_unit5a_pid_ot
+  drawing_tag: TT-5228
+  parent_equipment: E-5101B
+  drawing_provenance: drawing
+  enterprise: pearland-petroleum
+  area: area-hydrotreating
+  production_unit: dht-5a
+  equipment_class: exchanger
+  equipment_id: E-5101B
+  sparkplug_metric_path: E-5101B/TT-5228_PV
+  unit: CEL
+  source_cadence: 60s
+  interpolation_type: linear
+  governance:
+    owner: refinery-a-ot
+    definition: Unit 5A P&ID instrument TT-5228 (E-5101B temperature transmitter, OPC REFA.DHT.TT_5228.PV, sheet 510-PID-002).
+      Native unit degC (CEL) conformed by ICE to UNECE CEL.
+    lineage: plant/dexpi/510-PID-002.xml#TT-5228;plant/equipment-master.json#TT-5228
+  sites:
+  - site_id: refinery_a
+    plc_vendor: opc-ua
+    plc_tag: REFA.DHT.TT_5228.PV
+    raw_representation: eu_float
+    source_unit: CEL
+    scale: null
+    quality_map:
+      protocol: opcua
+      default_clean: Good
+      status_map:
+        '0x00000000': Good
+        '0x40000000': Uncertain
+        '0x80000000': Bad

@@ -13,6 +13,13 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from twin.upstream_paths import (
+    load_supporting_documents_index,
+    resolve_dexpi_svg_dir,
+    resolve_dexpi_xml_dir,
+    resolve_equipment_master_path,
+)
+
 VOCAB = "neo4j://graph.schema#"
 INTERNAL_SHEETS = tuple(f"510-PID-00{i}" for i in range(1, 6))
 
@@ -33,19 +40,22 @@ def _literal(v: object) -> str:
     raise TypeError(f"Unexpected literal value: {v!r}")
 
 
-def parse_dexpi_sheets(dexpi_dir: Path) -> dict[str, Any]:
-    """Read all 5 DEXPI XML sheets with pyDEXPI and extract equipment, nozzles, OPCs, tees, and piping edges."""
+def parse_dexpi_sheets(dexpi_dir: Path, svg_dir: Path | None = None) -> dict[str, Any]:
+    """Read all 5 DEXPI XML sheets with pyDEXPI and extract equipment, nozzles, valves, PSVs, instruments, OPCs, tees, and piping edges."""
     warnings.filterwarnings("ignore", category=DeprecationWarning)
     from pydexpi.loaders import DexpiXmlSerializer
     from pydexpi.toolkits.model_toolkit import get_all_instances_in_model
 
     serializer = DexpiXmlSerializer()
+    effective_svg_dir = svg_dir or dexpi_dir
     sheets_meta: list[dict[str, str]] = []
     dexpi_eq: dict[str, dict[str, Any]] = {}
     nozzles_by_eq: dict[str, list[dict[str, Any]]] = defaultdict(list)
     opc_records: list[dict[str, Any]] = []
     pipe_edges: list[dict[str, str]] = []
     dexpi_valves: dict[str, dict[str, str]] = {}
+    dexpi_psvs: dict[str, dict[str, Any]] = {}
+    dexpi_instruments: dict[str, dict[str, Any]] = {}
 
     for sheet_no in INTERNAL_SHEETS:
         xml_path = dexpi_dir / f"{sheet_no}.xml"
@@ -54,12 +64,12 @@ def parse_dexpi_sheets(dexpi_dir: Path) -> dict[str, Any]:
         model = serializer.load(dexpi_dir, sheet_no)
         diagram = getattr(model, "diagram", None)
         title = getattr(diagram, "name", "") or sheet_no
-        svg_path = dexpi_dir / f"{sheet_no}.svg"
+        svg_path = effective_svg_dir / f"{sheet_no}.svg"
         sheets_meta.append(
             {
                 "number": sheet_no,
                 "title": str(title),
-                "svg_path": str(svg_path.relative_to(dexpi_dir.parent)) if svg_path.exists() else f"dexpi/{sheet_no}.svg",
+                "svg_path": f"dexpi/{sheet_no}.svg" if svg_path.exists() else f"dexpi/{sheet_no}.svg",
             }
         )
 
@@ -68,7 +78,28 @@ def parse_dexpi_sheets(dexpi_dir: Path) -> dict[str, Any]:
 
         for obj in objs:
             cname = type(obj).__name__
-            if hasattr(obj, "tagName") and obj.tagName:
+            if cname == "SpringLoadedAngleGlobeSafetyValve":
+                ptag = str(getattr(obj, "positionNumber", "") or "")
+                if ptag:
+                    pkey = f"psv:{ptag}"
+                    item_key[id(obj)] = pkey
+                    dexpi_psvs[ptag] = {
+                        "dexpi_id": str(getattr(obj, "id", pkey)),
+                        "dexpi_class": cname,
+                        "sheet": sheet_no,
+                        "protects_tag": str(getattr(obj, "locationRegistrationNumber", "") or ""),
+                    }
+            elif cname == "ProcessInstrumentationFunction":
+                itag = str(getattr(obj, "processInstrumentationFunctions", "") or "")
+                if itag:
+                    ikey = f"inst:{itag}"
+                    item_key[id(obj)] = ikey
+                    dexpi_instruments[itag] = {
+                        "dexpi_id": str(getattr(obj, "id", ikey)),
+                        "dexpi_class": cname,
+                        "sheet": sheet_no,
+                    }
+            elif hasattr(obj, "tagName") and obj.tagName:
                 tag = str(obj.tagName)
                 key = f"eq:{tag}"
                 item_key[id(obj)] = key
@@ -144,6 +175,8 @@ def parse_dexpi_sheets(dexpi_dir: Path) -> dict[str, Any]:
         "opc_records": opc_records,
         "pipe_edges": pipe_edges,
         "dexpi_valves": dexpi_valves,
+        "dexpi_psvs": dexpi_psvs,
+        "dexpi_instruments": dexpi_instruments,
     }
 
 
@@ -281,8 +314,11 @@ def compute_isolation_envelopes(
 
 def build_plant_graph(scenario_dir: Path) -> dict[str, Any]:
     """Load all 5 DEXPI XML sheets, equipment master, plot plan, and computed isolation envelopes."""
-    dexpi = parse_dexpi_sheets(scenario_dir / "dexpi")
-    master = json.loads((scenario_dir / "equipment-master.json").read_text(encoding="utf-8"))
+    dexpi = parse_dexpi_sheets(
+        resolve_dexpi_xml_dir(scenario_dir),
+        svg_dir=resolve_dexpi_svg_dir(scenario_dir),
+    )
+    master = json.loads(resolve_equipment_master_path(scenario_dir).read_text(encoding="utf-8"))
     plot = json.loads((scenario_dir / "plot-plan.json").read_text(encoding="utf-8"))
     env_doc = json.loads((scenario_dir / "isolation-envelopes.json").read_text(encoding="utf-8"))
 
@@ -478,12 +514,15 @@ def build_plant_graph(scenario_dir: Path) -> dict[str, Any]:
         tag_to_key[psv["tag"]] = key
         if psv.get("sheet") in valid_sheet_nums:
             tag_to_sheet[psv["tag"]] = psv["sheet"]
+        dpsv = dexpi.get("dexpi_psvs", {}).get(psv["tag"], {})
         add_node(
             {
                 "key": key,
                 "labels": ["Valve", "ReliefValve", "Asset"],
                 "props": {
                     "tag": psv["tag"],
+                    "dexpi_id": dpsv.get("dexpi_id", key),
+                    "dexpi_class": dpsv.get("dexpi_class", "SpringLoadedAngleGlobeSafetyValve"),
                     "role": "relief",
                     "set_pressure_barg": psv["set_pressure_barg"],
                     "area": psv["area"],
@@ -501,17 +540,24 @@ def build_plant_graph(scenario_dir: Path) -> dict[str, Any]:
         tag_to_key[inst["tag"]] = key
         if inst.get("sheet") in valid_sheet_nums:
             tag_to_sheet[inst["tag"]] = inst["sheet"]
+        dinst = dexpi.get("dexpi_instruments", {}).get(inst["tag"], {})
+        inst_props: dict[str, Any] = {
+            "tag": inst["tag"],
+            "dexpi_id": dinst.get("dexpi_id", key),
+            "dexpi_class": dinst.get("dexpi_class", "ProcessInstrumentationFunction"),
+            "instrument_type": inst["instrument_type"],
+            "unit": str(inst.get("unit") or ""),
+            "area": inst["area"],
+            "sheet": inst["sheet"],
+            "description": inst["description"],
+        }
+        if inst.get("ot_tags"):
+            inst_props["ot_tags_json"] = json.dumps(list(inst["ot_tags"]))
         add_node(
             {
                 "key": key,
                 "labels": ["Instrument", "Asset"],
-                "props": {
-                    "tag": inst["tag"],
-                    "instrument_type": inst["instrument_type"],
-                    "area": inst["area"],
-                    "sheet": inst["sheet"],
-                    "description": inst["description"],
-                },
+                "props": inst_props,
             }
         )
         rels.append({"type": "MEASURES", "from": key, "to": tag_to_key[inst["measures_tag"]]})
@@ -531,7 +577,7 @@ def build_plant_graph(scenario_dir: Path) -> dict[str, Any]:
                     "line_number": seg["line_number"],
                     "fluid_code": seg["fluid_code"],
                     "spec": seg.get("piping_class", ""),
-                    "size_in": seg.get("nominal_size_in", 0),
+                    "size_in": seg.get("size_in", seg.get("nominal_size_in", 0)),
                     "area": seg["area"],
                     "sheet": seg["sheet"],
                     "description": seg["description"],
@@ -574,42 +620,46 @@ def build_plant_graph(scenario_dir: Path) -> dict[str, Any]:
         for sh_num in sorted(env_sheets):
             rels.append({"type": "SPANS_SHEET", "from": ekey, "to": f"sheet:{sh_num}"})
 
-    docs_index_path = scenario_dir / "documents" / "index.json"
-    if docs_index_path.is_file():
-        docs_payload = json.loads(docs_index_path.read_text(encoding="utf-8"))
-        for doc in docs_payload.get("documents") or []:
-            doc_id = str(doc.get("id") or "").strip()
-            filename = str(doc.get("filename") or "").strip()
-            doc_type = str(doc.get("doc_type") or "").strip()
-            if not (doc_id and filename and doc_type):
-                continue
-            dkey = f"doc:{doc_id}"
-            add_node(
-                {
-                    "key": dkey,
-                    "labels": ["Document"],
-                    "props": {
-                        "id": doc_id,
-                        "filename": filename,
-                        "title": str(doc.get("title") or filename),
-                        "doc_type": doc_type,
-                        "category": str(doc.get("category") or ""),
-                        "summary": str(doc.get("summary") or ""),
-                    },
-                }
-            )
-            doc_sheets: set[str] = set()
-            seen_assets: set[str] = set()
-            for raw_tag in doc.get("equipment_tags") or []:
-                tag = str(raw_tag).strip()
-                target_key = tag_to_key.get(tag)
-                if target_key and target_key not in seen_assets:
-                    seen_assets.add(target_key)
-                    rels.append({"type": "DOCUMENTS_ASSET", "from": dkey, "to": target_key})
-                if tag in tag_to_sheet:
-                    doc_sheets.add(tag_to_sheet[tag])
-            for sh_num in sorted(doc_sheets):
-                rels.append({"type": "DOCUMENTS_SHEET", "from": dkey, "to": f"sheet:{sh_num}"})
+    for doc in load_supporting_documents_index(scenario_dir):
+        doc_id = str(doc.get("id") or "").strip()
+        filename = str(doc.get("filename") or "").strip()
+        doc_type = str(doc.get("doc_type") or "").strip()
+        if not (doc_id and filename and doc_type):
+            continue
+        dkey = f"doc:{doc_id}"
+        add_node(
+            {
+                "key": dkey,
+                "labels": ["Document"],
+                "props": {
+                    "id": doc_id,
+                    "filename": filename,
+                    "title": str(doc.get("title") or filename),
+                    "doc_type": doc_type,
+                    "category": str(doc.get("category") or ""),
+                    "summary": str(doc.get("summary") or ""),
+                    "stage": int(doc.get("stage", 3)),
+                    "timeline_stage": str(doc.get("timeline_stage") or ""),
+                    "authored_at": str(doc.get("authored_at") or ""),
+                },
+            }
+        )
+        doc_sheets: set[str] = set()
+        seen_assets: set[str] = set()
+        for raw_tag in doc.get("equipment_tags") or []:
+            tag = str(raw_tag).strip()
+            target_key = tag_to_key.get(tag)
+            if target_key and target_key not in seen_assets:
+                seen_assets.add(target_key)
+                rels.append({"type": "DOCUMENTS_ASSET", "from": dkey, "to": target_key})
+            if tag in tag_to_sheet:
+                doc_sheets.add(tag_to_sheet[tag])
+        for raw_sh in doc.get("pid_sheets") or []:
+            sh_val = str(raw_sh).strip()
+            if sh_val in valid_sheet_nums:
+                doc_sheets.add(sh_val)
+        for sh_num in sorted(doc_sheets):
+            rels.append({"type": "DOCUMENTS_SHEET", "from": dkey, "to": f"sheet:{sh_num}"})
 
     return {
         "nodes": nodes,

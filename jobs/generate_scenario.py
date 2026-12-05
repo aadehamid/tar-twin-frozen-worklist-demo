@@ -1,24 +1,25 @@
 #!/usr/bin/env python3
-"""Generate all Pearland Refinery A Unit 5A (510-series) deterministic structured scenario artifacts.
+"""Generate all Pearland Refinery A Unit 5A (510-series) deterministic TAR scenario artifacts.
 
 Usage:
     python3 jobs/generate_scenario.py --seed 20280510 --out data/scenario
 
-Note on hybrid data split (docs/decisions.md D18):
-- This deterministic Python generator owns ALL structured JSONs, pyDEXPI 2.0.1 XML sheets,
-  exercise fixtures, Master Blinds List CSV, and manifest.json.
-- AI-assisted authoring owns the non-deterministic visual and unstructured
-  artifacts (5 interactive ISA 5.1 P&ID SVGs, Outlook .eml emails, and engineering/inspection/
-  lookback PDFs), tracked separately in data/scenario/unstructured-manifest.json so re-running this
-  script never clobbers those authored assets.
+Note on upstream vs. scenario split (docs/decisions.md D18 and D21):
+- Upstream plant engineering assets (equipment-master.json, process-basis.json,
+  battery-limit-stream-map.json, DEXPI 2.0.1 XML sheets) and observable documents live
+  under data/upstream/unit5a-v1/, hashed by bundle_manifest.json.
+- This deterministic Python generator owns TAR-specific turnaround scenario JSONs
+  (scenario-config.json, plot-plan.json, isolation-envelopes.json, work-requests.json,
+  answer-key.json, clusters-and-duplicates.json, late-scope.json, exercise fixtures)
+  and data/scenario/manifest.json.
+- Interactive ISA 5.1 P&ID SVGs and documents/index.json stay under data/scenario/,
+  tracked separately in data/scenario/unstructured-manifest.json.
 """
 
 from __future__ import annotations
 
 import argparse
-import csv
 import hashlib
-import io
 import json
 import sys
 from collections import defaultdict
@@ -28,8 +29,6 @@ JOBS_DIR = Path(__file__).resolve().parent
 if str(JOBS_DIR) not in sys.path:
     sys.path.insert(0, str(JOBS_DIR))
 
-from scenario.dexpi_builder import generate_all_dexpi_sheets  # noqa: E402
-from scenario.physics import build_process_basis  # noqa: E402
 from scenario.plant_spec import (  # noqa: E402
     build_equipment_master_and_envelopes,
     build_plot_plan,
@@ -118,50 +117,25 @@ def _write_exercise_fixtures(out_dir: Path, work_requests_doc, clusters_dups_doc
     return written
 
 
-def _write_master_blinds_list(out_dir: Path, master, envelopes) -> Path:
-    docs_dir = out_dir / "documents"
-    docs_dir.mkdir(parents=True, exist_ok=True)
-    csv_path = docs_dir / "unit-5a-master-blinds-list.csv"
-    valve_by_tag = {v.tag: v for v in master.valves}
-    buf = io.StringIO()
-    writer = csv.writer(buf, lineterminator="\n")
-    writer.writerow(
-        [
-            "blind_tag",
-            "envelope_id",
-            "envelope_name",
-            "boundary_valve_tag",
-            "valve_type",
-            "parent_equipment",
-            "area",
-            "pid_sheet",
-            "functional_location",
-            "service_description",
-            "provenance",
-        ]
+def _validate_against_upstream_master(out_dir: Path, envelopes, answer_key) -> None:
+    upstream_master = out_dir.parent / "upstream" / "unit5a-v1" / "plant" / "equipment-master.json"
+    if not upstream_master.is_file():
+        return
+    raw = json.loads(upstream_master.read_text(encoding="utf-8"))
+    active_tags = (
+        {e["tag"] for e in raw.get("major_equipment", [])}
+        | {e["tag"] for e in raw.get("psvs", [])}
+        | {e["tag"] for e in raw.get("valves", [])}
+        | {e["tag"] for e in raw.get("instruments", [])}
+        | {e["line_number"] for e in raw.get("piping_segments", [])}
     )
-    seq = 1
     for env in envelopes.envelopes:
-        for vtag in env.boundary_valves:
-            v = valve_by_tag[vtag]
-            writer.writerow(
-                [
-                    f"BL-510-{seq:03d}",
-                    env.id,
-                    env.name,
-                    v.tag,
-                    v.valve_type,
-                    v.parent_equipment,
-                    v.area,
-                    v.sheet,
-                    v.functional_location,
-                    v.description,
-                    "SYNTHETIC",
-                ]
-            )
-            seq += 1
-    csv_path.write_text(buf.getvalue(), encoding="utf-8")
-    return csv_path
+        missing = sorted((set(env.equipment_tags) | set(env.boundary_valves)) - active_tags)
+        if missing:
+            raise ValueError(f"Envelope {env.id} references tags absent from upstream equipment-master.json: {missing}")
+    missing_ak = sorted({r.true_tag for r in answer_key.rows if r.true_tag != "none"} - active_tags)
+    if missing_ak:
+        raise ValueError(f"answer-key.json references tags absent from upstream equipment-master.json: {missing_ak}")
 
 
 def generate(seed: int, out_dir: Path) -> Path:
@@ -169,17 +143,15 @@ def generate(seed: int, out_dir: Path) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     scenario_config = build_scenario_config()
-    process_basis = build_process_basis()
     master, envelopes = build_equipment_master_and_envelopes()
     plot_plan = build_plot_plan()
     work_requests, answer_key, clusters_dups, late_scope = build_worklist_and_related(
         master, envelopes, seed=seed
     )
+    _validate_against_upstream_master(out_dir, envelopes, answer_key)
 
     json_artifacts = {
         "scenario-config.json": scenario_config,
-        "process-basis.json": process_basis,
-        "equipment-master.json": master,
         "plot-plan.json": plot_plan,
         "isolation-envelopes.json": envelopes,
         "work-requests.json": work_requests,
@@ -190,14 +162,12 @@ def generate(seed: int, out_dir: Path) -> Path:
     for rel, model in json_artifacts.items():
         _write_json(out_dir / rel, model)
 
-    dexpi_paths = generate_all_dexpi_sheets(out_dir / "dexpi")
     fixture_paths = _write_exercise_fixtures(out_dir, work_requests, clusters_dups)
-    blinds_csv = _write_master_blinds_list(out_dir, master, envelopes)
 
     file_hashes: dict[str, str] = {}
     for rel in sorted(json_artifacts):
         file_hashes[rel] = _sha256(out_dir / rel)
-    for p in sorted([*dexpi_paths, *fixture_paths, blinds_csv]):
+    for p in sorted(fixture_paths):
         rel = p.relative_to(out_dir).as_posix()
         file_hashes[rel] = _sha256(p)
 

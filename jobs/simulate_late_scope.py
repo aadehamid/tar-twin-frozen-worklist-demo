@@ -105,7 +105,9 @@ def run_late_scope_simulation(
         cr["request_id"] for cr in existing_by_cid.values() if cr.get("change_type") == "delete" and cr.get("request_id")
     }
 
-    master = json.loads((scenario_dir / "equipment-master.json").read_text(encoding="utf-8"))
+    upstream_master = scenario_dir.resolve().parent / "upstream" / "unit5a-v1" / "plant" / "equipment-master.json"
+    master_path = upstream_master if upstream_master.is_file() else (scenario_dir / "equipment-master.json")
+    master = json.loads(master_path.read_text(encoding="utf-8"))
     area_by_tag = {e["tag"]: e["area"] for e in master["major_equipment"]}
 
     adds_approved = 0

@@ -616,8 +616,12 @@ def test_dynamic_clusters_computed_without_answer_key_and_include_new_requests(t
     # 1. Copy only plant geometry/envelopes/equipment into a temp scenario_dir with NO clusters-and-duplicates.json
     no_key_dir = tmp_path / "scenario_no_key"
     no_key_dir.mkdir()
-    for fname in ("isolation-envelopes.json", "plot-plan.json", "equipment-master.json"):
+    for fname in ("isolation-envelopes.json", "plot-plan.json"):
         shutil.copy2(SCENARIO_DIR / fname, no_key_dir / fname)
+    shutil.copy2(
+        REPO_ROOT / "data" / "upstream" / "unit5a-v1" / "plant" / "equipment-master.json",
+        no_key_dir / "equipment-master.json",
+    )
     assert not (no_key_dir / "clusters-and-duplicates.json").exists()
 
     # Sync 200 live work requests through the real pipeline
@@ -824,6 +828,7 @@ def test_debrief_missed_clusters_use_physical_geometry_and_scenario_craft_rates(
 
     custom_dir = tmp_path / "scenario_custom_rates"
     shutil.copytree(SCENARIO_DIR, custom_dir)
+    shutil.copytree(REPO_ROOT / "data" / "upstream", tmp_path / "upstream")
 
     # Override craft rates in work-requests.json and drop all requests so every planted cluster is scored as missed
     wr_path = custom_dir / "work-requests.json"
@@ -912,8 +917,11 @@ def test_scaffold_across_tags_one_job_each_and_elevation_band(tmp_path: Path):
     #    |6.0 - 2.0| = 4.0 m > 3.0 m -> MUST NOT merge; lowering A-5101 to el=5.0 m (|5.0 - 2.0| = 3.0 m) -> MUST merge.
     elev_dir = tmp_path / "elev_band"
     elev_dir.mkdir()
-    for fname in ("isolation-envelopes.json", "equipment-master.json"):
-        shutil.copy2(SCENARIO_DIR / fname, elev_dir / fname)
+    shutil.copy2(SCENARIO_DIR / "isolation-envelopes.json", elev_dir / "isolation-envelopes.json")
+    shutil.copy2(
+        REPO_ROOT / "data" / "upstream" / "unit5a-v1" / "plant" / "equipment-master.json",
+        elev_dir / "equipment-master.json",
+    )
     pp_doc = json.loads((SCENARIO_DIR / "plot-plan.json").read_text(encoding="utf-8"))
     for eq in pp_doc["equipment"]:
         if eq["tag"] == "A-5101":
@@ -1000,6 +1008,8 @@ def test_debrief_seeded_superset_matching_and_no_double_credit(tmp_path: Path):
     #    ONE dynamically computed cluster CL-SCAF-510-B-R-5101 ({R-5101, R-5102}) -> MUST credit 1,440 h ONCE, not 2,880 h.
     adv_dir = tmp_path / "scenario_adv_dedupe"
     shutil.copytree(SCENARIO_DIR, adv_dir)
+    if not (tmp_path / "upstream").exists():
+        shutil.copytree(REPO_ROOT / "data" / "upstream", tmp_path / "upstream")
     cd_path = adv_dir / "clusters-and-duplicates.json"
     cd_doc = json.loads(cd_path.read_text(encoding="utf-8"))
     cd_doc["isolation_clusters"] = []

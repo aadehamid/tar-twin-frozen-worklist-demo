@@ -15,6 +15,7 @@ from twin.asset_context import SYNTHETIC_TEMPORARY_REPAIRS
 from twin.clients import CmmsClient, ImpactWebClient
 from twin.clusters import compute_clusters_and_duplicates, evaluate_cut_line
 from twin.matcher import ALLOWED_WORK_TYPE_LABELS, AiClientConfig, MatchingPipeline, ai_cache_stats
+from twin.upstream_paths import resolve_equipment_master_path, resolve_process_basis_path
 
 
 class ExerciseSyncState:
@@ -72,7 +73,7 @@ class SyncEngine:
         self._scenario_config: dict[str, Any] = (
             json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.is_file() else {}
         )
-        pb_path = scenario_dir / "process-basis.json"
+        pb_path = resolve_process_basis_path(scenario_dir)
         self._process_basis: dict[str, Any] = (
             json.loads(pb_path.read_text(encoding="utf-8")) if pb_path.is_file() else {}
         )
@@ -100,7 +101,7 @@ class SyncEngine:
         return self._pipeline
 
     def _fallback_cmms_from_scenario(self) -> list[dict[str, Any]]:
-        master = json.loads((self.scenario_dir / "equipment-master.json").read_text(encoding="utf-8"))
+        master = json.loads(resolve_equipment_master_path(self.scenario_dir).read_text(encoding="utf-8"))
         unit_id = str(self._scenario_config.get("unit_id", "5A"))
         rows: list[dict[str, Any]] = []
         for eq in master["major_equipment"]:
@@ -1157,7 +1158,7 @@ class SyncEngine:
             cd_path = self.scenario_dir / "clusters-and-duplicates.json"
             planted = json.loads(cd_path.read_text(encoding="utf-8")) if cd_path.is_file() else {}
             plot_doc = json.loads((self.scenario_dir / "plot-plan.json").read_text(encoding="utf-8"))
-            eq_doc = json.loads((self.scenario_dir / "equipment-master.json").read_text(encoding="utf-8"))
+            eq_doc = json.loads(resolve_equipment_master_path(self.scenario_dir).read_text(encoding="utf-8"))
             env_doc = json.loads((self.scenario_dir / "isolation-envelopes.json").read_text(encoding="utf-8"))
             pos_by_tag = {str(e["tag"]): e for e in plot_doc.get("equipment", [])}
             eq_by_tag = {str(e["tag"]): e for e in eq_doc.get("major_equipment", [])}

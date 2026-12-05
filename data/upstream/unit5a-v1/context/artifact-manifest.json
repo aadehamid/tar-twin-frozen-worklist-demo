@@ -1,0 +1,326 @@
+[
+  {
+    "access_tier": "observable",
+    "artifact_id": "DOC-PDF-04",
+    "artifact_type": "turnaround_lookback_report",
+    "byte_size": 257135,
+    "created_at": "2025-05-15T14:00:00Z",
+    "media_type": "application/pdf",
+    "schema_version": "1.0.0",
+    "sha256": "d62ca179191ba2e3b5033154ebc96c968c40f5acce6d83bf41f216ff96302a9b",
+    "source_classification": "synthetic",
+    "synthetic_provenance": {
+      "generator_version": "ppc-unit5a-v1.0.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028",
+      "seed": 20261204
+    },
+    "uri": "r2://pearland-petroleum-corp/raw/documents/unit5a_tar/v1.0.0/lookback-2025-unit5a-phase7.pdf"
+  },
+  {
+    "access_tier": "observable",
+    "artifact_id": "ART-U5A-01-REL",
+    "artifact_type": "reliability_aging_report",
+    "byte_size": 38138,
+    "created_at": "2026-05-15T14:00:00Z",
+    "media_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "schema_version": "1.0.0",
+    "sha256": "a0c591f9dc13453228fc090eb0ea529876e84c2a9c73b684a7fc4062ee48abd8",
+    "source_classification": "synthetic",
+    "synthetic_provenance": {
+      "generator_version": "ppc018-unstructured-corpus-v1.1.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028-PREP",
+      "seed": 20260615
+    },
+    "uri": "r2://pearland-petroleum-corp/raw/documents/ppc018/v1.0.0/u5a_tar_may/art-u5a-01-rel.docx"
+  },
+  {
+    "access_tier": "observable",
+    "artifact_id": "ART-U5A-02-PLOTLY",
+    "artifact_type": "frozen_plotly_report_snapshot",
+    "byte_size": 4828048,
+    "created_at": "2026-05-18T15:00:00Z",
+    "media_type": "text/html",
+    "schema_version": "1.0.0",
+    "sha256": "2541f4f26b874b8bc17af9dfe015c9e1016f336f9a04917f655666d8ea8b533e",
+    "source_classification": "synthetic",
+    "synthetic_provenance": {
+      "generator_version": "ppc018-unstructured-corpus-v1.1.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028-PREP",
+      "seed": 20260615
+    },
+    "uri": "r2://pearland-petroleum-corp/raw/documents/ppc018/v1.0.0/u5a_tar_may/art-u5a-02-plotly.html"
+  },
+  {
+    "access_tier": "observable",
+    "artifact_id": "ART-U5A-03-XLSX",
+    "artifact_type": "turnaround_economics_workbook",
+    "byte_size": 7821,
+    "created_at": "2026-05-20T16:00:00Z",
+    "media_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "schema_version": "1.0.0",
+    "sha256": "fba678795327b5daa34ca7ddc1662c1ee5057cf663ddbfa8767d1a855ad5a979",
+    "source_classification": "synthetic",
+    "synthetic_provenance": {
+      "generator_version": "ppc018-unstructured-corpus-v1.1.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028-PREP",
+      "seed": 20260615
+    },
+    "uri": "r2://pearland-petroleum-corp/raw/documents/ppc018/v1.0.0/u5a_tar_may/art-u5a-03-xlsx.xlsx"
+  },
+  {
+    "access_tier": "observable",
+    "artifact_id": "ART-U5A-04-DECK",
+    "artifact_type": "turnaround_scope_deck",
+    "byte_size": 44311,
+    "created_at": "2026-05-25T15:00:00Z",
+    "media_type": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "schema_version": "1.0.0",
+    "sha256": "c4530463e94a59f088bece157e3f64f2854c3115b1dc945c44ff0462fbf226ac",
+    "source_classification": "synthetic",
+    "synthetic_provenance": {
+      "generator_version": "ppc018-unstructured-corpus-v1.1.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028-PREP",
+      "seed": 20260615
+    },
+    "uri": "r2://pearland-petroleum-corp/raw/documents/ppc018/v1.0.0/u5a_tar_may/art-u5a-04-deck.pptx"
+  },
+  {
+    "access_tier": "observable",
+    "artifact_id": "ART-U5A-05-VTT",
+    "artifact_type": "meeting_transcript",
+    "byte_size": 2253,
+    "created_at": "2026-05-27T16:00:00Z",
+    "media_type": "text/vtt",
+    "schema_version": "1.0.0",
+    "sha256": "3c6b9b9b5ed3fc2911bc45dc602f0311c612cab86f353afce49e7efdadd98af5",
+    "source_classification": "synthetic",
+    "synthetic_provenance": {
+      "generator_version": "ppc018-unstructured-corpus-v1.1.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028-PREP",
+      "seed": 20260615
+    },
+    "uri": "r2://pearland-petroleum-corp/raw/messages/ppc018/v1.0.0/u5a_tar_may/art-u5a-05-vtt.vtt"
+  },
+  {
+    "access_tier": "observable",
+    "artifact_id": "ART-U5A-06-EML",
+    "artifact_type": "email_thread",
+    "byte_size": 3511,
+    "created_at": "2026-05-29T14:30:00Z",
+    "media_type": "message/rfc822",
+    "schema_version": "1.0.0",
+    "sha256": "a7988b7af3c73211f68c06b68a38be54d0d2a534c7ae4acd25ecba360a171087",
+    "source_classification": "synthetic",
+    "synthetic_provenance": {
+      "generator_version": "ppc018-unstructured-corpus-v1.1.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028-PREP",
+      "seed": 20260615
+    },
+    "uri": "r2://pearland-petroleum-corp/raw/messages/ppc018/v1.0.0/u5a_tar_may/art-u5a-06-eml.eml"
+  },
+  {
+    "access_tier": "observable",
+    "artifact_id": "ART-U5A-07-PDF",
+    "artifact_type": "executive_brief",
+    "byte_size": 5049,
+    "created_at": "2026-06-05T15:00:00Z",
+    "media_type": "application/pdf",
+    "schema_version": "1.0.0",
+    "sha256": "53e4b6dd7155124ee5dcf6382b3cc99610661b6ff5978cc50f721bbaa0dcc45f",
+    "source_classification": "synthetic",
+    "synthetic_provenance": {
+      "generator_version": "ppc018-unstructured-corpus-v1.1.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028-PREP",
+      "seed": 20260615
+    },
+    "uri": "r2://pearland-petroleum-corp/raw/documents/ppc018/v1.0.0/u5a_tar_jun/art-u5a-07-pdf.pdf"
+  },
+  {
+    "access_tier": "observable",
+    "artifact_id": "ART-U5A-08-OTJSON",
+    "artifact_type": "historian_baseline_summary",
+    "byte_size": 3804,
+    "created_at": "2026-06-08T12:00:00Z",
+    "media_type": "application/json",
+    "schema_version": "1.0.0",
+    "sha256": "c608d157f75016c9669ceb0f2d06001b55fa9adc0bde44bbea521ec58fe540b9",
+    "source_classification": "synthetic",
+    "synthetic_provenance": {
+      "generator_version": "ppc018-unstructured-corpus-v1.1.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028-PREP",
+      "seed": 20260615
+    },
+    "uri": "r2://pearland-petroleum-corp/raw/documents/ppc018/v1.0.0/u5a_tar_jun/art-u5a-08-otjson.json"
+  },
+  {
+    "access_tier": "observable",
+    "artifact_id": "DOC-PDF-01",
+    "artifact_type": "catalyst_eor_engineering_memo",
+    "byte_size": 241170,
+    "created_at": "2027-09-17T14:00:00Z",
+    "media_type": "application/pdf",
+    "schema_version": "1.0.0",
+    "sha256": "7f424e57a609e9ada05919d63c9ed9ac36f3eea3e0fb1ae4dd6111b534e38ab3",
+    "source_classification": "synthetic",
+    "synthetic_provenance": {
+      "generator_version": "ppc-unit5a-v1.0.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028",
+      "seed": 20261204
+    },
+    "uri": "r2://pearland-petroleum-corp/raw/documents/unit5a_tar/v1.0.0/memo-wm3-catalyst-eor-r5101-r5102.pdf"
+  },
+  {
+    "access_tier": "observable",
+    "artifact_id": "DOC-PDF-02",
+    "artifact_type": "exchanger_fouling_assessment",
+    "byte_size": 254857,
+    "created_at": "2027-09-17T15:30:00Z",
+    "media_type": "application/pdf",
+    "schema_version": "1.0.0",
+    "sha256": "f1614e55a7bdde2eb5bda89dc1cb942953cbd25ce714ea6db24a463ed6770a9b",
+    "source_classification": "synthetic",
+    "synthetic_provenance": {
+      "generator_version": "ppc-unit5a-v1.0.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028",
+      "seed": 20261204
+    },
+    "uri": "r2://pearland-petroleum-corp/raw/documents/unit5a_tar/v1.0.0/report-e5101-exchanger-fouling-ep.pdf"
+  },
+  {
+    "access_tier": "observable",
+    "artifact_id": "DOC-PDF-03",
+    "artifact_type": "rbi_inspection_brief",
+    "byte_size": 239975,
+    "created_at": "2027-09-17T16:00:00Z",
+    "media_type": "application/pdf",
+    "schema_version": "1.0.0",
+    "sha256": "522284ba08e85ab7272689a4aa99eb0899c402446b45874efcad6a4bf2e93a52",
+    "source_classification": "synthetic",
+    "synthetic_provenance": {
+      "generator_version": "ppc-unit5a-v1.0.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028",
+      "seed": 20261204
+    },
+    "uri": "r2://pearland-petroleum-corp/raw/documents/unit5a_tar/v1.0.0/brief-api510-inspection-d5102-a5101-c5102.pdf"
+  },
+  {
+    "access_tier": "observable",
+    "artifact_id": "DOC-EML-04",
+    "artifact_type": "capital_gate_hold_email",
+    "byte_size": 2080,
+    "created_at": "2027-10-11T14:18:00Z",
+    "media_type": "message/rfc822",
+    "schema_version": "1.0.0",
+    "sha256": "0c348d8753588783ea0516a13686241c9d14a0ed61b3dbfb5804a3a260cf9243",
+    "source_classification": "synthetic",
+    "synthetic_provenance": {
+      "generator_version": "ppc-unit5a-v1.0.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028",
+      "seed": 20261204
+    },
+    "uri": "r2://pearland-petroleum-corp/raw/documents/unit5a_tar/v1.0.0/email-04-d5102-late-capital-missing-ifc.eml"
+  },
+  {
+    "access_tier": "observable",
+    "artifact_id": "DOC-PDF-05",
+    "artifact_type": "drb_scope_challenge_minutes",
+    "byte_size": 276812,
+    "created_at": "2027-11-05T18:00:00Z",
+    "media_type": "application/pdf",
+    "schema_version": "1.0.0",
+    "sha256": "177d339f98c35a5c245a245deb1639f148c6222b86f5a57d5a345955b096963d",
+    "source_classification": "synthetic",
+    "synthetic_provenance": {
+      "generator_version": "ppc-unit5a-v1.0.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028",
+      "seed": 20261204
+    },
+    "uri": "r2://pearland-petroleum-corp/raw/documents/unit5a_tar/v1.0.0/minutes-drb-scope-challenge-tar5a.pdf"
+  },
+  {
+    "access_tier": "observable",
+    "artifact_id": "DOC-EML-03",
+    "artifact_type": "drb_downtime_rejection_email",
+    "byte_size": 2768,
+    "created_at": "2027-11-08T16:26:00Z",
+    "media_type": "message/rfc822",
+    "schema_version": "1.0.0",
+    "sha256": "5c5d78a15aa3648832d070835fc2959375abfe097b705ab5f7c31418cd017855",
+    "source_classification": "synthetic",
+    "synthetic_provenance": {
+      "generator_version": "ppc-unit5a-v1.0.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028",
+      "seed": 20261204
+    },
+    "uri": "r2://pearland-petroleum-corp/raw/documents/unit5a_tar/v1.0.0/email-03-online-executable-downtime-reject.eml"
+  },
+  {
+    "access_tier": "observable",
+    "artifact_id": "DOC-CSV-01",
+    "artifact_type": "master_blinds_isolation_register",
+    "byte_size": 16520,
+    "created_at": "2027-11-15T15:00:00Z",
+    "media_type": "text/csv",
+    "schema_version": "1.0.0",
+    "sha256": "36d7ebd652259e6ff30b6698de8310cc3f92ca9a21ff63b8d377fb354230c875",
+    "source_classification": "synthetic",
+    "synthetic_provenance": {
+      "generator_version": "ppc-unit5a-v1.0.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028",
+      "seed": 20261204
+    },
+    "uri": "r2://pearland-petroleum-corp/raw/documents/unit5a_tar/v1.0.0/unit-5a-master-blinds-list.csv"
+  },
+  {
+    "access_tier": "observable",
+    "artifact_id": "DOC-EML-02",
+    "artifact_type": "late_discovery_scope_email",
+    "byte_size": 1788,
+    "created_at": "2028-02-15T14:42:00Z",
+    "media_type": "message/rfc822",
+    "schema_version": "1.0.0",
+    "sha256": "ffc21370c58eaf9330669781184dae91bc6a84ed0c4d0e3a6fceb4c3a3618a77",
+    "source_classification": "synthetic",
+    "synthetic_provenance": {
+      "generator_version": "ppc-unit5a-v1.0.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028",
+      "seed": 20261204
+    },
+    "uri": "r2://pearland-petroleum-corp/raw/documents/unit5a_tar/v1.0.0/email-02-k5101-dry-gas-seal-late-add.eml"
+  },
+  {
+    "access_tier": "observable",
+    "artifact_id": "DOC-EML-01",
+    "artifact_type": "post_freeze_change_request_email",
+    "byte_size": 1925,
+    "created_at": "2028-03-27T19:05:00Z",
+    "media_type": "message/rfc822",
+    "schema_version": "1.0.0",
+    "sha256": "3c1a5c4d3a3793c09cd23d367ba30876bfa993f1eb7f5be2f647834dd17a119e",
+    "source_classification": "synthetic",
+    "synthetic_provenance": {
+      "generator_version": "ppc-unit5a-v1.0.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028",
+      "seed": 20261204
+    },
+    "uri": "r2://pearland-petroleum-corp/raw/documents/unit5a_tar/v1.0.0/email-01-c5101-nozzle-n3-late-add.eml"
+  }
+]

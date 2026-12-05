@@ -48,7 +48,15 @@ def _load_dexpi_topology(dexpi_dir: Path) -> tuple[dict[str, list[dict]], list[d
 
         for obj in objs:
             cname = type(obj).__name__
-            if hasattr(obj, "tagName") and obj.tagName:
+            if cname == "SpringLoadedAngleGlobeSafetyValve":
+                ptag = str(getattr(obj, "positionNumber", "") or "")
+                if ptag:
+                    item_key[id(obj)] = f"psv:{ptag}"
+            elif cname == "ProcessInstrumentationFunction":
+                itag = str(getattr(obj, "processInstrumentationFunctions", "") or "")
+                if itag:
+                    item_key[id(obj)] = f"inst:{itag}"
+            elif hasattr(obj, "tagName") and obj.tagName:
                 tag = obj.tagName
                 item_key[id(obj)] = f"eq:{tag}"
                 for nz in getattr(obj, "nozzles", None) or []:
@@ -111,12 +119,15 @@ def _load_dexpi_topology(dexpi_dir: Path) -> tuple[dict[str, list[dict]], list[d
 
 
 def build_scenario_graph(scenario_dir: Path) -> dict:
-    master = json.loads((scenario_dir / "equipment-master.json").read_text(encoding="utf-8"))
+    upstream_plant = scenario_dir.resolve().parent / "upstream" / "unit5a-v1" / "plant"
+    master_path = upstream_plant / "equipment-master.json" if (upstream_plant / "equipment-master.json").is_file() else (scenario_dir / "equipment-master.json")
+    dexpi_dir = upstream_plant / "dexpi" if (upstream_plant / "dexpi").is_dir() else (scenario_dir / "dexpi")
+    master = json.loads(master_path.read_text(encoding="utf-8"))
     plot = json.loads((scenario_dir / "plot-plan.json").read_text(encoding="utf-8"))
     envs = json.loads((scenario_dir / "isolation-envelopes.json").read_text(encoding="utf-8"))
     wl = json.loads((scenario_dir / "work-requests.json").read_text(encoding="utf-8"))
     ak = json.loads((scenario_dir / "answer-key.json").read_text(encoding="utf-8"))
-    nozzles_by_eq, opc_records, pipe_edges = _load_dexpi_topology(scenario_dir / "dexpi")
+    nozzles_by_eq, opc_records, pipe_edges = _load_dexpi_topology(dexpi_dir)
 
     nodes: list[dict] = []
     rels: list[dict] = []

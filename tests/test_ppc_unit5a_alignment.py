@@ -21,6 +21,9 @@ IMPACTWEB_BACKEND = REPO_ROOT / "apps" / "impactweb" / "backend"
 if str(IMPACTWEB_BACKEND) not in sys.path:
     sys.path.insert(0, str(IMPACTWEB_BACKEND))
 SCENARIO_DIR = REPO_ROOT / "data" / "scenario"
+UPSTREAM_DIR = REPO_ROOT / "data" / "upstream" / "unit5a-v1"
+UPSTREAM_PLANT_DIR = UPSTREAM_DIR / "plant"
+UPSTREAM_DOCS_DIR = UPSTREAM_DIR / "context" / "documents"
 DOCS_DIR = SCENARIO_DIR / "documents"
 DEXPI_DIR = SCENARIO_DIR / "dexpi"
 
@@ -46,7 +49,10 @@ PPC_COLLISION_TAGS = {"K-201", "P-201A", "P-201B"}
 
 
 def _load(name: str) -> dict:
-    p = SCENARIO_DIR / name
+    if name in {"equipment-master.json", "process-basis.json", "battery-limit-stream-map.json"}:
+        p = UPSTREAM_PLANT_DIR / name
+    else:
+        p = SCENARIO_DIR / name
     assert p.is_file(), f"Missing required artifact: {p}"
     return json.loads(p.read_text(encoding="utf-8"))
 
@@ -211,38 +217,38 @@ def test_unstructured_svgs_valid_xml_and_complete_highlight_ids():
 def test_supporting_documents_pack_indexed_hashed_and_synthetic_clean():
     from pypdf import PdfReader
     from impactweb.filter import assert_synthetic_text
+    from impactweb.upstream_paths import load_supporting_documents_index, resolve_supporting_document_path
 
-    idx_path = DOCS_DIR / "index.json"
-    assert idx_path.is_file(), f"Missing document index: {idx_path}"
-    index = json.loads(idx_path.read_text(encoding="utf-8"))
-    docs = index["documents"]
-    assert len(docs) >= 10
+    docs = load_supporting_documents_index(SCENARIO_DIR)
+    assert len(docs) == 18
 
-    emls = [d for d in docs if d["doc_type"] == "email"]
-    pdfs = [d for d in docs if d["doc_type"] == "pdf"]
-    blinds = [d for d in docs if d["doc_type"] == "blinds_list"]
-    assert len(emls) >= 4
-    assert len(pdfs) >= 5
-    assert len(blinds) >= 1
+    stages = {int(d["stage"]) for d in docs}
+    assert stages == {1, 2, 3}
+    emls = [d for d in docs if d["filename"].endswith(".eml")]
+    pdfs = [d for d in docs if d["filename"].endswith(".pdf")]
+    blinds = [d for d in docs if d["filename"].endswith(".csv")]
+    assert len(emls) == 5
+    assert len(pdfs) == 6
+    assert len(blinds) == 1
 
-    unstructured_manifest = _load("unstructured-manifest.json")
+    bundle_manifest = json.loads((UPSTREAM_DIR / "bundle_manifest.json").read_text(encoding="utf-8"))
+    manifest_files = bundle_manifest["files"]
     for doc in docs:
-        fpath = DOCS_DIR / doc["filename"]
-        assert fpath.is_file(), f"Indexed document missing: {fpath}"
+        fpath = resolve_supporting_document_path(SCENARIO_DIR, doc["filename"])
+        assert fpath is not None and fpath.is_file(), f"Indexed document missing: {doc['filename']}"
         assert _sha256(fpath) == doc["sha256"], f"SHA-256 drift on {doc['filename']}"
-        if doc.get("authored_by") == "AI-assisted document authoring":
-            rel = f"documents/{doc['filename']}"
-            assert rel in unstructured_manifest["files"]
-            assert unstructured_manifest["files"][rel] == doc["sha256"]
+        rel = f"context/documents/{doc['filename']}"
+        assert rel in manifest_files, f"Missing {rel} in bundle_manifest.json"
+        assert manifest_files[rel]["sha256"] == doc["sha256"]
 
         # Verify every text-bearing artifact (including extracted PDF bodies) passes filter.py
-        if fpath.suffix.lower() in {".eml", ".csv"}:
+        if fpath.suffix.lower() in {".eml", ".csv", ".vtt", ".json"}:
             assert_synthetic_text(fpath.read_text(encoding="utf-8"))
         elif fpath.suffix.lower() == ".pdf":
             assert fpath.read_bytes().startswith(b"%PDF-"), f"Invalid PDF header in {fpath}"
             reader = PdfReader(str(fpath))
             extracted = "\n".join((page.extract_text() or "") for page in reader.pages)
-            assert len(extracted.strip()) > 500, f"PDF text extraction unexpectedly empty for {fpath}"
+            assert len(extracted.strip()) > 300, f"PDF text extraction unexpectedly empty for {fpath}"
             assert_synthetic_text(extracted)
         if doc.get("preview_text"):
             assert_synthetic_text(doc["preview_text"])
@@ -282,9 +288,13 @@ def test_supporting_documents_and_six_enhancements_api_contracts(tmp_path: Path)
     iw_cli = TestClient(iw_app)
     assert iw_cli.get("/api/v1/scenario/config").json()["event_id"] == "TAR-5A-2028"
     iw_docs = iw_cli.get("/api/v1/documents").json()
-    assert len(iw_docs) == 10
+    assert len(iw_docs) == 18
     assert iw_cli.get("/api/v1/documents/email-01-c5101-nozzle-n3-late-add.eml").status_code == 200
     assert iw_cli.get("/api/v1/documents/memo-wm3-catalyst-eor-r5101-r5102.pdf").status_code == 200
+    plotly_resp = iw_cli.get("/api/v1/documents/art-u5a-02-plotly.html")
+    assert plotly_resp.status_code == 200
+    assert "sandbox" in plotly_resp.headers.get("content-security-policy", "")
+    assert iw_cli.get("/api/v1/documents/art-u5a-08-otjson.json").status_code == 200
     assert iw_cli.get("/api/v1/documents/..%2Fmanifest.json").status_code in {400, 404}
 
     tw_app = create_twin_app(

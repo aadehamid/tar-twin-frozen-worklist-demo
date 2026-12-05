@@ -1,0 +1,28 @@
+WEBVTT
+
+NOTE Pearland Petroleum Corp (SYNTHETIC/DERIVED) Meeting Transcript | ART-U5A-05-VTT | Unit 5A Turnaround Steering Committee Call Transcript
+NOTE As-Of Cutoff: 2026-05-27T16:00:00Z | World Digest: 461e7ba667d0f8cb
+
+1
+00:00:00.000 --> 00:00:35.000
+<v Victor Solis (Refinery Operations Manager)>Victor Solis chairs the Unit 5A turnaround steering discussion around the 371.15 C M11 WABT, the 385.0 C EOR reference, and the remaining 13.85 C margin. The committee reviews the $1,979,059.40/day outage margin delta and 67,800 bpd proxy ULSD reduction while keeping the scope-freeze discussion tied to DEC-PPC-M11.
+
+2
+00:00:40.000 --> 00:01:25.000
+<v Victor Solis (Refinery Operations Manager)>Rachel, keep DEC-PPC-M11 focused on the scope we can support. We have an M11 WABT of 371.15 C against the 385.0 C EOR reference, or 13.85 C of stated margin. Is that the technical basis for the reload discussion?
+
+3
+00:01:30.000 --> 00:02:15.000
+<v Rachel Alvarez (VCO CI Manager)>Yes. The basis also carries the 335.0 C SOR reference and aging at 1.8 C per 1,000 hours. We have not established a catalyst lot, reload quantity, or outage duration in this scope basis.
+
+4
+00:02:20.000 --> 00:03:05.000
+<v Victor Solis (Refinery Operations Manager)>The economics require discipline. Baseline margin is $2,386,299.87/day with 85,000 bpd of ULSD capability, while the outage proxy is $407,240.47/day with 17,200 bpd. That is the stated $1,979,059.40/day and 67,800 bpd delta, not an actual outage result.
+
+5
+00:03:10.000 --> 00:03:55.000
+<v Rachel Alvarez (VCO CI Manager)>Understood. I will carry REFA.DHT.FI_5101.PV and the TK-301 and TK-302 interfaces into the closure checks. The 385.0 C case remains the proxy reference, and the open reload details will stay visible rather than being assumed.
+
+6
+00:04:00.000 --> 00:04:40.000
+<v Victor Solis (Refinery Operations Manager)>For the record as of 2026-05-27T16:00:00Z, figures confirmed: case: Refinery A Baseline LP, margin_usd_per_day: 2,386,299.87, ulsd_cap_bpd: 85,000.00, wabt_c: 371.15 ; case: Unit 5A Outage ULSD-Cap Proxy, margin_usd_per_day: 407,240.47, ulsd_cap_bpd: 17,200.00, wabt_c: 385 ; case: Daily Outage Margin Delta, margin_usd_per_day: 1,979,059.40, ulsd_cap_bpd: 67,800.00, wabt_c: 13.85

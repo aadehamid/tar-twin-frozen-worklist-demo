@@ -95,7 +95,7 @@ INSTRUCTION_PATTERNS: list[re.Pattern[str]] = [
 # Regex capturing optional unit prefix (200-, 300-, etc.) and tag shapes (clean, no-dash, spaced, hyphenated suffix)
 TAG_TOKEN_RE = re.compile(
     r"(?<![A-Z0-9])(?:(?P<unit>[1-9]\d{2})\s*[-\s]\s*)?"
-    r"(?P<prefix>PSV|FL|KT|HV|XV|FV|LV|PV|PT|TT|FT|LT|AT|D|P|R|E|H|A|C|K)"
+    r"(?P<prefix>PSV|AIC|FL|KT|HV|XV|FV|LV|PV|PT|TT|FT|FI|LT|AT|AI|D|P|R|E|H|A|C|K)"
     r"(?:\s*-\s*|\s+)?"
     r"(?P<num>\d{3,4})"
     r"(?:(?:\s*-\s*|\s+)?(?P<suf>[A-Z])(?![A-Z0-9]))?"
@@ -742,7 +742,14 @@ class MatchingPipeline:
             if not check_compatibility(work_type_label, row):
                 continue
             facts_txt = " ".join(txt for _, txt in self.facts_by_tag.get(tag, []))
-            target_str = f"{tag} {row.get('description', '')} {row.get('area', '')} {facts_txt}".upper()
+            # Every candidate in active_u5a_tags already belongs to Unit 5A; strip redundant
+            # "UNIT 5A" boilerplate from target_str so descriptions naming the unit do not
+            # spuriously outrank major equipment on generic "unit 5A general" requests.
+            target_str = re.sub(
+                r"\bUNIT\s+5A\b",
+                "",
+                f"{tag} {row.get('description', '')} {row.get('area', '')} {facts_txt}".upper(),
+            )
             base_score = 0.65 * fuzz.token_set_ratio(normalized, target_str) + 0.35 * fuzz.partial_ratio(query_text[:160], target_str)
             if area and row.get("area") == area:
                 base_score += 8.0

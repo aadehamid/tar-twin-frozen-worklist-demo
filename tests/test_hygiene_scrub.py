@@ -70,6 +70,7 @@ def _iter_checked_text_files() -> list[Path]:
         (REPO_ROOT / "apps" / "impactweb" / "frontend" / "src", ("*.ts", "*.tsx", "*.html")),
         (REPO_ROOT / "apps" / "twin" / "frontend" / "src", ("*.ts", "*.tsx", "*.html")),
         (REPO_ROOT / "data" / "scenario", ("*.json", "*.eml", "*.csv", "*.svg")),
+        (REPO_ROOT / "data" / "upstream" / "unit5a-v1", ("*.json", "*.yaml", "*.xml", "*.eml", "*.csv", "*.vtt", "*.html")),
         (REPO_ROOT / "jobs", ("*.py",)),
         (REPO_ROOT / "spikes", ("*.py", "*.json", "*.md", "*.mjs", "*.js", "*.cypher", "*.ttl", "*.xml", "*.txt")),
         (REPO_ROOT / "scripts", ("*.py", "*.sh")),
@@ -135,13 +136,19 @@ def test_no_personal_links_dropbox_or_ai_model_names_across_repo() -> None:
         if hits:
             failures.append(f"{path.relative_to(REPO_ROOT)} (visitor copy): {', '.join(hits)}")
 
-    # Also verify extracted PDF text in data/scenario/documents/
-    for pdf_path in sorted((REPO_ROOT / "data" / "scenario" / "documents").glob("*.pdf")):
-        reader = PdfReader(str(pdf_path))
-        extracted = "\n".join((page.extract_text() or "") for page in reader.pages)
-        hits = _scan_text(extracted, rules=all_rules)
-        if hits:
-            failures.append(f"{pdf_path.relative_to(REPO_ROOT)} (PDF text): {', '.join(hits)}")
+    # Also verify extracted PDF text in vendored data/upstream/unit5a-v1/context/documents/
+    for pdf_dir in (
+        REPO_ROOT / "data" / "scenario" / "documents",
+        REPO_ROOT / "data" / "upstream" / "unit5a-v1" / "context" / "documents",
+    ):
+        if not pdf_dir.is_dir():
+            continue
+        for pdf_path in sorted(pdf_dir.glob("*.pdf")):
+            reader = PdfReader(str(pdf_path))
+            extracted = "\n".join((page.extract_text() or "") for page in reader.pages)
+            hits = _scan_text(extracted, rules=all_rules)
+            if hits:
+                failures.append(f"{pdf_path.relative_to(REPO_ROOT)} (PDF text): {', '.join(hits)}")
 
     # Verify compiled frontend bundles have no leaked UI model/vendor strings (when built on disk)
     for dist_dir in (

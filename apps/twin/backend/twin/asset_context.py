@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from twin.plant_loader import parse_dexpi_sheets
+from twin.upstream_paths import resolve_dexpi_svg_dir, resolve_dexpi_xml_dir
 
 # 100% synthetic Unit 5A Phase 7 lookback temporary repairs installed between TAR-5A-2025 and TAR-5A-2028.
 SYNTHETIC_TEMPORARY_REPAIRS: list[dict[str, Any]] = [
@@ -177,10 +178,10 @@ NORMS_BY_CLASS: dict[str, list[dict[str, Any]]] = {
 
 def build_equipment_adjacency(scenario_dir: Path) -> dict[str, dict[str, list[dict[str, str]]]]:
     """Trace directed DEXPI piping edges from every equipment tag to immediate upstream/downstream equipment."""
-    dexpi_dir = scenario_dir / "dexpi"
+    dexpi_dir = resolve_dexpi_xml_dir(scenario_dir)
     if not dexpi_dir.is_dir():
         return {}
-    parsed = parse_dexpi_sheets(dexpi_dir)
+    parsed = parse_dexpi_sheets(dexpi_dir, svg_dir=resolve_dexpi_svg_dir(scenario_dir))
     dexpi_eq = parsed["dexpi_eq"]
     nozzles_by_eq = parsed["nozzles_by_eq"]
     pipe_edges = parsed["pipe_edges"]

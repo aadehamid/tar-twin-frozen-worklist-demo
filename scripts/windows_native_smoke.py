@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -26,6 +27,17 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 TRYCLOUDFLARE_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
 
 
+def _pick_free_port(preferred: int) -> int:
+    for cand in (preferred, 0):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            try:
+                sock.bind(("127.0.0.1", cand))
+                return int(sock.getsockname()[1])
+            except OSError:
+                continue
+    raise RuntimeError("Could not allocate a free loopback TCP port")
+
+
 def _http(
     url: str,
     *,
@@ -34,6 +46,18 @@ def _http(
     headers: dict[str, str] | None = None,
     timeout: float = 20.0,
 ) -> tuple[int, str]:
+    status, body, _ = _http_with_headers(url, method=method, payload=payload, headers=headers, timeout=timeout)
+    return status, body
+
+
+def _http_with_headers(
+    url: str,
+    *,
+    method: str = "GET",
+    payload: dict | None = None,
+    headers: dict[str, str] | None = None,
+    timeout: float = 20.0,
+) -> tuple[int, str, dict[str, str]]:
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     hdrs = dict(headers or {})
     if data is not None:
@@ -41,9 +65,11 @@ def _http(
     req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.status, resp.read().decode("utf-8")
+            resp_hdrs = {k.lower(): v for k, v in resp.headers.items()}
+            return resp.status, resp.read().decode("utf-8", errors="replace"), resp_hdrs
     except urllib.error.HTTPError as exc:
-        return exc.code, exc.read().decode("utf-8", errors="replace")
+        resp_hdrs = {k.lower(): v for k, v in exc.headers.items()} if exc.headers else {}
+        return exc.code, exc.read().decode("utf-8", errors="replace"), resp_hdrs
 
 
 def _tail_file(path: Path, max_chars: int = 3000) -> str:
@@ -137,7 +163,26 @@ def main() -> int:
         default="",
         help="Optional path to cloudflared binary to verify an ephemeral Cloudflare Quick Tunnel end-to-end.",
     )
+    parser.add_argument(
+        "--iw-port",
+        type=int,
+        default=0,
+        help="Loopback port for IMPACT Web (0 = use 18001 if free, else pick an ephemeral free port).",
+    )
+    parser.add_argument(
+        "--tw-port",
+        type=int,
+        default=0,
+        help="Loopback port for Digital Twin (0 = use 18002 if free, else pick an ephemeral free port).",
+    )
     args = parser.parse_args()
+
+    iw_port = args.iw_port or _pick_free_port(18001)
+    tw_port = args.tw_port or _pick_free_port(18002)
+    if tw_port == iw_port:
+        tw_port = _pick_free_port(0)
+    iw_base = f"http://127.0.0.1:{iw_port}"
+    tw_base = f"http://127.0.0.1:{tw_port}"
 
     with tempfile.TemporaryDirectory(prefix="tar_win_smoke_") as tmp_dir_str:
         tmp_dir = Path(tmp_dir_str)
@@ -170,12 +215,12 @@ def main() -> int:
 
         tw_env = dict(base_env)
         tw_env["PYTHONPATH"] = str(REPO_ROOT / "apps" / "twin" / "backend")
-        tw_env["IMPACTWEB_URL"] = "http://127.0.0.1:18001"
+        tw_env["IMPACTWEB_URL"] = iw_base
         tw_env["NEO4J_URI"] = ""  # In-memory plant store when testing natively without Linux Docker
 
         with iw_log.open("wb") as iw_fh, tw_log.open("wb") as tw_fh:
             iw_proc = subprocess.Popen(
-                [sys.executable, "-m", "uvicorn", "impactweb.asgi:app", "--host", "127.0.0.1", "--port", "18001"],
+                [sys.executable, "-m", "uvicorn", "impactweb.asgi:app", "--host", "127.0.0.1", "--port", str(iw_port)],
                 cwd=str(REPO_ROOT),
                 env=iw_env,
                 stdout=iw_fh,
@@ -183,76 +228,88 @@ def main() -> int:
             )
             tw_proc: subprocess.Popen[bytes] | None = None
             try:
-                _wait_health("http://127.0.0.1:18001/api/v1/utils/health-check/", iw_proc, iw_log, "impactweb")
-                print("[ok] IMPACT Web healthy on 127.0.0.1:18001")
+                _wait_health(f"{iw_base}/api/v1/utils/health-check/", iw_proc, iw_log, "impactweb")
+                print(f"[ok] IMPACT Web healthy on 127.0.0.1:{iw_port}")
 
                 tw_proc = subprocess.Popen(
-                    [sys.executable, "-m", "uvicorn", "twin.asgi:app", "--host", "127.0.0.1", "--port", "18002"],
+                    [sys.executable, "-m", "uvicorn", "twin.asgi:app", "--host", "127.0.0.1", "--port", str(tw_port)],
                     cwd=str(REPO_ROOT),
                     env=tw_env,
                     stdout=tw_fh,
                     stderr=subprocess.STDOUT,
                 )
-                _wait_health("http://127.0.0.1:18002/api/v1/utils/health-check/", tw_proc, tw_log, "twin")
-                print("[ok] Digital Twin healthy on 127.0.0.1:18002")
+                _wait_health(f"{tw_base}/api/v1/utils/health-check/", tw_proc, tw_log, "twin")
+                print(f"[ok] Digital Twin healthy on 127.0.0.1:{tw_port}")
 
                 # 1. Built SPA HTML and companion guides served cleanly on both direct origins
-                s_iw_html, iw_html = _http("http://127.0.0.1:18001/")
-                s_tw_html, tw_html = _http("http://127.0.0.1:18002/")
+                s_iw_html, iw_html = _http(f"{iw_base}/")
+                s_tw_html, tw_html = _http(f"{tw_base}/")
                 assert s_iw_html == 200 and "<html" in iw_html.lower(), f"IMPACT Web SPA check failed: {s_iw_html}"
                 assert s_tw_html == 200 and "<html" in tw_html.lower(), f"Twin SPA check failed: {s_tw_html}"
-                for port in (18001, 18002):
+                for port in (iw_port, tw_port):
                     s_wt, wt_html = _http(f"http://127.0.0.1:{port}/walkthrough.html")
                     s_wb, wb_html = _http(f"http://127.0.0.1:{port}/workbook.html")
                     assert s_wt == 200 and "System Walkthrough Guide" in wt_html, f"walkthrough.html failed on :{port}: {s_wt}"
                     assert s_wb == 200 and "Day-in-the-Life Interactive Workbook" in wb_html, f"workbook.html failed on :{port}: {s_wb}"
 
                 # 2. Frictionless local open access resolves to non-admin planner guest; TAR Controls stay 403
-                s_mode, mode_raw = _http("http://127.0.0.1:18001/api/v1/auth/mode")
+                s_mode, mode_raw = _http(f"{iw_base}/api/v1/auth/mode")
                 mode_json = json.loads(mode_raw)
                 assert s_mode == 200 and mode_json["auth_mode"] == "local" and mode_json["demo_open_access"] is True
 
-                s_me, me_raw = _http("http://127.0.0.1:18001/api/v1/auth/me")
+                s_me, me_raw = _http(f"{iw_base}/api/v1/auth/me")
                 me_json = json.loads(me_raw)
                 assert s_me == 200 and me_json["email"] == "j.planner@demo.local" and me_json["is_admin"] is False
 
-                s_adm, _ = _http("http://127.0.0.1:18001/api/v1/admin/activity")
+                s_adm, _ = _http(f"{iw_base}/api/v1/admin/activity")
                 assert s_adm == 403, f"Expected 403 on anonymous admin activity, got {s_adm}"
 
-                s_ex, ex_raw = _http("http://127.0.0.1:18001/api/v1/exercises/EX-DEMO")
+                s_ex, ex_raw = _http(f"{iw_base}/api/v1/exercises/EX-DEMO")
                 assert s_ex == 200 and json.loads(ex_raw)["twin_write_through"] is True
 
                 # 3. Twin offline sync, clusters, bundle validation, KPIs, and synthetic P6/EPCC context
-                s_sync, _ = _http("http://127.0.0.1:18002/api/v1/sync?exercise_id=EX-DEMO", method="POST")
+                s_sync, _ = _http(f"{tw_base}/api/v1/sync?exercise_id=EX-DEMO", method="POST")
                 assert s_sync == 200, f"Twin sync failed: {s_sync}"
 
-                s_cl, cl_raw = _http("http://127.0.0.1:18002/api/v1/clusters?exercise_id=EX-DEMO")
+                s_cl, cl_raw = _http(f"{tw_base}/api/v1/clusters?exercise_id=EX-DEMO")
                 cl_json = json.loads(cl_raw)
                 first_cl = (cl_json["isolation_clusters"] + cl_json["scaffold_clusters"] + cl_json["access_clusters"])[0]
                 assert s_cl == 200 and first_cl["validation_status"] == "pending"
 
                 s_val, val_raw = _http(
-                    f"http://127.0.0.1:18002/api/v1/clusters/{first_cl['id']}/validate?exercise_id=EX-DEMO",
+                    f"{tw_base}/api/v1/clusters/{first_cl['id']}/validate?exercise_id=EX-DEMO",
                     method="POST",
                     payload={"decision": "confirm", "note": "Windows native smoke check"},
                 )
                 assert s_val == 200 and json.loads(val_raw)["validation_status"] == "confirmed"
 
-                s_kpi, kpi_raw = _http("http://127.0.0.1:18002/api/v1/kpis?exercise_id=EX-DEMO")
+                s_kpi, kpi_raw = _http(f"{tw_base}/api/v1/kpis?exercise_id=EX-DEMO")
                 kpi_json = json.loads(kpi_raw)
                 assert s_kpi == 200 and kpi_json["twin_write_through"] is True
                 assert kpi_json["confirmed_shared_hours_saved"] == int(first_cl["shared_hours"])
 
-                s_ctx, ctx_raw = _http("http://127.0.0.1:18002/api/v1/plant/equipment/E-5101B/context?exercise_id=EX-DEMO")
+                s_ctx, ctx_raw = _http(f"{tw_base}/api/v1/plant/equipment/E-5101B/context?exercise_id=EX-DEMO")
                 ctx_json = json.loads(ctx_raw)
                 assert s_ctx == 200 and ctx_json["p6_schedule_history"]["provenance"] == "SYNTHETIC"
                 assert ctx_json["epcc_cost_history"]["provenance"] == "SYNTHETIC"
 
-                # 3b. Verify Supporting Documents, P&ID SVG, and Unit 5A 6-enhancement KPI fields
-                s_docs, docs_raw = _http("http://127.0.0.1:18002/api/v1/documents")
+                # 3b. Verify Supporting Documents (18 Stage 1/2/3 docs), safe headers, P&ID SVG, and Unit 5A KPIs
+                s_docs, docs_raw = _http(f"{tw_base}/api/v1/documents")
                 docs_json = json.loads(docs_raw)
-                assert s_docs == 200 and len(docs_json) >= 10
-                s_svg, svg_raw = _http("http://127.0.0.1:18002/api/v1/plant/sheets/510-PID-002.svg")
+                assert s_docs == 200 and len(docs_json) == 18, f"Expected 18 supporting docs, got {len(docs_json)}"
+                s_pl, _pl_body, pl_hdrs = _http_with_headers(
+                    f"{tw_base}/api/v1/documents/art-u5a-02-plotly.html"
+                )
+                assert s_pl == 200 and "sandbox" in pl_hdrs.get("content-security-policy", ""), (
+                    f"Stage 2 Plotly HTML check failed: status={s_pl}, headers={pl_hdrs}"
+                )
+                assert pl_hdrs.get("x-content-type-options") == "nosniff"
+                s_ot, ot_body, ot_hdrs = _http_with_headers(
+                    f"{tw_base}/api/v1/documents/art-u5a-08-otjson.json"
+                )
+                assert s_ot == 200 and "REFA.DHT.FI_5101.PV" in ot_body
+                assert ot_hdrs.get("x-content-type-options") == "nosniff"
+                s_svg, svg_raw = _http(f"{tw_base}/api/v1/plant/sheets/510-PID-002.svg")
                 assert s_svg == 200 and 'id="E_5101B"' in svg_raw
                 assert kpi_json["scope_growth_benchmark"]["ppc_lp_lpo_usd_per_day"] == 1979059
                 assert kpi_json["cold_eyes_checklist"]["total_gates"] == 5
@@ -263,7 +320,7 @@ def main() -> int:
                         sys.executable,
                         str(REPO_ROOT / "scripts" / "warmup_ai_cache.py"),
                         "--base-url",
-                        "http://127.0.0.1:18002",
+                        tw_base,
                         "--exercise-id",
                         "EX-DEMO",
                     ],
@@ -274,7 +331,7 @@ def main() -> int:
 
                 # 5. Optional live Cloudflare Quick Tunnel verification
                 if args.cloudflared_bin:
-                    _verify_cloudflared_quick_tunnel(args.cloudflared_bin, "http://127.0.0.1:18001", tmp_dir)
+                    _verify_cloudflared_quick_tunnel(args.cloudflared_bin, iw_base, tmp_dir)
 
                 print("[ok] All Windows/native offline smoke checks passed.")
                 return 0

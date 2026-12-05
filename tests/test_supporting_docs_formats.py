@@ -110,6 +110,11 @@ def test_both_drawers_render_html_only_in_empty_sandbox_iframe_and_never_use_uns
 def _build_temp_scenario(tmp_path: Path) -> Path:
     scen = tmp_path / "scenario"
     shutil.copytree(REPO_ROOT / "data" / "scenario", scen)
+    upstream_plant = REPO_ROOT / "data" / "upstream" / "unit5a-v1" / "plant"
+    shutil.copy2(upstream_plant / "equipment-master.json", scen / "equipment-master.json")
+    shutil.copy2(upstream_plant / "process-basis.json", scen / "process-basis.json")
+    for xml_file in sorted((upstream_plant / "dexpi").glob("*.xml")):
+        shutil.copy2(xml_file, scen / "dexpi" / xml_file.name)
     docs_dir = scen / "documents"
     shutil.rmtree(docs_dir, ignore_errors=True)
     docs_dir.mkdir(parents=True)

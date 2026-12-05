@@ -130,7 +130,7 @@ const NODE_STYLE: Record<string, { color: string; size: number; label: string }>
   tee: { color: "#475569", size: 12, label: "Pipe tee" },
 };
 
-const TAG_EXTRACT_RE = /\b(?:FL|D|P|R|E|H|A|C|K|KT|PSV|HV|XV|FV|LV|PV|PT|TT|FT|LT|AT)-5[1-5]\d{2}[A-Z]?\b/g;
+const TAG_EXTRACT_RE = /\b(?:FL|D|P|R|E|H|A|C|K|KT|PSV|AIC|HV|XV|FV|LV|PV|PT|TT|FT|FI|LT|AT|AI)-5[1-5]\d{2}[A-Z]?\b/g;
 
 function buildNvlGraph(output: QueryRunOutput, exerciseId: string): {
   nodes: NvlNode[];
