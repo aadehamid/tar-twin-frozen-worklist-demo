@@ -724,6 +724,48 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
     setZoomPct(100);
   }, [exerciseId, mode, selectedTag, selectedEnvelopeId, selectedSheet, effectiveRequestId]);
 
+  // Auto-select the focal node when a preset query finishes so the Node Inspector is immediately useful
+  useEffect(() => {
+    if (baseNvlData.metaById.size === 0) return;
+    const preferredId =
+      mode === "equipment_neighborhood"
+        ? `eq:${selectedTag}`
+        : mode === "work_request_chain"
+          ? `wr:${effectiveRequestId}`
+          : mode === "envelope_subgraph"
+            ? `env:${selectedEnvelopeId}`
+            : `sheet:${selectedSheet}`;
+    const focal =
+      baseNvlData.metaById.get(preferredId) ??
+      baseNvlData.metaById.values().next().value ??
+      null;
+    if (focal) {
+      setClickedNode((prev) => (prev && baseNvlData.metaById.has(prev.id) ? prev : focal));
+    }
+  }, [baseNvlData, mode, selectedTag, effectiveRequestId, selectedEnvelopeId, selectedSheet]);
+
+  const sortedViewNodes = useMemo(() => {
+    const order: Record<string, number> = {
+      scope: 0,
+      peer_scope: 1,
+      equipment: 2,
+      peer_equipment: 3,
+      envelope: 4,
+      pid_sheet: 5,
+      peer_sheet: 6,
+      document: 7,
+      valve: 8,
+      psv: 9,
+      nozzle: 10,
+    };
+    return [...nvlData.metaById.values()].sort((a, b) => {
+      const da = order[a.kind] ?? 99;
+      const db = order[b.kind] ?? 99;
+      if (da !== db) return da - db;
+      return a.label.localeCompare(b.label);
+    });
+  }, [nvlData.metaById]);
+
   const syncZoomFromNvl = useCallback(() => {
     const scale = nvlRef.current?.getScale?.();
     if (typeof scale === "number" && Number.isFinite(scale) && scale > 0) {
@@ -1756,6 +1798,39 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
 
         {!fullScreen && (
           <aside className="surface-panel" aria-label="Node inspector and query details">
+            {sortedViewNodes.length > 0 && (
+              <div style={{ marginBottom: "0.75rem" }}>
+                <label
+                  htmlFor="graph-node-picker"
+                  style={{ display: "block", fontSize: "var(--text-xs)", color: "var(--ink-muted)", marginBottom: "0.25rem" }}
+                >
+                  Inspect node in view ({sortedViewNodes.length})
+                </label>
+                <select
+                  id="graph-node-picker"
+                  aria-label="Inspect node in view"
+                  value={clickedNode?.id ?? ""}
+                  onChange={(e) => {
+                    const next = nvlData.metaById.get(e.target.value) ?? null;
+                    setClickedNode(next);
+                    if (next) {
+                      nvlRef.current?.deselectAll?.();
+                      nvlRef.current?.addAndUpdateElementsInGraph?.([{ id: next.id, selected: true }], []);
+                    }
+                  }}
+                  style={{ width: "100%" }}
+                >
+                  {sortedViewNodes.map((n) => {
+                    const kindLabel = NODE_STYLE[n.kind]?.label ?? n.kind;
+                    return (
+                      <option key={n.id} value={n.id}>
+                        {kindLabel} · {n.label}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            )}
             <GraphNodeInspector
               exerciseId={exerciseId}
               clickedNode={clickedNode}
@@ -1777,7 +1852,7 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
               onOpenDocument={(docId) => onOpenDocuments(docId)}
             />
             <hr className="section-divider" />
-            <details className="tech-details">
+            <details className="tech-details" open>
               <summary className="tech-details-summary">
                 <span>Executed Cypher and parameters</span>
                 <span className="tech-details-hint">Technical details</span>

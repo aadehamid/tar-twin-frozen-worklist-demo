@@ -77,11 +77,20 @@ def test_all_pages_expose_both_theme_palettes_and_rendered_toggle_controls() -> 
     iw_css = (REPO_ROOT / "apps" / "impactweb" / "frontend" / "src" / "styles.css").read_text(encoding="utf-8")
     iw_app = (REPO_ROOT / "apps" / "impactweb" / "frontend" / "src" / "App.tsx").read_text(encoding="utf-8")
     assert ':root[data-theme="dark"]' in iw_css and ':root[data-theme="light"]' in iw_css
+    assert re.search(r"\.twin-link\s*\{[^}]*color:\s*#18191b;", iw_css), (
+        "IMPACT Web .twin-link must use dark ink (#18191b) on safety-orange (#ff4a1f) for WCAG AA contrast"
+    )
     assert re.search(r"const\s+\[theme,\s*toggleTheme\]\s*=\s*useSuiteTheme\(\)", iw_app), (
         "IMPACT Web App must invoke useSuiteTheme()"
     )
     assert re.search(r'className="[^"]*theme-toggle-btn[^"]*"[\s\S]{0,160}onClick=\{toggleTheme\}', iw_app), (
         "IMPACT Web App must render a theme-toggle-btn wired to toggleTheme"
+    )
+
+    graph_panel = (REPO_ROOT / "apps" / "twin" / "frontend" / "src" / "components" / "GraphPanel.tsx").read_text(encoding="utf-8")
+    assert 'id="graph-node-picker"' in graph_panel, "GraphPanel must expose keyboard-accessible node-in-view picker"
+    assert '<details className="tech-details" open>' in graph_panel, (
+        "GraphPanel Cypher details must open by default for E2E and immediate query visibility"
     )
 
     for guide in GUIDE_FILES:

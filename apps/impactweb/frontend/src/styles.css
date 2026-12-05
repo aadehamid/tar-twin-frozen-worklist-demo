@@ -304,7 +304,7 @@ select {
   border: 1px solid #ff4a1f;
   border-radius: var(--radius-sm);
   background: #ff4a1f;
-  color: #ffffff;
+  color: #18191b;
   text-decoration: none;
   font-size: 12.5px;
   font-weight: 600;
@@ -315,7 +315,7 @@ select {
 .twin-link:hover {
   background: #e13d15;
   border-color: #e13d15;
-  color: #ffffff;
+  color: #18191b;
 }
 
 .drawer-header .twin-link {
@@ -326,7 +326,8 @@ select {
 }
 
 .drawer-header .twin-link:hover {
-  background: var(--ink-accent);
+  background: var(--ink-accent-btn);
+  border-color: var(--ink-accent-btn);
   color: #ffffff;
 }
 
