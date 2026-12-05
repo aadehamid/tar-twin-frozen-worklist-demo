@@ -148,12 +148,13 @@ def test_verify_upstream_unit5a_passes_clean_and_fails_closed_on_mutations(tmp_p
     assert res6b.returncode != 0, "Tamper inside inline Plotly bundle survived!"
     assert "external network references" in res6b.stderr
 
-    # 7. Cross-layer context tamper: bad isolation_envelopes, unknown WR/CR, backdated ingested_at, bad entity_refs, traversal locator
+    # 7. Cross-layer context tamper: bad isolation_envelopes, unknown WR/CR, backdated recorded_at & ingested_at, bad entity_refs, traversal locator
     r7 = _copy_minimal_repo(tmp_path / "m7")
     cw_path = r7 / "data" / "upstream" / "unit5a-v1" / "context" / "timeline-crosswalk.json"
     cw_data = json.loads(cw_path.read_text(encoding="utf-8"))
     cw_data["documents"][0]["pid_bindings"]["isolation_envelopes"].append("ENV-510-99")
     cw_data["documents"][0]["work_request_ids"].append("WR-5A-9999")
+    cw_data["documents"][0]["timestamps"]["recorded_at"] = "2020-01-01T00:00:00Z"
     cw_data["documents"][0]["timestamps"]["ingested_at"] = "2020-01-01T00:00:00Z"
     cw_path.write_text(json.dumps(cw_data, indent=2) + "\n", encoding="utf-8")
     _rehash_manifest_entry(r7, "context/timeline-crosswalk.json")
@@ -167,7 +168,7 @@ def test_verify_upstream_unit5a_passes_clean_and_fails_closed_on_mutations(tmp_p
 
     res7 = _run_verifier(r7)
     assert res7.returncode != 0
-    for expected_msg in ("ENV-510-99", "WR-5A-9999", "non-monotonic", "E-9999X", "unsafe locator"):
+    for expected_msg in ("ENV-510-99", "WR-5A-9999", "non-monotonic pre-ingestion", "ingested_at", "E-9999X", "unsafe locator"):
         assert expected_msg in res7.stderr, f"Missing {expected_msg!r} in stderr:\n{res7.stderr}"
 
 

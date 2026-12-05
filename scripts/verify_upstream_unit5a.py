@@ -399,8 +399,8 @@ def verify_upstream_unit5a(repo_root: Path) -> list[str]:
                         t_rec = _parse_iso_utc(ts["recorded_at"])
                         t_del = _parse_iso_utc(ts["delivered_at"])
                         t_ing = _parse_iso_utc(ts["ingested_at"])
-                        if not (t_auth <= t_pub <= t_del and t_eff <= t_del and t_rec <= t_ing):
-                            errors.append(f"context doc {aid} non-monotonic timestamps: {ts}")
+                        if not (t_auth <= t_eff <= t_rec <= t_pub <= t_del):
+                            errors.append(f"context doc {aid} non-monotonic pre-ingestion timestamps: {ts}")
                         if t_ing < t_del + timedelta(seconds=60):
                             errors.append(
                                 f"context doc {aid} ingested_at ({ts['ingested_at']}) must be >= delivered_at ({ts['delivered_at']}) + 60s"
