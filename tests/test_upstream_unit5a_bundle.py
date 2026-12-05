@@ -274,3 +274,70 @@ def test_filter_accepts_all_70_unit5a_piping_lines_and_blocks_bare_non_synthetic
     ):
         with pytest.raises(ValueError):
             assert_synthetic_text(blocked)
+
+
+def test_doc_eml_02_semantic_parity_with_cr_5a_007_across_index_bundle_and_apps() -> None:
+    """DOC-EML-02 must describe CR-5A-007's K-5101 secondary vent filter skid (290 h, $68,150) across all layers."""
+    from impactweb.upstream_paths import load_supporting_documents_index as iw_load_docs
+    from twin.upstream_paths import load_supporting_documents_index as tw_load_docs
+
+    scen = REPO_ROOT / "data" / "scenario"
+    upstream = REPO_ROOT / "data" / "upstream" / "unit5a-v1"
+
+    late_scope = json.loads((scen / "late-scope.json").read_text(encoding="utf-8"))
+    cr007 = next(c for c in late_scope["scripted_changes"] if c["change_id"] == "CR-5A-007")
+    assert cr007["equipment_tag"] == "K-5101"
+    assert cr007["hours_delta"] == 290
+    assert cr007["cost_delta_usd"] == 68150
+    assert cr007["schedule_impact_days"] == 0.0
+    assert "vent filter skid" in cr007["title"].lower()
+
+    idx_doc = next(
+        d for d in json.loads((scen / "documents" / "index.json").read_text(encoding="utf-8"))["documents"]
+        if d["id"] == "DOC-EML-02"
+    )
+    cw_doc = next(
+        d for d in json.loads((upstream / "context" / "timeline-crosswalk.json").read_text(encoding="utf-8"))["documents"]
+        if d["artifact_id"] == "DOC-EML-02"
+    )
+    ev_doc = next(
+        e for e in json.loads((upstream / "context" / "evidence-items.json").read_text(encoding="utf-8"))
+        if e["artifact_id"] == "DOC-EML-02"
+    )
+    iw_doc = next(d for d in iw_load_docs(scen) if d["id"] == "DOC-EML-02")
+    tw_doc = next(d for d in tw_load_docs(scen) if d["id"] == "DOC-EML-02")
+
+    # Structured bindings must match CR-5A-007 (K-5101 in ENV-510-03 on 510-PID-004, CR-5A-007 only)
+    for rec in (idx_doc, cw_doc, iw_doc, tw_doc):
+        assert rec["change_request_ids"] == ["CR-5A-007"], rec
+    assert idx_doc["equipment_tags"] == ["K-5101"]
+    assert cw_doc["pid_bindings"]["equipment_tags"] == ["K-5101"]
+    assert cw_doc["pid_bindings"]["isolation_envelopes"] == ["ENV-510-03"]
+    assert cw_doc["pid_bindings"]["pid_sheets"] == ["510-PID-004"]
+    assert "K-5101" in ev_doc["entity_refs"] and "510-PID-004" in ev_doc["entity_refs"]
+    assert iw_doc["equipment_tags"] == ["K-5101"] and tw_doc["equipment_tags"] == ["K-5101"]
+
+    for text in (
+        idx_doc["title"],
+        idx_doc["summary"],
+        cw_doc["title"],
+        cw_doc["summary"],
+        cw_doc["crosswalk_note"],
+        ev_doc["claim_text"],
+        iw_doc["title"],
+        iw_doc["summary"],
+        tw_doc["title"],
+        tw_doc["summary"],
+    ):
+        assert "vent filter skid" in text.lower(), text
+        assert "cartridge" not in text.lower(), text
+        assert "320" not in text, text
+    for text in (
+        idx_doc["summary"],
+        cw_doc["summary"],
+        ev_doc["claim_text"],
+        iw_doc["summary"],
+        tw_doc["summary"],
+    ):
+        assert "290" in text and "68,150" in text and "zero schedule impact" in text.lower(), text
+    assert "290" in cw_doc["crosswalk_note"] and "68,150" in cw_doc["crosswalk_note"]

@@ -84,12 +84,12 @@
       "sha256": "36d7ebd652259e6ff30b6698de8310cc3f92ca9a21ff63b8d377fb354230c875"
     },
     "context/evidence-items.json": {
-      "bytes": 28152,
-      "sha256": "2bd26ea9f9a2463dfdc2431a343eaf87a41f31c24ce223fd11ccc91d07bae54c"
+      "bytes": 28237,
+      "sha256": "767c11d1dce06d7a99d1ad6227bb8966a51e339601b6928738f0e7665c40fa34"
     },
     "context/timeline-crosswalk.json": {
-      "bytes": 59326,
-      "sha256": "909a78cbbf72c6c2484d21a836c01226d0185da5b16f297c2e79cc5dd016e805"
+      "bytes": 59450,
+      "sha256": "7988ce6d7aef31e9d31f894a3410dea31eba81cecfefa1b1d0d62559e913f0d5"
     },
     "ot/unit5a-ice-mapping.yaml": {
       "bytes": 157140,
@@ -176,7 +176,7 @@
     ],
     "ppmw_to_p1_factor": 0.0001
   },
-  "ppc_source_commit": "c55f0fa5c2b76e9b92af8a26533288edff80939d",
+  "ppc_source_commit": "a2f4641d6ea1b8092353042ffcb43c1e67ab0e38",
   "provenance": "SYNTHETIC",
   "schema_version": "1.0.0",
   "slice_counts": {

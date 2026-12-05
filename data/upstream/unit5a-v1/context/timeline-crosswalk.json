@@ -1758,7 +1758,7 @@
       "change_request_ids": [
         "CR-5A-007"
       ],
-      "crosswalk_note": "Feb 2028 mandatory T-6 late discovery for K-5101 dry-gas seal cartridge (CR-5A-007) inside ENV-510-03 on 510-PID-004.",
+      "crosswalk_note": "Feb 2028 mandatory T-6 late scope addition for K-5101 dry gas seal secondary vent filter skid (CR-5A-007, +290 h, $68,150) inside ENV-510-03 on 510-PID-004.",
       "decision_ids": [
         "TAR-5A-2028-FREEZE"
       ],
@@ -1789,7 +1789,7 @@
       "source_classification": "synthetic",
       "stage": 3,
       "stage_label": "Stage 3 (2027-2028 TAR-5A-2028 Prep & Freeze)",
-      "summary": "Rotating equipment urgent add after seal vent pressure rise on K-5101 (+320 h), citing CR-5A-007 and crane/scaffold bundling.",
+      "summary": "Rotating equipment mandatory T-6 late addition for K-5101 duplex dry gas seal secondary vent filter skid inside ENV-510-03 (+290 h, $68,150, zero schedule impact), citing CR-5A-007.",
       "timestamp_basis": "logical",
       "timestamps": {
         "authored_at": "2028-02-15T14:42:00Z",
@@ -1799,7 +1799,7 @@
         "published_at": "2028-02-15T14:44:00Z",
         "recorded_at": "2028-02-15T14:44:00Z"
       },
-      "title": "Late discovery: K-5101 tandem dry-gas seal cartridge replacement",
+      "title": "Mandatory T-6 late scope addition: K-5101 dry gas seal secondary vent filter skid (CR-5A-007)",
       "work_request_ids": []
     },
     {

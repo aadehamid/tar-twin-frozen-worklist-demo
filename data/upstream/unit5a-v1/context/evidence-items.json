@@ -778,7 +778,7 @@
   },
   {
     "artifact_id": "DOC-EML-02",
-    "claim_text": "Late discovery: K-5101 tandem dry-gas seal cartridge replacement: Rotating equipment urgent add after seal vent pressure rise on K-5101 (+320 h), citing CR-5A-007 and crane/scaffold bundling.",
+    "claim_text": "Mandatory T-6 late scope addition: K-5101 dry gas seal secondary vent filter skid (CR-5A-007): Rotating equipment mandatory T-6 late addition for K-5101 duplex dry gas seal secondary vent filter skid inside ENV-510-03 (+290 h, $68,150, zero schedule impact), citing CR-5A-007.",
     "entity_refs": [
       "510-PID-004",
       "5A",
