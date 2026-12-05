@@ -137,7 +137,7 @@ export const SupportingDocsDrawer: React.FC<SupportingDocsDrawerProps> = ({
               Unit 5A supporting documents (read-only)
             </h2>
             <div style={{ fontSize: "var(--text-sm)", color: "var(--ink-secondary)", marginTop: "0.15rem" }}>
-              Turnaround emails, PDFs, transcripts, JSON baselines, offline Plotly snapshots, Office files, and blinds list.
+              Unit 5A turnaround documents and offline supporting artifacts.
             </div>
           </div>
           <button type="button" className="btn-subtle" onClick={onClose}>

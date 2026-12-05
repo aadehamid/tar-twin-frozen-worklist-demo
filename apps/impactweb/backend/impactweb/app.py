@@ -3069,6 +3069,8 @@ def create_app(
         media_map = {
             ".pdf": ("application/pdf", "inline"),
             ".eml": ("text/plain; charset=utf-8", "inline"),
+            ".txt": ("text/plain; charset=utf-8", "inline"),
+            ".md": ("text/markdown; charset=utf-8", "inline"),
             ".csv": ("text/csv; charset=utf-8", "inline"),
             ".vtt": ("text/vtt; charset=utf-8", "inline"),
             ".json": ("application/json; charset=utf-8", "inline"),

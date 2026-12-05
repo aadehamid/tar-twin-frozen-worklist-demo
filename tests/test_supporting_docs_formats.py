@@ -63,7 +63,7 @@ const opts = buildTypeFilterOptions([
 assert.deepEqual(opts.map((o) => o.value), ["email", "plotly_html", "docx"]);
 """
     res = subprocess.run(
-        ["node", "--input-type=module", "-e", script],
+        ["node", "--experimental-strip-types", "--input-type=module", "-e", script],
         capture_output=True,
         text=True,
         check=False,
@@ -79,12 +79,21 @@ def test_supporting_doc_format_helpers_cover_all_stage2_and_stage3_formats() -> 
 def test_both_drawers_render_html_only_in_empty_sandbox_iframe_and_never_use_unsafe_html() -> None:
     for drawer_path in (TWIN_DRAWER, IW_DRAWER):
         text = drawer_path.read_text(encoding="utf-8")
-        assert "dangerouslySetInnerHTML" not in text, f"{drawer_path} must not use dangerouslySetInnerHTML"
-        assert "innerHTML" not in text, f"{drawer_path} must not use innerHTML"
-        assert "allow-scripts" not in text, f"{drawer_path} must not allow scripts in sandbox iframe"
-        assert "allow-same-origin" not in text, f"{drawer_path} must not allow-same-origin in sandbox iframe"
-        assert re.search(r"<iframe[^>]*sandbox=\"\"[^>]*srcDoc=", text, re.DOTALL), (
-            f"{drawer_path} must render HTML via <iframe sandbox=\"\" srcDoc=...>"
+        for forbidden in (
+            "dangerouslySetInnerHTML",
+            "innerHTML",
+            "outerHTML",
+            "insertAdjacentHTML",
+            "document.write",
+            "DOMParser",
+            "allow-scripts",
+            "allow-same-origin",
+        ):
+            assert forbidden not in text, f"{drawer_path} must not use {forbidden}"
+        srcdoc_count = len(re.findall(r"\bsrcDoc=", text))
+        sandboxed_srcdoc = re.findall(r"<iframe[^>]*sandbox=\"\"[^>]*srcDoc=", text, re.DOTALL)
+        assert srcdoc_count >= 1 and len(sandboxed_srcdoc) == srcdoc_count, (
+            f"{drawer_path} must render every srcDoc iframe with sandbox=\"\" (found {len(sandboxed_srcdoc)}/{srcdoc_count})"
         )
         assert "office_summary" in text, f"{drawer_path} must handle office_summary format"
         assert "download={selected.filename}" in text, f"{drawer_path} must expose download link for office files"
@@ -104,9 +113,13 @@ def _build_temp_scenario(tmp_path: Path) -> Path:
         ("sample.vtt", "vtt", b"WEBVTT\n\n00:00:00.000 --> 00:00:03.000\nUnit 5A review.\n"),
         ("sample.json", "json", b'{"tag":"REFA.DHT.FI_5101.PV","value":62.4}\n'),
         ("sample.html", "plotly_html", b"<!doctype html><html><body><div>Offline Plotly snapshot</div></body></html>"),
+        ("sample.htm", "html", b"<!doctype html><html><body><div>HTM snapshot</div></body></html>"),
+        ("sample.txt", "txt", b"Plain notes for Unit 5A\n"),
+        ("sample.md", "md", b"# Unit 5A notes\n"),
         ("sample.docx", "docx", b"PK\x03\x04synthetic-docx"),
         ("sample.pptx", "pptx", b"PK\x03\x04synthetic-pptx"),
         ("sample.xlsx", "xlsx", b"PK\x03\x04synthetic-xlsx"),
+        ("archive.bin", "binary", b"\x00\x01\x02synthetic-binary"),
     ]
     entries = []
     for fname, dtype, payload in fixtures:
@@ -158,13 +171,17 @@ def test_backend_document_endpoints_serve_all_ppc018_formats_with_safe_headers(t
     expected = {
         "sample.pdf": ("application/pdf", "inline", False),
         "sample.eml": ("text/plain", "inline", False),
+        "sample.txt": ("text/plain", "inline", False),
+        "sample.md": ("text/markdown", "inline", False),
         "sample.csv": ("text/csv", "inline", False),
         "sample.vtt": ("text/vtt", "inline", False),
         "sample.json": ("application/json", "inline", False),
         "sample.html": ("text/html", "inline", True),
+        "sample.htm": ("text/html", "inline", True),
         "sample.docx": ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "attachment", False),
         "sample.pptx": ("application/vnd.openxmlformats-officedocument.presentationml.presentation", "attachment", False),
         "sample.xlsx": ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "attachment", False),
+        "archive.bin": ("application/octet-stream", "attachment", False),
     }
 
     for label, app in (("impactweb", iw_app), ("twin", twin_app)):
@@ -182,13 +199,14 @@ def test_backend_document_endpoints_serve_all_ppc018_formats_with_safe_headers(t
                     f"{label} {fname} missing X-Content-Type-Options: nosniff"
                 )
                 cdisp = resp.headers.get("content-disposition", "")
-                assert cdisp.startswith(disp_prefix), (
-                    f"{label} {fname} content-disposition={cdisp!r}, expected prefix {disp_prefix!r}"
+                assert cdisp == f'{disp_prefix}; filename="{fname}"', (
+                    f"{label} {fname} content-disposition={cdisp!r}, expected {disp_prefix!r}"
                 )
+                csp = resp.headers.get("content-security-policy", "")
                 if require_csp_sandbox:
-                    assert "sandbox" in resp.headers.get("content-security-policy", ""), (
-                        f"{label} {fname} missing Content-Security-Policy: sandbox"
-                    )
+                    assert "sandbox" in csp, f"{label} {fname} missing Content-Security-Policy: sandbox"
+                else:
+                    assert "sandbox" not in csp, f"{label} {fname} should not set sandbox CSP"
 
             bad = client.get("/api/v1/documents/..%2Fsecret.txt")
             assert bad.status_code in (400, 404), f"{label} traversal not rejected: {bad.status_code}"
