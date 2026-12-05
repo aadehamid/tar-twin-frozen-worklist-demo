@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import json
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Mapping
 
 from pydantic import BaseModel, Field
 
@@ -113,8 +113,17 @@ class UpstreamV2BundleLoader:
         )
 
 
-def build_identity_crosswalk(data_dir: Path) -> dict[str, IdentityCrosswalk]:
-    """Join unit5a-v1 DEXPI XML & ICE mapping, scenario envelopes/requests, and verified unit5a-v2 domains."""
+def build_identity_crosswalk(
+    data_dir: Path,
+    *,
+    accepted_requests_by_tag: Mapping[str, list[str]] | None = None,
+) -> dict[str, IdentityCrosswalk]:
+    """Join unit5a-v1 DEXPI XML & ICE mapping, scenario envelopes, and verified unit5a-v2 domains.
+
+    Never reads `answer-key.json` (which is the workshop evaluation solution). Runtime callers may
+    pass `accepted_requests_by_tag` from confirmed Twin matches; otherwise `impactweb_request_ids`
+    stays empty so the crosswalk never leaks unsolved work-request answers.
+    """
     from twin.plant_loader import parse_dexpi_sheets
 
     data_root = Path(data_dir)
@@ -122,8 +131,6 @@ def build_identity_crosswalk(data_dir: Path) -> dict[str, IdentityCrosswalk]:
     ice_mapping_path = data_root / "upstream" / "unit5a-v1" / "ot" / "unit5a-ice-mapping.yaml"
     v1_master = json.loads(v1_master_path.read_text(encoding="utf-8"))
     envelopes = json.loads((data_root / "scenario" / "isolation-envelopes.json").read_text(encoding="utf-8"))
-    work_requests = json.loads((data_root / "scenario" / "work-requests.json").read_text(encoding="utf-8"))
-    answer_key = json.loads((data_root / "scenario" / "answer-key.json").read_text(encoding="utf-8"))
 
     v2 = UpstreamV2BundleLoader(data_root / "upstream" / "unit5a-v2", v1_master_path=v1_master_path)
 
@@ -158,13 +165,9 @@ def build_identity_crosswalk(data_dir: Path) -> dict[str, IdentityCrosswalk]:
         for eq in env.get("equipment_tags", []):
             env_by_eq.setdefault(eq, set()).add(str(env_id))
 
-    wr_ids = {wr["request_id"] for wr in work_requests.get("work_requests", [])}
-    wr_by_eq: dict[str, set[str]] = {}
-    for row in answer_key.get("rows", []):
-        tag = row.get("true_tag")
-        rid = row.get("request_id")
-        if tag and str(tag).lower() != "none" and rid in wr_ids:
-            wr_by_eq.setdefault(str(tag), set()).add(rid)
+    wr_by_eq: dict[str, set[str]] = {
+        str(tag): set(rids) for tag, rids in (accepted_requests_by_tag or {}).items()
+    }
 
     crosswalk: dict[str, IdentityCrosswalk] = {}
     for eq in v1_master.get("major_equipment", []):

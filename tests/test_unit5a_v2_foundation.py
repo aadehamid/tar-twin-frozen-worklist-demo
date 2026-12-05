@@ -70,6 +70,12 @@ def test_upstream_v2_loader_and_identity_crosswalk_match_dexpi_and_ice():
     assert e5101b.dexpi_id == "E_5101B"
     assert "REFA-U5A-MAT-002" in e5101b.erp_item_codes
     assert "ACT-5A-130" in e5101b.p6_activity_ids
+    # Static crosswalk must NEVER leak answer-key.json work-request solutions
+    assert all(entry.impactweb_request_ids == [] for entry in crosswalk.values())
+    # Runtime caller may attach confirmed matches explicitly
+    with_accepted = build_identity_crosswalk(REPO_ROOT / "data", accepted_requests_by_tag={"R-5102": ["WR-5A-0002"]})
+    assert with_accepted["R-5102"].impactweb_request_ids == ["WR-5A-0002"]
+    assert with_accepted["R-5101"].impactweb_request_ids == []
 
 
 def test_eval_experiment_exact_abstention_counts_and_retention_statuses(tmp_path: Path):
@@ -133,9 +139,19 @@ def test_synthetic_filter_allows_full_ppc_v2_ids_but_blocks_standalone_tags():
     from impactweb.filter import assert_synthetic_text
 
     assert_synthetic_text("PO-REF-A-2027-0101 MFG-WO-2028-5101 ACT-2025-01 TAR-5A-2032")
-    for blocked in ("A-2027", "WO-2028", "ACT-2025"):
+    for blocked in (
+        "A-2027",
+        "WO-2028",
+        "ACT-2025",
+        "PO-REF-A-2027-9999",
+        "MFG-WO-2028-5199",
+        "MFG-WO-2028-5100",
+        "ACT-2025-00",
+        "ACT-2025-21",
+        "ACT-2025-99",
+    ):
         with pytest.raises(ValueError):
-            assert_synthetic_text(f"Unexpected standalone tag {blocked}")
+            assert_synthetic_text(f"Unexpected non-bundle token {blocked}")
 
 
 def test_default_loader_and_verifier_reject_tampered_manifest_nested_manifest_and_symlinks(tmp_path: Path):

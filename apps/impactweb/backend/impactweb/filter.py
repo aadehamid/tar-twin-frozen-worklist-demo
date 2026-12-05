@@ -79,8 +79,21 @@ UNIT5A_SIZED_PIPING_LINE_RE = re.compile(
 )
 
 
+# Exact 34 vendored PPC unit5a-v2/ record IDs (10 POs, 4 shadow WOs, 20 TAR-5A-2025 actuals)
+UNIT5A_V2_RECORD_IDS: frozenset[str] = frozenset(
+    (
+        "PO-REF-A-2027-0101", "PO-REF-A-2027-0104", "PO-REF-A-2027-0108", "PO-REF-A-2027-0115",
+        "PO-REF-A-2027-0122", "PO-REF-A-2027-0129", "PO-REF-A-2027-0133",
+        "PO-REF-A-2028-0141", "PO-REF-A-2028-0145", "PO-REF-A-2028-0149",
+        "MFG-WO-2028-5101", "MFG-WO-2028-5104", "MFG-WO-2028-5109", "MFG-WO-2028-5112",
+        *(f"ACT-2025-{idx:02d}" for idx in range(1, 21)),
+    )
+)
+
 UNIT5A_V2_RECORD_ID_RE = re.compile(
-    r"(?<!\w)(?:PO-REF-A-202[78]-\d{4}|MFG-WO-2028-51\d{2}|ACT-2025-\d{2})(?!\w)"
+    r"(?<!\w)(?:"
+    + "|".join(re.escape(rid) for rid in sorted(UNIT5A_V2_RECORD_IDS, key=len, reverse=True))
+    + r")(?!\w)"
 )
 
 
