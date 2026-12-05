@@ -4,6 +4,16 @@ set -euo pipefail
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 export PYTHONDONTWRITEBYTECODE=1
 
+if ! command -v node >/dev/null 2>&1; then
+  echo "Error: Node 22+ is required for scripts/check.sh (not found in PATH)." >&2
+  exit 1
+fi
+NODE_MAJOR=$(node -p "process.versions.node.split('.')[0]" 2>/dev/null || echo 0)
+if [ "$NODE_MAJOR" -lt 22 ]; then
+  echo "Error: Node 22+ is required for scripts/check.sh (found $(node -v))." >&2
+  exit 1
+fi
+
 python3 "$REPO_ROOT/scripts/tree_guard.py" --repo "$REPO_ROOT" -- bash -euo pipefail -c '
   repo="$1"
   echo "==> Checking markdown docs (dashes and links)"

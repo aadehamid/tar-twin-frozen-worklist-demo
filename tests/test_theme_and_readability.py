@@ -53,12 +53,60 @@ def test_all_six_pages_share_zero_flash_dark_default_theme_script() -> None:
         assert "fonts.googleapis.com" not in text, f"{path} must not depend on external Google Fonts"
 
 
+def _assert_html_theme_toggle_executes(path: Path) -> None:
+    """Extract and execute the page's #suite-theme-toggle script in Node to prove real click + storage behavior."""
+    text = path.read_text(encoding="utf-8")
+    assert 'id="suite-theme-toggle"' in text, f"{path} missing #suite-theme-toggle element"
+    m = re.search(
+        r'(var\s+\w+\s*=\s*document\.getElementById\("suite-theme-toggle"\);[\s\S]*?syncThemeBtn\(\);)\s*\}\)\(\);',
+        text,
+    )
+    assert m, f"{path} missing #suite-theme-toggle wiring block"
+    snippet = m.group(1)
+    harness = f"""
+const listeners = {{}};
+const winListeners = {{}};
+const store = new Map();
+const btnEl = {{
+  textContent: "",
+  attrs: {{}},
+  setAttribute(k, v) {{ this.attrs[k] = v; }},
+  addEventListener(ev, fn) {{ (listeners[ev] = listeners[ev] || []).push(fn); }},
+}};
+globalThis.document = {{
+  documentElement: {{ dataset: {{ theme: "dark" }} }},
+  getElementById(id) {{ return id === "suite-theme-toggle" ? btnEl : null; }},
+}};
+globalThis.window = {{
+  addEventListener(ev, fn) {{ (winListeners[ev] = winListeners[ev] || []).push(fn); }},
+}};
+globalThis.localStorage = {{
+  getItem(k) {{ return store.has(k) ? store.get(k) : null; }},
+  setItem(k, v) {{ store.set(k, String(v)); }},
+}};
+{snippet}
+if (btnEl.textContent !== "Light mode") throw new Error("Expected initial Light mode label, got " + btnEl.textContent);
+if (!listeners.click || listeners.click.length === 0) throw new Error("No click listener bound to #suite-theme-toggle");
+listeners.click.forEach(fn => fn());
+if (document.documentElement.dataset.theme !== "light") throw new Error("Click did not toggle to light");
+if (localStorage.getItem("tar5a_theme") !== "light") throw new Error("Click did not persist light");
+if (btnEl.textContent !== "Dark mode") throw new Error("Label did not update to Dark mode");
+listeners.click.forEach(fn => fn());
+if (document.documentElement.dataset.theme !== "dark") throw new Error("Second click did not toggle back to dark");
+if (localStorage.getItem("tar5a_theme") !== "dark") throw new Error("Second click did not persist dark");
+if (!winListeners.storage || winListeners.storage.length === 0) throw new Error("No cross-tab storage listener");
+winListeners.storage.forEach(fn => fn({{ key: "tar5a_theme", newValue: "light" }}));
+if (document.documentElement.dataset.theme !== "light") throw new Error("Storage event did not sync theme");
+"""
+    proc = subprocess.run(["node", "-e", harness], capture_output=True, text=True)
+    assert proc.returncode == 0, f"{path} theme toggle execution failed: {proc.stderr or proc.stdout}"
+
+
 def test_all_pages_expose_both_theme_palettes_and_rendered_toggle_controls() -> None:
-    landing = (REPO_ROOT / "deploy" / "caddy" / "index.html").read_text(encoding="utf-8")
+    landing_path = REPO_ROOT / "deploy" / "caddy" / "index.html"
+    landing = landing_path.read_text(encoding="utf-8")
     assert ':root[data-theme="light"]' in landing
-    assert 'id="suite-theme-toggle"' in landing
-    assert 'getElementById("suite-theme-toggle")' in landing
-    assert 'addEventListener("click"' in landing
+    _assert_html_theme_toggle_executes(landing_path)
 
     twin_css = (REPO_ROOT / "apps" / "twin" / "frontend" / "src" / "styles.css").read_text(encoding="utf-8")
     twin_app = (REPO_ROOT / "apps" / "twin" / "frontend" / "src" / "App.tsx").read_text(encoding="utf-8")
@@ -98,11 +146,7 @@ def test_all_pages_expose_both_theme_palettes_and_rendered_toggle_controls() -> 
         assert re.search(r'@media\s+screen\s*\{\s*:root\[data-theme="dark"\]', text), (
             f"{guide} must scope dark theme tokens inside @media screen so print uses all light tokens"
         )
-        assert 'id="suite-theme-toggle"' in text, f"{guide} missing theme toggle button"
-        assert 'getElementById("suite-theme-toggle")' in text, f"{guide} toggle button missing JS lookup"
-        assert re.search(r'getElementById\("suite-theme-toggle"\)[\s\S]{0,600}addEventListener\("click"', text), (
-            f"{guide} toggle button missing click listener"
-        )
+        _assert_html_theme_toggle_executes(guide)
         assert "background: #e6e8eb" not in text, f"{guide} has hardcoded light table header background"
         assert not re.search(r"background:\s*var\(--ink\);\s*color:\s*#eff0f1", text), (
             f"{guide} pairs background: var(--ink) with hardcoded light ink #eff0f1 (unreadable in dark mode)"
@@ -282,6 +326,52 @@ def test_theme_token_contrast_meets_wcag_aa() -> None:
     tl_fg = _parse_css_color(re.search(r"color:\s*(#[0-9a-fA-F]{6})", m.group(1)).group(1))[:3]
     tl_bg = _parse_css_color(re.search(r"background:\s*(#[0-9a-fA-F]{6})", m.group(1)).group(1))[:3]
     assert _wcag_ratio(tl_fg, tl_bg) >= 4.5, "IMPACT Web .twin-link contrast < 4.5"
+
+    # Landing page dark (:root) and light (:root[data-theme="light"]) tokens
+    landing_html = (REPO_ROOT / "deploy" / "caddy" / "index.html").read_text(encoding="utf-8")
+    for mode, pat in (("dark", r":root"), ("light", r':root\[data-theme="light"\]')):
+        v = _extract_vars(landing_html, pat)
+        bg = _parse_css_color(v["--bg"])[:3]
+        surf = _parse_css_color(v["--surface"])[:3]
+        for ink_var in ("--ink", "--muted"):
+            ink = _parse_css_color(v[ink_var])[:3]
+            assert _wcag_ratio(ink, bg) >= 4.5, f"Landing {mode} {ink_var} on --bg < 4.5"
+            assert _wcag_ratio(ink, surf) >= 4.5, f"Landing {mode} {ink_var} on --surface < 4.5"
+        cta_fg = _parse_css_color(v["--accent-ink"])[:3]
+        cta_bg = _parse_css_color(v["--accent"])[:3]
+        assert _wcag_ratio(cta_fg, cta_bg) >= 4.5, f"Landing {mode} CTA contrast < 4.5"
+
+    # All three HTML guides: light (:root) and dark (:root[data-theme="dark"]) tokens
+    for guide in GUIDE_FILES:
+        ghtml = guide.read_text(encoding="utf-8")
+        for mode, pat in (("light", r":root"), ("dark", r':root\[data-theme="dark"\]')):
+            v = _extract_vars(ghtml, pat)
+            bg = _parse_css_color(v["--bg"])[:3]
+            surf = _parse_css_color(v["--surface"])[:3]
+            for ink_var in ("--ink", "--muted"):
+                ink = _parse_css_color(v[ink_var])[:3]
+                assert _wcag_ratio(ink, bg) >= 4.5, f"{guide.name} {mode} {ink_var} on --bg < 4.5"
+                assert _wcag_ratio(ink, surf) >= 4.5, f"{guide.name} {mode} {ink_var} on --surface < 4.5"
+            warn_fg = _parse_css_color(v["--warn-ink"])[:3]
+            warn_bg = _blend_over(_parse_css_color(v["--warn-bg"]), surf)
+            assert _wcag_ratio(warn_fg, warn_bg) >= 4.5, f"{guide.name} {mode} warn callout < 4.5"
+
+
+def test_side_questions_panel_pins_train_val_test_split_to_artifact() -> None:
+    artifact = json.loads((REPO_ROOT / "data" / "scenario" / "side-questions-artifact.json").read_text(encoding="utf-8"))
+    counts = artifact["benchmark_counts"]
+    assert sum(c["train"] for c in counts.values()) == 120
+    assert sum(c["val"] for c in counts.values()) == 120
+    assert sum(c["test"] for c in counts.values()) == 120
+
+    panel = (REPO_ROOT / "apps" / "twin" / "frontend" / "src" / "components" / "SideQuestionsPanel.tsx").read_text(
+        encoding="utf-8"
+    )
+    assert "c.train" in panel and "c.val" in panel and "c.test" in panel
+    assert "Fit on {totalTrain}, tuned on {totalVal}, and tested on {totalTest} held-out Unit 5A cases." in panel
+    assert not re.search(r"tested on\s*\{[^}]*\+[^}]*\}", panel), (
+        "SideQuestionsPanel must not sum splits under a 'tested on' label"
+    )
 
 
 def test_all_ui_and_html_files_have_zero_em_or_en_dashes() -> None:
