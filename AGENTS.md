@@ -21,8 +21,8 @@ This repository holds the 3.1 Frozen Work List turnaround digital twin demo (syn
 - **Synthetic data only.** Invent every Pearland Petroleum Corporation Refinery A Unit 5A (`510`-series) tag, equipment name, scenario persona, supporting document, cost, and hour estimate. Keep real client, consultant, real site, and workshop participant names out of code, data, docs, and commits. Governance references to the repository owner in project docs are allowed.
 - **Hybrid synthetic data generation split (D18, amended by D21).** Currently, deterministic Python (`jobs/scenario/`) owns structured data in `data/scenario/` (JSON scenario files, pyDEXPI 2.0.1 XMLs, Master Blinds List CSV, exercise fixtures, and `data/scenario/manifest.json`); once the planned D21 vendoring PR lands `data/upstream/unit5a-v1/` from PPC, PPC owns the upstream Unit 5A plant, OT, and context bundle while `jobs/scenario/` owns turnaround scenario data (worklists, isolation envelopes, exercise fixtures). AI-assisted authoring owns non-deterministic visual and unstructured artifacts (the 5 interactive ISA 5.1 / ISO 10628-2 P&ID SVGs `510-PID-001.svg` to `005.svg`, Outlook `.eml` emails, and engineering/inspection/governance PDFs tracked in `data/scenario/unstructured-manifest.json`), validated automatically for XML validity, 100% `<g id>` parity, `filter.py` compliance, and factual consistency with the Python JSONs.
 - **Validation before code.** Write acceptance criteria and failing checks before writing implementation code ([CONTRIBUTING.md](CONTRIBUTING.md)).
-- **Write-through is demo only.** IMPACT Web stays the system of record. The twin writes only through `POST /api/v1/twin/change-requests` under `TWIN_RAISE_TOKEN` when the exercise `twin_write_through` switch is on ([docs/decisions.md](docs/decisions.md) D9, [docs/design.md](docs/design.md) section 5.8).
-- **Release-one scope.** Keep 4.1 (work packages) and 4.2 (execution plan and logistics) to schema slots only. Label focus-area brief value figures as unvalidated assumptions.
+- **Write-through and post-workshop write-back (D9, amended by D22).** At the `v1.0-workshop-baseline` tag, IMPACT Web stays read-only except `POST /api/v1/twin/change-requests` under `TWIN_RAISE_TOKEN` when `twin_write_through` is on ([docs/decisions.md](docs/decisions.md) D9, [docs/design.md](docs/design.md) section 5.8). Under D22, post-workshop slices may enable audited write-back beside untouched raw intake text while keeping IMPACT Web as the scope system of record.
+- **Beyond-workshop scope (D22).** Release One workshop constraints stay frozen at tag `v1.0-workshop-baseline`. Active development under D22 populates `4.1` (work packages, materials) and `4.2` (schedules, logistics, permits) and wires PPC-rooted OT/IOW and ERPNext connectors while keeping unvalidated focus-area assumptions and synthetic Unit 5A values clearly labeled.
 - **Dates.** Record dated notes using the local date in `America/Chicago` (`YYYY-MM-DD`).
 
 ## Context pointers
@@ -35,7 +35,8 @@ Load only the document matching the current task:
 - **Deterministic vs AI matching split, difficulty classes, evaluation fixtures:** [docs/matching-showcase.md](docs/matching-showcase.md)
 - **Planning mode roles, exercise clock, injects, debrief:** [docs/interactive-planning.md](docs/interactive-planning.md)
 - **exe.dev VM hosting, auth headers, 4 GB memory budget:** [docs/hosting.md](docs/hosting.md)
-- **Recorded architecture choices (D1 to D21):** [docs/decisions.md](docs/decisions.md)
+- **Recorded architecture choices (D1 to D22):** [docs/decisions.md](docs/decisions.md)
+- **Beyond-workshop value case and roadmap (`v1.0-workshop-baseline`):** [docs/beyond-workshop-value.md](docs/beyond-workshop-value.md)
 - **Shared facts and cross-line repo search (`summary`, `check`, `find`):** [scripts/repo_facts.py](scripts/repo_facts.py)
 - **Twin specification graph in Relate (`check`, `impact`, `query`):** [scripts/twin_graph.py](scripts/twin_graph.py)
 - **Phase 0 spike results and rerun commands:** [docs/spikes/](docs/spikes/)

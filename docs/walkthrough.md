@@ -239,3 +239,5 @@ Displays the **first 40 chronological recorded events** (clock steps, rehearsal 
 4. Implement Wave 2 live Phase 4/5 execution schedule integration (`4.2`).
 5. Complete Phase 4 detailed job-pack authoring and kitting workflows (`4.1`).
 6. Confirm site-specific LPO economic assumptions with refinery planning before publishing final turnaround business cases.
+
+For the full industry value case, post-workshop roadmap (Waves A, B, and C rooted in PPC), and instructions on revisiting the frozen `v1.0-workshop-baseline` tag with an isolated `git worktree`, see [docs/beyond-workshop-value.md](beyond-workshop-value.md).
