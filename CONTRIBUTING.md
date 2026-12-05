@@ -22,7 +22,7 @@ See [docs/verification.md](docs/verification.md) for the layers and tools.
 
 ## Rule 2. A different model reviews every PR before merge
 
-- Each PR is reviewed by a different AI model from the one that wrote the change. The reviewer gets the PR diff, the acceptance criteria and the relevant docs, and checks correctness, the validation evidence, realism against the scenario spec, and the ground rules (synthetic data only, no writes to IMPACT Web, value figures labeled unvalidated).
+- Each PR is reviewed by a different AI model from the one that wrote the change. The reviewer gets the PR diff, the acceptance criteria and the relevant docs, and checks correctness, the validation evidence, realism against the scenario spec, and the ground rules (synthetic data only, IMPACT Web write boundaries per [D9](docs/decisions.md) and [D22](docs/decisions.md) where Release One limits writes to the delegated change-request path and post-workshop slices require audited write-back beside untouched raw intake text, and value figures labeled unvalidated).
 - The reviewer's findings are posted on the PR as a comment, with the reviewing model named.
 - Blocking findings are fixed, or answered with a reason, before merge.
 - Hamid can review or block any PR. Changes to scope, the scenario numbers or the ground rules need his approval as well as the model review.
