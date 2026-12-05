@@ -11,6 +11,7 @@ COPY apps/impactweb/backend/pyproject.toml /app/apps/impactweb/backend/pyproject
 COPY apps/impactweb/backend/impactweb /app/apps/impactweb/backend/impactweb
 COPY --from=frontend-build /backend/impactweb/frontend /app/apps/impactweb/backend/impactweb/frontend
 COPY data/scenario /app/data/scenario
+COPY data/upstream /app/data/upstream
 COPY docs/walkthrough.html docs/workbook.html docs/runbook.html /app/docs/
 RUN uv pip install --system --no-cache fastapi "opentelemetry-api<1.46" "uvicorn[standard]" sqlmodel psycopg2-binary pydantic
 ENV PYTHONPATH=/app/apps/impactweb/backend

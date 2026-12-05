@@ -119,6 +119,9 @@ def _item_target_tag(it: dict[str, Any]) -> str | None:
     return None
 
 
+from twin.upstream_paths import resolve_equipment_master_path
+
+
 def _craft_hours(it: dict[str, Any], craft: str) -> int:
     by_craft = it.get("estimate_hours_by_craft") or {}
     if isinstance(by_craft, dict):
@@ -147,7 +150,7 @@ def compute_clusters_and_duplicates(
     # Load physical plant basis files (never clusters-and-duplicates.json)
     envelopes_doc = json.loads((scenario_dir / "isolation-envelopes.json").read_text(encoding="utf-8"))
     plot_doc = json.loads((scenario_dir / "plot-plan.json").read_text(encoding="utf-8"))
-    eq_master_doc = json.loads((scenario_dir / "equipment-master.json").read_text(encoding="utf-8"))
+    eq_master_doc = json.loads(resolve_equipment_master_path(scenario_dir).read_text(encoding="utf-8"))
 
     # Use scenario craft rates if present in work-requests.json, else defaults
     craft_rates = load_craft_rates(scenario_dir)

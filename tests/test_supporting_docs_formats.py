@@ -110,6 +110,11 @@ def test_both_drawers_render_html_only_in_empty_sandbox_iframe_and_never_use_uns
 def _build_temp_scenario(tmp_path: Path) -> Path:
     scen = tmp_path / "scenario"
     shutil.copytree(REPO_ROOT / "data" / "scenario", scen)
+    upstream_plant = REPO_ROOT / "data" / "upstream" / "unit5a-v1" / "plant"
+    shutil.copy2(upstream_plant / "equipment-master.json", scen / "equipment-master.json")
+    shutil.copy2(upstream_plant / "process-basis.json", scen / "process-basis.json")
+    for xml_file in sorted((upstream_plant / "dexpi").glob("*.xml")):
+        shutil.copy2(xml_file, scen / "dexpi" / xml_file.name)
     docs_dir = scen / "documents"
     shutil.rmtree(docs_dir, ignore_errors=True)
     docs_dir.mkdir(parents=True)
@@ -120,7 +125,7 @@ def _build_temp_scenario(tmp_path: Path) -> Path:
         ("sample.vtt", "vtt", b"WEBVTT\n\n00:00:00.000 --> 00:00:03.000\nUnit 5A review.\n"),
         ("sample.json", "json", b'{"tag":"REFA.DHT.FI_5101.PV","value":62.4}\n'),
         ("sample.html", "plotly_html", b"<!doctype html><html><body><div>Offline Plotly snapshot</div></body></html>"),
-        ("SAMPLE.HTML", "plotly_html", b"<!doctype html><html><body><div>Uppercase HTML snapshot</div></body></html>"),
+        ("UPPER_SAMPLE.HTML", "plotly_html", b"<!doctype html><html><body><div>Uppercase HTML snapshot</div></body></html>"),
         ("sample.htm", "html", b"<!doctype html><html><body><div>HTM snapshot</div></body></html>"),
         ("sample.txt", "txt", b"Plain notes for Unit 5A\n"),
         ("sample.md", "md", b"# Unit 5A notes\n"),
@@ -185,7 +190,7 @@ def test_backend_document_endpoints_serve_all_ppc018_formats_with_safe_headers(t
         "sample.vtt": ("text/vtt", "inline", False),
         "sample.json": ("application/json", "inline", False),
         "sample.html": ("text/html", "inline", True),
-        "SAMPLE.HTML": ("text/html", "inline", True),
+        "UPPER_SAMPLE.HTML": ("text/html", "inline", True),
         "sample.htm": ("text/html", "inline", True),
         "sample.docx": ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "attachment", False),
         "sample.pptx": ("application/vnd.openxmlformats-officedocument.presentationml.presentation", "attachment", False),

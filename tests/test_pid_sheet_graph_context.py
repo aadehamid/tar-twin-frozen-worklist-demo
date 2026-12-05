@@ -21,6 +21,11 @@ from twin.app import create_app as create_twin_app  # noqa: E402
 from twin.graph_store import MemoryPlantStore, export_browser_cypher  # noqa: E402
 from twin.neo4j_store import Neo4jPlantStore  # noqa: E402
 from twin.plant_loader import build_plant_graph, parse_dexpi_sheets, plant_graph_digest  # noqa: E402
+from twin.upstream_paths import (  # noqa: E402
+    load_supporting_documents_index,
+    resolve_dexpi_xml_dir,
+    resolve_equipment_master_path,
+)
 
 
 def test_pid_sheets_contextualized_with_exact_source_derived_counts_and_shacl_guard() -> None:
@@ -29,9 +34,9 @@ def test_pid_sheets_contextualized_with_exact_source_derived_counts_and_shacl_gu
     store = MemoryPlantStore(shapes_path=REPO_ROOT / "specs" / "shapes.ttl")
     store.load_plant_graph(plant)
 
-    master = json.loads((scenario_dir / "equipment-master.json").read_text(encoding="utf-8"))
-    docs_index = json.loads((scenario_dir / "documents" / "index.json").read_text(encoding="utf-8"))
-    dexpi = parse_dexpi_sheets(scenario_dir / "dexpi")
+    master = json.loads(resolve_equipment_master_path(scenario_dir).read_text(encoding="utf-8"))
+    docs = load_supporting_documents_index(scenario_dir)
+    dexpi = parse_dexpi_sheets(resolve_dexpi_xml_dir(scenario_dir))
     valid_sheets = {sh["number"] for sh in dexpi["sheets"]}
 
     by_key = {n["key"]: n for n in plant["nodes"]}
@@ -39,7 +44,10 @@ def test_pid_sheets_contextualized_with_exact_source_derived_counts_and_shacl_gu
     summary = store.summary()
 
     assert summary["sheet_count"] == len(valid_sheets) == 5
-    assert summary["document_count"] == len(docs_index["documents"]) == 10
+    assert summary["document_count"] == len(docs) == 18
+    assert summary["equipment_count"] == 32
+    assert len(dexpi["dexpi_psvs"]) == 30
+    assert len(dexpi["dexpi_instruments"]) == 143
 
     # Exact ON_SHEET coverage across all 6 sheet-resident asset classes
     on_sheet_sources = {r["from"] for r in rels if r["type"] == "ON_SHEET"}
@@ -79,7 +87,7 @@ def test_pid_sheets_contextualized_with_exact_source_derived_counts_and_shacl_gu
     assert len({r["from"] for r in env_spans}) == 6
     assert any(r["from"] == "env:ENV-510-02" and r["to"] == "sheet:510-PID-002" for r in env_spans)
 
-    # Exact supporting document asset and sheet link counts derived from documents/index.json
+    # Exact supporting document asset and sheet link counts derived from vendored unit5a-v1/context/
     tag_to_sheet: dict[str, str] = {}
     known_tags: set[str] = set()
     for grp, key_field in (
@@ -96,10 +104,14 @@ def test_pid_sheets_contextualized_with_exact_source_derived_counts_and_shacl_gu
 
     expected_doc_assets = 0
     expected_doc_sheets = 0
-    for doc in docs_index["documents"]:
+    for doc in docs:
         matched = {str(t).strip() for t in doc.get("equipment_tags") or [] if str(t).strip() in known_tags}
         expected_doc_assets += len(matched)
-        expected_doc_sheets += len({tag_to_sheet[t] for t in matched if t in tag_to_sheet})
+        doc_sheets = {tag_to_sheet[t] for t in matched if t in tag_to_sheet}
+        for sh in doc.get("pid_sheets") or []:
+            if str(sh).strip() in valid_sheets:
+                doc_sheets.add(str(sh).strip())
+        expected_doc_sheets += len(doc_sheets)
 
     doc_sheet_rels = [r for r in rels if r["type"] == "DOCUMENTS_SHEET"]
     doc_asset_rels = [r for r in rels if r["type"] == "DOCUMENTS_ASSET"]
@@ -107,6 +119,7 @@ def test_pid_sheets_contextualized_with_exact_source_derived_counts_and_shacl_gu
     assert len(doc_sheet_rels) == expected_doc_sheets
     assert any(r["from"] == "doc:DOC-PDF-02" and r["to"] == "sheet:510-PID-002" for r in doc_sheet_rels)
     assert any(r["from"] == "doc:DOC-PDF-02" and r["to"] == "eq:E-5101B" for r in doc_asset_rels)
+    assert any(r["from"] == "doc:ART-U5A-08-OTJSON" and r["to"] == "inst:FI-5101" for r in doc_asset_rels)
     assert by_key["doc:DOC-CSV-01"]["props"]["filename"] == "unit-5a-master-blinds-list.csv"
 
     # SHACL guard rejects an orphan Document with no DOCUMENTS_ASSET / DOCUMENTS_SHEET links

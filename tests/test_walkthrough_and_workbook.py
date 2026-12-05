@@ -98,9 +98,10 @@ def test_user_guides_and_landing_pass_synthetic_filter_and_neutrality_guards() -
 
 def test_homepage_and_walkthrough_cover_ppc_story_without_equations_block() -> None:
     """Homepage (story-first) and Walkthrough match canonical scenario data and keep equations off the landing/guide."""
-    basis = json.loads((REPO_ROOT / "data" / "scenario" / "process-basis.json").read_text(encoding="utf-8"))
+    upstream_plant = REPO_ROOT / "data" / "upstream" / "unit5a-v1" / "plant"
+    basis = json.loads((upstream_plant / "process-basis.json").read_text(encoding="utf-8"))
     scfg = json.loads((REPO_ROOT / "data" / "scenario" / "scenario-config.json").read_text(encoding="utf-8"))
-    eq_master = json.loads((REPO_ROOT / "data" / "scenario" / "equipment-master.json").read_text(encoding="utf-8"))
+    eq_master = json.loads((upstream_plant / "equipment-master.json").read_text(encoding="utf-8"))
     envelopes_data = json.loads((REPO_ROOT / "data" / "scenario" / "isolation-envelopes.json").read_text(encoding="utf-8"))
     work_reqs = json.loads((REPO_ROOT / "data" / "scenario" / "work-requests.json").read_text(encoding="utf-8"))[
         "work_requests"
@@ -296,7 +297,9 @@ def test_workbook_covers_all_eight_labs_valid_samples_and_tar_controls() -> None
             assert good_label in text, f"{path.name} missing exact Twin UI label: {good_label}"
 
     # Validate Ready Samples directly against IMPACT Web form enums and equipment-master areas
-    eq_data = json.loads((REPO_ROOT / "data" / "scenario" / "equipment-master.json").read_text(encoding="utf-8"))
+    eq_data = json.loads(
+        (REPO_ROOT / "data" / "upstream" / "unit5a-v1" / "plant" / "equipment-master.json").read_text(encoding="utf-8")
+    )
     area_by_tag = {e["tag"]: e["area"] for e in eq_data["major_equipment"]}
 
     wb_html = _read_lf_text(WORKBOOK_HTML)
@@ -356,7 +359,8 @@ def test_html_companions_are_standalone_accessible_and_interactive() -> None:
 
 def test_referenced_unit5a_assets_ranges_and_documents_exist() -> None:
     scen = REPO_ROOT / "data" / "scenario"
-    eq_data = json.loads((scen / "equipment-master.json").read_text(encoding="utf-8"))
+    upstream = REPO_ROOT / "data" / "upstream" / "unit5a-v1"
+    eq_data = json.loads((upstream / "plant" / "equipment-master.json").read_text(encoding="utf-8"))
     valid_tags = set()
     for section in ("major_equipment", "psvs", "valves", "instruments", "inactive_or_external_tags"):
         for item in eq_data.get(section, []):
@@ -367,9 +371,9 @@ def test_referenced_unit5a_assets_ranges_and_documents_exist() -> None:
     env_data = json.loads((scen / "isolation-envelopes.json").read_text(encoding="utf-8"))
     valid_envs = {e["id"] for e in env_data.get("envelopes", [])}
     valid_sheets = {p.stem for p in (scen / "dexpi").glob("*.svg")}
-    valid_docs = {p.name for p in (scen / "documents").iterdir() if p.is_file()}
+    valid_docs = {p.name for p in (upstream / "context" / "documents").iterdir() if p.is_file()}
 
-    tag_re = re.compile(r"\b(?:FL|D|P|R|E|H|A|C|K|KT|PSV|HV|XV|FV|LV|PV|LT|PT|TT|FT|AT)-5[1-5]\d{2}[A-Z]?\b")
+    tag_re = re.compile(r"\b(?:FL|D|P|R|E|H|A|C|K|KT|PSV|AIC|HV|XV|FV|LV|PV|LT|PT|TT|FT|FI|AT|AI)-5[1-5]\d{2}[A-Z]?\b")
     range_re = re.compile(r"\b(PSV|HV|XV)-(\d{4})\.\.(PSV|HV|XV)-(\d{4})\b")
     env_re = re.compile(r"\bENV-510-\d{2}\b")
     sheet_re = re.compile(r"\b510-PID-\d{3}\b")

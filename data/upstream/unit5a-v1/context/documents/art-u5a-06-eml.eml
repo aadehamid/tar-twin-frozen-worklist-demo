@@ -1,0 +1,74 @@
+From: Victor Solis <victor.solis@pearland-petro.example>
+To:
+ Refinery A Operations & Planning <refa-ops-planning@pearland-petro.example>
+Cc: VCO Continuous Improvement <vco-ci@pearland-petro.example>
+Date: Fri, 29 May 2026 14:30:00 +0000
+Subject: [TAR-5A-2028-PREP] Operations and Maintenance Sign-Off on Unit 5A
+ Scope Freeze
+Message-ID: <art-u5a-06-eml.1780065000@pearland-petro.example>
+X-PPC-Artifact-ID: ART-U5A-06-EML
+X-PPC-Provenance: SYNTHETIC/DERIVED
+X-PPC-AsOf-UTC: 2026-05-29T14:30:00Z
+X-PPC-World-Digest: 461e7ba667d0f8cb
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+Pearland Petroleum Corporation | SYNTHETIC/DERIVED Email Thread (ART-U5A-06-E=
+ML)
+As-Of Cutoff: 2026-05-29T14:30:00Z | Decisions: DEC-PPC-M11
+
+Executive Summary:
+Victor Solis records Operations and Maintenance sign-off on the TAR-5A-2028 s=
+cope freeze using the 371.15 C M11 WABT and 385.0 C EOR reference. The approv=
+al retains the $1,979,059.40/day proxy margin delta as the economic context w=
+hile leaving catalyst lot, reload quantity, and outage-window details as cont=
+rolled closure items.
+
+--- Message 1 | Victor Solis (Refinery Operations Manager) | 2026-05-29T14:15=
+:00Z ---
+Please use this thread for Operations and Maintenance sign-off on DEC-PPC-M11=
+. I support freezing the TAR-5A-2028 scope on the stated basis: 371.15 C M11 =
+WABT, 385.0 C EOR reference, and 13.85 C remaining margin. The freeze does no=
+t establish an outage duration or reload quantity.
+
+--- Message 2 | Rachel Alvarez (VCO CI Manager) | 2026-05-29T14:20:00Z ---
+Confirmed. The scope record also retains the 335.0 C SOR reference, aging at =
+1.8 C per 1,000 hours, and Unit 5A capacity of 60,000 bpsd. No catalyst lot o=
+r reload quantity is being added through this sign-off.
+
+--- Message 3 | Unit 5A Maintenance Lead (Unit 5A Maintenance Representative)=
+ | 2026-05-29T14:25:00Z ---
+Maintenance concurs with the frozen scope basis. Execution planning will reta=
+in REFA.DHT.FI_5101.PV and the TK-301 and TK-302 interfaces for closure check=
+s. This concurrence does not imply an unrecorded tank condition or readiness =
+status.
+
+--- Message 4 | Victor Solis (Refinery Operations Manager) | 2026-05-29T14:30=
+:00Z ---
+Operations and Maintenance sign-off is complete for DEC-PPC-M11. Keep the bas=
+eline of $2,386,299.87/day and outage proxy of $407,240.47/day visible as the=
+ source of the $1,979,059.40/day delta. Any unresolved reload or outage-windo=
+w detail must return through scope control.
+
+Key Operating Figures (As-Of Cutoff):
+  case=3DRefinery A Baseline LP | margin_usd_per_day=3D2,386,299.87 | ulsd_ca=
+p_bpd=3D85,000.00 | wabt_c=3D371.15
+  case=3DUnit 5A Outage ULSD-Cap Proxy | margin_usd_per_day=3D407,240.47 | ul=
+sd_cap_bpd=3D17,200.00 | wabt_c=3D385
+  case=3DDaily Outage Margin Delta | margin_usd_per_day=3D1,979,059.40 | ulsd=
+_cap_bpd=3D67,800.00 | wabt_c=3D13.85
+
+Action Items:
+  - Operations and Maintenance sign off the TAR-5A-2028 scope freeze under DE=
+C-PPC-M11.
+  - Maintain the 371.15 C M11 WABT, 385.0 C EOR reference, and 13.85 C remain=
+ing margin as the common technical basis.
+  - Route any later catalyst lot, reload quantity, outage window, or tank-int=
+erface change through scope control rather than treating it as approved here.
+
+Open Uncertainties:
+  - The catalyst lot and reload quantity are not approved by this scope-freez=
+e sign-off.
+  - The outage window and final TK-301 and TK-302 interface conditions remain=
+ to be confirmed.

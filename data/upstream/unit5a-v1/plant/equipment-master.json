@@ -2389,10 +2389,17 @@
       "tag": "LT-5302",
       "description": "HP separator D-5102 hydrocarbon/water interface level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "D-5102",
+      "parent_tag": "D-5102",
       "area": "510-E",
       "sheet": "510-PID-003",
       "functional_location": "REFA-U5A-510-E-LT-5302",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2400,10 +2407,17 @@
       "tag": "PT-5101",
       "description": "FL-5101A pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "FL-5101A",
+      "parent_tag": "FL-5101A",
       "area": "510-A",
       "sheet": "510-PID-001",
       "functional_location": "REFA-U5A-510-A-PT-5101",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2411,10 +2425,17 @@
       "tag": "TT-5201",
       "description": "FL-5101B temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "FL-5101B",
+      "parent_tag": "FL-5101B",
       "area": "510-A",
       "sheet": "510-PID-001",
       "functional_location": "REFA-U5A-510-A-TT-5201",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2422,10 +2443,17 @@
       "tag": "FT-5401",
       "description": "D-5101 flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "D-5101",
+      "parent_tag": "D-5101",
       "area": "510-A",
       "sheet": "510-PID-001",
       "functional_location": "REFA-U5A-510-A-FT-5401",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2433,10 +2461,17 @@
       "tag": "LT-5303",
       "description": "P-5101A level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "P-5101A",
+      "parent_tag": "P-5101A",
       "area": "510-A",
       "sheet": "510-PID-001",
       "functional_location": "REFA-U5A-510-A-LT-5303",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2444,10 +2479,17 @@
       "tag": "AT-5501",
       "description": "P-5101B process analyzer",
       "instrument_type": "AT",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
       "measures_tag": "P-5101B",
+      "parent_tag": "P-5101B",
       "area": "510-A",
       "sheet": "510-PID-001",
       "functional_location": "REFA-U5A-510-A-AT-5501",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2455,10 +2497,17 @@
       "tag": "PT-5102",
       "description": "R-5101 pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "R-5101",
+      "parent_tag": "R-5101",
       "area": "510-B",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-B-PT-5102",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2466,10 +2515,17 @@
       "tag": "TT-5202",
       "description": "R-5102 temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "R-5102",
+      "parent_tag": "R-5102",
       "area": "510-B",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-B-TT-5202",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2477,10 +2533,17 @@
       "tag": "FT-5402",
       "description": "E-5101A flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "E-5101A",
+      "parent_tag": "E-5101A",
       "area": "510-C",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-C-FT-5402",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2488,10 +2551,17 @@
       "tag": "LT-5304",
       "description": "E-5101B level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "E-5101B",
+      "parent_tag": "E-5101B",
       "area": "510-C",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-C-LT-5304",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2499,10 +2569,17 @@
       "tag": "AT-5502",
       "description": "E-5101C process analyzer",
       "instrument_type": "AT",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
       "measures_tag": "E-5101C",
+      "parent_tag": "E-5101C",
       "area": "510-C",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-C-AT-5502",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2510,10 +2587,17 @@
       "tag": "PT-5103",
       "description": "E-5102 pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "E-5102",
+      "parent_tag": "E-5102",
       "area": "510-C",
       "sheet": "510-PID-003",
       "functional_location": "REFA-U5A-510-C-PT-5103",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2521,10 +2605,17 @@
       "tag": "TT-5203",
       "description": "E-5104 temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "E-5104",
+      "parent_tag": "E-5104",
       "area": "510-C",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-C-TT-5203",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2532,10 +2623,17 @@
       "tag": "FT-5403",
       "description": "H-5101 flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "H-5101",
+      "parent_tag": "H-5101",
       "area": "510-D",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-D-FT-5403",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2543,10 +2641,17 @@
       "tag": "LT-5305",
       "description": "A-5101 level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "A-5101",
+      "parent_tag": "A-5101",
       "area": "510-E",
       "sheet": "510-PID-003",
       "functional_location": "REFA-U5A-510-E-LT-5305",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2554,10 +2659,17 @@
       "tag": "AT-5503",
       "description": "D-5102 process analyzer",
       "instrument_type": "AT",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
       "measures_tag": "D-5102",
+      "parent_tag": "D-5102",
       "area": "510-E",
       "sheet": "510-PID-003",
       "functional_location": "REFA-U5A-510-E-AT-5503",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2565,10 +2677,17 @@
       "tag": "PT-5104",
       "description": "D-5103 pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "D-5103",
+      "parent_tag": "D-5103",
       "area": "510-E",
       "sheet": "510-PID-003",
       "functional_location": "REFA-U5A-510-E-PT-5104",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2576,10 +2695,17 @@
       "tag": "TT-5204",
       "description": "P-5104A temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "P-5104A",
+      "parent_tag": "P-5104A",
       "area": "510-E",
       "sheet": "510-PID-003",
       "functional_location": "REFA-U5A-510-E-TT-5204",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2587,10 +2713,17 @@
       "tag": "FT-5404",
       "description": "P-5104B flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "P-5104B",
+      "parent_tag": "P-5104B",
       "area": "510-E",
       "sheet": "510-PID-003",
       "functional_location": "REFA-U5A-510-E-FT-5404",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2598,10 +2731,17 @@
       "tag": "LT-5306",
       "description": "D-5104 level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "D-5104",
+      "parent_tag": "D-5104",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-LT-5306",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2609,10 +2749,17 @@
       "tag": "AT-5504",
       "description": "C-5102 process analyzer",
       "instrument_type": "AT",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
       "measures_tag": "C-5102",
+      "parent_tag": "C-5102",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-AT-5504",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2620,10 +2767,17 @@
       "tag": "PT-5105",
       "description": "K-5101 pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "K-5101",
+      "parent_tag": "K-5101",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-PT-5105",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2631,10 +2785,17 @@
       "tag": "TT-5205",
       "description": "KT-5101 temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "KT-5101",
+      "parent_tag": "KT-5101",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-TT-5205",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2642,10 +2803,17 @@
       "tag": "FT-5405",
       "description": "D-5106 flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "D-5106",
+      "parent_tag": "D-5106",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-FT-5405",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2653,10 +2821,17 @@
       "tag": "LT-5307",
       "description": "K-5102A level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "K-5102A",
+      "parent_tag": "K-5102A",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-LT-5307",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2664,10 +2839,17 @@
       "tag": "AT-5505",
       "description": "K-5102B process analyzer",
       "instrument_type": "AT",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
       "measures_tag": "K-5102B",
+      "parent_tag": "K-5102B",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-AT-5505",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2675,10 +2857,17 @@
       "tag": "PT-5106",
       "description": "C-5101 pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "C-5101",
+      "parent_tag": "C-5101",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-PT-5106",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2686,10 +2875,17 @@
       "tag": "TT-5206",
       "description": "E-5103 temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "E-5103",
+      "parent_tag": "E-5103",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-TT-5206",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2697,10 +2893,17 @@
       "tag": "FT-5406",
       "description": "D-5105 flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "D-5105",
+      "parent_tag": "D-5105",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-FT-5406",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2708,10 +2911,17 @@
       "tag": "LT-5308",
       "description": "P-5102A level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "P-5102A",
+      "parent_tag": "P-5102A",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-LT-5308",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2719,10 +2929,17 @@
       "tag": "AT-5506",
       "description": "P-5102B process analyzer",
       "instrument_type": "AT",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
       "measures_tag": "P-5102B",
+      "parent_tag": "P-5102B",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-AT-5506",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2730,10 +2947,17 @@
       "tag": "PT-5107",
       "description": "P-5103A pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "P-5103A",
+      "parent_tag": "P-5103A",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-PT-5107",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2741,10 +2965,17 @@
       "tag": "TT-5207",
       "description": "P-5103B temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "P-5103B",
+      "parent_tag": "P-5103B",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-TT-5207",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2752,10 +2983,17 @@
       "tag": "FT-5407",
       "description": "FL-5101A flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "FL-5101A",
+      "parent_tag": "FL-5101A",
       "area": "510-A",
       "sheet": "510-PID-001",
       "functional_location": "REFA-U5A-510-A-FT-5407",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2763,10 +3001,17 @@
       "tag": "LT-5309",
       "description": "FL-5101B level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "FL-5101B",
+      "parent_tag": "FL-5101B",
       "area": "510-A",
       "sheet": "510-PID-001",
       "functional_location": "REFA-U5A-510-A-LT-5309",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2774,10 +3019,17 @@
       "tag": "AT-5507",
       "description": "D-5101 process analyzer",
       "instrument_type": "AT",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
       "measures_tag": "D-5101",
+      "parent_tag": "D-5101",
       "area": "510-A",
       "sheet": "510-PID-001",
       "functional_location": "REFA-U5A-510-A-AT-5507",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2785,10 +3037,17 @@
       "tag": "PT-5108",
       "description": "P-5101A pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "P-5101A",
+      "parent_tag": "P-5101A",
       "area": "510-A",
       "sheet": "510-PID-001",
       "functional_location": "REFA-U5A-510-A-PT-5108",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2796,10 +3055,17 @@
       "tag": "TT-5208",
       "description": "P-5101B temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "P-5101B",
+      "parent_tag": "P-5101B",
       "area": "510-A",
       "sheet": "510-PID-001",
       "functional_location": "REFA-U5A-510-A-TT-5208",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2807,10 +3073,17 @@
       "tag": "FT-5408",
       "description": "R-5101 flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "R-5101",
+      "parent_tag": "R-5101",
       "area": "510-B",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-B-FT-5408",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2818,10 +3091,17 @@
       "tag": "LT-5310",
       "description": "R-5102 level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "R-5102",
+      "parent_tag": "R-5102",
       "area": "510-B",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-B-LT-5310",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2829,10 +3109,17 @@
       "tag": "AT-5508",
       "description": "E-5101A process analyzer",
       "instrument_type": "AT",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
       "measures_tag": "E-5101A",
+      "parent_tag": "E-5101A",
       "area": "510-C",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-C-AT-5508",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2840,10 +3127,17 @@
       "tag": "PT-5109",
       "description": "E-5101B pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "E-5101B",
+      "parent_tag": "E-5101B",
       "area": "510-C",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-C-PT-5109",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2851,10 +3145,17 @@
       "tag": "TT-5209",
       "description": "E-5101C temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "E-5101C",
+      "parent_tag": "E-5101C",
       "area": "510-C",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-C-TT-5209",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2862,10 +3163,17 @@
       "tag": "FT-5409",
       "description": "E-5102 flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "E-5102",
+      "parent_tag": "E-5102",
       "area": "510-C",
       "sheet": "510-PID-003",
       "functional_location": "REFA-U5A-510-C-FT-5409",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2873,10 +3181,17 @@
       "tag": "LT-5311",
       "description": "E-5104 level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "E-5104",
+      "parent_tag": "E-5104",
       "area": "510-C",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-C-LT-5311",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2884,10 +3199,17 @@
       "tag": "AT-5509",
       "description": "H-5101 process analyzer",
       "instrument_type": "AT",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
       "measures_tag": "H-5101",
+      "parent_tag": "H-5101",
       "area": "510-D",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-D-AT-5509",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2895,10 +3217,17 @@
       "tag": "PT-5110",
       "description": "A-5101 pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "A-5101",
+      "parent_tag": "A-5101",
       "area": "510-E",
       "sheet": "510-PID-003",
       "functional_location": "REFA-U5A-510-E-PT-5110",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2906,10 +3235,17 @@
       "tag": "TT-5210",
       "description": "D-5102 temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "D-5102",
+      "parent_tag": "D-5102",
       "area": "510-E",
       "sheet": "510-PID-003",
       "functional_location": "REFA-U5A-510-E-TT-5210",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2917,10 +3253,17 @@
       "tag": "FT-5410",
       "description": "D-5103 flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "D-5103",
+      "parent_tag": "D-5103",
       "area": "510-E",
       "sheet": "510-PID-003",
       "functional_location": "REFA-U5A-510-E-FT-5410",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2928,10 +3271,17 @@
       "tag": "LT-5312",
       "description": "P-5104A level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "P-5104A",
+      "parent_tag": "P-5104A",
       "area": "510-E",
       "sheet": "510-PID-003",
       "functional_location": "REFA-U5A-510-E-LT-5312",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2939,10 +3289,17 @@
       "tag": "AT-5510",
       "description": "P-5104B process analyzer",
       "instrument_type": "AT",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
       "measures_tag": "P-5104B",
+      "parent_tag": "P-5104B",
       "area": "510-E",
       "sheet": "510-PID-003",
       "functional_location": "REFA-U5A-510-E-AT-5510",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2950,10 +3307,17 @@
       "tag": "PT-5111",
       "description": "D-5104 pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "D-5104",
+      "parent_tag": "D-5104",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-PT-5111",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2961,10 +3325,17 @@
       "tag": "TT-5211",
       "description": "C-5102 temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "C-5102",
+      "parent_tag": "C-5102",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-TT-5211",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2972,10 +3343,17 @@
       "tag": "FT-5411",
       "description": "K-5101 flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "K-5101",
+      "parent_tag": "K-5101",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-FT-5411",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2983,10 +3361,17 @@
       "tag": "LT-5313",
       "description": "KT-5101 level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "KT-5101",
+      "parent_tag": "KT-5101",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-LT-5313",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -2994,10 +3379,17 @@
       "tag": "AT-5511",
       "description": "D-5106 process analyzer",
       "instrument_type": "AT",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
       "measures_tag": "D-5106",
+      "parent_tag": "D-5106",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-AT-5511",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3005,10 +3397,17 @@
       "tag": "PT-5112",
       "description": "K-5102A pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "K-5102A",
+      "parent_tag": "K-5102A",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-PT-5112",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3016,10 +3415,17 @@
       "tag": "TT-5212",
       "description": "K-5102B temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "K-5102B",
+      "parent_tag": "K-5102B",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-TT-5212",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3027,10 +3433,17 @@
       "tag": "FT-5412",
       "description": "C-5101 flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "C-5101",
+      "parent_tag": "C-5101",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-FT-5412",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3038,10 +3451,17 @@
       "tag": "LT-5314",
       "description": "E-5103 level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "E-5103",
+      "parent_tag": "E-5103",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-LT-5314",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3049,10 +3469,17 @@
       "tag": "AT-5512",
       "description": "D-5105 process analyzer",
       "instrument_type": "AT",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
       "measures_tag": "D-5105",
+      "parent_tag": "D-5105",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-AT-5512",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3060,10 +3487,17 @@
       "tag": "PT-5113",
       "description": "P-5102A pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "P-5102A",
+      "parent_tag": "P-5102A",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-PT-5113",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3071,10 +3505,17 @@
       "tag": "TT-5213",
       "description": "P-5102B temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "P-5102B",
+      "parent_tag": "P-5102B",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-TT-5213",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3082,10 +3523,17 @@
       "tag": "FT-5413",
       "description": "P-5103A flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "P-5103A",
+      "parent_tag": "P-5103A",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-FT-5413",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3093,10 +3541,17 @@
       "tag": "LT-5315",
       "description": "P-5103B level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "P-5103B",
+      "parent_tag": "P-5103B",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-LT-5315",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3104,10 +3559,17 @@
       "tag": "AT-5513",
       "description": "FL-5101A process analyzer",
       "instrument_type": "AT",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
       "measures_tag": "FL-5101A",
+      "parent_tag": "FL-5101A",
       "area": "510-A",
       "sheet": "510-PID-001",
       "functional_location": "REFA-U5A-510-A-AT-5513",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3115,10 +3577,17 @@
       "tag": "PT-5114",
       "description": "FL-5101B pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "FL-5101B",
+      "parent_tag": "FL-5101B",
       "area": "510-A",
       "sheet": "510-PID-001",
       "functional_location": "REFA-U5A-510-A-PT-5114",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3126,10 +3595,17 @@
       "tag": "TT-5214",
       "description": "D-5101 temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "D-5101",
+      "parent_tag": "D-5101",
       "area": "510-A",
       "sheet": "510-PID-001",
       "functional_location": "REFA-U5A-510-A-TT-5214",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3137,10 +3613,17 @@
       "tag": "FT-5414",
       "description": "P-5101A flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "P-5101A",
+      "parent_tag": "P-5101A",
       "area": "510-A",
       "sheet": "510-PID-001",
       "functional_location": "REFA-U5A-510-A-FT-5414",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3148,10 +3631,17 @@
       "tag": "LT-5316",
       "description": "P-5101B level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "P-5101B",
+      "parent_tag": "P-5101B",
       "area": "510-A",
       "sheet": "510-PID-001",
       "functional_location": "REFA-U5A-510-A-LT-5316",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3159,10 +3649,17 @@
       "tag": "AT-5514",
       "description": "R-5101 process analyzer",
       "instrument_type": "AT",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
       "measures_tag": "R-5101",
+      "parent_tag": "R-5101",
       "area": "510-B",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-B-AT-5514",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3170,10 +3667,17 @@
       "tag": "PT-5115",
       "description": "R-5102 pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "R-5102",
+      "parent_tag": "R-5102",
       "area": "510-B",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-B-PT-5115",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3181,10 +3685,17 @@
       "tag": "TT-5215",
       "description": "E-5101A temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "E-5101A",
+      "parent_tag": "E-5101A",
       "area": "510-C",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-C-TT-5215",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3192,10 +3703,17 @@
       "tag": "FT-5415",
       "description": "E-5101B flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "E-5101B",
+      "parent_tag": "E-5101B",
       "area": "510-C",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-C-FT-5415",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3203,10 +3721,17 @@
       "tag": "LT-5317",
       "description": "E-5101C level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "E-5101C",
+      "parent_tag": "E-5101C",
       "area": "510-C",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-C-LT-5317",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3214,10 +3739,17 @@
       "tag": "AT-5515",
       "description": "E-5102 process analyzer",
       "instrument_type": "AT",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
       "measures_tag": "E-5102",
+      "parent_tag": "E-5102",
       "area": "510-C",
       "sheet": "510-PID-003",
       "functional_location": "REFA-U5A-510-C-AT-5515",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3225,10 +3757,17 @@
       "tag": "PT-5116",
       "description": "E-5104 pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "E-5104",
+      "parent_tag": "E-5104",
       "area": "510-C",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-C-PT-5116",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3236,10 +3775,17 @@
       "tag": "TT-5216",
       "description": "H-5101 temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "H-5101",
+      "parent_tag": "H-5101",
       "area": "510-D",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-D-TT-5216",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3247,10 +3793,17 @@
       "tag": "FT-5416",
       "description": "A-5101 flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "A-5101",
+      "parent_tag": "A-5101",
       "area": "510-E",
       "sheet": "510-PID-003",
       "functional_location": "REFA-U5A-510-E-FT-5416",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3258,10 +3811,17 @@
       "tag": "LT-5318",
       "description": "D-5102 level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "D-5102",
+      "parent_tag": "D-5102",
       "area": "510-E",
       "sheet": "510-PID-003",
       "functional_location": "REFA-U5A-510-E-LT-5318",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3269,10 +3829,17 @@
       "tag": "AT-5516",
       "description": "D-5103 process analyzer",
       "instrument_type": "AT",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
       "measures_tag": "D-5103",
+      "parent_tag": "D-5103",
       "area": "510-E",
       "sheet": "510-PID-003",
       "functional_location": "REFA-U5A-510-E-AT-5516",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3280,10 +3847,17 @@
       "tag": "PT-5117",
       "description": "P-5104A pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "P-5104A",
+      "parent_tag": "P-5104A",
       "area": "510-E",
       "sheet": "510-PID-003",
       "functional_location": "REFA-U5A-510-E-PT-5117",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3291,10 +3865,17 @@
       "tag": "TT-5217",
       "description": "P-5104B temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "P-5104B",
+      "parent_tag": "P-5104B",
       "area": "510-E",
       "sheet": "510-PID-003",
       "functional_location": "REFA-U5A-510-E-TT-5217",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3302,10 +3883,17 @@
       "tag": "FT-5417",
       "description": "D-5104 flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "D-5104",
+      "parent_tag": "D-5104",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-FT-5417",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3313,10 +3901,17 @@
       "tag": "LT-5319",
       "description": "C-5102 level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "C-5102",
+      "parent_tag": "C-5102",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-LT-5319",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3324,10 +3919,17 @@
       "tag": "AT-5517",
       "description": "K-5101 process analyzer",
       "instrument_type": "AT",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
       "measures_tag": "K-5101",
+      "parent_tag": "K-5101",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-AT-5517",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3335,10 +3937,17 @@
       "tag": "PT-5118",
       "description": "KT-5101 pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "KT-5101",
+      "parent_tag": "KT-5101",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-PT-5118",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3346,10 +3955,17 @@
       "tag": "TT-5218",
       "description": "D-5106 temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "D-5106",
+      "parent_tag": "D-5106",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-TT-5218",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3357,10 +3973,17 @@
       "tag": "FT-5418",
       "description": "K-5102A flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "K-5102A",
+      "parent_tag": "K-5102A",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-FT-5418",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3368,10 +3991,17 @@
       "tag": "LT-5320",
       "description": "K-5102B level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "K-5102B",
+      "parent_tag": "K-5102B",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-LT-5320",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3379,10 +4009,17 @@
       "tag": "AT-5518",
       "description": "C-5101 process analyzer",
       "instrument_type": "AT",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
       "measures_tag": "C-5101",
+      "parent_tag": "C-5101",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-AT-5518",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3390,10 +4027,17 @@
       "tag": "PT-5119",
       "description": "E-5103 pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "E-5103",
+      "parent_tag": "E-5103",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-PT-5119",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3401,10 +4045,17 @@
       "tag": "TT-5219",
       "description": "D-5105 temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "D-5105",
+      "parent_tag": "D-5105",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-TT-5219",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3412,10 +4063,17 @@
       "tag": "FT-5419",
       "description": "P-5102A flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "P-5102A",
+      "parent_tag": "P-5102A",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-FT-5419",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3423,10 +4081,17 @@
       "tag": "LT-5321",
       "description": "P-5102B level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "P-5102B",
+      "parent_tag": "P-5102B",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-LT-5321",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3434,10 +4099,17 @@
       "tag": "AT-5519",
       "description": "P-5103A process analyzer",
       "instrument_type": "AT",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
       "measures_tag": "P-5103A",
+      "parent_tag": "P-5103A",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-AT-5519",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3445,10 +4117,17 @@
       "tag": "PT-5120",
       "description": "P-5103B pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "P-5103B",
+      "parent_tag": "P-5103B",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-PT-5120",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3456,10 +4135,17 @@
       "tag": "TT-5220",
       "description": "FL-5101A temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "FL-5101A",
+      "parent_tag": "FL-5101A",
       "area": "510-A",
       "sheet": "510-PID-001",
       "functional_location": "REFA-U5A-510-A-TT-5220",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3467,10 +4153,17 @@
       "tag": "FT-5420",
       "description": "FL-5101B flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "FL-5101B",
+      "parent_tag": "FL-5101B",
       "area": "510-A",
       "sheet": "510-PID-001",
       "functional_location": "REFA-U5A-510-A-FT-5420",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3478,10 +4171,17 @@
       "tag": "LT-5322",
       "description": "D-5101 level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "D-5101",
+      "parent_tag": "D-5101",
       "area": "510-A",
       "sheet": "510-PID-001",
       "functional_location": "REFA-U5A-510-A-LT-5322",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3489,10 +4189,17 @@
       "tag": "AT-5520",
       "description": "P-5101A process analyzer",
       "instrument_type": "AT",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
       "measures_tag": "P-5101A",
+      "parent_tag": "P-5101A",
       "area": "510-A",
       "sheet": "510-PID-001",
       "functional_location": "REFA-U5A-510-A-AT-5520",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3500,10 +4207,17 @@
       "tag": "PT-5121",
       "description": "P-5101B pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "P-5101B",
+      "parent_tag": "P-5101B",
       "area": "510-A",
       "sheet": "510-PID-001",
       "functional_location": "REFA-U5A-510-A-PT-5121",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3511,10 +4225,17 @@
       "tag": "TT-5221",
       "description": "R-5101 temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "R-5101",
+      "parent_tag": "R-5101",
       "area": "510-B",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-B-TT-5221",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3522,10 +4243,17 @@
       "tag": "FT-5421",
       "description": "R-5102 flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "R-5102",
+      "parent_tag": "R-5102",
       "area": "510-B",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-B-FT-5421",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3533,10 +4261,17 @@
       "tag": "LT-5323",
       "description": "E-5101A level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "E-5101A",
+      "parent_tag": "E-5101A",
       "area": "510-C",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-C-LT-5323",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3544,10 +4279,17 @@
       "tag": "AT-5521",
       "description": "E-5101B process analyzer",
       "instrument_type": "AT",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
       "measures_tag": "E-5101B",
+      "parent_tag": "E-5101B",
       "area": "510-C",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-C-AT-5521",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3555,10 +4297,17 @@
       "tag": "PT-5122",
       "description": "E-5101C pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "E-5101C",
+      "parent_tag": "E-5101C",
       "area": "510-C",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-C-PT-5122",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3566,10 +4315,17 @@
       "tag": "TT-5222",
       "description": "E-5102 temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "E-5102",
+      "parent_tag": "E-5102",
       "area": "510-C",
       "sheet": "510-PID-003",
       "functional_location": "REFA-U5A-510-C-TT-5222",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3577,10 +4333,17 @@
       "tag": "FT-5422",
       "description": "E-5104 flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "E-5104",
+      "parent_tag": "E-5104",
       "area": "510-C",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-C-FT-5422",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3588,10 +4351,17 @@
       "tag": "LT-5324",
       "description": "H-5101 level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "H-5101",
+      "parent_tag": "H-5101",
       "area": "510-D",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-D-LT-5324",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3599,10 +4369,17 @@
       "tag": "AT-5522",
       "description": "A-5101 process analyzer",
       "instrument_type": "AT",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
       "measures_tag": "A-5101",
+      "parent_tag": "A-5101",
       "area": "510-E",
       "sheet": "510-PID-003",
       "functional_location": "REFA-U5A-510-E-AT-5522",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3610,10 +4387,17 @@
       "tag": "PT-5123",
       "description": "D-5102 pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "D-5102",
+      "parent_tag": "D-5102",
       "area": "510-E",
       "sheet": "510-PID-003",
       "functional_location": "REFA-U5A-510-E-PT-5123",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3621,10 +4405,17 @@
       "tag": "TT-5223",
       "description": "D-5103 temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "D-5103",
+      "parent_tag": "D-5103",
       "area": "510-E",
       "sheet": "510-PID-003",
       "functional_location": "REFA-U5A-510-E-TT-5223",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3632,10 +4423,17 @@
       "tag": "FT-5423",
       "description": "P-5104A flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "P-5104A",
+      "parent_tag": "P-5104A",
       "area": "510-E",
       "sheet": "510-PID-003",
       "functional_location": "REFA-U5A-510-E-FT-5423",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3643,10 +4441,17 @@
       "tag": "LT-5325",
       "description": "P-5104B level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "P-5104B",
+      "parent_tag": "P-5104B",
       "area": "510-E",
       "sheet": "510-PID-003",
       "functional_location": "REFA-U5A-510-E-LT-5325",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3654,10 +4459,17 @@
       "tag": "AT-5523",
       "description": "D-5104 process analyzer",
       "instrument_type": "AT",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
       "measures_tag": "D-5104",
+      "parent_tag": "D-5104",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-AT-5523",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3665,10 +4477,17 @@
       "tag": "PT-5124",
       "description": "C-5102 pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "C-5102",
+      "parent_tag": "C-5102",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-PT-5124",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3676,10 +4495,17 @@
       "tag": "TT-5224",
       "description": "K-5101 temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "K-5101",
+      "parent_tag": "K-5101",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-TT-5224",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3687,10 +4513,17 @@
       "tag": "FT-5424",
       "description": "KT-5101 flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "KT-5101",
+      "parent_tag": "KT-5101",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-FT-5424",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3698,10 +4531,17 @@
       "tag": "LT-5326",
       "description": "D-5106 level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "D-5106",
+      "parent_tag": "D-5106",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-LT-5326",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3709,10 +4549,17 @@
       "tag": "AT-5524",
       "description": "K-5102A process analyzer",
       "instrument_type": "AT",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
       "measures_tag": "K-5102A",
+      "parent_tag": "K-5102A",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-AT-5524",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3720,10 +4567,17 @@
       "tag": "PT-5125",
       "description": "K-5102B pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "K-5102B",
+      "parent_tag": "K-5102B",
       "area": "510-F",
       "sheet": "510-PID-004",
       "functional_location": "REFA-U5A-510-F-PT-5125",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3731,10 +4585,17 @@
       "tag": "TT-5225",
       "description": "C-5101 temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "C-5101",
+      "parent_tag": "C-5101",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-TT-5225",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3742,10 +4603,17 @@
       "tag": "FT-5425",
       "description": "E-5103 flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "E-5103",
+      "parent_tag": "E-5103",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-FT-5425",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3753,10 +4621,17 @@
       "tag": "LT-5327",
       "description": "D-5105 level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "D-5105",
+      "parent_tag": "D-5105",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-LT-5327",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3764,10 +4639,17 @@
       "tag": "AT-5525",
       "description": "P-5102A process analyzer",
       "instrument_type": "AT",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
       "measures_tag": "P-5102A",
+      "parent_tag": "P-5102A",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-AT-5525",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3775,10 +4657,17 @@
       "tag": "PT-5126",
       "description": "P-5102B pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "P-5102B",
+      "parent_tag": "P-5102B",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-PT-5126",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3786,10 +4675,17 @@
       "tag": "TT-5226",
       "description": "P-5103A temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "P-5103A",
+      "parent_tag": "P-5103A",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-TT-5226",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3797,10 +4693,17 @@
       "tag": "FT-5426",
       "description": "P-5103B flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "P-5103B",
+      "parent_tag": "P-5103B",
       "area": "510-G",
       "sheet": "510-PID-005",
       "functional_location": "REFA-U5A-510-G-FT-5426",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3808,10 +4711,17 @@
       "tag": "LT-5328",
       "description": "FL-5101A level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "FL-5101A",
+      "parent_tag": "FL-5101A",
       "area": "510-A",
       "sheet": "510-PID-001",
       "functional_location": "REFA-U5A-510-A-LT-5328",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3819,10 +4729,17 @@
       "tag": "AT-5526",
       "description": "FL-5101B process analyzer",
       "instrument_type": "AT",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
       "measures_tag": "FL-5101B",
+      "parent_tag": "FL-5101B",
       "area": "510-A",
       "sheet": "510-PID-001",
       "functional_location": "REFA-U5A-510-A-AT-5526",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3830,10 +4747,17 @@
       "tag": "PT-5127",
       "description": "D-5101 pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "D-5101",
+      "parent_tag": "D-5101",
       "area": "510-A",
       "sheet": "510-PID-001",
       "functional_location": "REFA-U5A-510-A-PT-5127",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3841,10 +4765,17 @@
       "tag": "TT-5227",
       "description": "P-5101A temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "P-5101A",
+      "parent_tag": "P-5101A",
       "area": "510-A",
       "sheet": "510-PID-001",
       "functional_location": "REFA-U5A-510-A-TT-5227",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3852,10 +4783,17 @@
       "tag": "FT-5427",
       "description": "P-5101B flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "P-5101B",
+      "parent_tag": "P-5101B",
       "area": "510-A",
       "sheet": "510-PID-001",
       "functional_location": "REFA-U5A-510-A-FT-5427",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3863,10 +4801,17 @@
       "tag": "LT-5329",
       "description": "R-5101 level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "R-5101",
+      "parent_tag": "R-5101",
       "area": "510-B",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-B-LT-5329",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3874,10 +4819,17 @@
       "tag": "AT-5527",
       "description": "R-5102 process analyzer",
       "instrument_type": "AT",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
       "measures_tag": "R-5102",
+      "parent_tag": "R-5102",
       "area": "510-B",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-B-AT-5527",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3885,10 +4837,17 @@
       "tag": "PT-5128",
       "description": "E-5101A pressure transmitter",
       "instrument_type": "PT",
+      "unit": "bar",
+      "range": [
+        0.0,
+        125.0
+      ],
       "measures_tag": "E-5101A",
+      "parent_tag": "E-5101A",
       "area": "510-C",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-C-PT-5128",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3896,10 +4855,17 @@
       "tag": "TT-5228",
       "description": "E-5101B temperature transmitter",
       "instrument_type": "TT",
+      "unit": "degC",
+      "range": [
+        0.0,
+        450.0
+      ],
       "measures_tag": "E-5101B",
+      "parent_tag": "E-5101B",
       "area": "510-C",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-C-TT-5228",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3907,10 +4873,17 @@
       "tag": "FT-5428",
       "description": "E-5101C flow transmitter",
       "instrument_type": "FT",
+      "unit": "bbl/h",
+      "range": [
+        0.0,
+        3000.0
+      ],
       "measures_tag": "E-5101C",
+      "parent_tag": "E-5101C",
       "area": "510-C",
       "sheet": "510-PID-002",
       "functional_location": "REFA-U5A-510-C-FT-5428",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -3918,24 +4891,265 @@
       "tag": "LT-5330",
       "description": "E-5102 level transmitter",
       "instrument_type": "LT",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
       "measures_tag": "E-5102",
+      "parent_tag": "E-5102",
       "area": "510-C",
       "sheet": "510-PID-003",
       "functional_location": "REFA-U5A-510-C-LT-5330",
+      "ot_tags": [],
       "status": "active",
       "provenance": "SYNTHETIC"
+    },
+    {
+      "tag": "FI-5101",
+      "description": "Unit 5A makeup hydrogen feed flow indicator (REFA.DHT.FI_5101.PV)",
+      "instrument_type": "FI",
+      "unit": "t/day",
+      "range": [
+        0.0,
+        80.0
+      ],
+      "measures_tag": "D-5106",
+      "parent_tag": "D-5106",
+      "area": "510-F",
+      "sheet": "510-PID-004",
+      "functional_location": "REFA-U5A-510-F-FI-5101",
+      "ot_tags": [
+        "REFA.DHT.FI_5101.PV"
+      ],
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "tag": "AI-5102",
+      "description": "Unit 5A ULSD product sulfur analyzer indicator (REFA.DHT.AI_5102.PV)",
+      "instrument_type": "AI",
+      "unit": "ppmw",
+      "range": [
+        0.0,
+        30.0
+      ],
+      "measures_tag": "E-5104",
+      "parent_tag": "E-5104",
+      "area": "510-C",
+      "sheet": "510-PID-005",
+      "functional_location": "REFA-U5A-510-C-AI-5102",
+      "ot_tags": [
+        "REFA.DHT.AI_5102.PV"
+      ],
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "tag": "AIC-5102",
+      "description": "Unit 5A ULSD product sulfur analyzer controller (REFA.DHT.AIC_5102.SP [ppmw] / .OP [pct])",
+      "instrument_type": "AIC",
+      "unit": "pct",
+      "range": [
+        0.0,
+        100.0
+      ],
+      "measures_tag": "E-5104",
+      "parent_tag": "E-5104",
+      "area": "510-C",
+      "sheet": "510-PID-005",
+      "functional_location": "REFA-U5A-510-C-AIC-5102",
+      "ot_tags": [
+        "REFA.DHT.AIC_5102.SP",
+        "REFA.DHT.AIC_5102.OP"
+      ],
+      "status": "active",
+      "provenance": "SYNTHETIC",
+      "setpoint_unit": "ppmw",
+      "setpoint_range": [
+        0.0,
+        30.0
+      ]
     }
   ],
   "piping_segments": [
     {
       "line_number": "510-P-0412",
-      "description": "Reactor effluent high-temperature transfer line near E-5101C",
+      "description": "Reactor effluent high-temperature transfer line near E-5101C (TAR WR-5A-0157 clamp TR-510-01)",
       "fluid_code": "HC",
       "piping_class": "15A1",
       "size_in": 10,
       "area": "510-C",
       "sheet": "510-PID-002",
       "parent_equipment": "E-5101C",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "510-P-0401",
+      "description": "Feed filter FL-5101A piping CUI/UT inspection circuit (TAR WR-5A-0174)",
+      "fluid_code": "HC",
+      "piping_class": "3A1",
+      "size_in": 6,
+      "area": "510-A",
+      "sheet": "510-PID-001",
+      "parent_equipment": "FL-5101A",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "510-P-0402",
+      "description": "Feed filter FL-5101B piping CUI/UT inspection circuit (TAR WR-5A-0175)",
+      "fluid_code": "HC",
+      "piping_class": "3A1",
+      "size_in": 6,
+      "area": "510-A",
+      "sheet": "510-PID-001",
+      "parent_equipment": "FL-5101B",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "510-P-0403",
+      "description": "Feed surge drum D-5101 piping CUI/UT inspection circuit (TAR WR-5A-0176)",
+      "fluid_code": "HC",
+      "piping_class": "3A1",
+      "size_in": 6,
+      "area": "510-A",
+      "sheet": "510-PID-001",
+      "parent_equipment": "D-5101",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "510-P-0404",
+      "description": "Charge pump P-5101A discharge piping CUI/UT inspection circuit (TAR WR-5A-0177)",
+      "fluid_code": "HC",
+      "piping_class": "15A1",
+      "size_in": 8,
+      "area": "510-A",
+      "sheet": "510-PID-001",
+      "parent_equipment": "P-5101A",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "510-P-0405",
+      "description": "Charge pump P-5101B discharge piping CUI/UT inspection circuit (TAR WR-5A-0178)",
+      "fluid_code": "HC",
+      "piping_class": "15A1",
+      "size_in": 8,
+      "area": "510-A",
+      "sheet": "510-PID-001",
+      "parent_equipment": "P-5101B",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "510-P-0406",
+      "description": "Guard reactor R-5101 inlet piping CUI/UT inspection circuit (TAR WR-5A-0179)",
+      "fluid_code": "HC",
+      "piping_class": "15A1",
+      "size_in": 8,
+      "area": "510-B",
+      "sheet": "510-PID-002",
+      "parent_equipment": "R-5101",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "8\"-P-1001-3A1",
+      "description": "510-PID-001 process line 8\"-P-1001-3A1 (L101) at FL-5101A",
+      "fluid_code": "HC",
+      "piping_class": "3A1",
+      "size_in": 8,
+      "area": "510-A",
+      "sheet": "510-PID-001",
+      "parent_equipment": "FL-5101A",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "8\"-P-1002-3A1",
+      "description": "510-PID-001 process line 8\"-P-1002-3A1 (L102) at FL-5101A",
+      "fluid_code": "HC",
+      "piping_class": "3A1",
+      "size_in": 8,
+      "area": "510-A",
+      "sheet": "510-PID-001",
+      "parent_equipment": "FL-5101A",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "8\"-P-1003-3A1",
+      "description": "510-PID-001 process line 8\"-P-1003-3A1 (L103) at FL-5101B",
+      "fluid_code": "HC",
+      "piping_class": "3A1",
+      "size_in": 8,
+      "area": "510-A",
+      "sheet": "510-PID-001",
+      "parent_equipment": "FL-5101B",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "8\"-P-1004-3A1",
+      "description": "510-PID-001 process line 8\"-P-1004-3A1 (L104) at FL-5101B",
+      "fluid_code": "HC",
+      "piping_class": "3A1",
+      "size_in": 8,
+      "area": "510-A",
+      "sheet": "510-PID-001",
+      "parent_equipment": "FL-5101B",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "8\"-P-1005-3A1",
+      "description": "510-PID-001 process line 8\"-P-1005-3A1 (L105) at D-5101",
+      "fluid_code": "HC",
+      "piping_class": "3A1",
+      "size_in": 8,
+      "area": "510-A",
+      "sheet": "510-PID-001",
+      "parent_equipment": "D-5101",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "8\"-P-1007-3A1",
+      "description": "510-PID-001 process line 8\"-P-1007-3A1 (L107) at P-5101B",
+      "fluid_code": "HC",
+      "piping_class": "3A1",
+      "size_in": 8,
+      "area": "510-A",
+      "sheet": "510-PID-001",
+      "parent_equipment": "P-5101B",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "8\"-P-1006-15A1",
+      "description": "510-PID-001 process line 8\"-P-1006-15A1 (L106) at P-5101A",
+      "fluid_code": "HC",
+      "piping_class": "15A1",
+      "size_in": 8,
+      "area": "510-A",
+      "sheet": "510-PID-001",
+      "parent_equipment": "P-5101A",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "8\"-P-1008-15A1",
+      "description": "510-PID-001 process line 8\"-P-1008-15A1 (L108) at P-5101B",
+      "fluid_code": "HC",
+      "piping_class": "15A1",
+      "size_in": 8,
+      "area": "510-A",
+      "sheet": "510-PID-001",
+      "parent_equipment": "P-5101B",
       "status": "active",
       "provenance": "SYNTHETIC"
     },
@@ -4108,167 +5322,11 @@
       "provenance": "SYNTHETIC"
     },
     {
-      "line_number": "510-P-0401",
-      "description": "Process piping segment associated with FL-5101A",
-      "fluid_code": "HC",
-      "piping_class": "3A1",
-      "size_in": 6,
-      "area": "510-A",
-      "sheet": "510-PID-001",
-      "parent_equipment": "FL-5101A",
-      "status": "active",
-      "provenance": "SYNTHETIC"
-    },
-    {
-      "line_number": "510-P-0402",
-      "description": "Process piping segment associated with FL-5101B",
-      "fluid_code": "HC",
-      "piping_class": "3A1",
-      "size_in": 6,
-      "area": "510-A",
-      "sheet": "510-PID-001",
-      "parent_equipment": "FL-5101B",
-      "status": "active",
-      "provenance": "SYNTHETIC"
-    },
-    {
-      "line_number": "510-P-0403",
-      "description": "Process piping segment associated with D-5101",
-      "fluid_code": "HC",
-      "piping_class": "3A1",
-      "size_in": 6,
-      "area": "510-A",
-      "sheet": "510-PID-001",
-      "parent_equipment": "D-5101",
-      "status": "active",
-      "provenance": "SYNTHETIC"
-    },
-    {
-      "line_number": "510-P-0404",
-      "description": "Process piping segment associated with P-5101A",
+      "line_number": "10\"-P-3001-15A1",
+      "description": "510-PID-003 process line 10\"-P-3001-15A1 (L301) at A-5101",
       "fluid_code": "HC",
       "piping_class": "15A1",
-      "size_in": 8,
-      "area": "510-A",
-      "sheet": "510-PID-001",
-      "parent_equipment": "P-5101A",
-      "status": "active",
-      "provenance": "SYNTHETIC"
-    },
-    {
-      "line_number": "510-P-0405",
-      "description": "Process piping segment associated with P-5101B",
-      "fluid_code": "HC",
-      "piping_class": "15A1",
-      "size_in": 8,
-      "area": "510-A",
-      "sheet": "510-PID-001",
-      "parent_equipment": "P-5101B",
-      "status": "active",
-      "provenance": "SYNTHETIC"
-    },
-    {
-      "line_number": "510-P-0406",
-      "description": "Process piping segment associated with R-5101",
-      "fluid_code": "HC",
-      "piping_class": "15A1",
-      "size_in": 8,
-      "area": "510-B",
-      "sheet": "510-PID-002",
-      "parent_equipment": "R-5101",
-      "status": "active",
-      "provenance": "SYNTHETIC"
-    },
-    {
-      "line_number": "510-P-0407",
-      "description": "Process piping segment associated with R-5102",
-      "fluid_code": "HC",
-      "piping_class": "15A1",
-      "size_in": 8,
-      "area": "510-B",
-      "sheet": "510-PID-002",
-      "parent_equipment": "R-5102",
-      "status": "active",
-      "provenance": "SYNTHETIC"
-    },
-    {
-      "line_number": "510-P-0408",
-      "description": "Process piping segment associated with E-5101A",
-      "fluid_code": "HC",
-      "piping_class": "15A1",
-      "size_in": 8,
-      "area": "510-C",
-      "sheet": "510-PID-002",
-      "parent_equipment": "E-5101A",
-      "status": "active",
-      "provenance": "SYNTHETIC"
-    },
-    {
-      "line_number": "510-P-0409",
-      "description": "Process piping segment associated with E-5101B",
-      "fluid_code": "HC",
-      "piping_class": "15A1",
-      "size_in": 8,
-      "area": "510-C",
-      "sheet": "510-PID-002",
-      "parent_equipment": "E-5101B",
-      "status": "active",
-      "provenance": "SYNTHETIC"
-    },
-    {
-      "line_number": "510-P-0410",
-      "description": "Process piping segment associated with E-5101C",
-      "fluid_code": "HC",
-      "piping_class": "15A1",
-      "size_in": 8,
-      "area": "510-C",
-      "sheet": "510-PID-002",
-      "parent_equipment": "E-5101C",
-      "status": "active",
-      "provenance": "SYNTHETIC"
-    },
-    {
-      "line_number": "510-P-0411",
-      "description": "Process piping segment associated with E-5102",
-      "fluid_code": "HC",
-      "piping_class": "15A1",
-      "size_in": 8,
-      "area": "510-C",
-      "sheet": "510-PID-003",
-      "parent_equipment": "E-5102",
-      "status": "active",
-      "provenance": "SYNTHETIC"
-    },
-    {
-      "line_number": "510-P-0413",
-      "description": "Process piping segment associated with E-5104",
-      "fluid_code": "HC",
-      "piping_class": "3A1",
-      "size_in": 6,
-      "area": "510-C",
-      "sheet": "510-PID-005",
-      "parent_equipment": "E-5104",
-      "status": "active",
-      "provenance": "SYNTHETIC"
-    },
-    {
-      "line_number": "510-P-0414",
-      "description": "Process piping segment associated with H-5101",
-      "fluid_code": "HC",
-      "piping_class": "15A1",
-      "size_in": 8,
-      "area": "510-D",
-      "sheet": "510-PID-002",
-      "parent_equipment": "H-5101",
-      "status": "active",
-      "provenance": "SYNTHETIC"
-    },
-    {
-      "line_number": "510-P-0415",
-      "description": "Process piping segment associated with A-5101",
-      "fluid_code": "HC",
-      "piping_class": "15A1",
-      "size_in": 8,
+      "size_in": 10,
       "area": "510-E",
       "sheet": "510-PID-003",
       "parent_equipment": "A-5101",
@@ -4276,9 +5334,57 @@
       "provenance": "SYNTHETIC"
     },
     {
-      "line_number": "510-P-0416",
-      "description": "Process piping segment associated with D-5102",
+      "line_number": "10\"-P-3002-15A1",
+      "description": "510-PID-003 process line 10\"-P-3002-15A1 (L302) at A-5101",
       "fluid_code": "HC",
+      "piping_class": "15A1",
+      "size_in": 10,
+      "area": "510-E",
+      "sheet": "510-PID-003",
+      "parent_equipment": "A-5101",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "10\"-P-3003-15A1",
+      "description": "510-PID-003 process line 10\"-P-3003-15A1 (L303) at E-5102",
+      "fluid_code": "HC",
+      "piping_class": "15A1",
+      "size_in": 10,
+      "area": "510-C",
+      "sheet": "510-PID-003",
+      "parent_equipment": "E-5102",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "6\"-W-3011-1A1",
+      "description": "510-PID-003 process line 6\"-W-3011-1A1 (L311) at E-5102",
+      "fluid_code": "CW",
+      "piping_class": "1A1",
+      "size_in": 6,
+      "area": "510-C",
+      "sheet": "510-PID-003",
+      "parent_equipment": "E-5102",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "6\"-W-3012-1A1",
+      "description": "510-PID-003 process line 6\"-W-3012-1A1 (L312) at E-5102",
+      "fluid_code": "CW",
+      "piping_class": "1A1",
+      "size_in": 6,
+      "area": "510-C",
+      "sheet": "510-PID-003",
+      "parent_equipment": "E-5102",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "8\"-G-3004-15A1",
+      "description": "510-PID-003 process line 8\"-G-3004-15A1 (L304) at D-5102",
+      "fluid_code": "H2",
       "piping_class": "15A1",
       "size_in": 8,
       "area": "510-E",
@@ -4288,11 +5394,23 @@
       "provenance": "SYNTHETIC"
     },
     {
-      "line_number": "510-P-0417",
-      "description": "Process piping segment associated with D-5103",
+      "line_number": "8\"-P-3005-3A1",
+      "description": "510-PID-003 process line 8\"-P-3005-3A1 (L305) at D-5102",
       "fluid_code": "HC",
       "piping_class": "3A1",
-      "size_in": 6,
+      "size_in": 8,
+      "area": "510-E",
+      "sheet": "510-PID-003",
+      "parent_equipment": "D-5102",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "8\"-P-3006-3A1",
+      "description": "510-PID-003 process line 8\"-P-3006-3A1 (L306) at D-5103",
+      "fluid_code": "HC",
+      "piping_class": "3A1",
+      "size_in": 8,
       "area": "510-E",
       "sheet": "510-PID-003",
       "parent_equipment": "D-5103",
@@ -4300,11 +5418,11 @@
       "provenance": "SYNTHETIC"
     },
     {
-      "line_number": "510-P-0418",
-      "description": "Process piping segment associated with P-5104A",
-      "fluid_code": "HC",
+      "line_number": "3\"-W-3007-15A1",
+      "description": "510-PID-003 process line 3\"-W-3007-15A1 (L307) at P-5104A",
+      "fluid_code": "WW",
       "piping_class": "15A1",
-      "size_in": 8,
+      "size_in": 3,
       "area": "510-E",
       "sheet": "510-PID-003",
       "parent_equipment": "P-5104A",
@@ -4312,11 +5430,11 @@
       "provenance": "SYNTHETIC"
     },
     {
-      "line_number": "510-P-0419",
-      "description": "Process piping segment associated with P-5104B",
-      "fluid_code": "HC",
+      "line_number": "3\"-W-3009-15A1",
+      "description": "510-PID-003 process line 3\"-W-3009-15A1 (L309) at P-5104B",
+      "fluid_code": "WW",
       "piping_class": "15A1",
-      "size_in": 8,
+      "size_in": 3,
       "area": "510-E",
       "sheet": "510-PID-003",
       "parent_equipment": "P-5104B",
@@ -4324,20 +5442,32 @@
       "provenance": "SYNTHETIC"
     },
     {
-      "line_number": "510-P-0420",
-      "description": "Process piping segment associated with D-5104",
-      "fluid_code": "H2",
+      "line_number": "3\"-W-3008-15A1",
+      "description": "510-PID-003 process line 3\"-W-3008-15A1 (L308) at P-5104A",
+      "fluid_code": "WW",
       "piping_class": "15A1",
-      "size_in": 8,
-      "area": "510-F",
-      "sheet": "510-PID-004",
-      "parent_equipment": "D-5104",
+      "size_in": 3,
+      "area": "510-E",
+      "sheet": "510-PID-003",
+      "parent_equipment": "P-5104A",
       "status": "active",
       "provenance": "SYNTHETIC"
     },
     {
-      "line_number": "510-P-0421",
-      "description": "Process piping segment associated with C-5102",
+      "line_number": "3\"-W-3010-15A1",
+      "description": "510-PID-003 process line 3\"-W-3010-15A1 (L310) at P-5104B",
+      "fluid_code": "WW",
+      "piping_class": "15A1",
+      "size_in": 3,
+      "area": "510-E",
+      "sheet": "510-PID-003",
+      "parent_equipment": "P-5104B",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "8\"-G-4001-15A1",
+      "description": "510-PID-004 process line 8\"-G-4001-15A1 (L401) at C-5102",
       "fluid_code": "H2",
       "piping_class": "15A1",
       "size_in": 8,
@@ -4348,8 +5478,32 @@
       "provenance": "SYNTHETIC"
     },
     {
-      "line_number": "510-P-0422",
-      "description": "Process piping segment associated with K-5101",
+      "line_number": "8\"-G-4002-15A1",
+      "description": "510-PID-004 process line 8\"-G-4002-15A1 (L402) at C-5102",
+      "fluid_code": "H2",
+      "piping_class": "15A1",
+      "size_in": 8,
+      "area": "510-F",
+      "sheet": "510-PID-004",
+      "parent_equipment": "C-5102",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "8\"-G-4003-15A1",
+      "description": "510-PID-004 process line 8\"-G-4003-15A1 (L403) at D-5104",
+      "fluid_code": "H2",
+      "piping_class": "15A1",
+      "size_in": 8,
+      "area": "510-F",
+      "sheet": "510-PID-004",
+      "parent_equipment": "D-5104",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "8\"-G-4004-15A1",
+      "description": "510-PID-004 process line 8\"-G-4004-15A1 (L404) at K-5101",
       "fluid_code": "H2",
       "piping_class": "15A1",
       "size_in": 8,
@@ -4360,10 +5514,22 @@
       "provenance": "SYNTHETIC"
     },
     {
-      "line_number": "510-P-0423",
-      "description": "Process piping segment associated with KT-5101",
+      "line_number": "3\"-G-4012-15A1",
+      "description": "510-PID-004 process line 3\"-G-4012-15A1 (L412) at D-5104",
       "fluid_code": "H2",
-      "piping_class": "3A1",
+      "piping_class": "15A1",
+      "size_in": 3,
+      "area": "510-F",
+      "sheet": "510-PID-004",
+      "parent_equipment": "D-5104",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "6\"-S-4005-6A1",
+      "description": "510-PID-004 process line 6\"-S-4005-6A1 (L405) at KT-5101",
+      "fluid_code": "STM",
+      "piping_class": "6A1",
       "size_in": 6,
       "area": "510-F",
       "sheet": "510-PID-004",
@@ -4372,10 +5538,22 @@
       "provenance": "SYNTHETIC"
     },
     {
-      "line_number": "510-P-0424",
-      "description": "Process piping segment associated with D-5106",
-      "fluid_code": "H2",
+      "line_number": "8\"-S-4006-3A1",
+      "description": "510-PID-004 process line 8\"-S-4006-3A1 (L406) at KT-5101",
+      "fluid_code": "STM",
       "piping_class": "3A1",
+      "size_in": 8,
+      "area": "510-F",
+      "sheet": "510-PID-004",
+      "parent_equipment": "KT-5101",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "6\"-G-4007-6A1",
+      "description": "510-PID-004 process line 6\"-G-4007-6A1 (L407) at D-5106",
+      "fluid_code": "H2",
+      "piping_class": "6A1",
       "size_in": 6,
       "area": "510-F",
       "sheet": "510-PID-004",
@@ -4384,23 +5562,23 @@
       "provenance": "SYNTHETIC"
     },
     {
-      "line_number": "510-P-0425",
-      "description": "Process piping segment associated with K-5102A",
+      "line_number": "6\"-G-4008-6A1",
+      "description": "510-PID-004 process line 6\"-G-4008-6A1 (L408) at D-5106",
       "fluid_code": "H2",
-      "piping_class": "15A1",
-      "size_in": 8,
+      "piping_class": "6A1",
+      "size_in": 6,
       "area": "510-F",
       "sheet": "510-PID-004",
-      "parent_equipment": "K-5102A",
+      "parent_equipment": "D-5106",
       "status": "active",
       "provenance": "SYNTHETIC"
     },
     {
-      "line_number": "510-P-0426",
-      "description": "Process piping segment associated with K-5102B",
+      "line_number": "6\"-G-4010-6A1",
+      "description": "510-PID-004 process line 6\"-G-4010-6A1 (L410) at K-5102B",
       "fluid_code": "H2",
-      "piping_class": "15A1",
-      "size_in": 8,
+      "piping_class": "6A1",
+      "size_in": 6,
       "area": "510-F",
       "sheet": "510-PID-004",
       "parent_equipment": "K-5102B",
@@ -4408,11 +5586,35 @@
       "provenance": "SYNTHETIC"
     },
     {
-      "line_number": "510-P-0427",
-      "description": "Process piping segment associated with C-5101",
+      "line_number": "4\"-G-4009-15A1",
+      "description": "510-PID-004 process line 4\"-G-4009-15A1 (L409) at K-5102A",
+      "fluid_code": "H2",
+      "piping_class": "15A1",
+      "size_in": 4,
+      "area": "510-F",
+      "sheet": "510-PID-004",
+      "parent_equipment": "K-5102A",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "4\"-G-4011-15A1",
+      "description": "510-PID-004 process line 4\"-G-4011-15A1 (L411) at K-5102B",
+      "fluid_code": "H2",
+      "piping_class": "15A1",
+      "size_in": 4,
+      "area": "510-F",
+      "sheet": "510-PID-004",
+      "parent_equipment": "K-5102B",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "8\"-P-5001-3A1",
+      "description": "510-PID-005 process line 8\"-P-5001-3A1 (L501) at C-5101",
       "fluid_code": "HC",
       "piping_class": "3A1",
-      "size_in": 6,
+      "size_in": 8,
       "area": "510-G",
       "sheet": "510-PID-005",
       "parent_equipment": "C-5101",
@@ -4420,11 +5622,23 @@
       "provenance": "SYNTHETIC"
     },
     {
-      "line_number": "510-P-0428",
-      "description": "Process piping segment associated with E-5103",
+      "line_number": "8\"-P-5002-3A1",
+      "description": "510-PID-005 process line 8\"-P-5002-3A1 (L502) at C-5101",
       "fluid_code": "HC",
       "piping_class": "3A1",
-      "size_in": 6,
+      "size_in": 8,
+      "area": "510-G",
+      "sheet": "510-PID-005",
+      "parent_equipment": "C-5101",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "8\"-P-5003-3A1",
+      "description": "510-PID-005 process line 8\"-P-5003-3A1 (L503) at E-5103",
+      "fluid_code": "HC",
+      "piping_class": "3A1",
+      "size_in": 8,
       "area": "510-G",
       "sheet": "510-PID-005",
       "parent_equipment": "E-5103",
@@ -4432,8 +5646,8 @@
       "provenance": "SYNTHETIC"
     },
     {
-      "line_number": "510-P-0429",
-      "description": "Process piping segment associated with D-5105",
+      "line_number": "6\"-P-5004-3A1",
+      "description": "510-PID-005 process line 6\"-P-5004-3A1 (L504) at D-5105",
       "fluid_code": "HC",
       "piping_class": "3A1",
       "size_in": 6,
@@ -4444,23 +5658,47 @@
       "provenance": "SYNTHETIC"
     },
     {
-      "line_number": "510-P-0430",
-      "description": "Process piping segment associated with P-5102A",
-      "fluid_code": "HC",
-      "piping_class": "3A1",
+      "line_number": "6\"-W-5015-1A1",
+      "description": "510-PID-005 process line 6\"-W-5015-1A1 (L515) at E-5103",
+      "fluid_code": "CW",
+      "piping_class": "1A1",
       "size_in": 6,
       "area": "510-G",
       "sheet": "510-PID-005",
-      "parent_equipment": "P-5102A",
+      "parent_equipment": "E-5103",
       "status": "active",
       "provenance": "SYNTHETIC"
     },
     {
-      "line_number": "510-P-0431",
-      "description": "Process piping segment associated with P-5102B",
+      "line_number": "6\"-W-5016-1A1",
+      "description": "510-PID-005 process line 6\"-W-5016-1A1 (L516) at E-5103",
+      "fluid_code": "CW",
+      "piping_class": "1A1",
+      "size_in": 6,
+      "area": "510-G",
+      "sheet": "510-PID-005",
+      "parent_equipment": "E-5103",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "4\"-P-5005-3A1",
+      "description": "510-PID-005 process line 4\"-P-5005-3A1 (L505) at D-5105",
       "fluid_code": "HC",
       "piping_class": "3A1",
-      "size_in": 6,
+      "size_in": 4,
+      "area": "510-G",
+      "sheet": "510-PID-005",
+      "parent_equipment": "D-5105",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "4\"-P-5013-3A1",
+      "description": "510-PID-005 process line 4\"-P-5013-3A1 (L513) at P-5102B",
+      "fluid_code": "HC",
+      "piping_class": "3A1",
+      "size_in": 4,
       "area": "510-G",
       "sheet": "510-PID-005",
       "parent_equipment": "P-5102B",
@@ -4468,23 +5706,47 @@
       "provenance": "SYNTHETIC"
     },
     {
-      "line_number": "510-P-0432",
-      "description": "Process piping segment associated with P-5103A",
+      "line_number": "4\"-P-5006-3A1",
+      "description": "510-PID-005 process line 4\"-P-5006-3A1 (L506) at P-5102A",
       "fluid_code": "HC",
       "piping_class": "3A1",
-      "size_in": 6,
+      "size_in": 4,
       "area": "510-G",
       "sheet": "510-PID-005",
-      "parent_equipment": "P-5103A",
+      "parent_equipment": "P-5102A",
       "status": "active",
       "provenance": "SYNTHETIC"
     },
     {
-      "line_number": "510-P-0433",
-      "description": "Process piping segment associated with P-5103B",
+      "line_number": "4\"-P-5014-3A1",
+      "description": "510-PID-005 process line 4\"-P-5014-3A1 (L514) at P-5102B",
       "fluid_code": "HC",
       "piping_class": "3A1",
-      "size_in": 6,
+      "size_in": 4,
+      "area": "510-G",
+      "sheet": "510-PID-005",
+      "parent_equipment": "P-5102B",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "8\"-P-5008-3A1",
+      "description": "510-PID-005 process line 8\"-P-5008-3A1 (L508) at C-5101",
+      "fluid_code": "HC",
+      "piping_class": "3A1",
+      "size_in": 8,
+      "area": "510-G",
+      "sheet": "510-PID-005",
+      "parent_equipment": "C-5101",
+      "status": "active",
+      "provenance": "SYNTHETIC"
+    },
+    {
+      "line_number": "8\"-P-5010-3A1",
+      "description": "510-PID-005 process line 8\"-P-5010-3A1 (L510) at P-5103B",
+      "fluid_code": "HC",
+      "piping_class": "3A1",
+      "size_in": 8,
       "area": "510-G",
       "sheet": "510-PID-005",
       "parent_equipment": "P-5103B",
@@ -4492,142 +5754,46 @@
       "provenance": "SYNTHETIC"
     },
     {
-      "line_number": "510-P-0434",
-      "description": "Process piping segment associated with FL-5101A",
+      "line_number": "8\"-P-5009-3A1",
+      "description": "510-PID-005 process line 8\"-P-5009-3A1 (L509) at P-5103A",
       "fluid_code": "HC",
       "piping_class": "3A1",
-      "size_in": 6,
-      "area": "510-A",
-      "sheet": "510-PID-001",
-      "parent_equipment": "FL-5101A",
+      "size_in": 8,
+      "area": "510-G",
+      "sheet": "510-PID-005",
+      "parent_equipment": "P-5103A",
       "status": "active",
       "provenance": "SYNTHETIC"
     },
     {
-      "line_number": "510-P-0435",
-      "description": "Process piping segment associated with FL-5101B",
+      "line_number": "8\"-P-5011-3A1",
+      "description": "510-PID-005 process line 8\"-P-5011-3A1 (L511) at P-5103B",
       "fluid_code": "HC",
       "piping_class": "3A1",
-      "size_in": 6,
-      "area": "510-A",
-      "sheet": "510-PID-001",
-      "parent_equipment": "FL-5101B",
+      "size_in": 8,
+      "area": "510-G",
+      "sheet": "510-PID-005",
+      "parent_equipment": "P-5103B",
       "status": "active",
       "provenance": "SYNTHETIC"
     },
     {
-      "line_number": "510-P-0436",
-      "description": "Process piping segment associated with D-5101",
+      "line_number": "8\"-P-5012-3A1",
+      "description": "510-PID-005 process line 8\"-P-5012-3A1 (L512) at E-5104",
       "fluid_code": "HC",
       "piping_class": "3A1",
-      "size_in": 6,
-      "area": "510-A",
-      "sheet": "510-PID-001",
-      "parent_equipment": "D-5101",
-      "status": "active",
-      "provenance": "SYNTHETIC"
-    },
-    {
-      "line_number": "510-P-0437",
-      "description": "Process piping segment associated with P-5101A",
-      "fluid_code": "HC",
-      "piping_class": "15A1",
-      "size_in": 8,
-      "area": "510-A",
-      "sheet": "510-PID-001",
-      "parent_equipment": "P-5101A",
-      "status": "active",
-      "provenance": "SYNTHETIC"
-    },
-    {
-      "line_number": "510-P-0438",
-      "description": "Process piping segment associated with P-5101B",
-      "fluid_code": "HC",
-      "piping_class": "15A1",
-      "size_in": 8,
-      "area": "510-A",
-      "sheet": "510-PID-001",
-      "parent_equipment": "P-5101B",
-      "status": "active",
-      "provenance": "SYNTHETIC"
-    },
-    {
-      "line_number": "510-P-0439",
-      "description": "Process piping segment associated with R-5101",
-      "fluid_code": "HC",
-      "piping_class": "15A1",
-      "size_in": 8,
-      "area": "510-B",
-      "sheet": "510-PID-002",
-      "parent_equipment": "R-5101",
-      "status": "active",
-      "provenance": "SYNTHETIC"
-    },
-    {
-      "line_number": "510-P-0440",
-      "description": "Process piping segment associated with R-5102",
-      "fluid_code": "HC",
-      "piping_class": "15A1",
-      "size_in": 8,
-      "area": "510-B",
-      "sheet": "510-PID-002",
-      "parent_equipment": "R-5102",
-      "status": "active",
-      "provenance": "SYNTHETIC"
-    },
-    {
-      "line_number": "510-P-0441",
-      "description": "Process piping segment associated with E-5101A",
-      "fluid_code": "HC",
-      "piping_class": "15A1",
       "size_in": 8,
       "area": "510-C",
-      "sheet": "510-PID-002",
-      "parent_equipment": "E-5101A",
+      "sheet": "510-PID-005",
+      "parent_equipment": "E-5104",
       "status": "active",
       "provenance": "SYNTHETIC"
     },
     {
-      "line_number": "510-P-0442",
-      "description": "Process piping segment associated with E-5101B",
-      "fluid_code": "HC",
-      "piping_class": "15A1",
-      "size_in": 8,
-      "area": "510-C",
-      "sheet": "510-PID-002",
-      "parent_equipment": "E-5101B",
-      "status": "active",
-      "provenance": "SYNTHETIC"
-    },
-    {
-      "line_number": "510-P-0443",
-      "description": "Process piping segment associated with E-5101C",
-      "fluid_code": "HC",
-      "piping_class": "15A1",
-      "size_in": 8,
-      "area": "510-C",
-      "sheet": "510-PID-002",
-      "parent_equipment": "E-5101C",
-      "status": "active",
-      "provenance": "SYNTHETIC"
-    },
-    {
-      "line_number": "510-P-0444",
-      "description": "Process piping segment associated with E-5102",
-      "fluid_code": "HC",
-      "piping_class": "15A1",
-      "size_in": 8,
-      "area": "510-C",
-      "sheet": "510-PID-003",
-      "parent_equipment": "E-5102",
-      "status": "active",
-      "provenance": "SYNTHETIC"
-    },
-    {
-      "line_number": "510-P-0445",
-      "description": "Process piping segment associated with E-5104",
-      "fluid_code": "HC",
-      "piping_class": "3A1",
+      "line_number": "6\"-W-5017-1A1",
+      "description": "510-PID-005 process line 6\"-W-5017-1A1 (L517) at E-5104",
+      "fluid_code": "CW",
+      "piping_class": "1A1",
       "size_in": 6,
       "area": "510-C",
       "sheet": "510-PID-005",
@@ -4636,62 +5802,14 @@
       "provenance": "SYNTHETIC"
     },
     {
-      "line_number": "510-P-0446",
-      "description": "Process piping segment associated with H-5101",
-      "fluid_code": "HC",
-      "piping_class": "15A1",
-      "size_in": 8,
-      "area": "510-D",
-      "sheet": "510-PID-002",
-      "parent_equipment": "H-5101",
-      "status": "active",
-      "provenance": "SYNTHETIC"
-    },
-    {
-      "line_number": "510-P-0447",
-      "description": "Process piping segment associated with A-5101",
-      "fluid_code": "HC",
-      "piping_class": "15A1",
-      "size_in": 8,
-      "area": "510-E",
-      "sheet": "510-PID-003",
-      "parent_equipment": "A-5101",
-      "status": "active",
-      "provenance": "SYNTHETIC"
-    },
-    {
-      "line_number": "510-P-0448",
-      "description": "Process piping segment associated with D-5102",
-      "fluid_code": "HC",
-      "piping_class": "15A1",
-      "size_in": 8,
-      "area": "510-E",
-      "sheet": "510-PID-003",
-      "parent_equipment": "D-5102",
-      "status": "active",
-      "provenance": "SYNTHETIC"
-    },
-    {
-      "line_number": "510-P-0449",
-      "description": "Process piping segment associated with D-5103",
-      "fluid_code": "HC",
-      "piping_class": "3A1",
+      "line_number": "6\"-W-5018-1A1",
+      "description": "510-PID-005 process line 6\"-W-5018-1A1 (L518) at E-5104",
+      "fluid_code": "CW",
+      "piping_class": "1A1",
       "size_in": 6,
-      "area": "510-E",
-      "sheet": "510-PID-003",
-      "parent_equipment": "D-5103",
-      "status": "active",
-      "provenance": "SYNTHETIC"
-    },
-    {
-      "line_number": "510-P-0450",
-      "description": "Process piping segment associated with P-5104A",
-      "fluid_code": "HC",
-      "piping_class": "15A1",
-      "size_in": 8,
-      "area": "510-E",
-      "sheet": "510-PID-003",
-      "parent_equipment": "P-5104A",
+      "area": "510-C",
+      "sheet": "510-PID-005",
+      "parent_equipment": "E-5104",
       "status": "active",
       "provenance": "SYNTHETIC"
     }

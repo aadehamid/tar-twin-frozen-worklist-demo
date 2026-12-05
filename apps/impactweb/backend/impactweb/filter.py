@@ -36,13 +36,46 @@ NON_SYNTHETIC_TAG_PATTERN = re.compile(
 SYNTHETIC_TAG_ALLOWLIST = re.compile(
     r"^(?:"
     r"(?:FL|D|P|R|E|H|A|C|K|KT|G|W|S)-51\d{2}[A-Z]?|"
-    r"(?:PSV|HV|XV|FV|LV|PV|PT|TT|FT|LT|AT|BV|CV|TV|PI|TI|FI|LI|AIT|PDT)-5[1-5]\d{2}[A-Z]?|"
+    r"(?:PSV|HV|XV|FV|LV|PV|PT|TT|FT|LT|AT|AI|AIC|BV|CV|TV|PI|TI|FI|LI|AIT|PDT)-5[1-5]\d{2}[A-Z]?|"
     r"510-[A-Z]{1,3}-5[1-5]\d{2}[A-Z]?|"
     r"E-4101B|P-5301A|PSV-5099|E-5099|K-201|"
     r"510-P-\d{4}|510-PID-\d{3}|TAR-5A-202[58]|ENV-510-\d{2}|"
     r"WR-5A-\d{4}|CR-5A-[A-Z0-9-]+|TR-510-\d{2}|BL-510-\d{3}|"
-    r"REFA-U5A-[A-Z0-9-]+|EX-[A-Z0-9-]+|P6-5A-[A-Z0-9-]+|EPCC-5A-[A-Z0-9-]+"
+    r"REFA-U5A-[A-Z0-9-]+|EX-[A-Z0-9-]+|P6-5A-[A-Z0-9-]+|EPCC-5A-[A-Z0-9-]+|"
+    r"ADR-\d{4}|PPC-\d{3}|ART-U5A-\d{2}-[A-Z0-9]+|DEC-PPC-M\d+|ISO-\d{4,5}"
     r")$"
+)
+
+
+# Exact 63 sized piping line numbers from data/upstream/unit5a-v1/plant/equipment-master.json
+UNIT5A_SIZED_PIPING_LINES: frozenset[str] = frozenset(
+    (
+        '10"-P-3001-15A1', '10"-P-3002-15A1', '10"-P-3003-15A1', '10"-P-5109-15A1',
+        '10"-P-5111-15A1', '10"-P-5112-15A1', '10"-P-5113-15A1', '10"-P-5114-15A1',
+        '3"-G-4012-15A1', '3"-G-5110-15A1', '3"-W-3007-15A1', '3"-W-3008-15A1',
+        '3"-W-3009-15A1', '3"-W-3010-15A1', '4"-G-4009-15A1', '4"-G-4011-15A1',
+        '4"-P-5005-3A1', '4"-P-5006-3A1', '4"-P-5013-3A1', '4"-P-5014-3A1',
+        '6"-G-4007-6A1', '6"-G-4008-6A1', '6"-G-4010-6A1', '6"-G-5102-15A1',
+        '6"-P-5004-3A1', '6"-P-5106-15A1', '6"-P-5108-15A1', '6"-S-4005-6A1',
+        '6"-W-3011-1A1', '6"-W-3012-1A1', '6"-W-5015-1A1', '6"-W-5016-1A1',
+        '6"-W-5017-1A1', '6"-W-5018-1A1', '8"-G-3004-15A1', '8"-G-4001-15A1',
+        '8"-G-4002-15A1', '8"-G-4003-15A1', '8"-G-4004-15A1', '8"-P-1001-3A1',
+        '8"-P-1002-3A1', '8"-P-1003-3A1', '8"-P-1004-3A1', '8"-P-1005-3A1',
+        '8"-P-1006-15A1', '8"-P-1007-3A1', '8"-P-1008-15A1', '8"-P-3005-3A1',
+        '8"-P-3006-3A1', '8"-P-5001-3A1', '8"-P-5002-3A1', '8"-P-5003-3A1',
+        '8"-P-5008-3A1', '8"-P-5009-3A1', '8"-P-5010-3A1', '8"-P-5011-3A1',
+        '8"-P-5012-3A1', '8"-P-5101-15A1', '8"-P-5103-15A1', '8"-P-5104-15A1',
+        '8"-P-5105-15A1', '8"-P-5107-15A1', '8"-S-4006-3A1',
+    )
+)
+
+UNIT5A_SIZED_PIPING_LINE_RE = re.compile(
+    r"(?<!\w)(?:"
+    + "|".join(
+        re.escape(line).replace('"', r'(?:\\"|&quot;|")')
+        for line in sorted(UNIT5A_SIZED_PIPING_LINES, key=len, reverse=True)
+    )
+    + r")(?!\w)"
 )
 
 
@@ -58,9 +91,12 @@ def assert_synthetic_text(*texts: str | None) -> None:
                         f"Synthetic-data filter blocked input matching {label}. "
                         "Use only synthetic Pearland Refinery A Unit 5A names and tags."
                     )
+            piping_spans = [m.span() for m in UNIT5A_SIZED_PIPING_LINE_RE.finditer(raw)]
             for match in NON_SYNTHETIC_TAG_PATTERN.finditer(raw):
                 token = match.group(0)
                 if SYNTHETIC_TAG_ALLOWLIST.match(token):
+                    continue
+                if any(start <= match.start() and match.end() <= end for start, end in piping_spans):
                     continue
                 raise ValueError(
                     f"Synthetic-data filter blocked non-synthetic plant tag pattern '{token}'. "

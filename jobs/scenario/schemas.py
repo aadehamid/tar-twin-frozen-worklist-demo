@@ -254,11 +254,17 @@ class ValveRecord(BaseModel):
 class InstrumentRecord(BaseModel):
     tag: str
     description: str
-    instrument_type: Literal["PT", "TT", "FT", "LT", "AT"]
+    instrument_type: Literal["PT", "TT", "FT", "FI", "LT", "AT", "AI", "AIC"]
+    unit: str = ""
+    range: list[float] = Field(default_factory=list)
     measures_tag: str
+    parent_tag: str = ""
     area: str
     sheet: str
     functional_location: str
+    ot_tags: list[str] = Field(default_factory=list)
+    setpoint_unit: str | None = None
+    setpoint_range: list[float] | None = None
     status: Literal["active"] = "active"
     provenance: Provenance = "SYNTHETIC"
 

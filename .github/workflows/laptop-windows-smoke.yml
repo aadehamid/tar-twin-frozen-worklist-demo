@@ -18,15 +18,17 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Verify LF line endings on Windows checkout
+      - name: Verify LF line endings and vendored upstream bundle on Windows checkout
         shell: pwsh
         run: |
-          foreach ($path in @("deploy/caddy/Caddyfile.laptop", ".env.local.example", "compose.local.yml", "data/scenario/dexpi/510-PID-001.svg", "data/scenario/documents/email-01-c5101-nozzle-n3-late-add.eml")) {
+          foreach ($path in @("deploy/caddy/Caddyfile.laptop", ".env.local.example", "compose.local.yml", "data/scenario/dexpi/510-PID-001.svg", "data/upstream/unit5a-v1/context/documents/email-01-c5101-nozzle-n3-late-add.eml", "data/upstream/unit5a-v1/bundle_manifest.json")) {
             $bytes = [System.IO.File]::ReadAllBytes($path)
             $hasCr = $bytes -contains 13
             if ($hasCr) { throw "$path contains CR bytes after Windows checkout" }
             Write-Host "[ok] $path has clean LF line endings"
           }
+          python scripts/verify_upstream_unit5a.py --repo .
+          if ($LASTEXITCODE -ne 0) { throw "verify_upstream_unit5a.py failed on Windows checkout" }
 
       - name: Validate local Docker Compose config on Windows PowerShell
         shell: pwsh
@@ -73,6 +75,8 @@ jobs:
             --with fastapi --with "opentelemetry-api<1.46" --with sqlmodel --with httpx --with rapidfuzz --with hypothesis --with pypdf --with pytest `
             python -m pytest -p no:cacheprovider -v `
             tests/test_ppc_unit5a_alignment.py `
+            tests/test_upstream_unit5a_bundle.py `
+            tests/test_supporting_docs_formats.py `
             tests/test_pid_sheet_graph_context.py `
             tests/test_walkthrough_and_workbook.py `
             tests/test_personal_sandbox_and_open_access.py `

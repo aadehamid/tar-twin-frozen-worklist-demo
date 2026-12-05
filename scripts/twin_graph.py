@@ -279,7 +279,10 @@ def extract_model(repo: Path, mode: str = "auto") -> dict[str, object]:
     facts = repo_facts.collect_facts(repo_root)
     spec_text = (repo_root / "docs" / "scenario-spec.md").read_text(encoding="utf-8")
     data_dir = repo_root / "data" / "scenario"
-    has_data = (data_dir / "equipment-master.json").is_file() and (data_dir / "work-requests.json").is_file()
+    upstream_master = repo_root / "data" / "upstream" / "unit5a-v1" / "plant" / "equipment-master.json"
+    master_path = upstream_master if upstream_master.is_file() else (data_dir / "equipment-master.json")
+    master_rel = str(master_path.relative_to(repo_root))
+    has_data = master_path.is_file() and (data_dir / "work-requests.json").is_file()
     effective_mode = ("full" if has_data else "docs") if mode == "auto" else mode
 
     _eq_h, eq_body = repo_facts._section_lines(spec_text, "### 2.2 Major equipment")
@@ -508,7 +511,7 @@ def extract_model(repo: Path, mode: str = "auto") -> dict[str, object]:
             f"200 materialized work requests pending Phase 1 data/scenario/ (currently {len(work_requests)} spec examples)"
         )
     else:
-        master = json.loads((data_dir / "equipment-master.json").read_text(encoding="utf-8"))
+        master = json.loads(master_path.read_text(encoding="utf-8"))
         env_doc = json.loads((data_dir / "isolation-envelopes.json").read_text(encoding="utf-8"))
         wl_doc = json.loads((data_dir / "work-requests.json").read_text(encoding="utf-8"))
         ak_doc = json.loads((data_dir / "answer-key.json").read_text(encoding="utf-8"))
@@ -525,22 +528,22 @@ def extract_model(repo: Path, mode: str = "auto") -> dict[str, object]:
                 _add_clash(
                     "extra_equipment",
                     tag,
-                    f"{tag} appears in data/scenario/equipment-master.json but not in docs/scenario-spec.md",
+                    f"{tag} appears in {master_rel} but not in docs/scenario-spec.md",
                 )
             else:
-                equipment_map[tag]["sources"].append("data/scenario/equipment-master.json")
+                equipment_map[tag]["sources"].append(master_rel)
                 if alt_name and alt_name != tag:
                     equipment_map[tag]["aliases"].append(alt_name)
                     _add_clash(
                         "equipment_name",
                         tag,
-                        f"{tag} named {tag!r} in docs/scenario-spec.md vs {alt_name!r} in data/scenario/equipment-master.json",
+                        f"{tag} named {tag!r} in docs/scenario-spec.md vs {alt_name!r} in {master_rel}",
                     )
                 if sheet and tag in spec_sheet_of and sheet != spec_sheet_of[tag]:
                     _add_clash(
                         "sheet_assignment",
                         tag,
-                        f"{tag} on sheet {spec_sheet_of[tag]} in docs/scenario-spec.md vs {sheet} in data/scenario/equipment-master.json",
+                        f"{tag} on sheet {spec_sheet_of[tag]} in docs/scenario-spec.md vs {sheet} in {master_rel}",
                     )
 
         for tag in sorted(set(equipment_map) - seen_master_tags):
@@ -548,14 +551,14 @@ def extract_model(repo: Path, mode: str = "auto") -> dict[str, object]:
                 _add_clash(
                     "missing_equipment",
                     tag,
-                    f"{tag} in docs/scenario-spec.md is missing from data/scenario/equipment-master.json",
+                    f"{tag} in docs/scenario-spec.md is missing from {master_rel}",
                 )
 
         for v in master.get("valves", []):
             valves[v["tag"]] = {
                 "tag": v["tag"],
                 "role": v.get("role", "block"),
-                "source": "data/scenario/equipment-master.json",
+                "source": master_rel,
             }
         for env in env_doc.get("envelopes", []):
             eid = env["id"]

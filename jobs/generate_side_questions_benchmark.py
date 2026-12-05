@@ -8,7 +8,7 @@ and held-out evaluation (40 train / 40 val / 40 test per task):
 
 All 510-series equipment tags, areas, and TR-510-XX lookback references are
 strictly synthetic Pearland Refinery A Unit 5A data grounded in
-data/scenario/equipment-master.json and data/scenario/work-requests.json;
+data/upstream/unit5a-v1/plant/equipment-master.json and data/scenario/work-requests.json;
 wrong-unit negative traps intentionally reference synthetic neighboring-unit
 tags (4100/4200/5300 series) per D18.
 """
@@ -29,7 +29,9 @@ SEED = 202805
 
 
 def _load_equipment() -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
-    raw = json.loads((SCENARIO_DIR / "equipment-master.json").read_text(encoding="utf-8"))
+    upstream_master = REPO_ROOT / "data" / "upstream" / "unit5a-v1" / "plant" / "equipment-master.json"
+    master_path = upstream_master if upstream_master.is_file() else (SCENARIO_DIR / "equipment-master.json")
+    raw = json.loads(master_path.read_text(encoding="utf-8"))
     by_tag: dict[str, dict[str, Any]] = {}
     for sec in ("major_equipment", "psvs", "valves", "instruments"):
         for item in raw.get(sec, []):

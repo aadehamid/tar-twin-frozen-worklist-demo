@@ -34,9 +34,9 @@ In turnaround preparation, teams need a clean separation between **governance** 
 
 ### Data foundation: structured deterministic data vs unstructured and visual documents
 
-All structured turnaround records are generated deterministically for synthetic Pearland Refinery A `Unit 5A`: `200` candidate work requests, `32` major equipment items, `30` PSVs, `120` valves (`112` isolation boundary valves across `ENV-510-01` to `ENV-510-06`), `140` instruments, `64` piping segments, and the Master Blinds List (`unit-5a-master-blinds-list.csv`), anchored to consistent process physics (`42,000 BPSD` current diesel hydrotreater feed rate, `60,000 BPSD` nameplate, `382.1 C` current WABT against `385.0 C` end-of-run limit).
+All structured plant and turnaround records are deterministic synthetic data for Pearland Refinery A `Unit 5A`. PPC authors the read-only plant baseline vendored under `data/upstream/unit5a-v1/plant/` (`32` major equipment items, `30` PSVs, `120` valves with `112` isolation boundary valves across `ENV-510-01` to `ENV-510-06`, `143` instruments, `70` piping segments) and the `18` observable Stage 1 to 3 supporting documents under `data/upstream/unit5a-v1/context/` (including `unit-5a-master-blinds-list.csv`). TAR generates the `200` candidate work requests and turnaround scenario records under `data/scenario/`, anchored to the same process physics (`42,000 BPSD` current diesel hydrotreater feed rate, `60,000 BPSD` nameplate, `382.1 C` current WABT against `385.0 C` end-of-run limit).
 
-Alongside structured deterministic data, the demo includes unstructured and visual supporting documents (AI-authored and verified against the plant model): five interactive P&ID sheets (`510-PID-001` through `510-PID-005`), four operational emails (`.eml`), and five engineering and review PDFs.
+Alongside the structured records, five interactive ISA 5.1 P&ID sheets (`510-PID-001` through `510-PID-005` under `data/scenario/dexpi/`) and the `18` vendored supporting documents (four TAR operational emails, five TAR and lookback PDFs, the Master Blinds List CSV, and the eight Stage 2 PPC-018 artifacts: one each of DOCX, Plotly HTML, XLSX, PPTX, VTT, EML, PDF, and OT JSON) provide cross-checked engineering context.
 
 ### Turnaround roles (6 roles across 11 seeded personas)
 

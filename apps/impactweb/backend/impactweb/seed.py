@@ -44,6 +44,9 @@ DEMO_USERS: list[tuple[str, str, str, str, str | None]] = [
 ]
 
 
+from impactweb.upstream_paths import resolve_equipment_master_path
+
+
 def _load_scenario_config(scenario_dir: Path) -> dict:
     cfg_path = scenario_dir / "scenario-config.json"
     if cfg_path.is_file():
@@ -65,7 +68,7 @@ def seed_cmms(session: Session, scenario_dir: Path) -> None:
     floc_prefix = cfg.get("functional_location_prefix", "REFA-U5A")
     unit_id = str(cfg.get("unit_id", "5A"))
     unit_name = cfg.get("unit", "Unit 5A Diesel Hydrotreater")
-    master = json.loads((scenario_dir / "equipment-master.json").read_text(encoding="utf-8"))
+    master = json.loads(resolve_equipment_master_path(scenario_dir).read_text(encoding="utf-8"))
     plot = json.loads((scenario_dir / "plot-plan.json").read_text(encoding="utf-8"))
 
     session.add(CmmsFunctionalLocation(code=floc_prefix, description=unit_name, parent=None))

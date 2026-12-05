@@ -15,7 +15,7 @@
               <String>510-PID-004</String>
             </Data>
             <Data property="ProjectName">
-              <String>Pearland Refinery A TAR-5A-2028 (synthetic)</String>
+              <String>Pearland Refinery A unit5a-v1 (synthetic)</String>
             </Data>
             <Data property="RevisionNumber">
               <String>1</String>
@@ -106,6 +106,42 @@
                   <String>S1</String>
                 </Data>
               </Object>
+              <Object id="psv_PSV_5113_seg" type="Plant/Piping.PipingNetworkSegment">
+                <Components property="Items">
+                  <Object id="psv_PSV_5113" type="Plant/Piping.SpringLoadedAngleGlobeSafetyValve">
+                    <Data property="LocationRegistrationNumber">
+                      <String>C-5102</String>
+                    </Data>
+                    <Data property="PositionNumber">
+                      <String>PSV-5113</String>
+                    </Data>
+                    <Data property="SetPressureHigh">
+                      <AggregatedDataValue type="Core/PhysicalQuantities.PhysicalQuantity">
+                        <Data property="Unit">
+                          <DataReference data="Core/PhysicalQuantities.PressureGaugeUnit.Bar"/>
+                        </Data>
+                        <Data property="Value">
+                          <Double>94.1</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                  </Object>
+                </Components>
+                <References objects="#psv_PSV_5113" property="SourceItem"/>
+                <References objects="#psv_PSV_5113" property="TargetItem"/>
+                <Data property="FluidCode">
+                  <String>H2</String>
+                </Data>
+                <Data property="NominalDiameterRepresentation">
+                  <String>8"</String>
+                </Data>
+                <Data property="PipingClassCode">
+                  <String>15A1</String>
+                </Data>
+                <Data property="SegmentNumber">
+                  <String>REL-PSV-5113</String>
+                </Data>
+              </Object>
             </Components>
             <Data property="FluidCode">
               <String>H2</String>
@@ -146,6 +182,42 @@
                 </Data>
                 <Data property="SegmentNumber">
                   <String>S1</String>
+                </Data>
+              </Object>
+              <Object id="psv_PSV_5112_seg" type="Plant/Piping.PipingNetworkSegment">
+                <Components property="Items">
+                  <Object id="psv_PSV_5112" type="Plant/Piping.SpringLoadedAngleGlobeSafetyValve">
+                    <Data property="LocationRegistrationNumber">
+                      <String>D-5104</String>
+                    </Data>
+                    <Data property="PositionNumber">
+                      <String>PSV-5112</String>
+                    </Data>
+                    <Data property="SetPressureHigh">
+                      <AggregatedDataValue type="Core/PhysicalQuantities.PhysicalQuantity">
+                        <Data property="Unit">
+                          <DataReference data="Core/PhysicalQuantities.PressureGaugeUnit.Bar"/>
+                        </Data>
+                        <Data property="Value">
+                          <Double>92.2</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                  </Object>
+                </Components>
+                <References objects="#psv_PSV_5112" property="SourceItem"/>
+                <References objects="#psv_PSV_5112" property="TargetItem"/>
+                <Data property="FluidCode">
+                  <String>H2</String>
+                </Data>
+                <Data property="NominalDiameterRepresentation">
+                  <String>8"</String>
+                </Data>
+                <Data property="PipingClassCode">
+                  <String>15A1</String>
+                </Data>
+                <Data property="SegmentNumber">
+                  <String>REL-PSV-5112</String>
                 </Data>
               </Object>
             </Components>
@@ -205,6 +277,42 @@
                 </Data>
                 <Data property="SegmentNumber">
                   <String>S1</String>
+                </Data>
+              </Object>
+              <Object id="psv_PSV_5122_seg" type="Plant/Piping.PipingNetworkSegment">
+                <Components property="Items">
+                  <Object id="psv_PSV_5122" type="Plant/Piping.SpringLoadedAngleGlobeSafetyValve">
+                    <Data property="LocationRegistrationNumber">
+                      <String>K-5101</String>
+                    </Data>
+                    <Data property="PositionNumber">
+                      <String>PSV-5122</String>
+                    </Data>
+                    <Data property="SetPressureHigh">
+                      <AggregatedDataValue type="Core/PhysicalQuantities.PhysicalQuantity">
+                        <Data property="Unit">
+                          <DataReference data="Core/PhysicalQuantities.PressureGaugeUnit.Bar"/>
+                        </Data>
+                        <Data property="Value">
+                          <Double>113.3</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                  </Object>
+                </Components>
+                <References objects="#psv_PSV_5122" property="SourceItem"/>
+                <References objects="#psv_PSV_5122" property="TargetItem"/>
+                <Data property="FluidCode">
+                  <String>H2</String>
+                </Data>
+                <Data property="NominalDiameterRepresentation">
+                  <String>8"</String>
+                </Data>
+                <Data property="PipingClassCode">
+                  <String>15A1</String>
+                </Data>
+                <Data property="SegmentNumber">
+                  <String>REL-PSV-5122</String>
                 </Data>
               </Object>
             </Components>
@@ -672,6 +780,42 @@
                   <String>S1</String>
                 </Data>
               </Object>
+              <Object id="psv_PSV_5114_seg" type="Plant/Piping.PipingNetworkSegment">
+                <Components property="Items">
+                  <Object id="psv_PSV_5114" type="Plant/Piping.SpringLoadedAngleGlobeSafetyValve">
+                    <Data property="LocationRegistrationNumber">
+                      <String>D-5106</String>
+                    </Data>
+                    <Data property="PositionNumber">
+                      <String>PSV-5114</String>
+                    </Data>
+                    <Data property="SetPressureHigh">
+                      <AggregatedDataValue type="Core/PhysicalQuantities.PhysicalQuantity">
+                        <Data property="Unit">
+                          <DataReference data="Core/PhysicalQuantities.PressureGaugeUnit.Bar"/>
+                        </Data>
+                        <Data property="Value">
+                          <Double>30.7</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                  </Object>
+                </Components>
+                <References objects="#psv_PSV_5114" property="SourceItem"/>
+                <References objects="#psv_PSV_5114" property="TargetItem"/>
+                <Data property="FluidCode">
+                  <String>H2</String>
+                </Data>
+                <Data property="NominalDiameterRepresentation">
+                  <String>6"</String>
+                </Data>
+                <Data property="PipingClassCode">
+                  <String>6A1</String>
+                </Data>
+                <Data property="SegmentNumber">
+                  <String>REL-PSV-5114</String>
+                </Data>
+              </Object>
             </Components>
             <Data property="FluidCode">
               <String>H2</String>
@@ -766,6 +910,42 @@
                   <String>S2</String>
                 </Data>
               </Object>
+              <Object id="psv_PSV_5123_seg" type="Plant/Piping.PipingNetworkSegment">
+                <Components property="Items">
+                  <Object id="psv_PSV_5123" type="Plant/Piping.SpringLoadedAngleGlobeSafetyValve">
+                    <Data property="LocationRegistrationNumber">
+                      <String>K-5102A</String>
+                    </Data>
+                    <Data property="PositionNumber">
+                      <String>PSV-5123</String>
+                    </Data>
+                    <Data property="SetPressureHigh">
+                      <AggregatedDataValue type="Core/PhysicalQuantities.PhysicalQuantity">
+                        <Data property="Unit">
+                          <DataReference data="Core/PhysicalQuantities.PressureGaugeUnit.Bar"/>
+                        </Data>
+                        <Data property="Value">
+                          <Double>113.3</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                  </Object>
+                </Components>
+                <References objects="#psv_PSV_5123" property="SourceItem"/>
+                <References objects="#psv_PSV_5123" property="TargetItem"/>
+                <Data property="FluidCode">
+                  <String>H2</String>
+                </Data>
+                <Data property="NominalDiameterRepresentation">
+                  <String>6"</String>
+                </Data>
+                <Data property="PipingClassCode">
+                  <String>6A1</String>
+                </Data>
+                <Data property="SegmentNumber">
+                  <String>REL-PSV-5123</String>
+                </Data>
+              </Object>
             </Components>
             <Data property="FluidCode">
               <String>H2</String>
@@ -823,6 +1003,42 @@
                 </Data>
                 <Data property="SegmentNumber">
                   <String>S1</String>
+                </Data>
+              </Object>
+              <Object id="psv_PSV_5124_seg" type="Plant/Piping.PipingNetworkSegment">
+                <Components property="Items">
+                  <Object id="psv_PSV_5124" type="Plant/Piping.SpringLoadedAngleGlobeSafetyValve">
+                    <Data property="LocationRegistrationNumber">
+                      <String>K-5102B</String>
+                    </Data>
+                    <Data property="PositionNumber">
+                      <String>PSV-5124</String>
+                    </Data>
+                    <Data property="SetPressureHigh">
+                      <AggregatedDataValue type="Core/PhysicalQuantities.PhysicalQuantity">
+                        <Data property="Unit">
+                          <DataReference data="Core/PhysicalQuantities.PressureGaugeUnit.Bar"/>
+                        </Data>
+                        <Data property="Value">
+                          <Double>113.3</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                  </Object>
+                </Components>
+                <References objects="#psv_PSV_5124" property="SourceItem"/>
+                <References objects="#psv_PSV_5124" property="TargetItem"/>
+                <Data property="FluidCode">
+                  <String>H2</String>
+                </Data>
+                <Data property="NominalDiameterRepresentation">
+                  <String>6"</String>
+                </Data>
+                <Data property="PipingClassCode">
+                  <String>6A1</String>
+                </Data>
+                <Data property="SegmentNumber">
+                  <String>REL-PSV-5124</String>
                 </Data>
               </Object>
             </Components>
@@ -988,6 +1204,414 @@
             </Data>
             <Data property="PipingClassCode">
               <String>15A1</String>
+            </Data>
+          </Object>
+        </Components>
+        <Components property="ProcessInstrumentationFunctions">
+          <Object id="pif_LT_5306" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=pct; parent_tag=D-5104; measures_tag=D-5104</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>LT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5306</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>LT-5306</String>
+            </Data>
+          </Object>
+          <Object id="pif_AT_5504" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=ppmw; parent_tag=C-5102; measures_tag=C-5102</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>AT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5504</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>AT-5504</String>
+            </Data>
+          </Object>
+          <Object id="pif_PT_5105" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=bar; parent_tag=K-5101; measures_tag=K-5101</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>PT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5105</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>PT-5105</String>
+            </Data>
+          </Object>
+          <Object id="pif_TT_5205" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=degC; parent_tag=KT-5101; measures_tag=KT-5101</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>TT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5205</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>TT-5205</String>
+            </Data>
+          </Object>
+          <Object id="pif_FT_5405" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=bbl/h; parent_tag=D-5106; measures_tag=D-5106</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>FT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5405</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>FT-5405</String>
+            </Data>
+          </Object>
+          <Object id="pif_LT_5307" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=pct; parent_tag=K-5102A; measures_tag=K-5102A</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>LT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5307</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>LT-5307</String>
+            </Data>
+          </Object>
+          <Object id="pif_AT_5505" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=ppmw; parent_tag=K-5102B; measures_tag=K-5102B</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>AT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5505</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>AT-5505</String>
+            </Data>
+          </Object>
+          <Object id="pif_PT_5111" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=bar; parent_tag=D-5104; measures_tag=D-5104</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>PT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5111</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>PT-5111</String>
+            </Data>
+          </Object>
+          <Object id="pif_TT_5211" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=degC; parent_tag=C-5102; measures_tag=C-5102</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>TT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5211</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>TT-5211</String>
+            </Data>
+          </Object>
+          <Object id="pif_FT_5411" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=bbl/h; parent_tag=K-5101; measures_tag=K-5101</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>FT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5411</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>FT-5411</String>
+            </Data>
+          </Object>
+          <Object id="pif_LT_5313" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=pct; parent_tag=KT-5101; measures_tag=KT-5101</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>LT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5313</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>LT-5313</String>
+            </Data>
+          </Object>
+          <Object id="pif_AT_5511" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=ppmw; parent_tag=D-5106; measures_tag=D-5106</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>AT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5511</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>AT-5511</String>
+            </Data>
+          </Object>
+          <Object id="pif_PT_5112" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=bar; parent_tag=K-5102A; measures_tag=K-5102A</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>PT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5112</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>PT-5112</String>
+            </Data>
+          </Object>
+          <Object id="pif_TT_5212" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=degC; parent_tag=K-5102B; measures_tag=K-5102B</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>TT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5212</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>TT-5212</String>
+            </Data>
+          </Object>
+          <Object id="pif_FT_5417" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=bbl/h; parent_tag=D-5104; measures_tag=D-5104</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>FT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5417</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>FT-5417</String>
+            </Data>
+          </Object>
+          <Object id="pif_LT_5319" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=pct; parent_tag=C-5102; measures_tag=C-5102</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>LT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5319</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>LT-5319</String>
+            </Data>
+          </Object>
+          <Object id="pif_AT_5517" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=ppmw; parent_tag=K-5101; measures_tag=K-5101</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>AT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5517</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>AT-5517</String>
+            </Data>
+          </Object>
+          <Object id="pif_PT_5118" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=bar; parent_tag=KT-5101; measures_tag=KT-5101</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>PT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5118</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>PT-5118</String>
+            </Data>
+          </Object>
+          <Object id="pif_TT_5218" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=degC; parent_tag=D-5106; measures_tag=D-5106</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>TT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5218</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>TT-5218</String>
+            </Data>
+          </Object>
+          <Object id="pif_FT_5418" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=bbl/h; parent_tag=K-5102A; measures_tag=K-5102A</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>FT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5418</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>FT-5418</String>
+            </Data>
+          </Object>
+          <Object id="pif_LT_5320" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=pct; parent_tag=K-5102B; measures_tag=K-5102B</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>LT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5320</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>LT-5320</String>
+            </Data>
+          </Object>
+          <Object id="pif_AT_5523" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=ppmw; parent_tag=D-5104; measures_tag=D-5104</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>AT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5523</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>AT-5523</String>
+            </Data>
+          </Object>
+          <Object id="pif_PT_5124" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=bar; parent_tag=C-5102; measures_tag=C-5102</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>PT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5124</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>PT-5124</String>
+            </Data>
+          </Object>
+          <Object id="pif_TT_5224" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=degC; parent_tag=K-5101; measures_tag=K-5101</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>TT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5224</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>TT-5224</String>
+            </Data>
+          </Object>
+          <Object id="pif_FT_5424" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=bbl/h; parent_tag=KT-5101; measures_tag=KT-5101</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>FT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5424</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>FT-5424</String>
+            </Data>
+          </Object>
+          <Object id="pif_LT_5326" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=pct; parent_tag=D-5106; measures_tag=D-5106</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>LT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5326</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>LT-5326</String>
+            </Data>
+          </Object>
+          <Object id="pif_AT_5524" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=ppmw; parent_tag=K-5102A; measures_tag=K-5102A</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>AT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5524</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>AT-5524</String>
+            </Data>
+          </Object>
+          <Object id="pif_PT_5125" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=bar; parent_tag=K-5102B; measures_tag=K-5102B</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>PT</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5125</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>PT-5125</String>
+            </Data>
+          </Object>
+          <Object id="pif_FI_5101" type="Plant/Instrumentation.ProcessInstrumentationFunction">
+            <Data property="DeviceInformation">
+              <String>unit=t/day; parent_tag=D-5106; measures_tag=D-5106; ot_tags=REFA.DHT.FI_5101.PV</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionCategory">
+              <String>FI</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctionNumber">
+              <String>5101</String>
+            </Data>
+            <Data property="ProcessInstrumentationFunctions">
+              <String>FI-5101</String>
             </Data>
           </Object>
         </Components>
@@ -1740,7 +2364,7 @@
                   <Double>6.0</Double>
                 </Data>
                 <Data property="Text">
-                  <String>PEARLAND REFINERY A UNIT 5A DHT. SYNTHETIC DEMO DATA, NOT FOR CONSTRUCTION</String>
+                  <String>PEARLAND REFINERY A UNIT 5A DHT. SYNTHETIC PPC WORLD AUTHORITY, NOT FOR CONSTRUCTION</String>
                 </Data>
               </Object>
             </Components>
@@ -6554,6 +7178,3261 @@
             </Components>
             <References objects="#L411_pipe_2" property="Represents"/>
           </Object>
+          <Object id="psv_PSV_5112_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="psv_PSV_5112_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="psv_PSV_5112_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_PSV" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>518.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>166.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="psv_PSV_5112_lbl" type="Plant/Diagram.SafetyValveOrFittingLabel">
+                <Components property="Elements">
+                  <Object id="psv_PSV_5112_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="psv_PSV_5112_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="psv_PSV_5112_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#psv_PSV_5112" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>PositionNumber</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>518.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>152.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>PSV-5112</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#psv_PSV_5112" property="Represents"/>
+          </Object>
+          <Object id="psv_PSV_5113_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="psv_PSV_5113_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="psv_PSV_5113_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_PSV" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>268.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>166.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="psv_PSV_5113_lbl" type="Plant/Diagram.SafetyValveOrFittingLabel">
+                <Components property="Elements">
+                  <Object id="psv_PSV_5113_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="psv_PSV_5113_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="psv_PSV_5113_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#psv_PSV_5113" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>PositionNumber</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>268.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>152.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>PSV-5113</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#psv_PSV_5113" property="Represents"/>
+          </Object>
+          <Object id="psv_PSV_5114_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="psv_PSV_5114_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="psv_PSV_5114_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_PSV" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>308.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>466.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="psv_PSV_5114_lbl" type="Plant/Diagram.SafetyValveOrFittingLabel">
+                <Components property="Elements">
+                  <Object id="psv_PSV_5114_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="psv_PSV_5114_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="psv_PSV_5114_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#psv_PSV_5114" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>PositionNumber</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>308.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>452.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>PSV-5114</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#psv_PSV_5114" property="Represents"/>
+          </Object>
+          <Object id="psv_PSV_5122_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="psv_PSV_5122_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="psv_PSV_5122_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_PSV" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>758.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>126.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="psv_PSV_5122_lbl" type="Plant/Diagram.SafetyValveOrFittingLabel">
+                <Components property="Elements">
+                  <Object id="psv_PSV_5122_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="psv_PSV_5122_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="psv_PSV_5122_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#psv_PSV_5122" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>PositionNumber</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>758.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>112.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>PSV-5122</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#psv_PSV_5122" property="Represents"/>
+          </Object>
+          <Object id="psv_PSV_5123_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="psv_PSV_5123_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="psv_PSV_5123_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_PSV" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>668.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>406.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="psv_PSV_5123_lbl" type="Plant/Diagram.SafetyValveOrFittingLabel">
+                <Components property="Elements">
+                  <Object id="psv_PSV_5123_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="psv_PSV_5123_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="psv_PSV_5123_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#psv_PSV_5123" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>PositionNumber</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>668.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>392.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>PSV-5123</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#psv_PSV_5123" property="Represents"/>
+          </Object>
+          <Object id="psv_PSV_5124_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="psv_PSV_5124_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="psv_PSV_5124_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_PSV" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>668.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>526.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="psv_PSV_5124_lbl" type="Plant/Diagram.SafetyValveOrFittingLabel">
+                <Components property="Elements">
+                  <Object id="psv_PSV_5124_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="psv_PSV_5124_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="psv_PSV_5124_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#psv_PSV_5124" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>PositionNumber</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>668.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>512.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>PSV-5124</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#psv_PSV_5124" property="Represents"/>
+          </Object>
+          <Object id="pif_LT_5306_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_LT_5306_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_LT_5306_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>454.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>262.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_LT_5306_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_LT_5306_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_LT_5306_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_LT_5306_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_LT_5306" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>454.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>262.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>LT-5306</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_LT_5306" property="Represents"/>
+          </Object>
+          <Object id="pif_AT_5504_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_AT_5504_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_AT_5504_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>204.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>262.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_AT_5504_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_AT_5504_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_AT_5504_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_AT_5504_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_AT_5504" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>204.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>262.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>AT-5504</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_AT_5504" property="Represents"/>
+          </Object>
+          <Object id="pif_PT_5105_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_PT_5105_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_PT_5105_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>694.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>222.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_PT_5105_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_PT_5105_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_PT_5105_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_PT_5105_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_PT_5105" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>694.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>222.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>PT-5105</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_PT_5105" property="Represents"/>
+          </Object>
+          <Object id="pif_TT_5205_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_TT_5205_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_TT_5205_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>884.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>362.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_TT_5205_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_TT_5205_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_TT_5205_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_TT_5205_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_TT_5205" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>884.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>362.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>TT-5205</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_TT_5205" property="Represents"/>
+          </Object>
+          <Object id="pif_FT_5405_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_FT_5405_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_FT_5405_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>244.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>562.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_FT_5405_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_FT_5405_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_FT_5405_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_FT_5405_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_FT_5405" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>244.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>562.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>FT-5405</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_FT_5405" property="Represents"/>
+          </Object>
+          <Object id="pif_LT_5307_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_LT_5307_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_LT_5307_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>604.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>502.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_LT_5307_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_LT_5307_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_LT_5307_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_LT_5307_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_LT_5307" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>604.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>502.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>LT-5307</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_LT_5307" property="Represents"/>
+          </Object>
+          <Object id="pif_AT_5505_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_AT_5505_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_AT_5505_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>604.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>622.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_AT_5505_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_AT_5505_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_AT_5505_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_AT_5505_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_AT_5505" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>604.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>622.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>AT-5505</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_AT_5505" property="Represents"/>
+          </Object>
+          <Object id="pif_PT_5111_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_PT_5111_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_PT_5111_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>478.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>262.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_PT_5111_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_PT_5111_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_PT_5111_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_PT_5111_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_PT_5111" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>478.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>262.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>PT-5111</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_PT_5111" property="Represents"/>
+          </Object>
+          <Object id="pif_TT_5211_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_TT_5211_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_TT_5211_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>228.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>262.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_TT_5211_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_TT_5211_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_TT_5211_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_TT_5211_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_TT_5211" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>228.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>262.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>TT-5211</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_TT_5211" property="Represents"/>
+          </Object>
+          <Object id="pif_FT_5411_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_FT_5411_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_FT_5411_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>718.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>222.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_FT_5411_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_FT_5411_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_FT_5411_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_FT_5411_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_FT_5411" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>718.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>222.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>FT-5411</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_FT_5411" property="Represents"/>
+          </Object>
+          <Object id="pif_LT_5313_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_LT_5313_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_LT_5313_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>908.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>362.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_LT_5313_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_LT_5313_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_LT_5313_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_LT_5313_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_LT_5313" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>908.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>362.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>LT-5313</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_LT_5313" property="Represents"/>
+          </Object>
+          <Object id="pif_AT_5511_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_AT_5511_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_AT_5511_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>268.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>562.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_AT_5511_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_AT_5511_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_AT_5511_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_AT_5511_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_AT_5511" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>268.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>562.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>AT-5511</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_AT_5511" property="Represents"/>
+          </Object>
+          <Object id="pif_PT_5112_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_PT_5112_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_PT_5112_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>628.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>502.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_PT_5112_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_PT_5112_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_PT_5112_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_PT_5112_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_PT_5112" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>628.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>502.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>PT-5112</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_PT_5112" property="Represents"/>
+          </Object>
+          <Object id="pif_TT_5212_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_TT_5212_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_TT_5212_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>628.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>622.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_TT_5212_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_TT_5212_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_TT_5212_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_TT_5212_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_TT_5212" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>628.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>622.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>TT-5212</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_TT_5212" property="Represents"/>
+          </Object>
+          <Object id="pif_FT_5417_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_FT_5417_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_FT_5417_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>502.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>262.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_FT_5417_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_FT_5417_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_FT_5417_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_FT_5417_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_FT_5417" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>502.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>262.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>FT-5417</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_FT_5417" property="Represents"/>
+          </Object>
+          <Object id="pif_LT_5319_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_LT_5319_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_LT_5319_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>252.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>262.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_LT_5319_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_LT_5319_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_LT_5319_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_LT_5319_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_LT_5319" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>252.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>262.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>LT-5319</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_LT_5319" property="Represents"/>
+          </Object>
+          <Object id="pif_AT_5517_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_AT_5517_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_AT_5517_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>742.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>222.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_AT_5517_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_AT_5517_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_AT_5517_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_AT_5517_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_AT_5517" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>742.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>222.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>AT-5517</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_AT_5517" property="Represents"/>
+          </Object>
+          <Object id="pif_PT_5118_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_PT_5118_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_PT_5118_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>932.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>362.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_PT_5118_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_PT_5118_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_PT_5118_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_PT_5118_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_PT_5118" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>932.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>362.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>PT-5118</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_PT_5118" property="Represents"/>
+          </Object>
+          <Object id="pif_TT_5218_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_TT_5218_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_TT_5218_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>292.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>562.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_TT_5218_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_TT_5218_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_TT_5218_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_TT_5218_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_TT_5218" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>292.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>562.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>TT-5218</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_TT_5218" property="Represents"/>
+          </Object>
+          <Object id="pif_FT_5418_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_FT_5418_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_FT_5418_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>652.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>502.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_FT_5418_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_FT_5418_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_FT_5418_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_FT_5418_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_FT_5418" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>652.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>502.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>FT-5418</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_FT_5418" property="Represents"/>
+          </Object>
+          <Object id="pif_LT_5320_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_LT_5320_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_LT_5320_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>652.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>622.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_LT_5320_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_LT_5320_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_LT_5320_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_LT_5320_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_LT_5320" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>652.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>622.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>LT-5320</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_LT_5320" property="Represents"/>
+          </Object>
+          <Object id="pif_AT_5523_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_AT_5523_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_AT_5523_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>526.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>262.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_AT_5523_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_AT_5523_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_AT_5523_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_AT_5523_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_AT_5523" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>526.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>262.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>AT-5523</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_AT_5523" property="Represents"/>
+          </Object>
+          <Object id="pif_PT_5124_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_PT_5124_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_PT_5124_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>276.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>262.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_PT_5124_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_PT_5124_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_PT_5124_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_PT_5124_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_PT_5124" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>276.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>262.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>PT-5124</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_PT_5124" property="Represents"/>
+          </Object>
+          <Object id="pif_TT_5224_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_TT_5224_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_TT_5224_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>766.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>222.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_TT_5224_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_TT_5224_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_TT_5224_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_TT_5224_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_TT_5224" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>766.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>222.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>TT-5224</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_TT_5224" property="Represents"/>
+          </Object>
+          <Object id="pif_FT_5424_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_FT_5424_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_FT_5424_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>956.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>362.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_FT_5424_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_FT_5424_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_FT_5424_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_FT_5424_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_FT_5424" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>956.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>362.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>FT-5424</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_FT_5424" property="Represents"/>
+          </Object>
+          <Object id="pif_LT_5326_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_LT_5326_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_LT_5326_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>316.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>562.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_LT_5326_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_LT_5326_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_LT_5326_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_LT_5326_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_LT_5326" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>316.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>562.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>LT-5326</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_LT_5326" property="Represents"/>
+          </Object>
+          <Object id="pif_AT_5524_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_AT_5524_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_AT_5524_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>676.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>502.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_AT_5524_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_AT_5524_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_AT_5524_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_AT_5524_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_AT_5524" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>676.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>502.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>AT-5524</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_AT_5524" property="Represents"/>
+          </Object>
+          <Object id="pif_PT_5125_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_PT_5125_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_PT_5125_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>676.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>622.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_PT_5125_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_PT_5125_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_PT_5125_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_PT_5125_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_PT_5125" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>676.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>622.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>PT-5125</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_PT_5125" property="Represents"/>
+          </Object>
+          <Object id="pif_FI_5101_rg" type="Core/Diagram.RepresentationGroup">
+            <Components property="Groups">
+              <Object id="pif_FI_5101_sym" type="Core/Diagram.Static">
+                <Components property="Elements">
+                  <Object id="pif_FI_5101_use" type="Core/Diagram.ShapeUsage">
+                    <References objects="#Shape_INSTRUMENT" property="Shape"/>
+                    <Data property="IsMirrored">
+                      <Boolean>false</Boolean>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>244.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>586.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="ScaleX">
+                      <Double>1.0</Double>
+                    </Data>
+                    <Data property="ScaleY">
+                      <Double>1.0</Double>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+              <Object id="pif_FI_5101_lbl" type="Plant/Diagram.ProcessInstrumentationFunctionLabel">
+                <Components property="Elements">
+                  <Object id="pif_FI_5101_txt" type="Core/Diagram.Text">
+                    <Components property="Template">
+                      <Object id="pif_FI_5101_txt_tmpl" type="Core/Diagram.TextTemplate">
+                        <Components property="Fragments">
+                          <Object id="pif_FI_5101_txt_attr" type="Core/Diagram.AttributeRepresentation">
+                            <References objects="#pif_FI_5101" property="Object"/>
+                            <Data property="AttributeName">
+                              <String>ProcessInstrumentationFunctions</String>
+                            </Data>
+                            <Data property="Type">
+                              <DataReference data="Core/Diagram.AttributeRepresentationType.Value"/>
+                            </Data>
+                          </Object>
+                        </Components>
+                      </Object>
+                    </Components>
+                    <Data property="Alignment">
+                      <DataReference data="Core/Diagram.TextAlignment.CenterCenter"/>
+                    </Data>
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Font">
+                      <String>Arial</String>
+                    </Data>
+                    <Data property="Position">
+                      <AggregatedDataValue type="Core/Diagram.Point">
+                        <Data property="X">
+                          <Double>244.0</Double>
+                        </Data>
+                        <Data property="Y">
+                          <Double>586.0</Double>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="Rotation">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Size">
+                      <Double>8.0</Double>
+                    </Data>
+                    <Data property="Text">
+                      <String>FI-5101</String>
+                    </Data>
+                  </Object>
+                </Components>
+              </Object>
+            </Components>
+            <References objects="#pif_FI_5101" property="Represents"/>
+          </Object>
         </Components>
         <References objects="#PlantModel" property="Represents"/>
         <Data property="BackgroundColor">
@@ -8388,6 +12267,267 @@
               <String>PPC-U5A-DEXPI</String>
             </Data>
           </Object>
+          <Object id="Shape_PSV" type="Core/Diagram.Shape">
+            <Components property="Primitives">
+              <Object id="Polygon_5" type="Core/Diagram.Polygon">
+                <Data property="FillStyle">
+                  <DataReference data="Core/Diagram.FillStyle.Transparent"/>
+                </Data>
+                <Data property="Points">
+                  <AggregatedDataValue type="Core/Diagram.Point">
+                    <Data property="X">
+                      <Double>-7.0</Double>
+                    </Data>
+                    <Data property="Y">
+                      <Double>6.0</Double>
+                    </Data>
+                  </AggregatedDataValue>
+                  <AggregatedDataValue type="Core/Diagram.Point">
+                    <Data property="X">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Y">
+                      <Double>0.0</Double>
+                    </Data>
+                  </AggregatedDataValue>
+                  <AggregatedDataValue type="Core/Diagram.Point">
+                    <Data property="X">
+                      <Double>7.0</Double>
+                    </Data>
+                    <Data property="Y">
+                      <Double>6.0</Double>
+                    </Data>
+                  </AggregatedDataValue>
+                </Data>
+                <Data property="Stroke">
+                  <AggregatedDataValue type="Core/Diagram.Stroke">
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="DashStyle">
+                      <DataReference data="Core/Diagram.DashStyle.Solid"/>
+                    </Data>
+                    <Data property="Width">
+                      <Double>0.7</Double>
+                    </Data>
+                  </AggregatedDataValue>
+                </Data>
+              </Object>
+              <Object id="Polygon_6" type="Core/Diagram.Polygon">
+                <Data property="FillStyle">
+                  <DataReference data="Core/Diagram.FillStyle.Transparent"/>
+                </Data>
+                <Data property="Points">
+                  <AggregatedDataValue type="Core/Diagram.Point">
+                    <Data property="X">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Y">
+                      <Double>0.0</Double>
+                    </Data>
+                  </AggregatedDataValue>
+                  <AggregatedDataValue type="Core/Diagram.Point">
+                    <Data property="X">
+                      <Double>6.0</Double>
+                    </Data>
+                    <Data property="Y">
+                      <Double>-7.0</Double>
+                    </Data>
+                  </AggregatedDataValue>
+                  <AggregatedDataValue type="Core/Diagram.Point">
+                    <Data property="X">
+                      <Double>6.0</Double>
+                    </Data>
+                    <Data property="Y">
+                      <Double>7.0</Double>
+                    </Data>
+                  </AggregatedDataValue>
+                </Data>
+                <Data property="Stroke">
+                  <AggregatedDataValue type="Core/Diagram.Stroke">
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="DashStyle">
+                      <DataReference data="Core/Diagram.DashStyle.Solid"/>
+                    </Data>
+                    <Data property="Width">
+                      <Double>0.7</Double>
+                    </Data>
+                  </AggregatedDataValue>
+                </Data>
+              </Object>
+              <Object id="PolyLine_25" type="Core/Diagram.PolyLine">
+                <Data property="Points">
+                  <AggregatedDataValue type="Core/Diagram.Point">
+                    <Data property="X">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Y">
+                      <Double>0.0</Double>
+                    </Data>
+                  </AggregatedDataValue>
+                  <AggregatedDataValue type="Core/Diagram.Point">
+                    <Data property="X">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Y">
+                      <Double>-12.0</Double>
+                    </Data>
+                  </AggregatedDataValue>
+                </Data>
+                <Data property="Stroke">
+                  <AggregatedDataValue type="Core/Diagram.Stroke">
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="DashStyle">
+                      <DataReference data="Core/Diagram.DashStyle.Solid"/>
+                    </Data>
+                    <Data property="Width">
+                      <Double>0.7</Double>
+                    </Data>
+                  </AggregatedDataValue>
+                </Data>
+              </Object>
+            </Components>
+            <Data property="Name">
+              <String>SPRING_LOADED_SAFETY_VALVE</String>
+            </Data>
+            <Data property="SymbolRegistrationNumber">
+              <String>PPC-U5A-DEXPI</String>
+            </Data>
+          </Object>
+          <Object id="Shape_INSTRUMENT" type="Core/Diagram.Shape">
+            <Components property="Primitives">
+              <Object id="Ellipse_2" type="Core/Diagram.Ellipse">
+                <Data property="Center">
+                  <AggregatedDataValue type="Core/Diagram.Point">
+                    <Data property="X">
+                      <Double>0.0</Double>
+                    </Data>
+                    <Data property="Y">
+                      <Double>0.0</Double>
+                    </Data>
+                  </AggregatedDataValue>
+                </Data>
+                <Data property="FillStyle">
+                  <DataReference data="Core/Diagram.FillStyle.Transparent"/>
+                </Data>
+                <Data property="HorizontalSemiAxis">
+                  <Double>11.0</Double>
+                </Data>
+                <Data property="Rotation">
+                  <Double>0.0</Double>
+                </Data>
+                <Data property="Stroke">
+                  <AggregatedDataValue type="Core/Diagram.Stroke">
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="DashStyle">
+                      <DataReference data="Core/Diagram.DashStyle.Solid"/>
+                    </Data>
+                    <Data property="Width">
+                      <Double>0.6</Double>
+                    </Data>
+                  </AggregatedDataValue>
+                </Data>
+                <Data property="VerticalSemiAxis">
+                  <Double>11.0</Double>
+                </Data>
+              </Object>
+              <Object id="PolyLine_26" type="Core/Diagram.PolyLine">
+                <Data property="Points">
+                  <AggregatedDataValue type="Core/Diagram.Point">
+                    <Data property="X">
+                      <Double>-11.0</Double>
+                    </Data>
+                    <Data property="Y">
+                      <Double>0.0</Double>
+                    </Data>
+                  </AggregatedDataValue>
+                  <AggregatedDataValue type="Core/Diagram.Point">
+                    <Data property="X">
+                      <Double>11.0</Double>
+                    </Data>
+                    <Data property="Y">
+                      <Double>0.0</Double>
+                    </Data>
+                  </AggregatedDataValue>
+                </Data>
+                <Data property="Stroke">
+                  <AggregatedDataValue type="Core/Diagram.Stroke">
+                    <Data property="Color">
+                      <AggregatedDataValue type="Core/Diagram.Color">
+                        <Data property="B">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="G">
+                          <Integer>0</Integer>
+                        </Data>
+                        <Data property="R">
+                          <Integer>0</Integer>
+                        </Data>
+                      </AggregatedDataValue>
+                    </Data>
+                    <Data property="DashStyle">
+                      <DataReference data="Core/Diagram.DashStyle.Solid"/>
+                    </Data>
+                    <Data property="Width">
+                      <Double>0.4</Double>
+                    </Data>
+                  </AggregatedDataValue>
+                </Data>
+              </Object>
+            </Components>
+            <Data property="Name">
+              <String>ISA_INSTRUMENT_BUBBLE</String>
+            </Data>
+            <Data property="SymbolRegistrationNumber">
+              <String>PPC-U5A-DEXPI</String>
+            </Data>
+          </Object>
         </Components>
         <Data property="Name">
           <String>Pearland Unit 5A DEXPI symbols</String>
@@ -8395,10 +12535,10 @@
       </Object>
     </Components>
     <Data property="ExportDateTime">
-      <DateTime>2026-11-30T00:00:00+00:00</DateTime>
+      <DateTime>2026-12-04T00:00:00+00:00</DateTime>
     </Data>
     <Data property="OriginatingSystemName">
-      <String>tar-twin scenario builder</String>
+      <String>ppc unit5a-v1 plant bundle builder</String>
     </Data>
     <Data property="OriginatingSystemVendorName">
       <String>Pearland Petroleum Corporation (synthetic)</String>

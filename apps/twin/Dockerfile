@@ -11,6 +11,7 @@ COPY apps/twin/backend/pyproject.toml /app/apps/twin/backend/pyproject.toml
 COPY apps/twin/backend/twin /app/apps/twin/backend/twin
 COPY --from=frontend-build /backend/twin/frontend /app/apps/twin/backend/twin/frontend
 COPY data/scenario /app/data/scenario
+COPY data/upstream /app/data/upstream
 COPY docs/walkthrough.html docs/workbook.html docs/runbook.html /app/docs/
 COPY specs /app/specs
 RUN uv pip install --system --no-cache fastapi "opentelemetry-api<1.46" "uvicorn[standard]" pydantic neo4j pydexpi==2.1.0 lxml pyshacl networkx rdflib httpx rapidfuzz

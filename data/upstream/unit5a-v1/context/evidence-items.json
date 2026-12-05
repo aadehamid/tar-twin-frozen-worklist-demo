@@ -1,0 +1,856 @@
+[
+  {
+    "artifact_id": "DOC-PDF-04",
+    "claim_text": "TAR-5A-2025 Phase 7 Lookback Report & Open Temporary Repairs Register: Prior 2025 turnaround closeout comparing 118,328 as-executed hours against 2028 scope and locking all 8 temporary repairs (TR-510-01 510-P-0412 clamp through TR-510-08).",
+    "entity_refs": [
+      "510-PID-002",
+      "510-PID-003",
+      "510-PID-004",
+      "510-PID-005",
+      "5A",
+      "A-5101",
+      "C-5101",
+      "C-5102",
+      "D-5102",
+      "D-5103",
+      "D-5104",
+      "DEC-PPC-M11",
+      "E-5101A",
+      "E-5101B",
+      "E-5101C",
+      "E-5103",
+      "E-5104",
+      "FI-5101",
+      "H-5101",
+      "K-5101",
+      "R-5101",
+      "R-5102",
+      "REFA.DHT.FI_5101.PV",
+      "SITE-REF-A",
+      "TAR-5A-2025-LOOKBACK",
+      "TAR-5A-2028",
+      "TAR-5A-2028-FREEZE"
+    ],
+    "epistemic_status": "direct_evidence",
+    "evidence_id": "EV-DOC-PDF-04",
+    "locator": {
+      "excerpt_sha256": "61f57492a472eefa13e4de39a98e062ada9c52bb279df39dbc2b168d409d35e5",
+      "locator_kind": "page",
+      "reference": "page:1"
+    },
+    "schema_version": "1.0.0",
+    "source_classification": "synthetic",
+    "source_system": "tar_turnaround_management",
+    "synthetic_provenance": {
+      "generator_version": "ppc-unit5a-v1.0.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028",
+      "seed": 20261204
+    },
+    "timestamps": {
+      "authored_at": "2025-05-15T14:00:00Z",
+      "effective_from": "2025-05-15T14:00:00Z",
+      "effective_to": null,
+      "ingested_at": "2025-05-15T15:01:00Z",
+      "published_at": "2025-05-15T15:00:00Z",
+      "recorded_at": "2025-05-15T15:00:00Z"
+    }
+  },
+  {
+    "artifact_id": "ART-U5A-01-REL",
+    "claim_text": "Unit 5A is a 60,000 bpsd Diesel Hydrotreater with an M11 WABT of 371.15 C, bounded by 335.0 C SOR and 385.0 C EOR references and an aging rate of 1.8 C per 1,000 hours. The Refinery A Baseline LP margin is $2,386,299.87/day versus $407,240.47/day for the Unit 5A outage proxy, producing a supplied daily margin delta of $1,979,059.40.",
+    "entity_refs": [
+      "510-PID-002",
+      "510-PID-004",
+      "5A",
+      "D-5106",
+      "DEC-PPC-M11",
+      "FI-5101",
+      "R-5101",
+      "R-5102",
+      "REFA.DHT.FI_5101.PV",
+      "REFA.DHT.TT_5202.PV",
+      "REFA.DHT.TT_5221.PV",
+      "SITE-REF-A",
+      "TK-301",
+      "TK-302",
+      "TT-5202",
+      "TT-5221"
+    ],
+    "epistemic_status": "direct_evidence",
+    "evidence_id": "EV-ART-U5A-01-REL",
+    "locator": {
+      "excerpt_sha256": "2dc1efec1a290ce8c067bf6bf7afb37cb30347e62ac02d73868d559089ad72fb",
+      "locator_kind": "section",
+      "reference": "section:Executive Summary"
+    },
+    "schema_version": "1.0.0",
+    "source_classification": "synthetic",
+    "source_system": "ppc_maintenance_reliability",
+    "synthetic_provenance": {
+      "generator_version": "ppc018-unstructured-corpus-v1.1.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028-PREP",
+      "seed": 20260615
+    },
+    "timestamps": {
+      "authored_at": "2026-05-15T14:00:00Z",
+      "effective_from": "2026-05-15T14:00:00Z",
+      "effective_to": null,
+      "ingested_at": "2026-05-15T14:01:00Z",
+      "published_at": "2026-05-15T14:00:00Z",
+      "recorded_at": "2026-05-15T14:00:00Z"
+    }
+  },
+  {
+    "artifact_id": "ART-U5A-02-PLOTLY",
+    "claim_text": "This frozen snapshot pairs the 371.15 C M11 WABT with the 335.0 C SOR and 385.0 C EOR references for Unit 5A, using an aging rate of 1.8 C per 1,000 hours. Its economics view compares $2,386,299.87/day baseline margin with $407,240.47/day outage proxy margin and displays the supplied $1,979,059.40/day delta.",
+    "entity_refs": [
+      "510-PID-002",
+      "510-PID-004",
+      "5A",
+      "D-5106",
+      "DEC-PPC-M11",
+      "FI-5101",
+      "R-5101",
+      "R-5102",
+      "REFA.DHT.FI_5101.PV",
+      "REFA.DHT.TT_5202.PV",
+      "REFA.DHT.TT_5221.PV",
+      "SITE-REF-A",
+      "TK-301",
+      "TK-302",
+      "TT-5202",
+      "TT-5221"
+    ],
+    "epistemic_status": "direct_evidence",
+    "evidence_id": "EV-ART-U5A-02-PLOTLY",
+    "locator": {
+      "excerpt_sha256": "facebf9bc112d9fe244f74d0413fe61ae17b32fb4ecd0210daa4af13597b0d53",
+      "locator_kind": "section",
+      "reference": "section:executive-summary"
+    },
+    "schema_version": "1.0.0",
+    "source_classification": "synthetic",
+    "source_system": "ppc_maintenance_reliability",
+    "synthetic_provenance": {
+      "generator_version": "ppc018-unstructured-corpus-v1.1.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028-PREP",
+      "seed": 20260615
+    },
+    "timestamps": {
+      "authored_at": "2026-05-18T15:00:00Z",
+      "effective_from": "2026-05-18T15:00:00Z",
+      "effective_to": null,
+      "ingested_at": "2026-05-18T15:01:00Z",
+      "published_at": "2026-05-18T15:00:00Z",
+      "recorded_at": "2026-05-18T15:00:00Z"
+    }
+  },
+  {
+    "artifact_id": "ART-U5A-03-XLSX",
+    "claim_text": "The workbook values the Unit 5A outage-day margin delta at $1,979,059.40, derived from the supplied $2,386,299.87/day baseline LP margin and $407,240.47/day outage proxy margin. ULSD capacity moves from 85,000 bpd to 17,200 bpd, a supplied delta of 67,800 bpd, while the M11 WABT is 371.15 C and the outage case uses 385.0 C.",
+    "entity_refs": [
+      "510-PID-002",
+      "510-PID-005",
+      "5A",
+      "AI-5102",
+      "AIC-5102",
+      "C-5101",
+      "DEC-PPC-M11",
+      "E-5104",
+      "FI-5101",
+      "R-5101",
+      "R-5102",
+      "REFA.DHT.AIC_5102.OP",
+      "REFA.DHT.AIC_5102.SP",
+      "REFA.DHT.AI_5102.PV",
+      "REFA.DHT.FI_5101.PV",
+      "SITE-REF-A",
+      "TK-301",
+      "TK-302"
+    ],
+    "epistemic_status": "direct_evidence",
+    "evidence_id": "EV-ART-U5A-03-XLSX",
+    "locator": {
+      "excerpt_sha256": "24ba37133cfb1141694140389e036fe4c87d52442750cb381d488fe3e5f06013",
+      "locator_kind": "row",
+      "reference": "row:Structured_Data!2"
+    },
+    "schema_version": "1.0.0",
+    "source_classification": "synthetic",
+    "source_system": "ppc_commercial_trading",
+    "synthetic_provenance": {
+      "generator_version": "ppc018-unstructured-corpus-v1.1.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028-PREP",
+      "seed": 20260615
+    },
+    "timestamps": {
+      "authored_at": "2026-05-20T16:00:00Z",
+      "effective_from": "2026-05-20T16:00:00Z",
+      "effective_to": null,
+      "ingested_at": "2026-05-20T16:01:00Z",
+      "published_at": "2026-05-20T16:00:00Z",
+      "recorded_at": "2026-05-20T16:00:00Z"
+    }
+  },
+  {
+    "artifact_id": "ART-U5A-04-DECK",
+    "claim_text": "TAR-5A-2028 scope freeze is presented for Unit 5A, the 60,000 bpsd Diesel Hydrotreater, with an M11 WABT of 371.15 C and a 13.85 C margin to the 385.0 C EOR reference. The Refinery A Baseline LP margin is $2,386,299.87/day, compared with $407,240.47/day in the Unit 5A Outage ULSD-Cap Proxy, a delta of $1,979,059.40/day. The deck supports DEC-PPC-M11 without establishing an unprovided outage duration, catalyst lot, or reload quantity.",
+    "entity_refs": [
+      "510-PID-002",
+      "510-PID-004",
+      "510-PID-005",
+      "5A",
+      "AI-5102",
+      "AIC-5102",
+      "C-5101",
+      "DEC-PPC-M11",
+      "E-5101A",
+      "E-5101B",
+      "E-5101C",
+      "FI-5101",
+      "R-5101",
+      "R-5102",
+      "REFA.DHT.AI_5102.PV",
+      "REFA.DHT.FI_5101.PV",
+      "SITE-REF-A",
+      "TK-301",
+      "TK-302"
+    ],
+    "epistemic_status": "direct_evidence",
+    "evidence_id": "EV-ART-U5A-04-DECK",
+    "locator": {
+      "excerpt_sha256": "48aeb9db62eaa77290d208810b8d4e9cd6ecb7343e4161074cbd92b861070f9f",
+      "locator_kind": "slide",
+      "reference": "slide:2"
+    },
+    "schema_version": "1.0.0",
+    "source_classification": "synthetic",
+    "source_system": "ppc_planning",
+    "synthetic_provenance": {
+      "generator_version": "ppc018-unstructured-corpus-v1.1.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028-PREP",
+      "seed": 20260615
+    },
+    "timestamps": {
+      "authored_at": "2026-05-25T15:00:00Z",
+      "effective_from": "2026-05-25T15:00:00Z",
+      "effective_to": null,
+      "ingested_at": "2026-05-25T15:01:00Z",
+      "published_at": "2026-05-25T15:00:00Z",
+      "recorded_at": "2026-05-25T15:00:00Z"
+    }
+  },
+  {
+    "artifact_id": "ART-U5A-05-VTT",
+    "claim_text": "Victor Solis chairs the Unit 5A turnaround steering discussion around the 371.15 C M11 WABT, the 385.0 C EOR reference, and the remaining 13.85 C margin. The committee reviews the $1,979,059.40/day outage margin delta and 67,800 bpd proxy ULSD reduction while keeping the scope-freeze discussion tied to DEC-PPC-M11.",
+    "entity_refs": [
+      "510-PID-002",
+      "510-PID-004",
+      "5A",
+      "D-5106",
+      "DEC-PPC-M11",
+      "FI-5101",
+      "K-5101",
+      "R-5101",
+      "R-5102",
+      "REFA.DHT.FI_5101.PV",
+      "SITE-REF-A",
+      "TK-301",
+      "TK-302"
+    ],
+    "epistemic_status": "direct_evidence",
+    "evidence_id": "EV-ART-U5A-05-VTT",
+    "locator": {
+      "excerpt_sha256": "8fa22431d2fbb66c8ed80932e347474623f98c3a17ec82a0dcefbd7fc9e7ec55",
+      "locator_kind": "time_window",
+      "reference": "time_window:00:00:00.000-00:00:35.000"
+    },
+    "schema_version": "1.0.0",
+    "source_classification": "synthetic",
+    "source_system": "ppc_management",
+    "synthetic_provenance": {
+      "generator_version": "ppc018-unstructured-corpus-v1.1.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028-PREP",
+      "seed": 20260615
+    },
+    "timestamps": {
+      "authored_at": "2026-05-27T16:00:00Z",
+      "effective_from": "2026-05-27T16:00:00Z",
+      "effective_to": null,
+      "ingested_at": "2026-05-27T16:01:00Z",
+      "published_at": "2026-05-27T16:00:00Z",
+      "recorded_at": "2026-05-27T16:00:00Z"
+    }
+  },
+  {
+    "artifact_id": "ART-U5A-06-EML",
+    "claim_text": "Victor Solis records Operations and Maintenance sign-off on the TAR-5A-2028 scope freeze using the 371.15 C M11 WABT and 385.0 C EOR reference. The approval retains the $1,979,059.40/day proxy margin delta as the economic context while leaving catalyst lot, reload quantity, and outage-window details as controlled closure items.",
+    "entity_refs": [
+      "510-PID-002",
+      "510-PID-004",
+      "510-PID-005",
+      "5A",
+      "AI-5102",
+      "AIC-5102",
+      "DEC-PPC-M11",
+      "E-5104",
+      "FI-5101",
+      "R-5101",
+      "R-5102",
+      "REFA.DHT.AI_5102.PV",
+      "REFA.DHT.FI_5101.PV",
+      "SITE-REF-A",
+      "TK-301",
+      "TK-302"
+    ],
+    "epistemic_status": "direct_evidence",
+    "evidence_id": "EV-ART-U5A-06-EML",
+    "locator": {
+      "excerpt_sha256": "e2207652e6aa6478000b9208b435b0e5ebe926950ad972a4b414d717252534cc",
+      "locator_kind": "message",
+      "reference": "message:<art-u5a-06-eml.1780065000@pearland-petro.example>"
+    },
+    "schema_version": "1.0.0",
+    "source_classification": "synthetic",
+    "source_system": "ppc_decision",
+    "synthetic_provenance": {
+      "generator_version": "ppc018-unstructured-corpus-v1.1.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028-PREP",
+      "seed": 20260615
+    },
+    "timestamps": {
+      "authored_at": "2026-05-29T14:30:00Z",
+      "effective_from": "2026-05-29T14:30:00Z",
+      "effective_to": null,
+      "ingested_at": "2026-05-29T14:31:00Z",
+      "published_at": "2026-05-29T14:30:00Z",
+      "recorded_at": "2026-05-29T14:30:00Z"
+    }
+  },
+  {
+    "artifact_id": "ART-U5A-07-PDF",
+    "claim_text": "Unit 5A is a 60,000 bpsd Diesel Hydrotreater with current WABT of 371.15 C for M11 and 372.44 C for M12 against a 385.0 C end-of-run value. The Refinery A Baseline LP margin is $2,386,299.87/day versus $407,240.47/day for the Unit 5A outage ULSD-cap proxy, producing a daily margin delta of $1,979,059.40.",
+    "entity_refs": [
+      "510-PID-001",
+      "510-PID-002",
+      "510-PID-004",
+      "510-PID-005",
+      "5A",
+      "AI-5102",
+      "AIC-5102",
+      "D-5106",
+      "DEC-PPC-M11",
+      "E-5101A",
+      "E-5101B",
+      "E-5101C",
+      "E-5104",
+      "FI-5101",
+      "R-5101",
+      "R-5102",
+      "REFA.DHT.AIC_5102.OP",
+      "REFA.DHT.AIC_5102.SP",
+      "REFA.DHT.AI_5102.PV",
+      "REFA.DHT.FI_5101.PV",
+      "SITE-REF-A",
+      "TK-301",
+      "TK-302"
+    ],
+    "epistemic_status": "direct_evidence",
+    "evidence_id": "EV-ART-U5A-07-PDF",
+    "locator": {
+      "excerpt_sha256": "a6fd743c3217aa073f3ec1eb4d0b1976402c5b279c969b7e8704c568a64af886",
+      "locator_kind": "page",
+      "reference": "page:1"
+    },
+    "schema_version": "1.0.0",
+    "source_classification": "synthetic",
+    "source_system": "ppc_management",
+    "synthetic_provenance": {
+      "generator_version": "ppc018-unstructured-corpus-v1.1.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028-PREP",
+      "seed": 20260615
+    },
+    "timestamps": {
+      "authored_at": "2026-06-05T15:00:00Z",
+      "effective_from": "2026-06-05T15:00:00Z",
+      "effective_to": null,
+      "ingested_at": "2026-06-05T15:01:00Z",
+      "published_at": "2026-06-05T15:00:00Z",
+      "recorded_at": "2026-06-05T15:00:00Z"
+    }
+  },
+  {
+    "artifact_id": "ART-U5A-08-OTJSON",
+    "claim_text": "This baseline binds feed tag REFA.DHT.FI_5101.PV to the 60,000 bpsd Unit 5A Diesel Hydrotreater for DEC-PPC-M11 and TAR-5A-2028. Its comparison records show WABT of 371.15 C for M11 and 372.44 C for M12, with baseline and outage-proxy margins of $2,386,299.87/day and $407,240.47/day.",
+    "entity_refs": [
+      "510-PID-002",
+      "510-PID-004",
+      "510-PID-005",
+      "5A",
+      "AI-5102",
+      "AIC-5102",
+      "D-5106",
+      "DEC-PPC-M11",
+      "E-5104",
+      "FI-5101",
+      "R-5101",
+      "R-5102",
+      "REFA.DHT.AIC_5102.OP",
+      "REFA.DHT.AIC_5102.SP",
+      "REFA.DHT.AI_5102.PV",
+      "REFA.DHT.FI_5101.PV",
+      "SITE-REF-A",
+      "TK-301",
+      "TK-302"
+    ],
+    "epistemic_status": "direct_evidence",
+    "evidence_id": "EV-ART-U5A-08-OTJSON",
+    "locator": {
+      "excerpt_sha256": "d3b536df66e8daf0fda834ae71a118345b1ac12499211ca30ca689d5e5d95d1f",
+      "locator_kind": "query",
+      "reference": "$.structured_facts"
+    },
+    "schema_version": "1.0.0",
+    "source_classification": "synthetic",
+    "source_system": "ppc_data_technology",
+    "synthetic_provenance": {
+      "generator_version": "ppc018-unstructured-corpus-v1.1.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028-PREP",
+      "seed": 20260615
+    },
+    "timestamps": {
+      "authored_at": "2026-06-08T12:00:00Z",
+      "effective_from": "2026-06-08T12:00:00Z",
+      "effective_to": null,
+      "ingested_at": "2026-06-08T12:01:00Z",
+      "published_at": "2026-06-08T12:00:00Z",
+      "recorded_at": "2026-06-08T12:00:00Z"
+    }
+  },
+  {
+    "artifact_id": "DOC-PDF-01",
+    "claim_text": "WM-3 Catalyst WABT End-of-Run Technical Memo (R-5101 / R-5102): Process engineering memo documenting WM-3 WABT aging (335 C SOR -> 382.1 C current -> 385 C EOR at 1.80 C/1000 h), REFA.DHT.FI_5101.PV H2 supply, and $1,979,059/day PPC LP LPO.",
+    "entity_refs": [
+      "510-PID-002",
+      "510-PID-004",
+      "5A",
+      "FI-5101",
+      "R-5101",
+      "R-5102",
+      "REFA.DHT.FI_5101.PV",
+      "SITE-REF-A",
+      "TAR-5A-2028",
+      "TAR-5A-2028-FREEZE"
+    ],
+    "epistemic_status": "direct_evidence",
+    "evidence_id": "EV-DOC-PDF-01",
+    "locator": {
+      "excerpt_sha256": "2c9703fe99755f189d28765e2a20da73ec4506c7bf436cbdb829d45b5e9b983a",
+      "locator_kind": "page",
+      "reference": "page:1"
+    },
+    "schema_version": "1.0.0",
+    "source_classification": "synthetic",
+    "source_system": "tar_process_engineering",
+    "synthetic_provenance": {
+      "generator_version": "ppc-unit5a-v1.0.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028",
+      "seed": 20261204
+    },
+    "timestamps": {
+      "authored_at": "2027-09-17T14:00:00Z",
+      "effective_from": "2027-09-17T14:00:00Z",
+      "effective_to": null,
+      "ingested_at": "2027-09-17T15:01:00Z",
+      "published_at": "2027-09-17T15:00:00Z",
+      "recorded_at": "2027-09-17T15:00:00Z"
+    }
+  },
+  {
+    "artifact_id": "DOC-PDF-02",
+    "claim_text": "E-5101A/B/C Feed-Effluent Exchanger Fouling & Heat Balance Report: Thermal fouling report covering E-5101A/B/C (13.3639 MW per shell, 40.0917 MW total), high-temp sulfidation, bundle pull bundling in ENV-510-02, and shared crane pad CL-ACC-01.",
+    "entity_refs": [
+      "510-PID-002",
+      "5A",
+      "E-5101A",
+      "E-5101B",
+      "E-5101C",
+      "H-5101",
+      "SITE-REF-A",
+      "TAR-5A-2028",
+      "TAR-5A-2028-FREEZE"
+    ],
+    "epistemic_status": "direct_evidence",
+    "evidence_id": "EV-DOC-PDF-02",
+    "locator": {
+      "excerpt_sha256": "db665eb6dec0758d36e0d76dc927a7166ef4d6395306c0fad9dffd153b7d659f",
+      "locator_kind": "page",
+      "reference": "page:1"
+    },
+    "schema_version": "1.0.0",
+    "source_classification": "synthetic",
+    "source_system": "tar_fixed_equipment",
+    "synthetic_provenance": {
+      "generator_version": "ppc-unit5a-v1.0.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028",
+      "seed": 20261204
+    },
+    "timestamps": {
+      "authored_at": "2027-09-17T15:30:00Z",
+      "effective_from": "2027-09-17T15:30:00Z",
+      "effective_to": null,
+      "ingested_at": "2027-09-17T16:31:00Z",
+      "published_at": "2027-09-17T16:30:00Z",
+      "recorded_at": "2027-09-17T16:30:00Z"
+    }
+  },
+  {
+    "artifact_id": "DOC-PDF-03",
+    "claim_text": "API 510 / API 580-581 RBI Inspection Brief (D-5102, A-5101, C-5102, D-5105): Inspection engineering brief detailing API 571 damage mechanisms (HTHA, NH4HS, Amine SCC), RBI tiers, and NII deferral eligibility on D-5105.",
+    "entity_refs": [
+      "510-PID-002",
+      "510-PID-003",
+      "510-PID-004",
+      "510-PID-005",
+      "5A",
+      "A-5101",
+      "C-5102",
+      "D-5102",
+      "D-5105",
+      "H-5101",
+      "LT-5302",
+      "PSV-5104",
+      "PSV-5105",
+      "R-5101",
+      "R-5102",
+      "REFA.DHT.LT_5302.PV",
+      "SITE-REF-A",
+      "TAR-5A-2028",
+      "TAR-5A-2028-FREEZE"
+    ],
+    "epistemic_status": "direct_evidence",
+    "evidence_id": "EV-DOC-PDF-03",
+    "locator": {
+      "excerpt_sha256": "b1aeda0725e3392d660a8135cd3763d10a555f3beff83bd13975a50f868b5766",
+      "locator_kind": "page",
+      "reference": "page:1"
+    },
+    "schema_version": "1.0.0",
+    "source_classification": "synthetic",
+    "source_system": "tar_inspection_rbi",
+    "synthetic_provenance": {
+      "generator_version": "ppc-unit5a-v1.0.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028",
+      "seed": 20261204
+    },
+    "timestamps": {
+      "authored_at": "2027-09-17T16:00:00Z",
+      "effective_from": "2027-09-17T16:00:00Z",
+      "effective_to": null,
+      "ingested_at": "2027-09-17T17:01:00Z",
+      "published_at": "2027-09-17T17:00:00Z",
+      "recorded_at": "2027-09-17T17:00:00Z"
+    }
+  },
+  {
+    "artifact_id": "DOC-EML-04",
+    "claim_text": "T-18 capital gate alert: D-5102 tie-in T-10 missing IFC drawings: Capital projects notice flagging WR-5A-0198 (Tie-In T-10 at D-5102) missing T-18 Issued-for-Construction drawings vs 3 verified tie-ins.",
+    "entity_refs": [
+      "510-PID-002",
+      "510-PID-003",
+      "510-PID-005",
+      "5A",
+      "C-5101",
+      "D-5102",
+      "E-5101A",
+      "R-5102",
+      "SITE-REF-A",
+      "TAR-5A-2028",
+      "TAR-5A-2028-FREEZE"
+    ],
+    "epistemic_status": "direct_evidence",
+    "evidence_id": "EV-DOC-EML-04",
+    "locator": {
+      "excerpt_sha256": "a1925634d5218de0be37078f12b2e3b6783bd25ee849ee613a60f3e05544da82",
+      "locator_kind": "message",
+      "reference": "message:<T18-T10-D5102-20271011091800@pearland-refinery.demo>"
+    },
+    "schema_version": "1.0.0",
+    "source_classification": "synthetic",
+    "source_system": "tar_capital_projects",
+    "synthetic_provenance": {
+      "generator_version": "ppc-unit5a-v1.0.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028",
+      "seed": 20261204
+    },
+    "timestamps": {
+      "authored_at": "2027-10-11T14:18:00Z",
+      "effective_from": "2027-10-11T14:18:00Z",
+      "effective_to": null,
+      "ingested_at": "2027-10-11T14:21:00Z",
+      "published_at": "2027-10-11T14:20:00Z",
+      "recorded_at": "2027-10-11T14:20:00Z"
+    }
+  },
+  {
+    "artifact_id": "DOC-PDF-05",
+    "claim_text": "DRB Scope Challenge & Cold Eyes Pre-Freeze Minutes (TAR-5A-2028): Decision Review Board minutes reviewing $27.98M candidate scope vs $22.00M budget target, 9 duplicate pairs, AP-Networks quartile targets, and Cold Eyes 5-gate status.",
+    "entity_refs": [
+      "510-PID-001",
+      "510-PID-002",
+      "510-PID-003",
+      "510-PID-004",
+      "510-PID-005",
+      "5A",
+      "A-5101",
+      "AI-5102",
+      "C-5101",
+      "C-5102",
+      "D-5102",
+      "D-5104",
+      "D-5105",
+      "D-5106",
+      "E-5101B",
+      "E-5102",
+      "E-5103",
+      "E-5104",
+      "FI-5101",
+      "FL-5101B",
+      "H-5101",
+      "K-5101",
+      "P-5104B",
+      "REFA.DHT.AI_5102.PV",
+      "REFA.DHT.FI_5101.PV",
+      "SITE-REF-A",
+      "TAR-5A-2028",
+      "TAR-5A-2028-FREEZE"
+    ],
+    "epistemic_status": "direct_evidence",
+    "evidence_id": "EV-DOC-PDF-05",
+    "locator": {
+      "excerpt_sha256": "c9f39473f1c9026dc38fc4f03a61f61cc9741a9404210ca571a95624d6287f02",
+      "locator_kind": "page",
+      "reference": "page:1"
+    },
+    "schema_version": "1.0.0",
+    "source_classification": "synthetic",
+    "source_system": "tar_decision_review_board",
+    "synthetic_provenance": {
+      "generator_version": "ppc-unit5a-v1.0.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028",
+      "seed": 20261204
+    },
+    "timestamps": {
+      "authored_at": "2027-11-05T18:00:00Z",
+      "effective_from": "2027-11-05T18:00:00Z",
+      "effective_to": null,
+      "ingested_at": "2027-11-05T19:01:00Z",
+      "published_at": "2027-11-05T19:00:00Z",
+      "recorded_at": "2027-11-05T19:00:00Z"
+    }
+  },
+  {
+    "artifact_id": "DOC-EML-03",
+    "claim_text": "Downtime Test rejection: online-executable jobs screened out before freeze: TAR Manager rejection memo with documented rationale for 4 online-executable work requests (WR-5A-0064, WR-5A-0066, WR-5A-0076, WR-5A-0088) failing the Downtime Test.",
+    "entity_refs": [
+      "510-PID-001",
+      "510-PID-003",
+      "510-PID-004",
+      "5A",
+      "A-5101",
+      "D-5104",
+      "D-5106",
+      "FL-5101B",
+      "P-5104A",
+      "P-5104B",
+      "SITE-REF-A",
+      "TAR-5A-2028",
+      "TAR-5A-2028-FREEZE"
+    ],
+    "epistemic_status": "direct_evidence",
+    "evidence_id": "EV-DOC-EML-03",
+    "locator": {
+      "excerpt_sha256": "d561ac9108490dc28c8c18014d9a06b43df908e8fadd57754478a25fd50611a2",
+      "locator_kind": "message",
+      "reference": "message:<DRB-DOWNTIME-20271108102600@pearland-refinery.demo>"
+    },
+    "schema_version": "1.0.0",
+    "source_classification": "synthetic",
+    "source_system": "tar_decision_review_board",
+    "synthetic_provenance": {
+      "generator_version": "ppc-unit5a-v1.0.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028",
+      "seed": 20261204
+    },
+    "timestamps": {
+      "authored_at": "2027-11-08T16:26:00Z",
+      "effective_from": "2027-11-08T16:26:00Z",
+      "effective_to": null,
+      "ingested_at": "2027-11-08T16:29:00Z",
+      "published_at": "2027-11-08T16:28:00Z",
+      "recorded_at": "2027-11-08T16:28:00Z"
+    }
+  },
+  {
+    "artifact_id": "DOC-CSV-01",
+    "claim_text": "Unit 5A Master Blinds & Isolation Boundary List (112 Boundary Valves): Complete deterministic register of all 112 boundary valves and isolation blinds across envelopes ENV-510-01 through ENV-510-06.",
+    "entity_refs": [
+      "510-PID-001",
+      "510-PID-002",
+      "510-PID-003",
+      "510-PID-004",
+      "510-PID-005",
+      "5A",
+      "A-5101",
+      "C-5101",
+      "C-5102",
+      "D-5101",
+      "D-5102",
+      "D-5103",
+      "D-5104",
+      "D-5105",
+      "D-5106",
+      "E-5101A",
+      "E-5101B",
+      "E-5101C",
+      "E-5102",
+      "E-5103",
+      "E-5104",
+      "FL-5101A",
+      "FL-5101B",
+      "H-5101",
+      "K-5101",
+      "K-5102A",
+      "K-5102B",
+      "P-5101A",
+      "P-5101B",
+      "P-5102A",
+      "P-5102B",
+      "P-5103A",
+      "P-5103B",
+      "P-5104A",
+      "P-5104B",
+      "R-5101",
+      "R-5102",
+      "SITE-REF-A",
+      "TAR-5A-2028",
+      "TAR-5A-2028-FREEZE"
+    ],
+    "epistemic_status": "direct_evidence",
+    "evidence_id": "EV-DOC-CSV-01",
+    "locator": {
+      "excerpt_sha256": "de4a7ca7e31c6cf18bfe9ffde8cdd8bf70e27693c2432899e1a0ce91ba7bd164",
+      "locator_kind": "row",
+      "reference": "row:unit-5a-master-blinds-list.csv#1-112"
+    },
+    "schema_version": "1.0.0",
+    "source_classification": "synthetic",
+    "source_system": "tar_isolation_planning",
+    "synthetic_provenance": {
+      "generator_version": "ppc-unit5a-v1.0.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028",
+      "seed": 20261204
+    },
+    "timestamps": {
+      "authored_at": "2027-11-15T15:00:00Z",
+      "effective_from": "2027-11-15T15:00:00Z",
+      "effective_to": null,
+      "ingested_at": "2027-11-15T15:31:00Z",
+      "published_at": "2027-11-15T15:30:00Z",
+      "recorded_at": "2027-11-15T15:30:00Z"
+    }
+  },
+  {
+    "artifact_id": "DOC-EML-02",
+    "claim_text": "Late discovery: K-5101 tandem dry-gas seal cartridge replacement: Rotating equipment urgent add after seal vent pressure rise on K-5101 (+320 h), citing CR-5A-007 and crane/scaffold bundling.",
+    "entity_refs": [
+      "510-PID-004",
+      "5A",
+      "K-5101",
+      "SITE-REF-A",
+      "TAR-5A-2028",
+      "TAR-5A-2028-FREEZE"
+    ],
+    "epistemic_status": "direct_evidence",
+    "evidence_id": "EV-DOC-EML-02",
+    "locator": {
+      "excerpt_sha256": "8346ea1b59989175487a90d03ca4a159706358cd6dba0192abd0979e3c635d9f",
+      "locator_kind": "message",
+      "reference": "message:<CR-5A-007-20280215084200@pearland-refinery.demo>"
+    },
+    "schema_version": "1.0.0",
+    "source_classification": "synthetic",
+    "source_system": "tar_rotating_equipment",
+    "synthetic_provenance": {
+      "generator_version": "ppc-unit5a-v1.0.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028",
+      "seed": 20261204
+    },
+    "timestamps": {
+      "authored_at": "2028-02-15T14:42:00Z",
+      "effective_from": "2028-02-15T14:42:00Z",
+      "effective_to": null,
+      "ingested_at": "2028-02-15T14:45:00Z",
+      "published_at": "2028-02-15T14:44:00Z",
+      "recorded_at": "2028-02-15T14:44:00Z"
+    }
+  },
+  {
+    "artifact_id": "DOC-EML-01",
+    "claim_text": "Post-freeze scope addition: C-5101 Nozzle N3 thermowell & weld overlay: Operations late-scope email requesting C-5101 Nozzle N3 inspection while ENV-510-06 and CL-SCAF-02 are already open (+140 h direct vs 420 h shared setup avoided).",
+    "entity_refs": [
+      "510-PID-005",
+      "5A",
+      "AI-5102",
+      "AIC-5102",
+      "C-5101",
+      "REFA.DHT.AIC_5102.OP",
+      "REFA.DHT.AIC_5102.SP",
+      "REFA.DHT.AI_5102.PV",
+      "SITE-REF-A",
+      "TAR-5A-2028",
+      "TAR-5A-2028-POST-FREEZE-CR"
+    ],
+    "epistemic_status": "direct_evidence",
+    "evidence_id": "EV-DOC-EML-01",
+    "locator": {
+      "excerpt_sha256": "a81cc8a4247d38e7edea52796b4fbb48dbb42a5b49d9deeefeaba35c6f1f2711",
+      "locator_kind": "message",
+      "reference": "message:<CR-5A-LIVE-N3-20280327140500@pearland-refinery.demo>"
+    },
+    "schema_version": "1.0.0",
+    "source_classification": "synthetic",
+    "source_system": "tar_operations",
+    "synthetic_provenance": {
+      "generator_version": "ppc-unit5a-v1.0.0",
+      "release_version": "1.0.0",
+      "scenario_id": "TAR-5A-2028",
+      "seed": 20261204
+    },
+    "timestamps": {
+      "authored_at": "2028-03-27T19:05:00Z",
+      "effective_from": "2028-03-27T19:05:00Z",
+      "effective_to": null,
+      "ingested_at": "2028-03-27T19:08:00Z",
+      "published_at": "2028-03-27T19:07:00Z",
+      "recorded_at": "2028-03-27T19:07:00Z"
+    }
+  }
+]

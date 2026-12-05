@@ -23,6 +23,9 @@ python3 "$REPO_ROOT/scripts/tree_guard.py" --repo "$REPO_ROOT" -- bash -euo pipe
   echo "==> Checking repository fact consistency"
   python3 "$repo/scripts/repo_facts.py" --repo "$repo" check
 
+  echo "==> Checking vendored PPC unit5a-v1/ bundle integrity and D18 SVG parity"
+  python3 "$repo/scripts/verify_upstream_unit5a.py" --repo "$repo"
+
   echo "==> Checking twin specification graph in Relate"
   python3 "$repo/scripts/twin_graph.py" --repo "$repo" check
 
