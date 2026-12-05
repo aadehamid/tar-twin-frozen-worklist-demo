@@ -5,6 +5,7 @@ import {
   formatRuntimeSource,
   getScopeClassification,
   getScopeOrigin,
+  pickMatchingLabExamples,
   type ClassificationFilter,
 } from "../classification";
 import type { FeaturedWalkthroughResponse, LabCompareResponse, LabStepResponse, ScopeItem } from "../types";
@@ -86,18 +87,7 @@ export const MatchingLabView: React.FC<MatchingLabViewProps> = ({
 
   const classes = codeThenAi?.by_class.map((r) => r.difficulty_class) ?? [];
 
-  const quickExamples = useMemo(() => {
-    const exact = scopeItems.find((s) => s.match_method === "exact");
-    const alias = scopeItems.find((s) => s.match_method === "alias");
-    const aiProp = scopeItems.find((s) => getScopeOrigin(s) === "ai_proposed");
-    const abstained = scopeItems.find((s) => getScopeOrigin(s) === "ai_abstained");
-    return [
-      exact ? { label: "Exact code", item: exact, tone: "code" } : null,
-      alias ? { label: "Alias rule", item: alias, tone: "code" } : null,
-      aiProp ? { label: "AI proposal", item: aiProp, tone: "ai" } : null,
-      abstained ? { label: "AI abstained trap", item: abstained, tone: "muted" } : null,
-    ].filter((x): x is { label: string; item: ScopeItem; tone: string } => Boolean(x));
-  }, [scopeItems]);
+  const quickExamples = useMemo(() => pickMatchingLabExamples(scopeItems), [scopeItems]);
 
   return (
     <div>

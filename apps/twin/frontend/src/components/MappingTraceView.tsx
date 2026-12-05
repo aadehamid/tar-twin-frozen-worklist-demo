@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import {
   buildImpactWebRequestUrl,
   countByOrigin,
+  formatScopeTargetLabel,
   getScopeClassification,
   getScopeOrigin,
   type ClassificationFilter,
@@ -100,7 +101,7 @@ export const MappingTraceView: React.FC<MappingTraceViewProps> = ({
                 const sb = getScopeClassification(s);
                 return (
                   <option key={s.request_id} value={s.request_id}>
-                    [{sb.shortLabel}] {s.request_id} ({s.match_status === "rejected" ? "rejected" : (s.resolved_tag ?? s.proposal?.tag ?? "unmatched")}) - {s.title.slice(0, 36)}
+                    [{sb.shortLabel}] {s.request_id} ({formatScopeTargetLabel(s)}) - {s.title.slice(0, 36)}
                   </option>
                 );
               })

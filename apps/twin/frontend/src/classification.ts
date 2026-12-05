@@ -143,3 +143,43 @@ export function buildImpactWebRequestUrl(exerciseId: string, requestId: string):
   params.set("request", requestId);
   return `/impactweb/?${params.toString()}`;
 }
+
+export function formatScopeTargetLabel(
+  item: Pick<ScopeItem, "match_status" | "resolved_tag" | "proposal">,
+): string {
+  if (item.match_status === "rejected") return "Rejected";
+  return item.resolved_tag ?? item.proposal?.tag ?? "Unmatched";
+}
+
+export function formatAccuracyDelta(sqAccuracy: number, directAccuracy: number): string {
+  const diffTenths = Math.round(sqAccuracy * 1000) - Math.round(directAccuracy * 1000);
+  if (diffTenths > 0) return `+${(diffTenths / 10).toFixed(1)} pp`;
+  if (diffTenths < 0) return `${(diffTenths / 10).toFixed(1)} pp`;
+  return "Parity";
+}
+
+export function formatBrierDelta(directBrier: number, sqBrier: number): string {
+  const diffMilli = Math.round(directBrier * 1000) - Math.round(sqBrier * 1000);
+  if (diffMilli > 0) return `${(diffMilli / 1000).toFixed(3)} tighter`;
+  if (diffMilli < 0) return `${(Math.abs(diffMilli) / 1000).toFixed(3)} wider`;
+  return "already calibrated";
+}
+
+export function pickMatchingLabExamples(
+  scopeItems: ScopeItem[],
+): { label: string; item: ScopeItem; tone: "code" | "ai" | "muted" }[] {
+  const exact = scopeItems.find(
+    (s) => getScopeOrigin(s) === "deterministic_code" && s.match_method === "exact",
+  );
+  const alias = scopeItems.find(
+    (s) => getScopeOrigin(s) === "deterministic_code" && s.match_method === "alias",
+  );
+  const aiProp = scopeItems.find((s) => getScopeOrigin(s) === "ai_proposed");
+  const abstained = scopeItems.find((s) => getScopeOrigin(s) === "ai_abstained");
+  return [
+    exact ? { label: "Exact code", item: exact, tone: "code" as const } : null,
+    alias ? { label: "Alias rule", item: alias, tone: "code" as const } : null,
+    aiProp ? { label: "AI proposal", item: aiProp, tone: "ai" as const } : null,
+    abstained ? { label: "AI abstained (no safe match)", item: abstained, tone: "muted" as const } : null,
+  ].filter((x): x is { label: string; item: ScopeItem; tone: "code" | "ai" | "muted" } => Boolean(x));
+}

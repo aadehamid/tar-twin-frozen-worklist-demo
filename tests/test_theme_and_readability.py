@@ -1,8 +1,10 @@
-"""Tests for unified Dark/Light theme persistence, readability tokens, lazy graph loading, and dash hygiene."""
+"""Tests for unified Dark/Light theme persistence, readability tokens, lazy graph loading, UI helpers, and dash hygiene."""
 
 from __future__ import annotations
 
+import json
 import re
+import subprocess
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -28,6 +30,10 @@ UI_SOURCE_DIRS = [
     REPO_ROOT / "deploy" / "caddy",
     REPO_ROOT / "docs",
 ]
+UI_EXTRA_FILES = [
+    REPO_ROOT / "apps" / "twin" / "frontend" / "index.html",
+    REPO_ROOT / "apps" / "impactweb" / "frontend" / "index.html",
+]
 UI_SUFFIXES = {".ts", ".tsx", ".css", ".js", ".html"}
 
 
@@ -36,7 +42,14 @@ def test_all_six_pages_share_zero_flash_dark_default_theme_script() -> None:
         text = path.read_text(encoding="utf-8")
         assert 'localStorage.getItem("tar5a_theme")' in text, f"{path} missing shared tar5a_theme key"
         assert "dataset.theme" in text, f"{path} missing pre-paint data-theme initialization"
-        assert '"dark"' in text and '"light"' in text, f"{path} missing dark/light theme values"
+        assert re.search(r'\?\s*t\s*:\s*"dark"', text), f"{path} must fall back to dark theme by default"
+        assert 'dataset.theme = "dark"' in text, f"{path} catch fallback must default to dark theme"
+        # Pre-paint script must run in <head> before any <style> or stylesheet <link> so first paint never flashes
+        script_pos = text.index('localStorage.getItem("tar5a_theme")')
+        head_end = text.index("</head>")
+        assert script_pos < head_end, f"{path} theme init script must live inside <head>"
+        if "<style" in text:
+            assert script_pos < text.index("<style"), f"{path} theme init script must precede <style>"
         assert "fonts.googleapis.com" not in text, f"{path} must not depend on external Google Fonts"
 
 
@@ -44,6 +57,8 @@ def test_all_pages_expose_both_theme_palettes_and_rendered_toggle_controls() -> 
     landing = (REPO_ROOT / "deploy" / "caddy" / "index.html").read_text(encoding="utf-8")
     assert ':root[data-theme="light"]' in landing
     assert 'id="suite-theme-toggle"' in landing
+    assert 'getElementById("suite-theme-toggle")' in landing
+    assert 'addEventListener("click"' in landing
 
     twin_css = (REPO_ROOT / "apps" / "twin" / "frontend" / "src" / "styles.css").read_text(encoding="utf-8")
     twin_app = (REPO_ROOT / "apps" / "twin" / "frontend" / "src" / "App.tsx").read_text(encoding="utf-8")
@@ -75,6 +90,10 @@ def test_all_pages_expose_both_theme_palettes_and_rendered_toggle_controls() -> 
             f"{guide} must scope dark theme tokens inside @media screen so print uses all light tokens"
         )
         assert 'id="suite-theme-toggle"' in text, f"{guide} missing theme toggle button"
+        assert 'getElementById("suite-theme-toggle")' in text, f"{guide} toggle button missing JS lookup"
+        assert re.search(r'getElementById\("suite-theme-toggle"\)[\s\S]{0,600}addEventListener\("click"', text), (
+            f"{guide} toggle button missing click listener"
+        )
         assert "background: #e6e8eb" not in text, f"{guide} has hardcoded light table header background"
         assert not re.search(r"background:\s*var\(--ink\);\s*color:\s*#eff0f1", text), (
             f"{guide} pairs background: var(--ink) with hardcoded light ink #eff0f1 (unreadable in dark mode)"
@@ -96,24 +115,86 @@ def test_readability_body_type_scale_and_line_height() -> None:
 
 
 def test_twin_lazy_loads_plant_graph_panel() -> None:
-    twin_app = (REPO_ROOT / "apps" / "twin" / "frontend" / "src" / "App.tsx").read_text(encoding="utf-8")
-    assert 'import { GraphPanel } from "./components/GraphPanel"' not in twin_app, (
-        "GraphPanel must not be eagerly imported into the initial Twin bundle"
-    )
+    twin_src = REPO_ROOT / "apps" / "twin" / "frontend" / "src"
+    twin_app = (twin_src / "App.tsx").read_text(encoding="utf-8")
     assert re.search(r'React\.lazy\(\(\)\s*=>\s*import\("./components/GraphPanel"\)', twin_app), (
         "GraphPanel must be loaded through React.lazy"
     )
     assert "<React.Suspense" in twin_app and "<GraphPanel" in twin_app
 
+    # Ensure NO file in Twin src statically imports GraphPanel or @neo4j-nvl (outside GraphPanel.tsx itself)
+    for path in sorted(twin_src.rglob("*")):
+        if not path.is_file() or path.suffix not in {".ts", ".tsx"}:
+            continue
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r'^\s*import\s+[^;]*GraphPanel', text, re.MULTILINE), (
+            f"{path} must not statically import GraphPanel"
+        )
+        if path.name != "GraphPanel.tsx":
+            assert "@neo4j-nvl" not in text, f"{path} must not import @neo4j-nvl outside GraphPanel.tsx"
+
+
+def test_ui_classification_and_delta_helpers_runtime() -> None:
+    """Exercise pure TS helpers directly in Node 22 for rejected targets, metric deltas, and lab shortcuts."""
+    script = """
+import * as m from "./apps/twin/frontend/src/classification.ts";
+const out = {
+  rejectedTarget: m.formatScopeTargetLabel({ match_status: "rejected", resolved_tag: null, proposal: { tag: "E-5101B" } }),
+  resolvedTarget: m.formatScopeTargetLabel({ match_status: "accepted", resolved_tag: "C-5101", proposal: null }),
+  proposedTarget: m.formatScopeTargetLabel({ match_status: "needs_review", resolved_tag: null, proposal: { tag: "E-5101B" } }),
+  unmatchedTarget: m.formatScopeTargetLabel({ match_status: "needs_review", resolved_tag: null, proposal: null }),
+  accPos: m.formatAccuracyDelta(0.95, 0.90),
+  accNeg: m.formatAccuracyDelta(0.85, 0.90),
+  accZero: m.formatAccuracyDelta(0.9001, 0.9002),
+  brierTighterRounded: m.formatBrierDelta(0.1236, 0.1232),
+  brierWider: m.formatBrierDelta(0.100, 0.120),
+  brierCalibrated: m.formatBrierDelta(0.1001, 0.1002),
+  examples: m.pickMatchingLabExamples([
+    { request_id: "WR-REJ", match_method: "exact", classification_origin: "human_override", match_status: "rejected" },
+    { request_id: "WR-EXACT", match_method: "exact", classification_origin: "deterministic_code", match_status: "accepted" },
+    { request_id: "WR-ALIAS", match_method: "alias", classification_origin: "deterministic_code", match_status: "accepted" },
+    { request_id: "WR-AI", match_method: "llm_decider", classification_origin: "ai_proposed", match_status: "needs_review" },
+    { request_id: "WR-ABS", match_method: "none", classification_origin: "ai_abstained", match_status: "needs_review" },
+  ]).map(e => ({ label: e.label, id: e.item.request_id })),
+};
+console.log(JSON.stringify(out));
+"""
+    proc = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    res = json.loads(proc.stdout)
+    assert res["rejectedTarget"] == "Rejected"
+    assert res["resolvedTarget"] == "C-5101"
+    assert res["proposedTarget"] == "E-5101B"
+    assert res["unmatchedTarget"] == "Unmatched"
+    assert res["accPos"] == "+5.0 pp"
+    assert res["accNeg"] == "-5.0 pp"
+    assert res["accZero"] == "Parity"
+    assert res["brierTighterRounded"] == "0.001 tighter"
+    assert res["brierWider"] == "0.020 wider"
+    assert res["brierCalibrated"] == "already calibrated"
+    assert res["examples"] == [
+        {"label": "Exact code", "id": "WR-EXACT"},
+        {"label": "Alias rule", "id": "WR-ALIAS"},
+        {"label": "AI proposal", "id": "WR-AI"},
+        {"label": "AI abstained (no safe match)", "id": "WR-ABS"},
+    ]
+
 
 def test_all_ui_and_html_files_have_zero_em_or_en_dashes() -> None:
     checked = 0
+    paths: list[Path] = list(UI_EXTRA_FILES)
     for root in UI_SOURCE_DIRS:
         for path in sorted(root.rglob("*")):
-            if not path.is_file() or path.suffix not in UI_SUFFIXES:
-                continue
-            checked += 1
-            text = path.read_text(encoding="utf-8")
-            assert "\u2014" not in text, f"{path} contains an em dash (U+2014)"
-            assert "\u2013" not in text, f"{path} contains an en dash (U+2013)"
-    assert checked >= 20, f"Expected to scan >= 20 UI/HTML files, only scanned {checked}"
+            if path.is_file() and path.suffix in UI_SUFFIXES:
+                paths.append(path)
+    for path in paths:
+        checked += 1
+        text = path.read_text(encoding="utf-8")
+        assert "\u2014" not in text, f"{path} contains an em dash (U+2014)"
+        assert "\u2013" not in text, f"{path} contains an en dash (U+2013)"
+    assert checked >= 22, f"Expected to scan >= 22 UI/HTML files, only scanned {checked}"

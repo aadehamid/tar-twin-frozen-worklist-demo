@@ -1,5 +1,5 @@
 import React from "react";
-import { buildImpactWebRequestUrl, getScopeClassification } from "../classification";
+import { buildImpactWebRequestUrl, formatScopeTargetLabel, getScopeClassification } from "../classification";
 import type { EquipmentDetail, IsolationEnvelope, PidSheet, ScopeItem } from "../types";
 
 export interface ClickedGraphNode {
@@ -137,10 +137,7 @@ export const GraphNodeInspector: React.FC<NodeInspectorProps> = ({
     rows.push({ label: "Status", value: scopeItem.status.replace(/_/g, " ") });
     rows.push({
       label: "Target asset",
-      value:
-        scopeItem.match_status === "rejected"
-          ? "Rejected"
-          : (scopeItem.resolved_tag ?? scopeItem.proposal?.tag ?? "Unresolved"),
+      value: formatScopeTargetLabel(scopeItem),
       mono: scopeItem.match_status !== "rejected",
     });
     rows.push({ label: "Area and team", value: `${scopeItem.area} · ${scopeItem.source_group.replace(/_/g, " ")}` });
