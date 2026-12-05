@@ -2,6 +2,7 @@ export type TwinView =
   | "plot"
   | "pid"
   | "graph"
+  | "telemetry"
   | "trace"
   | "review"
   | "lab"
@@ -949,7 +950,139 @@ export interface KpisSummary {
   last_synced_at: string | null;
 }
 
+export interface ConnectorEnvelope {
+  source_system: string;
+  source_record_id: string;
+  source_updated_at: string;
+  source_revision: string;
+  ingested_at: string;
+  provenance: string;
+  data_mode: "ppc_live" | "ppc_projection_v2";
+}
+
+export interface TelemetryPoint {
+  month_label: string;
+  timestamp_utc: string;
+  published_at_utc: string;
+  value: number;
+  monthly_excursion_hours: number;
+  cumulative_excursion_hours: number;
+  iow_status: "normal" | "informational_alert" | "standard_exceedance" | "critical_exceedance";
+}
+
+export interface TelemetryStream {
+  stream_id: string;
+  equipment_tag: string;
+  instrument_tag: string;
+  instrument_range: [number, number];
+  opc_ua_tag: string;
+  metric_name: string;
+  unit: string;
+  iow_tier: "critical" | "standard" | "informational";
+  damage_mechanism: string;
+  limits: { informational: number; standard: number; critical: number };
+  physics_source: string;
+  latest_value_as_of: number;
+  latest_iow_status_as_of: TelemetryPoint["iow_status"];
+  cumulative_excursion_hours_as_of: number;
+  nii_eligible_as_of: boolean;
+  nii_rationale?: string;
+  recommended_scope_action?: string;
+  points: TelemetryPoint[];
+}
+
+export interface NiiCandidate {
+  equipment_tag: string;
+  instrument_tag: string;
+  metric_name: string;
+  cumulative_excursion_hours_as_of: number;
+  standard_ref: string;
+  advisory_note: string;
+}
+
+export interface TelemetryIowResponse {
+  unit_id: string;
+  site_code: string;
+  as_of_month: string;
+  as_of_timestamp_utc: string;
+  timeline_months: string[];
+  advisory_role: string;
+  safety_boundary_note: string;
+  envelope: ConnectorEnvelope;
+  summary: {
+    stream_count: number;
+    critical_exceedance_count: number;
+    standard_exceedance_count: number;
+    nii_candidate_count: number;
+    total_excursion_hours_as_of: number;
+  };
+  streams: TelemetryStream[];
+  nii_candidates: NiiCandidate[];
+}
+
+export interface IsolationVerifyResponse {
+  equipment_tag: string;
+  description: string;
+  equipment_class: string;
+  area: string;
+  sheet: string;
+  safety_advisory_label: string;
+  human_authority_role: string;
+  advisory_note: string;
+  candidate_envelopes: string[];
+  shared_envelope_equipment: string[];
+  boundary_valve_count: number;
+  boundary_valves: string[];
+  protected_relief_valves: {
+    psv_tag: string;
+    protects_tag: string;
+    set_pressure_barg: number | null;
+    sheet: string | null;
+    isolation_check: string;
+  }[];
+  psv_relief_path_warning: boolean;
+  work_type: string;
+  child_scope_cascade: {
+    total_cascade_hours: number;
+    tasks: {
+      category: string;
+      craft: string;
+      estimated_hours: number;
+      summary: string;
+    }[];
+  };
+}
+
+export interface EngineeringAssessResponse {
+  advisory_role: string;
+  human_authority_note: string;
+  engineering_basis: {
+    equipment_tag: string;
+    request_id: string | null;
+    equipment_class: string;
+    as_of_month: string;
+    damage_mechanism: string;
+    latest_iow_status: string;
+    cumulative_iow_excursion_hours: number;
+    nii_eligible_operating_context: boolean;
+  };
+  deferral_assessment: {
+    proposed_deferral_cycle: string;
+    disposition: string;
+    rationale: string;
+    required_signoff_roles: string[];
+  };
+  moc_screening: {
+    regulation_ref: string;
+    moc_required: boolean;
+    triggers: string[];
+    routing_role: string;
+    screening_summary: string;
+  };
+}
+
 export interface ValuePanelData {
+
   exercise_id: string;
   unvalidated_assumption: boolean;
   assumption_notice: string;
