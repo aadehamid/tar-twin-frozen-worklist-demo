@@ -1,0 +1,38 @@
+{
+  "bundle_contract_adr": "ADR-0083",
+  "bundle_id": "unit5a-v2",
+  "files": [
+    {
+      "byte_size": 34727,
+      "path": "erp/unit5a-erpnext-projection.json",
+      "sha256": "c6e8a4d6986e710068f137b73d739376c1fb06b0470283168e631ac330fcb683"
+    },
+    {
+      "byte_size": 59868,
+      "path": "ot/unit5a-iow-telemetry-t12-t0.json",
+      "sha256": "d1eca9aeefd6d2d95aede670907840cc0217a9b00ad14a0eae07b198cbaae887"
+    },
+    {
+      "byte_size": 3346,
+      "path": "people/unit5a-epg-roles.json",
+      "sha256": "183a0b11ba6e4a2b5761480502c368989d0d0cfbb8bfc821da16c438d471050e"
+    },
+    {
+      "byte_size": 29174,
+      "path": "schedule/unit5a-p6-baseline.json",
+      "sha256": "1ca31474f549dd66a313c5acbbe6d65158ede40b4b9883f0c006958c191e4f1a"
+    }
+  ],
+  "provenance": "SYNTHETIC",
+  "root_world_model_adr": "ADR-0082",
+  "schema_version": "2.0.0",
+  "site_code": "SITE-REF-A",
+  "timestamp_basis": "logical",
+  "unit5a_v1_parent_contract": "ADR-0081",
+  "unit_id": "5A",
+  "zero_leak_receipt": {
+    "files_scanned": 5,
+    "leaks": 0,
+    "scanner": "scan_observable_bytes_v2"
+  }
+}

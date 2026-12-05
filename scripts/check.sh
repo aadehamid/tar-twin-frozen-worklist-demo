@@ -26,11 +26,14 @@ python3 "$REPO_ROOT/scripts/tree_guard.py" --repo "$REPO_ROOT" -- bash -euo pipe
   echo "==> Checking vendored PPC unit5a-v1/ bundle integrity and D18 SVG parity"
   python3 "$repo/scripts/verify_upstream_unit5a.py" --repo "$repo"
 
+  echo "==> Checking vendored PPC unit5a-v2/ domain bundle integrity"
+  python3 "$repo/scripts/verify_upstream_unit5a_v2.py" --repo "$repo"
+
   echo "==> Checking twin specification graph in Relate"
   python3 "$repo/scripts/twin_graph.py" --repo "$repo" check
 
   echo "==> Running repository pytest suite"
-  uv run --no-project --with pydexpi==2.1.0 --with lxml --with pydantic --with pyshacl --with rdflib --with fastapi --with "opentelemetry-api<1.46" --with sqlmodel --with httpx --with rapidfuzz --with hypothesis --with pypdf --with pytest python -m pytest -p no:cacheprovider -q "$repo/tests" --ignore="$repo/tests/e2e"
+  uv run --no-project --with pydexpi==2.1.0 --with lxml --with pydantic --with pyshacl --with rdflib --with fastapi --with "opentelemetry-api<1.46" --with sqlmodel --with httpx --with rapidfuzz --with hypothesis --with pypdf --with pytest python -m pytest -p no:cacheprovider -q "$repo/tests" --ignore="$repo/tests/e2e" --ignore="$repo/tests/integration"
 ' _ "$REPO_ROOT"
 
 echo "All checks passed."

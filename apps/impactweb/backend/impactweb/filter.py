@@ -39,7 +39,7 @@ SYNTHETIC_TAG_ALLOWLIST = re.compile(
     r"(?:PSV|HV|XV|FV|LV|PV|PT|TT|FT|LT|AT|AI|AIC|BV|CV|TV|PI|TI|FI|LI|AIT|PDT)-5[1-5]\d{2}[A-Z]?|"
     r"510-[A-Z]{1,3}-5[1-5]\d{2}[A-Z]?|"
     r"E-4101B|P-5301A|PSV-5099|E-5099|K-201|"
-    r"510-P-\d{4}|510-PID-\d{3}|TAR-5A-202[58]|ENV-510-\d{2}|"
+    r"510-P-\d{4}|510-PID-\d{3}|TAR-5A-202[58]|TAR-5A-2032|ENV-510-\d{2}|"
     r"WR-5A-\d{4}|CR-5A-[A-Z0-9-]+|TR-510-\d{2}|BL-510-\d{3}|"
     r"REFA-U5A-[A-Z0-9-]+|EX-[A-Z0-9-]+|P6-5A-[A-Z0-9-]+|EPCC-5A-[A-Z0-9-]+|"
     r"ADR-\d{4}|PPC-\d{3}|ART-U5A-\d{2}-[A-Z0-9]+|DEC-PPC-M\d+|ISO-\d{4,5}"
@@ -79,6 +79,24 @@ UNIT5A_SIZED_PIPING_LINE_RE = re.compile(
 )
 
 
+# Exact 34 vendored PPC unit5a-v2/ record IDs (10 POs, 4 shadow WOs, 20 TAR-5A-2025 actuals)
+UNIT5A_V2_RECORD_IDS: frozenset[str] = frozenset(
+    (
+        "PO-REF-A-2027-0101", "PO-REF-A-2027-0104", "PO-REF-A-2027-0108", "PO-REF-A-2027-0115",
+        "PO-REF-A-2027-0122", "PO-REF-A-2027-0129", "PO-REF-A-2027-0133",
+        "PO-REF-A-2028-0141", "PO-REF-A-2028-0145", "PO-REF-A-2028-0149",
+        "MFG-WO-2028-5101", "MFG-WO-2028-5104", "MFG-WO-2028-5109", "MFG-WO-2028-5112",
+        *(f"ACT-2025-{idx:02d}" for idx in range(1, 21)),
+    )
+)
+
+UNIT5A_V2_RECORD_ID_RE = re.compile(
+    r"(?<!\w)(?:"
+    + "|".join(re.escape(rid) for rid in sorted(UNIT5A_V2_RECORD_IDS, key=len, reverse=True))
+    + r")(?!\w)"
+)
+
+
 def assert_synthetic_text(*texts: str | None) -> None:
     """Raise ValueError if any supplied text violates synthetic-only rules. Fails closed on error."""
     try:
@@ -92,11 +110,13 @@ def assert_synthetic_text(*texts: str | None) -> None:
                         "Use only synthetic Pearland Refinery A Unit 5A names and tags."
                     )
             piping_spans = [m.span() for m in UNIT5A_SIZED_PIPING_LINE_RE.finditer(raw)]
+            record_spans = [m.span() for m in UNIT5A_V2_RECORD_ID_RE.finditer(raw)]
+            allowed_spans = piping_spans + record_spans
             for match in NON_SYNTHETIC_TAG_PATTERN.finditer(raw):
                 token = match.group(0)
                 if SYNTHETIC_TAG_ALLOWLIST.match(token):
                     continue
-                if any(start <= match.start() and match.end() <= end for start, end in piping_spans):
+                if any(start <= match.start() and match.end() <= end for start, end in allowed_spans):
                     continue
                 raise ValueError(
                     f"Synthetic-data filter blocked non-synthetic plant tag pattern '{token}'. "
