@@ -1,7 +1,7 @@
 """Shared offline path and document index resolver for vendored PPC unit5a-v1/ bundle.
 
 Resolves read-only plant engineering assets (`plant/`) and observable context documents (`context/`)
-from `data/upstream/unit5a-v1/` (or `UPSTREAM_UNIT5A_DIR`), falling back to `scenario_dir` only when
+from the committed sibling `data/upstream/unit5a-v1/` bundle, falling back to `scenario_dir` only when
 an isolated test constructs a synthetic temporary scenario directory without an upstream bundle.
 Interactive ISA 5.1 SVGs remain under `data/scenario/dexpi/` per D18 and D21.
 """
@@ -9,7 +9,6 @@ Interactive ISA 5.1 SVGs remain under `data/scenario/dexpi/` per D18 and D21.
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from typing import Any
 
@@ -34,12 +33,7 @@ _EXT_TO_FILE_FORMAT = {
 
 
 def resolve_upstream_unit5a_dir(scenario_dir: Path) -> Path | None:
-    """Return the vendored `unit5a-v1/` bundle directory if available for `scenario_dir`."""
-    env_override = os.environ.get("UPSTREAM_UNIT5A_DIR", "").strip()
-    if env_override:
-        cand = Path(env_override)
-        if (cand / "bundle_manifest.json").is_file():
-            return cand
+    """Return the committed sibling `unit5a-v1/` bundle directory if available for `scenario_dir`."""
     sibling = scenario_dir.resolve().parent / "upstream" / "unit5a-v1"
     if (sibling / "bundle_manifest.json").is_file():
         return sibling

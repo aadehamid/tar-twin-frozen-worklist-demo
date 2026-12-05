@@ -4,11 +4,13 @@
 Checks:
   1. `bundle_manifest.json` SHA-256 and byte-size parity for all 30 vendored files (and zero unlisted files).
   2. Zero duplicated upstream assets left in `data/scenario/`.
-  3. Cross-layer referential integrity across `plant/`, `ot/`, `context/`, and `data/scenario/`
-     (`isolation-envelopes.json`, `plot-plan.json`, `answer-key.json`).
+  3. Cross-layer referential integrity across `plant/`, `ot/` (144 bindings, two-way `plc_tag` parity),
+     `context/` (all 8 `pid_bindings` fields plus `evidence-items.json` and `artifact-manifest.json`),
+     and `data/scenario/` (`isolation-envelopes.json`, `answer-key.json`).
   4. D18 interactive SVG parity (`data/scenario/dexpi/510-PID-001.svg..005.svg`: 32/32 equipment
      and 112/112 boundary-valve `<g id="...">` tags).
-  5. Strict offline safety (zero external `<script>`/`<link>`/`<img>` URLs in `art-u5a-02-plotly.html`).
+  5. Strict offline safety for `art-u5a-02-plotly.html` (all URL-bearing HTML attributes via HTMLParser,
+     CSS `@import`/`url(...)`, and non-Plotly inline `<script>` network APIs/URLs).
 """
 
 from __future__ import annotations
@@ -18,10 +20,104 @@ import hashlib
 import json
 import re
 import sys
+from html.parser import HTMLParser
 from pathlib import Path
 
 EXPECTED_SHEETS = tuple(f"510-PID-00{i}" for i in range(1, 6))
 EXPECTED_BUNDLE_FILE_COUNT = 30
+EXPECTED_OT_BINDING_COUNT = 144
+
+URL_ATTRS = frozenset(
+    {"src", "href", "srcset", "action", "data", "poster", "formaction", "xlink:href", "cite", "background"}
+)
+EXTERNAL_URL_RE = re.compile(r"(?:https?:)?//[^\s\"'<>()]+", re.IGNORECASE)
+CSS_EXTERNAL_RE = re.compile(
+    r"@import\s+(?:url\s*\()?\s*[\"']?(?:https?:)?//|url\s*\(\s*[\"']?(?:https?:)?//",
+    re.IGNORECASE,
+)
+SCRIPT_NET_RE = re.compile(
+    r"\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon)\s*\(|\bimport\s*\(\s*[\"'](?:https?:)?//|(?:https?:)//",
+    re.IGNORECASE,
+)
+
+
+class _OfflineHtmlScanner(HTMLParser):
+    """Inspect all HTML attributes, <style> blocks, and non-Plotly <script> blocks for external network calls."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.findings: list[str] = []
+        self._in_style = False
+        self._in_script = False
+        self._buf: list[str] = []
+        self._plotly_bundle_count = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        tag_l = tag.lower()
+        for name, val in attrs:
+            if val is None:
+                continue
+            attr_l = name.lower()
+            if attr_l in URL_ATTRS and EXTERNAL_URL_RE.search(val):
+                self.findings.append(f"<{tag_l} {attr_l}={val[:80]!r}>")
+            elif attr_l == "style" and CSS_EXTERNAL_RE.search(val):
+                self.findings.append(f"<{tag_l} style={val[:80]!r}>")
+            elif attr_l == "http-equiv" and val.lower() == "refresh":
+                self.findings.append(f"<{tag_l} http-equiv='refresh'>")
+        if tag_l == "style":
+            self._in_style = True
+            self._buf = []
+        elif tag_l == "script":
+            self._in_script = True
+            self._buf = []
+
+    def handle_data(self, data: str) -> None:
+        if self._in_style or self._in_script:
+            self._buf.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        tag_l = tag.lower()
+        if tag_l == "style" and self._in_style:
+            css = "".join(self._buf)
+            m = CSS_EXTERNAL_RE.search(css)
+            if m:
+                self.findings.append(f"<style> external CSS: {m.group(0)[:80]!r}")
+            self._in_style = False
+            self._buf = []
+        elif tag_l == "script" and self._in_script:
+            js = "".join(self._buf)
+            stripped = js.lstrip()
+            # Exempt ONLY the single vendored inline Plotly.js library bundle
+            if stripped.startswith("/**") and "* plotly.js " in stripped[:120] and self._plotly_bundle_count == 0:
+                self._plotly_bundle_count += 1
+            else:
+                m = SCRIPT_NET_RE.search(js)
+                if m:
+                    self.findings.append(f"<script> network/URL reference: {m.group(0)[:80]!r}")
+            self._in_script = False
+            self._buf = []
+
+
+def _parse_ot_mapping_metrics(ot_text: str) -> list[dict[str, str]]:
+    """Stdlib parser for the regular metric records in `ot/unit5a-ice-mapping.yaml`."""
+    metrics: list[dict[str, str]] = []
+    current: dict[str, str] | None = None
+    for line in ot_text.splitlines():
+        m_start = re.match(r"^- friendly_name:\s*(\S+)\s*$", line)
+        if m_start:
+            if current is not None:
+                metrics.append(current)
+            current = {"friendly_name": m_start.group(1)}
+            continue
+        if current is None:
+            continue
+        for key in ("drawing_tag", "sparkplug_metric_path", "plc_tag"):
+            m_val = re.match(rf"^\s+{key}:\s*(\S+)\s*$", line)
+            if m_val:
+                current[key] = m_val.group(1).strip("'\"")
+    if current is not None:
+        metrics.append(current)
+    return metrics
 
 
 def verify_upstream_unit5a(repo_root: Path) -> list[str]:
@@ -51,10 +147,11 @@ def verify_upstream_unit5a(repo_root: Path) -> list[str]:
         errors.append(f"bundle_manifest lists {len(files_map)} files, expected {EXPECTED_BUNDLE_FILE_COUNT}")
 
     # 1. Exact SHA-256 and byte-size parity + zero unlisted files inside data/upstream/unit5a-v1/
+    root_manifest_resolved = manifest_path.resolve()
     actual_relpaths = {
         str(p.relative_to(bundle_dir).as_posix())
         for p in bundle_dir.rglob("*")
-        if p.is_file() and p.name != "bundle_manifest.json"
+        if p.is_file() and p.resolve() != root_manifest_resolved
     }
     expected_relpaths = set(files_map.keys())
     extra_files = sorted(actual_relpaths - expected_relpaths)
@@ -91,14 +188,15 @@ def verify_upstream_unit5a(repo_root: Path) -> list[str]:
         if dup.exists():
             errors.append(f"duplicate upstream asset must not exist in data/scenario/: {dup.relative_to(repo)}")
 
-    # 3. Cross-layer tag referential integrity across plant/, ot/, context/, and data/scenario/
+    # 3. Cross-layer referential integrity across plant/, ot/, context/, and data/scenario/
     master_path = bundle_dir / "plant" / "equipment-master.json"
     if master_path.is_file():
         master = json.loads(master_path.read_text(encoding="utf-8"))
         eq_tags = {e["tag"] for e in master.get("major_equipment", [])}
         psv_tags = {p["tag"] for p in master.get("psvs", [])}
         valve_tags = {v["tag"] for v in master.get("valves", [])}
-        inst_tags = {i["tag"] for i in master.get("instruments", [])}
+        inst_rows = list(master.get("instruments", []))
+        inst_tags = {i["tag"] for i in inst_rows}
         pipe_lines = {s["line_number"] for s in master.get("piping_segments", [])}
         all_active = eq_tags | psv_tags | valve_tags | inst_tags | pipe_lines
 
@@ -110,15 +208,56 @@ def verify_upstream_unit5a(repo_root: Path) -> list[str]:
             errors.append(f"expected 120 valves, got {len(valve_tags)}")
         if len(inst_tags) != 143:
             errors.append(f"expected 143 instruments, got {len(inst_tags)}")
+        if len(pipe_lines) != 70:
+            errors.append(f"expected 70 piping_segments, got {len(pipe_lines)}")
         for req_ot_inst in ("FI-5101", "AI-5102", "AIC-5102"):
             if req_ot_inst not in inst_tags:
                 errors.append(f"required OT-backed instrument missing from plant/equipment-master.json: {req_ot_inst}")
 
-        # Verify every ot/unit5a-ice-mapping.yaml drawing_tag resolves to plant/equipment-master.json
+        # Verify TAR scenario isolation envelopes first so crosswalk can validate isolation_envelopes
+        env_path = scen_dir / "isolation-envelopes.json"
+        env_ids: set[str] = set()
+        env_bvs: set[str] = set()
+        if env_path.is_file():
+            env_doc = json.loads(env_path.read_text(encoding="utf-8"))
+            for env in env_doc.get("envelopes", []):
+                eid = str(env.get("id") or "")
+                if eid:
+                    env_ids.add(eid)
+                bad_eq = sorted(set(env.get("equipment_tags", [])) - eq_tags)
+                bad_bv = sorted(set(env.get("boundary_valves", [])) - valve_tags)
+                if bad_eq:
+                    errors.append(f"isolation envelope {eid} unknown equipment: {bad_eq}")
+                if bad_bv:
+                    errors.append(f"isolation envelope {eid} unknown boundary valves: {bad_bv}")
+                env_bvs.update(env.get("boundary_valves", []))
+
+        # Verify ot/unit5a-ice-mapping.yaml count, UNS uniqueness, and two-way (drawing_tag, plc_tag) parity
         ot_yaml_path = bundle_dir / "ot" / "unit5a-ice-mapping.yaml"
+        ot_plc_tags: set[str] = set()
         if ot_yaml_path.is_file():
-            ot_text = ot_yaml_path.read_text(encoding="utf-8")
-            ot_drawing_tags = set(re.findall(r"^\s+drawing_tag:\s*([A-Za-z0-9_-]+)\s*$", ot_text, re.MULTILINE))
+            ot_metrics = _parse_ot_mapping_metrics(ot_yaml_path.read_text(encoding="utf-8"))
+            if len(ot_metrics) != EXPECTED_OT_BINDING_COUNT:
+                errors.append(
+                    f"ot/unit5a-ice-mapping.yaml has {len(ot_metrics)} metrics, expected {EXPECTED_OT_BINDING_COUNT}"
+                )
+            uns_paths = [m.get("sparkplug_metric_path", "") for m in ot_metrics if m.get("sparkplug_metric_path")]
+            if len(set(uns_paths)) != EXPECTED_OT_BINDING_COUNT:
+                errors.append(
+                    f"ot/unit5a-ice-mapping.yaml has {len(set(uns_paths))} unique sparkplug_metric_path values, expected {EXPECTED_OT_BINDING_COUNT}"
+                )
+            ot_pairs: set[tuple[str, str]] = set()
+            ot_drawing_tags: set[str] = set()
+            for m in ot_metrics:
+                dtag = m.get("drawing_tag", "")
+                ptag = m.get("plc_tag", "")
+                if not dtag or not ptag:
+                    errors.append(f"ot/unit5a-ice-mapping.yaml metric {m.get('friendly_name')} missing drawing_tag or plc_tag")
+                    continue
+                ot_drawing_tags.add(dtag)
+                ot_plc_tags.add(ptag)
+                ot_pairs.add((dtag, ptag))
+
             missing_ot = sorted(ot_drawing_tags - inst_tags)
             unmapped_inst = sorted(inst_tags - ot_drawing_tags)
             if missing_ot:
@@ -126,14 +265,38 @@ def verify_upstream_unit5a(repo_root: Path) -> list[str]:
             if unmapped_inst:
                 errors.append(f"plant/equipment-master.json instruments missing from ot/unit5a-ice-mapping.yaml: {unmapped_inst}")
 
-        # Verify context/timeline-crosswalk.json tags resolve to plant/equipment-master.json
+            expected_pairs: set[tuple[str, str]] = set()
+            for inst in inst_rows:
+                tag = inst["tag"]
+                explicit_ot = inst.get("ot_tags") or []
+                if explicit_ot:
+                    for ot_tag in explicit_ot:
+                        expected_pairs.add((tag, str(ot_tag)))
+                else:
+                    expected_pairs.add((tag, f"REFA.DHT.{tag.replace('-', '_')}.PV"))
+            if ot_pairs != expected_pairs:
+                only_ot = sorted(ot_pairs - expected_pairs)[:5]
+                only_expected = sorted(expected_pairs - ot_pairs)[:5]
+                errors.append(
+                    f"ot/unit5a-ice-mapping.yaml plc_tag mismatch vs plant/equipment-master.json / ADR-0081 rule: only_ot={only_ot}, only_expected={only_expected}"
+                )
+
+        # Verify context/timeline-crosswalk.json (all 8 pid_bindings fields) + evidence-items.json + artifact-manifest.json
         cw_path = bundle_dir / "context" / "timeline-crosswalk.json"
+        cw_artifact_ids: set[str] = set()
+        cw_filename_by_id: dict[str, str] = {}
         if cw_path.is_file():
             cw = json.loads(cw_path.read_text(encoding="utf-8"))
             docs = cw.get("documents", [])
             if len(docs) != 18:
                 errors.append(f"context/timeline-crosswalk.json has {len(docs)} documents, expected 18")
+            sheet_set = set(EXPECTED_SHEETS)
             for doc in docs:
+                aid = str(doc.get("artifact_id") or "")
+                fname = str(doc.get("filename") or "")
+                if aid:
+                    cw_artifact_ids.add(aid)
+                    cw_filename_by_id[aid] = fname
                 pb = doc.get("pid_bindings") or {}
                 for field, valid_set in (
                     ("equipment_tags", eq_tags),
@@ -141,26 +304,48 @@ def verify_upstream_unit5a(repo_root: Path) -> list[str]:
                     ("psv_tags", psv_tags),
                     ("valve_tags", valve_tags),
                     ("piping_line_numbers", pipe_lines),
+                    ("isolation_envelopes", env_ids),
+                    ("ot_tags", ot_plc_tags),
+                    ("pid_sheets", sheet_set),
                 ):
                     bad = sorted(set(pb.get(field) or []) - valid_set)
                     if bad:
-                        errors.append(f"context doc {doc.get('artifact_id')} {field} unknown in plant/: {bad}")
+                        errors.append(f"context doc {aid} {field} unknown: {bad}")
 
-        # Verify TAR scenario files resolve cleanly against vendored plant/equipment-master.json
-        env_path = scen_dir / "isolation-envelopes.json"
-        if env_path.is_file():
-            env_doc = json.loads(env_path.read_text(encoding="utf-8"))
-            env_bvs: set[str] = set()
-            for env in env_doc.get("envelopes", []):
-                bad_eq = sorted(set(env.get("equipment_tags", [])) - eq_tags)
-                bad_bv = sorted(set(env.get("boundary_valves", [])) - valve_tags)
-                if bad_eq:
-                    errors.append(f"isolation envelope {env.get('id')} unknown equipment: {bad_eq}")
-                if bad_bv:
-                    errors.append(f"isolation envelope {env.get('id')} unknown boundary valves: {bad_bv}")
-                env_bvs.update(env.get("boundary_valves", []))
-        else:
-            env_bvs = set()
+        ev_path = bundle_dir / "context" / "evidence-items.json"
+        if ev_path.is_file():
+            ev_items = json.loads(ev_path.read_text(encoding="utf-8"))
+            if not isinstance(ev_items, list) or len(ev_items) != 18:
+                errors.append(f"context/evidence-items.json must contain 18 items, got {len(ev_items) if isinstance(ev_items, list) else type(ev_items).__name__}")
+            else:
+                ev_aids = {str(it.get("artifact_id") or "") for it in ev_items}
+                if cw_artifact_ids and ev_aids != cw_artifact_ids:
+                    errors.append(
+                        f"context/evidence-items.json artifact_ids mismatch timeline-crosswalk.json: diff={sorted(ev_aids ^ cw_artifact_ids)}"
+                    )
+
+        am_path = bundle_dir / "context" / "artifact-manifest.json"
+        if am_path.is_file():
+            am_items = json.loads(am_path.read_text(encoding="utf-8"))
+            if not isinstance(am_items, list) or len(am_items) != 18:
+                errors.append(f"context/artifact-manifest.json must contain 18 items, got {len(am_items) if isinstance(am_items, list) else type(am_items).__name__}")
+            else:
+                am_aids = {str(it.get("artifact_id") or "") for it in am_items}
+                if cw_artifact_ids and am_aids != cw_artifact_ids:
+                    errors.append(
+                        f"context/artifact-manifest.json artifact_ids mismatch timeline-crosswalk.json: diff={sorted(am_aids ^ cw_artifact_ids)}"
+                    )
+                for it in am_items:
+                    aid = str(it.get("artifact_id") or "")
+                    fname = cw_filename_by_id.get(aid) or Path(str(it.get("uri") or "")).name
+                    rel = f"context/documents/{fname}"
+                    mf_entry = files_map.get(rel)
+                    if not mf_entry:
+                        errors.append(f"context/artifact-manifest.json {aid} ({rel}) missing from bundle_manifest.json")
+                    elif str(it.get("sha256") or "") != str(mf_entry.get("sha256") or ""):
+                        errors.append(
+                            f"context/artifact-manifest.json {aid} sha256 mismatch vs bundle_manifest.json"
+                        )
 
         ak_path = scen_dir / "answer-key.json"
         if ak_path.is_file():
@@ -168,7 +353,6 @@ def verify_upstream_unit5a(repo_root: Path) -> list[str]:
             for row in ak.get("rows", []):
                 tt = str(row.get("true_tag") or "").strip()
                 if tt and tt != "none" and not row.get("is_negative_trap") and tt not in all_active:
-                    # Only flag active Unit 5A tags (not retired/other-unit traps)
                     inact_tags = {x["tag"] for x in master.get("inactive_or_external_tags", [])}
                     if tt not in inact_tags:
                         errors.append(f"answer-key.json row {row.get('request_id')} references unknown tag {tt!r}")
@@ -191,13 +375,17 @@ def verify_upstream_unit5a(repo_root: Path) -> list[str]:
         if len(env_bvs) != 112:
             errors.append(f"D18 SVG parity: expected 112 boundary valves across envelopes, found {len(env_bvs)}")
 
-    # 5. Offline purity for Plotly HTML snapshot
+    # 5. Hardened offline purity for Plotly HTML snapshot
     plotly_path = bundle_dir / "context" / "documents" / "art-u5a-02-plotly.html"
     if plotly_path.is_file():
         html_txt = plotly_path.read_text(encoding="utf-8", errors="replace")
-        ext_refs = re.findall(r'<(?:script|link|img)[^>]*(?:src|href)=["\']https?://[^"\']+["\']', html_txt, re.IGNORECASE)
-        if ext_refs:
-            errors.append(f"art-u5a-02-plotly.html contains external network asset tags: {ext_refs[:3]}")
+        scanner = _OfflineHtmlScanner()
+        scanner.feed(html_txt)
+        scanner.close()
+        if scanner.findings:
+            errors.append(
+                f"art-u5a-02-plotly.html contains external network references: {scanner.findings[:5]}"
+            )
 
     return errors
 
@@ -211,7 +399,9 @@ def main() -> int:
         for err in errors:
             print(f"FAIL: {err}", file=sys.stderr)
         return 1
-    print("verify_upstream_unit5a: 30/30 manifest SHA-256 digests, tag integrity, D18 SVG parity, and offline checks passed")
+    print(
+        "verify_upstream_unit5a: 30/30 manifest SHA-256 digests, 144 OT bindings, 8-field crosswalk, D18 SVG parity, and offline checks passed"
+    )
     return 0
 
 

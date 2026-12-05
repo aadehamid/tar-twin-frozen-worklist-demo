@@ -8,7 +8,7 @@ and held-out evaluation (40 train / 40 val / 40 test per task):
 
 All 510-series equipment tags, areas, and TR-510-XX lookback references are
 strictly synthetic Pearland Refinery A Unit 5A data grounded in
-data/scenario/equipment-master.json and data/scenario/work-requests.json;
+data/upstream/unit5a-v1/plant/equipment-master.json and data/scenario/work-requests.json;
 wrong-unit negative traps intentionally reference synthetic neighboring-unit
 tags (4100/4200/5300 series) per D18.
 """

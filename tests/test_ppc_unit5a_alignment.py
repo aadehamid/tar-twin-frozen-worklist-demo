@@ -241,17 +241,56 @@ def test_supporting_documents_pack_indexed_hashed_and_synthetic_clean():
         assert rel in manifest_files, f"Missing {rel} in bundle_manifest.json"
         assert manifest_files[rel]["sha256"] == doc["sha256"]
 
-        # Verify every text-bearing artifact (including extracted PDF bodies) passes filter.py
-        if fpath.suffix.lower() in {".eml", ".csv", ".vtt", ".json"}:
+        # Verify every supporting document (text, PDF, OOXML, and Plotly HTML) passes filter.py
+        suf = fpath.suffix.lower()
+        if suf in {".eml", ".csv", ".vtt", ".json"}:
             assert_synthetic_text(fpath.read_text(encoding="utf-8"))
-        elif fpath.suffix.lower() == ".pdf":
+        elif suf == ".pdf":
             assert fpath.read_bytes().startswith(b"%PDF-"), f"Invalid PDF header in {fpath}"
             reader = PdfReader(str(fpath))
             extracted = "\n".join((page.extract_text() or "") for page in reader.pages)
             assert len(extracted.strip()) > 300, f"PDF text extraction unexpectedly empty for {fpath}"
             assert_synthetic_text(extracted)
+        elif suf in {".docx", ".xlsx", ".pptx"}:
+            import xml.etree.ElementTree as ET
+            import zipfile
+
+            with zipfile.ZipFile(fpath) as zf:
+                chunks = [
+                    " ".join(t.strip() for t in ET.fromstring(zf.read(name)).itertext() if t and t.strip())
+                    for name in sorted(zf.namelist())
+                    if name.endswith(".xml")
+                ]
+            extracted = "\n".join(chunks)
+            assert len(extracted.strip()) > 200, f"OOXML text extraction unexpectedly empty for {fpath}"
+            assert_synthetic_text(extracted)
+        elif suf == ".html":
+            raw_html = fpath.read_text(encoding="utf-8")
+            # Strip only the single vendored inline plotly.js library bundle before running synthetic-text scan
+            stripped_html = re.sub(
+                r"<script[^>]*>\s*/\*\*\s*\n\*\s*plotly\.js\b.*?</script>",
+                "",
+                raw_html,
+                count=1,
+                flags=re.DOTALL | re.IGNORECASE,
+            )
+            assert_synthetic_text(stripped_html)
         if doc.get("preview_text"):
             assert_synthetic_text(doc["preview_text"])
+
+    # Also verify non-document vendored files (OT YAML, plant XMLs, plant/context JSONs) against filter.py
+    from impactweb.filter import BLOCKED_PATTERNS
+
+    pipe_line_re = re.compile(r'\d{1,2}(?:\\"|&quot;|")-[A-Z]-\d{4}-[A-Z0-9]+')
+    for rel in sorted(manifest_files):
+        if rel.startswith("context/documents/"):
+            continue
+        fpath = UPSTREAM_DIR / rel
+        raw_txt = fpath.read_text(encoding="utf-8")
+        for label, pat in BLOCKED_PATTERNS:
+            assert not pat.search(raw_txt), f"{rel} matched blocked pattern {label}"
+        masked = pipe_line_re.sub("PIPE_LINE", raw_txt) if (rel.endswith(".xml") or rel.endswith("equipment-master.json")) else raw_txt
+        assert_synthetic_text(masked)
 
 
 def test_docs_record_hybrid_split_and_d18():

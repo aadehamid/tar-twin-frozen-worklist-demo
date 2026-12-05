@@ -40,6 +40,19 @@ def test_twin_and_impactweb_upstream_paths_are_byte_identical() -> None:
     assert twin_mod == iw_mod, "twin/upstream_paths.py and impactweb/upstream_paths.py drifted apart"
 
 
+def _rehash_manifest_entry(repo_copy: Path, relpath: str) -> None:
+    """Update one entry in bundle_manifest.json so semantic checks run past digest verification."""
+    import hashlib
+
+    bundle = repo_copy / "data" / "upstream" / "unit5a-v1"
+    mf_path = bundle / "bundle_manifest.json"
+    mf = json.loads(mf_path.read_text(encoding="utf-8"))
+    raw = (bundle / relpath).read_bytes()
+    mf["files"][relpath]["sha256"] = hashlib.sha256(raw).hexdigest()
+    mf["files"][relpath]["bytes"] = len(raw)
+    mf_path.write_text(json.dumps(mf, indent=2) + "\n", encoding="utf-8")
+
+
 def test_verify_upstream_unit5a_passes_clean_and_fails_closed_on_mutations(tmp_path: Path) -> None:
     clean = _run_verifier(REPO_ROOT)
     assert clean.returncode == 0, clean.stdout + clean.stderr
@@ -52,12 +65,12 @@ def test_verify_upstream_unit5a_passes_clean_and_fails_closed_on_mutations(tmp_p
     assert res1.returncode != 0
     assert "digest mismatch" in res1.stderr
 
-    # 2. Unlisted extra file inside data/upstream/unit5a-v1/ fails closed
+    # 2. Unlisted extra file inside data/upstream/unit5a-v1/ (including nested bundle_manifest.json) fails closed
     r2 = _copy_minimal_repo(tmp_path / "m2")
-    (r2 / "data" / "upstream" / "unit5a-v1" / "plant" / "rogue.json").write_text("{}", encoding="utf-8")
+    (r2 / "data" / "upstream" / "unit5a-v1" / "plant" / "bundle_manifest.json").write_text("{}", encoding="utf-8")
     res2 = _run_verifier(r2)
     assert res2.returncode != 0
-    assert "unlisted files" in res2.stderr
+    assert "unlisted files" in res2.stderr and "plant/bundle_manifest.json" in res2.stderr
 
     # 3. Duplicate upstream file re-added under data/scenario/ fails closed
     r3 = _copy_minimal_repo(tmp_path / "m3")
@@ -77,27 +90,47 @@ def test_verify_upstream_unit5a_passes_clean_and_fails_closed_on_mutations(tmp_p
     assert res4.returncode != 0
     assert "E-5101B" in res4.stderr
 
-    # 5. Unknown drawing_tag in ot/unit5a-ice-mapping.yaml fails closed (even if manifest hash updated)
+    # 5. Tampered plc_tag in ot/unit5a-ice-mapping.yaml fails two-way parity even with updated manifest digest
     r5 = _copy_minimal_repo(tmp_path / "m5")
     ice_map = r5 / "data" / "upstream" / "unit5a-v1" / "ot" / "unit5a-ice-mapping.yaml"
     ice_map.write_text(
-        ice_map.read_text(encoding="utf-8").replace("drawing_tag: FI-5101", "drawing_tag: FI-9999", 1),
+        ice_map.read_text(encoding="utf-8").replace("plc_tag: REFA.DHT.FI_5101.PV", "plc_tag: REFA.DHT.FI_5101.SP", 1),
         encoding="utf-8",
     )
+    _rehash_manifest_entry(r5, "ot/unit5a-ice-mapping.yaml")
     res5 = _run_verifier(r5)
     assert res5.returncode != 0
-    assert "FI-9999" in res5.stderr or "SHA-256 mismatch" in res5.stderr
+    assert "plc_tag mismatch" in res5.stderr
 
-    # 6. External CDN script injected into Stage 2 Plotly HTML fails closed
-    r6 = _copy_minimal_repo(tmp_path / "m6")
-    plotly = r6 / "data" / "upstream" / "unit5a-v1" / "context" / "documents" / "art-u5a-02-plotly.html"
-    plotly.write_text(
-        plotly.read_text(encoding="utf-8") + '<script src="https://cdn.example.invalid/plotly.js"></script>',
-        encoding="utf-8",
-    )
-    res6 = _run_verifier(r6)
-    assert res6.returncode != 0
-    assert "external network" in res6.stderr or "SHA-256 mismatch" in res6.stderr
+    # 6. External HTML/CSS/JS references in Stage 2 Plotly HTML fail closed even with updated manifest digest
+    for idx, payload in enumerate(
+        (
+            '<iframe src = "https://cdn.example.invalid/map.html"></iframe>',
+            '<img srcset="https://cdn.example.invalid/px.png 1x">',
+            '<a href="https://cdn.example.invalid/out">ext</a>',
+            "<style>@import url(https://cdn.example.invalid/a.css);</style>",
+            '<script>fetch("https://cdn.example.invalid/api")</script>',
+        ),
+        start=1,
+    ):
+        r6 = _copy_minimal_repo(tmp_path / f"m6_{idx}")
+        plotly = r6 / "data" / "upstream" / "unit5a-v1" / "context" / "documents" / "art-u5a-02-plotly.html"
+        plotly.write_text(plotly.read_text(encoding="utf-8") + payload, encoding="utf-8")
+        _rehash_manifest_entry(r6, "context/documents/art-u5a-02-plotly.html")
+        res6 = _run_verifier(r6)
+        assert res6.returncode != 0, f"Offline bypass survived for payload {payload!r}"
+        assert "external network references" in res6.stderr
+
+    # 7. Unknown isolation_envelopes in context/timeline-crosswalk.json fails closed even with updated digest
+    r7 = _copy_minimal_repo(tmp_path / "m7")
+    cw_path = r7 / "data" / "upstream" / "unit5a-v1" / "context" / "timeline-crosswalk.json"
+    cw_data = json.loads(cw_path.read_text(encoding="utf-8"))
+    cw_data["documents"][0]["pid_bindings"]["isolation_envelopes"].append("ENV-510-99")
+    cw_path.write_text(json.dumps(cw_data, indent=2) + "\n", encoding="utf-8")
+    _rehash_manifest_entry(r7, "context/timeline-crosswalk.json")
+    res7 = _run_verifier(r7)
+    assert res7.returncode != 0
+    assert "isolation_envelopes" in res7.stderr and "ENV-510-99" in res7.stderr
 
 
 def test_plant_graph_reconciles_xml_psvs_and_instruments_without_inflating_equipment() -> None:

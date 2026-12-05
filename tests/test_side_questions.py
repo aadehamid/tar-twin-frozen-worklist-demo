@@ -141,7 +141,7 @@ def test_benchmark_byte_determinism_and_canonical_tag_consistency(tmp_path: Path
     tr_re = re.compile(r"\bTR-510-\d{2}\b")
     bench = json.loads(committed_bytes.decode("utf-8"))
     tag_510_re = re.compile(
-        r"\b(?:(?:PSV|HV|XV|LV|PV|PT|TT|FT|LT|AT)-5\d{3}|(?:KT|FL|[EPRCKDAH])-51\d{2}[A-Z]?)\b"
+        r"\b(?:(?:PSV|AIC|HV|XV|LV|PV|PT|TT|FT|FI|LT|AT|AI)-5\d{3}|(?:KT|FL|[EPRCKDAH])-51\d{2}[A-Z]?)\b"
     )
     for task_id, task_data in bench["tasks"].items():
         for sp in ("train", "val", "test"):

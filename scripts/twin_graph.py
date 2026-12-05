@@ -528,22 +528,22 @@ def extract_model(repo: Path, mode: str = "auto") -> dict[str, object]:
                 _add_clash(
                     "extra_equipment",
                     tag,
-                    f"{tag} appears in data/scenario/equipment-master.json but not in docs/scenario-spec.md",
+                    f"{tag} appears in {master_rel} but not in docs/scenario-spec.md",
                 )
             else:
-                equipment_map[tag]["sources"].append("data/scenario/equipment-master.json")
+                equipment_map[tag]["sources"].append(master_rel)
                 if alt_name and alt_name != tag:
                     equipment_map[tag]["aliases"].append(alt_name)
                     _add_clash(
                         "equipment_name",
                         tag,
-                        f"{tag} named {tag!r} in docs/scenario-spec.md vs {alt_name!r} in data/scenario/equipment-master.json",
+                        f"{tag} named {tag!r} in docs/scenario-spec.md vs {alt_name!r} in {master_rel}",
                     )
                 if sheet and tag in spec_sheet_of and sheet != spec_sheet_of[tag]:
                     _add_clash(
                         "sheet_assignment",
                         tag,
-                        f"{tag} on sheet {spec_sheet_of[tag]} in docs/scenario-spec.md vs {sheet} in data/scenario/equipment-master.json",
+                        f"{tag} on sheet {spec_sheet_of[tag]} in docs/scenario-spec.md vs {sheet} in {master_rel}",
                     )
 
         for tag in sorted(set(equipment_map) - seen_master_tags):
@@ -551,14 +551,14 @@ def extract_model(repo: Path, mode: str = "auto") -> dict[str, object]:
                 _add_clash(
                     "missing_equipment",
                     tag,
-                    f"{tag} in docs/scenario-spec.md is missing from data/scenario/equipment-master.json",
+                    f"{tag} in docs/scenario-spec.md is missing from {master_rel}",
                 )
 
         for v in master.get("valves", []):
             valves[v["tag"]] = {
                 "tag": v["tag"],
                 "role": v.get("role", "block"),
-                "source": "data/scenario/equipment-master.json",
+                "source": master_rel,
             }
         for env in env_doc.get("envelopes", []):
             eid = env["id"]

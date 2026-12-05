@@ -19,6 +19,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
 from pypdf import PdfReader
@@ -136,19 +138,32 @@ def test_no_personal_links_dropbox_or_ai_model_names_across_repo() -> None:
         if hits:
             failures.append(f"{path.relative_to(REPO_ROOT)} (visitor copy): {', '.join(hits)}")
 
-    # Also verify extracted PDF text in vendored data/upstream/unit5a-v1/context/documents/
-    for pdf_dir in (
+    # Also verify extracted PDF and OOXML (.docx/.xlsx/.pptx) text in vendored data/upstream/unit5a-v1/context/documents/
+    for doc_dir in (
         REPO_ROOT / "data" / "scenario" / "documents",
         REPO_ROOT / "data" / "upstream" / "unit5a-v1" / "context" / "documents",
     ):
-        if not pdf_dir.is_dir():
+        if not doc_dir.is_dir():
             continue
-        for pdf_path in sorted(pdf_dir.glob("*.pdf")):
+        for pdf_path in sorted(doc_dir.glob("*.pdf")):
             reader = PdfReader(str(pdf_path))
             extracted = "\n".join((page.extract_text() or "") for page in reader.pages)
             hits = _scan_text(extracted, rules=all_rules)
             if hits:
                 failures.append(f"{pdf_path.relative_to(REPO_ROOT)} (PDF text): {', '.join(hits)}")
+        for ooxml_path in sorted(
+            p for p in doc_dir.iterdir() if p.is_file() and p.suffix.lower() in {".docx", ".xlsx", ".pptx"}
+        ):
+            with zipfile.ZipFile(ooxml_path) as zf:
+                xml_chunks = []
+                for member in sorted(zf.namelist()):
+                    if member.endswith(".xml"):
+                        root = ET.fromstring(zf.read(member))
+                        xml_chunks.append(" ".join(t.strip() for t in root.itertext() if t and t.strip()))
+            extracted = "\n".join(xml_chunks)
+            hits = _scan_text(extracted, rules=all_rules)
+            if hits:
+                failures.append(f"{ooxml_path.relative_to(REPO_ROOT)} (OOXML text): {', '.join(hits)}")
 
     # Verify compiled frontend bundles have no leaked UI model/vendor strings (when built on disk)
     for dist_dir in (

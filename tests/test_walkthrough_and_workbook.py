@@ -373,7 +373,7 @@ def test_referenced_unit5a_assets_ranges_and_documents_exist() -> None:
     valid_sheets = {p.stem for p in (scen / "dexpi").glob("*.svg")}
     valid_docs = {p.name for p in (upstream / "context" / "documents").iterdir() if p.is_file()}
 
-    tag_re = re.compile(r"\b(?:FL|D|P|R|E|H|A|C|K|KT|PSV|HV|XV|FV|LV|PV|LT|PT|TT|FT|AT)-5[1-5]\d{2}[A-Z]?\b")
+    tag_re = re.compile(r"\b(?:FL|D|P|R|E|H|A|C|K|KT|PSV|AIC|HV|XV|FV|LV|PV|LT|PT|TT|FT|FI|AT|AI)-5[1-5]\d{2}[A-Z]?\b")
     range_re = re.compile(r"\b(PSV|HV|XV)-(\d{4})\.\.(PSV|HV|XV)-(\d{4})\b")
     env_re = re.compile(r"\bENV-510-\d{2}\b")
     sheet_re = re.compile(r"\b510-PID-\d{3}\b")
