@@ -90,11 +90,18 @@ def test_both_drawers_render_html_only_in_empty_sandbox_iframe_and_never_use_uns
             "allow-same-origin",
         ):
             assert forbidden not in text, f"{drawer_path} must not use {forbidden}"
-        srcdoc_count = len(re.findall(r"\bsrcDoc=", text))
-        sandboxed_srcdoc = re.findall(r"<iframe[^>]*sandbox=\"\"[^>]*srcDoc=", text, re.DOTALL)
-        assert srcdoc_count >= 1 and len(sandboxed_srcdoc) == srcdoc_count, (
-            f"{drawer_path} must render every srcDoc iframe with sandbox=\"\" (found {len(sandboxed_srcdoc)}/{srcdoc_count})"
+        srcdoc_matches = re.findall(r"\bsrc[Dd]oc\s*=", text)
+        assert len(srcdoc_matches) >= 1, f"{drawer_path} must render HTML via <iframe sandbox=\"\" srcDoc=...>"
+        assert all(m == "srcDoc=" for m in srcdoc_matches), (
+            f"{drawer_path} uses non-canonical srcDoc spacing/casing: {srcdoc_matches}"
         )
+        iframe_tags = re.findall(r"<iframe\b[^>]*>", text, re.DOTALL)
+        srcdoc_iframes = [tag for tag in iframe_tags if re.search(r"\bsrc[Dd]oc\s*=", tag)]
+        assert len(srcdoc_iframes) == len(srcdoc_matches), (
+            f"{drawer_path} has srcDoc outside <iframe ...> tags"
+        )
+        for tag in srcdoc_iframes:
+            assert re.search(r'\bsandbox=""', tag), f"{drawer_path} has srcDoc iframe missing sandbox=\"\": {tag}"
         assert "office_summary" in text, f"{drawer_path} must handle office_summary format"
         assert "download={selected.filename}" in text, f"{drawer_path} must expose download link for office files"
         assert "\u2014" not in text and "\u2013" not in text
@@ -113,6 +120,7 @@ def _build_temp_scenario(tmp_path: Path) -> Path:
         ("sample.vtt", "vtt", b"WEBVTT\n\n00:00:00.000 --> 00:00:03.000\nUnit 5A review.\n"),
         ("sample.json", "json", b'{"tag":"REFA.DHT.FI_5101.PV","value":62.4}\n'),
         ("sample.html", "plotly_html", b"<!doctype html><html><body><div>Offline Plotly snapshot</div></body></html>"),
+        ("SAMPLE.HTML", "plotly_html", b"<!doctype html><html><body><div>Uppercase HTML snapshot</div></body></html>"),
         ("sample.htm", "html", b"<!doctype html><html><body><div>HTM snapshot</div></body></html>"),
         ("sample.txt", "txt", b"Plain notes for Unit 5A\n"),
         ("sample.md", "md", b"# Unit 5A notes\n"),
@@ -177,6 +185,7 @@ def test_backend_document_endpoints_serve_all_ppc018_formats_with_safe_headers(t
         "sample.vtt": ("text/vtt", "inline", False),
         "sample.json": ("application/json", "inline", False),
         "sample.html": ("text/html", "inline", True),
+        "SAMPLE.HTML": ("text/html", "inline", True),
         "sample.htm": ("text/html", "inline", True),
         "sample.docx": ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "attachment", False),
         "sample.pptx": ("application/vnd.openxmlformats-officedocument.presentationml.presentation", "attachment", False),
