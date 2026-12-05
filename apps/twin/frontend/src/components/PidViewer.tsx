@@ -155,7 +155,7 @@ export const PidViewer: React.FC<PidViewerProps> = ({
           </div>
 
           <div className="pid-viewport">
-            {loading && <p style={{ padding: "1.5rem", color: "var(--ink-muted)" }}>Loading {activeSheet}...</p>}
+            {loading && <p style={{ padding: "1.5rem", color: "#334155" }}>Loading {activeSheet}...</p>}
             {error && (
               <div className="notice err" style={{ margin: "1rem" }}>
                 {error}

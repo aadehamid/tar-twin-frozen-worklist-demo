@@ -724,7 +724,7 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
     setZoomPct(100);
   }, [exerciseId, mode, selectedTag, selectedEnvelopeId, selectedSheet, effectiveRequestId]);
 
-  // Auto-select the focal node when a preset query finishes so the Node Inspector is immediately useful
+  // Auto-select the exact focal node once the query result for the current target arrives
   useEffect(() => {
     if (baseNvlData.metaById.size === 0) return;
     const preferredId =
@@ -735,12 +735,9 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
           : mode === "envelope_subgraph"
             ? `env:${selectedEnvelopeId}`
             : `sheet:${selectedSheet}`;
-    const focal =
-      baseNvlData.metaById.get(preferredId) ??
-      baseNvlData.metaById.values().next().value ??
-      null;
+    const focal = baseNvlData.metaById.get(preferredId) ?? null;
     if (focal) {
-      setClickedNode((prev) => (prev && baseNvlData.metaById.has(prev.id) ? prev : focal));
+      setClickedNode(focal);
     }
   }, [baseNvlData, mode, selectedTag, effectiveRequestId, selectedEnvelopeId, selectedSheet]);
 

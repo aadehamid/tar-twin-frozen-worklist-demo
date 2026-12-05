@@ -140,6 +140,13 @@ def test_all_pages_expose_both_theme_palettes_and_rendered_toggle_controls() -> 
     assert '<details className="tech-details" open>' in graph_panel, (
         "GraphPanel Cypher details must open by default for E2E and immediate query visibility"
     )
+    assert "baseNvlData.metaById.get(preferredId) ?? null" in graph_panel, (
+        "GraphPanel focal auto-select must wait for the exact target node rather than selecting stale previous nodes"
+    )
+    pid_viewer = (REPO_ROOT / "apps" / "twin" / "frontend" / "src" / "components" / "PidViewer.tsx").read_text(encoding="utf-8")
+    assert 'color: "#334155"' in pid_viewer, (
+        "PidViewer loading text sits on light #f4f6f9 drawing paper in both themes and must keep dark #334155 ink"
+    )
 
     for guide in GUIDE_FILES:
         text = guide.read_text(encoding="utf-8")
