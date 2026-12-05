@@ -18,6 +18,7 @@ import {
 import { FacilitatorConsole } from "./FacilitatorConsole";
 import { SupportingDocsDrawer } from "./SupportingDocsDrawer";
 import { WorkflowGuideModal } from "./WorkflowGuideModal";
+import { useSuiteTheme } from "./theme";
 
 type TabId = "dashboard" | "work-requests" | "review-queue" | "change-requests" | "facilitator";
 type ReviewStage = "fit_to_frame" | "challenge" | "drb";
@@ -71,6 +72,7 @@ function labelize(raw: string): string {
 }
 
 export default function App() {
+  const [theme, toggleTheme] = useSuiteTheme();
   const [token, setToken] = useState<string | null>(() => localStorage.getItem("impactweb_token"));
   const [exeMode, setExeMode] = useState(false);
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -658,7 +660,7 @@ export default function App() {
                 >
                   <rect x="2.5" y="4" width="5.5" height="12" rx="2.75" stroke="#ff4a1f" strokeWidth="1.7" />
                   <rect x="12" y="2.5" width="5.5" height="15" rx="2.75" stroke="#ff4a1f" strokeWidth="1.7" />
-                  <line x1="8" y1="10" x2="12" y2="10" stroke="#eff0f1" strokeWidth="1.5" />
+                  <line x1="8" y1="10" x2="12" y2="10" stroke="currentColor" strokeWidth="1.5" />
                 </svg>
                 <span className="brand-mark">IMPACT Web</span>
                 <span className="brand-sep" aria-hidden="true">/</span>
@@ -753,6 +755,15 @@ export default function App() {
               <button type="button" className="masthead-btn" onClick={() => setGuideOpen(true)}>
                 ? Guide
               </button>
+              <button
+                type="button"
+                className="masthead-btn theme-toggle-btn"
+                onClick={toggleTheme}
+                aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+                title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+              >
+                {theme === "dark" ? "Light mode" : "Dark mode"}
+              </button>
               <a className="twin-link" href={`/twin/?exercise=${encodeURIComponent(exerciseId)}`}>
                 Open digital twin
               </a>
@@ -846,27 +857,27 @@ export default function App() {
             <span>
               {activeTab === "dashboard" && (
                 <>
-                  <strong>What to do here:</strong> Review total incoming scope across all six discipline teams, click any area or discipline row to filter the Work requests register, or jump to Review queue to approve scope and freeze the baseline.
+                  <strong>What to do here:</strong> Review incoming scope across all six discipline teams. Click any area or team row to filter Work requests, or open Review queue to approve and freeze the work list.
                 </>
               )}
               {activeTab === "work-requests" && (
                 <>
-                  <strong>What to do here:</strong> Inspect or add free-text turnaround work requests submitted in IMPACT Web. Filter dropdowns only list categories with active items. Open the Digital Twin afterward to see how messy text resolves to Unit 5A equipment tags and physical locations.
+                  <strong>What to do here:</strong> Inspect or add free-text turnaround work requests. Open Digital Twin afterward to see how each request resolves to a Unit 5A equipment tag and plant location.
                 </>
               )}
               {activeTab === "review-queue" && (
                 <>
-                  <strong>What to do here:</strong> Walk scope through Fit-to-Frame, Challenge, and DRB decisions (or click Simulate DRB review for a quick walkthrough), check the Freeze preview count, then click Freeze work list to lock the immutable baseline.
+                  <strong>What to do here:</strong> Screen scope through Fit-to-Frame, Challenge, and DRB review. Check the freeze preview count, then click Freeze work list to lock the baseline.
                 </>
               )}
               {activeTab === "change-requests" && (
                 <>
-                  <strong>What to do here:</strong> After freeze, direct edits close. Raise late discoveries here or from the Twin, then approve or reject pending change requests (typical owner: TAR Manager) to watch net growth update in the Twin.
+                  <strong>What to do here:</strong> Direct edits close after freeze. Raise late discoveries here or from Digital Twin, then approve or reject requests to update post-freeze growth.
                 </>
               )}
               {activeTab === "facilitator" && (
                 <>
-                  <strong>What to do here:</strong> Manage TAR scenarios, advance turnaround review stages, assign team roles, toggle AI matching and write-through, fire realistic field events, or click Reset / Clear scenario to start fresh.
+                  <strong>What to do here:</strong> Manage TAR scenarios, advance review stages, assign team roles, toggle AI matching and write-through, or reset the scenario to start fresh.
                 </>
               )}
             </span>

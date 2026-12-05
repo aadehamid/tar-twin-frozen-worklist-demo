@@ -5,6 +5,7 @@ import {
   formatRuntimeSource,
   getScopeClassification,
   getScopeOrigin,
+  pickMatchingLabExamples,
   type ClassificationFilter,
 } from "../classification";
 import type { FeaturedWalkthroughResponse, LabCompareResponse, LabStepResponse, ScopeItem } from "../types";
@@ -86,13 +87,15 @@ export const MatchingLabView: React.FC<MatchingLabViewProps> = ({
 
   const classes = codeThenAi?.by_class.map((r) => r.difficulty_class) ?? [];
 
+  const quickExamples = useMemo(() => pickMatchingLabExamples(scopeItems), [scopeItems]);
+
   return (
     <div>
       <div className="view-header">
         <div>
-          <h1 className="view-title">Matching lab: Free Text to Tag to Twin Location</h1>
+          <h1 className="view-title">Matching lab: Free text to equipment tag</h1>
           <p className="view-subtitle">
-            Side-by-side comparison of deterministic rules (cyan) against AI decision proposals (amber) over all Unit 5A turnaround work requests.
+            Compare deterministic code rules (cyan) against AI proposals (amber) across all 200 Unit 5A work requests.
           </p>
         </div>
         <select
@@ -138,6 +141,25 @@ export const MatchingLabView: React.FC<MatchingLabViewProps> = ({
             {f.label}
           </button>
         ))}
+        {quickExamples.length > 0 && (
+          <div style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem", flexWrap: "wrap", marginLeft: "auto" }}>
+            <span style={{ fontSize: "var(--text-xs)", color: "var(--ink-muted)" }}>Jump to example:</span>
+            {quickExamples.map((ex) => (
+              <button
+                key={ex.label}
+                type="button"
+                className="btn-subtle"
+                style={{ padding: "0.22rem 0.55rem", fontSize: "var(--text-xs)" }}
+                onClick={() => {
+                  setOriginFilter("all");
+                  setSelectedId(ex.item.request_id);
+                }}
+              >
+                {ex.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {error && (

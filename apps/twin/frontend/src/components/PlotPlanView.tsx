@@ -208,7 +208,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
         <div>
           <h1 className="view-title">Unit 5A plot plan</h1>
           <p className="view-subtitle">
-            Diesel hydrotreater 2D layout (120 m by 80 m) showing all 32 major equipment tags, seven process areas, and synced turnaround scope.
+            Unit 5A layout (120 m by 80 m) with 32 major equipment items and seven plant areas. Click any asset to inspect its scope, isolation envelope, and knock-on impact.
           </p>
         </div>
         <div className="segmented" role="radiogroup" aria-label="Plot plan overlay layer">

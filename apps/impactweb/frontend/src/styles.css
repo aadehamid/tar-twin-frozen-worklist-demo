@@ -14,19 +14,56 @@
   font-display: swap;
 }
 
-:root {
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-canvas: #18191b;
+  --bg-surface: #202226;
+  --bg-subtle: #16171a;
+  --bg-banner: #232832;
+  --bg-hover: #282c34;
+  --bg-selected: #253348;
+  --border-hairline: #2e3138;
+  --border-strong: #444a56;
+  --ink-primary: #f2f3f5;
+  --ink-secondary: #c8ccd4;
+  --ink-muted: #adb3bf;
+  --ink-accent: #60a5fa;
+  --ink-accent-hover: #93c5fd;
+  --ink-accent-btn: #2563eb;
+  --ink-accent-btn-hover: #1d4ed8;
+  --ink-ok: #34d399;
+  --bg-ok: rgba(52, 211, 153, 0.14);
+  --border-ok: rgba(52, 211, 153, 0.36);
+  --ink-warn: #fbbf24;
+  --bg-warn: rgba(245, 158, 11, 0.14);
+  --border-warn: rgba(245, 158, 11, 0.38);
+  --ink-danger: #f87171;
+  --bg-danger: rgba(248, 113, 113, 0.14);
+  --border-danger: rgba(248, 113, 113, 0.38);
+  --font-sans: "Hanken Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+}
+
+:root[data-theme="light"] {
   color-scheme: light;
   --bg-canvas: #eff0f1;
   --bg-surface: #ffffff;
   --bg-subtle: #f6f7f8;
   --bg-banner: #edf2f8;
+  --bg-hover: #f2f6fb;
+  --bg-selected: #e7f0fa;
   --border-hairline: #dadde3;
   --border-strong: #b9c0ca;
   --ink-primary: #18191b;
-  --ink-secondary: #4e545e;
-  --ink-muted: #6c727d;
+  --ink-secondary: #434954;
+  --ink-muted: #5a616d;
   --ink-accent: #1d4e89;
   --ink-accent-hover: #153c6b;
+  --ink-accent-btn: #1d4e89;
+  --ink-accent-btn-hover: #153c6b;
   --ink-ok: #156236;
   --bg-ok: #eaf7ef;
   --border-ok: #b7e4c7;
@@ -36,10 +73,6 @@
   --ink-danger: #991b1b;
   --bg-danger: #fef2f2;
   --border-danger: #f3c4c4;
-  --font-sans: "Hanken Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --radius-sm: 4px;
-  --radius-md: 6px;
 }
 
 *,
@@ -55,8 +88,8 @@ body {
   background: var(--bg-canvas);
   color: var(--ink-primary);
   font-family: var(--font-sans);
-  font-size: 14px;
-  line-height: 1.48;
+  font-size: 15px;
+  line-height: 1.56;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -271,7 +304,7 @@ select {
   border: 1px solid #ff4a1f;
   border-radius: var(--radius-sm);
   background: #ff4a1f;
-  color: #ffffff;
+  color: #18191b;
   text-decoration: none;
   font-size: 12.5px;
   font-weight: 600;
@@ -280,9 +313,9 @@ select {
 }
 
 .twin-link:hover {
-  background: #e13d15;
-  border-color: #e13d15;
-  color: #ffffff;
+  background: #ff623d;
+  border-color: #ff623d;
+  color: #18191b;
 }
 
 .drawer-header .twin-link {
@@ -293,7 +326,8 @@ select {
 }
 
 .drawer-header .twin-link:hover {
-  background: var(--ink-accent);
+  background: var(--ink-accent-btn);
+  border-color: var(--ink-accent-btn);
   color: #ffffff;
 }
 
@@ -379,7 +413,7 @@ select {
 /* Subtle system-of-record context strip */
 .gov-strip {
   background: var(--bg-banner);
-  border-bottom: 1px solid #d1ddec;
+  border-bottom: 1px solid var(--border-hairline);
 }
 
 .gov-inner {
@@ -591,7 +625,7 @@ select {
 
 .lifecycle-step:hover {
   border-color: var(--ink-accent);
-  background: #f2f6fb;
+  background: var(--bg-hover);
 }
 
 .lifecycle-step.is-done {
@@ -639,7 +673,7 @@ select {
 
 .intake-card:hover {
   border-color: var(--ink-accent);
-  background: #f5f8fc;
+  background: var(--bg-hover);
 }
 
 .intake-head {
@@ -653,7 +687,7 @@ select {
 
 .intake-bar-track {
   height: 5px;
-  background: #e6e9ef;
+  background: var(--bg-subtle);
   border-radius: 3px;
   margin: 8px 0 7px;
   overflow: hidden;
@@ -694,7 +728,7 @@ select {
 
 .btn:hover:not(:disabled) {
   background: var(--bg-subtle);
-  border-color: #9ca5b3;
+  border-color: var(--border-strong);
 }
 
 .btn:disabled {
@@ -703,26 +737,26 @@ select {
 }
 
 .btn-primary {
-  background: var(--ink-accent);
-  border-color: var(--ink-accent);
+  background: var(--ink-accent-btn);
+  border-color: var(--ink-accent-btn);
   color: #ffffff;
   font-weight: 600;
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: var(--ink-accent-hover);
-  border-color: var(--ink-accent-hover);
+  background: var(--ink-accent-btn-hover);
+  border-color: var(--ink-accent-btn-hover);
 }
 
 .btn-danger {
   background: var(--bg-surface);
-  border-color: #d89b9b;
+  border-color: var(--border-danger);
   color: var(--ink-danger);
 }
 
 .btn-danger:hover:not(:disabled) {
   background: var(--bg-danger);
-  border-color: #c87b7b;
+  border-color: var(--ink-danger);
 }
 
 .btn-sm {
@@ -812,7 +846,7 @@ table.data-table th {
 
 table.data-table td {
   padding: 11px 15px;
-  border-bottom: 1px solid #e7eaef;
+  border-bottom: 1px solid var(--border-hairline);
   vertical-align: top;
   font-size: 13.5px;
 }
@@ -831,11 +865,11 @@ table.data-table tbody tr.clickable {
 }
 
 table.data-table tbody tr.clickable:hover {
-  background: #f3f7fc;
+  background: var(--bg-hover);
 }
 
 table.data-table tbody tr.selected-row {
-  background: #e7f0fa;
+  background: var(--bg-selected);
 }
 
 .status-text {
@@ -901,7 +935,7 @@ table.data-table tbody tr.selected-row {
 }
 
 .segmented button.active {
-  background: var(--ink-accent);
+  background: var(--ink-accent-btn);
   color: #ffffff;
   font-weight: 600;
 }
@@ -1074,9 +1108,9 @@ table.data-table tbody tr.selected-row {
 }
 
 .flag-lock {
-  color: #7c2d12;
-  background: #ffedd5;
-  border-color: #fdba74;
+  color: var(--ink-warn);
+  background: var(--bg-warn);
+  border-color: var(--border-warn);
 }
 
 .flag-warn {
@@ -1094,7 +1128,7 @@ table.data-table tbody tr.selected-row {
 .flag-info {
   color: var(--ink-accent);
   background: var(--bg-banner);
-  border-color: #bfd7f2;
+  border-color: var(--border-strong);
 }
 
 .wr-governance-box {
@@ -1153,11 +1187,11 @@ table.data-table tbody tr.selected-row {
 }
 
 .doc-list-item:hover {
-  background: #eef3fa;
+  background: var(--bg-hover);
 }
 
 .doc-list-item.active {
-  background: #e6effa;
+  background: var(--bg-selected);
 }
 
 .doc-list-item.active::before {
@@ -1246,7 +1280,7 @@ table.data-table tbody tr.selected-row {
 .docs-pdf-wrap {
   flex: 1;
   min-height: 0;
-  background: #e9edf3;
+  background: var(--bg-subtle);
 }
 
 .docs-pdf-frame {
@@ -1262,12 +1296,12 @@ table.data-table tbody tr.selected-row {
   overflow: auto;
   overscroll-behavior: contain;
   font-family: var(--font-mono);
-  font-size: 12.5px;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;
   color: var(--ink-primary);
-  background: #fbfcfd;
+  background: var(--bg-subtle);
 }
 
 .docs-empty {

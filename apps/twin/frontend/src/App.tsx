@@ -4,7 +4,6 @@ import { BaselineKpisView } from "./components/BaselineKpisView";
 import { ClustersCutLineView } from "./components/ClustersCutLineView";
 import { DebriefView } from "./components/DebriefView";
 import { ExploreBar, ExploreDrawer } from "./components/ExploreBar";
-import { GraphPanel } from "./components/GraphPanel";
 import { MappingTraceView } from "./components/MappingTraceView";
 import { MatchingLabView } from "./components/MatchingLabView";
 import { MatchReviewView } from "./components/MatchReviewView";
@@ -13,6 +12,11 @@ import { PlotPlanView } from "./components/PlotPlanView";
 import { RaiseChangeRequestModal } from "./components/RaiseChangeRequestModal";
 import { SupportingDocsDrawer } from "./components/SupportingDocsDrawer";
 import { TwinGuideModal } from "./components/TwinGuideModal";
+import { useSuiteTheme } from "./theme";
+
+const GraphPanel = React.lazy(() =>
+  import("./components/GraphPanel").then((m) => ({ default: m.GraphPanel })),
+);
 import type { NamedQueryId } from "./relateQueries";
 import type {
   ActiveTagOption,
@@ -48,18 +52,19 @@ const DEMO_ACCOUNTS = [
 ];
 
 const VIEW_TIPS: Record<TwinView, string> = {
-  plot: "Click any Unit 5A equipment tag on the 2D plot plan to inspect active turnaround scope, switch map layers (match status, clusters, cut line, post-freeze changes), or jump directly to its P&ID, Graph, or Supporting documents.",
-  pid: "Pan and zoom across the five interactive ISA 5.1 / DEXPI P&ID sheets, click equipment or select an isolation envelope (ENV-510-01 to ENV-510-06) to highlight its boundary valves, then open the full subgraph in Graph.",
-  graph: "Traverse the live Unit 5A knowledge graph locally in WebAssembly (Relate WASM). Pick an equipment tag, work request, or isolation envelope to inspect connected assets and boundary valves.",
-  trace: "Audit how a single free-text IMPACT Web request resolved through normalization, CMMS/TLM lookup, DEXPI graph verification, and AI decision scoring.",
-  review: "Confirm or override ambiguous AI tag proposals here (typical owner: Discipline Planner or TAR Manager; Admins can act directly in Admin All mode) to pass the 95% baseline readiness gate.",
-  lab: "Walk through the side-by-side Deterministic vs AI Decision featured pair and compare all three matching modes (Code only, Code then AI, AI on everything) across difficulty classes.",
-  clusters: "Inspect duplicate work requests across discipline teams, review shared scaffold/isolation/access clusters counted once, slide the budget cut line, and save DRB options.",
-  kpis: "Monitor frozen baseline readiness (95% match gate), track post-freeze scope growth in man-hours, and raise demo write-through change requests once the work list is frozen in IMPACT Web.",
-  debrief: "Review turnaround scope readiness, bundled vs missed shared costs, match quality progression, and saved DRB cut-line comparisons.",
+  plot: "Click any Unit 5A equipment item to view its active scope, switch map layers, or jump straight to its P&ID sheet, graph, or supporting documents.",
+  pid: "Pan and zoom across the five Unit 5A P&ID sheets. Click an equipment item or isolation envelope to highlight its boundary valves.",
+  graph: "Explore how work requests link to equipment, P&ID sheets, valves, and envelopes. Click any node to read its properties and open the source record.",
+  trace: "Follow all seven steps that turn one free-text work request into a verified equipment tag and plant location.",
+  review: "Confirm or override AI proposals and unmatched items here. Reaching 95% accepted matches passes the freeze readiness gate.",
+  lab: "Compare deterministic code rules against AI proposals across all 200 work requests, and test batched SideQuestions triage below.",
+  clusters: "Review duplicate jobs across teams, confirm shared blind, scaffold, and crane bundles, and slide the cut line to test budget options.",
+  kpis: "Track the frozen baseline, check the 95% tag-match gate, monitor post-freeze scope growth, and raise change requests.",
+  debrief: "Review exercise outcomes: match rate over time, bundled vs missed shared costs, saved cut lines, and post-freeze growth.",
 };
 
 export default function App() {
+  const [theme, toggleTheme] = useSuiteTheme();
   const [exercises, setExercises] = useState<ExerciseSummary[]>([]);
   const [exerciseId, setExerciseId] = useState<string>(() => {
     const params = new URLSearchParams(window.location.search);
@@ -553,7 +558,7 @@ export default function App() {
             >
               <rect x="2.5" y="4" width="5.5" height="12" rx="2.75" stroke="#ff4a1f" strokeWidth="1.7" />
               <rect x="12" y="2.5" width="5.5" height="15" rx="2.75" stroke="#ff4a1f" strokeWidth="1.7" />
-              <line x1="8" y1="10" x2="12" y2="10" stroke="#eff0f1" strokeWidth="1.5" />
+              <line x1="8" y1="10" x2="12" y2="10" stroke="currentColor" strokeWidth="1.5" />
             </svg>
             <span className="brand-wordmark">Unit 5A Twin</span>
           </a>
@@ -673,6 +678,15 @@ export default function App() {
             <a className="header-link home-nav-btn" href="/">
               Home
             </a>
+            <button
+              type="button"
+              className="btn-subtle theme-toggle-btn"
+              onClick={toggleTheme}
+              aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+              title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+            >
+              {theme === "dark" ? "Light mode" : "Dark mode"}
+            </button>
             {lastSyncShort && (
               <span className="sync-stamp" title={`Last synced at ${kpis?.last_synced_at}`}>
                 Synced {lastSyncShort}
@@ -841,60 +855,62 @@ export default function App() {
         )}
 
         {view === "graph" && (
-          <GraphPanel
-            exerciseId={exerciseId}
-            equipment={equipment}
-            envelopes={envelopes}
-            sheets={sheets}
-            scopeItems={scopeItems}
-            initialMode={graphMode}
-            originView={graphOrigin}
-            selectedTag={selectedTag}
-            selectedEnvelopeId={activeEnvelopeId ?? "ENV-510-02"}
-            selectedRequestId={selectedRequestId}
-            selectedSheet={activeSheet}
-            adhocCypher={adhocCypher}
-            adhocLoading={adhocLoading}
-            adhocError={exploreError}
-            onRunTextToCypher={(q) => {
-              setExploreQuery(q);
-              void handleAdhocAiExplore(q);
-            }}
-            onAdhocTagsFound={(tags) => {
-              setHighlightedTags(tags);
-              if (tags[0]) setSelectedTag(tags[0]);
-            }}
-            onSelectTag={setSelectedTag}
-            onSelectEnvelope={(envId) => setActiveEnvelopeId(envId)}
-            onSelectRequest={setSelectedRequestId}
-            onSelectSheet={setActiveSheet}
-            onNavigateToTrace={(reqId) => {
-              setSelectedRequestId(reqId);
-              setView("trace");
-            }}
-            onNavigateToPlot={(tag) => {
-              setSelectedTag(tag);
-              setHighlightedTags([tag]);
-              setView("plot");
-            }}
-            onNavigateToPid={(sheetNo, tag) => {
-              setActiveSheet(sheetNo);
-              if (tag) {
+          <React.Suspense fallback={<div className="surface-panel">Loading plant graph workspace...</div>}>
+            <GraphPanel
+              exerciseId={exerciseId}
+              equipment={equipment}
+              envelopes={envelopes}
+              sheets={sheets}
+              scopeItems={scopeItems}
+              initialMode={graphMode}
+              originView={graphOrigin}
+              selectedTag={selectedTag}
+              selectedEnvelopeId={activeEnvelopeId ?? "ENV-510-02"}
+              selectedRequestId={selectedRequestId}
+              selectedSheet={activeSheet}
+              adhocCypher={adhocCypher}
+              adhocLoading={adhocLoading}
+              adhocError={exploreError}
+              onRunTextToCypher={(q) => {
+                setExploreQuery(q);
+                void handleAdhocAiExplore(q);
+              }}
+              onAdhocTagsFound={(tags) => {
+                setHighlightedTags(tags);
+                if (tags[0]) setSelectedTag(tags[0]);
+              }}
+              onSelectTag={setSelectedTag}
+              onSelectEnvelope={(envId) => setActiveEnvelopeId(envId)}
+              onSelectRequest={setSelectedRequestId}
+              onSelectSheet={setActiveSheet}
+              onNavigateToTrace={(reqId) => {
+                setSelectedRequestId(reqId);
+                setView("trace");
+              }}
+              onNavigateToPlot={(tag) => {
                 setSelectedTag(tag);
                 setHighlightedTags([tag]);
-              }
-              setView("pid");
-            }}
-            onNavigateToClusters={() => {
-              setView("clusters");
-            }}
-            onOpenDocuments={(docId?: string) => {
-              setDocsInitTag("");
-              setDocsInitReqId("");
-              setDocsInitDocId(docId ?? "");
-              setDocsOpen(true);
-            }}
-          />
+                setView("plot");
+              }}
+              onNavigateToPid={(sheetNo, tag) => {
+                setActiveSheet(sheetNo);
+                if (tag) {
+                  setSelectedTag(tag);
+                  setHighlightedTags([tag]);
+                }
+                setView("pid");
+              }}
+              onNavigateToClusters={() => {
+                setView("clusters");
+              }}
+              onOpenDocuments={(docId?: string) => {
+                setDocsInitTag("");
+                setDocsInitReqId("");
+                setDocsInitDocId(docId ?? "");
+                setDocsOpen(true);
+              }}
+            />
+          </React.Suspense>
         )}
 
         {view === "trace" && (

@@ -109,7 +109,7 @@ export const MatchReviewView: React.FC<MatchReviewViewProps> = ({
         <div>
           <h1 className="view-title">Match review queue</h1>
           <p className="view-subtitle">
-            Every AI proposal and ambiguous work request waits here for planner verification. Accepting or assigning tags updates the live match rate against the 95% readiness gate.
+            Review AI tag proposals and unmatched work requests here. Every confirmation updates your live match rate toward the 95% freeze readiness gate.
           </p>
         </div>
         {!canReview && authMode === "local" && (

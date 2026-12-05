@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { twinApi } from "../api";
+import { formatAccuracyDelta, formatBrierDelta } from "../classification";
 import type {
   SideQuestionsBreakdownItem,
   SideQuestionsEvalResponse,
@@ -138,9 +139,11 @@ export const SideQuestionsPanel: React.FC<SideQuestionsPanelProps> = ({ exercise
 
   const direct = task.test_metrics.direct;
   const sq = task.test_metrics.side_questions;
-  const accDelta = (sq.accuracy - direct.accuracy) * 100;
-  const brierDelta = direct.brier_score - sq.brier_score;
-  const totalBench = Object.values(summary.benchmark_counts ?? {}).reduce((acc, c) => acc + (c.total ?? 0), 0);
+  const accDeltaLabel = formatAccuracyDelta(sq.accuracy, direct.accuracy);
+  const brierDeltaLabel = formatBrierDelta(direct.brier_score, sq.brier_score);
+  const totalTrain = Object.values(summary.benchmark_counts ?? {}).reduce((acc, c) => acc + (c.train ?? 0), 0);
+  const totalVal = Object.values(summary.benchmark_counts ?? {}).reduce((acc, c) => acc + (c.val ?? 0), 0);
+  const totalTest = Object.values(summary.benchmark_counts ?? {}).reduce((acc, c) => acc + (c.test ?? 0), 0);
 
   const activeBreakdown: SideQuestionsBreakdownItem[] = evalResult?.breakdown ?? selectedTrace?.breakdown ?? [];
 
@@ -149,10 +152,10 @@ export const SideQuestionsPanel: React.FC<SideQuestionsPanelProps> = ({ exercise
       <div className="sq-studio-head">
         <div>
           <h2 className="panel-heading" style={{ marginBottom: "0.2rem" }}>
-            SideQuestions triage studio: batched multi-question calibration
+            SideQuestions triage studio
           </h2>
           <p className="view-subtitle" style={{ margin: 0 }}>
-            Evaluates one base question plus learned binary yes/no side questions in a single batched AI decision call, then combines probabilities with an L2 logistic combiner trained on {totalBench} synthetic Unit 5A cases (40 train / 40 val / 40 held-out test per task).
+            Double-checks risky triage calls by asking the AI a short yes/no checklist in one request. Fit on {totalTrain}, tuned on {totalVal}, and tested on {totalTest} held-out Unit 5A cases.
           </p>
         </div>
 
@@ -185,7 +188,7 @@ export const SideQuestionsPanel: React.FC<SideQuestionsPanelProps> = ({ exercise
             <span className="sq-kpi-vs">vs {pct(direct.accuracy)} direct</span>
           </div>
           <div className="sq-kpi-sub">
-            {accDelta > 0 ? `+${accDelta.toFixed(1)} pp` : "Parity"} · {task.test_metrics.flips_to_correct} fixed / {task.test_metrics.flips_to_wrong} regressed
+            {accDeltaLabel} · {task.test_metrics.flips_to_correct} fixed / {task.test_metrics.flips_to_wrong} regressed
           </div>
         </div>
 
@@ -207,7 +210,7 @@ export const SideQuestionsPanel: React.FC<SideQuestionsPanelProps> = ({ exercise
             <span className="sq-kpi-vs">vs {direct.brier_score.toFixed(3)} direct</span>
           </div>
           <div className="sq-kpi-sub">
-            Lower is better ({brierDelta > 0 ? `${brierDelta.toFixed(3)} tighter` : "already calibrated"})
+            Lower is better ({brierDeltaLabel})
           </div>
         </div>
 

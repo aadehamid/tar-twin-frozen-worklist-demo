@@ -57,7 +57,7 @@ export const WorkflowGuideModal: React.FC<WorkflowGuideModalProps> = ({
       title: "Challenge, approve at DRB, and Freeze the Work List",
       owner: "TAR Manager / DRB",
       detail:
-        "In IMPACT Web Review queue, record Fit-to-Frame, Challenge, and final DRB decisions (or click Simulate DRB review for a fast walkthrough), then click Freeze work list to lock the immutable baseline snapshot.",
+        "In IMPACT Web Review queue, record Fit-to-Frame, Challenge, and final DRB decisions (or click Simulate DRB accept all for a fast walkthrough), then click Freeze work list to lock the immutable baseline snapshot.",
       cta: onJumpTab
         ? {
             label: "Open Review queue",

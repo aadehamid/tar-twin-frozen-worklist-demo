@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import {
   buildImpactWebRequestUrl,
   countByOrigin,
+  formatScopeTargetLabel,
   getScopeClassification,
   getScopeOrigin,
   type ClassificationFilter,
@@ -74,7 +75,7 @@ export const MappingTraceView: React.FC<MappingTraceViewProps> = ({
         <div>
           <h1 className="view-title">Mapping trace</h1>
           <p className="view-subtitle">
-            Seven-step audit trail showing how an IMPACT Web free-text work request resolves to Unit 5A equipment, P&amp;ID sheet, plot position, and isolation envelope.
+            Follow each step that turns a free-text work request into a Unit 5A equipment tag, P&amp;ID sheet, plot location, and isolation envelope.
           </p>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
@@ -100,7 +101,7 @@ export const MappingTraceView: React.FC<MappingTraceViewProps> = ({
                 const sb = getScopeClassification(s);
                 return (
                   <option key={s.request_id} value={s.request_id}>
-                    [{sb.shortLabel}] {s.request_id} ({s.resolved_tag ?? s.proposal?.tag ?? "unmatched"}) - {s.title.slice(0, 36)}
+                    [{sb.shortLabel}] {s.request_id} ({formatScopeTargetLabel(s)}) - {s.title.slice(0, 36)}
                   </option>
                 );
               })
@@ -374,7 +375,7 @@ export const MappingTraceView: React.FC<MappingTraceViewProps> = ({
                     </div>
                   )}
                   {ai.ai_reason && (
-                    <div style={{ marginTop: "0.25rem", color: "#fde68a" }}>
+                    <div style={{ marginTop: "0.25rem", color: "var(--accent-ai)" }}>
                       {ai.ai_reason_label ?? "AI summary of selected facts"}: {ai.ai_reason}
                     </div>
                   )}
