@@ -9,8 +9,9 @@ if ! command -v node >/dev/null 2>&1; then
   exit 1
 fi
 NODE_MAJOR=$(node -p "process.versions.node.split('.')[0]" 2>/dev/null || echo 0)
-if [ "$NODE_MAJOR" -lt 22 ]; then
-  echo "Error: Node 22+ is required for scripts/check.sh (found $(node -v))." >&2
+NODE_MINOR=$(node -p "process.versions.node.split('.')[1]" 2>/dev/null || echo 0)
+if [ "$NODE_MAJOR" -lt 22 ] || { [ "$NODE_MAJOR" -eq 22 ] && [ "$NODE_MINOR" -lt 6 ]; }; then
+  echo "Error: Node 22.6+ is required for scripts/check.sh (found $(node -v))." >&2
   exit 1
 fi
 

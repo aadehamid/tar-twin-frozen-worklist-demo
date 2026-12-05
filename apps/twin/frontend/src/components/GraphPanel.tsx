@@ -1820,6 +1820,7 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
                   }}
                   style={{ width: "100%" }}
                 >
+                  {!clickedNode && <option value="">Select a node on canvas...</option>}
                   {sortedViewNodes.map((n) => {
                     const kindLabel = NODE_STYLE[n.kind]?.label ?? n.kind;
                     return (
