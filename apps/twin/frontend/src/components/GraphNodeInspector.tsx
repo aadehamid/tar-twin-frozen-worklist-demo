@@ -137,8 +137,11 @@ export const GraphNodeInspector: React.FC<NodeInspectorProps> = ({
     rows.push({ label: "Status", value: scopeItem.status.replace(/_/g, " ") });
     rows.push({
       label: "Target asset",
-      value: scopeItem.resolved_tag ?? scopeItem.proposal?.tag ?? "Unresolved",
-      mono: true,
+      value:
+        scopeItem.match_status === "rejected"
+          ? "Rejected"
+          : (scopeItem.resolved_tag ?? scopeItem.proposal?.tag ?? "Unresolved"),
+      mono: scopeItem.match_status !== "rejected",
     });
     rows.push({ label: "Area and team", value: `${scopeItem.area} · ${scopeItem.source_group.replace(/_/g, " ")}` });
     rows.push({ label: "Driver", value: `${scopeItem.driver} · RIPT ${scopeItem.ript_score}` });

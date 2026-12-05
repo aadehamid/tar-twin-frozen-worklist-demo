@@ -4,6 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Unit 5A Frozen Work List Demo | Pearland Refinery A</title>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem("tar5a_theme");
+          document.documentElement.dataset.theme = t === "light" || t === "dark" ? t : "dark";
+        } catch (e) {
+          document.documentElement.dataset.theme = "dark";
+        }
+      })();
+    </script>
     <style>
       @font-face {
         font-family: "Hanken Grotesk";
@@ -17,6 +27,13 @@
         --bg: #18191b;
         --surface: #222427;
         --surface-hi: #2b2e33;
+        --surface-deep: #121316;
+        --surface-card: #141518;
+        --surface-hover: #272a2f;
+        --stage-f1: #1e2024;
+        --stage-f2: #292c32;
+        --stage-card-bg: #141518;
+        --border-line: #d5d8dd;
         --ink: #eff0f1;
         --muted: #b4b7be;
         --accent: #ff4a1f;
@@ -45,6 +62,64 @@
         --gutter: 48px;
         --maxw: 1344px;
         --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      :root[data-theme="light"] {
+        --bg: #eff0f1;
+        --surface: #ffffff;
+        --surface-hi: #e5e8ee;
+        --surface-deep: #dfe3ea;
+        --surface-card: #f7f8fa;
+        --surface-hover: #eef1f6;
+        --stage-f1: #e4e8ee;
+        --stage-f2: #ebeef3;
+        --stage-card-bg: #ffffff;
+        --border-line: #cfd4dd;
+        --ink: #18191b;
+        --muted: #454a54;
+        --accent: #d93b14;
+        --accent-hover: #b82f0e;
+        --accent-ink: #ffffff;
+        --field-1: #ffffff;
+        --field-1-ink: #18191b;
+        --field-1-muted: #454a54;
+        --field-2: #f4f6f9;
+        --ui-code: #0369a1;
+        --ui-amber: #b45309;
+        --ui-ok: #047857;
+        --ui-danger: #b91c1c;
+      }
+
+      :root[data-theme="light"] .site-header {
+        background: rgba(255, 255, 255, 0.94);
+        border-bottom: 1px solid #d4d8e0;
+      }
+
+      :root[data-theme="light"] .hero-fragment,
+      :root[data-theme="light"] .stage-card,
+      :root[data-theme="light"] .shot-stage,
+      :root[data-theme="light"] .slider-control,
+      :root[data-theme="light"] .btn-ghost {
+        border: 1px solid #d4d8e0;
+      }
+
+      :root[data-theme="light"] .end-row {
+        border-color: #d4d8e0;
+      }
+
+      .theme-toggle {
+        background: transparent;
+        color: var(--ink);
+        border: 1px solid rgba(128, 134, 146, 0.45);
+        border-radius: var(--radius);
+        padding: 7px 12px;
+        font-size: var(--sz-small);
+        font-weight: 500;
+        line-height: 1.2;
+      }
+
+      .theme-toggle:hover {
+        border-color: var(--accent);
       }
 
       *, *::before, *::after {
@@ -247,7 +322,7 @@
         justify-content: space-between;
         gap: 0.75rem;
         padding: 0.85rem 1.05rem;
-        background: #121316;
+        background: var(--surface-deep);
         flex-wrap: wrap;
       }
 
@@ -291,7 +366,7 @@
         display: flex;
         flex-direction: column;
         gap: 2px;
-        background: #121316;
+        background: var(--surface-deep);
         padding: 2px 0;
       }
 
@@ -310,7 +385,7 @@
       }
 
       .frag-row:hover {
-        background: #272a2f;
+        background: var(--surface-hover);
       }
 
       .frag-row[aria-selected="true"] {
@@ -349,7 +424,7 @@
 
       .frag-detail {
         padding: 1.05rem;
-        background: #141518;
+        background: var(--surface-card);
         font-size: var(--sz-body);
         line-height: 1.5;
         color: var(--ink);
@@ -631,13 +706,13 @@
         gap: 2rem;
       }
 
-      .stage-field.f1 { background: #1e2024; color: var(--ink); }
-      .stage-field.f2 { background: #292c32; color: var(--ink); }
+      .stage-field.f1 { background: var(--stage-f1); color: var(--ink); }
+      .stage-field.f2 { background: var(--stage-f2); color: var(--ink); }
       .stage-field.f3 { background: var(--field-2); color: var(--field-1-ink); }
       .stage-field.f4 { background: var(--field-1); color: var(--field-1-ink); }
 
       .stage-card {
-        background: #141518;
+        background: var(--stage-card-bg);
         color: var(--ink);
         border-radius: var(--radius);
         padding: 1.1rem 1.15rem;
@@ -1008,7 +1083,7 @@
           <svg width="22" height="22" viewBox="0 0 20 20" fill="none" aria-hidden="true">
             <rect x="2.5" y="4" width="5.5" height="12" rx="2.75" stroke="#ff4a1f" stroke-width="1.7" />
             <rect x="12" y="2.5" width="5.5" height="15" rx="2.75" stroke="#ff4a1f" stroke-width="1.7" />
-            <line x1="8" y1="10" x2="12" y2="10" stroke="#eff0f1" stroke-width="1.5" />
+            <line x1="8" y1="10" x2="12" y2="10" stroke="currentColor" stroke-width="1.5" />
           </svg>
           <span>Pearland Refinery A · Unit 5A</span>
         </a>
@@ -1017,6 +1092,7 @@
           <a href="/walkthrough.html">Walkthrough</a>
           <a href="/workbook.html">Workbook</a>
           <a href="/runbook.html">Runbook</a>
+          <button type="button" class="theme-toggle" id="suite-theme-toggle" aria-label="Toggle light and dark theme">Light mode</button>
           <a class="nav-cta" href="/twin/">Open Digital Twin</a>
         </nav>
       </div>
@@ -1028,7 +1104,7 @@
           <div>
             <h1 data-reveal>Unit 5A frozen work list</h1>
             <p class="hero-lead" data-reveal>
-              A synthetic diesel hydrotreater turnaround pairing IMPACT Web as system of record with a spatial, graph-backed Digital Twin for scope preparation and freeze governance.
+              Prepare, review, and freeze a Unit 5A turnaround work list. IMPACT Web holds the official work requests, while Digital Twin maps them onto the plot plan, P&amp;ID sheets, and plant graph.
             </p>
             <div class="hero-actions" data-reveal>
               <a class="btn-primary" href="/twin/">Open Digital Twin</a>
@@ -1094,13 +1170,13 @@
           <div class="intro-copy">
             <h2 class="sec-heading" data-reveal>Built on a closed refinery world model</h2>
             <p class="intro-lead" data-reveal>
-              Pearland Petroleum Corporation (PPC) Refinery A Unit 5A Diesel Hydrotreater Turnaround is an executable synthetic refinery world model where drawings, blind lists, emails, and work requests stay consistent under layered verification.
+              Pearland Petroleum Corporation (PPC) Refinery A Unit 5A Diesel Hydrotreater Turnaround is a synthetic refinery world model. Drawings, blind lists, emails, and work requests stay consistent under layered verification.
             </p>
             <p data-reveal>
-              With Unit 5A running at 42,000 BPSD against its 60,000 BPSD nameplate and reactor WABT approaching its 385.0 C end-of-run limit, Refinery A is preparing a 28-day, $22M turnaround. Its 6 discipline teams submitted 200 work requests in free text inside IMPACT Web, bringing shorthand nicknames, cross-discipline duplicates, shared setups, and neighboring-unit traps from Units 4A, 4B, and 5C.
+              Unit 5A now runs at 42,000 BPSD against its 60,000 BPSD nameplate, and reactor WABT nears its 385.0 C end-of-run limit. Refinery A is preparing a 28-day, $22M turnaround. Its 6 discipline teams entered 200 work requests in free text inside IMPACT Web, complete with nicknames, cross-discipline duplicates, shared setups, and wrong-unit traps from Units 4A, 4B, and 5C.
             </p>
             <p data-reveal>
-              IMPACT Web stays the governance system of record for intake, challenge, DRB decisions, and freeze lock. The Digital Twin maps every job onto the 2D plot plan, five ISA 5.1 P&amp;IDs, and an in-browser Relate WASM graph so planners see shared isolation and scaffold setups before committing the frozen baseline.
+              IMPACT Web stays the system of record for intake, challenge, DRB decisions, and freeze lock. The Digital Twin maps each job onto the 2D plot plan, five ISA 5.1 P&amp;IDs, and an in-browser Relate WASM graph. Planners see shared isolation and scaffold setups before they freeze the baseline.
             </p>
             <a class="intro-link" href="/walkthrough.html" data-reveal>Read the full system walkthrough -&gt;</a>
           </div>
@@ -1532,6 +1608,29 @@
           }, { threshold: 0.08 });
           revealEls.forEach(function (el) { io.observe(el); });
         }
+        var btn = document.getElementById("suite-theme-toggle");
+        function syncThemeBtn() {
+          var cur = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+          if (btn) {
+            btn.textContent = cur === "dark" ? "Light mode" : "Dark mode";
+            btn.setAttribute("aria-label", cur === "dark" ? "Switch to light mode" : "Switch to dark mode");
+          }
+        }
+        if (btn) {
+          btn.addEventListener("click", function () {
+            var next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+            document.documentElement.dataset.theme = next;
+            try { localStorage.setItem("tar5a_theme", next); } catch (e) {}
+            syncThemeBtn();
+          });
+        }
+        window.addEventListener("storage", function (ev) {
+          if (ev.key === "tar5a_theme" && (ev.newValue === "light" || ev.newValue === "dark")) {
+            document.documentElement.dataset.theme = ev.newValue;
+            syncThemeBtn();
+          }
+        });
+        syncThemeBtn();
       })();
     </script>
   </body>

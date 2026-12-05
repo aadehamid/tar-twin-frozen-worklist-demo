@@ -96,7 +96,7 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
         <div>
           <h1 className="view-title">Clusters and cut line</h1>
           <p className="view-subtitle">
-            Isolation, scaffold, and crane-access bundles are computed from DEXPI isolation envelopes and 2D plot-plan positions, with each shared setup counted once per active bundle. Slide the target to preview scope ranking and review duplicates before DRB freeze.
+            Group jobs that share blinds, scaffolding, or crane setups so you pay for each setup once. Adjust the budget or hours target to test what stays above the cut line.
           </p>
         </div>
         <button type="button" className="btn-primary" onClick={onColorCutLineOnPlot}>
@@ -297,15 +297,15 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
                   const over = hrs > cap;
                   const near = pct >= 85;
                   return (
-                    <div key={craft} style={{ padding: "0.55rem 0.65rem", borderRadius: 4, border: `1px solid ${over ? "#f87171" : near ? "#f59e0b" : "var(--border-subtle)"}` }}>
+                    <div key={craft} style={{ padding: "0.55rem 0.65rem", borderRadius: 4, border: `1px solid ${over ? "var(--accent-danger)" : near ? "var(--accent-ai)" : "var(--border-subtle)"}` }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "0.5rem", flexWrap: "wrap", fontSize: "var(--text-xs)", marginBottom: 6 }}>
                         <span style={{ textTransform: "capitalize", fontWeight: 500 }}>{craft.replace(/_/g, " ")}</span>
-                        <span className="mono" style={{ color: over ? "#f87171" : near ? "#f59e0b" : "var(--ink-secondary)", whiteSpace: "nowrap" }}>
+                        <span className="mono" style={{ color: over ? "var(--accent-danger)" : near ? "var(--accent-ai)" : "var(--ink-secondary)", whiteSpace: "nowrap" }}>
                           {hrs.toLocaleString()} / {cap.toLocaleString()} h ({pct}%)
                         </span>
                       </div>
-                      <div style={{ height: 6, borderRadius: 3, background: "rgba(255,255,255,0.08)", overflow: "hidden" }}>
-                        <div style={{ width: `${Math.min(100, pct)}%`, height: "100%", background: over ? "#f87171" : near ? "#f59e0b" : "#34d399" }} />
+                      <div style={{ height: 6, borderRadius: 3, background: "var(--bg-inset)", overflow: "hidden" }}>
+                        <div style={{ width: `${Math.min(100, pct)}%`, height: "100%", background: over ? "var(--accent-danger)" : near ? "var(--accent-ai)" : "var(--accent-ok)" }} />
                       </div>
                     </div>
                   );

@@ -149,10 +149,10 @@ export const SideQuestionsPanel: React.FC<SideQuestionsPanelProps> = ({ exercise
       <div className="sq-studio-head">
         <div>
           <h2 className="panel-heading" style={{ marginBottom: "0.2rem" }}>
-            SideQuestions triage studio: batched multi-question calibration
+            SideQuestions triage studio
           </h2>
           <p className="view-subtitle" style={{ margin: 0 }}>
-            Evaluates one base question plus learned binary yes/no side questions in a single batched AI decision call, then combines probabilities with an L2 logistic combiner trained on {totalBench} synthetic Unit 5A cases (40 train / 40 val / 40 held-out test per task).
+            Double-checks risky triage calls by asking the AI a short yes/no checklist in one request. Trained and tested on {totalBench} Unit 5A cases.
           </p>
         </div>
 
@@ -185,7 +185,7 @@ export const SideQuestionsPanel: React.FC<SideQuestionsPanelProps> = ({ exercise
             <span className="sq-kpi-vs">vs {pct(direct.accuracy)} direct</span>
           </div>
           <div className="sq-kpi-sub">
-            {accDelta > 0 ? `+${accDelta.toFixed(1)} pp` : "Parity"} · {task.test_metrics.flips_to_correct} fixed / {task.test_metrics.flips_to_wrong} regressed
+            {accDelta > 0.05 ? `+${accDelta.toFixed(1)} pp` : accDelta < -0.05 ? `${accDelta.toFixed(1)} pp` : "Parity"} · {task.test_metrics.flips_to_correct} fixed / {task.test_metrics.flips_to_wrong} regressed
           </div>
         </div>
 
@@ -207,7 +207,7 @@ export const SideQuestionsPanel: React.FC<SideQuestionsPanelProps> = ({ exercise
             <span className="sq-kpi-vs">vs {direct.brier_score.toFixed(3)} direct</span>
           </div>
           <div className="sq-kpi-sub">
-            Lower is better ({brierDelta > 0 ? `${brierDelta.toFixed(3)} tighter` : "already calibrated"})
+            Lower is better ({brierDelta > 0.0005 ? `${brierDelta.toFixed(3)} tighter` : brierDelta < -0.0005 ? `${Math.abs(brierDelta).toFixed(3)} wider` : "already calibrated"})
           </div>
         </div>
 

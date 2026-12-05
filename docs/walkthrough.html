@@ -4,6 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>System Walkthrough Guide: Unit 5A 3.1 Frozen Work List</title>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem("tar5a_theme");
+          document.documentElement.dataset.theme = t === "light" || t === "dark" ? t : "dark";
+        } catch (e) {
+          document.documentElement.dataset.theme = "dark";
+        }
+      })();
+    </script>
     <style>
       @font-face {
         font-family: "Hanken Grotesk";
@@ -55,6 +65,46 @@
         --text-sm: 0.875rem;
         --radius: 4px;
         --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --bg: #18191b;
+        --surface: #202226;
+        --surface-alt: #272a30;
+        --surface-soft: #1a1c20;
+        --border: #2f333c;
+        --border-strong: #464c59;
+        --ink: #f2f3f5;
+        --muted: #c4c8d0;
+        --accent: #ff6b45;
+        --accent-hover: #ff8566;
+        --accent-tint: rgba(255, 74, 31, 0.14);
+        --ok-ink: #34d399;
+        --ok-bg: rgba(52, 211, 153, 0.14);
+        --ok-border: rgba(52, 211, 153, 0.35);
+        --preview-ink: #60a5fa;
+        --preview-bg: rgba(96, 165, 250, 0.14);
+        --preview-border: rgba(96, 165, 250, 0.35);
+        --warn-ink: #fbbf24;
+        --warn-bg: rgba(245, 158, 11, 0.14);
+        --warn-border: rgba(245, 158, 11, 0.35);
+        --code-bg: #131417;
+        --code-head: #1b1d22;
+        --code-ink: #eff0f1;
+      }
+
+      @media print {
+        :root, :root[data-theme="dark"] {
+          --bg: #ffffff;
+          --surface: #ffffff;
+          --surface-alt: #f3f4f6;
+          --surface-soft: #f8f9fa;
+          --border: #d0d4db;
+          --border-strong: #adb3be;
+          --ink: #18191b;
+          --muted: #464a52;
+        }
       }
 
       *, *::before, *::after { box-sizing: border-box; }
@@ -317,7 +367,7 @@
       }
       table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
       th, td { text-align: left; padding: 0.78rem 0.95rem; border-bottom: 1px solid var(--border); vertical-align: top; }
-      thead th { background: #e6e8eb; font-weight: 600; color: var(--ink); border-bottom: 2px solid var(--border-strong); }
+      thead th { background: var(--surface-alt); font-weight: 600; color: var(--ink); border-bottom: 2px solid var(--border-strong); }
       tbody tr:hover { background: var(--surface-soft); }
       tbody tr:last-child td { border-bottom: none; }
       tr.is-hidden { display: none; }
@@ -417,6 +467,7 @@
           <a class="current" href="/walkthrough.html" aria-current="page">Walkthrough Guide</a>
           <a href="/workbook.html">Workbook</a>
           <a href="/runbook.html">Operator Runbook</a>
+          <button type="button" class="print-btn" id="suite-theme-toggle" aria-label="Toggle light and dark theme">Light mode</button>
           <button type="button" class="print-btn" onclick="window.print()">Print / PDF</button>
         </nav>
       </div>
@@ -446,7 +497,7 @@
         <header class="doc-header">
           <h1>System Walkthrough Guide</h1>
           <p class="doc-summary">
-            A plain-language tour of every screen, tab, drawer, and click path in the Unit 5A 3.1 Frozen Work List demo (<code>TAR-5A-2028</code>, synthetic Pearland Petroleum Corporation Refinery A), mapped directly to Workshop 3.1 pain points and System Inventory requirements.
+            A plain-language tour of every screen and workflow in the Unit 5A Frozen Work List demo (<code>TAR-5A-2028</code>, Pearland Refinery A).
           </p>
           <div class="controls-bar">
             <input
@@ -912,6 +963,29 @@
           );
           chapters.forEach(function (c) { observer.observe(c); });
         }
+        var tBtn = document.getElementById("suite-theme-toggle");
+        function syncThemeBtn() {
+          var cur = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+          if (tBtn) {
+            tBtn.textContent = cur === "dark" ? "Light mode" : "Dark mode";
+            tBtn.setAttribute("aria-label", cur === "dark" ? "Switch to light mode" : "Switch to dark mode");
+          }
+        }
+        if (tBtn) {
+          tBtn.addEventListener("click", function () {
+            var next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+            document.documentElement.dataset.theme = next;
+            try { localStorage.setItem("tar5a_theme", next); } catch (e) {}
+            syncThemeBtn();
+          });
+        }
+        window.addEventListener("storage", function (ev) {
+          if (ev.key === "tar5a_theme" && (ev.newValue === "light" || ev.newValue === "dark")) {
+            document.documentElement.dataset.theme = ev.newValue;
+            syncThemeBtn();
+          }
+        });
+        syncThemeBtn();
       })();
     </script>
   </body>

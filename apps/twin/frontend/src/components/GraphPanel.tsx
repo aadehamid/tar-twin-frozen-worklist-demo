@@ -1256,7 +1256,7 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
         <div>
           <h1 className="view-title">In-browser plant graph (Neo4j NVL)</h1>
           <p className="view-subtitle">
-            Relate WASM running locally in a dedicated Web Worker with Neo4j Visualization Library circle nodes. Neo4j remains the master store.
+            Explore how work requests connect to equipment, P&amp;ID sheets, valves, and isolation envelopes. Click any node to read its properties and open the source record.
           </p>
         </div>
         <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
@@ -1342,10 +1342,10 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
 
       {/* Instant deterministic "What you are seeing" banner + optional cached AI explanation */}
       {explain && (
-        <section className="surface-panel" style={{ marginBottom: "0.9rem", borderLeft: "3px solid #38bdf8" }}>
+        <section className="surface-panel" style={{ marginBottom: "0.9rem", borderLeft: "3px solid var(--accent-code)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.75rem", flexWrap: "wrap" }}>
             <div style={{ flex: 1, minWidth: 260 }}>
-              <div style={{ fontSize: "var(--text-xs)", color: "#38bdf8", fontWeight: 600, marginBottom: 4 }}>
+              <div style={{ fontSize: "var(--text-xs)", color: "var(--accent-code)", fontWeight: 600, marginBottom: 4 }}>
                 What you are seeing · {explain.origin_label}
               </div>
               <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ink-primary)", lineHeight: 1.45 }}>
@@ -1443,7 +1443,7 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
       )}
 
       {adhocOutput && (
-        <section className="surface-panel" style={{ marginBottom: "0.9rem", borderLeft: "3px solid #34d399" }}>
+        <section className="surface-panel" style={{ marginBottom: "0.9rem", borderLeft: "3px solid var(--accent-ok)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", marginBottom: "0.5rem" }}>
             <div>
               <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
@@ -1459,7 +1459,7 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
                         : "Local Text-to-Cypher"
                       : "Text-to-Cypher"}
                 </span>
-                <span className="pill" style={{ fontSize: "var(--text-xs)", borderColor: "#34d399", color: "#34d399" }}>
+                <span className="pill" style={{ fontSize: "var(--text-xs)", borderColor: "var(--accent-ok)", color: "var(--accent-ok)" }}>
                   Read-only syntax checked
                 </span>
               </div>
@@ -1607,7 +1607,7 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
                 position: "fixed",
                 inset: 0,
                 zIndex: 900,
-                background: "#141518",
+                background: "var(--bg-canvas)",
                 padding: "1rem",
                 display: "flex",
                 flexDirection: "column",
@@ -1678,7 +1678,7 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
               Drag nodes · Drag background to pan · Scroll or pinch to zoom · Double-click or double-tap a node to expand neighbors
             </span>
             {expandStatus && (
-              <span style={{ color: "#34d399", fontWeight: 500 }} role="status" aria-live="polite">
+              <span style={{ color: "var(--accent-ok)", fontWeight: 500 }} role="status" aria-live="polite">
                 {expandStatus}
               </span>
             )}

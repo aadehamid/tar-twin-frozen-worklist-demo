@@ -4,6 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Operator runbook: Unit 5A 3.1 Frozen Work List demo</title>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem("tar5a_theme");
+          document.documentElement.dataset.theme = t === "light" || t === "dark" ? t : "dark";
+        } catch (e) {
+          document.documentElement.dataset.theme = "dark";
+        }
+      })();
+    </script>
     <style>
       @font-face {
         font-family: "Hanken Grotesk";
@@ -50,6 +60,41 @@
         --text-sm: 0.875rem;
         --radius: 4px;
         --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --bg: #18191b;
+        --surface: #202226;
+        --surface-alt: #272a30;
+        --surface-soft: #1a1c20;
+        --border: #2f333c;
+        --border-strong: #464c59;
+        --ink: #f2f3f5;
+        --muted: #c4c8d0;
+        --accent: #ff6b45;
+        --accent-hover: #ff8566;
+        --accent-tint: rgba(255, 74, 31, 0.14);
+        --warn-ink: #fbbf24;
+        --warn-bg: rgba(245, 158, 11, 0.14);
+        --warn-border: rgba(245, 158, 11, 0.35);
+        --code-bg: #131417;
+        --code-head: #1b1d22;
+        --code-ink: #eff0f1;
+        --code-border: #2d3037;
+      }
+
+      @media print {
+        :root, :root[data-theme="dark"] {
+          --bg: #ffffff;
+          --surface: #ffffff;
+          --surface-alt: #f3f4f6;
+          --surface-soft: #f8f9fa;
+          --border: #d0d4db;
+          --border-strong: #adb3be;
+          --ink: #18191b;
+          --muted: #464a52;
+        }
       }
 
       *,
@@ -551,7 +596,7 @@
       }
 
       thead th {
-        background: #e6e8eb;
+        background: var(--surface-alt);
         font-weight: 600;
         color: var(--ink);
         border-bottom: 2px solid var(--border-strong);
@@ -812,6 +857,7 @@
           <a class="hide-xs" href="/walkthrough.html">Walkthrough Guide</a>
           <a class="hide-xs" href="/workbook.html">Workbook</a>
           <a class="current" href="/runbook.html" aria-current="page">Operator Runbook</a>
+          <button type="button" class="print-btn" id="suite-theme-toggle" aria-label="Toggle light and dark theme">Light mode</button>
           <button type="button" class="print-btn" id="print-btn">Print / PDF</button>
         </nav>
       </div>
@@ -1691,6 +1737,29 @@ ENV_FILE=.env.local bash scripts/restore.sh ./backups/&lt;timestamp&gt;</code></
             observer.observe(sec);
           });
         }
+        var tBtn = document.getElementById("suite-theme-toggle");
+        function syncThemeBtn() {
+          var cur = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+          if (tBtn) {
+            tBtn.textContent = cur === "dark" ? "Light mode" : "Dark mode";
+            tBtn.setAttribute("aria-label", cur === "dark" ? "Switch to light mode" : "Switch to dark mode");
+          }
+        }
+        if (tBtn) {
+          tBtn.addEventListener("click", function () {
+            var next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+            document.documentElement.dataset.theme = next;
+            try { localStorage.setItem("tar5a_theme", next); } catch (e) {}
+            syncThemeBtn();
+          });
+        }
+        window.addEventListener("storage", function (ev) {
+          if (ev.key === "tar5a_theme" && (ev.newValue === "light" || ev.newValue === "dark")) {
+            document.documentElement.dataset.theme = ev.newValue;
+            syncThemeBtn();
+          }
+        });
+        syncThemeBtn();
       })();
     </script>
   </body>
