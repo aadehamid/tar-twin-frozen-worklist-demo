@@ -245,3 +245,27 @@ def test_ppc_ot_instrument_tags_match_exact_and_parse_in_explorer() -> None:
         assert res["match_status"] == "accepted", res
         assert res["match_method"] == "exact", res
         assert res["resolved_tag"] == tag, res
+
+
+def test_filter_accepts_all_70_unit5a_piping_lines_and_blocks_bare_non_synthetic_tags() -> None:
+    """All 70 Unit 5A piping_segments line numbers pass assert_synthetic_text, while bare P-1001/G-4001 fail closed."""
+    import pytest
+    from impactweb.filter import assert_synthetic_text
+
+    master = json.loads(
+        (REPO_ROOT / "data" / "upstream" / "unit5a-v1" / "plant" / "equipment-master.json").read_text(encoding="utf-8")
+    )
+    line_numbers = [seg["line_number"] for seg in master["piping_segments"]]
+    assert len(line_numbers) == 70
+    for ln in line_numbers:
+        assert_synthetic_text(f"Ultrasonic thickness inspection on Unit 5A piping segment {ln}")
+
+    for blocked in (
+        "Inspect pump P-1001 seal",
+        "Inspect pump P-3001 bearing",
+        "Inspect header G-4001 flange",
+        "Inspect pump P-5001 discharge",
+        'Inspect unknown line 12"-P-9999-300CS',
+    ):
+        with pytest.raises(ValueError):
+            assert_synthetic_text(blocked)

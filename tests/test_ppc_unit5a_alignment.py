@@ -278,10 +278,9 @@ def test_supporting_documents_pack_indexed_hashed_and_synthetic_clean():
         if doc.get("preview_text"):
             assert_synthetic_text(doc["preview_text"])
 
-    # Also verify non-document vendored files (OT YAML, plant XMLs, plant/context JSONs) against filter.py
+    # Also verify non-document vendored files (OT YAML, plant XMLs, plant/context JSONs) directly against filter.py
     from impactweb.filter import BLOCKED_PATTERNS
 
-    pipe_line_re = re.compile(r'\d{1,2}(?:\\"|&quot;|")-[A-Z]-\d{4}-[A-Z0-9]+')
     for rel in sorted(manifest_files):
         if rel.startswith("context/documents/"):
             continue
@@ -289,8 +288,7 @@ def test_supporting_documents_pack_indexed_hashed_and_synthetic_clean():
         raw_txt = fpath.read_text(encoding="utf-8")
         for label, pat in BLOCKED_PATTERNS:
             assert not pat.search(raw_txt), f"{rel} matched blocked pattern {label}"
-        masked = pipe_line_re.sub("PIPE_LINE", raw_txt) if (rel.endswith(".xml") or rel.endswith("equipment-master.json")) else raw_txt
-        assert_synthetic_text(masked)
+        assert_synthetic_text(raw_txt)
 
 
 def test_docs_record_hybrid_split_and_d18():

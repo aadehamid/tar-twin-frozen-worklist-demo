@@ -47,6 +47,14 @@ SYNTHETIC_TAG_ALLOWLIST = re.compile(
 )
 
 
+# Synthetic Pearland Refinery A Unit 5A sized piping line numbers (all 63 sized lines in equipment-master.json)
+UNIT5A_SIZED_PIPING_LINE_RE = re.compile(
+    r'(?<!\w)(?:3|4|6|8|10)(?:\\"|&quot;|")-[PGWS]-'
+    r"(?:100[1-8]|30(?:0[1-9]|1[0-2])|40(?:0[1-9]|1[0-2])|50(?:0[1-9]|1[0-8])|51(?:0[1-9]|1[0-4]))"
+    r"-(?:1A1|3A1|6A1|15A1)(?!\w)"
+)
+
+
 def assert_synthetic_text(*texts: str | None) -> None:
     """Raise ValueError if any supplied text violates synthetic-only rules. Fails closed on error."""
     try:
@@ -59,9 +67,12 @@ def assert_synthetic_text(*texts: str | None) -> None:
                         f"Synthetic-data filter blocked input matching {label}. "
                         "Use only synthetic Pearland Refinery A Unit 5A names and tags."
                     )
+            piping_spans = [m.span() for m in UNIT5A_SIZED_PIPING_LINE_RE.finditer(raw)]
             for match in NON_SYNTHETIC_TAG_PATTERN.finditer(raw):
                 token = match.group(0)
                 if SYNTHETIC_TAG_ALLOWLIST.match(token):
+                    continue
+                if any(start <= match.start() and match.end() <= end for start, end in piping_spans):
                     continue
                 raise ValueError(
                     f"Synthetic-data filter blocked non-synthetic plant tag pattern '{token}'. "
