@@ -122,16 +122,18 @@ def test_twin_lazy_loads_plant_graph_panel() -> None:
     )
     assert "<React.Suspense" in twin_app and "<GraphPanel" in twin_app
 
-    # Ensure NO file in Twin src statically imports GraphPanel or @neo4j-nvl (outside GraphPanel.tsx itself)
+    # Ensure NO file in Twin src statically imports/re-exports GraphPanel or imports @neo4j-nvl outside GraphPanel.tsx
     for path in sorted(twin_src.rglob("*")):
-        if not path.is_file() or path.suffix not in {".ts", ".tsx"}:
+        if not path.is_file() or path.suffix not in {".ts", ".tsx"} or path.name == "GraphPanel.tsx":
             continue
         text = path.read_text(encoding="utf-8")
-        assert not re.search(r'^\s*import\s+[^;]*GraphPanel', text, re.MULTILINE), (
-            f"{path} must not statically import GraphPanel"
+        assert not re.search(r'^\s*(?:import(?!\()|export)\s*[^;]*GraphPanel', text, re.MULTILINE), (
+            f"{path} must not statically import or re-export GraphPanel"
         )
-        if path.name != "GraphPanel.tsx":
-            assert "@neo4j-nvl" not in text, f"{path} must not import @neo4j-nvl outside GraphPanel.tsx"
+        for match in re.finditer(r'components/GraphPanel', text):
+            prefix = text[max(0, match.start() - 16) : match.start()]
+            assert "import(" in prefix, f"{path} references components/GraphPanel outside dynamic import()"
+        assert "@neo4j-nvl" not in text, f"{path} must not import @neo4j-nvl outside GraphPanel.tsx"
 
 
 def test_ui_classification_and_delta_helpers_runtime() -> None:
@@ -160,7 +162,7 @@ const out = {
 console.log(JSON.stringify(out));
 """
     proc = subprocess.run(
-        ["node", "--input-type=module", "-e", script],
+        ["node", "--experimental-strip-types", "--input-type=module", "-e", script],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,

@@ -220,7 +220,7 @@ Confirmed shared isolation and scaffold bundle for E-5101B work under ENV-510-02
 2. Switch role to `M. Turnaround` and record final **Accept** on that item.
 3. Open that same work request's edit drawer, adjust its scope description or craft hours slightly, and click **Save**. Confirm it immediately flips to **`Needs re-review`** in **Review queue** so stale approvals cannot hide edits. Re-approve it as `M. Turnaround`.
 4. Open Twin **Baseline & KPIs** and review the **Cold Eyes 5-gate readiness checklist** (match readiness `>= 95%`, duplicates, mandatory/lookback items, T-18 IFC `3/4`, DRB sign-off).
-5. Return to **IMPACT Web** **Review queue**, complete DRB sign-off (or use **Simulate DRB review**), and click **Freeze work list** (`FRZ-EX-DEMO-V1`). Confirm pre-freeze edit buttons lock immediately.
+5. Return to **IMPACT Web** **Review queue**, complete DRB sign-off (or use **Simulate DRB accept all**), and click **Freeze work list** (`FRZ-EX-DEMO-V1`). Confirm pre-freeze edit buttons lock immediately.
 
 - **What just happened:** IMPACT Web locked an immutable frozen baseline snapshot with version-tracked stale-decision guards and full Cold Eyes traceability.
 - **Workshop gap closed:** Solves `31-f5` (disciplined DRB challenge and immutable scope freeze).
