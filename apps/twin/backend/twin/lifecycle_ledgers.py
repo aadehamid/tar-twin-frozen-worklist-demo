@@ -17,8 +17,9 @@ def build_lifecycle_ledgers(
     as_of_month: str = "T-0",
     exercise_id: str = "EX-DEMO",
     exercise_epoch: int = 1,
+    active_scope_items: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Assemble multi-cycle bow-wave, ISO 14224 / 31-n6 calibration, RBWS repeat no-defect flags, and EPM ValueClaim ledger."""
+    """Assemble multi-cycle bow-wave, ISO 14224 / 31-n6 calibration, honest RBWS flags, and separated EPM ValueClaim ledger."""
     if as_of_month not in VALID_MONTH_LABELS:
         raise ValueError(f"Invalid as_of_month {as_of_month!r}")
 
@@ -81,7 +82,31 @@ def build_lifecycle_ledgers(
         if bool(act.get("no_defect_found")):
             tag = str(act["equipment_tag"])
             stream = iow_by_eq.get(tag)
-            cum_iow = int(stream["cumulative_excursion_hours_as_of"]) if stream else 0
+            if stream is None or not stream.get("points"):
+                # Missing telemetry = insufficient evidence (fail-closed: NOT NII-eligible!)
+                telemetry_status = "missing_insufficient_evidence"
+                cum_iow: int | None = None
+                nii_eligible = False
+                recommendation = (
+                    "Historical no-defect opening, but OT IOW telemetry evidence is missing or unavailable as of "
+                    f"{as_of_month}; retain baseline inspection until operating context is verified."
+                )
+            else:
+                cum_iow = int(stream["cumulative_excursion_hours_as_of"])
+                nii_eligible = bool(stream["nii_eligible_as_of"])
+                if nii_eligible:
+                    telemetry_status = "verified_clean_iow"
+                    recommendation = (
+                        "Repeat no-defect historical opening with verified zero API RP 584 IOW excursions as of "
+                        f"{as_of_month}; candidate for HOIS-RP-103 NII review pending Lead Inspection Engineer RBI approval."
+                    )
+                else:
+                    telemetry_status = "adverse_iow_excursions_recorded"
+                    recommendation = (
+                        f"Historical no-defect opening, but NOT NII-eligible due to {cum_iow} h API RP 584 IOW "
+                        f"excursions as of {as_of_month}; retain intrusive inspection."
+                    )
+
             rbws_candidates.append(
                 {
                     "equipment_tag": tag,
@@ -89,12 +114,10 @@ def build_lifecycle_ledgers(
                     "iso14224_failure_mode": mode,
                     "prior_2025_actual_hours": ah,
                     "prior_2025_actual_cost_usd": au,
+                    "telemetry_evidence_status": telemetry_status,
                     "iow_excursion_hours_as_of": cum_iow,
-                    "nii_eligible_as_of": bool(stream["nii_eligible_as_of"]) if stream else (cum_iow == 0),
-                    "rbws_recommendation": (
-                        "Repeat no-defect historical opening with zero IOW excursions; candidate for HOIS-RP-103 "
-                        "Non-Intrusive Inspection or interval extension pending Lead Inspection Engineer RBI approval."
-                    ),
+                    "nii_eligible_as_of": nii_eligible,
+                    "rbws_recommendation": recommendation,
                 }
             )
 
@@ -107,16 +130,35 @@ def build_lifecycle_ledgers(
                 ((rec["actual_cost_usd"] - rec["planned_cost_usd"]) / max(rec["planned_cost_usd"], 1.0)) * 100.0, 1
             )
 
-    # 2) Multi-cycle bow-wave ledger (TAR-5A-2025 actuals -> TAR-5A-2028 frozen + P80 -> TAR-5A-2032 deferred bow wave)
+    # 2) Multi-cycle bow-wave ledger grounded in active exercise scope (when synced) + eligible NII assumptions
     mc = risk_report["monte_carlo"]
-    base_2028_h = float(risk_report["deterministic_base_scope"]["planned_hours"]) + float(
-        risk_report["historical_growth_buckets_2025"]["Emergent"]["planned_hours"]
-    )
-    base_2028_usd = float(risk_report["deterministic_base_scope"]["planned_cost_usd"]) + float(
-        risk_report["historical_growth_buckets_2025"]["Emergent"]["planned_cost_usd"]
-    )
-    nii_deferrable_h = sum(c["prior_2025_actual_hours"] for c in rbws_candidates if c["nii_eligible_as_of"])
-    nii_deferrable_usd = sum(c["prior_2025_actual_cost_usd"] for c in rbws_candidates if c["nii_eligible_as_of"])
+    active_items = [
+        it
+        for it in (active_scope_items or [])
+        if str(it.get("status", "")).lower() not in {"deleted", "rejected", "screened_out", "deferred"}
+    ]
+    deferred_items = [
+        it
+        for it in (active_scope_items or [])
+        if str(it.get("status", "")).lower() == "deferred"
+    ]
+    if active_items:
+        base_2028_h = sum(float(it.get("estimate_hours") or 0.0) for it in active_items)
+        base_2028_usd = sum(float(it.get("estimate_cost_usd") or 0.0) for it in active_items)
+        basis_2028 = f"Active exercise {exercise_id} worklist ({len(active_items)} active requests)"
+    else:
+        base_2028_h = float(risk_report["deterministic_base_scope"]["planned_hours"])
+        base_2028_usd = float(risk_report["deterministic_base_scope"]["planned_cost_usd"])
+        basis_2028 = "TAR-5A-2025 31-n6 Base-bucket planning baseline (pre-sync)"
+
+    eligible_nii_candidates = [c for c in rbws_candidates if c["nii_eligible_as_of"]]
+    explicit_deferred_h = sum(float(it.get("estimate_hours") or 0.0) for it in deferred_items)
+    explicit_deferred_usd = sum(float(it.get("estimate_cost_usd") or 0.0) for it in deferred_items)
+    eligible_nii_h = sum(c["prior_2025_actual_hours"] for c in eligible_nii_candidates)
+    eligible_nii_usd = sum(c["prior_2025_actual_cost_usd"] for c in eligible_nii_candidates)
+
+    carryover_h = explicit_deferred_h + eligible_nii_h
+    carryover_usd = explicit_deferred_usd + eligible_nii_usd
 
     bow_wave_cycles = [
         {
@@ -137,24 +179,25 @@ def build_lifecycle_ledgers(
             "actual_or_forecast_hours": round(base_2028_h + float(mc["p80_hours"]), 1),
             "planned_cost_usd": round(base_2028_usd, 2),
             "actual_or_forecast_cost_usd": round(base_2028_usd + float(mc["p80_cost_usd"]), 2),
-            "notes": f"2028 planned base + AACE RP 112R-20 P80 discovery contingency ({mc['p80_hours']} h) as of {as_of_month}.",
+            "notes": f"{basis_2028} + AACE RP 112R-20 P80 discovery contingency ({mc['p80_hours']} h) as of {as_of_month}.",
         },
         {
             "cycle_id": "TAR-5A-2032",
             "cycle_year": 2032,
-            "status": "projected_bow_wave",
-            "planned_hours": round(base_2028_h + nii_deferrable_h, 1),
-            "actual_or_forecast_hours": round((base_2028_h + nii_deferrable_h) * 1.12, 1),
-            "planned_cost_usd": round(base_2028_usd + nii_deferrable_usd, 2),
-            "actual_or_forecast_cost_usd": round((base_2028_usd + nii_deferrable_usd) * 1.15, 2),
+            "status": "prospective_planning_assumption",
+            "planned_hours": round(base_2028_h + carryover_h, 1),
+            "actual_or_forecast_hours": round((base_2028_h + carryover_h) * 1.12, 1),
+            "planned_cost_usd": round(base_2028_usd + carryover_usd, 2),
+            "actual_or_forecast_cost_usd": round((base_2028_usd + carryover_usd) * 1.15, 2),
             "notes": (
-                f"Projected 2032 cycle carrying {len(rbws_candidates)} deferred RBWS/NII candidates "
-                f"({round(nii_deferrable_h, 1)} h) plus standard 4-year inspection cycle renewal."
+                f"Prospective 2032 bow-wave assumption: {len(deferred_items)} explicitly deferred request(s) "
+                f"({round(explicit_deferred_h, 1)} h) plus {len(eligible_nii_candidates)} verified NII-eligible "
+                f"candidates ({round(eligible_nii_h, 1)} h) pending formal deferral sign-off."
             ),
         },
     ]
 
-    # 3) EPM-aligned ValueClaim ledger (strictly separating benchmarks, synthetic LP economics, and Finance Controller review)
+    # 3) EPM-aligned ValueClaim ledger with INDEPENDENT `valuation_basis` and `review_status` fields
     auths = {a["role"]: a["display_name"] for a in people_doc.get("authorities", [])}
     finance_owner = auths.get("Finance Controller", "Finance Controller")
     lp_daily = float(sched_doc.get("economics", {}).get("lp_daily_outage_margin_usd", 1_979_059.40))
@@ -162,7 +205,8 @@ def build_lifecycle_ledgers(
     value_claims = [
         {
             "claim_id": "VC-5A-BENCH-01",
-            "claim_category": "published_industry_benchmark",
+            "valuation_basis": "published_industry_benchmark",
+            "review_status": "reference_only_not_bookable",
             "provenance": "PUBLISHED_REFERENCE",
             "title": "IPA / Solomon scope-freeze & RBWS industry benchmark range",
             "basis_description": (
@@ -171,46 +215,45 @@ def build_lifecycle_ledgers(
             ),
             "estimated_value_usd": None,
             "finance_controller": finance_owner,
-            "finance_controller_status": "reference_only_not_bookable",
         },
         {
             "claim_id": "VC-5A-LP-01",
-            "claim_category": "synthetic_unit5a_lp_economics",
+            "valuation_basis": "synthetic_lp_outage_margin",
+            "review_status": "pending_finance_controller_review",
             "provenance": "SYNTHETIC",
             "title": "1-day Unit 5A critical-path protection via 4D SIMOPS & long-lead de-risking",
             "basis_description": (
-                f"Grounded in PPC ADR-0079 Pyomo LP Unit 5A outage margin (${lp_daily:,.2f}/day) from ART-U5A-03-XLSX. "
-                "Synthetic scenario valuation contingent on avoiding critical-path delay on R-5102 / E-5101B."
+                f"Grounded in PPC ADR-0079 Pyomo LP Unit 5A outage opportunity margin (${lp_daily:,.2f}/day) from "
+                "ART-U5A-03-XLSX. Synthetic scenario valuation contingent on avoiding critical-path delay on R-5102 / E-5101B."
             ),
             "estimated_value_usd": round(lp_daily, 2),
             "finance_controller": finance_owner,
-            "finance_controller_status": "pending_finance_review",
         },
         {
-            "claim_id": "VC-5A-LP-02",
-            "claim_category": "synthetic_unit5a_lp_economics",
+            "claim_id": "VC-5A-DIRECT-01",
+            "valuation_basis": "modeled_direct_cost_avoidance",
+            "review_status": "pending_finance_controller_review",
             "provenance": "SYNTHETIC",
-            "title": "HOIS-RP-103 NII substitution on clean vessels (D-5104, D-5105, D-5106)",
+            "title": f"HOIS-RP-103 NII substitution on {len(eligible_nii_candidates)} verified clean vessels",
             "basis_description": (
-                "Direct mechanical/scaffolding/confined-space entry cost avoidance calibrated from TAR-5A-2025 "
-                "actuals on repeat no-defect vessels with zero API RP 584 IOW excursions."
+                "Modeled direct mechanical/scaffolding/confined-space cost avoidance calibrated strictly from "
+                "verified NII-eligible assets (excluding adverse-IOW or unverified assets)."
             ),
-            "estimated_value_usd": round(nii_deferrable_usd * 0.65, 2),
+            "estimated_value_usd": round(eligible_nii_usd * 0.65, 2),
             "finance_controller": finance_owner,
-            "finance_controller_status": "pending_finance_review",
         },
         {
-            "claim_id": "VC-5A-FIN-01",
-            "claim_category": "finance_reviewed_claim",
+            "claim_id": "VC-5A-DIRECT-02",
+            "valuation_basis": "modeled_direct_cost_avoidance",
+            "review_status": "pending_finance_controller_review",
             "provenance": "SYNTHETIC",
-            "title": "Shared scaffold, blind, and crane bundle cost avoidance (Area 510-B/C)",
+            "title": "Shared scaffold, blind, and crane bundle direct cost avoidance (Area 510-B/C)",
             "basis_description": (
-                "EPM-aligned direct contractor cost avoidance from confirmed DEXPI envelope & scaffold bundling, "
-                "tracked separately from LP opportunity margin for Finance Controller sign-off."
+                "Modeled direct contractor cost avoidance from confirmed DEXPI envelope & scaffold bundling, "
+                "tracked separately from LP opportunity margin and pending Finance Controller review."
             ),
             "estimated_value_usd": 142500.0,
             "finance_controller": finance_owner,
-            "finance_controller_status": "pending_finance_review",
         },
     ]
 
@@ -229,7 +272,7 @@ def build_lifecycle_ledgers(
         "rbws_repeat_no_defect_candidates": rbws_candidates,
         "value_claims": value_claims,
         "epm_governance_note": (
-            "Value claims strictly separate published industry benchmarks, synthetic PPC LP opportunity economics, "
-            "and direct finance-reviewed claims. No value claim is booked without Finance Controller approval."
+            "Value claims store valuation basis (published benchmark, synthetic LP outage margin, modeled direct "
+            "cost avoidance) independently from Finance Controller review status. No claim is booked until approved."
         ),
     }

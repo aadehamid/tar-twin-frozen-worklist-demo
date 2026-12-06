@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 from pathlib import Path
+import re
 from typing import Any
 
 import httpx
@@ -20,6 +21,20 @@ class CutLineOptimizeRequest(BaseModel):
     max_direct_budget_usd: float = Field(ge=100_000.0, le=50_000_000.0)
     max_duration_days: int = Field(default=28, ge=14, le=45)
     as_of_month: str = Field(default="T-0", max_length=8)
+
+
+def _affected_areas_for_logistics(lo: dict[str, Any]) -> set[str]:
+    """Derive all affected Unit 5A area codes from primary area + explicit perimeter labels (e.g. '510-C/D' -> {'510-C', '510-D'})."""
+    areas: set[str] = {str(lo.get("area", ""))}
+    name = str(lo.get("name", ""))
+    # Parse patterns like "510-C/D" or "510-B/C"
+    for m in re.finditer(r"(510)-([A-Z])(?:/([A-Z]))+", name):
+        prefix = m.group(1)
+        tail = m.group(0).split("-", 1)[1]
+        for letter in tail.split("/"):
+            if letter:
+                areas.add(f"{prefix}-{letter}")
+    return {a for a in areas if a}
 
 
 class P6ScheduleClient:
@@ -143,38 +158,46 @@ class P6ScheduleClient:
         economics = copy.deepcopy(raw_econ) if (econ_pub is not None and econ_pub <= cutoff_dt) else {}
         economics.pop("_section", None)
 
-        # 56-shift craft loading vs per-shift cap (daily cap covers 2x12h shifts -> daily combined <= craft_daily_caps)
+        # Suppress future P6 data_date_utc / baseline metadata when schedule snapshot is not yet published at cutoff
+        data_date_str = sched_doc.get("data_date_utc")
+        data_date_dt = _parse_aware_utc(data_date_str)
+        schedule_available = bool(activities) and (data_date_dt is None or data_date_dt <= cutoff_dt)
+
         total_shifts = int(sched_doc.get("total_shifts", 56))
         shift_loading: list[dict[str, Any]] = []
         cap_exceedances: list[dict[str, Any]] = []
-        for shift in range(1, total_shifts + 1):
-            by_craft: dict[str, int] = {}
-            for act in activities:
-                if int(act["current_start_shift"]) <= shift <= int(act["current_finish_shift"]):
-                    craft = str(act["primary_craft"])
-                    by_craft[craft] = by_craft.get(craft, 0) + int(act["headcount_per_shift"])
-            total_hc = sum(by_craft.values())
-            shift_loading.append({"shift": shift, "total_headcount": total_hc, "by_craft": by_craft})
+        if schedule_available:
+            for shift in range(1, total_shifts + 1):
+                by_craft: dict[str, int] = {}
+                for act in activities:
+                    if int(act["current_start_shift"]) <= shift <= int(act["current_finish_shift"]):
+                        craft = str(act["primary_craft"])
+                        by_craft[craft] = by_craft.get(craft, 0) + int(act["headcount_per_shift"])
+                total_hc = sum(by_craft.values())
+                shift_loading.append({"shift": shift, "total_headcount": total_hc, "by_craft": by_craft})
 
-        # Daily 2-shift combined craft headcount vs EPG craft_daily_caps
-        for day in range(1, (total_shifts // 2) + 1):
-            s1 = shift_loading[(day - 1) * 2]["by_craft"]
-            s2 = shift_loading[(day - 1) * 2 + 1]["by_craft"]
-            for craft, cap in craft_caps.items():
-                daily_total = s1.get(craft, 0) + s2.get(craft, 0)
-                if daily_total > cap:
-                    cap_exceedances.append(
-                        {
-                            "day": day,
-                            "shifts": [(day - 1) * 2 + 1, day * 2],
-                            "craft": craft,
-                            "scheduled_headcount": daily_total,
-                            "epg_daily_cap": cap,
-                            "excess_headcount": daily_total - cap,
-                        }
-                    )
+            for day in range(1, (total_shifts // 2) + 1):
+                s1 = shift_loading[(day - 1) * 2]["by_craft"]
+                s2 = shift_loading[(day - 1) * 2 + 1]["by_craft"]
+                for craft, cap in craft_caps.items():
+                    daily_total = s1.get(craft, 0) + s2.get(craft, 0)
+                    if daily_total > cap:
+                        cap_exceedances.append(
+                            {
+                                "day": day,
+                                "shifts": [(day - 1) * 2 + 1, day * 2],
+                                "craft": craft,
+                                "scheduled_headcount": daily_total,
+                                "epg_daily_cap": cap,
+                                "excess_headcount": daily_total - cap,
+                            }
+                        )
 
-        simops_clashes = detect_simops_clashes(permits=permits, activities=activities, logistics=logistics)
+        simops_clashes = (
+            detect_simops_clashes(permits=permits, activities=activities, logistics=logistics)
+            if schedule_available
+            else []
+        )
 
         envelope: ConnectorEnvelope = self._v2_loader.make_envelope(
             source_system=source_system,
@@ -188,10 +211,11 @@ class P6ScheduleClient:
             "site_code": "SITE-REF-A",
             "as_of_month": as_of_month,
             "as_of_timestamp_utc": cutoff_ts,
-            "baseline_id": sched_doc.get("baseline_id", "BL-TAR-5A-2028-REV1"),
-            "data_date_utc": sched_doc.get("data_date_utc", "2028-03-15T00:00:00Z"),
-            "window_start_utc": sched_doc.get("window_start_utc"),
-            "window_end_utc": sched_doc.get("window_end_utc"),
+            "schedule_available": schedule_available,
+            "baseline_id": sched_doc.get("baseline_id", "BL-TAR-5A-2028-REV1") if schedule_available else None,
+            "data_date_utc": data_date_str if schedule_available else None,
+            "window_start_utc": sched_doc.get("window_start_utc") if schedule_available else None,
+            "window_end_utc": sched_doc.get("window_end_utc") if schedule_available else None,
             "total_shifts": total_shifts,
             "shift_hours": int(sched_doc.get("shift_hours", 12)),
             "live_source_status": live_status,
@@ -223,7 +247,7 @@ def detect_simops_clashes(
     activities: list[dict[str, Any]],
     logistics: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Detect 4D shift-level SIMOPS & radiography exclusion clashes across permits, activities, and logistics zones."""
+    """Detect 4D shift-level SIMOPS, crane heavy-lift, and cross-area radiography clashes across planned permits & activities."""
     clashes: list[dict[str, Any]] = []
     seen_keys: set[tuple[str, str, int, int]] = set()
 
@@ -241,18 +265,20 @@ def detect_simops_clashes(
 
             types = {str(p1["permit_type"]), str(p2["permit_type"])}
             elev_diff = abs(float(p1.get("elevation_m", 0.0)) - float(p2.get("elevation_m", 0.0)))
+            draft_note = "planned draft permits" if (p1.get("status") == "draft_planned" or p2.get("status") == "draft_planned") else "permits"
             reason: str | None = None
             severity = "medium"
             if "radiography" in types:
+                other = sorted(types - {"radiography"})[0] if len(types) > 1 else "work"
                 reason = (
-                    f"Radiography exclusion permit overlaps active {sorted(types - {'radiography'})[0] if len(types) > 1 else 'work'} "
+                    f"Radiography exclusion overlaps {other} across {draft_note} "
                     f"in area {p1['area']} during shifts {ov_start}..{ov_end}."
                 )
                 severity = "critical"
             elif "heavy_lift" in types and ("hot_work" in types or "confined_space" in types):
                 reason = (
                     f"Heavy-lift overhead trajectory (elev delta {elev_diff:.1f}m) overlaps "
-                    f"active permit work in area {p1['area']} during shifts {ov_start}..{ov_end}."
+                    f"active work across {draft_note} in area {p1['area']} during shifts {ov_start}..{ov_end}."
                 )
                 severity = "high"
 
@@ -271,26 +297,37 @@ def detect_simops_clashes(
                         "overlap_end_shift": ov_end,
                         "involved_ids": list(ids),
                         "involved_types": sorted(types),
-                        "advisory_label": f"{SIMOPS_ADVISORY_LABEL}; requires named site authority deconfliction",
+                        "geometry_basis": "area_and_elevation_band",
+                        "advisory_label": f"{SIMOPS_ADVISORY_LABEL} (planned work); requires named site authority deconfliction",
                         "required_authority_roles": ["Area Operations Authority", "Process Safety Lead"],
                         "reason": reason,
                     }
                 )
 
-    # 2) Radiography logistics zone (RT-ZONE-*) overlapping non-radiography activities in same area
+    # 2) Logistics zones (radiography AND heavy_lift crane swing radii) vs overlapping permits & activities across affected areas
     for lo in logistics:
-        if lo.get("hazard_type") != "radiography":
+        hazard = str(lo.get("hazard_type", ""))
+        if hazard not in {"radiography", "heavy_lift"}:
             continue
-        for act in activities:
-            if act["area"] != lo["area"]:
+        affected_areas = _affected_areas_for_logistics(lo)
+        lo_start = int(lo["active_start_shift"])
+        lo_end = int(lo["active_end_shift"])
+        radius_m = float(lo.get("radius_m", 0.0))
+
+        # Check logistics zone against planned permits
+        for ptw in permits:
+            if ptw["area"] not in affected_areas:
                 continue
-            if "radiography" in act.get("hazard_flags", []):
+            ptype = str(ptw["permit_type"])
+            if hazard == "radiography" and ptype == "radiography":
                 continue
-            ov_start = max(int(lo["active_start_shift"]), int(act["current_start_shift"]))
-            ov_end = min(int(lo["active_end_shift"]), int(act["current_finish_shift"]))
+            if hazard == "heavy_lift" and ptype not in {"confined_space", "hot_work"}:
+                continue
+            ov_start = max(lo_start, int(ptw["start_shift"]))
+            ov_end = min(lo_end, int(ptw["end_shift"]))
             if ov_start > ov_end:
                 continue
-            ids = tuple(sorted([str(lo["object_id"]), str(act["activity_id"])]))
+            ids = tuple(sorted([str(lo["object_id"]), str(ptw["permit_id"])]))
             dedup = (ids[0], ids[1], ov_start, ov_end)
             if dedup in seen_keys:
                 continue
@@ -298,22 +335,66 @@ def detect_simops_clashes(
             clashes.append(
                 {
                     "clash_id": f"SIMOPS-{len(clashes) + 1:03d}",
-                    "severity": "critical",
-                    "area": lo["area"],
+                    "severity": "critical" if hazard == "radiography" else "high",
+                    "area": ptw["area"],
                     "overlap_start_shift": ov_start,
                     "overlap_end_shift": ov_end,
                     "involved_ids": list(ids),
-                    "involved_types": ["radiography_exclusion", str(act["primary_craft"])],
-                    "advisory_label": f"{SIMOPS_ADVISORY_LABEL}; requires night-window radiography clearance",
+                    "involved_types": sorted({hazard, ptype}),
+                    "geometry_basis": f"zone_footprint_radius_{radius_m:.0f}m_multi_area",
+                    "advisory_label": f"{SIMOPS_ADVISORY_LABEL} (planned work); requires named site authority deconfliction",
                     "required_authority_roles": ["Area Operations Authority", "Process Safety Lead"],
                     "reason": (
-                        f"Gamma radiography zone {lo['object_id']} ({lo['radius_m']}m radius) overlaps "
-                        f"activity {act['activity_id']} ({act['name']}) in {lo['area']} shifts {ov_start}..{ov_end}."
+                        f"Logistics zone {lo['object_id']} ({lo['name']}, {radius_m:.0f}m radius covering "
+                        f"{'/'.join(sorted(affected_areas))}) overlaps planned {ptype} permit {ptw['permit_id']} "
+                        f"in {ptw['area']} during shifts {ov_start}..{ov_end}."
                     ),
                 }
             )
 
-    clashes.sort(key=lambda c: (0 if c["severity"] == "critical" else (1 if c["severity"] == "high" else 2), c["overlap_start_shift"], c["clash_id"]))
+        # Check radiography exclusion zone against non-radiography activities across all affected areas (including cross-area 510-C/D)
+        if hazard == "radiography":
+            for act in activities:
+                if act["area"] not in affected_areas:
+                    continue
+                if "radiography" in act.get("hazard_flags", []):
+                    continue
+                ov_start = max(lo_start, int(act["current_start_shift"]))
+                ov_end = min(lo_end, int(act["current_finish_shift"]))
+                if ov_start > ov_end:
+                    continue
+                ids = tuple(sorted([str(lo["object_id"]), str(act["activity_id"])]))
+                dedup = (ids[0], ids[1], ov_start, ov_end)
+                if dedup in seen_keys:
+                    continue
+                seen_keys.add(dedup)
+                clashes.append(
+                    {
+                        "clash_id": f"SIMOPS-{len(clashes) + 1:03d}",
+                        "severity": "critical",
+                        "area": act["area"],
+                        "overlap_start_shift": ov_start,
+                        "overlap_end_shift": ov_end,
+                        "involved_ids": list(ids),
+                        "involved_types": ["radiography_exclusion", str(act["primary_craft"])],
+                        "geometry_basis": f"zone_footprint_radius_{radius_m:.0f}m_multi_area",
+                        "advisory_label": f"{SIMOPS_ADVISORY_LABEL} (planned work); requires night-window radiography clearance",
+                        "required_authority_roles": ["Area Operations Authority", "Process Safety Lead"],
+                        "reason": (
+                            f"Gamma radiography zone {lo['object_id']} ({radius_m:.0f}m radius covering "
+                            f"{'/'.join(sorted(affected_areas))}) overlaps planned activity {act['activity_id']} "
+                            f"({act['name']}) in {act['area']} shifts {ov_start}..{ov_end}."
+                        ),
+                    }
+                )
+
+    clashes.sort(
+        key=lambda c: (
+            0 if c["severity"] == "critical" else (1 if c["severity"] == "high" else 2),
+            c["overlap_start_shift"],
+            c["clash_id"],
+        )
+    )
     return clashes
 
 
@@ -324,21 +405,45 @@ def optimize_schedule_cutline(
     max_duration_days: int = 28,
     as_of_month: str = "T-0",
 ) -> dict[str, Any]:
-    """Deterministic schedule/craft/LPO cut-line optimizer coupled to PPC $1,979,059.40/day LP outage margin."""
+    """Deterministic schedule/craft/LPO cut-line optimizer with full daily craft-cap, duration, and budget verification."""
     sched = schedule_client.get_schedule_and_simops(as_of_month=as_of_month)
     activities = sched["activities"]
     econ = sched["economics"]
     lp_daily = float(econ.get("lp_daily_outage_margin_usd", 1_979_059.40))
     craft_caps = sched["craft_daily_caps"]
 
-    # Deterministic per-activity direct cost ($145/manhour) & risk-avoided value score
+    if not sched.get("schedule_available") or not activities:
+        return {
+            "unit_id": "5A",
+            "as_of_month": as_of_month,
+            "schedule_available": False,
+            "max_direct_budget_usd": max_direct_budget_usd,
+            "max_duration_days": max_duration_days,
+            "budget_feasible": False,
+            "duration_feasible": False,
+            "craft_feasible": False,
+            "all_constraints_feasible": False,
+            "budget_shortfall_usd": 0.0,
+            "lp_daily_outage_margin_usd": lp_daily,
+            "projected_duration_days": None,
+            "projected_lpo_usd": None,
+            "lpo_delta_vs_baseline_usd": None,
+            "selected_total_direct_cost_usd": 0.0,
+            "critical_path_protected": False,
+            "constraint_violations": [f"P6 schedule snapshot is not yet published as of {as_of_month}."],
+            "objective_score": 0.0,
+            "selected_count": 0,
+            "deferred_count": 0,
+            "selected_activities": [],
+            "deferred_activities": [],
+        }
+
     scored_acts: list[dict[str, Any]] = []
     for act in activities:
         mh = float(act["estimated_manhours"])
         direct_cost = round(mh * 145.0, 2)
         is_crit = bool(act.get("is_critical"))
         float_h = float(act.get("total_float_hours", 0))
-        # Priority score: critical path + zero-float work protected first, then higher risk-reduction per dollar
         priority = (10_000.0 if is_crit else 0.0) + max(0.0, 48.0 - float_h) * 20.0 + (mh / max(direct_cost, 1.0)) * 1000.0
         scored_acts.append(
             {
@@ -356,35 +461,44 @@ def optimize_schedule_cutline(
             }
         )
 
-    # Always protect critical-path activities first, then pack highest-priority non-critical activities within budget & craft cap
+    def _activity_daily_demand(act: dict[str, Any]) -> dict[tuple[int, str], int]:
+        """Aggregate BOTH shifts on every day spanned by `act` before checking against daily craft caps."""
+        dem: dict[tuple[int, str], int] = {}
+        craft = str(act["primary_craft"])
+        hc = int(act["headcount_per_shift"])
+        for sh in range(int(act["current_start_shift"]), int(act["current_finish_shift"]) + 1):
+            day = (sh - 1) // 2 + 1
+            dem[(day, craft)] = dem.get((day, craft), 0) + hc
+        return dem
+
     scored_acts.sort(key=lambda a: (not a["is_critical"], -a["priority_score"], a["activity_id"]))
     selected: list[dict[str, Any]] = []
     deferred: list[dict[str, Any]] = []
     spent = 0.0
     max_shifts = max_duration_days * 2
-
-    # Track daily craft usage across 28 days to enforce EPG craft_daily_caps
     daily_craft: dict[tuple[int, str], int] = {}
 
     for act in scored_acts:
+        act_dem = _activity_daily_demand(act)
         if act["is_critical"]:
             selected.append(act)
             spent += act["direct_cost_usd"]
-            for sh in range(act["current_start_shift"], min(act["current_finish_shift"], max_shifts) + 1):
-                day = (sh - 1) // 2 + 1
-                k = (day, act["primary_craft"])
-                daily_craft[k] = daily_craft.get(k, 0) + act["headcount_per_shift"]
+            for k, add_hc in act_dem.items():
+                daily_craft[k] = daily_craft.get(k, 0) + add_hc
+            continue
+
+        if int(act["current_finish_shift"]) > max_shifts:
+            deferred.append({**act, "defer_reason": "exceeds_max_duration_window"})
             continue
 
         if spent + act["direct_cost_usd"] > max_direct_budget_usd:
             deferred.append({**act, "defer_reason": "exceeds_direct_budget_cutline"})
             continue
 
-        cap = craft_caps.get(act["primary_craft"], 999)
         craft_ok = True
-        for sh in range(act["current_start_shift"], min(act["current_finish_shift"], max_shifts) + 1):
-            day = (sh - 1) // 2 + 1
-            if daily_craft.get((day, act["primary_craft"]), 0) + act["headcount_per_shift"] > cap:
+        for (day, craft), add_hc in act_dem.items():
+            cap = craft_caps.get(craft, 999)
+            if daily_craft.get((day, craft), 0) + add_hc > cap:
                 craft_ok = False
                 break
 
@@ -394,39 +508,71 @@ def optimize_schedule_cutline(
 
         selected.append(act)
         spent += act["direct_cost_usd"]
-        for sh in range(act["current_start_shift"], min(act["current_finish_shift"], max_shifts) + 1):
-            day = (sh - 1) // 2 + 1
-            k = (day, act["primary_craft"])
-            daily_craft[k] = daily_craft.get(k, 0) + act["headcount_per_shift"]
+        for k, add_hc in act_dem.items():
+            daily_craft[k] = daily_craft.get(k, 0) + add_hc
 
+    # Independently audit ALL constraints (budget, duration, and every day/craft cap including mandatory critical path!)
     projected_finish_shift = max((a["current_finish_shift"] for a in selected), default=0)
     projected_days = round(projected_finish_shift / 2.0, 1)
     planned_days = int(econ.get("planned_duration_days", 28))
     lpo_total_usd = round(projected_days * lp_daily, 2)
     lpo_delta_usd = round((projected_days - planned_days) * lp_daily, 2)
 
-    # Composite efficiency score (0..1): coverage of activities weighted by budget & craft feasibility
-    total_acts = max(len(scored_acts), 1)
-    coverage_ratio = len(selected) / total_acts
-    budget_utilization = min(1.0, spent / max(max_direct_budget_usd, 1.0))
-    critical_protected = all(a["is_critical"] for a in selected if a["is_critical"]) and all(
-        not a["is_critical"] for a in deferred
-    )
-    objective_score = round(
-        (0.65 * coverage_ratio) + (0.20 * (1.0 if critical_protected else 0.0)) + (0.15 * budget_utilization),
-        6,
-    )
-
+    constraint_violations: list[str] = []
     budget_feasible = spent <= max_direct_budget_usd
     budget_shortfall = round(max(0.0, spent - max_direct_budget_usd), 2)
+    if not budget_feasible:
+        constraint_violations.append(
+            f"Mandatory critical-path direct cost (${spent:,.2f}) exceeds budget cap (${max_direct_budget_usd:,.2f})."
+        )
+
+    duration_feasible = projected_days <= float(max_duration_days)
+    if not duration_feasible:
+        constraint_violations.append(
+            f"Mandatory critical-path duration ({projected_days} days) exceeds max_duration_days ({max_duration_days} days)."
+        )
+
+    craft_violation_days: list[dict[str, Any]] = []
+    for (day, craft), total_hc in sorted(daily_craft.items()):
+        cap = craft_caps.get(craft, 999)
+        if total_hc > cap:
+            craft_violation_days.append(
+                {"day": day, "craft": craft, "scheduled_headcount": total_hc, "epg_daily_cap": cap}
+            )
+            constraint_violations.append(
+                f"Mandatory critical-path {craft} demand ({total_hc}) exceeds EPG daily cap ({cap}) on day {day}."
+            )
+    craft_feasible = len(craft_violation_days) == 0
+
+    critical_protected = all(not a["is_critical"] for a in deferred)
+    all_constraints_feasible = budget_feasible and duration_feasible and craft_feasible and critical_protected
+
+    # Objective penalizes any budget/duration/craft infeasibility and LPO overrun directly
+    total_acts = max(len(scored_acts), 1)
+    coverage_ratio = len(selected) / total_acts
+    lpo_penalty = max(0.0, (projected_days - planned_days) * 0.15)
+    craft_penalty = min(0.30, len(craft_violation_days) * 0.05)
+    if not budget_feasible or not duration_feasible:
+        objective_score = 0.0
+    else:
+        objective_score = round(
+            max(0.0, (0.65 * coverage_ratio) + (0.20 if critical_protected else 0.0) + (0.15 if craft_feasible else 0.0) - lpo_penalty - craft_penalty),
+            6,
+        )
 
     return {
         "unit_id": "5A",
         "as_of_month": as_of_month,
+        "schedule_available": True,
         "max_direct_budget_usd": max_direct_budget_usd,
         "max_duration_days": max_duration_days,
         "budget_feasible": budget_feasible,
+        "duration_feasible": duration_feasible,
+        "craft_feasible": craft_feasible,
+        "all_constraints_feasible": all_constraints_feasible,
         "budget_shortfall_usd": budget_shortfall,
+        "craft_violation_days": craft_violation_days,
+        "constraint_violations": constraint_violations,
         "lp_daily_outage_margin_usd": lp_daily,
         "projected_duration_days": projected_days,
         "projected_lpo_usd": lpo_total_usd,

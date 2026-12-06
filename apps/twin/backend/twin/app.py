@@ -24,7 +24,13 @@ from twin.asset_context import (
 from twin.auth import resolve_authenticated_member
 from twin.clients import CmmsClient, ImpactWebClient
 from twin.discovery_risk import DiscoveryCasePayload, DiscoveryRiskEngine
-from twin.execution_handback import ControlOfWorkClient, HandbackUpdatePayload, detect_shadow_scope
+from twin.execution_handback import (
+    ControlOfWorkClient,
+    HandbackAcceptPayload,
+    HandbackEvidencePayload,
+    HandbackRevokePayload,
+    detect_shadow_scope,
+)
 from twin.explorer import (
     STARTER_PROMPTS,
     explain_graph_view,
@@ -292,6 +298,8 @@ def create_app(
         ppc_role=os.environ.get("PPC_ROLE", "Planner"),
     )
     app.state.schedule_client = schedule_client
+    if hasattr(store, "project_schedule_4_2"):
+        store.project_schedule_4_2(schedule_client._v2_loader.schedule)
     cow_client = ControlOfWorkClient(
         data_dir=candidate_data_dir,
         plant_store=store,
@@ -1050,6 +1058,7 @@ def create_app(
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     _WAVE_B_WRITE_ROLES = {"planner", "ta_manager", "facilitator", "admin_all"}
+    _WAVE_C_AUTHORITY_ROLES = {"ta_manager", "facilitator", "admin_all"}
 
     def _resolve_wave_b_member(request: Request, exercise_id: str, *, require_write: bool = False):
         if iw_cli is None and exercise_id != "EX-DEMO":
@@ -1069,7 +1078,19 @@ def create_app(
         if require_write and member.effective_role not in _WAVE_B_WRITE_ROLES:
             raise HTTPException(
                 status_code=403,
-                detail=f"Role {member.effective_role!r} is read-only for Wave B work-package and discovery mutations",
+                detail=f"Role {member.effective_role!r} is read-only for Wave B/C mutations",
+            )
+        return member
+
+    def _resolve_wave_c_authority(request: Request, exercise_id: str):
+        member = _resolve_wave_b_member(request, exercise_id, require_write=True)
+        if member.effective_role not in _WAVE_C_AUTHORITY_ROLES:
+            raise HTTPException(
+                status_code=403,
+                detail=(
+                    f"Role {member.effective_role!r} cannot sign or revoke Operations handback acceptance; "
+                    "requires ta_manager, facilitator, or admin_all authority."
+                ),
             )
         return member
 
@@ -1294,16 +1315,82 @@ def create_app(
             exercise_epoch=sync_engine.get_exercise_epoch(exercise_id),
         )
 
-    @api.post("/api/v1/execution/handback/{envelope_id}")
-    def post_execution_handback(
+    @api.get("/api/v1/graph/equipment/{equipment_tag}/schedule-links")
+    def get_equipment_schedule_links(
+        equipment_tag: str,
+        request: Request,
+        exercise_id: str = Query(default="EX-DEMO"),
+    ) -> dict:
+        _resolve_wave_b_member(request, exercise_id, require_write=False)
+        if hasattr(store, "get_equipment_schedule_links"):
+            return store.get_equipment_schedule_links(equipment_tag)
+        return {
+            "equipment_tag": equipment_tag,
+            "activities": [],
+            "permits": [],
+            "logistics_objects": [],
+        }
+
+    @api.post("/api/v1/execution/handback/{envelope_id}/evidence")
+    def post_execution_handback_evidence(
         envelope_id: str,
-        payload: HandbackUpdatePayload,
+        payload: HandbackEvidencePayload,
         request: Request,
         exercise_id: str = Query(default="EX-DEMO"),
     ) -> dict:
         member = _resolve_wave_b_member(request, exercise_id, require_write=True)
         try:
-            return cow_client.update_handback_record(
+            return cow_client.update_evidence(
+                envelope_id=envelope_id,
+                payload=payload,
+                actor_name=member.full_name,
+                actor_user_id=member.user_id,
+                actor_role=member.effective_role,
+                exercise_id=exercise_id,
+                exercise_epoch=sync_engine.get_exercise_epoch(exercise_id),
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except RevisionConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @api.post("/api/v1/execution/handback/{envelope_id}/accept")
+    def post_execution_handback_accept(
+        envelope_id: str,
+        payload: HandbackAcceptPayload,
+        request: Request,
+        exercise_id: str = Query(default="EX-DEMO"),
+    ) -> dict:
+        member = _resolve_wave_c_authority(request, exercise_id)
+        try:
+            return cow_client.accept_handback(
+                envelope_id=envelope_id,
+                payload=payload,
+                actor_name=member.full_name,
+                actor_user_id=member.user_id,
+                actor_role=member.effective_role,
+                exercise_id=exercise_id,
+                exercise_epoch=sync_engine.get_exercise_epoch(exercise_id),
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except RevisionConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @api.post("/api/v1/execution/handback/{envelope_id}/revoke")
+    def post_execution_handback_revoke(
+        envelope_id: str,
+        payload: HandbackRevokePayload,
+        request: Request,
+        exercise_id: str = Query(default="EX-DEMO"),
+    ) -> dict:
+        member = _resolve_wave_c_authority(request, exercise_id)
+        try:
+            return cow_client.revoke_handback(
                 envelope_id=envelope_id,
                 payload=payload,
                 actor_name=member.full_name,
@@ -1335,6 +1422,7 @@ def create_app(
             as_of_month=as_of_month,
             exercise_id=exercise_id,
             exercise_epoch=sync_engine.get_exercise_epoch(exercise_id),
+            active_scope_items=sync_engine.list_scope_items(exercise_id),
         )
 
     app.include_router(api)

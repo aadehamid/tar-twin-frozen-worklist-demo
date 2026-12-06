@@ -445,23 +445,50 @@ export const twinApi = {
       `/api/v1/execution/handback?exercise_id=${encodeURIComponent(exerciseId)}`,
       { token },
     ),
-  updateHandback: (
+  updateHandbackEvidence: (
     envelopeId: string,
     payload: {
+      expected_revision: number;
+      expected_epoch: number;
       mechanical_completion_verified: boolean;
       punchlist_category_a_closed: boolean;
       blinds_removed_verified: boolean;
       moc_closures_verified: boolean;
-      sign_operations_acceptance: boolean;
-      operations_authority_name?: string | null;
       notes?: string;
-      expected_epoch?: number;
     },
     exerciseId = "EX-DEMO",
     token?: string | null,
   ) =>
     apiFetch<HandbackRecord>(
-      `/api/v1/execution/handback/${encodeURIComponent(envelopeId)}?exercise_id=${encodeURIComponent(exerciseId)}`,
+      `/api/v1/execution/handback/${encodeURIComponent(envelopeId)}/evidence?exercise_id=${encodeURIComponent(exerciseId)}`,
+      { method: "POST", body: payload, token },
+    ),
+  acceptHandback: (
+    envelopeId: string,
+    payload: {
+      expected_revision: number;
+      expected_epoch: number;
+      acceptance_note?: string;
+    },
+    exerciseId = "EX-DEMO",
+    token?: string | null,
+  ) =>
+    apiFetch<HandbackRecord>(
+      `/api/v1/execution/handback/${encodeURIComponent(envelopeId)}/accept?exercise_id=${encodeURIComponent(exerciseId)}`,
+      { method: "POST", body: payload, token },
+    ),
+  revokeHandback: (
+    envelopeId: string,
+    payload: {
+      expected_revision: number;
+      expected_epoch: number;
+      revocation_reason: string;
+    },
+    exerciseId = "EX-DEMO",
+    token?: string | null,
+  ) =>
+    apiFetch<HandbackRecord>(
+      `/api/v1/execution/handback/${encodeURIComponent(envelopeId)}/revoke?exercise_id=${encodeURIComponent(exerciseId)}`,
       { method: "POST", body: payload, token },
     ),
   lifecycleLedgers: (asOfMonth = "T-0", exerciseId = "EX-DEMO", token?: string | null) =>

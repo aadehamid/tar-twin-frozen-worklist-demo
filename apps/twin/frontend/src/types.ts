@@ -1491,8 +1491,10 @@ export interface DiscoveryRiskResponse {
 export interface ScheduleSimopsResponse {
   unit_id: string;
   as_of_month: string;
+  schedule_available: boolean;
+  availability_note?: string | null;
   baseline_id: string;
-  data_date_utc: string;
+  data_date_utc: string | null;
   total_shifts: number;
   economics: {
     lp_daily_outage_margin_usd?: number;
@@ -1549,13 +1551,19 @@ export interface ScheduleSimopsResponse {
 export interface CutLineOptimizeResponse {
   unit_id: string;
   as_of_month: string;
+  schedule_available: boolean;
   max_direct_budget_usd: number;
+  max_duration_days: number;
   budget_feasible: boolean;
+  duration_feasible: boolean;
+  craft_feasible: boolean;
+  all_constraints_feasible: boolean;
   budget_shortfall_usd: number;
+  constraint_violations: string[];
   lp_daily_outage_margin_usd: number;
-  projected_duration_days: number;
-  projected_lpo_usd: number;
-  lpo_delta_vs_baseline_usd: number;
+  projected_duration_days: number | null;
+  projected_lpo_usd: number | null;
+  lpo_delta_vs_baseline_usd: number | null;
   selected_total_direct_cost_usd: number;
   critical_path_protected: boolean;
   objective_score: number;
@@ -1590,6 +1598,7 @@ export interface HandbackRecord {
   envelope_name: string;
   equipment_tags: string[];
   boundary_valve_count: number;
+  revision: number;
   mechanical_completion_verified: boolean;
   punchlist_category_a_closed: boolean;
   blinds_removed_verified: boolean;
@@ -1598,6 +1607,8 @@ export interface HandbackRecord {
   pssr_label: string;
   designated_operations_authority: string;
   operations_acceptance_signed_by: string | null;
+  operations_acceptance_signer_user_id: string | null;
+  operations_acceptance_signer_role: string | null;
   operations_acceptance_signed_at_utc: string | null;
   last_updated_by: string | null;
 }
@@ -1647,19 +1658,20 @@ export interface LifecycleLedgersResponse {
     iso14224_failure_mode: string;
     prior_2025_actual_hours: number;
     prior_2025_actual_cost_usd: number;
-    iow_excursion_hours_as_of: number;
+    telemetry_evidence_status: string;
+    iow_excursion_hours_as_of: number | null;
     nii_eligible_as_of: boolean;
     rbws_recommendation: string;
   }[];
   value_claims: {
     claim_id: string;
-    claim_category: string;
+    valuation_basis: string;
+    review_status: string;
     provenance: string;
     title: string;
     basis_description: string;
     estimated_value_usd: number | null;
     finance_controller: string;
-    finance_controller_status: string;
   }[];
   epm_governance_note: string;
 }

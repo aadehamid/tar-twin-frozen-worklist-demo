@@ -21,7 +21,9 @@ for p in (TWIN_BACKEND, IW_BACKEND):
 
 from impactweb.app import create_app as create_iw_app  # noqa: E402
 from twin.app import create_app as create_twin_app  # noqa: E402
+from twin.execution_handback import detect_shadow_scope  # noqa: E402
 from twin.graph_store import ALLOWED_NODE_LABELS, ALLOWED_REL_TYPES  # noqa: E402
+from twin.lifecycle_ledgers import build_lifecycle_ledgers  # noqa: E402
 
 TEST_JWT_SECRET = "test-wave-c-jwt-secret-32-bytes-minimum"
 
@@ -52,11 +54,23 @@ def _make_twin_client(*, db_path: Path | None = None) -> TestClient:
     return TestClient(app)
 
 
-def test_slice_c1_graph_schema_4_2_slots_activated():
+def test_slice_c1_graph_schema_4_2_slots_and_equipment_traversal():
     for lbl in ("Activity", "LogisticsObject", "Permit", "HandbackRecord", "ValueClaim"):
         assert lbl in ALLOWED_NODE_LABELS, f"Missing 4.2 node label: {lbl}"
     for rtype in ("SCHEDULED_FOR", "OCCUPIES_ZONE", "PERMITTED_FOR", "HANDS_BACK", "CLAIMS_VALUE_FOR"):
         assert rtype in ALLOWED_REL_TYPES, f"Missing 4.2 relationship type: {rtype}"
+
+    # Verify 4.2 Activity, LogisticsObject, and Permit nodes are projected and traversable from equipment tags
+    client = _make_twin_client()
+    hdrs = _auth_headers()
+    r = client.get("/api/v1/graph/equipment/E-5101B/schedule-links", headers=hdrs)
+    assert r.status_code == 200
+    links = r.json()
+    assert links["equipment_tag"] == "E-5101B"
+    assert len(links["activities"]) >= 1
+    assert any(a["activity_id"] == "ACT-5A-030" for a in links["activities"])
+    assert len(links["permits"]) >= 1
+    assert len(links["logistics_objects"]) >= 1
 
 
 def test_slice_c1_p6_schedule_simops_clashes_lpo_cutline_and_eval_experiment(tmp_path):
@@ -67,14 +81,15 @@ def test_slice_c1_p6_schedule_simops_clashes_lpo_cutline_and_eval_experiment(tmp
     r_t0 = client.get("/api/v1/schedule/simops", params={"as_of_month": "T-0"}, headers=hdrs)
     assert r_t0.status_code == 200
     body = r_t0.json()
+    assert body["schedule_available"] is True
     assert body["baseline_id"] == "BL-TAR-5A-2028-REV1"
     assert body["data_date_utc"] == "2028-03-15T00:00:00Z"
     assert len(body["activities"]) == 26
     assert body["economics"]["lp_daily_outage_margin_usd"] == 1979059.4
 
-    # 4D SIMOPS clash must detect PTW-5A-002 (radiography, 510-C, shifts 24..28) vs PTW-5A-001 (hot_work, 510-C, shifts 20..32)
+    # 4D SIMOPS clash detection: radiography vs hot_work, crane heavy-lift vs permit, and cross-area 510-C/D radiography
     clashes = body["simops_clashes"]
-    assert len(clashes) >= 1
+    assert len(clashes) >= 3
     rt_clash = next(
         (c for c in clashes if {"PTW-5A-001", "PTW-5A-002"}.issubset(set(c["involved_ids"]))),
         None,
@@ -84,18 +99,51 @@ def test_slice_c1_p6_schedule_simops_clashes_lpo_cutline_and_eval_experiment(tmp
     assert rt_clash["overlap_start_shift"] == 24
     assert rt_clash["overlap_end_shift"] == 28
     assert "potential SIMOPS conflict" in rt_clash["advisory_label"]
+    assert "planned draft permits" in rt_clash["reason"].lower()
     assert "Area Operations Authority" in rt_clash["required_authority_roles"]
     assert "Process Safety Lead" in rt_clash["required_authority_roles"]
+
+    # Crane heavy-lift conflict (CR-5A-02 in 510-G vs PTW-5A-006)
+    crane_clash = next(
+        (c for c in clashes if {"CR-5A-02", "PTW-5A-006"}.issubset(set(c["involved_ids"]))),
+        None,
+    )
+    assert crane_clash is not None
+    assert crane_clash["area"] == "510-G"
+
+    # Cross-area radiography perimeter conflict (RT-ZONE-5A-01 "510-C/D" vs 510-D permit)
+    cross_area_rt = next(
+        (c for c in clashes if "RT-ZONE-5A-01" in c["involved_ids"] and c["area"] == "510-D"),
+        None,
+    )
+    assert cross_area_rt is not None
+
     serialized = str(body).lower()
     assert "safe to open" not in serialized
     assert "safe to start" not in serialized
     assert "verified safe" not in serialized
 
-    # Strict INFO-001 cutoff: at T-12 (April 2027), March 2028 P6 schedule activities/permits are not yet published
-    r_t12 = client.get("/api/v1/schedule/simops", params={"as_of_month": "T-12"}, headers=hdrs)
-    assert r_t12.status_code == 200
-    assert r_t12.json()["activities"] == []
-    assert r_t12.json()["simops_clashes"] == []
+    # Strict INFO-001 cutoff: at T-1 (Feb 2028) and T-12 (Apr 2027), March 15 2028 P6 snapshot is NOT yet published
+    for pre_month in ("T-12", "T-1"):
+        r_pre = client.get("/api/v1/schedule/simops", params={"as_of_month": pre_month}, headers=hdrs)
+        assert r_pre.status_code == 200
+        pre = r_pre.json()
+        assert pre["schedule_available"] is False
+        assert pre["data_date_utc"] is None
+        assert pre["activities"] == []
+        assert pre["simops_clashes"] == []
+
+        r_opt_pre = client.post(
+            "/api/v1/schedule/cutline-optimize",
+            headers=hdrs,
+            json={"max_direct_budget_usd": 3500000.0, "max_duration_days": 28, "as_of_month": pre_month},
+        )
+        assert r_opt_pre.status_code == 200
+        opt_pre = r_opt_pre.json()
+        assert opt_pre["schedule_available"] is False
+        assert opt_pre["projected_duration_days"] is None
+        assert opt_pre["projected_lpo_usd"] is None
+        assert opt_pre["objective_score"] == 0.0
 
     # 2) Schedule/craft/LPO cut-line optimizer coupled to PPC $1,979,059.40/day LP margin
     r_opt = client.post(
@@ -105,14 +153,29 @@ def test_slice_c1_p6_schedule_simops_clashes_lpo_cutline_and_eval_experiment(tmp
     )
     assert r_opt.status_code == 200
     opt = r_opt.json()
+    assert opt["schedule_available"] is True
     assert opt["lp_daily_outage_margin_usd"] == 1979059.4
     assert opt["budget_feasible"] is True
+    assert opt["duration_feasible"] is True
     assert opt["budget_shortfall_usd"] == 0.0
     assert opt["selected_total_direct_cost_usd"] <= 3500000.0
     assert opt["critical_path_protected"] is True
     assert len(opt["selected_activities"]) >= 1
 
-    # Sub-critical-path budget flags budget_feasible=False while still protecting critical path
+    # Infeasible duration cap (14 days < 28-day mandatory critical path) must report duration_feasible=False and score 0.0
+    r_dur = client.post(
+        "/api/v1/schedule/cutline-optimize",
+        headers=hdrs,
+        json={"max_direct_budget_usd": 5000000.0, "max_duration_days": 14, "as_of_month": "T-0"},
+    )
+    assert r_dur.status_code == 200
+    dur = r_dur.json()
+    assert dur["duration_feasible"] is False
+    assert dur["all_constraints_feasible"] is False
+    assert dur["objective_score"] == 0.0
+    assert any("max_duration_days" in v for v in dur["constraint_violations"])
+
+    # Sub-critical-path budget flags budget_feasible=False and scores 0.0 while still protecting critical path
     r_tight = client.post(
         "/api/v1/schedule/cutline-optimize",
         headers=hdrs,
@@ -121,8 +184,9 @@ def test_slice_c1_p6_schedule_simops_clashes_lpo_cutline_and_eval_experiment(tmp
     assert r_tight.status_code == 200
     assert r_tight.json()["budget_feasible"] is False
     assert r_tight.json()["budget_shortfall_usd"] > 0.0
+    assert r_tight.json()["objective_score"] == 0.0
 
-    # 3) pi-autoresearch eval_experiment.py supports --target cutline deterministically
+    # 3) pi-autoresearch eval_experiment.py supports --target cutline with independent constraint verification
     log_file = tmp_path / "exp_cutline.jsonl"
     proc = subprocess.run(
         [
@@ -147,10 +211,14 @@ def test_slice_c1_p6_schedule_simops_clashes_lpo_cutline_and_eval_experiment(tmp
     assert rec["target"] == "cutline"
     assert rec["status"] == "unevaluated"
     assert rec["metric_value"] >= rec["baseline_score"]
+    assert rec["secondary_metrics"]["invariants_ok"] is True
+    assert rec["secondary_metrics"]["optional_craft_breaches"] == 0
+    assert rec["secondary_metrics"]["infeasible_probe_ok"] is True
+    assert rec["secondary_metrics"]["unpublished_probe_ok"] is True
     assert stdout_rec["target"] == "cutline"
 
 
-def test_slice_c2_impactweb_audited_writeback_concurrency_and_raw_text_preservation(tmp_path):
+def test_slice_c2_impactweb_audited_writeback_delegation_archive_and_cleanup(tmp_path):
     db_url = f"sqlite:///{tmp_path / 'impactweb_c2.db'}"
     iw_app = create_iw_app(
         database_url=db_url,
@@ -161,24 +229,99 @@ def test_slice_c2_impactweb_audited_writeback_concurrency_and_raw_text_preservat
     )
     iw_client = TestClient(iw_app)
 
-    # Use a signed demo planner login token for standard IMPACT Web endpoints
+    # Log in as demo planner and facilitator
     r_login = iw_client.post(
         "/api/v1/auth/login",
         json={"email": "j.planner@demo.local", "password": "demo-pass-2028"},
     )
     assert r_login.status_code == 200
-    tok = r_login.json()["access_token"]
-    hdrs = {"Authorization": f"Bearer {tok}"}
+    planner_tok = r_login.json()["access_token"]
+    planner_id = r_login.json()["user"]["id"]
+    planner_hdrs = {"Authorization": f"Bearer {planner_tok}"}
 
-    wrs_resp = iw_client.get("/api/v1/work-requests", params={"exercise_id": "EX-DEMO"}, headers=hdrs)
+    r_fac = iw_client.post(
+        "/api/v1/auth/login",
+        json={"email": "facilitator@demo.local", "password": "demo-pass-2028"},
+    )
+    assert r_fac.status_code == 200
+    fac_hdrs = {"Authorization": f"Bearer {r_fac.json()['access_token']}"}
+
+    wrs_resp = iw_client.get("/api/v1/work-requests", params={"exercise_id": "EX-DEMO"}, headers=planner_hdrs)
     assert wrs_resp.status_code == 200
-    wrs = wrs_resp.json()
-    target = wrs[0]
+    target = wrs_resp.json()[0]
     req_id = target["id"]
     raw_text_before = target["equipment_text"]
     orig_version = int(target["version"])
 
-    # 1) Audited write-back succeeds and preserves raw equipment_text verbatim
+    # 0) Delegated write-back WITHOUT on_behalf_of rejected (422); unknown on_behalf_of rejected (403)
+    r_missing_obo = iw_client.post(
+        "/api/v1/twin/writeback",
+        headers={"Authorization": "Bearer test-raise-tok-c2"},
+        json={
+            "exercise_id": "EX-DEMO",
+            "request_id": req_id,
+            "expected_version": orig_version,
+            "expected_epoch": 1,
+            "verified_tag": "R-5102",
+            "disposition": "include_frozen",
+            "rationale": "Missing on_behalf_of",
+        },
+    )
+    assert r_missing_obo.status_code == 422
+
+    r_bad_obo = iw_client.post(
+        "/api/v1/twin/writeback",
+        headers={"Authorization": "Bearer test-raise-tok-c2"},
+        json={
+            "exercise_id": "EX-DEMO",
+            "request_id": req_id,
+            "expected_version": orig_version,
+            "expected_epoch": 1,
+            "verified_tag": "R-5102",
+            "disposition": "include_frozen",
+            "on_behalf_of": "usr-nonexistent",
+            "rationale": "Bogus user",
+        },
+    )
+    assert r_bad_obo.status_code == 403
+
+    # 1) When twin_write_through is toggled OFF, write-back is blocked (403)
+    assert (
+        iw_client.patch(
+            "/api/v1/exercises/EX-DEMO/write-through",
+            headers=fac_hdrs,
+            json={"twin_write_through": False},
+        ).status_code
+        == 200
+    )
+    assert (
+        iw_client.post(
+            "/api/v1/twin/writeback",
+            headers={"Authorization": "Bearer test-raise-tok-c2"},
+            json={
+                "exercise_id": "EX-DEMO",
+                "request_id": req_id,
+                "expected_version": orig_version,
+                "expected_epoch": 1,
+                "verified_tag": "R-5102",
+                "disposition": "include_frozen",
+                "on_behalf_of": planner_id,
+                "rationale": "Blocked when switch is off",
+            },
+        ).status_code
+        == 403
+    )
+    # Turn twin_write_through back ON
+    assert (
+        iw_client.patch(
+            "/api/v1/exercises/EX-DEMO/write-through",
+            headers=fac_hdrs,
+            json={"twin_write_through": True},
+        ).status_code
+        == 200
+    )
+
+    # 2) Valid delegated write-back succeeds, records verified user id, and preserves raw equipment_text verbatim
     r_wb = iw_client.post(
         "/api/v1/twin/writeback",
         headers={"Authorization": "Bearer test-raise-tok-c2"},
@@ -192,7 +335,7 @@ def test_slice_c2_impactweb_audited_writeback_concurrency_and_raw_text_preservat
             "disposition": "include_frozen",
             "work_package_id": "WP-5A-R5102",
             "schedule_activity_id": "ACT-5A-100",
-            "written_by": "J. Planner",
+            "on_behalf_of": planner_id,
             "rationale": "Twin verified DEXPI tag and isolation bundle match",
         },
     )
@@ -201,15 +344,16 @@ def test_slice_c2_impactweb_audited_writeback_concurrency_and_raw_text_preservat
     assert wb["verified_tag"] == "R-5102"
     assert wb["raw_equipment_text_snapshot"] == raw_text_before
     assert wb["new_request_version"] == orig_version + 1
+    assert planner_id in wb["written_by"]
 
     # Confirm WorkRequest.equipment_text was NOT overwritten
-    wrs_after = iw_client.get("/api/v1/work-requests", params={"exercise_id": "EX-DEMO"}, headers=hdrs).json()
+    wrs_after = iw_client.get("/api/v1/work-requests", params={"exercise_id": "EX-DEMO"}, headers=planner_hdrs).json()
     updated_wr = next(w for w in wrs_after if w["id"] == req_id)
     assert updated_wr["equipment_text"] == raw_text_before
     assert updated_wr["work_package_id"] == "WP-5A-R5102"
     assert updated_wr["schedule_activity_id"] == "ACT-5A-100"
 
-    # 2) Optimistic concurrency check: stale expected_version rejected (409 Conflict)
+    # 3) Optimistic concurrency check: stale expected_version rejected (409 Conflict)
     r_stale = iw_client.post(
         "/api/v1/twin/writeback",
         headers={"Authorization": "Bearer test-raise-tok-c2"},
@@ -221,13 +365,13 @@ def test_slice_c2_impactweb_audited_writeback_concurrency_and_raw_text_preservat
             "verified_tag": "R-5101",
             "bundle_id": "ISO-ENV-510-02",
             "disposition": "include_frozen",
-            "written_by": "J. Planner",
+            "on_behalf_of": planner_id,
             "rationale": "Concurrent stale update",
         },
     )
     assert r_stale.status_code == 409
 
-    # 3) Unauthorized caller rejected (401)
+    # 4) Unauthorized caller rejected (401)
     assert (
         iw_client.post(
             "/api/v1/twin/writeback",
@@ -238,130 +382,216 @@ def test_slice_c2_impactweb_audited_writeback_concurrency_and_raw_text_preservat
                 "expected_epoch": 1,
                 "verified_tag": "R-5102",
                 "disposition": "include_frozen",
-                "written_by": "Anon",
                 "rationale": "No token",
             },
         ).status_code
         == 401
     )
 
-    # 4) Audit trail & reconciliation endpoint prove zero drift against untouched raw intake
-    r_hist = iw_client.get(f"/api/v1/twin/writeback/{req_id}", params={"exercise_id": "EX-DEMO"}, headers=hdrs)
+    # 5) Audit trail & reconciliation prove zero drift against untouched raw intake
+    r_hist = iw_client.get(f"/api/v1/twin/writeback/{req_id}", params={"exercise_id": "EX-DEMO"}, headers=planner_hdrs)
     assert r_hist.status_code == 200
     assert len(r_hist.json()["records"]) == 1
 
-    r_rec = iw_client.get("/api/v1/twin/writeback-reconcile", params={"exercise_id": "EX-DEMO"}, headers=hdrs)
+    r_rec = iw_client.get("/api/v1/twin/writeback-reconcile", params={"exercise_id": "EX-DEMO"}, headers=planner_hdrs)
     assert r_rec.status_code == 200
     assert r_rec.json()["reconciled"] is True
     assert r_rec.json()["raw_text_mismatches"] == 0
 
+    # 6) Exercise reset archives full TwinWritebackAudit rows inside ArchivedEventLog before clearing active rows
+    r_reset = iw_client.post("/api/v1/exercises/EX-DEMO/reset", headers=fac_hdrs)
+    assert r_reset.status_code == 200
+    archives = iw_client.get("/api/v1/exercises/EX-DEMO/archives", headers=fac_hdrs).json()
+    assert len(archives) >= 1
+    archived_summary = archives[0]["summary"]
+    assert archived_summary["twin_writeback_audit_count"] == 1
+    assert archived_summary["twin_writeback_audits"][0]["verified_tag"] == "R-5102"
+    assert archived_summary["twin_writeback_audits"][0]["raw_equipment_text_snapshot"] == raw_text_before
 
-def test_slice_c2_shadow_scope_detector_and_pssr_handback_durability(tmp_path):
+
+def test_slice_c2_shadow_scope_and_split_authority_pssr_handback(tmp_path):
     db_file = tmp_path / "wave_c_handback.db"
     client = _make_twin_client(db_path=db_file)
-    hdrs = _auth_headers()
+    planner_hdrs = _auth_headers(sub="usr-planner", email="j.planner@demo.local")
+    ta_mgr_hdrs = _auth_headers(sub="usr-ta-manager", email="ta.manager@demo.local")
+    viewer_hdrs = _auth_headers(sub="usr-viewer", email="viewer@demo.local")
 
-    # 1) Shadow-scope detector surfaces all 4 ERPNext shadow work orders at T-0, and hides them at T-12
-    r_sh = client.get("/api/v1/execution/shadow-scope", params={"as_of_month": "T-0"}, headers=hdrs)
+    # 1) Shadow-scope detector surfaces all 4 ERPNext shadow work orders at T-0, hides them at T-12
+    r_sh = client.get("/api/v1/execution/shadow-scope", params={"as_of_month": "T-0"}, headers=planner_hdrs)
     assert r_sh.status_code == 200
     sh = r_sh.json()
     wo_ids = {w["erp_wo_id"] for w in sh["shadow_work_orders"]}
     assert {"MFG-WO-2028-5101", "MFG-WO-2028-5104", "MFG-WO-2028-5109", "MFG-WO-2028-5112"} == wo_ids
     assert sh["summary"]["total_shadow_hours"] > 0
 
-    r_sh_t12 = client.get("/api/v1/execution/shadow-scope", params={"as_of_month": "T-12"}, headers=hdrs)
+    r_sh_t12 = client.get("/api/v1/execution/shadow-scope", params={"as_of_month": "T-12"}, headers=planner_hdrs)
     assert r_sh_t12.status_code == 200
     assert r_sh_t12.json()["shadow_work_orders"] == []
 
-    # 2) ControlOfWorkClient + HandbackRecord PSSR workflow (advisory wording, named Area Operations Authority sign-off, SQLite durability)
-    r_hb = client.get("/api/v1/execution/handback", headers=hdrs)
+    # Candidate / deferred scope items must NOT suppress a shadow WO alert; only approved/frozen/included items do
+    sh_with_candidate = detect_shadow_scope(
+        data_dir=REPO_ROOT / "data",
+        as_of_month="T-0",
+        frozen_scope_items=[
+            {"request_id": "WR-SHADOW-CAND", "status": "candidate", "erp_wo_id": "MFG-WO-2028-5101"},
+            {"request_id": "WR-SHADOW-DEF", "status": "deferred", "erp_wo_id": "MFG-WO-2028-5104"},
+        ],
+    )
+    assert {"MFG-WO-2028-5101", "MFG-WO-2028-5104"}.issubset(
+        {w["erp_wo_id"] for w in sh_with_candidate["shadow_work_orders"]}
+    )
+    sh_with_frozen = detect_shadow_scope(
+        data_dir=REPO_ROOT / "data",
+        as_of_month="T-0",
+        frozen_scope_items=[
+            {"request_id": "WR-SHADOW-FRZ", "status": "frozen", "erp_wo_id": "MFG-WO-2028-5101"},
+        ],
+    )
+    assert "MFG-WO-2028-5101" not in {w["erp_wo_id"] for w in sh_with_frozen["shadow_work_orders"]}
+
+    # 2) Split ControlOfWorkClient + HandbackRecord PSSR workflow (evidence vs authority accept vs revoke)
+    r_hb = client.get("/api/v1/execution/handback", headers=planner_hdrs)
     assert r_hb.status_code == 200
     recs = r_hb.json()["records"]
     assert len(recs) == 6
     env02 = next(r for r in recs if r["envelope_id"] == "ENV-510-02")
+    assert env02["revision"] == 1
     assert env02["pssr_status"] == "evidence_incomplete"
     assert env02["operations_acceptance_signed_by"] is None
 
-    # Attempting Operations acceptance BEFORE all 4 evidence checks are complete rejected (409)
+    # Authority attempting accept BEFORE evidence is assembled rejected (409)
     assert (
         client.post(
-            "/api/v1/execution/handback/ENV-510-02",
-            headers=hdrs,
+            "/api/v1/execution/handback/ENV-510-02/accept",
+            headers=ta_mgr_hdrs,
+            json={"expected_revision": 1, "expected_epoch": 1},
+        ).status_code
+        == 409
+    )
+
+    # Planner submits all 4 PSSR evidence items -> "pssr_evidence_assembled" (revision 2)
+    r_asm = client.post(
+        "/api/v1/execution/handback/ENV-510-02/evidence",
+        headers=planner_hdrs,
+        json={
+            "expected_revision": 1,
+            "expected_epoch": 1,
+            "mechanical_completion_verified": True,
+            "punchlist_category_a_closed": True,
+            "blinds_removed_verified": True,
+            "moc_closures_verified": True,
+        },
+    )
+    assert r_asm.status_code == 200
+    asm = r_asm.json()
+    assert asm["revision"] == 2
+    assert asm["pssr_status"] == "pssr_evidence_assembled"
+    assert "PSSR evidence assembled" in asm["pssr_label"]
+    assert "safe to start" not in str(asm).lower()
+
+    # Plain planner CANNOT sign Operations Authority acceptance (403)
+    assert (
+        client.post(
+            "/api/v1/execution/handback/ENV-510-02/accept",
+            headers=planner_hdrs,
+            json={"expected_revision": 2, "expected_epoch": 1},
+        ).status_code
+        == 403
+    )
+
+    # Stale expected_revision rejected (409)
+    assert (
+        client.post(
+            "/api/v1/execution/handback/ENV-510-02/accept",
+            headers=ta_mgr_hdrs,
+            json={"expected_revision": 1, "expected_epoch": 1},
+        ).status_code
+        == 409
+    )
+
+    # Authority role (ta_manager) records acceptance -> server-derived signer identity, revision 3, SQLite durable
+    r_sign = client.post(
+        "/api/v1/execution/handback/ENV-510-02/accept",
+        headers=ta_mgr_hdrs,
+        json={"expected_revision": 2, "expected_epoch": 1, "acceptance_note": "Walkdown verified."},
+    )
+    assert r_sign.status_code == 200
+    signed = r_sign.json()
+    assert signed["revision"] == 3
+    assert signed["pssr_status"] == "operations_handback_accepted"
+    assert signed["operations_acceptance_signer_user_id"] == "usr-ta-manager"
+    assert signed["operations_acceptance_signer_role"] == "ta_manager"
+
+    # Once accepted, /evidence cannot silently overwrite without explicit revocation (409)
+    assert (
+        client.post(
+            "/api/v1/execution/handback/ENV-510-02/evidence",
+            headers=planner_hdrs,
             json={
-                "mechanical_completion_verified": True,
-                "punchlist_category_a_closed": False,
+                "expected_revision": 3,
+                "expected_epoch": 1,
+                "mechanical_completion_verified": False,
+                "punchlist_category_a_closed": True,
                 "blinds_removed_verified": True,
                 "moc_closures_verified": True,
-                "sign_operations_acceptance": True,
-                "operations_authority_name": "Marcus Cole (Synthetic)",
             },
         ).status_code
         == 409
     )
 
-    # Complete all 4 evidence checks -> "PSSR evidence assembled" (awaiting named Ops acceptance)
-    r_asm = client.post(
-        "/api/v1/execution/handback/ENV-510-02",
-        headers=hdrs,
-        json={
-            "mechanical_completion_verified": True,
-            "punchlist_category_a_closed": True,
-            "blinds_removed_verified": True,
-            "moc_closures_verified": True,
-            "sign_operations_acceptance": False,
-        },
-    )
-    assert r_asm.status_code == 200
-    asm = r_asm.json()
-    assert asm["pssr_status"] == "pssr_evidence_assembled"
-    assert "PSSR evidence assembled" in asm["pssr_label"]
-    assert "safe to start" not in str(asm).lower()
-
-    # Record named Area Operations Authority acceptance (persists across restart)
-    r_sign = client.post(
-        "/api/v1/execution/handback/ENV-510-02",
-        headers=hdrs,
-        json={
-            "mechanical_completion_verified": True,
-            "punchlist_category_a_closed": True,
-            "blinds_removed_verified": True,
-            "moc_closures_verified": True,
-            "sign_operations_acceptance": True,
-            "operations_authority_name": "Marcus Cole (Synthetic)",
-        },
-    )
-    assert r_sign.status_code == 200
-    assert r_sign.json()["pssr_status"] == "operations_handback_accepted"
-    assert r_sign.json()["operations_acceptance_signed_by"] == "Marcus Cole (Synthetic)"
-
+    # Durable across restart
     client_restarted = _make_twin_client(db_path=db_file)
     rec_after = next(
         r
-        for r in client_restarted.get("/api/v1/execution/handback", headers=hdrs).json()["records"]
+        for r in client_restarted.get("/api/v1/execution/handback", headers=planner_hdrs).json()["records"]
         if r["envelope_id"] == "ENV-510-02"
     )
     assert rec_after["pssr_status"] == "operations_handback_accepted"
+    assert rec_after["revision"] == 3
 
-    # Viewer role gets 403 on write, standalone EX-ALT gets 403
-    viewer_hdrs = _auth_headers(sub="usr-viewer", email="viewer@demo.local")
+    # Plain planner cannot revoke (403); authority role can revoke cleanly back to pssr_evidence_assembled (rev 4)
     assert (
-        client.post(
-            "/api/v1/execution/handback/ENV-510-02",
+        client_restarted.post(
+            "/api/v1/execution/handback/ENV-510-02/revoke",
+            headers=planner_hdrs,
+            json={"expected_revision": 3, "expected_epoch": 1, "revocation_reason": "Planner attempt"},
+        ).status_code
+        == 403
+    )
+    r_rev = client_restarted.post(
+        "/api/v1/execution/handback/ENV-510-02/revoke",
+        headers=ta_mgr_hdrs,
+        json={"expected_revision": 3, "expected_epoch": 1, "revocation_reason": "Found late blind-list punch item"},
+    )
+    assert r_rev.status_code == 200
+    rev = r_rev.json()
+    assert rev["revision"] == 4
+    assert rev["pssr_status"] == "pssr_evidence_assembled"
+    assert rev["operations_acceptance_signed_by"] is None
+
+    # Viewer gets 403 on write, standalone EX-ALT gets 403
+    assert (
+        client_restarted.post(
+            "/api/v1/execution/handback/ENV-510-02/evidence",
             headers=viewer_hdrs,
             json={
+                "expected_revision": 4,
+                "expected_epoch": 1,
                 "mechanical_completion_verified": True,
                 "punchlist_category_a_closed": True,
                 "blinds_removed_verified": True,
                 "moc_closures_verified": True,
-                "sign_operations_acceptance": False,
             },
         ).status_code
         == 403
     )
-    assert client.get("/api/v1/execution/handback", params={"exercise_id": "EX-ALT"}, headers=hdrs).status_code == 403
+    assert (
+        client_restarted.get("/api/v1/execution/handback", params={"exercise_id": "EX-ALT"}, headers=planner_hdrs).status_code
+        == 403
+    )
 
 
-def test_slice_c3_multicycle_bow_wave_iso14224_rbws_and_epm_value_claim_ledger():
+def test_slice_c3_multicycle_bow_wave_honest_rbws_and_separated_epm_value_claims():
     client = _make_twin_client()
     hdrs = _auth_headers()
 
@@ -373,16 +603,47 @@ def test_slice_c3_multicycle_bow_wave_iso14224_rbws_and_epm_value_claim_ledger()
     cycles = [c["cycle_id"] for c in body["bow_wave_cycles"]]
     assert cycles == ["TAR-5A-2025", "TAR-5A-2028", "TAR-5A-2032"]
 
-    # 2) ISO 14224 + 31-n6 Base/Emergent/Discovery calibration & repeat no-defect RBWS candidates
+    # 2) ISO 14224 + 31-n6 Base/Emergent/Discovery calibration & honest RBWS evaluation
     cal = body["iso14224_calibration"]
     assert set(cal["by_scope_bucket"].keys()) == {"Base", "Emergent", "Discovery"}
-    rbws_tags = {item["equipment_tag"] for item in body["rbws_repeat_no_defect_candidates"]}
-    assert {"D-5104", "D-5105", "D-5106", "E-5104"}.issubset(rbws_tags)
+    rbws_by_tag = {item["equipment_tag"]: item for item in body["rbws_repeat_no_defect_candidates"]}
+    assert {"D-5104", "D-5105", "D-5106", "E-5104"}.issubset(rbws_by_tag.keys())
 
-    # 3) EPM-aligned ValueClaim ledger separates industry benchmarks, synthetic Unit 5A LP economics, and finance review status
+    # E-5104 has 246 h cumulative IOW excursions at T-0 -> MUST NOT be marked NII-eligible
+    e5104 = rbws_by_tag["E-5104"]
+    assert e5104["telemetry_evidence_status"] == "adverse_iow_excursions_recorded"
+    assert e5104["iow_excursion_hours_as_of"] == 246
+    assert e5104["nii_eligible_as_of"] is False
+    assert "retain intrusive" in e5104["rbws_recommendation"].lower()
+
+    # Missing OT stream fails closed (nii_eligible_as_of=False, missing_insufficient_evidence)
+    class _EmptyOtClient:
+        def get_iow_drift(self, *, as_of_month: str = "T-0"):
+            return {"streams": []}
+
+    fail_closed_ledger = build_lifecycle_ledgers(
+        data_dir=REPO_ROOT / "data",
+        ot_client=_EmptyOtClient(),  # type: ignore[arg-type]
+        discovery_engine=client.app.state.discovery_engine,
+        as_of_month="T-0",
+    )
+    for item in fail_closed_ledger["rbws_repeat_no_defect_candidates"]:
+        assert item["telemetry_evidence_status"] == "missing_insufficient_evidence"
+        assert item["iow_excursion_hours_as_of"] is None
+        assert item["nii_eligible_as_of"] is False
+
+    # 3) EPM-aligned ValueClaim ledger stores independent valuation_basis and review_status
     claims = body["value_claims"]
-    categories = {c["claim_category"] for c in claims}
-    assert {"published_industry_benchmark", "synthetic_unit5a_lp_economics", "finance_reviewed_claim"}.issubset(categories)
-    lp_claims = [c for c in claims if c["claim_category"] == "synthetic_unit5a_lp_economics"]
-    assert all(c["provenance"] == "SYNTHETIC" for c in lp_claims)
-    assert any(c["finance_controller_status"] == "pending_finance_review" for c in claims)
+    bases = {c["valuation_basis"] for c in claims}
+    assert {
+        "published_industry_benchmark",
+        "synthetic_lp_outage_margin",
+        "modeled_direct_cost_avoidance",
+    } == bases
+    statuses = {c["review_status"] for c in claims}
+    assert {"reference_only_not_bookable", "pending_finance_controller_review"} == statuses
+
+    # NII claim must be modeled_direct_cost_avoidance (not conflated with LP margin)
+    nii_claim = next(c for c in claims if c["claim_id"] == "VC-5A-DIRECT-01")
+    assert nii_claim["valuation_basis"] == "modeled_direct_cost_avoidance"
+    assert nii_claim["review_status"] == "pending_finance_controller_review"

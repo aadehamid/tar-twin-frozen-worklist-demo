@@ -314,6 +314,147 @@ class MemoryPlantStore:
         links.sort(key=lambda r: (r["protects_tag"], r["psv_tag"]))
         return {"queried": True, "source": "memory_graph", "links": links}
 
+    def project_schedule_4_2(self, schedule_doc: dict[str, Any]) -> dict[str, int]:
+        """Materialize 4.2 Activity, LogisticsObject, and Permit nodes with canonical Equipment/Area links."""
+        with self._lock:
+            nodes = self._plant["nodes"]
+            rels = self._plant["rels"]
+            # Remove any prior 4.2 projection so repeated calls stay idempotent
+            prior_42_keys = {
+                n["key"]
+                for n in nodes
+                if any(lbl in {"Activity", "LogisticsObject", "Permit"} for lbl in n.get("labels", []))
+            }
+            if prior_42_keys:
+                self._plant["nodes"] = [n for n in nodes if n["key"] not in prior_42_keys]
+                self._plant["rels"] = [
+                    r for r in rels if r.get("from") not in prior_42_keys and r.get("to") not in prior_42_keys
+                ]
+                nodes = self._plant["nodes"]
+                rels = self._plant["rels"]
+
+            eq_key_by_tag = {
+                str(n["props"]["tag"]): n["key"]
+                for n in nodes
+                if "Equipment" in n.get("labels", []) and n.get("props", {}).get("tag")
+            }
+            area_key_by_code = {
+                str(n["props"]["code"]): n["key"]
+                for n in nodes
+                if "Area" in n.get("labels", []) and n.get("props", {}).get("code")
+            }
+
+            added_nodes = 0
+            added_rels = 0
+
+            for act in schedule_doc.get("activities", []):
+                akey = f"act:{act['activity_id']}"
+                nodes.append(
+                    {
+                        "key": akey,
+                        "labels": ["Activity"],
+                        "props": {
+                            "activity_id": str(act["activity_id"]),
+                            "name": str(act["name"]),
+                            "area": str(act["area"]),
+                            "primary_craft": str(act["primary_craft"]),
+                            "current_start_shift": int(act["current_start_shift"]),
+                            "current_finish_shift": int(act["current_finish_shift"]),
+                            "is_critical": bool(act.get("is_critical", False)),
+                        },
+                    }
+                )
+                added_nodes += 1
+                for eq_tag in act.get("equipment_tags", []):
+                    eq_key = eq_key_by_tag.get(str(eq_tag))
+                    if eq_key:
+                        rels.append({"from": akey, "to": eq_key, "type": "SCHEDULED_FOR", "props": {}})
+                        added_rels += 1
+
+            for lo in schedule_doc.get("logistics_objects", []):
+                lkey = f"log:{lo['object_id']}"
+                nodes.append(
+                    {
+                        "key": lkey,
+                        "labels": ["LogisticsObject"],
+                        "props": {
+                            "object_id": str(lo["object_id"]),
+                            "name": str(lo["name"]),
+                            "area": str(lo["area"]),
+                            "hazard_type": str(lo["hazard_type"]),
+                            "radius_m": float(lo.get("radius_m", 0.0)),
+                            "active_start_shift": int(lo["active_start_shift"]),
+                            "active_end_shift": int(lo["active_end_shift"]),
+                        },
+                    }
+                )
+                added_nodes += 1
+                area_key = area_key_by_code.get(str(lo["area"]))
+                if area_key:
+                    rels.append({"from": lkey, "to": area_key, "type": "OCCUPIES_ZONE", "props": {}})
+                    added_rels += 1
+
+            for ptw in schedule_doc.get("permits", []):
+                pkey = f"ptw:{ptw['permit_id']}"
+                nodes.append(
+                    {
+                        "key": pkey,
+                        "labels": ["Permit"],
+                        "props": {
+                            "permit_id": str(ptw["permit_id"]),
+                            "permit_type": str(ptw["permit_type"]),
+                            "area": str(ptw["area"]),
+                            "status": str(ptw.get("status", "draft_planned")),
+                            "start_shift": int(ptw["start_shift"]),
+                            "end_shift": int(ptw["end_shift"]),
+                        },
+                    }
+                )
+                added_nodes += 1
+                eq_key = eq_key_by_tag.get(str(ptw.get("equipment_tag", "")))
+                if eq_key:
+                    rels.append({"from": pkey, "to": eq_key, "type": "PERMITTED_FOR", "props": {}})
+                    added_rels += 1
+
+            return {"added_nodes": added_nodes, "added_rels": added_rels}
+
+    def get_equipment_schedule_links(self, equipment_tag: str) -> dict[str, Any]:
+        """Traverse 4.2 graph links from an Equipment tag to its Activity, Permit, and area LogisticsObject nodes."""
+        nodes, rels, by_key = self._index()
+        eq_node = next(
+            (n for n in nodes if "Equipment" in n.get("labels", []) and n.get("props", {}).get("tag") == equipment_tag),
+            None,
+        )
+        if eq_node is None:
+            return {"equipment_tag": equipment_tag, "activities": [], "permits": [], "logistics_objects": []}
+        eq_key = eq_node["key"]
+        area_code = str(eq_node.get("props", {}).get("area", ""))
+        area_key = next(
+            (n["key"] for n in nodes if "Area" in n.get("labels", []) and n.get("props", {}).get("code") == area_code),
+            None,
+        )
+
+        activities: list[dict[str, Any]] = []
+        permits: list[dict[str, Any]] = []
+        logistics: list[dict[str, Any]] = []
+        for r in rels:
+            if r.get("type") == "SCHEDULED_FOR" and r.get("to") == eq_key and r.get("from") in by_key:
+                activities.append(copy.deepcopy(by_key[r["from"]]["props"]))
+            elif r.get("type") == "PERMITTED_FOR" and r.get("to") == eq_key and r.get("from") in by_key:
+                permits.append(copy.deepcopy(by_key[r["from"]]["props"]))
+            elif area_key and r.get("type") == "OCCUPIES_ZONE" and r.get("to") == area_key and r.get("from") in by_key:
+                logistics.append(copy.deepcopy(by_key[r["from"]]["props"]))
+        activities.sort(key=lambda a: a["activity_id"])
+        permits.sort(key=lambda p: p["permit_id"])
+        logistics.sort(key=lambda lo: lo["object_id"])
+        return {
+            "equipment_tag": equipment_tag,
+            "area": area_code,
+            "activities": activities,
+            "permits": permits,
+            "logistics_objects": logistics,
+        }
+
     def export_snapshot(self) -> dict[str, Any]:
         nodes, rels, _ = self._index()
         return {

@@ -34,11 +34,12 @@ export function ExecutionLedgersView({ exerciseId, token, theme }: ExecutionLedg
   const [ledgerState, setLedgerState] = useState<{ key: string; data: LifecycleLedgersResponse } | null>(null);
 
   const [loading, setLoading] = useState<boolean>(true);
+  const [savingHandback, setSavingHandback] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
 
   const [selectedEnvId, setSelectedEnvId] = useState<string>("ENV-510-02");
-  const [opsName, setOpsName] = useState<string>("Marcus Cole (Synthetic)");
+  const [authorityNote, setAuthorityNote] = useState<string>("");
 
   const reqKey = `${exerciseId}:${asOfMonth}`;
   const reqKeyRef = useRef<string>(reqKey);
@@ -52,10 +53,11 @@ export function ExecutionLedgersView({ exerciseId, token, theme }: ExecutionLedg
   const loadAll = useCallback(async () => {
     const targetKey = `${exerciseId}:${asOfMonth}`;
     const gen = ++genRef.current;
+    const isHistorical = asOfMonth !== "T-0";
     setLoading(true);
     setError(null);
     try {
-      const [sc, op, sh, hb, lg] = await Promise.all([
+      const [sc, op, sh, lg, hb] = await Promise.all([
         twinApi.scheduleSimops(asOfMonth, exerciseId, token),
         twinApi.optimizeScheduleCutline(
           { max_direct_budget_usd: budgetCapUsd, max_duration_days: 28, as_of_month: asOfMonth },
@@ -63,15 +65,15 @@ export function ExecutionLedgersView({ exerciseId, token, theme }: ExecutionLedg
           token,
         ),
         twinApi.shadowScope(asOfMonth, exerciseId, token),
-        twinApi.handbackList(exerciseId, token),
         twinApi.lifecycleLedgers(asOfMonth, exerciseId, token),
+        isHistorical ? Promise.resolve(null) : twinApi.handbackList(exerciseId, token),
       ]);
       if (reqKeyRef.current !== targetKey || genRef.current !== gen) return;
       setSchedState({ key: targetKey, data: sc });
       setOptState({ key: targetKey, data: op });
       setShadowState({ key: targetKey, data: sh });
-      setHandbackState({ key: targetKey, data: hb });
       setLedgerState({ key: targetKey, data: lg });
+      setHandbackState(hb ? { key: targetKey, data: hb } : null);
       setLoading(false);
     } catch (err: unknown) {
       if (reqKeyRef.current !== targetKey || genRef.current !== gen) return;
@@ -96,51 +98,110 @@ export function ExecutionLedgersView({ exerciseId, token, theme }: ExecutionLedg
     return syncedHandback.records.find((r) => r.envelope_id === selectedEnvId) || syncedHandback.records[0] || null;
   }, [syncedHandback, selectedEnvId]);
 
-  async function handleSaveHandback(
-    rec: HandbackRecord,
-    patch: Partial<{
-      mechanical_completion_verified: boolean;
-      punchlist_category_a_closed: boolean;
-      blinds_removed_verified: boolean;
-      moc_closures_verified: boolean;
-      sign_operations_acceptance: boolean;
-    }>,
-  ) {
-    if (!syncedHandback || isHistoricalReadOnly) return;
+  function applyUpdatedHandback(targetKey: string, updated: HandbackRecord) {
+    setHandbackState((prev) => {
+      if (!prev || prev.key !== targetKey) return prev;
+      return {
+        ...prev,
+        data: {
+          ...prev.data,
+          records: prev.data.records.map((r) => (r.envelope_id === updated.envelope_id ? updated : r)),
+        },
+      };
+    });
+  }
+
+  async function handleSubmitEvidence(rec: HandbackRecord) {
+    if (!syncedHandback || isHistoricalReadOnly || savingHandback) return;
     const targetKey = reqKey;
     const gen = ++genRef.current;
+    setSavingHandback(true);
     setError(null);
     setActionMsg(null);
     try {
-      const updated = await twinApi.updateHandback(
+      const updated = await twinApi.updateHandbackEvidence(
         rec.envelope_id,
         {
-          mechanical_completion_verified: patch.mechanical_completion_verified ?? rec.mechanical_completion_verified,
-          punchlist_category_a_closed: patch.punchlist_category_a_closed ?? rec.punchlist_category_a_closed,
-          blinds_removed_verified: patch.blinds_removed_verified ?? rec.blinds_removed_verified,
-          moc_closures_verified: patch.moc_closures_verified ?? rec.moc_closures_verified,
-          sign_operations_acceptance: patch.sign_operations_acceptance ?? false,
-          operations_authority_name: patch.sign_operations_acceptance ? opsName.trim() : null,
+          expected_revision: rec.revision,
           expected_epoch: syncedHandback.exercise_epoch,
+          mechanical_completion_verified: true,
+          punchlist_category_a_closed: true,
+          blinds_removed_verified: true,
+          moc_closures_verified: true,
+          notes: authorityNote.trim(),
         },
         exerciseId,
         token,
       );
       if (reqKeyRef.current !== targetKey || genRef.current !== gen) return;
-      setHandbackState((prev) => {
-        if (!prev || prev.key !== targetKey) return prev;
-        return {
-          ...prev,
-          data: {
-            ...prev.data,
-            records: prev.data.records.map((r) => (r.envelope_id === updated.envelope_id ? updated : r)),
-          },
-        };
-      });
-      setActionMsg(`${updated.envelope_id}: ${updated.pssr_label}`);
+      applyUpdatedHandback(targetKey, updated);
+      setActionMsg(`${updated.envelope_id} (rev ${updated.revision}): ${updated.pssr_label}`);
     } catch (err: unknown) {
       if (reqKeyRef.current !== targetKey) return;
-      setError(err instanceof Error ? err.message : "Failed to update handback record");
+      setError(err instanceof Error ? err.message : "Failed to submit PSSR evidence");
+      void loadAll();
+    } finally {
+      if (reqKeyRef.current === targetKey) setSavingHandback(false);
+    }
+  }
+
+  async function handleAcceptHandback(rec: HandbackRecord) {
+    if (!syncedHandback || isHistoricalReadOnly || savingHandback) return;
+    const targetKey = reqKey;
+    const gen = ++genRef.current;
+    setSavingHandback(true);
+    setError(null);
+    setActionMsg(null);
+    try {
+      const updated = await twinApi.acceptHandback(
+        rec.envelope_id,
+        {
+          expected_revision: rec.revision,
+          expected_epoch: syncedHandback.exercise_epoch,
+          acceptance_note: authorityNote.trim() || "Operations field walkdown complete.",
+        },
+        exerciseId,
+        token,
+      );
+      if (reqKeyRef.current !== targetKey || genRef.current !== gen) return;
+      applyUpdatedHandback(targetKey, updated);
+      setActionMsg(`${updated.envelope_id} (rev ${updated.revision}): ${updated.pssr_label}`);
+    } catch (err: unknown) {
+      if (reqKeyRef.current !== targetKey) return;
+      setError(err instanceof Error ? err.message : "Failed to record Operations Authority acceptance");
+      void loadAll();
+    } finally {
+      if (reqKeyRef.current === targetKey) setSavingHandback(false);
+    }
+  }
+
+  async function handleRevokeHandback(rec: HandbackRecord) {
+    if (!syncedHandback || isHistoricalReadOnly || savingHandback) return;
+    const targetKey = reqKey;
+    const gen = ++genRef.current;
+    setSavingHandback(true);
+    setError(null);
+    setActionMsg(null);
+    try {
+      const updated = await twinApi.revokeHandback(
+        rec.envelope_id,
+        {
+          expected_revision: rec.revision,
+          expected_epoch: syncedHandback.exercise_epoch,
+          revocation_reason: authorityNote.trim() || "Re-opened for additional PSSR field verification.",
+        },
+        exerciseId,
+        token,
+      );
+      if (reqKeyRef.current !== targetKey || genRef.current !== gen) return;
+      applyUpdatedHandback(targetKey, updated);
+      setActionMsg(`${updated.envelope_id} (rev ${updated.revision}): ${updated.pssr_label}`);
+    } catch (err: unknown) {
+      if (reqKeyRef.current !== targetKey) return;
+      setError(err instanceof Error ? err.message : "Failed to revoke Operations handback acceptance");
+      void loadAll();
+    } finally {
+      if (reqKeyRef.current === targetKey) setSavingHandback(false);
     }
   }
 
@@ -273,13 +334,15 @@ export function ExecutionLedgersView({ exerciseId, token, theme }: ExecutionLedg
       {actionMsg && <div className="wave-a-advisory-box">{actionMsg}</div>}
       {loading && !syncedSched && <div className="wave-a-panel">Loading Unit 5A schedule, SIMOPS, and lifecycle ledgers...</div>}
 
-      {syncedSched && syncedOpt && syncedShadow && syncedHandback && syncedLedger && (
+      {syncedSched && syncedOpt && syncedShadow && syncedLedger && (
         <>
           <div className="wave-a-metrics" aria-label="Execution and economics summary">
             <div className="wave-a-metric">
               <span className="wave-a-metric-label">P6 baseline / data date</span>
               <strong className="wave-a-metric-val">
-                {syncedSched.baseline_id} ({syncedSched.data_date_utc.slice(0, 10)})
+                {syncedSched.schedule_available && syncedSched.data_date_utc
+                  ? `${syncedSched.baseline_id} (${syncedSched.data_date_utc.slice(0, 10)})`
+                  : `Unpublished as of ${syncedSched.as_of_month}`}
               </strong>
             </div>
             <div className="wave-a-metric">
@@ -297,27 +360,47 @@ export function ExecutionLedgersView({ exerciseId, token, theme }: ExecutionLedg
               </strong>
             </div>
             <div className="wave-a-metric">
-              <span className="wave-a-metric-label">Cut-line selected / feasible</span>
+              <span className="wave-a-metric-label">Cut-line selected / status</span>
               <strong className="wave-a-metric-val tabular-nums">
-                {syncedOpt.selected_count} acts ({syncedOpt.budget_feasible ? "Feasible" : "Over cap"})
+                {!syncedOpt.schedule_available
+                  ? "Schedule unpublished"
+                  : `${syncedOpt.selected_count} acts (${syncedOpt.all_constraints_feasible ? "All feasible" : syncedOpt.budget_feasible && syncedOpt.duration_feasible ? "Craft cap warning" : "Infeasible"})`}
               </strong>
             </div>
           </div>
 
+          {!syncedSched.schedule_available && syncedSched.availability_note && (
+            <div className="wave-a-advisory-box">{syncedSched.availability_note}</div>
+          )}
+
+          {syncedOpt.schedule_available && syncedOpt.constraint_violations.length > 0 && (
+            <div className="wave-a-advisory-box">
+              <strong>Constraint audit:</strong> {syncedOpt.constraint_violations.join(" ")}
+            </div>
+          )}
+
           <div className="wave-a-charts-grid">
             <div className="wave-a-panel">
-              <PlotlyChart
-                data={craftChartData}
-                layout={craftChartLayout}
-                ariaLabel="56-shift craft headcount loading chart"
-                height={300}
-                theme={theme}
-              />
-              <p className="wave-a-footnote">
-                Peak shift headcount: {syncedSched.summary.peak_shift_headcount}. Cut-line objective score:{" "}
-                {syncedOpt.objective_score} (selected direct cost {fmtUsd(syncedOpt.selected_total_direct_cost_usd)}, projected LPO{" "}
-                {fmtUsd(syncedOpt.projected_lpo_usd)}).
-              </p>
+              {syncedSched.schedule_available ? (
+                <>
+                  <PlotlyChart
+                    data={craftChartData}
+                    layout={craftChartLayout}
+                    ariaLabel="56-shift craft headcount loading chart"
+                    height={300}
+                    theme={theme}
+                  />
+                  <p className="wave-a-footnote">
+                    Peak shift headcount: {syncedSched.summary.peak_shift_headcount}. Cut-line objective score:{" "}
+                    {syncedOpt.objective_score} (selected direct cost {fmtUsd(syncedOpt.selected_total_direct_cost_usd)}, projected LPO{" "}
+                    {syncedOpt.projected_lpo_usd !== null ? fmtUsd(syncedOpt.projected_lpo_usd) : "N/A"}).
+                  </p>
+                </>
+              ) : (
+                <p className="wave-a-footnote">
+                  P6 schedule loading is unavailable prior to schedule publication ({syncedSched.as_of_month}). Switch to T-0 to inspect the published 56-shift baseline.
+                </p>
+              )}
             </div>
             <div className="wave-a-panel">
               <PlotlyChart
@@ -328,7 +411,7 @@ export function ExecutionLedgersView({ exerciseId, token, theme }: ExecutionLedg
                 theme={theme}
               />
               <p className="wave-a-footnote">
-                Tracks completed TAR-5A-2025 actuals (31-n6), active TAR-5A-2028 P80 forecast, and projected TAR-5A-2032 deferred bow-wave.
+                Tracks completed TAR-5A-2025 actuals (31-n6), active TAR-5A-2028 P80 forecast, and prospective TAR-5A-2032 planning bow-wave.
               </p>
             </div>
           </div>
@@ -415,90 +498,95 @@ export function ExecutionLedgersView({ exerciseId, token, theme }: ExecutionLedg
           <div className="wave-a-split-grid">
             <div className="wave-a-panel">
               <h3>Control-of-Work & PSSR handback evidence</h3>
-              <p className="wave-a-footnote">{syncedHandback.safety_boundary_note}</p>
-              <div className="wave-a-table-wrap">
-                <table className="wave-a-table">
-                  <thead>
-                    <tr>
-                      <th>Envelope</th>
-                      <th>Status</th>
-                      <th>Ops acceptance</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {syncedHandback.records.map((r) => (
-                      <tr
-                        key={r.envelope_id}
-                        className={selectedHandback?.envelope_id === r.envelope_id ? "is-selected-row" : ""}
-                        onClick={() => setSelectedEnvId(r.envelope_id)}
-                      >
-                        <td>
-                          <strong>{r.envelope_id}</strong>
-                        </td>
-                        <td>{r.pssr_status.replaceAll("_", " ")}</td>
-                        <td>{r.operations_acceptance_signed_by || "Pending"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {selectedHandback && (
-                <div className="wave-a-assess-block" style={{ marginTop: "0.75rem" }}>
-                  <h4>
-                    {selectedHandback.envelope_id}: {selectedHandback.envelope_name}
-                  </h4>
-                  <p>{selectedHandback.pssr_label}</p>
-                  <div className="wave-b-btn-row" style={{ marginTop: "0.5rem" }}>
-                    <button
-                      type="button"
-                      className="btn-subtle"
-                      disabled={isHistoricalReadOnly}
-                      onClick={() =>
-                        handleSaveHandback(selectedHandback, {
-                          mechanical_completion_verified: true,
-                          punchlist_category_a_closed: true,
-                          blinds_removed_verified: true,
-                          moc_closures_verified: true,
-                          sign_operations_acceptance: false,
-                        })
-                      }
-                    >
-                      Verify all 4 PSSR evidence items
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-subtle"
-                      disabled={
-                        isHistoricalReadOnly ||
-                        !(
-                          selectedHandback.mechanical_completion_verified &&
-                          selectedHandback.punchlist_category_a_closed &&
-                          selectedHandback.blinds_removed_verified &&
-                          selectedHandback.moc_closures_verified
-                        )
-                      }
-                      onClick={() =>
-                        handleSaveHandback(selectedHandback, {
-                          sign_operations_acceptance: true,
-                        })
-                      }
-                    >
-                      Record Ops Authority acceptance
-                    </button>
+              {isHistoricalReadOnly || !syncedHandback ? (
+                <p className="wave-a-footnote">
+                  Live execution handback records are hidden during historical replay ({asOfMonth}) to avoid mixing current PSSR sign-offs with pre-turnaround cutoffs. Switch to T-0 to review or record handback transitions.
+                </p>
+              ) : (
+                <>
+                  <p className="wave-a-footnote">{syncedHandback.safety_boundary_note}</p>
+                  <div className="wave-a-table-wrap">
+                    <table className="wave-a-table">
+                      <thead>
+                        <tr>
+                          <th>Envelope</th>
+                          <th>Rev</th>
+                          <th>Status</th>
+                          <th>Ops acceptance</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {syncedHandback.records.map((r) => (
+                          <tr
+                            key={r.envelope_id}
+                            className={selectedHandback?.envelope_id === r.envelope_id ? "is-selected-row" : ""}
+                            onClick={() => setSelectedEnvId(r.envelope_id)}
+                          >
+                            <td>
+                              <strong>{r.envelope_id}</strong>
+                            </td>
+                            <td className="tabular-nums">r{r.revision}</td>
+                            <td>{r.pssr_status.replaceAll("_", " ")}</td>
+                            <td>{r.operations_acceptance_signed_by || "Pending"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
-                  <label className="wave-a-field" style={{ marginTop: "0.5rem" }}>
-                    <span>Named Area Operations Authority</span>
-                    <input
-                      type="text"
-                      className="wave-b-input"
-                      aria-label="Area Operations Authority name"
-                      disabled={isHistoricalReadOnly}
-                      value={opsName}
-                      onChange={(e) => setOpsName(e.target.value)}
-                    />
-                  </label>
-                </div>
+
+                  {selectedHandback && (
+                    <div className="wave-a-assess-block" style={{ marginTop: "0.75rem" }}>
+                      <h4>
+                        {selectedHandback.envelope_id} (rev {selectedHandback.revision}): {selectedHandback.envelope_name}
+                      </h4>
+                      <p>{selectedHandback.pssr_label}</p>
+                      <div className="wave-b-btn-row" style={{ marginTop: "0.5rem" }}>
+                        <button
+                          type="button"
+                          className="btn-subtle"
+                          disabled={
+                            savingHandback || selectedHandback.pssr_status === "operations_handback_accepted"
+                          }
+                          onClick={() => handleSubmitEvidence(selectedHandback)}
+                        >
+                          Verify all 4 PSSR evidence items
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-subtle"
+                          disabled={
+                            savingHandback || selectedHandback.pssr_status !== "pssr_evidence_assembled"
+                          }
+                          onClick={() => handleAcceptHandback(selectedHandback)}
+                        >
+                          Record Ops Authority acceptance
+                        </button>
+                        {selectedHandback.pssr_status === "operations_handback_accepted" && (
+                          <button
+                            type="button"
+                            className="btn-subtle"
+                            disabled={savingHandback}
+                            onClick={() => handleRevokeHandback(selectedHandback)}
+                          >
+                            Revoke acceptance
+                          </button>
+                        )}
+                      </div>
+                      <label className="wave-a-field" style={{ marginTop: "0.5rem" }}>
+                        <span>Evidence / acceptance audit note (signer derived from authenticated authority role)</span>
+                        <input
+                          type="text"
+                          className="wave-b-input"
+                          aria-label="Handback audit note"
+                          disabled={savingHandback}
+                          value={authorityNote}
+                          placeholder="Optional walkdown or revocation rationale"
+                          onChange={(e) => setAuthorityNote(e.target.value)}
+                        />
+                      </label>
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
@@ -510,9 +598,9 @@ export function ExecutionLedgersView({ exerciseId, token, theme }: ExecutionLedg
                   <thead>
                     <tr>
                       <th>Claim</th>
-                      <th>Category</th>
-                      <th>Valuation</th>
-                      <th>Finance review</th>
+                      <th>Valuation basis</th>
+                      <th>Amount</th>
+                      <th>Review status</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -521,21 +609,23 @@ export function ExecutionLedgersView({ exerciseId, token, theme }: ExecutionLedg
                         <td>
                           <strong>{c.claim_id}</strong>: {c.title}
                         </td>
-                        <td>{c.claim_category.replaceAll("_", " ")}</td>
+                        <td>{c.valuation_basis.replaceAll("_", " ")}</td>
                         <td className="tabular-nums">{c.estimated_value_usd !== null ? fmtUsd(c.estimated_value_usd) : "Ref. only"}</td>
-                        <td>{c.finance_controller_status.replaceAll("_", " ")}</td>
+                        <td>{c.review_status.replaceAll("_", " ")}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
 
-              <h4>Repeat no-defect RBWS candidates (TAR-5A-2025 NOF + zero IOW)</h4>
+              <h4>Repeat no-defect RBWS review (TAR-5A-2025 NOF cross-checked with OT IOW)</h4>
               <ul className="wave-b-list">
                 {syncedLedger.rbws_repeat_no_defect_candidates.map((item) => (
                   <li key={item.equipment_tag}>
                     <strong>{item.equipment_tag}</strong> ({item.equipment_class}, 2025 actual {item.prior_2025_actual_hours} h /{" "}
-                    {fmtUsd(item.prior_2025_actual_cost_usd)}): {item.rbws_recommendation}
+                    {fmtUsd(item.prior_2025_actual_cost_usd)}, IOW excursions:{" "}
+                    {item.iow_excursion_hours_as_of !== null ? `${item.iow_excursion_hours_as_of} h` : "missing"}, NII eligible:{" "}
+                    {item.nii_eligible_as_of ? "Yes" : "No"}): {item.rbws_recommendation}
                   </li>
                 ))}
               </ul>

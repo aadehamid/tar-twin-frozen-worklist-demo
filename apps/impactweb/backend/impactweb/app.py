@@ -232,7 +232,8 @@ class TwinWritebackBody(BaseModel):
     disposition: Literal["include_frozen", "defer_next_cycle", "nii_substitute", "needs_review"] = "include_frozen"
     work_package_id: str | None = Field(default=None, max_length=64)
     schedule_activity_id: str | None = Field(default=None, max_length=64)
-    written_by: str = Field(min_length=2, max_length=120)
+    on_behalf_of: str | None = Field(default=None, min_length=1, max_length=120)
+    act_as_role: Literal["admin_all", "planner"] | None = None
     rationale: str = Field(min_length=3, max_length=1000)
 
 
@@ -1374,6 +1375,7 @@ def create_app(
                     WorkRequestComment,
                     ReviewDecision,
                     ExerciseInject,
+                    TwinWritebackAudit,
                     ChangeFeedEntry,
                     ArchivedEventLog,
                     WorkRequest,
@@ -1942,6 +1944,24 @@ def create_app(
                 "freeze_count": len(frzs),
                 "change_request_count": len(crs),
                 "inject_count": len(injs),
+                "twin_writeback_audit_count": len(wbs),
+                "twin_writeback_audits": [
+                    {
+                        "audit_id": wb.id,
+                        "request_id": wb.request_id,
+                        "request_version": wb.request_version,
+                        "verified_tag": wb.verified_tag,
+                        "bundle_id": wb.bundle_id,
+                        "disposition": wb.disposition,
+                        "work_package_id": wb.work_package_id,
+                        "schedule_activity_id": wb.schedule_activity_id,
+                        "raw_equipment_text_snapshot": wb.raw_equipment_text_snapshot,
+                        "written_by": wb.written_by,
+                        "rationale": wb.rationale,
+                        "written_at": as_utc(wb.written_at).isoformat(),
+                    }
+                    for wb in wbs
+                ],
                 "feed_events": [
                     {
                         "seq": f.seq,
@@ -2814,16 +2834,39 @@ def create_app(
         session: Session = Depends(get_session),
     ) -> dict:
         """Store Twin-verified tag/bundle/disposition beside untouched raw free-text intake with optimistic locking."""
+        target_user: UserAccount | None = None
         if caller.kind == "twin_raise":
-            verified_actor = f"{body.written_by} (twin_delegate:{caller.token_id or 'raise'})"
+            if not body.on_behalf_of:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Delegated Twin write-back requires an on_behalf_of user id",
+                )
+            target_user = session.get(UserAccount, body.on_behalf_of)
+            if target_user is None:
+                raise HTTPException(status_code=403, detail="Named on_behalf_of user not found")
+            mem = get_membership(session, body.exercise_id, target_user.id)
+            is_admin_act = body.act_as_role in {"admin_all", "planner"} and is_global_facilitator(
+                target_user, auth_mode=mode
+            )
+            if not is_admin_act and (mem is None or mem.role not in {"admin_all", "ta_manager", "planner"}):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Delegated twin write-back requires a member with planner, TA manager, or admin role in the named exercise",
+                )
+            verified_actor = f"{target_user.id} (twin_delegate:{caller.token_id or 'raise'})"
         elif caller.kind == "user" and caller.user is not None:
+            if body.on_behalf_of is not None and body.on_behalf_of != caller.user.id:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Direct user session cannot impersonate another on_behalf_of user",
+                )
             eff_role, _ = _effective_role(request, session, body.exercise_id, caller.user)
             if eff_role not in {"admin_all", "ta_manager", "planner"}:
                 raise HTTPException(
                     status_code=403,
                     detail=f"Role {eff_role!r} cannot submit audited Twin write-backs",
                 )
-            verified_actor = f"{caller.user.full_name} ({eff_role})"
+            verified_actor = f"{caller.user.id} ({eff_role})"
         else:
             raise HTTPException(status_code=401, detail="Authentication or TWIN_RAISE_TOKEN required")
 
@@ -2842,6 +2885,8 @@ def create_app(
             ex = session.get(Exercise, body.exercise_id)
             if ex is None:
                 raise HTTPException(status_code=404, detail=f"Exercise {body.exercise_id} not found")
+            if not ex.twin_write_through:
+                raise HTTPException(status_code=403, detail="Exercise twin_write_through switch is off")
             if int(ex.epoch) != int(body.expected_epoch):
                 raise HTTPException(
                     status_code=409,
