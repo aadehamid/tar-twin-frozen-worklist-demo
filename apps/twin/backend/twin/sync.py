@@ -679,17 +679,11 @@ class SyncEngine:
         return [copy.deepcopy(v) for _, v in sorted(state.scope_items.items())]
 
     def get_exercise_epoch(self, exercise_id: str) -> int:
+        """Return the authoritative exercise epoch without mutating cached sync state (wipe/reload belongs to sync_exercise)."""
         state = self._get_state(exercise_id)
         if self.impactweb_client is not None:
             ex_meta = self.impactweb_client.get_exercise(exercise_id)
-            live_epoch = int(ex_meta.get("epoch", state.epoch))
-            if live_epoch != state.epoch:
-                with self._locks[exercise_id]:
-                    fresh = ExerciseSyncState(exercise_id)
-                    fresh.epoch = live_epoch
-                    fresh.exercise_meta = ex_meta
-                    self._states[exercise_id] = fresh
-            return live_epoch
+            return int(ex_meta.get("epoch", state.epoch))
         return int(state.epoch)
 
     def get_scope_item(self, exercise_id: str, request_id: str) -> dict[str, Any] | None:
