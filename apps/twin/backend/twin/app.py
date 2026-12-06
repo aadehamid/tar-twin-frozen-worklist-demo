@@ -271,6 +271,7 @@ def create_app(
         plant_store=store,
         erp_client=erp_client,
         state_db_path=resolved_wave_b_db,
+        baseline_pipeline_factory=sync_engine._ensure_pipeline,
     )
     app.state.job_pack_registry = job_pack_registry
     discovery_engine = DiscoveryRiskEngine(
@@ -1035,6 +1036,11 @@ def create_app(
     _WAVE_B_WRITE_ROLES = {"planner", "ta_manager", "facilitator", "admin_all"}
 
     def _resolve_wave_b_member(request: Request, exercise_id: str, *, require_write: bool = False):
+        if iw_cli is None and exercise_id != "EX-DEMO":
+            raise HTTPException(
+                status_code=403,
+                detail=f"Standalone Twin restricts Wave B routes to EX-DEMO (rejected unverified exercise {exercise_id!r})",
+            )
         member = resolve_authenticated_member(
             request,
             exercise_id=exercise_id,

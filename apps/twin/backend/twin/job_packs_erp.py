@@ -213,8 +213,15 @@ class ErpClient:
             status_as_of = str(latest_ev["status"])
             kitting_as_of = str(latest_ev["kitting_status"])
 
-            effective_eta_str = str(latest_ev.get("promised_eta_utc") or po.get("promised_eta_utc") or "")
-            effective_lead_weeks = int(latest_ev.get("lead_time_weeks", po.get("lead_time_weeks", 0)))
+            # Carry forward ETA and lead time independently across chronological visible events
+            # so a later status-only update never erases an earlier ETA slip.
+            effective_eta_str = str(po.get("promised_eta_utc") or "")
+            effective_lead_weeks = int(po.get("lead_time_weeks", 0))
+            for _, ev in visible_events:
+                if ev.get("promised_eta_utc"):
+                    effective_eta_str = str(ev["promised_eta_utc"])
+                if ev.get("lead_time_weeks") is not None:
+                    effective_lead_weeks = int(ev["lead_time_weeks"])
             eta_dt = _parse_aware_utc(effective_eta_str)
             slack_seconds = (TAR_START_DT - eta_dt).total_seconds() if eta_dt is not None else None
             # Unrounded check: even 1 second after TAR_START_DT is a slip
@@ -308,16 +315,56 @@ class JobPackRegistry:
         plant_store: Any,
         erp_client: ErpClient,
         state_db_path: Path | None = None,
+        baseline_pipeline_factory: Any | None = None,
     ) -> None:
         self.data_dir = Path(data_dir)
         self.plant_store = plant_store
         self.erp_client = erp_client
         self._state_db_path = Path(state_db_path) if state_db_path else None
+        self._baseline_pipeline_factory = baseline_pipeline_factory
         self._v2_loader = UpstreamV2BundleLoader(self.data_dir / "upstream" / "unit5a-v2")
         self._lock = threading.Lock()
         self._packages_by_key: dict[tuple[str, int], dict[str, dict[str, Any]]] = {}
+        self._pinned_rev1_scope_items: list[dict[str, Any]] = self._load_pinned_baseline_scope_items()
         if self._state_db_path is not None:
             self._init_db()
+
+    def _load_pinned_baseline_scope_items(self) -> list[dict[str, Any]]:
+        """Bind REV1's baseline fingerprint to a deterministically matched immutable scenario snapshot."""
+        scen_dir = self.data_dir / "scenario"
+        wr_path = scen_dir / "work-requests.json"
+        if not wr_path.is_file() or self._baseline_pipeline_factory is None:
+            return []
+        try:
+            raw = json.loads(wr_path.read_text(encoding="utf-8"))
+            rows = raw.get("work_requests", raw) if isinstance(raw, dict) else raw
+            if not isinstance(rows, list):
+                return []
+            pipeline = self._baseline_pipeline_factory()
+            out: list[dict[str, Any]] = []
+            for r in rows:
+                if not isinstance(r, dict):
+                    continue
+                if r.get("status") == "deleted":
+                    continue
+                matched = pipeline.match_work_request(r, use_ai=False, live_ai=False)
+                out.append(
+                    {
+                        "request_id": str(r.get("request_id") or r.get("id") or ""),
+                        "version": int(r.get("version") or 1),
+                        "title": str(r.get("title") or ""),
+                        "description": str(r.get("description") or ""),
+                        "equipment_text": str(r.get("equipment_text") or ""),
+                        "category": str(r.get("category") or ""),
+                        "estimate_hours": float(r.get("estimate_hours") or 0.0),
+                        "estimate_cost_usd": float(r.get("estimate_cost_usd") or 0.0),
+                        "status": str(r.get("status") or ""),
+                        "resolved_tag": str(matched.get("resolved_tag") or ""),
+                    }
+                )
+            return out
+        except Exception:
+            return []
 
     def _init_db(self) -> None:
         assert self._state_db_path is not None
@@ -442,7 +489,8 @@ class JobPackRegistry:
             eq = self.plant_store.get_equipment(eq_tag) or {}
             eq_class = str(eq.get("equipment_class", "vessel"))
             area = str(eq.get("area", "510-B"))
-            fp = self._compute_scope_fingerprint(eq_tag, 0, scope_items)
+            # Bind REV1 strictly to the pinned as-issued baseline snapshot so live edits before first read stale REV1
+            fp = self._compute_scope_fingerprint(eq_tag, 0, self._pinned_rev1_scope_items)
             rev1 = {
                 "revision_id": f"{pkg_id}-REV1",
                 "revision_number": 1,
@@ -527,7 +575,8 @@ class JobPackRegistry:
             if (_parse_aware_utc(cr.get("published_at_utc")) or datetime.max.replace(tzinfo=timezone.utc)) <= cutoff_dt
         ]
 
-        live_fp = self._compute_scope_fingerprint(eq_tag, visible_edit_seq, scope_items)
+        effective_scope_items = scope_items if scope_items else self._pinned_rev1_scope_items
+        live_fp = self._compute_scope_fingerprint(eq_tag, visible_edit_seq, effective_scope_items)
         if visible_revs:
             for prev in visible_revs[:-1]:
                 prev["status"] = "superseded"
@@ -742,12 +791,15 @@ class JobPackRegistry:
                 f"Stale exercise epoch {payload.expected_epoch}; active epoch is {exercise_epoch}"
             )
         cutoff_ts, cutoff_dt = self._cutoff_for_month(as_of_month)
+        # Validate and fetch ERP snapshot BEFORE mutating or committing storage so failed reads never leave partial commits
+        erp_snap = self.erp_client.get_materials_readiness(as_of_month=as_of_month)
         items = scope_items or []
         with self._lock:
             pkgs = self._ensure_exercise_packages(exercise_id, exercise_epoch, items)
-            pkg = pkgs.get(package_id)
-            if pkg is None:
+            if package_id not in pkgs:
                 raise KeyError(f"Unknown work package: {package_id}")
+            candidate_pkgs = copy.deepcopy(pkgs)
+            pkg = candidate_pkgs[package_id]
             pkg["scope_edit_seq"] += 1
             pkg["scope_edits"].append(
                 {
@@ -760,9 +812,9 @@ class JobPackRegistry:
                     "recorded_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 }
             )
-            self._save_persisted(exercise_id, exercise_epoch, pkgs)
+            self._save_persisted(exercise_id, exercise_epoch, candidate_pkgs)
+            self._packages_by_key[(exercise_id, exercise_epoch)] = candidate_pkgs
             snap = copy.deepcopy(pkg)
-        erp_snap = self.erp_client.get_materials_readiness(as_of_month=as_of_month)
         return self._build_package_view(
             snap,
             as_of_month=as_of_month,
@@ -791,16 +843,19 @@ class JobPackRegistry:
                 f"Stale exercise epoch {payload.expected_epoch}; active epoch is {exercise_epoch}"
             )
         cutoff_ts, cutoff_dt = self._cutoff_for_month(as_of_month)
+        erp_snap = self.erp_client.get_materials_readiness(as_of_month=as_of_month)
         items = scope_items or []
         with self._lock:
             pkgs = self._ensure_exercise_packages(exercise_id, exercise_epoch, items)
-            pkg = pkgs.get(package_id)
-            if pkg is None:
+            if package_id not in pkgs:
                 raise KeyError(f"Unknown work package: {package_id}")
+            candidate_pkgs = copy.deepcopy(pkgs)
+            pkg = candidate_pkgs[package_id]
             for prev in pkg["revisions"]:
                 prev["status"] = "superseded"
             next_num = len(pkg["revisions"]) + 1
-            fp = self._compute_scope_fingerprint(pkg["equipment_tag"], pkg["scope_edit_seq"], items)
+            effective_items = items if items else self._pinned_rev1_scope_items
+            fp = self._compute_scope_fingerprint(pkg["equipment_tag"], pkg["scope_edit_seq"], effective_items)
             prior_redlines = copy.deepcopy(pkg["revisions"][-1]["redlines"])
             if payload.redline_summary:
                 prior_redlines.append(
@@ -826,9 +881,9 @@ class JobPackRegistry:
                     "redlines": prior_redlines,
                 }
             )
-            self._save_persisted(exercise_id, exercise_epoch, pkgs)
+            self._save_persisted(exercise_id, exercise_epoch, candidate_pkgs)
+            self._packages_by_key[(exercise_id, exercise_epoch)] = candidate_pkgs
             snap = copy.deepcopy(pkg)
-        erp_snap = self.erp_client.get_materials_readiness(as_of_month=as_of_month)
         return self._build_package_view(
             snap,
             as_of_month=as_of_month,
@@ -861,12 +916,14 @@ class JobPackRegistry:
         if contractor is None:
             raise KeyError(f"Unknown EPG contractor_id: {payload.contractor_id}")
         cutoff_ts, cutoff_dt = self._cutoff_for_month(as_of_month)
+        erp_snap = self.erp_client.get_materials_readiness(as_of_month=as_of_month)
         items = scope_items or []
         with self._lock:
             pkgs = self._ensure_exercise_packages(exercise_id, exercise_epoch, items)
-            pkg = pkgs.get(package_id)
-            if pkg is None:
+            if package_id not in pkgs:
                 raise KeyError(f"Unknown work package: {package_id}")
+            candidate_pkgs = copy.deepcopy(pkgs)
+            pkg = candidate_pkgs[package_id]
             if pkg["area"] not in contractor.get("assigned_areas", []):
                 raise PermissionError(
                     f"Contractor {payload.contractor_id} is assigned to {contractor.get('assigned_areas')}, "
@@ -882,7 +939,8 @@ class JobPackRegistry:
                     f"Revision mismatch: reviewed {payload.expected_revision_id}, but active revision is "
                     f"{current_rev['revision_id']}. Refresh and review the latest revision."
                 )
-            live_fp = self._compute_scope_fingerprint(pkg["equipment_tag"], pkg["scope_edit_seq"], items)
+            effective_items = items if items else self._pinned_rev1_scope_items
+            live_fp = self._compute_scope_fingerprint(pkg["equipment_tag"], pkg["scope_edit_seq"], effective_items)
             if payload.action == "acknowledge_revision" and current_rev["scope_fingerprint"] != live_fp:
                 raise RevisionConflictError(
                     f"Cannot acknowledge stale revision {current_rev['revision_id']}; issue a refreshed revision first."
@@ -893,6 +951,7 @@ class JobPackRegistry:
                     "contractor_id": payload.contractor_id,
                     "contractor_name": contractor["name"],
                     "review_lane_role": contractor["review_lane_role"],
+                    "entry_source": "site_transcribed_for_contractor",
                     "submitted_by": actor_name,
                     "actor_user_id": actor_user_id,
                     "actor_role": actor_role,
@@ -903,9 +962,9 @@ class JobPackRegistry:
                     "recorded_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 }
             )
-            self._save_persisted(exercise_id, exercise_epoch, pkgs)
+            self._save_persisted(exercise_id, exercise_epoch, candidate_pkgs)
+            self._packages_by_key[(exercise_id, exercise_epoch)] = candidate_pkgs
             snap = copy.deepcopy(pkg)
-        erp_snap = self.erp_client.get_materials_readiness(as_of_month=as_of_month)
         return self._build_package_view(
             snap,
             as_of_month=as_of_month,

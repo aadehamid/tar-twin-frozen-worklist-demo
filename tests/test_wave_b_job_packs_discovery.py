@@ -95,14 +95,32 @@ def test_slice_b1_erp_client_cutoff_invariance_unrounded_slip_and_authenticated_
         assert po["kitting_status"] == "Not Kitted"
     assert snap_t9["substitutions"] == []
 
-    # 3) Unrounded timestamp slip: a PO arriving 4 hours after 2028-05-01T06:00:00Z (10:00Z) must flag slip
+    # 3) Unrounded timestamp slip + carry-forward across subsequent status-only event:
+    #    ETA slips 4 hours after TAR start on event 1; event 2 updates status only -> slip MUST remain!
     mutated = copy.deepcopy(cli._v2_loader.erp)
     for po in mutated["purchase_orders"]:
         if po["po_number"] == "PO-REF-A-2027-0101":
-            po["lifecycle_events"][-1]["promised_eta_utc"] = "2028-05-01T10:00:00Z"
+            po["lifecycle_events"].append(
+                {
+                    "event_type": "eta_revision",
+                    "published_at_utc": "2028-02-20T00:00:00Z",
+                    "status": "In Transit",
+                    "kitting_status": "Partial",
+                    "promised_eta_utc": "2028-05-01T10:00:00Z",
+                }
+            )
+            po["lifecycle_events"].append(
+                {
+                    "event_type": "status_only_update",
+                    "published_at_utc": "2028-03-01T00:00:00Z",
+                    "status": "In Transit",
+                    "kitting_status": "Partial",
+                }
+            )
     cli._v2_loader.erp = mutated
     snap_unrounded = cli.get_materials_readiness(as_of_month="T-0")
     po101 = next(p for p in snap_unrounded["purchase_orders"] if p["po_number"] == "PO-REF-A-2027-0101")
+    assert po101["promised_eta_utc"] == "2028-05-01T10:00:00Z"
     assert po101["slips_past_tar_start"] is True
     assert po101["feasibility_status"] == "critical_slip_past_tar_start"
 
@@ -349,6 +367,9 @@ def test_slice_b1_b2_auth_membership_enforced_when_open_access_disabled(monkeypa
     assert r_ok.json()["scope_edits"][-1]["actor_user_id"] == "usr-planner"
     assert r_ok.json()["scope_edits"][-1]["edited_by"] == "J. Planner"
 
+    # Signed planner JWT in standalone mode is ALSO restricted strictly to EX-DEMO (EX-ALT rejected 403)
+    assert client.get("/api/v1/job-packs", params={"exercise_id": "EX-ALT"}, headers=planner_hdrs).status_code == 403
+
     # Demo open-access guest is restricted strictly to EX-DEMO (cross-exercise EX-ALT rejected 403)
     monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
     guest_client = _make_client(auth_mode="local", jwt_secret=TEST_JWT_SECRET)
@@ -405,7 +426,10 @@ def test_slice_b2_monte_carlo_clean_base_api579_kit_validation_cutoff_and_offlin
     assert mc["trials"] >= 1000
     assert mc["p10_cost_usd"] <= mc["p50_cost_usd"] <= mc["p80_cost_usd"] <= mc["p90_cost_usd"]
 
-    # 3) Valid shift-level DiscoveryCase succeeds, persists across restart, and does NOT leak into T-12/T-0 pre-TAR replays
+    # Capture full T-12 payload BEFORE logging a May 2028 execution discovery case
+    risk_t12_before = client.get("/api/v1/discovery/risk", params={"as_of_month": "T-12"}, headers=hdrs).json()
+
+    # 3) Valid shift-level DiscoveryCase succeeds, persists across restart, and leaves T-12 replay 100% invariant
     r_case = client.post(
         "/api/v1/discovery/cases",
         headers=hdrs,
@@ -422,13 +446,15 @@ def test_slice_b2_monte_carlo_clean_base_api579_kit_validation_cutoff_and_offlin
     assert r_case.status_code == 200
     assert r_case.json()["status"] == "logged_pending_engineering_disposition"
 
-    # Pre-turnaround T-12 replay must NOT reveal May 2028 execution discovery cases OR T-0 predictions
+    # Entire T-12 replay payload must remain byte-identical after logging a future May 2028 case (INFO-001)
     r_t12 = client.get("/api/v1/discovery/risk", params={"as_of_month": "T-12"}, headers=hdrs)
     risk_t12 = r_t12.json()
+    assert risk_t12 == risk_t12_before
     assert risk_t12["monte_carlo"]["p80_cost_usd"] < mc["p80_cost_usd"]
     assert risk_t12["model_predictions"]["cutoff_status"] == "withheld_before_t0_snapshot"
     assert risk_t12["model_predictions"]["asset_predictions"] == []
     assert risk_t12["logged_discovery_cases"] == []
+    assert risk_t12["visible_discovery_case_count"] == 0
 
     # Execution cases endpoint returns the persisted case (and survives restart)
     client_restarted = _make_client(db_path=db_file)

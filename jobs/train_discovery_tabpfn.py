@@ -155,17 +155,15 @@ def _try_score_tabpfn_local_checkpoint(
     except Exception:
         return None
 
-    # Strictly cutoff-valid pre-turnaround structural features (NO future 2028 telemetry mixed into 2025 target!)
+    # Strictly pre-turnaround features available BEFORE 2025 inspection (NO post-inspection outcomes or 2028 telemetry!)
     eq_classes = sorted({r["equipment_class"] for r in rows})
-    iso_modes = sorted({r["iso14224_failure_mode"] for r in rows})
     X = np.array(
         [
             [
                 float(eq_classes.index(r["equipment_class"])),
-                float(iso_modes.index(r["iso14224_failure_mode"])),
                 r["hist_planned_hours_2025"],
                 r["hist_planned_cost_usd_2025"],
-                1.0 if r["hist_no_defect_found_2025"] else 0.0,
+                r["hist_planned_cost_usd_2025"] / max(r["hist_planned_hours_2025"], 1.0),
             ]
             for r in rows
         ],

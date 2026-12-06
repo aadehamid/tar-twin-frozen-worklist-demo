@@ -424,7 +424,7 @@ class DiscoveryRiskEngine:
             "if_found_kits": kits_out,
             "model_predictions": preds,
             "logged_discovery_cases": visible_cases,
-            "execution_cases_total_count": len(all_cases),
+            "visible_discovery_case_count": len(visible_cases),
         }
 
     def list_cases(self, *, exercise_id: str = "EX-DEMO", exercise_epoch: int = 1) -> dict[str, Any]:

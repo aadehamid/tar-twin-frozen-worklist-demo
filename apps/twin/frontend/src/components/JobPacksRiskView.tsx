@@ -294,7 +294,18 @@ export function JobPacksRiskView({ exerciseId, token, theme, onSelectTag }: JobP
     if (pos.length === 0) return [];
     const labels = pos.map((p) => `${p.equipment_tag} (${p.po_number.slice(-4)})`);
     const slacks = pos.map((p) => p.days_slack_to_tar_start ?? 0);
-    const texts = pos.map((p) => `${p.kitting_status} (${p.days_slack_to_tar_start ?? "n/a"}d)`);
+    const texts = pos.map((p) => {
+      if (p.slips_past_tar_start && (p.days_slack_to_tar_start ?? 0) === 0) {
+        return `LATE (<1d slip) | ${p.kitting_status}`;
+      }
+      if (p.slips_past_tar_start) {
+        return `LATE (${p.days_slack_to_tar_start}d) | ${p.kitting_status}`;
+      }
+      if (p.feasibility_status === "pending_technical_substitution") {
+        return `TECH SUB HOLD | ${p.days_slack_to_tar_start ?? "n/a"}d`;
+      }
+      return `${p.kitting_status} (${p.days_slack_to_tar_start ?? "n/a"}d)`;
+    });
     const colors = pos.map((p) =>
       p.feasibility_status === "critical_slip_past_tar_start"
         ? palette.danger
@@ -455,6 +466,7 @@ export function JobPacksRiskView({ exerciseId, token, theme, onSelectTag }: JobP
                       <th>Asset</th>
                       <th>Status</th>
                       <th>Kitting</th>
+                      <th>Feasibility</th>
                       <th>Slack (d)</th>
                     </tr>
                   </thead>
@@ -465,7 +477,16 @@ export function JobPacksRiskView({ exerciseId, token, theme, onSelectTag }: JobP
                         <td>{po.equipment_tag}</td>
                         <td>{po.status}</td>
                         <td>{po.kitting_status}</td>
-                        <td className="tabular-nums">{po.days_slack_to_tar_start ?? "n/a"}</td>
+                        <td>
+                          {po.slips_past_tar_start && (po.days_slack_to_tar_start ?? 0) === 0
+                            ? "Late (sub-day slip)"
+                            : po.feasibility_status.replaceAll("_", " ")}
+                        </td>
+                        <td className="tabular-nums">
+                          {po.slips_past_tar_start && (po.days_slack_to_tar_start ?? 0) === 0
+                            ? "<0d (late)"
+                            : (po.days_slack_to_tar_start ?? "n/a")}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -678,7 +699,8 @@ export function JobPacksRiskView({ exerciseId, token, theme, onSelectTag }: JobP
                   <ul className="wave-b-list">
                     {selectedPkg.contractor_reviews.map((cr) => (
                       <li key={cr.review_id}>
-                        <strong>{cr.contractor_id}</strong> ({cr.action.replaceAll("_", " ")} on {cr.revision_id}): {cr.note}
+                        <strong>{cr.contractor_id}</strong> ({cr.action.replaceAll("_", " ")} on {cr.revision_id}
+                        {cr.submitted_by ? `, logged by ${cr.submitted_by} (${cr.actor_role ?? "site"})` : ""}): {cr.note}
                       </li>
                     ))}
                   </ul>

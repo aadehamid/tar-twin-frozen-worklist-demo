@@ -1302,6 +1302,7 @@ export interface ErpPurchaseOrder {
   promised_eta_utc: string;
   lead_time_weeks: number;
   is_long_lead: boolean;
+  slips_past_tar_start: boolean;
   days_slack_to_tar_start: number | null;
   status: string;
   kitting_status: string;
@@ -1348,6 +1349,9 @@ export interface ContractorReviewEntry {
   contractor_id: string;
   contractor_name: string;
   review_lane_role: string;
+  entry_source?: string;
+  submitted_by?: string;
+  actor_role?: string;
   revision_id: string;
   action: string;
   note: string;
