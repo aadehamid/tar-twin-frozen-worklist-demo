@@ -8,6 +8,7 @@ import type {
   ChangeRequestRecord,
   ClusterRecord,
   ClustersPayload,
+  CutLineOptimizeResponse,
   CutLineResult,
   CutLineRunRecord,
   DebriefReport,
@@ -21,17 +22,22 @@ import type {
   ExploreSuggestion,
   FeaturedWalkthroughResponse,
   GraphExplainResponse,
+  HandbackListResponse,
+  HandbackRecord,
   IsolationEnvelope,
   IsolationVerifyResponse,
   JobPacksResponse,
   KpisSummary,
   LabCompareResponse,
   LabStepResponse,
+  LifecycleLedgersResponse,
   MatchingSummary,
   PidSheet,
   PlotPlanData,
   ScenarioConfig,
+  ScheduleSimopsResponse,
   ScopeItem,
+  ShadowScopeResponse,
   SideQuestionsEvalResponse,
   SideQuestionsSummaryResponse,
   SupportingDocumentItem,
@@ -414,5 +420,53 @@ export const twinApi = {
     apiFetch<DiscoveryCaseRecord>(
       `/api/v1/discovery/cases?exercise_id=${encodeURIComponent(exerciseId)}`,
       { method: "POST", body: payload, token },
+    ),
+  scheduleSimops: (asOfMonth = "T-0", exerciseId = "EX-DEMO", token?: string | null) =>
+    apiFetch<ScheduleSimopsResponse>(
+      `/api/v1/schedule/simops?as_of_month=${encodeURIComponent(asOfMonth)}&exercise_id=${encodeURIComponent(exerciseId)}`,
+      { token },
+    ),
+  optimizeScheduleCutline: (
+    payload: { max_direct_budget_usd: number; max_duration_days?: number; as_of_month: string },
+    exerciseId = "EX-DEMO",
+    token?: string | null,
+  ) =>
+    apiFetch<CutLineOptimizeResponse>(
+      `/api/v1/schedule/cutline-optimize?exercise_id=${encodeURIComponent(exerciseId)}`,
+      { method: "POST", body: payload, token },
+    ),
+  shadowScope: (asOfMonth = "T-0", exerciseId = "EX-DEMO", token?: string | null) =>
+    apiFetch<ShadowScopeResponse>(
+      `/api/v1/execution/shadow-scope?as_of_month=${encodeURIComponent(asOfMonth)}&exercise_id=${encodeURIComponent(exerciseId)}`,
+      { token },
+    ),
+  handbackList: (exerciseId = "EX-DEMO", token?: string | null) =>
+    apiFetch<HandbackListResponse>(
+      `/api/v1/execution/handback?exercise_id=${encodeURIComponent(exerciseId)}`,
+      { token },
+    ),
+  updateHandback: (
+    envelopeId: string,
+    payload: {
+      mechanical_completion_verified: boolean;
+      punchlist_category_a_closed: boolean;
+      blinds_removed_verified: boolean;
+      moc_closures_verified: boolean;
+      sign_operations_acceptance: boolean;
+      operations_authority_name?: string | null;
+      notes?: string;
+      expected_epoch?: number;
+    },
+    exerciseId = "EX-DEMO",
+    token?: string | null,
+  ) =>
+    apiFetch<HandbackRecord>(
+      `/api/v1/execution/handback/${encodeURIComponent(envelopeId)}?exercise_id=${encodeURIComponent(exerciseId)}`,
+      { method: "POST", body: payload, token },
+    ),
+  lifecycleLedgers: (asOfMonth = "T-0", exerciseId = "EX-DEMO", token?: string | null) =>
+    apiFetch<LifecycleLedgersResponse>(
+      `/api/v1/ledgers/lifecycle?as_of_month=${encodeURIComponent(asOfMonth)}&exercise_id=${encodeURIComponent(exerciseId)}`,
+      { token },
     ),
 };

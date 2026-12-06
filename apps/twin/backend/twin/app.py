@@ -24,6 +24,7 @@ from twin.asset_context import (
 from twin.auth import resolve_authenticated_member
 from twin.clients import CmmsClient, ImpactWebClient
 from twin.discovery_risk import DiscoveryCasePayload, DiscoveryRiskEngine
+from twin.execution_handback import ControlOfWorkClient, HandbackUpdatePayload, detect_shadow_scope
 from twin.explorer import (
     STARTER_PROMPTS,
     explain_graph_view,
@@ -46,7 +47,9 @@ from twin.job_packs_erp import (
     ScopeEditPayload,
 )
 from twin.matcher import AiClientConfig
+from twin.lifecycle_ledgers import build_lifecycle_ledgers
 from twin.plant_loader import build_plant_graph
+from twin.schedule_simops import CutLineOptimizeRequest, P6ScheduleClient, optimize_schedule_cutline
 from twin.side_questions import SideQuestionsEngine
 from twin.sync import SyncEngine
 from twin.telemetry_iow import OtHistorianClient, VALID_MONTH_LABELS
@@ -282,6 +285,19 @@ def create_app(
         state_db_path=resolved_wave_b_db,
     )
     app.state.discovery_engine = discovery_engine
+    schedule_client = P6ScheduleClient(
+        data_dir=candidate_data_dir,
+        live_ppc_url=os.environ.get("PPC_OBSERVABLE_API_URL") or None,
+        ppc_session_token=os.environ.get("PPC_SESSION_TOKEN") or None,
+        ppc_role=os.environ.get("PPC_ROLE", "Planner"),
+    )
+    app.state.schedule_client = schedule_client
+    cow_client = ControlOfWorkClient(
+        data_dir=candidate_data_dir,
+        plant_store=store,
+        state_db_path=resolved_wave_b_db,
+    )
+    app.state.cow_client = cow_client
 
     api = APIRouter()
 
@@ -1224,6 +1240,102 @@ def create_app(
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @api.get("/api/v1/schedule/simops")
+    def get_schedule_simops(
+        request: Request,
+        as_of_month: str = Query(default="T-0"),
+        exercise_id: str = Query(default="EX-DEMO"),
+    ) -> dict:
+        _resolve_wave_b_member(request, exercise_id, require_write=False)
+        if as_of_month not in VALID_MONTH_LABELS:
+            raise HTTPException(status_code=422, detail=f"Invalid as_of_month {as_of_month!r}")
+        return schedule_client.get_schedule_and_simops(as_of_month=as_of_month)
+
+    @api.post("/api/v1/schedule/cutline-optimize")
+    def post_schedule_cutline_optimize(
+        payload: CutLineOptimizeRequest,
+        request: Request,
+        exercise_id: str = Query(default="EX-DEMO"),
+    ) -> dict:
+        _resolve_wave_b_member(request, exercise_id, require_write=False)
+        if payload.as_of_month not in VALID_MONTH_LABELS:
+            raise HTTPException(status_code=422, detail=f"Invalid as_of_month {payload.as_of_month!r}")
+        return optimize_schedule_cutline(
+            schedule_client=schedule_client,
+            max_direct_budget_usd=payload.max_direct_budget_usd,
+            max_duration_days=payload.max_duration_days,
+            as_of_month=payload.as_of_month,
+        )
+
+    @api.get("/api/v1/execution/shadow-scope")
+    def get_execution_shadow_scope(
+        request: Request,
+        as_of_month: str = Query(default="T-0"),
+        exercise_id: str = Query(default="EX-DEMO"),
+    ) -> dict:
+        _resolve_wave_b_member(request, exercise_id, require_write=False)
+        if as_of_month not in VALID_MONTH_LABELS:
+            raise HTTPException(status_code=422, detail=f"Invalid as_of_month {as_of_month!r}")
+        return detect_shadow_scope(
+            data_dir=candidate_data_dir,
+            as_of_month=as_of_month,
+            frozen_scope_items=sync_engine.list_scope_items(exercise_id),
+        )
+
+    @api.get("/api/v1/execution/handback")
+    def get_execution_handback(
+        request: Request,
+        exercise_id: str = Query(default="EX-DEMO"),
+    ) -> dict:
+        _resolve_wave_b_member(request, exercise_id, require_write=False)
+        return cow_client.list_handback_records(
+            exercise_id=exercise_id,
+            exercise_epoch=sync_engine.get_exercise_epoch(exercise_id),
+        )
+
+    @api.post("/api/v1/execution/handback/{envelope_id}")
+    def post_execution_handback(
+        envelope_id: str,
+        payload: HandbackUpdatePayload,
+        request: Request,
+        exercise_id: str = Query(default="EX-DEMO"),
+    ) -> dict:
+        member = _resolve_wave_b_member(request, exercise_id, require_write=True)
+        try:
+            return cow_client.update_handback_record(
+                envelope_id=envelope_id,
+                payload=payload,
+                actor_name=member.full_name,
+                actor_user_id=member.user_id,
+                actor_role=member.effective_role,
+                exercise_id=exercise_id,
+                exercise_epoch=sync_engine.get_exercise_epoch(exercise_id),
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except RevisionConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @api.get("/api/v1/ledgers/lifecycle")
+    def get_ledgers_lifecycle(
+        request: Request,
+        as_of_month: str = Query(default="T-0"),
+        exercise_id: str = Query(default="EX-DEMO"),
+    ) -> dict:
+        _resolve_wave_b_member(request, exercise_id, require_write=False)
+        if as_of_month not in VALID_MONTH_LABELS:
+            raise HTTPException(status_code=422, detail=f"Invalid as_of_month {as_of_month!r}")
+        return build_lifecycle_ledgers(
+            data_dir=candidate_data_dir,
+            ot_client=ot_client,
+            discovery_engine=discovery_engine,
+            as_of_month=as_of_month,
+            exercise_id=exercise_id,
+            exercise_epoch=sync_engine.get_exercise_epoch(exercise_id),
+        )
 
     app.include_router(api)
     app.include_router(api, prefix="/twin")

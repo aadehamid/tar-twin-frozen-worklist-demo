@@ -4,6 +4,7 @@ export type TwinView =
   | "graph"
   | "telemetry"
   | "jobpacks"
+  | "execution"
   | "trace"
   | "review"
   | "lab"
@@ -1485,4 +1486,180 @@ export interface DiscoveryRiskResponse {
     }[];
   };
   logged_discovery_cases: DiscoveryCaseRecord[];
+}
+
+export interface ScheduleSimopsResponse {
+  unit_id: string;
+  as_of_month: string;
+  baseline_id: string;
+  data_date_utc: string;
+  total_shifts: number;
+  economics: {
+    lp_daily_outage_margin_usd?: number;
+    planned_duration_days?: number;
+    planned_total_lpo_usd?: number;
+    source_artifact?: string;
+  };
+  craft_daily_caps: Record<string, number>;
+  summary: {
+    activity_count: number;
+    critical_activity_count: number;
+    slipped_activity_count: number;
+    permit_count: number;
+    simops_clash_count: number;
+    craft_cap_exceedance_days: number;
+    peak_shift_headcount: number;
+  };
+  activities: {
+    activity_id: string;
+    name: string;
+    area: string;
+    primary_craft: string;
+    baseline_start_shift: number;
+    baseline_finish_shift: number;
+    current_start_shift: number;
+    current_finish_shift: number;
+    slip_shifts: number;
+    is_critical: boolean;
+    total_float_hours: number;
+    headcount_per_shift: number;
+  }[];
+  shift_loading: { shift: number; total_headcount: number; by_craft: Record<string, number> }[];
+  craft_cap_exceedances: {
+    day: number;
+    shifts: number[];
+    craft: string;
+    scheduled_headcount: number;
+    epg_daily_cap: number;
+    excess_headcount: number;
+  }[];
+  simops_clashes: {
+    clash_id: string;
+    severity: string;
+    area: string;
+    overlap_start_shift: number;
+    overlap_end_shift: number;
+    involved_ids: string[];
+    advisory_label: string;
+    required_authority_roles: string[];
+    reason: string;
+  }[];
+}
+
+export interface CutLineOptimizeResponse {
+  unit_id: string;
+  as_of_month: string;
+  max_direct_budget_usd: number;
+  budget_feasible: boolean;
+  budget_shortfall_usd: number;
+  lp_daily_outage_margin_usd: number;
+  projected_duration_days: number;
+  projected_lpo_usd: number;
+  lpo_delta_vs_baseline_usd: number;
+  selected_total_direct_cost_usd: number;
+  critical_path_protected: boolean;
+  objective_score: number;
+  selected_count: number;
+  deferred_count: number;
+}
+
+export interface ShadowScopeResponse {
+  unit_id: string;
+  as_of_month: string;
+  advisory_note: string;
+  summary: {
+    shadow_wo_count: number;
+    total_shadow_hours: number;
+    total_shadow_cost_usd: number;
+  };
+  shadow_work_orders: {
+    erp_wo_id: string;
+    equipment_tag: string;
+    origin_channel: string;
+    title: string;
+    planned_window: string;
+    estimated_hours: number;
+    estimated_cost_usd: number;
+    material_reserved_code: string | null;
+    routing_roles: string[];
+  }[];
+}
+
+export interface HandbackRecord {
+  envelope_id: string;
+  envelope_name: string;
+  equipment_tags: string[];
+  boundary_valve_count: number;
+  mechanical_completion_verified: boolean;
+  punchlist_category_a_closed: boolean;
+  blinds_removed_verified: boolean;
+  moc_closures_verified: boolean;
+  pssr_status: string;
+  pssr_label: string;
+  designated_operations_authority: string;
+  operations_acceptance_signed_by: string | null;
+  operations_acceptance_signed_at_utc: string | null;
+  last_updated_by: string | null;
+}
+
+export interface HandbackListResponse {
+  unit_id: string;
+  exercise_id: string;
+  exercise_epoch: number;
+  safety_boundary_note: string;
+  summary: {
+    envelope_count: number;
+    evidence_assembled_count: number;
+    operations_accepted_count: number;
+  };
+  records: HandbackRecord[];
+}
+
+export interface LifecycleLedgersResponse {
+  unit_id: string;
+  as_of_month: string;
+  bow_wave_cycles: {
+    cycle_id: string;
+    cycle_year: number;
+    status: string;
+    planned_hours: number;
+    actual_or_forecast_hours: number;
+    planned_cost_usd: number;
+    actual_or_forecast_cost_usd: number;
+    notes: string;
+  }[];
+  iso14224_calibration: {
+    requirement_ref: string;
+    source_cycle: string;
+    total_records: number;
+    by_scope_bucket: Record<
+      string,
+      { record_count: number; planned_hours: number; actual_hours: number; hours_variance_pct: number; cost_variance_pct: number }
+    >;
+    by_failure_mode: Record<
+      string,
+      { record_count: number; planned_hours: number; actual_hours: number; hours_variance_pct: number }
+    >;
+  };
+  rbws_repeat_no_defect_candidates: {
+    equipment_tag: string;
+    equipment_class: string;
+    iso14224_failure_mode: string;
+    prior_2025_actual_hours: number;
+    prior_2025_actual_cost_usd: number;
+    iow_excursion_hours_as_of: number;
+    nii_eligible_as_of: boolean;
+    rbws_recommendation: string;
+  }[];
+  value_claims: {
+    claim_id: string;
+    claim_category: string;
+    provenance: string;
+    title: string;
+    basis_description: string;
+    estimated_value_usd: number | null;
+    finance_controller: string;
+    finance_controller_status: string;
+  }[];
+  epm_governance_note: string;
 }

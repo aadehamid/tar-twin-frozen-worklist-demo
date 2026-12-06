@@ -64,6 +64,11 @@ ALLOWED_NODE_LABELS: frozenset[str] = frozenset(
         "Standard",
         "Material",
         "Redline",
+        "Activity",
+        "LogisticsObject",
+        "Permit",
+        "HandbackRecord",
+        "ValueClaim",
     }
 )
 
@@ -93,6 +98,11 @@ ALLOWED_REL_TYPES: frozenset[str] = frozenset(
         "HAS_REVISION",
         "HAS_REDLINE",
         "PACKAGED_FOR",
+        "SCHEDULED_FOR",
+        "OCCUPIES_ZONE",
+        "PERMITTED_FOR",
+        "HANDS_BACK",
+        "CLAIMS_VALUE_FOR",
     }
 )
 

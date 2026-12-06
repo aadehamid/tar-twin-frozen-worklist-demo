@@ -277,3 +277,23 @@ class CmmsEquipment(SQLModel, table=True):
     design_pressure_barg: float | None = Field(default=None)
     operating_temp_c: float | None = Field(default=None)
     design_temp_c: float | None = Field(default=None)
+
+
+class TwinWritebackAudit(SQLModel, table=True):
+    """Immutable audit row for Twin-verified tag/bundle/disposition write-backs beside untouched raw intake."""
+
+    __tablename__ = "twin_writeback_audit"
+
+    id: int | None = Field(default=None, primary_key=True)
+    exercise_id: str = Field(index=True)
+    request_id: str = Field(index=True)
+    request_version: int
+    verified_tag: str
+    bundle_id: str | None = Field(default=None)
+    disposition: str
+    work_package_id: str | None = Field(default=None)
+    schedule_activity_id: str | None = Field(default=None)
+    raw_equipment_text_snapshot: str
+    written_by: str
+    rationale: str = Field(default="")
+    written_at: datetime = Field(default_factory=utcnow)

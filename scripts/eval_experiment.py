@@ -27,7 +27,9 @@ from typing import Any
 
 PINNED_WORK_REQUESTS_SHA256 = "434acf7a739ac5aa5f4e960ee5a9dd350070324b289e73869bf9e289fa985a4e"
 PINNED_ANSWER_KEY_SHA256 = "fffbc92ff39040d2a0c8ff400fec40921174562943e834759f8db371098b9bbc"
+PINNED_V2_MANIFEST_SHA256 = "a58b63c9e0a8b6cc836d9f5032b16379c1ea04129691c5bb748c4b239d48df4c"
 BASELINE_MATCHER_F1 = 0.861357
+BASELINE_CUTLINE_OBJECTIVE = 0.550000
 
 
 def _sha256_file(path: Path) -> str:
@@ -152,13 +154,68 @@ def evaluate_matcher(repo_root: Path) -> dict[str, Any]:
     }
 
 
+def evaluate_cutline(repo_root: Path) -> dict[str, Any]:
+    """Deterministic benchmark for Wave C schedule/craft/LPO cut-line optimization against pinned unit5a-v2/."""
+    twin_backend = repo_root / "apps" / "twin" / "backend"
+    if str(twin_backend) not in sys.path:
+        sys.path.insert(0, str(twin_backend))
+
+    from twin.schedule_simops import P6ScheduleClient, optimize_schedule_cutline
+
+    manifest_path = repo_root / "data" / "upstream" / "unit5a-v2" / "bundle_manifest.json"
+    manifest_sha = _sha256_file(manifest_path)
+    if manifest_sha != PINNED_V2_MANIFEST_SHA256:
+        raise ValueError(f"Pinned unit5a-v2 bundle_manifest.json SHA-256 mismatch: {manifest_sha}")
+
+    t0 = time.perf_counter()
+    cli = P6ScheduleClient(data_dir=repo_root / "data")
+    opt = optimize_schedule_cutline(
+        schedule_client=cli,
+        max_direct_budget_usd=3_500_000.0,
+        max_duration_days=28,
+        as_of_month="T-0",
+    )
+    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    return {
+        "target": "cutline",
+        "metric_name": "cutline_lpo_objective",
+        "metric_value": float(opt["objective_score"]),
+        "direction": "higher",
+        "fixtures_sha256": {
+            "unit5a_v2_manifest": manifest_sha,
+        },
+        "secondary_metrics": {
+            "selected_count": opt["selected_count"],
+            "deferred_count": opt["deferred_count"],
+            "selected_total_direct_cost_usd": opt["selected_total_direct_cost_usd"],
+            "projected_duration_days": opt["projected_duration_days"],
+            "projected_lpo_usd": opt["projected_lpo_usd"],
+            "critical_path_protected": opt["critical_path_protected"],
+            "elapsed_ms": elapsed_ms,
+        },
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run deterministic TAR Twin experiment evaluation.")
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parent.parent)
-    parser.add_argument("--target", choices=("matcher",), default="matcher")
-    parser.add_argument("--baseline-score", type=float, default=BASELINE_MATCHER_F1)
-    parser.add_argument("--log-jsonl", type=Path, default=None, help="Optional JSONL file to append experiment record")
-    parser.add_argument("--description", type=str, default="baseline evaluation")
+    parser.add_argument("--target", choices=("matcher", "cutline"), default="matcher")
+    parser.add_argument("--baseline-score", type=float, default=None)
+    parser.add_argument(
+        "--log-jsonl",
+        "--log",
+        dest="log_jsonl",
+        type=Path,
+        default=None,
+        help="Optional JSONL file to append experiment record",
+    )
+    parser.add_argument(
+        "--description",
+        "--note",
+        dest="description",
+        type=str,
+        default="baseline evaluation",
+    )
     parser.add_argument(
         "--skip-checks",
         action="store_true",
@@ -167,8 +224,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     repo_root = args.repo.resolve()
 
-    result = evaluate_matcher(repo_root)
-    meets_baseline = float(result["metric_value"]) >= float(args.baseline_score)
+    if args.target == "cutline":
+        result = evaluate_cutline(repo_root)
+        baseline_score = BASELINE_CUTLINE_OBJECTIVE if args.baseline_score is None else float(args.baseline_score)
+    else:
+        result = evaluate_matcher(repo_root)
+        baseline_score = BASELINE_MATCHER_F1 if args.baseline_score is None else float(args.baseline_score)
+    meets_baseline = float(result["metric_value"]) >= baseline_score
 
     checks_passed: bool | None = None
     checks_stderr_tail: str | None = None
@@ -202,8 +264,8 @@ def main(argv: list[str] | None = None) -> int:
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "commit": _git_short_head(repo_root),
         "description": args.description,
-        "baseline_score": args.baseline_score,
-        "delta_vs_baseline": round(float(result["metric_value"]) - float(args.baseline_score), 6),
+        "baseline_score": baseline_score,
+        "delta_vs_baseline": round(float(result["metric_value"]) - baseline_score, 6),
         **result,
         "checks_passed": checks_passed,
         "checks_stderr_tail": checks_stderr_tail,
