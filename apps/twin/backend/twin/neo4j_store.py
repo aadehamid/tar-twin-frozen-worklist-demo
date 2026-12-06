@@ -586,12 +586,15 @@ class Neo4jPlantStore:
                     rows=act_rows,
                 )
             if logistics:
+                from twin.graph_store import affected_areas_for_logistics
+
                 lo_rows = [
                     {
                         "key": f"lo:{lo['object_id']}",
                         "id": str(lo["object_id"]),
                         "name": str(lo.get("name", "")),
                         "area": str(lo.get("area", "")),
+                        "affected_areas": sorted(affected_areas_for_logistics(lo)),
                         "hazard_type": str(lo.get("hazard_type", "")),
                         "radius_m": float(lo.get("radius_m", 0.0)),
                         "active_start_shift": int(lo.get("active_start_shift", 0)),
@@ -603,10 +606,11 @@ class Neo4jPlantStore:
                     "UNWIND $rows AS row "
                     "MERGE (lo:TwinNode:LogisticsObject {key: row.key}) "
                     "SET lo.id = row.id, lo.object_id = row.id, lo.name = row.name, lo.area = row.area, "
-                    "lo.hazard_type = row.hazard_type, lo.radius_m = row.radius_m, "
+                    "lo.affected_areas = row.affected_areas, lo.hazard_type = row.hazard_type, lo.radius_m = row.radius_m, "
                     "lo.active_start_shift = row.active_start_shift, lo.active_end_shift = row.active_end_shift "
                     "WITH lo, row "
-                    "OPTIONAL MATCH (ar:Area {code: row.area}) "
+                    "UNWIND row.affected_areas AS area_code "
+                    "OPTIONAL MATCH (ar:Area {code: area_code}) "
                     "FOREACH (_ IN CASE WHEN ar IS NOT NULL THEN [1] ELSE [] END | MERGE (lo)-[:OCCUPIES_ZONE]->(ar))",
                     rows=lo_rows,
                 )
@@ -665,7 +669,8 @@ class Neo4jPlantStore:
                     for r in s.run(
                         "MATCH (eq:Equipment {tag: $tag}) "
                         "MATCH (lo:LogisticsObject) "
-                        "WHERE lo.area = eq.area OR EXISTS { MATCH (lo)-[:OCCUPIES_ZONE]->(:Area {code: eq.area}) } "
+                        "WHERE eq.area IN coalesce(lo.affected_areas, [lo.area]) "
+                        "OR EXISTS { MATCH (lo)-[:OCCUPIES_ZONE]->(:Area {code: eq.area}) } "
                         "RETURN DISTINCT properties(lo) AS props ORDER BY lo.id",
                         tag=equipment_tag,
                     )

@@ -226,7 +226,7 @@ class TwinWritebackBody(BaseModel):
     exercise_id: str = Field(default="EX-DEMO", min_length=2, max_length=40)
     request_id: str = Field(min_length=2, max_length=40)
     expected_version: int = Field(ge=1)
-    expected_metadata_version: int | None = Field(default=None, ge=0)
+    expected_metadata_version: int = Field(ge=0)
     expected_epoch: int = Field(ge=1)
     verified_tag: str = Field(min_length=2, max_length=40)
     bundle_id: str | None = Field(default=None, max_length=64)
@@ -2907,10 +2907,7 @@ def create_app(
                     status_code=409,
                     detail=f"Concurrent scope modification conflict: expected version {body.expected_version}, current version is {wr.version}",
                 )
-            if (
-                body.expected_metadata_version is not None
-                and int(wr.twin_metadata_version) != int(body.expected_metadata_version)
-            ):
+            if int(wr.twin_metadata_version) != int(body.expected_metadata_version):
                 raise HTTPException(
                     status_code=409,
                     detail=(

@@ -167,6 +167,21 @@ def export_browser_cypher(
     return "\n".join(lines) + "\n"
 
 
+def affected_areas_for_logistics(lo: dict[str, Any]) -> set[str]:
+    """Derive all affected Unit 5A area codes from primary area + explicit perimeter labels (e.g. '510-C/D' -> {'510-C', '510-D'})."""
+    import re
+
+    areas: set[str] = {str(lo.get("area", ""))}
+    name = str(lo.get("name", ""))
+    for m in re.finditer(r"(510)-([A-Z])(?:/([A-Z]))+", name):
+        prefix = m.group(1)
+        tail = m.group(0).split("-", 1)[1]
+        for letter in tail.split("/"):
+            if letter:
+                areas.add(f"{prefix}-{letter}")
+    return {a for a in areas if a}
+
+
 class MemoryPlantStore:
     """SHACL-guarded in-memory plant store with identical contract to Neo4jPlantStore."""
 
@@ -373,6 +388,7 @@ class MemoryPlantStore:
 
             for lo in schedule_doc.get("logistics_objects", []):
                 lkey = f"log:{lo['object_id']}"
+                affected_areas = sorted(affected_areas_for_logistics(lo))
                 nodes.append(
                     {
                         "key": lkey,
@@ -381,6 +397,7 @@ class MemoryPlantStore:
                             "object_id": str(lo["object_id"]),
                             "name": str(lo["name"]),
                             "area": str(lo["area"]),
+                            "affected_areas": affected_areas,
                             "hazard_type": str(lo["hazard_type"]),
                             "radius_m": float(lo.get("radius_m", 0.0)),
                             "active_start_shift": int(lo["active_start_shift"]),
@@ -389,10 +406,11 @@ class MemoryPlantStore:
                     }
                 )
                 added_nodes += 1
-                area_key = area_key_by_code.get(str(lo["area"]))
-                if area_key:
-                    rels.append({"from": lkey, "to": area_key, "type": "OCCUPIES_ZONE", "props": {}})
-                    added_rels += 1
+                for acode in affected_areas:
+                    area_key = area_key_by_code.get(acode)
+                    if area_key:
+                        rels.append({"from": lkey, "to": area_key, "type": "OCCUPIES_ZONE", "props": {}})
+                        added_rels += 1
 
             for ptw in schedule_doc.get("permits", []):
                 pkey = f"ptw:{ptw['permit_id']}"

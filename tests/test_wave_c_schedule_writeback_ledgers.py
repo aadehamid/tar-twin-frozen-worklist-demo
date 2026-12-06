@@ -72,6 +72,12 @@ def test_slice_c1_graph_schema_4_2_slots_and_equipment_traversal():
     assert len(links["permits"]) >= 1
     assert len(links["logistics_objects"]) >= 1
 
+    # Verify cross-area logistics zone (RT-ZONE-5A-01 "510-C/D") is linked to equipment in 510-D (H-5101)
+    r_h5101 = client.get("/api/v1/graph/equipment/H-5101/schedule-links", headers=hdrs)
+    assert r_h5101.status_code == 200
+    h5101_links = r_h5101.json()
+    assert any(lo["object_id"] == "RT-ZONE-5A-01" for lo in h5101_links["logistics_objects"])
+
     # Verify Neo4jPlantStore implements the same 4.2 schedule projection and traversal contract
     from twin.neo4j_store import Neo4jPlantStore
 
@@ -308,8 +314,24 @@ def test_slice_c2_impactweb_audited_writeback_delegation_archive_and_cleanup(tmp
     raw_text_before = target["equipment_text"]
     orig_version = int(target["version"])
 
-    # 0) Delegated write-back WITHOUT on_behalf_of rejected (422); unknown on_behalf_of rejected (403)
+    # 0) Delegated write-back WITHOUT on_behalf_of or expected_metadata_version rejected (422); unknown on_behalf_of rejected (403)
     r_missing_obo = iw_client.post(
+        "/api/v1/twin/writeback",
+        headers={"Authorization": "Bearer test-raise-tok-c2"},
+        json={
+            "exercise_id": "EX-DEMO",
+            "request_id": req_id,
+            "expected_version": orig_version,
+            "expected_metadata_version": 0,
+            "expected_epoch": 1,
+            "verified_tag": "R-5102",
+            "disposition": "include_frozen",
+            "rationale": "Missing on_behalf_of",
+        },
+    )
+    assert r_missing_obo.status_code == 422
+
+    r_missing_meta_ver = iw_client.post(
         "/api/v1/twin/writeback",
         headers={"Authorization": "Bearer test-raise-tok-c2"},
         json={
@@ -319,10 +341,11 @@ def test_slice_c2_impactweb_audited_writeback_delegation_archive_and_cleanup(tmp
             "expected_epoch": 1,
             "verified_tag": "R-5102",
             "disposition": "include_frozen",
-            "rationale": "Missing on_behalf_of",
+            "on_behalf_of": planner_id,
+            "rationale": "Missing expected_metadata_version",
         },
     )
-    assert r_missing_obo.status_code == 422
+    assert r_missing_meta_ver.status_code == 422
 
     r_bad_obo = iw_client.post(
         "/api/v1/twin/writeback",
@@ -331,6 +354,7 @@ def test_slice_c2_impactweb_audited_writeback_delegation_archive_and_cleanup(tmp
             "exercise_id": "EX-DEMO",
             "request_id": req_id,
             "expected_version": orig_version,
+            "expected_metadata_version": 0,
             "expected_epoch": 1,
             "verified_tag": "R-5102",
             "disposition": "include_frozen",
@@ -357,6 +381,7 @@ def test_slice_c2_impactweb_audited_writeback_delegation_archive_and_cleanup(tmp
                 "exercise_id": "EX-DEMO",
                 "request_id": req_id,
                 "expected_version": orig_version,
+                "expected_metadata_version": 0,
                 "expected_epoch": 1,
                 "verified_tag": "R-5102",
                 "disposition": "include_frozen",
@@ -438,7 +463,8 @@ def test_slice_c2_impactweb_audited_writeback_delegation_archive_and_cleanup(tmp
             json={
                 "exercise_id": "EX-DEMO",
                 "request_id": req_id,
-                "expected_version": orig_version + 1,
+                "expected_version": orig_version,
+                "expected_metadata_version": 1,
                 "expected_epoch": 1,
                 "verified_tag": "R-5102",
                 "disposition": "include_frozen",
