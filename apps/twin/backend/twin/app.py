@@ -23,6 +23,7 @@ from twin.asset_context import (
 )
 from twin.auth import resolve_authenticated_member
 from twin.clients import CmmsClient, ImpactWebClient
+from twin.discovery_risk import DiscoveryCasePayload, DiscoveryRiskEngine
 from twin.explorer import (
     STARTER_PROMPTS,
     explain_graph_view,
@@ -35,6 +36,13 @@ from twin.isolation_engineering import (
     WorkTypeKey,
     evaluate_engineering_assessment,
     verify_positive_isolation,
+)
+from twin.job_packs_erp import (
+    ContractorReviewPayload,
+    CreateRevisionPayload,
+    ErpClient,
+    JobPackRegistry,
+    ScopeEditPayload,
 )
 from twin.matcher import AiClientConfig
 from twin.plant_loader import build_plant_graph
@@ -247,6 +255,26 @@ def create_app(
         ppc_role=os.environ.get("PPC_ROLE", "Planner"),
     )
     app.state.ot_client = ot_client
+    erp_client = ErpClient(
+        data_dir=candidate_data_dir,
+        live_ppc_url=os.environ.get("PPC_OBSERVABLE_API_URL") or None,
+        ppc_session_token=os.environ.get("PPC_SESSION_TOKEN") or None,
+        ppc_role=os.environ.get("PPC_ROLE", "Planner"),
+    )
+    app.state.erp_client = erp_client
+    job_pack_registry = JobPackRegistry(
+        data_dir=candidate_data_dir,
+        plant_store=store,
+        erp_client=erp_client,
+    )
+    app.state.job_pack_registry = job_pack_registry
+    discovery_engine = DiscoveryRiskEngine(
+        data_dir=candidate_data_dir,
+        plant_store=store,
+        ot_client=ot_client,
+        erp_client=erp_client,
+    )
+    app.state.discovery_engine = discovery_engine
 
     api = APIRouter()
 
@@ -995,6 +1023,116 @@ def create_app(
                 ot_client=ot_client,
                 scope_items=sync_engine.list_scope_items("EX-DEMO"),
             )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @api.get("/api/v1/erp/materials")
+    def get_erp_materials(as_of_month: str = Query(default="T-0")) -> dict:
+        if as_of_month not in VALID_MONTH_LABELS:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Invalid as_of_month {as_of_month!r}; expected one of {list(VALID_MONTH_LABELS)}",
+            )
+        return erp_client.get_materials_readiness(as_of_month=as_of_month)
+
+    @api.get("/api/v1/job-packs")
+    def get_job_packs(
+        as_of_month: str = Query(default="T-0"),
+        exercise_id: str = Query(default="EX-DEMO"),
+    ) -> dict:
+        if as_of_month not in VALID_MONTH_LABELS:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Invalid as_of_month {as_of_month!r}; expected one of {list(VALID_MONTH_LABELS)}",
+            )
+        return job_pack_registry.list_packages(
+            exercise_id=exercise_id,
+            as_of_month=as_of_month,
+            scope_items=sync_engine.list_scope_items(exercise_id),
+        )
+
+    @api.post("/api/v1/job-packs/{package_id}/scope-edit")
+    def post_job_pack_scope_edit(
+        package_id: str,
+        payload: ScopeEditPayload,
+        as_of_month: str = Query(default="T-0"),
+        exercise_id: str = Query(default="EX-DEMO"),
+    ) -> dict:
+        if as_of_month not in VALID_MONTH_LABELS:
+            raise HTTPException(status_code=422, detail=f"Invalid as_of_month {as_of_month!r}")
+        try:
+            return job_pack_registry.record_scope_edit(
+                package_id=package_id,
+                payload=payload,
+                exercise_id=exercise_id,
+                as_of_month=as_of_month,
+                scope_items=sync_engine.list_scope_items(exercise_id),
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @api.post("/api/v1/job-packs/{package_id}/revisions")
+    def post_job_pack_revision(
+        package_id: str,
+        payload: CreateRevisionPayload,
+        as_of_month: str = Query(default="T-0"),
+        exercise_id: str = Query(default="EX-DEMO"),
+    ) -> dict:
+        if as_of_month not in VALID_MONTH_LABELS:
+            raise HTTPException(status_code=422, detail=f"Invalid as_of_month {as_of_month!r}")
+        try:
+            return job_pack_registry.create_revision(
+                package_id=package_id,
+                payload=payload,
+                exercise_id=exercise_id,
+                as_of_month=as_of_month,
+                scope_items=sync_engine.list_scope_items(exercise_id),
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @api.post("/api/v1/job-packs/{package_id}/contractor-review")
+    def post_job_pack_contractor_review(
+        package_id: str,
+        payload: ContractorReviewPayload,
+        as_of_month: str = Query(default="T-0"),
+        exercise_id: str = Query(default="EX-DEMO"),
+    ) -> dict:
+        if as_of_month not in VALID_MONTH_LABELS:
+            raise HTTPException(status_code=422, detail=f"Invalid as_of_month {as_of_month!r}")
+        try:
+            return job_pack_registry.add_contractor_review(
+                package_id=package_id,
+                payload=payload,
+                exercise_id=exercise_id,
+                as_of_month=as_of_month,
+                scope_items=sync_engine.list_scope_items(exercise_id),
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+    @api.get("/api/v1/discovery/risk")
+    def get_discovery_risk(
+        as_of_month: str = Query(default="T-0"),
+        exercise_id: str = Query(default="EX-DEMO"),
+    ) -> dict:
+        if as_of_month not in VALID_MONTH_LABELS:
+            raise HTTPException(status_code=422, detail=f"Invalid as_of_month {as_of_month!r}")
+        return discovery_engine.get_discovery_risk(exercise_id=exercise_id, as_of_month=as_of_month)
+
+    @api.get("/api/v1/discovery/cases")
+    def get_discovery_cases(exercise_id: str = Query(default="EX-DEMO")) -> dict:
+        return discovery_engine.list_cases(exercise_id=exercise_id)
+
+    @api.post("/api/v1/discovery/cases")
+    def post_discovery_case(
+        payload: DiscoveryCasePayload,
+        exercise_id: str = Query(default="EX-DEMO"),
+    ) -> dict:
+        try:
+            return discovery_engine.log_case(payload, exercise_id=exercise_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 

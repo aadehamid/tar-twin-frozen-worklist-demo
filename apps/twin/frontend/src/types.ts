@@ -3,6 +3,7 @@ export type TwinView =
   | "pid"
   | "graph"
   | "telemetry"
+  | "jobpacks"
   | "trace"
   | "review"
   | "lab"
@@ -1286,4 +1287,185 @@ export interface SideQuestionsEvalResponse {
   flipped: boolean;
   ground_truth: string | null;
   breakdown: SideQuestionsBreakdownItem[];
+}
+
+export interface ErpPurchaseOrder {
+  po_number: string;
+  item_code: string;
+  item_name: string;
+  item_group: string;
+  unit_cost_usd: number;
+  equipment_tag: string;
+  supplier: string;
+  warehouse: string;
+  ordered_at_utc: string;
+  promised_eta_utc: string;
+  lead_time_weeks: number;
+  is_long_lead: boolean;
+  days_slack_to_tar_start: number | null;
+  status: string;
+  kitting_status: string;
+  status_as_of_utc: string;
+  feasibility_status: string;
+}
+
+export interface ErpSubstitution {
+  substitution_id: string;
+  po_number: string;
+  item_code: string;
+  equipment_tag: string;
+  kind: string;
+  proposed_material: string;
+  engineering_review_required: boolean;
+  metallurgy_signoff_status: string;
+  routing_roles: string[];
+  blocks_cold_eyes: boolean;
+}
+
+export interface ColdEyesGate {
+  gate_id: string;
+  gate_name: string;
+  owner_role: string;
+  owner_name: string;
+  status: string;
+  reason: string;
+}
+
+export interface WorkPackageRevision {
+  revision_id: string;
+  revision_number: number;
+  issued_at_utc: string;
+  issued_by: string;
+  scope_fingerprint: string;
+  status: string;
+  stale?: boolean;
+  revision_note: string;
+  redlines: { redline_id: string; sheet: string; summary: string }[];
+}
+
+export interface ContractorReviewEntry {
+  review_id: string;
+  contractor_id: string;
+  contractor_name: string;
+  review_lane_role: string;
+  revision_id: string;
+  action: string;
+  note: string;
+  recorded_at_utc: string;
+}
+
+export interface WorkPackageRecord {
+  package_id: string;
+  equipment_tag: string;
+  equipment_class: string;
+  area: string;
+  sheet: string;
+  title: string;
+  standards: string[];
+  current_revision: WorkPackageRevision;
+  revision_history: WorkPackageRevision[];
+  scope_edits: { edit_seq: number; edited_by: string; change_summary: string; recorded_at_utc: string }[];
+  materials: ErpPurchaseOrder[];
+  substitutions: ErpSubstitution[];
+  cold_eyes_gates: ColdEyesGate[];
+  eligible_contractors: { contractor_id: string; name: string; disciplines: string[]; allowed_actions: string[] }[];
+  contractor_reviews: ContractorReviewEntry[];
+}
+
+export interface JobPacksResponse {
+  unit_id: string;
+  exercise_id: string;
+  as_of_month: string;
+  readiness_policy_note: string;
+  erp_readiness: {
+    erp_system: string;
+    as_of_month: string;
+    tar_start_utc: string;
+    weeks_until_tar_start: number;
+    live_source_status: string;
+    envelope: { data_mode: string; provenance: string; source_system: string };
+    summary: {
+      po_count: number;
+      long_lead_po_count: number;
+      kitted_count: number;
+      at_risk_slip_count: number;
+      pending_technical_substitution_count: number;
+    };
+    purchase_orders: ErpPurchaseOrder[];
+    substitutions: ErpSubstitution[];
+  };
+  packages: WorkPackageRecord[];
+}
+
+export interface DiscoveryCaseRecord {
+  case_id: string;
+  equipment_tag: string;
+  area: string;
+  shift_number: number;
+  finding_summary: string;
+  api_579_part: string;
+  if_found_kit_code: string | null;
+  estimated_additional_hours: number;
+  estimated_additional_cost_usd: number;
+  reported_by: string;
+  reported_at_utc: string;
+  status: string;
+  required_signoff_roles: string[];
+}
+
+export interface DiscoveryRiskResponse {
+  unit_id: string;
+  exercise_id: string;
+  as_of_month: string;
+  deterministic_base_scope: {
+    planned_hours: number;
+    planned_cost_usd: number;
+    basis: string;
+  };
+  monte_carlo: {
+    seed: number;
+    trials: number;
+    standards: string[];
+    p10_hours: number;
+    p50_hours: number;
+    p80_hours: number;
+    p90_hours: number;
+    p10_cost_usd: number;
+    p50_cost_usd: number;
+    p80_cost_usd: number;
+    p90_cost_usd: number;
+    mean_hours: number;
+    mean_cost_usd: number;
+    s_curve_points: { percentile: number; discovery_hours: number; discovery_cost_usd: number }[];
+  };
+  if_found_kits: {
+    kit_id: string;
+    item_code: string;
+    equipment_tags: string[];
+    kit_name: string;
+    api_579_ffs_trigger: string;
+    erp_status: string;
+    kitting_status: string;
+    warehouse: string;
+    signoff_roles: string[];
+  }[];
+  model_predictions: {
+    provenance: string;
+    model_backend: string;
+    model_note: string;
+    cutoff_status: string;
+    snapshot_as_of_month: string;
+    asset_predictions: {
+      equipment_tag: string;
+      equipment_class: string;
+      damage_mechanism: string;
+      latest_iow_status: string;
+      discovery_probability: number;
+      expected_growth_ratio_if_found: number;
+      expected_discovery_hours: number;
+      expected_discovery_cost_usd: number;
+      rbws_repeat_no_defect_flag: boolean;
+    }[];
+  };
+  logged_discovery_cases: DiscoveryCaseRecord[];
 }

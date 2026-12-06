@@ -2561,3 +2561,57 @@ input.explore-input {
   gap: 0.65rem;
   margin-bottom: 0.9rem;
 }
+
+.wave-b-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.wave-b-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  margin-top: 0.65rem;
+}
+
+.wave-b-input {
+  padding: 0.44rem 0.65rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-raised);
+  color: var(--ink-primary);
+  font-size: 0.875rem;
+}
+
+.wave-b-list {
+  margin: 0.55rem 0 0 1.2rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.86rem;
+  color: var(--ink-secondary);
+}
+
+.wave-b-list strong {
+  color: var(--ink-primary);
+}
+
+.gate-cell {
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.gate-blocked {
+  color: var(--accent-danger);
+}
+
+.gate-ready_for_signoff {
+  color: var(--accent-ok);
+}
+
+.gate-in_progress,
+.gate-pending_field_verification {
+  color: var(--accent-ai);
+}

@@ -11,6 +11,8 @@ import type {
   CutLineResult,
   CutLineRunRecord,
   DebriefReport,
+  DiscoveryCaseRecord,
+  DiscoveryRiskResponse,
   EngineeringAssessResponse,
   EquipmentDetail,
   EquipmentImpactResponse,
@@ -21,6 +23,7 @@ import type {
   GraphExplainResponse,
   IsolationEnvelope,
   IsolationVerifyResponse,
+  JobPacksResponse,
   KpisSummary,
   LabCompareResponse,
   LabStepResponse,
@@ -35,6 +38,7 @@ import type {
   TelemetryIowResponse,
   TemporaryRepairRecord,
   ValuePanelData,
+  WorkPackageRecord,
 } from "./types";
 
 export function apiPrefix(): string {
@@ -339,4 +343,63 @@ export const twinApi = {
       method: "POST",
       body: payload,
     }),
+  jobPacks: (asOfMonth = "T-0", exerciseId = "EX-DEMO") =>
+    apiFetch<JobPacksResponse>(
+      `/api/v1/job-packs?as_of_month=${encodeURIComponent(asOfMonth)}&exercise_id=${encodeURIComponent(exerciseId)}`,
+    ),
+  recordJobPackScopeEdit: (
+    packageId: string,
+    payload: { edited_by: string; change_summary: string },
+    asOfMonth = "T-0",
+    exerciseId = "EX-DEMO",
+  ) =>
+    apiFetch<WorkPackageRecord>(
+      `/api/v1/job-packs/${encodeURIComponent(packageId)}/scope-edit?as_of_month=${encodeURIComponent(asOfMonth)}&exercise_id=${encodeURIComponent(exerciseId)}`,
+      { method: "POST", body: payload },
+    ),
+  createJobPackRevision: (
+    packageId: string,
+    payload: { issued_by: string; revision_note: string; redline_summary?: string },
+    asOfMonth = "T-0",
+    exerciseId = "EX-DEMO",
+  ) =>
+    apiFetch<WorkPackageRecord>(
+      `/api/v1/job-packs/${encodeURIComponent(packageId)}/revisions?as_of_month=${encodeURIComponent(asOfMonth)}&exercise_id=${encodeURIComponent(exerciseId)}`,
+      { method: "POST", body: payload },
+    ),
+  addContractorReview: (
+    packageId: string,
+    payload: {
+      contractor_id: string;
+      action: "comment" | "acknowledge_revision" | "flag_field_constraint";
+      note: string;
+    },
+    asOfMonth = "T-0",
+    exerciseId = "EX-DEMO",
+  ) =>
+    apiFetch<WorkPackageRecord>(
+      `/api/v1/job-packs/${encodeURIComponent(packageId)}/contractor-review?as_of_month=${encodeURIComponent(asOfMonth)}&exercise_id=${encodeURIComponent(exerciseId)}`,
+      { method: "POST", body: payload },
+    ),
+  discoveryRisk: (asOfMonth = "T-0", exerciseId = "EX-DEMO") =>
+    apiFetch<DiscoveryRiskResponse>(
+      `/api/v1/discovery/risk?as_of_month=${encodeURIComponent(asOfMonth)}&exercise_id=${encodeURIComponent(exerciseId)}`,
+    ),
+  logDiscoveryCase: (
+    payload: {
+      equipment_tag: string;
+      shift_number: number;
+      finding_summary: string;
+      api_579_part: string;
+      if_found_kit_code?: string | null;
+      estimated_additional_hours: number;
+      estimated_additional_cost_usd: number;
+      reported_by: string;
+    },
+    exerciseId = "EX-DEMO",
+  ) =>
+    apiFetch<DiscoveryCaseRecord>(
+      `/api/v1/discovery/cases?exercise_id=${encodeURIComponent(exerciseId)}`,
+      { method: "POST", body: payload },
+    ),
 };
