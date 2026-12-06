@@ -23,6 +23,9 @@ const TelemetryEngineeringView = React.lazy(() =>
 const JobPacksRiskView = React.lazy(() =>
   import("./components/JobPacksRiskView").then((m) => ({ default: m.JobPacksRiskView })),
 );
+const ExecutionLedgersView = React.lazy(() =>
+  import("./components/ExecutionLedgersView").then((m) => ({ default: m.ExecutionLedgersView })),
+);
 import type { NamedQueryId } from "./relateQueries";
 import type {
   ActiveTagOption,
@@ -63,6 +66,7 @@ const VIEW_TIPS: Record<TwinView, string> = {
   graph: "Explore how work requests link to equipment, P&ID sheets, valves, and envelopes. Click any node to read its properties and open the source record.",
   telemetry: "Inspect T-12 to T-0 Unit 5A operating trends against API RP 584 IOW limits, review HOIS-RP-103 NII nominations, verify candidate isolation envelopes, and screen deferrals or OSHA 1910.119(l) MOC triggers.",
   jobpacks: "Track versioned work package revisions, ERPNext long-lead materials, four independent role-owned Cold Eyes gates, contractor constructability reviews, and AACE RP 112R-20 Monte Carlo discovery risk.",
+  execution: "Inspect Primavera P6 baseline versus current shifts, 4D SIMOPS and radiography clashes, PPC LP cut-line economics, ERP shadow-scope alerts, PSSR handback evidence, and multi-cycle EPM ledgers.",
   trace: "Follow all seven steps that turn one free-text work request into a verified equipment tag and plant location.",
   review: "Confirm or override AI proposals and unmatched items here. Reaching 95% accepted matches passes the freeze readiness gate.",
   lab: "Compare deterministic code rules against AI proposals across all 200 work requests, and test batched SideQuestions triage below.",
@@ -524,6 +528,7 @@ export default function App() {
         { id: "graph", label: "Graph" },
         { id: "telemetry", label: "OT & Engineering" },
         { id: "jobpacks", label: "Job Packs & Risk" },
+        { id: "execution", label: "Execution & Ledgers" },
       ],
     },
     {
@@ -888,6 +893,16 @@ export default function App() {
               token={token}
               theme={theme}
               onSelectTag={(tag) => setSelectedTag(tag)}
+            />
+          </React.Suspense>
+        )}
+
+        {view === "execution" && (
+          <React.Suspense fallback={<div className="surface-panel">Loading execution schedule, SIMOPS, and lifecycle ledgers...</div>}>
+            <ExecutionLedgersView
+              exerciseId={exerciseId}
+              token={token}
+              theme={theme}
             />
           </React.Suspense>
         )}

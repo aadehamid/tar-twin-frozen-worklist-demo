@@ -49,6 +49,7 @@ from impactweb.models import (
     FreezeRecord,
     ReviewDecision,
     TurnaroundEvent,
+    TwinWritebackAudit,
     UserAccount,
     UserActivityLog,
     WorkRequest,
@@ -215,6 +216,26 @@ class BulkDecisionBody(BaseModel):
     stage: Literal["fit_to_frame", "challenge", "drb"] = "drb"
     decision: Literal["accept", "reject", "defer", "screen_out"] = "accept"
     reason: str = Field(min_length=2, max_length=2000)
+
+
+class TwinWritebackBody(BaseModel):
+    """Audited Twin-to-IMPACT-Web write-back payload storing verified fields beside untouched raw intake."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    exercise_id: str = Field(default="EX-DEMO", min_length=2, max_length=40)
+    request_id: str = Field(min_length=2, max_length=40)
+    expected_version: int = Field(ge=1)
+    expected_metadata_version: int = Field(ge=0)
+    expected_epoch: int = Field(ge=1)
+    verified_tag: str = Field(min_length=2, max_length=40)
+    bundle_id: str | None = Field(default=None, max_length=64)
+    disposition: Literal["include_frozen", "defer_next_cycle", "nii_substitute", "needs_review"] = "include_frozen"
+    work_package_id: str | None = Field(default=None, max_length=64)
+    schedule_activity_id: str | None = Field(default=None, max_length=64)
+    on_behalf_of: str | None = Field(default=None, min_length=1, max_length=120)
+    act_as_role: Literal["admin_all", "planner"] | None = None
+    rationale: str = Field(min_length=3, max_length=1000)
 
 
 class DecideChangeRequestBody(BaseModel):
@@ -400,6 +421,7 @@ def _serialize_wr(session: Session, wr: WorkRequest) -> dict:
         "estimate_cost_usd": wr.estimate_cost_usd,
         "status": wr.status,
         "version": wr.version,
+        "twin_metadata_version": wr.twin_metadata_version,
         "decision_reason": wr.decision_reason,
         "work_package_id": wr.work_package_id,
         "schedule_activity_id": wr.schedule_activity_id,
@@ -481,7 +503,12 @@ def _ensure_additive_columns(engine) -> None:
         ("prior_tar_2025_hours", "INTEGER NULL"),
     ]
     additive: dict[str, list[tuple[str, str]]] = {
-        "work_request": wr_additive,
+        "work_request": [
+            *wr_additive,
+            ("work_package_id", "VARCHAR(64) NULL"),
+            ("schedule_activity_id", "VARCHAR(64) NULL"),
+            ("twin_metadata_version", "INTEGER NOT NULL DEFAULT 0"),
+        ],
         "freeze_item": wr_additive,
         "user_account": [
             ("is_revoked", "BOOLEAN NOT NULL DEFAULT FALSE"),
@@ -1355,6 +1382,7 @@ def create_app(
                     WorkRequestComment,
                     ReviewDecision,
                     ExerciseInject,
+                    TwinWritebackAudit,
                     ChangeFeedEntry,
                     ArchivedEventLog,
                     WorkRequest,
@@ -1907,6 +1935,7 @@ def create_app(
             frz_items = session.exec(select(FreezeItem).where(FreezeItem.exercise_id == exercise_id)).all()
             crs = session.exec(select(ChangeRequest).where(ChangeRequest.exercise_id == exercise_id)).all()
             injs = session.exec(select(ExerciseInject).where(ExerciseInject.exercise_id == exercise_id)).all()
+            wbs = session.exec(select(TwinWritebackAudit).where(TwinWritebackAudit.exercise_id == exercise_id)).all()
             feeds = session.exec(
                 select(ChangeFeedEntry).where(ChangeFeedEntry.exercise_id == exercise_id).order_by(ChangeFeedEntry.seq)
             ).all()
@@ -1922,6 +1951,24 @@ def create_app(
                 "freeze_count": len(frzs),
                 "change_request_count": len(crs),
                 "inject_count": len(injs),
+                "twin_writeback_audit_count": len(wbs),
+                "twin_writeback_audits": [
+                    {
+                        "audit_id": wb.id,
+                        "request_id": wb.request_id,
+                        "request_version": wb.request_version,
+                        "verified_tag": wb.verified_tag,
+                        "bundle_id": wb.bundle_id,
+                        "disposition": wb.disposition,
+                        "work_package_id": wb.work_package_id,
+                        "schedule_activity_id": wb.schedule_activity_id,
+                        "raw_equipment_text_snapshot": wb.raw_equipment_text_snapshot,
+                        "written_by": wb.written_by,
+                        "rationale": wb.rationale,
+                        "written_at": as_utc(wb.written_at).isoformat(),
+                    }
+                    for wb in wbs
+                ],
                 "feed_events": [
                     {
                         "seq": f.seq,
@@ -1947,7 +1994,7 @@ def create_app(
             ex.clock_step = "candidate_list"
             session.add(ex)
 
-            for row_group in (frz_items, frzs, crs, coms, decs, injs, feeds, wrs):
+            for row_group in (frz_items, frzs, crs, coms, decs, injs, wbs, feeds, wrs):
                 for row in row_group:
                     session.delete(row)
             session.flush()
@@ -2785,6 +2832,206 @@ def create_app(
             delegate_token_id=caller.token_id,
             act_as_role=body.act_as_role,
         )
+
+    @api.post("/api/v1/twin/writeback")
+    def post_twin_writeback(
+        body: TwinWritebackBody,
+        request: Request,
+        caller: Caller = Depends(get_caller),
+        session: Session = Depends(get_session),
+    ) -> dict:
+        """Store Twin-verified tag/bundle/disposition beside untouched raw free-text intake with optimistic locking."""
+        target_user: UserAccount | None = None
+        if caller.kind == "twin_raise":
+            if not body.on_behalf_of:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Delegated Twin write-back requires an on_behalf_of user id",
+                )
+            target_user = session.get(UserAccount, body.on_behalf_of)
+            if target_user is None:
+                raise HTTPException(status_code=403, detail="Named on_behalf_of user not found")
+            mem = get_membership(session, body.exercise_id, target_user.id)
+            is_admin_act = body.act_as_role in {"admin_all", "planner"} and is_global_facilitator(
+                target_user, auth_mode=mode
+            )
+            if not is_admin_act and (mem is None or mem.role not in {"admin_all", "ta_manager", "planner"}):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Delegated twin write-back requires a member with planner, TA manager, or admin role in the named exercise",
+                )
+            verified_actor = f"{target_user.id} (twin_delegate:{caller.token_id or 'raise'})"
+        elif caller.kind == "user" and caller.user is not None:
+            if body.on_behalf_of is not None and body.on_behalf_of != caller.user.id:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Direct user session cannot impersonate another on_behalf_of user",
+                )
+            eff_role, _ = _effective_role(request, session, body.exercise_id, caller.user)
+            if eff_role not in {"admin_all", "ta_manager", "planner"}:
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"Role {eff_role!r} cannot submit audited Twin write-backs",
+                )
+            verified_actor = f"{caller.user.id} ({eff_role})"
+        else:
+            raise HTTPException(status_code=401, detail="Authentication or TWIN_RAISE_TOKEN required")
+
+        try:
+            assert_synthetic_text(
+                body.verified_tag,
+                body.bundle_id or "",
+                body.work_package_id or "",
+                body.schedule_activity_id or "",
+                body.rationale,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        with locks[body.exercise_id]:
+            ex = session.get(Exercise, body.exercise_id)
+            if ex is None:
+                raise HTTPException(status_code=404, detail=f"Exercise {body.exercise_id} not found")
+            if not ex.twin_write_through:
+                raise HTTPException(status_code=403, detail="Exercise twin_write_through switch is off")
+            if int(ex.epoch) != int(body.expected_epoch):
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Stale exercise epoch {body.expected_epoch}; active epoch is {ex.epoch}",
+                )
+            wr = session.get(WorkRequest, (body.request_id, body.exercise_id))
+            if wr is None:
+                raise HTTPException(status_code=404, detail=f"WorkRequest {body.request_id} not found")
+            if int(wr.version) != int(body.expected_version):
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Concurrent scope modification conflict: expected version {body.expected_version}, current version is {wr.version}",
+                )
+            if int(wr.twin_metadata_version) != int(body.expected_metadata_version):
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"Concurrent Twin metadata write-back conflict: expected metadata version "
+                        f"{body.expected_metadata_version}, current metadata version is {wr.twin_metadata_version}"
+                    ),
+                )
+
+            # NEVER modify wr.equipment_text or wr.version (DRB approvals bind to wr.version; Twin metadata uses its own revision)
+            raw_intake = wr.equipment_text
+            if body.work_package_id is not None:
+                wr.work_package_id = body.work_package_id
+            if body.schedule_activity_id is not None:
+                wr.schedule_activity_id = body.schedule_activity_id
+            wr.twin_metadata_version += 1
+            wr.updated_at = datetime.now(timezone.utc)
+            session.add(wr)
+
+            audit = TwinWritebackAudit(
+                exercise_id=body.exercise_id,
+                request_id=body.request_id,
+                request_version=wr.version,
+                verified_tag=body.verified_tag,
+                bundle_id=body.bundle_id,
+                disposition=body.disposition,
+                work_package_id=body.work_package_id,
+                schedule_activity_id=body.schedule_activity_id,
+                raw_equipment_text_snapshot=raw_intake,
+                written_by=verified_actor,
+                rationale=body.rationale,
+            )
+            session.add(audit)
+            _append_feed(
+                session,
+                ex,
+                "twin_writeback",
+                wr.id,
+                "writeback",
+                {
+                    "request_id": wr.id,
+                    "request_version": wr.version,
+                    "new_metadata_version": wr.twin_metadata_version,
+                    "verified_tag": body.verified_tag,
+                    "bundle_id": body.bundle_id,
+                    "disposition": body.disposition,
+                },
+            )
+            session.commit()
+            session.refresh(audit)
+
+            return {
+                "audit_id": audit.id,
+                "exercise_id": audit.exercise_id,
+                "request_id": audit.request_id,
+                "request_version": wr.version,
+                "new_metadata_version": wr.twin_metadata_version,
+                "verified_tag": audit.verified_tag,
+                "bundle_id": audit.bundle_id,
+                "disposition": audit.disposition,
+                "work_package_id": audit.work_package_id,
+                "schedule_activity_id": audit.schedule_activity_id,
+                "raw_equipment_text_snapshot": audit.raw_equipment_text_snapshot,
+                "written_by": audit.written_by,
+                "rationale": audit.rationale,
+                "written_at": as_utc(audit.written_at).isoformat(),
+            }
+
+    @api.get("/api/v1/twin/writeback/{request_id}")
+    def get_twin_writeback_history(
+        request_id: str,
+        exercise_id: str = Query(default="EX-DEMO"),
+        caller: Caller = Depends(get_caller),
+        session: Session = Depends(get_session),
+    ) -> dict:
+        _require_exercise_read(session, caller, exercise_id)
+        rows = session.exec(
+            select(TwinWritebackAudit)
+            .where(TwinWritebackAudit.exercise_id == exercise_id, TwinWritebackAudit.request_id == request_id)
+            .order_by(TwinWritebackAudit.id)
+        ).all()
+        return {
+            "exercise_id": exercise_id,
+            "request_id": request_id,
+            "records": [
+                {
+                    "audit_id": r.id,
+                    "request_version": r.request_version,
+                    "verified_tag": r.verified_tag,
+                    "bundle_id": r.bundle_id,
+                    "disposition": r.disposition,
+                    "work_package_id": r.work_package_id,
+                    "schedule_activity_id": r.schedule_activity_id,
+                    "raw_equipment_text_snapshot": r.raw_equipment_text_snapshot,
+                    "written_by": r.written_by,
+                    "rationale": r.rationale,
+                    "written_at": as_utc(r.written_at).isoformat(),
+                }
+                for r in rows
+            ],
+        }
+
+    @api.get("/api/v1/twin/writeback-reconcile")
+    def get_twin_writeback_reconcile(
+        exercise_id: str = Query(default="EX-DEMO"),
+        caller: Caller = Depends(get_caller),
+        session: Session = Depends(get_session),
+    ) -> dict:
+        _require_exercise_read(session, caller, exercise_id)
+        rows = session.exec(
+            select(TwinWritebackAudit)
+            .where(TwinWritebackAudit.exercise_id == exercise_id)
+            .order_by(TwinWritebackAudit.id)
+        ).all()
+        mismatches = 0
+        for r in rows:
+            wr = session.get(WorkRequest, (r.request_id, exercise_id))
+            if wr is None or wr.equipment_text != r.raw_equipment_text_snapshot:
+                mismatches += 1
+        return {
+            "exercise_id": exercise_id,
+            "audit_record_count": len(rows),
+            "raw_text_mismatches": mismatches,
+            "reconciled": mismatches == 0,
+        }
 
     @api.post("/api/v1/change-requests/{change_id}/decide")
     def decide_change_request(
