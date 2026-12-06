@@ -2310,3 +2310,254 @@ input.explore-input {
   font-weight: 400;
   color: var(--ink-muted);
 }
+
+/* Wave A: OT Telemetry, API RP 584 IOW Drift, Positive Isolation, and Engineering Checks */
+.wave-a-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  color: var(--ink-primary);
+}
+
+.wave-a-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.wave-a-header h2 {
+  margin: 0 0 0.35rem 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.wave-a-sub {
+  margin: 0;
+  color: var(--ink-secondary);
+  max-width: 65ch;
+  font-size: 0.9rem;
+}
+
+.wave-a-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.wave-a-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.82rem;
+  color: var(--ink-secondary);
+}
+
+.wave-a-field select,
+.wave-a-panel-head select {
+  padding: 0.42rem 0.65rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-raised);
+  color: var(--ink-primary);
+  font-size: 0.875rem;
+}
+
+.wave-a-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0.75rem;
+}
+
+.wave-a-metric {
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.wave-a-metric-label {
+  font-size: 0.8125rem;
+  color: var(--ink-muted);
+}
+
+.wave-a-metric-val {
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.wave-a-charts-grid,
+.wave-a-split-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: 1rem;
+}
+
+.wave-a-panel {
+  padding: 1rem 1.15rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+}
+
+.wave-a-panel h3 {
+  margin: 0 0 0.75rem 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.wave-a-panel h4 {
+  margin: 0.85rem 0 0.45rem 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.wave-a-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.wave-a-panel-head h3 {
+  margin: 0;
+}
+
+.wave-a-footnote {
+  margin: 0.55rem 0 0 0;
+  font-size: 0.83rem;
+  color: var(--ink-muted);
+  line-height: 1.45;
+}
+
+.wave-a-advisory-box {
+  margin: 0 0 0.75rem 0;
+  padding: 0.65rem 0.85rem;
+  border-left: 3px solid var(--accent-ai);
+  background: var(--accent-ai-dim);
+  color: var(--ink-primary);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.wave-a-kv-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.85rem;
+  margin-bottom: 0.75rem;
+  font-size: 0.875rem;
+  color: var(--ink-secondary);
+}
+
+.wave-a-kv-row strong {
+  color: var(--ink-primary);
+}
+
+.wave-a-psv-list {
+  margin: 0.5rem 0 0.75rem 0;
+  font-size: 0.85rem;
+  color: var(--ink-primary);
+}
+
+.wave-a-psv-list ul {
+  margin: 0.35rem 0 0 1.25rem;
+  padding: 0;
+}
+
+.wave-a-table-wrap {
+  overflow-x: auto;
+}
+
+.wave-a-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+  color: var(--ink-primary);
+}
+
+.wave-a-table th {
+  color: var(--ink-secondary);
+  font-weight: 600;
+}
+
+.wave-a-table th,
+.wave-a-table td {
+  padding: 0.5rem 0.6rem;
+  text-align: left;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.wave-a-table tbody tr {
+  cursor: pointer;
+  transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.wave-a-table tbody tr:hover {
+  background: var(--bg-row-hover);
+}
+
+.wave-a-table tbody tr.is-selected-row {
+  background: var(--accent-code-dim);
+}
+
+.wave-a-assessment {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.wave-a-assess-block {
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.wave-a-assess-block p {
+  margin: 0.25rem 0;
+  font-size: 0.875rem;
+  color: var(--ink-secondary);
+}
+
+.wave-a-assess-block p strong {
+  color: var(--ink-primary);
+}
+
+.wave-a-assess-block ul {
+  margin: 0.35rem 0 0 1.25rem;
+  padding: 0;
+  font-size: 0.85rem;
+  color: var(--ink-secondary);
+}
+
+.wave-a-psv-scroll {
+  max-height: 220px;
+  overflow-y: auto;
+  margin-top: 0.4rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.wave-a-moc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0.65rem;
+  margin-bottom: 0.9rem;
+}

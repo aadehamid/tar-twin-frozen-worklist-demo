@@ -17,6 +17,9 @@ import { useSuiteTheme } from "./theme";
 const GraphPanel = React.lazy(() =>
   import("./components/GraphPanel").then((m) => ({ default: m.GraphPanel })),
 );
+const TelemetryEngineeringView = React.lazy(() =>
+  import("./components/TelemetryEngineeringView").then((m) => ({ default: m.TelemetryEngineeringView })),
+);
 import type { NamedQueryId } from "./relateQueries";
 import type {
   ActiveTagOption,
@@ -55,6 +58,7 @@ const VIEW_TIPS: Record<TwinView, string> = {
   plot: "Click any Unit 5A equipment item to view its active scope, switch map layers, or jump straight to its P&ID sheet, graph, or supporting documents.",
   pid: "Pan and zoom across the five Unit 5A P&ID sheets. Click an equipment item or isolation envelope to highlight its boundary valves.",
   graph: "Explore how work requests link to equipment, P&ID sheets, valves, and envelopes. Click any node to read its properties and open the source record.",
+  telemetry: "Inspect T-12 to T-0 Unit 5A operating trends against API RP 584 IOW limits, review HOIS-RP-103 NII nominations, verify candidate isolation envelopes, and screen deferrals or OSHA 1910.119(l) MOC triggers.",
   trace: "Follow all seven steps that turn one free-text work request into a verified equipment tag and plant location.",
   review: "Confirm or override AI proposals and unmatched items here. Reaching 95% accepted matches passes the freeze readiness gate.",
   lab: "Compare deterministic code rules against AI proposals across all 200 work requests, and test batched SideQuestions triage below.",
@@ -514,6 +518,7 @@ export default function App() {
         { id: "plot", label: "Plot plan" },
         { id: "pid", label: "P&ID" },
         { id: "graph", label: "Graph" },
+        { id: "telemetry", label: "OT & Engineering" },
       ],
     },
     {
@@ -852,6 +857,23 @@ export default function App() {
               setView("graph");
             }}
           />
+        )}
+
+        {view === "telemetry" && (
+          <React.Suspense fallback={<div className="surface-panel">Loading OT telemetry and engineering checks...</div>}>
+            <TelemetryEngineeringView
+              selectedTag={selectedTag}
+              equipment={equipment}
+              theme={theme}
+              onSelectTag={(tag) => setSelectedTag(tag)}
+              onOpenPid={(sheetNo, tag) => {
+                setActiveSheet(sheetNo);
+                setSelectedTag(tag);
+                setHighlightedTags([tag]);
+                setView("pid");
+              }}
+            />
+          </React.Suspense>
         )}
 
         {view === "graph" && (

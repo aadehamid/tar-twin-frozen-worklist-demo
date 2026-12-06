@@ -420,6 +420,26 @@ class Neo4jPlantStore:
                 return env
         return None
 
+    def list_relief_protections(self, equipment_tags: set[str] | list[str] | None = None) -> dict[str, Any]:
+        """Query `:ReliefValve -[:PROTECTS]-> :Equipment` links directly from Neo4j."""
+        tags_param = sorted(equipment_tags) if equipment_tags is not None else None
+        with self._driver.session(database=self.database) as s:
+            rows = s.run(
+                """
+                MATCH (rv:ReliefValve)-[:PROTECTS]->(eq:Equipment)
+                WHERE $tags IS NULL OR eq.tag IN $tags
+                RETURN DISTINCT rv.tag AS psv_tag, eq.tag AS protects_tag
+                ORDER BY protects_tag, psv_tag
+                """,
+                tags=tags_param,
+            )
+            links = [
+                {"psv_tag": str(r["psv_tag"]), "protects_tag": str(r["protects_tag"])}
+                for r in rows
+                if r.get("psv_tag") and r.get("protects_tag")
+            ]
+        return {"queried": True, "source": "neo4j_graph", "links": links}
+
     def export_snapshot(self) -> dict[str, Any]:
         envs = self.list_envelopes()
         return {

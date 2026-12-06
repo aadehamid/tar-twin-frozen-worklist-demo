@@ -30,10 +30,17 @@ from twin.explorer import (
     run_explore_query,
 )
 from twin.graph_store import MemoryPlantStore
+from twin.isolation_engineering import (
+    EngineeringAssessRequest,
+    WorkTypeKey,
+    evaluate_engineering_assessment,
+    verify_positive_isolation,
+)
 from twin.matcher import AiClientConfig
 from twin.plant_loader import build_plant_graph
 from twin.side_questions import SideQuestionsEngine
 from twin.sync import SyncEngine
+from twin.telemetry_iow import OtHistorianClient, VALID_MONTH_LABELS
 from twin.upstream_paths import (
     load_supporting_documents_index,
     resolve_dexpi_svg_dir,
@@ -229,6 +236,17 @@ def create_app(
     app.state.scenario_dir = scen_dir
     sq_engine = SideQuestionsEngine(scen_dir)
     app.state.side_questions_engine = sq_engine
+
+    candidate_data_dir = scen_dir.parent
+    if not (candidate_data_dir / "upstream" / "unit5a-v2").is_dir():
+        candidate_data_dir = Path(__file__).resolve().parents[4] / "data"
+    ot_client = OtHistorianClient(
+        data_dir=candidate_data_dir,
+        live_ppc_url=os.environ.get("PPC_OBSERVABLE_API_URL") or None,
+        ppc_session_token=os.environ.get("PPC_SESSION_TOKEN") or None,
+        ppc_role=os.environ.get("PPC_ROLE", "Planner"),
+    )
+    app.state.ot_client = ot_client
 
     api = APIRouter()
 
@@ -935,6 +953,50 @@ def create_app(
             return sync_engine.import_twin_only_backup(bundle)
         except RuntimeError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @api.get("/api/v1/telemetry/iow")
+    def get_telemetry_iow(
+        as_of_month: str = Query(default="T-0"),
+        equipment_tag: str | None = Query(default=None),
+    ) -> dict:
+        if as_of_month not in VALID_MONTH_LABELS:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Invalid as_of_month {as_of_month!r}; expected one of {list(VALID_MONTH_LABELS)}",
+            )
+        return ot_client.get_iow_drift(as_of_month=as_of_month, equipment_tag=equipment_tag)
+
+    @api.get("/api/v1/isolation/verify/{equipment_tag}")
+    def get_isolation_verify(
+        equipment_tag: str,
+        work_type: WorkTypeKey | None = Query(default=None),
+    ) -> dict:
+        try:
+            return verify_positive_isolation(
+                equipment_tag=equipment_tag,
+                plant_store=store,
+                data_dir=candidate_data_dir,
+                work_type=work_type,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @api.post("/api/v1/engineering/assess")
+    def post_engineering_assess(payload: EngineeringAssessRequest) -> dict:
+        if payload.as_of_month not in VALID_MONTH_LABELS:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Invalid as_of_month {payload.as_of_month!r}; expected one of {list(VALID_MONTH_LABELS)}",
+            )
+        try:
+            return evaluate_engineering_assessment(
+                payload=payload,
+                plant_store=store,
+                ot_client=ot_client,
+                scope_items=sync_engine.list_scope_items("EX-DEMO"),
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     app.include_router(api)
     app.include_router(api, prefix="/twin")

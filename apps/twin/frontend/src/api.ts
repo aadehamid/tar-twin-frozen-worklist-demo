@@ -11,6 +11,7 @@ import type {
   CutLineResult,
   CutLineRunRecord,
   DebriefReport,
+  EngineeringAssessResponse,
   EquipmentDetail,
   EquipmentImpactResponse,
   ExerciseSummary,
@@ -19,6 +20,7 @@ import type {
   FeaturedWalkthroughResponse,
   GraphExplainResponse,
   IsolationEnvelope,
+  IsolationVerifyResponse,
   KpisSummary,
   LabCompareResponse,
   LabStepResponse,
@@ -30,6 +32,7 @@ import type {
   SideQuestionsEvalResponse,
   SideQuestionsSummaryResponse,
   SupportingDocumentItem,
+  TelemetryIowResponse,
   TemporaryRepairRecord,
   ValuePanelData,
 } from "./types";
@@ -309,5 +312,31 @@ export const twinApi = {
       method: "POST",
       body: payload,
       token,
+    }),
+  telemetryIow: (asOfMonth = "T-0", equipmentTag?: string) => {
+    const qs = new URLSearchParams({ as_of_month: asOfMonth });
+    if (equipmentTag) qs.set("equipment_tag", equipmentTag);
+    return apiFetch<TelemetryIowResponse>(`/api/v1/telemetry/iow?${qs.toString()}`);
+  },
+  verifyIsolation: (equipmentTag: string, workType?: string) => {
+    const qs = workType ? `?work_type=${encodeURIComponent(workType)}` : "";
+    return apiFetch<IsolationVerifyResponse>(
+      `/api/v1/isolation/verify/${encodeURIComponent(equipmentTag)}${qs}`,
+    );
+  },
+  assessEngineering: (payload: {
+    equipment_tag: string;
+    request_id?: string | null;
+    proposed_deferral_cycle?: string;
+    replacement_in_kind?: boolean | null;
+    changes_metallurgy?: boolean | null;
+    modifies_psv_or_safety_device?: boolean | null;
+    changes_operating_envelope?: boolean | null;
+    temporary_repair_extension?: boolean | null;
+    as_of_month: string;
+  }) =>
+    apiFetch<EngineeringAssessResponse>("/api/v1/engineering/assess", {
+      method: "POST",
+      body: payload,
     }),
 };
