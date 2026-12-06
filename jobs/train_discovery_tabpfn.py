@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Offline TabPFN-4 / PriorLabs autofit discovery-risk modeling harness with deterministic local Python fallback.
+"""Offline discovery-risk modeling harness with explicit local-checkpoint TabPFN support and deterministic Python fallback.
 
 Runs completely offline with zero paid API keys required:
-- `--backend auto` (default): uses installed offline `tabpfn`/`autofit` only if locally available without
-  network downloads; otherwise uses a deterministic, transparent Empirical-Bayes logistic + log-ratio
-  tabular fallback calibrated from PPC `unit5a-v2/` (`TAR-5A-2025` 31-n6 actuals + Unit 5A IOW streams).
-- `--backend fallback`: forces the deterministic stdlib-only local model (ideal for 4 GB VM & CI).
-- `--backend tabpfn`: requires local offline `tabpfn` installation and fails clearly if absent.
+- `--backend fallback` (or `--backend auto` when no local checkpoint is supplied): uses a deterministic,
+  transparent Empirical-Bayes logistic + log-ratio tabular model calibrated from PPC `unit5a-v2/`
+  (`TAR-5A-2025` 31-n6 actuals + Unit 5A IOW streams) and labels output `deterministic_local_fallback`.
+- `--backend tabpfn --model-checkpoint /path/to/checkpoint.ckpt`: disables telemetry/downloads, trains
+  strictly via Leave-One-Out cross-validation on cutoff-valid structural features for the Discovery-only
+  target (`scope_bucket == "Discovery"`), and labels output honestly as `tabpfn_local_checkpoint`.
 
 All outputs carry explicit `provenance: "SYNTHETIC"` and `model_backend` provenance so the Twin UI
 never presents synthetic demonstration priors as live plant failure forecasts.
@@ -18,6 +19,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 from typing import Any
 
@@ -94,8 +96,8 @@ def _score_deterministic_fallback(rows: list[dict[str, Any]]) -> list[dict[str, 
     }
     bucket_weight = {
         "Discovery": 1.25,
-        "Emergent": 0.65,
-        "Base": -0.35,
+        "Emergent": 0.40,
+        "Base": -0.45,
     }
     scored: list[dict[str, Any]] = []
     for row in rows:
@@ -106,7 +108,6 @@ def _score_deterministic_fallback(rows: list[dict[str, Any]]) -> list[dict[str, 
         logit = -0.85 + iow_term + excursion_term + hist_term + nof_penalty
         prob = round(_sigmoid(logit), 4)
 
-        # Expected conditional discovery growth factor (AACE RP 41R-08 uplift)
         base_growth = max(0.08, row["hist_growth_ratio_2025"]) if not row["hist_no_defect_found_2025"] else 0.04
         iow_uplift = 0.28 if row["latest_iow_status"] == "critical_exceedance" else (
             0.14 if row["latest_iow_status"] == "standard_exceedance" else 0.02
@@ -138,51 +139,61 @@ def _score_deterministic_fallback(rows: list[dict[str, Any]]) -> list[dict[str, 
     return scored
 
 
-def _try_score_tabpfn_offline(rows: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
-    """Attempt offline TabPFN-4 / autofit inference only if installed with local cached weights."""
+def _try_score_tabpfn_local_checkpoint(
+    rows: list[dict[str, Any]],
+    *,
+    checkpoint_path: Path | None,
+) -> list[dict[str, Any]] | None:
+    """Run strictly offline Leave-One-Out TabPFN scoring ONLY with a pinned local checkpoint and cutoff-valid features."""
+    if checkpoint_path is None or not checkpoint_path.is_file():
+        return None
+    os.environ["TABPFN_DISABLE_TELEMETRY"] = "1"
+    os.environ["HF_HUB_OFFLINE"] = "1"
     try:
         import numpy as np  # type: ignore[import-not-found]
         from tabpfn import TabPFNClassifier  # type: ignore[import-not-found]
     except Exception:
         return None
 
-    # Build small tabular training matrix from 2025 historical actuals (Discovery/Emergent = 1, Base = 0)
-    status_code = {
-        "critical_exceedance": 3.0,
-        "standard_exceedance": 2.0,
-        "informational_alert": 1.0,
-        "normal": 0.0,
-        "no_iow_stream": 0.5,
-    }
+    # Strictly cutoff-valid pre-turnaround structural features (NO future 2028 telemetry mixed into 2025 target!)
+    eq_classes = sorted({r["equipment_class"] for r in rows})
+    iso_modes = sorted({r["iso14224_failure_mode"] for r in rows})
     X = np.array(
         [
             [
-                status_code.get(r["latest_iow_status"], 0.0),
-                math.log1p(r["cumulative_iow_excursion_hours"]),
+                float(eq_classes.index(r["equipment_class"])),
+                float(iso_modes.index(r["iso14224_failure_mode"])),
                 r["hist_planned_hours_2025"],
-                r["hist_growth_ratio_2025"],
+                r["hist_planned_cost_usd_2025"],
                 1.0 if r["hist_no_defect_found_2025"] else 0.0,
             ]
             for r in rows
         ],
         dtype=float,
     )
-    y = np.array([1 if r["hist_scope_bucket_2025"] in {"Discovery", "Emergent"} else 0 for r in rows], dtype=int)
-    if len(set(y.tolist())) < 2:
+    # Discovery-only binary target (excludes Emergent so probability strictly represents Discovery risk)
+    y = np.array([1 if r["hist_scope_bucket_2025"] == "Discovery" else 0 for r in rows], dtype=int)
+    if len(set(y.tolist())) < 2 or len(rows) < 4:
         return None
 
     try:
-        clf = TabPFNClassifier(device="cpu")
-        clf.fit(X, y)
-        probs = clf.predict_proba(X)[:, 1]
+        loo_probs: list[float] = []
+        for idx in range(len(rows)):
+            mask = np.ones(len(rows), dtype=bool)
+            mask[idx] = False
+            if len(set(y[mask].tolist())) < 2:
+                return None
+            clf = TabPFNClassifier(device="cpu", model_path=str(checkpoint_path))
+            clf.fit(X[mask], y[mask])
+            loo_probs.append(float(clf.predict_proba(X[idx : idx + 1])[0, 1]))
     except Exception:
         return None
 
     fallback = _score_deterministic_fallback(rows)
     by_tag = {r["equipment_tag"]: r for r in fallback}
-    for row, p in zip(rows, probs):
+    for row, p in zip(rows, loo_probs):
         rec = by_tag[row["equipment_tag"]]
-        prob = round(float(p), 4)
+        prob = round(p, 4)
         rec["discovery_probability"] = prob
         rec["expected_discovery_hours"] = round(
             row["hist_planned_hours_2025"] * prob * rec["expected_growth_ratio_if_found"], 1
@@ -195,42 +206,54 @@ def _try_score_tabpfn_offline(rows: list[dict[str, Any]]) -> list[dict[str, Any]
     return out
 
 
-def generate_discovery_predictions(*, data_dir: Path, backend: str = "auto") -> dict[str, Any]:
+def generate_discovery_predictions(
+    *,
+    data_dir: Path,
+    backend: str = "auto",
+    model_checkpoint: Path | None = None,
+) -> dict[str, Any]:
     rows, manifest_sha = _build_feature_rows(data_dir)
     if backend == "tabpfn":
-        scored = _try_score_tabpfn_offline(rows)
+        scored = _try_score_tabpfn_local_checkpoint(rows, checkpoint_path=model_checkpoint)
         if scored is None:
             raise RuntimeError(
-                "Offline TabPFN backend requested (`--backend tabpfn`), but local `tabpfn` + cached weights "
-                "are unavailable. Install offline TabPFN or run with `--backend auto` / `--backend fallback`."
+                "Offline TabPFN backend requested (`--backend tabpfn`), but `--model-checkpoint` local file "
+                "or offline `tabpfn` package is unavailable. Supply a local checkpoint or run `--backend fallback`."
             )
-        chosen_backend = "tabpfn_autofit_offline"
+        chosen_backend = "tabpfn_local_checkpoint"
+        eval_scheme = "leave_one_out_cv_discovery_only"
     elif backend == "auto":
-        scored = _try_score_tabpfn_offline(rows)
+        scored = _try_score_tabpfn_local_checkpoint(rows, checkpoint_path=model_checkpoint)
         if scored is not None:
-            chosen_backend = "tabpfn_autofit_offline"
+            chosen_backend = "tabpfn_local_checkpoint"
+            eval_scheme = "leave_one_out_cv_discovery_only"
         else:
             scored = _score_deterministic_fallback(rows)
             chosen_backend = "deterministic_local_fallback"
+            eval_scheme = "deterministic_empirical_bayes_prior"
     elif backend == "fallback":
         scored = _score_deterministic_fallback(rows)
         chosen_backend = "deterministic_local_fallback"
+        eval_scheme = "deterministic_empirical_bayes_prior"
     else:
         raise ValueError(f"Unsupported backend {backend!r}; choose 'auto', 'fallback', or 'tabpfn'")
 
     return {
-        "schema_version": "1.0.0",
+        "schema_version": "1.1.0",
         "provenance": "SYNTHETIC",
         "unit_id": "5A",
         "site_code": "SITE-REF-A",
+        "snapshot_as_of_month": "T-0",
         "upstream_bundle_manifest_sha256": manifest_sha,
         "generated_at_utc": datetime(2028, 4, 1, 0, 0, 0, tzinfo=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "model_backend": chosen_backend,
-        "target_architecture": "TabPFN-4 / PriorLabs autofit (offline harness with deterministic Python fallback)",
+        "evaluation_scheme": eval_scheme,
+        "target_definition": "Discovery scope bucket risk prior (API 571/581 & TAR-5A-2025 31-n6 actuals)",
         "model_note": (
             "Synthetic demonstration discovery-risk priors calibrated from PPC Unit 5A TAR-5A-2025 actuals (31-n6) "
-            "and WM-3 API RP 584 IOW excursion history. Requires zero external API keys on the 4 GB VM and is "
-            "advisory input only for Lead Inspection Engineer and TAR Manager planning."
+            "and WM-3 API RP 584 IOW excursion history. Default 4 GB VM execution uses the deterministic local "
+            "fallback with zero external API keys; optional TabPFN runs strictly from a pinned local checkpoint "
+            "using Leave-One-Out CV on cutoff-valid features."
         ),
         "asset_predictions": scored,
     }
@@ -245,9 +268,14 @@ def main() -> int:
         default=Path(__file__).resolve().parents[1] / "data" / "scenario" / "discovery-predictions.json",
     )
     parser.add_argument("--backend", choices=["auto", "fallback", "tabpfn"], default="auto")
+    parser.add_argument("--model-checkpoint", type=Path, default=None)
     args = parser.parse_args()
 
-    payload = generate_discovery_predictions(data_dir=args.data_dir, backend=args.backend)
+    payload = generate_discovery_predictions(
+        data_dir=args.data_dir,
+        backend=args.backend,
+        model_checkpoint=args.model_checkpoint,
+    )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(

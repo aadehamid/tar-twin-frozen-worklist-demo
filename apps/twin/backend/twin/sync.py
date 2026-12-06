@@ -678,6 +678,9 @@ class SyncEngine:
         state = self._get_state(exercise_id)
         return [copy.deepcopy(v) for _, v in sorted(state.scope_items.items())]
 
+    def get_exercise_epoch(self, exercise_id: str) -> int:
+        return int(self._get_state(exercise_id).epoch)
+
     def get_scope_item(self, exercise_id: str, request_id: str) -> dict[str, Any] | None:
         state = self._get_state(exercise_id)
         it = state.scope_items.get(request_id)

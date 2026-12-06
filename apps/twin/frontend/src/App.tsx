@@ -885,6 +885,7 @@ export default function App() {
           <React.Suspense fallback={<div className="surface-panel">Loading job packs, ERP readiness, and discovery risk...</div>}>
             <JobPacksRiskView
               exerciseId={exerciseId}
+              token={token}
               theme={theme}
               onSelectTag={(tag) => setSelectedTag(tag)}
             />

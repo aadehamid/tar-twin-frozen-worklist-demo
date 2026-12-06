@@ -343,29 +343,32 @@ export const twinApi = {
       method: "POST",
       body: payload,
     }),
-  jobPacks: (asOfMonth = "T-0", exerciseId = "EX-DEMO") =>
+  jobPacks: (asOfMonth = "T-0", exerciseId = "EX-DEMO", token?: string | null) =>
     apiFetch<JobPacksResponse>(
       `/api/v1/job-packs?as_of_month=${encodeURIComponent(asOfMonth)}&exercise_id=${encodeURIComponent(exerciseId)}`,
+      { token },
     ),
   recordJobPackScopeEdit: (
     packageId: string,
-    payload: { edited_by: string; change_summary: string },
+    payload: { change_summary: string; expected_epoch?: number },
     asOfMonth = "T-0",
     exerciseId = "EX-DEMO",
+    token?: string | null,
   ) =>
     apiFetch<WorkPackageRecord>(
       `/api/v1/job-packs/${encodeURIComponent(packageId)}/scope-edit?as_of_month=${encodeURIComponent(asOfMonth)}&exercise_id=${encodeURIComponent(exerciseId)}`,
-      { method: "POST", body: payload },
+      { method: "POST", body: payload, token },
     ),
   createJobPackRevision: (
     packageId: string,
-    payload: { issued_by: string; revision_note: string; redline_summary?: string },
+    payload: { revision_note: string; redline_summary?: string; expected_epoch?: number },
     asOfMonth = "T-0",
     exerciseId = "EX-DEMO",
+    token?: string | null,
   ) =>
     apiFetch<WorkPackageRecord>(
       `/api/v1/job-packs/${encodeURIComponent(packageId)}/revisions?as_of_month=${encodeURIComponent(asOfMonth)}&exercise_id=${encodeURIComponent(exerciseId)}`,
-      { method: "POST", body: payload },
+      { method: "POST", body: payload, token },
     ),
   addContractorReview: (
     packageId: string,
@@ -373,17 +376,26 @@ export const twinApi = {
       contractor_id: string;
       action: "comment" | "acknowledge_revision" | "flag_field_constraint";
       note: string;
+      expected_revision_id: string;
+      expected_epoch?: number;
     },
     asOfMonth = "T-0",
     exerciseId = "EX-DEMO",
+    token?: string | null,
   ) =>
     apiFetch<WorkPackageRecord>(
       `/api/v1/job-packs/${encodeURIComponent(packageId)}/contractor-review?as_of_month=${encodeURIComponent(asOfMonth)}&exercise_id=${encodeURIComponent(exerciseId)}`,
-      { method: "POST", body: payload },
+      { method: "POST", body: payload, token },
     ),
-  discoveryRisk: (asOfMonth = "T-0", exerciseId = "EX-DEMO") =>
+  discoveryRisk: (asOfMonth = "T-0", exerciseId = "EX-DEMO", token?: string | null) =>
     apiFetch<DiscoveryRiskResponse>(
       `/api/v1/discovery/risk?as_of_month=${encodeURIComponent(asOfMonth)}&exercise_id=${encodeURIComponent(exerciseId)}`,
+      { token },
+    ),
+  discoveryCases: (exerciseId = "EX-DEMO", token?: string | null) =>
+    apiFetch<{ unit_id: string; exercise_id: string; exercise_epoch: number; cases: DiscoveryCaseRecord[] }>(
+      `/api/v1/discovery/cases?exercise_id=${encodeURIComponent(exerciseId)}`,
+      { token },
     ),
   logDiscoveryCase: (
     payload: {
@@ -394,12 +406,13 @@ export const twinApi = {
       if_found_kit_code?: string | null;
       estimated_additional_hours: number;
       estimated_additional_cost_usd: number;
-      reported_by: string;
+      expected_epoch?: number;
     },
     exerciseId = "EX-DEMO",
+    token?: string | null,
   ) =>
     apiFetch<DiscoveryCaseRecord>(
       `/api/v1/discovery/cases?exercise_id=${encodeURIComponent(exerciseId)}`,
-      { method: "POST", body: payload },
+      { method: "POST", body: payload, token },
     ),
 };

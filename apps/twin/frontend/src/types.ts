@@ -1362,7 +1362,9 @@ export interface WorkPackageRecord {
   sheet: string;
   title: string;
   standards: string[];
-  current_revision: WorkPackageRevision;
+  required_item_codes: string[];
+  missing_bom_item_codes: string[];
+  current_revision: WorkPackageRevision | null;
   revision_history: WorkPackageRevision[];
   scope_edits: { edit_seq: number; edited_by: string; change_summary: string; recorded_at_utc: string }[];
   materials: ErpPurchaseOrder[];
@@ -1375,7 +1377,9 @@ export interface WorkPackageRecord {
 export interface JobPacksResponse {
   unit_id: string;
   exercise_id: string;
+  exercise_epoch: number;
   as_of_month: string;
+  read_only_historical_replay: boolean;
   readiness_policy_note: string;
   erp_readiness: {
     erp_system: string;
@@ -1416,12 +1420,20 @@ export interface DiscoveryCaseRecord {
 export interface DiscoveryRiskResponse {
   unit_id: string;
   exercise_id: string;
+  exercise_epoch: number;
   as_of_month: string;
+  valid_api_579_parts: string[];
   deterministic_base_scope: {
+    scope_bucket: string;
+    record_count: number;
     planned_hours: number;
     planned_cost_usd: number;
     basis: string;
   };
+  historical_growth_buckets_2025: Record<
+    string,
+    { record_count: number; planned_hours: number; actual_hours: number; planned_cost_usd: number; actual_cost_usd: number }
+  >;
   monte_carlo: {
     seed: number;
     trials: number;
@@ -1443,6 +1455,7 @@ export interface DiscoveryRiskResponse {
     item_code: string;
     equipment_tags: string[];
     kit_name: string;
+    supported_api_579_parts: string[];
     api_579_ffs_trigger: string;
     erp_status: string;
     kitting_status: string;

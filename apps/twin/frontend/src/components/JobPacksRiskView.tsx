@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { twinApi } from "../api";
-import type { DiscoveryRiskResponse, JobPacksResponse, WorkPackageRecord } from "../types";
+import type { DiscoveryCaseRecord, DiscoveryRiskResponse, JobPacksResponse, WorkPackageRecord } from "../types";
 import { PlotlyChart } from "./PlotlyChart";
 
 interface JobPacksRiskViewProps {
   exerciseId: string;
+  token: string | null;
   theme: "light" | "dark";
   onSelectTag: (tag: string) => void;
 }
@@ -17,10 +18,11 @@ function fmtUsd(val: number): string {
   return `$${Math.round(val).toLocaleString("en-US")}`;
 }
 
-export function JobPacksRiskView({ exerciseId, theme, onSelectTag }: JobPacksRiskViewProps) {
+export function JobPacksRiskView({ exerciseId, token, theme, onSelectTag }: JobPacksRiskViewProps) {
   const [asOfMonth, setAsOfMonth] = useState<string>("T-0");
   const [jobPacksState, setJobPacksState] = useState<{ key: string; data: JobPacksResponse } | null>(null);
   const [riskState, setRiskState] = useState<{ key: string; data: DiscoveryRiskResponse } | null>(null);
+  const [execCasesState, setExecCasesState] = useState<{ key: string; cases: DiscoveryCaseRecord[] } | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
@@ -41,32 +43,50 @@ export function JobPacksRiskView({ exerciseId, theme, onSelectTag }: JobPacksRis
   const [caseSummary, setCaseSummary] = useState<string>("");
 
   const reqKey = `${exerciseId}:${asOfMonth}`;
+  const reqKeyRef = useRef<string>(reqKey);
+  const requestGenRef = useRef<number>(0);
 
   useEffect(() => {
-    let active = true;
+    reqKeyRef.current = reqKey;
+    requestGenRef.current += 1;
+  }, [reqKey]);
+
+  const loadAll = useCallback(async () => {
+    const targetKey = `${exerciseId}:${asOfMonth}`;
+    const gen = ++requestGenRef.current;
     setLoading(true);
     setError(null);
-    Promise.all([twinApi.jobPacks(asOfMonth, exerciseId), twinApi.discoveryRisk(asOfMonth, exerciseId)])
-      .then(([jp, dr]) => {
-        if (!active) return;
-        setJobPacksState({ key: reqKey, data: jp });
-        setRiskState({ key: reqKey, data: dr });
-        setLoading(false);
-      })
-      .catch((err: unknown) => {
-        if (!active) return;
-        setJobPacksState(null);
-        setRiskState(null);
-        setLoading(false);
-        setError(err instanceof Error ? err.message : "Failed to load Wave B job packs and discovery risk");
-      });
-    return () => {
-      active = false;
-    };
-  }, [asOfMonth, exerciseId, reqKey]);
+    try {
+      const [jp, dr, ec] = await Promise.all([
+        twinApi.jobPacks(asOfMonth, exerciseId, token),
+        twinApi.discoveryRisk(asOfMonth, exerciseId, token),
+        asOfMonth === "T-0"
+          ? twinApi.discoveryCases(exerciseId, token)
+          : Promise.resolve({ unit_id: "5A", exercise_id: exerciseId, exercise_epoch: 1, cases: [] }),
+      ]);
+      if (reqKeyRef.current !== targetKey || requestGenRef.current !== gen) return;
+      setJobPacksState({ key: targetKey, data: jp });
+      setRiskState({ key: targetKey, data: dr });
+      setExecCasesState({ key: targetKey, cases: ec.cases });
+      setLoading(false);
+    } catch (err: unknown) {
+      if (reqKeyRef.current !== targetKey || requestGenRef.current !== gen) return;
+      setJobPacksState(null);
+      setRiskState(null);
+      setExecCasesState(null);
+      setLoading(false);
+      setError(err instanceof Error ? err.message : "Failed to load Wave B job packs and discovery risk");
+    }
+  }, [asOfMonth, exerciseId, token]);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
 
   const syncedJobPacks = jobPacksState && jobPacksState.key === reqKey ? jobPacksState.data : null;
   const syncedRisk = riskState && riskState.key === reqKey ? riskState.data : null;
+  const syncedExecCases = execCasesState && execCasesState.key === reqKey ? execCasesState.cases : [];
+  const isHistoricalReadOnly = asOfMonth !== "T-0";
 
   const selectedPkg: WorkPackageRecord | null = useMemo(() => {
     if (!syncedJobPacks) return null;
@@ -84,9 +104,26 @@ export function JobPacksRiskView({ exerciseId, theme, onSelectTag }: JobPacksRis
     }
   }, [selectedPkg, contractorId]);
 
-  function replacePackage(updated: WorkPackageRecord) {
+  // Filter If-Found kits strictly to kits matching the chosen discovery equipment tag and API 579 part
+  const matchingKitsForCase = useMemo(() => {
+    if (!syncedRisk) return [];
+    return syncedRisk.if_found_kits.filter(
+      (k) =>
+        k.equipment_tags.includes(caseTag.trim()) &&
+        k.supported_api_579_parts.includes(caseApiPart),
+    );
+  }, [syncedRisk, caseTag, caseApiPart]);
+
+  useEffect(() => {
+    if (caseKitCode && !matchingKitsForCase.some((k) => k.item_code === caseKitCode)) {
+      setCaseKitCode(matchingKitsForCase[0]?.item_code || "");
+    }
+  }, [matchingKitsForCase, caseKitCode]);
+
+  function replacePackageIfCurrent(targetKey: string, gen: number, updated: WorkPackageRecord) {
+    if (reqKeyRef.current !== targetKey || requestGenRef.current !== gen) return;
     setJobPacksState((prev) => {
-      if (!prev) return prev;
+      if (!prev || prev.key !== targetKey) return prev;
       return {
         ...prev,
         data: {
@@ -98,51 +135,72 @@ export function JobPacksRiskView({ exerciseId, theme, onSelectTag }: JobPacksRis
   }
 
   async function handleSimulateScopeEdit() {
-    if (!selectedPkg) return;
+    if (!selectedPkg || !syncedJobPacks || isHistoricalReadOnly) return;
+    const targetKey = reqKey;
+    const gen = ++requestGenRef.current;
     setActionMsg(null);
     setError(null);
     try {
       const updated = await twinApi.recordJobPackScopeEdit(
         selectedPkg.package_id,
         {
-          edited_by: "TAR Manager",
           change_summary: `Added supplementary UT thickness grid on ${selectedPkg.equipment_tag} nozzles`,
+          expected_epoch: syncedJobPacks.exercise_epoch,
         },
         asOfMonth,
         exerciseId,
+        token,
       );
-      replacePackage(updated);
-      setActionMsg(`Recorded scope edit on ${selectedPkg.package_id}; revision ${updated.current_revision.revision_id} is now stale.`);
+      replacePackageIfCurrent(targetKey, gen, updated);
+      if (reqKeyRef.current === targetKey && requestGenRef.current === gen) {
+        setActionMsg(
+          `Recorded scope edit on ${selectedPkg.package_id}; revision ${updated.current_revision?.revision_id ?? "current"} is now stale.`,
+        );
+      }
     } catch (err: unknown) {
+      if (reqKeyRef.current !== targetKey) return;
       setError(err instanceof Error ? err.message : "Failed to record scope edit");
+      void loadAll();
     }
   }
 
   async function handleIssueRevision() {
-    if (!selectedPkg) return;
+    if (!selectedPkg || !syncedJobPacks || isHistoricalReadOnly) return;
+    const targetKey = reqKey;
+    const gen = ++requestGenRef.current;
     setActionMsg(null);
     setError(null);
     try {
       const updated = await twinApi.createJobPackRevision(
         selectedPkg.package_id,
         {
-          issued_by: "Lead Inspection Engineer",
           revision_note: "Issued refreshed immutable revision incorporating latest scope edits and P&ID redlines.",
           redline_summary: `Updated weld-zone redlines on ${selectedPkg.sheet || "U5A-PID-001"}`,
+          expected_epoch: syncedJobPacks.exercise_epoch,
         },
         asOfMonth,
         exerciseId,
+        token,
       );
-      replacePackage(updated);
-      setActionMsg(`Issued immutable ${updated.current_revision.revision_id}; prior revision archived as superseded.`);
+      replacePackageIfCurrent(targetKey, gen, updated);
+      if (reqKeyRef.current === targetKey && requestGenRef.current === gen) {
+        setActionMsg(
+          `Issued immutable ${updated.current_revision?.revision_id ?? "new revision"}; prior revision archived as superseded.`,
+        );
+      }
     } catch (err: unknown) {
+      if (reqKeyRef.current !== targetKey) return;
       setError(err instanceof Error ? err.message : "Failed to issue new revision");
+      void loadAll();
     }
   }
 
   async function handleSubmitContractorReview(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedPkg || !contractorId || contractorNote.trim().length < 3) return;
+    if (!selectedPkg || !selectedPkg.current_revision || !syncedJobPacks || isHistoricalReadOnly) return;
+    if (!contractorId || contractorNote.trim().length < 3) return;
+    const targetKey = reqKey;
+    const gen = ++requestGenRef.current;
     setActionMsg(null);
     setError(null);
     try {
@@ -152,45 +210,83 @@ export function JobPacksRiskView({ exerciseId, theme, onSelectTag }: JobPacksRis
           contractor_id: contractorId,
           action: contractorAction,
           note: contractorNote.trim(),
+          expected_revision_id: selectedPkg.current_revision.revision_id,
+          expected_epoch: syncedJobPacks.exercise_epoch,
         },
         asOfMonth,
         exerciseId,
+        token,
       );
-      replacePackage(updated);
-      setContractorNote("");
-      setActionMsg(`Logged ${contractorAction.replaceAll("_", " ")} from ${contractorId} on ${selectedPkg.package_id}.`);
+      replacePackageIfCurrent(targetKey, gen, updated);
+      if (reqKeyRef.current === targetKey && requestGenRef.current === gen) {
+        setContractorNote("");
+        setActionMsg(`Logged ${contractorAction.replaceAll("_", " ")} from ${contractorId} on ${selectedPkg.package_id}.`);
+      }
     } catch (err: unknown) {
+      if (reqKeyRef.current !== targetKey) return;
       setError(err instanceof Error ? err.message : "Failed to submit contractor review");
+      void loadAll();
     }
   }
 
   async function handleLogDiscoveryCase(e: React.FormEvent) {
     e.preventDefault();
-    if (caseSummary.trim().length < 5) return;
+    if (!syncedRisk || isHistoricalReadOnly || caseSummary.trim().length < 5) return;
+    const targetKey = reqKey;
+    const gen = ++requestGenRef.current;
     setActionMsg(null);
     setError(null);
     try {
       const created = await twinApi.logDiscoveryCase(
         {
-          equipment_tag: caseTag,
+          equipment_tag: caseTag.trim(),
           shift_number: caseShift,
           finding_summary: caseSummary.trim(),
           api_579_part: caseApiPart,
           if_found_kit_code: caseKitCode || null,
           estimated_additional_hours: caseHours,
           estimated_additional_cost_usd: caseCost,
-          reported_by: "David Okafor (Synthetic)",
+          expected_epoch: syncedRisk.exercise_epoch,
         },
         exerciseId,
+        token,
       );
+      if (reqKeyRef.current !== targetKey || requestGenRef.current !== gen) return;
       setCaseSummary("");
-      const freshRisk = await twinApi.discoveryRisk(asOfMonth, exerciseId);
-      setRiskState({ key: reqKey, data: freshRisk });
-      setActionMsg(`Logged ${created.case_id} on ${created.equipment_tag} (shift ${created.shift_number}) pending engineering disposition.`);
+      const freshCases = await twinApi.discoveryCases(exerciseId, token);
+      if (reqKeyRef.current !== targetKey || requestGenRef.current !== gen) return;
+      setExecCasesState({ key: targetKey, cases: freshCases.cases });
+      setActionMsg(
+        `Logged ${created.case_id} on ${created.equipment_tag} (shift ${created.shift_number}) pending engineering disposition.`,
+      );
     } catch (err: unknown) {
+      if (reqKeyRef.current !== targetKey) return;
       setError(err instanceof Error ? err.message : "Failed to log discovery case");
     }
   }
+
+  // High-contrast theme-aware palettes (>= 4.5:1 on both dark #202226 and light #ffffff backgrounds)
+  const palette = useMemo(
+    () =>
+      theme === "light"
+        ? {
+            danger: "#b91c1c",
+            warning: "#92400e",
+            ok: "#065f46",
+            info: "#0369a1",
+            curve: "#1d4ed8",
+            marker: "#9a3412",
+          }
+        : {
+            danger: "#f87171",
+            warning: "#fbbf24",
+            ok: "#34d399",
+            info: "#38bdf8",
+            curve: "#38bdf8",
+            marker: "#fbbf24",
+          },
+    [theme],
+  );
 
   const poChartData = useMemo(() => {
     if (!syncedJobPacks) return [];
@@ -198,14 +294,15 @@ export function JobPacksRiskView({ exerciseId, theme, onSelectTag }: JobPacksRis
     if (pos.length === 0) return [];
     const labels = pos.map((p) => `${p.equipment_tag} (${p.po_number.slice(-4)})`);
     const slacks = pos.map((p) => p.days_slack_to_tar_start ?? 0);
+    const texts = pos.map((p) => `${p.kitting_status} (${p.days_slack_to_tar_start ?? "n/a"}d)`);
     const colors = pos.map((p) =>
       p.feasibility_status === "critical_slip_past_tar_start"
-        ? "#ef4444"
+        ? palette.danger
         : p.feasibility_status === "pending_technical_substitution"
-          ? "#f59e0b"
+          ? palette.warning
           : p.kitting_status === "Kitted"
-            ? "#10b981"
-            : "#38bdf8",
+            ? palette.ok
+            : palette.info,
     );
     return [
       {
@@ -214,16 +311,18 @@ export function JobPacksRiskView({ exerciseId, theme, onSelectTag }: JobPacksRis
         name: "Days slack to May 1 TAR start",
         y: labels,
         x: slacks,
+        text: texts,
+        textposition: "auto",
         marker: { color: colors },
       },
     ];
-  }, [syncedJobPacks]);
+  }, [syncedJobPacks, palette]);
 
   const poChartLayout = useMemo(
     () => ({
       title: { text: "ERP long-lead PO slack vs May 1, 2028 TAR start (days)", font: { size: 13 } },
       xaxis: { title: { text: "Days before (+) or after (-) TAR start" }, zeroline: true },
-      margin: { t: 40, r: 20, b: 48, l: 120 },
+      margin: { t: 40, r: 24, b: 48, l: 125 },
     }),
     [],
   );
@@ -239,8 +338,8 @@ export function JobPacksRiskView({ exerciseId, theme, onSelectTag }: JobPacksRis
         name: "Discovery cost S-curve",
         x: pts.map((p) => p.discovery_cost_usd),
         y: pts.map((p) => p.percentile),
-        line: { color: "#38bdf8", width: 2.5 },
-        marker: { size: 5 },
+        line: { color: palette.curve, width: 2.5 },
+        marker: { size: 5, color: palette.curve },
       },
       {
         type: "scatter",
@@ -250,10 +349,10 @@ export function JobPacksRiskView({ exerciseId, theme, onSelectTag }: JobPacksRis
         y: [50, 80, 90],
         text: [`P50 ${fmtUsd(mc.p50_cost_usd)}`, `P80 ${fmtUsd(mc.p80_cost_usd)}`, `P90 ${fmtUsd(mc.p90_cost_usd)}`],
         textposition: "top left",
-        marker: { color: "#f59e0b", size: 9 },
+        marker: { color: palette.marker, size: 9 },
       },
     ];
-  }, [syncedRisk]);
+  }, [syncedRisk, palette]);
 
   const sCurveLayout = useMemo(
     () => ({
@@ -290,6 +389,12 @@ export function JobPacksRiskView({ exerciseId, theme, onSelectTag }: JobPacksRis
         </div>
       </div>
 
+      {isHistoricalReadOnly && (
+        <div className="wave-a-advisory-box">
+          Historical replay ({asOfMonth}) is read-only to preserve INFO-001 cutoff invariance. Switch cutoff back to T-0 to record edits, revisions, contractor reviews, or execution discovery cases.
+        </div>
+      )}
+
       {error && (
         <div className="notice err" role="alert">
           {error}
@@ -316,9 +421,9 @@ export function JobPacksRiskView({ exerciseId, theme, onSelectTag }: JobPacksRis
               </strong>
             </div>
             <div className="wave-a-metric">
-              <span className="wave-a-metric-label">Pending tech substitutions</span>
+              <span className="wave-a-metric-label">Base scope (Base bucket only)</span>
               <strong className="wave-a-metric-val tabular-nums">
-                {syncedJobPacks.erp_readiness.summary.pending_technical_substitution_count}
+                {fmtUsd(syncedRisk.deterministic_base_scope.planned_cost_usd)} ({syncedRisk.deterministic_base_scope.planned_hours} h)
               </strong>
             </div>
             <div className="wave-a-metric">
@@ -342,9 +447,30 @@ export function JobPacksRiskView({ exerciseId, theme, onSelectTag }: JobPacksRis
                 height={320}
                 theme={theme}
               />
-              <p className="wave-a-footnote">
-                Negative bars indicate promised delivery after May 1, 2028 turnaround start (40 to 50 week long-lead items).
-              </p>
+              <div className="wave-a-psv-scroll">
+                <table className="wave-a-table">
+                  <thead>
+                    <tr>
+                      <th>PO</th>
+                      <th>Asset</th>
+                      <th>Status</th>
+                      <th>Kitting</th>
+                      <th>Slack (d)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {syncedJobPacks.erp_readiness.purchase_orders.map((po) => (
+                      <tr key={po.po_number}>
+                        <td>{po.po_number}</td>
+                        <td>{po.equipment_tag}</td>
+                        <td>{po.status}</td>
+                        <td>{po.kitting_status}</td>
+                        <td className="tabular-nums">{po.days_slack_to_tar_start ?? "n/a"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
             <div className="wave-a-panel">
               <PlotlyChart
@@ -355,8 +481,10 @@ export function JobPacksRiskView({ exerciseId, theme, onSelectTag }: JobPacksRis
                 theme={theme}
               />
               <p className="wave-a-footnote">
-                Seed {syncedRisk.monte_carlo.seed} ({syncedRisk.monte_carlo.trials} trials). Deterministic base scope (
-                {fmtUsd(syncedRisk.deterministic_base_scope.planned_cost_usd)}) stays separate from probabilistic discovery contingency.
+                Seed {syncedRisk.monte_carlo.seed} ({syncedRisk.monte_carlo.trials} trials). Base scope (
+                {fmtUsd(syncedRisk.deterministic_base_scope.planned_cost_usd)}, {syncedRisk.deterministic_base_scope.record_count} Base assets) is separated from historical 2025 Emergent (
+                {fmtUsd(syncedRisk.historical_growth_buckets_2025.Emergent?.actual_cost_usd ?? 0)}) and Discovery (
+                {fmtUsd(syncedRisk.historical_growth_buckets_2025.Discovery?.actual_cost_usd ?? 0)}) buckets.
               </p>
             </div>
           </div>
@@ -364,7 +492,7 @@ export function JobPacksRiskView({ exerciseId, theme, onSelectTag }: JobPacksRis
           <div className="wave-a-panel">
             <h3>Role-owned Cold Eyes readiness gates ({syncedJobPacks.as_of_month})</h3>
             <p className="wave-a-footnote">
-              Click any work package row to inspect its immutable revisions, technical substitutions, and EPG contractor review lane.
+              Click any work package row to inspect its immutable revisions, BOM coverage, technical substitutions, and EPG contractor review lane.
             </p>
             <div className="wave-a-table-wrap">
               <table className="wave-a-table">
@@ -396,8 +524,9 @@ export function JobPacksRiskView({ exerciseId, theme, onSelectTag }: JobPacksRis
                         </td>
                         <td>{pkg.equipment_tag}</td>
                         <td className="tabular-nums">
-                          v{pkg.current_revision.revision_number}
-                          {pkg.current_revision.stale ? " (stale)" : ""}
+                          {pkg.current_revision
+                            ? `v${pkg.current_revision.revision_number}${pkg.current_revision.stale ? " (stale)" : ""}`
+                            : "Not issued"}
                         </td>
                         <td className={`gate-cell gate-${g.engineering_basis?.status}`}>
                           {g.engineering_basis?.status.replaceAll("_", " ")}
@@ -427,19 +556,33 @@ export function JobPacksRiskView({ exerciseId, theme, onSelectTag }: JobPacksRis
                     {selectedPkg.package_id}: {selectedPkg.equipment_tag} (Area {selectedPkg.area})
                   </h3>
                   <div className="wave-b-btn-row">
-                    <button type="button" className="btn-subtle" onClick={handleSimulateScopeEdit}>
+                    <button
+                      type="button"
+                      className="btn-subtle"
+                      disabled={isHistoricalReadOnly}
+                      onClick={handleSimulateScopeEdit}
+                    >
                       Record scope edit
                     </button>
-                    <button type="button" className="btn-subtle" onClick={handleIssueRevision}>
+                    <button
+                      type="button"
+                      className="btn-subtle"
+                      disabled={isHistoricalReadOnly}
+                      onClick={handleIssueRevision}
+                    >
                       Issue new revision
                     </button>
                   </div>
                 </div>
                 <p className="wave-a-footnote">
                   Standards: {selectedPkg.standards.join(", ")}. Active revision:{" "}
-                  <strong>{selectedPkg.current_revision.revision_id}</strong> ({selectedPkg.current_revision.status.replaceAll("_", " ")}).
+                  <strong>{selectedPkg.current_revision?.revision_id ?? "Not yet issued as of cutoff"}</strong>
+                  {selectedPkg.current_revision
+                    ? ` (${selectedPkg.current_revision.status.replaceAll("_", " ")})`
+                    : ""}
+                  .
                 </p>
-                {selectedPkg.current_revision.stale && (
+                {selectedPkg.current_revision?.stale && (
                   <p className="wave-a-advisory-box">
                     Underlying scope changed since {selectedPkg.current_revision.revision_id} was issued. Issue a fresh immutable revision before Cold Eyes engineering sign-off.
                   </p>
@@ -473,7 +616,7 @@ export function JobPacksRiskView({ exerciseId, theme, onSelectTag }: JobPacksRis
               <div className="wave-a-panel">
                 <h3>EPG contractor review lane ({selectedPkg.package_id})</h3>
                 <p className="wave-a-footnote">
-                  Contractors assigned to area {selectedPkg.area} may comment, acknowledge a revision, or flag field constraints. Scope and safety approvals remain restricted to site authorities.
+                  Contractors assigned to area {selectedPkg.area} may comment, acknowledge an active revision, or flag field constraints. Scope and safety approvals remain restricted to site authorities.
                 </p>
                 <form className="wave-b-form" onSubmit={handleSubmitContractorReview}>
                   <div className="wave-a-moc-grid">
@@ -481,6 +624,7 @@ export function JobPacksRiskView({ exerciseId, theme, onSelectTag }: JobPacksRis
                       <span>Assigned contractor</span>
                       <select
                         aria-label="Assigned contractor"
+                        disabled={isHistoricalReadOnly}
                         value={contractorId}
                         onChange={(e) => setContractorId(e.target.value)}
                       >
@@ -495,6 +639,7 @@ export function JobPacksRiskView({ exerciseId, theme, onSelectTag }: JobPacksRis
                       <span>Review action</span>
                       <select
                         aria-label="Contractor review action"
+                        disabled={isHistoricalReadOnly}
                         value={contractorAction}
                         onChange={(e) =>
                           setContractorAction(
@@ -514,12 +659,17 @@ export function JobPacksRiskView({ exerciseId, theme, onSelectTag }: JobPacksRis
                       type="text"
                       className="wave-b-input"
                       aria-label="Contractor field note"
+                      disabled={isHistoricalReadOnly}
                       placeholder="Describe rigging access, crane mat, or constructability constraint..."
                       value={contractorNote}
                       onChange={(e) => setContractorNote(e.target.value)}
                     />
                   </label>
-                  <button type="submit" className="btn-subtle" disabled={!contractorId || contractorNote.trim().length < 3}>
+                  <button
+                    type="submit"
+                    className="btn-subtle"
+                    disabled={isHistoricalReadOnly || !selectedPkg.current_revision || !contractorId || contractorNote.trim().length < 3}
+                  >
                     Submit contractor entry
                   </button>
                 </form>
@@ -574,7 +724,7 @@ export function JobPacksRiskView({ exerciseId, theme, onSelectTag }: JobPacksRis
               <p className="wave-a-footnote">{syncedRisk.model_predictions.model_note}</p>
               {syncedRisk.model_predictions.cutoff_status !== "available_as_of_t0" ? (
                 <p className="wave-a-advisory-box">
-                  Offline TabPFN/fallback snapshot is anchored at T-0 and withheld during earlier {syncedRisk.as_of_month} replays (INFO-001).
+                  Offline tabular snapshot is anchored at T-0 and withheld during earlier {syncedRisk.as_of_month} replays (INFO-001).
                 </p>
               ) : (
                 <div className="wave-a-psv-scroll">
@@ -619,6 +769,7 @@ export function JobPacksRiskView({ exerciseId, theme, onSelectTag }: JobPacksRis
                       type="text"
                       className="wave-b-input"
                       aria-label="Discovery equipment tag"
+                      disabled={isHistoricalReadOnly}
                       value={caseTag}
                       onChange={(e) => setCaseTag(e.target.value)}
                     />
@@ -629,6 +780,7 @@ export function JobPacksRiskView({ exerciseId, theme, onSelectTag }: JobPacksRis
                       type="number"
                       className="wave-b-input"
                       aria-label="Discovery shift number"
+                      disabled={isHistoricalReadOnly}
                       min={1}
                       max={56}
                       value={caseShift}
@@ -636,14 +788,30 @@ export function JobPacksRiskView({ exerciseId, theme, onSelectTag }: JobPacksRis
                     />
                   </label>
                   <label className="wave-a-field">
-                    <span>If-found kit code</span>
+                    <span>API 579 part</span>
+                    <select
+                      aria-label="API 579 part"
+                      disabled={isHistoricalReadOnly}
+                      value={caseApiPart}
+                      onChange={(e) => setCaseApiPart(e.target.value)}
+                    >
+                      {syncedRisk.valid_api_579_parts.map((part) => (
+                        <option key={part} value={part}>
+                          {part}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="wave-a-field">
+                    <span>Matched if-found kit</span>
                     <select
                       aria-label="If-found kit code"
+                      disabled={isHistoricalReadOnly}
                       value={caseKitCode}
                       onChange={(e) => setCaseKitCode(e.target.value)}
                     >
                       <option value="">None</option>
-                      {syncedRisk.if_found_kits.map((k) => (
+                      {matchingKitsForCase.map((k) => (
                         <option key={k.item_code} value={k.item_code}>
                           {k.item_code} ({k.equipment_tags.join("/")})
                         </option>
@@ -651,21 +819,12 @@ export function JobPacksRiskView({ exerciseId, theme, onSelectTag }: JobPacksRis
                     </select>
                   </label>
                   <label className="wave-a-field">
-                    <span>API 579 part</span>
-                    <input
-                      type="text"
-                      className="wave-b-input"
-                      aria-label="API 579 part"
-                      value={caseApiPart}
-                      onChange={(e) => setCaseApiPart(e.target.value)}
-                    />
-                  </label>
-                  <label className="wave-a-field">
                     <span>Est. added hours</span>
                     <input
                       type="number"
                       className="wave-b-input"
                       aria-label="Discovery added hours"
+                      disabled={isHistoricalReadOnly}
                       min={0}
                       value={caseHours}
                       onChange={(e) => setCaseHours(Number(e.target.value))}
@@ -677,6 +836,7 @@ export function JobPacksRiskView({ exerciseId, theme, onSelectTag }: JobPacksRis
                       type="number"
                       className="wave-b-input"
                       aria-label="Discovery added cost"
+                      disabled={isHistoricalReadOnly}
                       min={0}
                       value={caseCost}
                       onChange={(e) => setCaseCost(Number(e.target.value))}
@@ -689,25 +849,32 @@ export function JobPacksRiskView({ exerciseId, theme, onSelectTag }: JobPacksRis
                     type="text"
                     className="wave-b-input"
                     aria-label="Discovery finding summary"
+                    disabled={isHistoricalReadOnly}
                     placeholder="Describe wall loss, pitting, or metallurgical finding..."
                     value={caseSummary}
                     onChange={(e) => setCaseSummary(e.target.value)}
                   />
                 </label>
-                <button type="submit" className="btn-subtle" disabled={caseSummary.trim().length < 5}>
+                <button type="submit" className="btn-subtle" disabled={isHistoricalReadOnly || caseSummary.trim().length < 5}>
                   Log discovery case
                 </button>
               </form>
 
-              {syncedRisk.logged_discovery_cases.length > 0 && (
-                <ul className="wave-b-list">
-                  {syncedRisk.logged_discovery_cases.map((c) => (
-                    <li key={c.case_id}>
-                      <strong>{c.case_id}</strong> ({c.equipment_tag}, shift {c.shift_number}): {c.finding_summary}.{" "}
-                      {c.estimated_additional_hours} h / {fmtUsd(c.estimated_additional_cost_usd)} ({c.status.replaceAll("_", " ")}).
-                    </li>
-                  ))}
-                </ul>
+              {isHistoricalReadOnly ? (
+                <p className="wave-a-footnote">
+                  Execution-shift discovery cases (May 2028) are withheld during pre-turnaround {asOfMonth} replays.
+                </p>
+              ) : (
+                syncedExecCases.length > 0 && (
+                  <ul className="wave-b-list">
+                    {syncedExecCases.map((c) => (
+                      <li key={c.case_id}>
+                        <strong>{c.case_id}</strong> ({c.equipment_tag}, shift {c.shift_number}): {c.finding_summary}.{" "}
+                        {c.estimated_additional_hours} h / {fmtUsd(c.estimated_additional_cost_usd)} ({c.status.replaceAll("_", " ")}).
+                      </li>
+                    ))}
+                  </ul>
+                )
               )}
             </div>
           </div>

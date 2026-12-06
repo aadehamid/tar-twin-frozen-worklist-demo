@@ -42,6 +42,7 @@ from twin.job_packs_erp import (
     CreateRevisionPayload,
     ErpClient,
     JobPackRegistry,
+    RevisionConflictError,
     ScopeEditPayload,
 )
 from twin.matcher import AiClientConfig
@@ -181,6 +182,7 @@ def create_app(
     impactweb_client: ImpactWebClient | None = None,
     cmms_client: CmmsClient | None = None,
     frontend_dist_dir: Path | None = None,
+    wave_b_db_path: Path | None = None,
 ) -> FastAPI:
     repo_root = Path(__file__).resolve().parents[4]
     scen_dir = scenario_dir or Path(os.environ.get("SCENARIO_DIR", str(repo_root / "data" / "scenario")))
@@ -262,10 +264,13 @@ def create_app(
         ppc_role=os.environ.get("PPC_ROLE", "Planner"),
     )
     app.state.erp_client = erp_client
+    raw_wave_b_db = str(wave_b_db_path) if wave_b_db_path is not None else os.environ.get("TWIN_WAVE_B_DB", "").strip()
+    resolved_wave_b_db = Path(raw_wave_b_db) if raw_wave_b_db else None
     job_pack_registry = JobPackRegistry(
         data_dir=candidate_data_dir,
         plant_store=store,
         erp_client=erp_client,
+        state_db_path=resolved_wave_b_db,
     )
     app.state.job_pack_registry = job_pack_registry
     discovery_engine = DiscoveryRiskEngine(
@@ -273,6 +278,7 @@ def create_app(
         plant_store=store,
         ot_client=ot_client,
         erp_client=erp_client,
+        state_db_path=resolved_wave_b_db,
     )
     app.state.discovery_engine = discovery_engine
 
@@ -1026,8 +1032,32 @@ def create_app(
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
+    _WAVE_B_WRITE_ROLES = {"planner", "ta_manager", "facilitator", "admin_all"}
+
+    def _resolve_wave_b_member(request: Request, exercise_id: str, *, require_write: bool = False):
+        member = resolve_authenticated_member(
+            request,
+            exercise_id=exercise_id,
+            auth_mode=mode,
+            jwt_secret=j_secret,
+            edge_auth_secret=e_secret,
+            impactweb_client=iw_cli,
+            demo_open_access=effective_open_access,
+        )
+        if require_write and member.effective_role not in _WAVE_B_WRITE_ROLES:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Role {member.effective_role!r} is read-only for Wave B work-package and discovery mutations",
+            )
+        return member
+
     @api.get("/api/v1/erp/materials")
-    def get_erp_materials(as_of_month: str = Query(default="T-0")) -> dict:
+    def get_erp_materials(
+        request: Request,
+        as_of_month: str = Query(default="T-0"),
+        exercise_id: str = Query(default="EX-DEMO"),
+    ) -> dict:
+        _resolve_wave_b_member(request, exercise_id, require_write=False)
         if as_of_month not in VALID_MONTH_LABELS:
             raise HTTPException(
                 status_code=422,
@@ -1037,9 +1067,11 @@ def create_app(
 
     @api.get("/api/v1/job-packs")
     def get_job_packs(
+        request: Request,
         as_of_month: str = Query(default="T-0"),
         exercise_id: str = Query(default="EX-DEMO"),
     ) -> dict:
+        _resolve_wave_b_member(request, exercise_id, require_write=False)
         if as_of_month not in VALID_MONTH_LABELS:
             raise HTTPException(
                 status_code=422,
@@ -1047,6 +1079,7 @@ def create_app(
             )
         return job_pack_registry.list_packages(
             exercise_id=exercise_id,
+            exercise_epoch=sync_engine.get_exercise_epoch(exercise_id),
             as_of_month=as_of_month,
             scope_items=sync_engine.list_scope_items(exercise_id),
         )
@@ -1055,56 +1088,78 @@ def create_app(
     def post_job_pack_scope_edit(
         package_id: str,
         payload: ScopeEditPayload,
+        request: Request,
         as_of_month: str = Query(default="T-0"),
         exercise_id: str = Query(default="EX-DEMO"),
     ) -> dict:
+        member = _resolve_wave_b_member(request, exercise_id, require_write=True)
         if as_of_month not in VALID_MONTH_LABELS:
             raise HTTPException(status_code=422, detail=f"Invalid as_of_month {as_of_month!r}")
         try:
             return job_pack_registry.record_scope_edit(
                 package_id=package_id,
                 payload=payload,
+                actor_name=member.full_name,
+                actor_user_id=member.user_id,
+                actor_role=member.role,
                 exercise_id=exercise_id,
+                exercise_epoch=sync_engine.get_exercise_epoch(exercise_id),
                 as_of_month=as_of_month,
                 scope_items=sync_engine.list_scope_items(exercise_id),
             )
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except RevisionConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @api.post("/api/v1/job-packs/{package_id}/revisions")
     def post_job_pack_revision(
         package_id: str,
         payload: CreateRevisionPayload,
+        request: Request,
         as_of_month: str = Query(default="T-0"),
         exercise_id: str = Query(default="EX-DEMO"),
     ) -> dict:
+        member = _resolve_wave_b_member(request, exercise_id, require_write=True)
         if as_of_month not in VALID_MONTH_LABELS:
             raise HTTPException(status_code=422, detail=f"Invalid as_of_month {as_of_month!r}")
         try:
             return job_pack_registry.create_revision(
                 package_id=package_id,
                 payload=payload,
+                actor_name=member.full_name,
+                actor_user_id=member.user_id,
+                actor_role=member.role,
                 exercise_id=exercise_id,
+                exercise_epoch=sync_engine.get_exercise_epoch(exercise_id),
                 as_of_month=as_of_month,
                 scope_items=sync_engine.list_scope_items(exercise_id),
             )
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except RevisionConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @api.post("/api/v1/job-packs/{package_id}/contractor-review")
     def post_job_pack_contractor_review(
         package_id: str,
         payload: ContractorReviewPayload,
+        request: Request,
         as_of_month: str = Query(default="T-0"),
         exercise_id: str = Query(default="EX-DEMO"),
     ) -> dict:
+        member = _resolve_wave_b_member(request, exercise_id, require_write=True)
         if as_of_month not in VALID_MONTH_LABELS:
             raise HTTPException(status_code=422, detail=f"Invalid as_of_month {as_of_month!r}")
         try:
             return job_pack_registry.add_contractor_review(
                 package_id=package_id,
                 payload=payload,
+                actor_name=member.full_name,
+                actor_user_id=member.user_id,
+                actor_role=member.role,
                 exercise_id=exercise_id,
+                exercise_epoch=sync_engine.get_exercise_epoch(exercise_id),
                 as_of_month=as_of_month,
                 scope_items=sync_engine.list_scope_items(exercise_id),
             )
@@ -1112,29 +1167,57 @@ def create_app(
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except PermissionError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except RevisionConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @api.get("/api/v1/discovery/risk")
     def get_discovery_risk(
+        request: Request,
         as_of_month: str = Query(default="T-0"),
         exercise_id: str = Query(default="EX-DEMO"),
     ) -> dict:
+        _resolve_wave_b_member(request, exercise_id, require_write=False)
         if as_of_month not in VALID_MONTH_LABELS:
             raise HTTPException(status_code=422, detail=f"Invalid as_of_month {as_of_month!r}")
-        return discovery_engine.get_discovery_risk(exercise_id=exercise_id, as_of_month=as_of_month)
+        return discovery_engine.get_discovery_risk(
+            exercise_id=exercise_id,
+            exercise_epoch=sync_engine.get_exercise_epoch(exercise_id),
+            as_of_month=as_of_month,
+        )
 
     @api.get("/api/v1/discovery/cases")
-    def get_discovery_cases(exercise_id: str = Query(default="EX-DEMO")) -> dict:
-        return discovery_engine.list_cases(exercise_id=exercise_id)
+    def get_discovery_cases(
+        request: Request,
+        exercise_id: str = Query(default="EX-DEMO"),
+    ) -> dict:
+        _resolve_wave_b_member(request, exercise_id, require_write=False)
+        return discovery_engine.list_cases(
+            exercise_id=exercise_id,
+            exercise_epoch=sync_engine.get_exercise_epoch(exercise_id),
+        )
 
     @api.post("/api/v1/discovery/cases")
     def post_discovery_case(
         payload: DiscoveryCasePayload,
+        request: Request,
         exercise_id: str = Query(default="EX-DEMO"),
     ) -> dict:
+        member = _resolve_wave_b_member(request, exercise_id, require_write=True)
         try:
-            return discovery_engine.log_case(payload, exercise_id=exercise_id)
+            return discovery_engine.log_case(
+                payload,
+                actor_name=member.full_name,
+                actor_user_id=member.user_id,
+                actor_role=member.role,
+                exercise_id=exercise_id,
+                exercise_epoch=sync_engine.get_exercise_epoch(exercise_id),
+            )
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except RevisionConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     app.include_router(api)
     app.include_router(api, prefix="/twin")
