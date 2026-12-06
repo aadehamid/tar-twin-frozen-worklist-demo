@@ -177,6 +177,12 @@ jobs:
           s_ex, ex_txt = req("http://127.0.0.1:8000/impactweb/api/v1/exercises/EX-DEMO")
           assert s_ex == 200 and json.loads(ex_txt)["twin_write_through"] is True
           assert req("http://127.0.0.1:8000/twin/api/v1/sync?exercise_id=EX-DEMO", method="POST")[0] == 200
+          s_links, links_txt = req("http://127.0.0.1:8000/twin/api/v1/graph/equipment/H-5101/schedule-links")
+          assert s_links == 200, f"Neo4j 4.2 schedule-links failed: {s_links} {links_txt}"
+          links_obj = json.loads(links_txt)
+          assert links_obj.get("graph_available") is True
+          assert len(links_obj.get("activities", [])) >= 1
+          assert any(lo.get("object_id") == "RT-ZONE-5A-01" for lo in links_obj.get("logistics_objects", []))
 
           s_cl, cl_txt = req("http://127.0.0.1:8000/twin/api/v1/clusters?exercise_id=EX-DEMO")
           cl = json.loads(cl_txt)
