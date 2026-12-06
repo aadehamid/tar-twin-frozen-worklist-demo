@@ -298,14 +298,19 @@ def create_app(
         ppc_role=os.environ.get("PPC_ROLE", "Planner"),
     )
     app.state.schedule_client = schedule_client
+    app.state.schedule_4_2_error = None
     if hasattr(store, "project_schedule_4_2"):
-        store.project_schedule_4_2(schedule_client._v2_loader.schedule)
+        try:
+            store.project_schedule_4_2(schedule_client._v2_loader.schedule)
+        except Exception as exc:
+            app.state.schedule_4_2_error = f"{type(exc).__name__}: {exc}"
     cow_client = ControlOfWorkClient(
         data_dir=candidate_data_dir,
         plant_store=store,
         state_db_path=resolved_wave_b_db,
     )
     app.state.cow_client = cow_client
+    sync_engine.attach_handback_client(cow_client)
 
     api = APIRouter()
 
@@ -1298,10 +1303,15 @@ def create_app(
         _resolve_wave_b_member(request, exercise_id, require_write=False)
         if as_of_month not in VALID_MONTH_LABELS:
             raise HTTPException(status_code=422, detail=f"Invalid as_of_month {as_of_month!r}")
+        reconcile_live = as_of_month == "T-0"
         return detect_shadow_scope(
             data_dir=candidate_data_dir,
             as_of_month=as_of_month,
-            frozen_scope_items=sync_engine.list_scope_items(exercise_id),
+            frozen_scope_items=sync_engine.list_scope_items(exercise_id) if reconcile_live else None,
+            authoritative_approved_ids=(
+                sync_engine.get_authoritative_approved_scope_ids(exercise_id) if reconcile_live else None
+            ),
+            reconcile_live_worklist=reconcile_live,
         )
 
     @api.get("/api/v1/execution/handback")
@@ -1322,14 +1332,17 @@ def create_app(
         exercise_id: str = Query(default="EX-DEMO"),
     ) -> dict:
         _resolve_wave_b_member(request, exercise_id, require_write=False)
+        if app.state.schedule_4_2_error is not None:
+            raise HTTPException(
+                status_code=503,
+                detail=f"4.2 schedule graph projection unavailable: {app.state.schedule_4_2_error}",
+            )
         if hasattr(store, "get_equipment_schedule_links"):
-            return store.get_equipment_schedule_links(equipment_tag)
-        return {
-            "equipment_tag": equipment_tag,
-            "activities": [],
-            "permits": [],
-            "logistics_objects": [],
-        }
+            res = store.get_equipment_schedule_links(equipment_tag)
+            if res.get("graph_available") is False:
+                raise HTTPException(status_code=503, detail=res.get("error", "4.2 schedule traversal unavailable"))
+            return res
+        raise HTTPException(status_code=503, detail="Active plant store does not support 4.2 schedule traversal")
 
     @api.post("/api/v1/execution/handback/{envelope_id}/evidence")
     def post_execution_handback_evidence(
@@ -1422,7 +1435,7 @@ def create_app(
             as_of_month=as_of_month,
             exercise_id=exercise_id,
             exercise_epoch=sync_engine.get_exercise_epoch(exercise_id),
-            active_scope_items=sync_engine.list_scope_items(exercise_id),
+            active_scope_items=sync_engine.list_scope_items(exercise_id) if as_of_month == "T-0" else None,
         )
 
     app.include_router(api)

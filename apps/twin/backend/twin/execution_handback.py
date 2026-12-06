@@ -61,8 +61,10 @@ def detect_shadow_scope(
     data_dir: Path,
     as_of_month: str = "T-0",
     frozen_scope_items: list[dict[str, Any]] | None = None,
+    authoritative_approved_ids: set[str] | None = None,
+    reconcile_live_worklist: bool = True,
 ) -> dict[str, Any]:
-    """Scan ERPNext shadow work orders targeting Unit 5A tags missing from approved/frozen IMPACT Web scope."""
+    """Scan ERPNext shadow work orders targeting Unit 5A tags missing from authoritative frozen IMPACT Web scope."""
     if as_of_month not in VALID_MONTH_LABELS:
         raise ValueError(f"Invalid as_of_month {as_of_month!r}")
 
@@ -73,21 +75,28 @@ def detect_shadow_scope(
     if cutoff_dt is None:
         raise ValueError(f"Corrupt cutoff timestamp {cutoff_ts!r}")
 
-    # Strictly reconcile ONLY against approved/frozen scope items (NEVER suppress alerts for candidate or deferred requests!)
-    approved_req_ids = {
-        str(it.get("request_id") or it.get("id") or "")
-        for it in (frozen_scope_items or [])
-        if str(it.get("status", "")).lower() in _APPROVED_FROZEN_STATUSES
-    }
-    approved_erp_wo_ids = {
-        str(it.get("erp_wo_id") or "")
-        for it in (frozen_scope_items or [])
-        if str(it.get("status", "")).lower() in _APPROVED_FROZEN_STATUSES and it.get("erp_wo_id")
-    }
-    status_by_req_id = {
-        str(it.get("request_id") or it.get("id") or ""): str(it.get("status", ""))
-        for it in (frozen_scope_items or [])
-    }
+    # Strictly reconcile ONLY against authoritative freeze membership / approved late changes when at T-0.
+    # NEVER suppress alerts using pre-DRB `accepted`/`candidate`/`deferred` rows or today's worklist at historical cutoffs!
+    approved_req_ids: set[str] = set()
+    approved_erp_wo_ids: set[str] = set()
+    status_by_req_id: dict[str, str] = {}
+    if reconcile_live_worklist:
+        if authoritative_approved_ids is not None:
+            approved_req_ids.update(str(x) for x in authoritative_approved_ids if x)
+        for it in (frozen_scope_items or []):
+            rid = str(it.get("request_id") or it.get("id") or "")
+            st_low = str(it.get("status", "")).lower()
+            if rid:
+                status_by_req_id[rid] = str(it.get("status", ""))
+            is_authoritative = (
+                (authoritative_approved_ids is not None and rid in authoritative_approved_ids)
+                or (authoritative_approved_ids is None and st_low in _APPROVED_FROZEN_STATUSES)
+            )
+            if is_authoritative:
+                if rid:
+                    approved_req_ids.add(rid)
+                if it.get("erp_wo_id"):
+                    approved_erp_wo_ids.add(str(it["erp_wo_id"]))
 
     shadow_wos: list[dict[str, Any]] = []
     for wo in loader.erp.get("shadow_work_orders", []):
@@ -95,17 +104,24 @@ def detect_shadow_scope(
         if pub_dt is None or pub_dt > cutoff_dt:
             continue
         linked_iw = wo.get("impactweb_request_id")
-        if (linked_iw and str(linked_iw) in approved_req_ids) or str(wo.get("erp_wo_id", "")) in approved_erp_wo_ids:
+        if reconcile_live_worklist and (
+            (linked_iw and str(linked_iw) in approved_req_ids)
+            or str(wo.get("erp_wo_id", "")) in approved_erp_wo_ids
+        ):
             continue
-        linked_status = status_by_req_id.get(str(linked_iw)) if linked_iw else None
-        reason = (
-            f"Linked IMPACT Web request {linked_iw} is in non-approved status {linked_status!r} (not in frozen scope)."
-            if linked_status
-            else (
-                "ERPNext work order or material reservation staged against the May 2028 Unit 5A outage "
-                "window with no matching approved request on the frozen IMPACT Web worklist."
+        linked_status = status_by_req_id.get(str(linked_iw)) if (reconcile_live_worklist and linked_iw) else None
+        if not reconcile_live_worklist:
+            reason = (
+                f"Historical cutoff ({as_of_month}): live IMPACT Web freeze state is withheld to preserve "
+                "INFO-001 cutoff invariance; ERPNext work order is surfaced without current-day reconciliation."
             )
-        )
+        elif linked_status:
+            reason = f"Linked IMPACT Web request {linked_iw} is in non-frozen status {linked_status!r} (not in authoritative frozen baseline)."
+        else:
+            reason = (
+                "ERPNext work order or material reservation staged against the May 2028 Unit 5A outage "
+                "window with no matching request on the authoritative frozen IMPACT Web worklist."
+            )
         shadow_wos.append(
             {
                 "erp_wo_id": wo["erp_wo_id"],
@@ -128,7 +144,11 @@ def detect_shadow_scope(
         "unit_id": "5A",
         "as_of_month": as_of_month,
         "as_of_timestamp_utc": cutoff_ts,
-        "reconciliation_basis": "approved_or_frozen_scope_only",
+        "reconciliation_basis": (
+            "authoritative_frozen_worklist"
+            if reconcile_live_worklist
+            else "historical_cutoff_unreconciled_against_live_worklist"
+        ),
         "advisory_note": (
             "Shadow-scope alerts identify ERPNext work orders or reservations targeting Unit 5A without an "
             "approved/frozen IMPACT Web request; TAR Manager must route valid items through DRB late-add governance."
@@ -281,6 +301,18 @@ class ControlOfWorkClient:
             raise RevisionConflictError(
                 f"Stale exercise epoch {payload.expected_epoch}; active epoch is {exercise_epoch}"
             )
+        # Require non-empty evidence references (min 3 chars) for every check marked verified
+        required_refs = [
+            (payload.mechanical_completion_verified, payload.mechanical_completion_ref, "mechanical_completion_ref"),
+            (payload.punchlist_category_a_closed, payload.punchlist_ref, "punchlist_ref"),
+            (payload.blinds_removed_verified, payload.blind_log_ref, "blind_log_ref"),
+            (payload.moc_closures_verified, payload.moc_closure_ref, "moc_closure_ref"),
+        ]
+        missing_refs = [name for flag, val, name in required_refs if flag and len(val.strip()) < 3]
+        if missing_refs:
+            raise ValueError(
+                f"Evidence reference ID (min 3 chars) required for verified PSSR checks: {', '.join(missing_refs)}"
+            )
         all_four_complete = (
             payload.mechanical_completion_verified
             and payload.punchlist_category_a_closed
@@ -342,6 +374,44 @@ class ControlOfWorkClient:
             self._records_by_key[(exercise_id, exercise_epoch)] = candidate
             return copy.deepcopy(rec)
 
+    def export_exercise_state(self, exercise_id: str) -> dict[str, Any]:
+        """Export all persisted epoch handback records for `exercise_id` for paired backup."""
+        with self._lock:
+            out: dict[str, Any] = {}
+            if self._state_db_path is not None:
+                with sqlite3.connect(self._state_db_path) as conn:
+                    rows = conn.execute(
+                        "SELECT exercise_epoch, payload_json FROM wave_c_handback WHERE exercise_id = ? ORDER BY exercise_epoch",
+                        (exercise_id,),
+                    ).fetchall()
+                for ep, blob in rows:
+                    out[str(ep)] = json.loads(blob)
+            for (ex_id, ep), recs in self._records_by_key.items():
+                if ex_id == exercise_id:
+                    out[str(ep)] = copy.deepcopy(recs)
+            return out
+
+    def import_exercise_state(self, exercise_id: str, epochs_map: dict[str, Any]) -> None:
+        """Atomically replace persisted handback records for `exercise_id` (supports fresh restore & in-place rollback)."""
+        with self._lock:
+            stale_keys = [k for k in self._records_by_key if k[0] == exercise_id]
+            for k in stale_keys:
+                self._records_by_key.pop(k, None)
+            if self._state_db_path is not None:
+                with sqlite3.connect(self._state_db_path) as conn:
+                    conn.execute("DELETE FROM wave_c_handback WHERE exercise_id = ?", (exercise_id,))
+                    for ep_str, recs in (epochs_map or {}).items():
+                        ep_int = int(ep_str)
+                        conn.execute(
+                            "INSERT INTO wave_c_handback (exercise_id, exercise_epoch, payload_json) VALUES (?, ?, ?)",
+                            (exercise_id, ep_int, json.dumps(recs, sort_keys=True)),
+                        )
+                        self._records_by_key[(exercise_id, ep_int)] = copy.deepcopy(recs)
+                    conn.commit()
+            else:
+                for ep_str, recs in (epochs_map or {}).items():
+                    self._records_by_key[(exercise_id, int(ep_str))] = copy.deepcopy(recs)
+
     def accept_handback(
         self,
         *,
@@ -383,6 +453,7 @@ class ControlOfWorkClient:
             rec["operations_acceptance_signed_by"] = actor_name
             rec["operations_acceptance_signer_user_id"] = actor_user_id
             rec["operations_acceptance_signer_role"] = actor_role
+            rec["operations_acceptance_evidence_revision"] = int(payload.expected_revision)
             rec["operations_acceptance_signed_at_utc"] = now_utc
             rec["last_updated_by"] = f"{actor_name} ({actor_role})"
             rec["audit_transitions"].append(
@@ -400,6 +471,44 @@ class ControlOfWorkClient:
             self._save_records(exercise_id, exercise_epoch, candidate)
             self._records_by_key[(exercise_id, exercise_epoch)] = candidate
             return copy.deepcopy(rec)
+
+    def export_exercise_state(self, exercise_id: str) -> dict[str, Any]:
+        """Export all persisted epoch handback records for `exercise_id` for paired backup."""
+        with self._lock:
+            out: dict[str, Any] = {}
+            if self._state_db_path is not None:
+                with sqlite3.connect(self._state_db_path) as conn:
+                    rows = conn.execute(
+                        "SELECT exercise_epoch, payload_json FROM wave_c_handback WHERE exercise_id = ? ORDER BY exercise_epoch",
+                        (exercise_id,),
+                    ).fetchall()
+                for ep, blob in rows:
+                    out[str(ep)] = json.loads(blob)
+            for (ex_id, ep), recs in self._records_by_key.items():
+                if ex_id == exercise_id:
+                    out[str(ep)] = copy.deepcopy(recs)
+            return out
+
+    def import_exercise_state(self, exercise_id: str, epochs_map: dict[str, Any]) -> None:
+        """Atomically replace persisted handback records for `exercise_id` (supports fresh restore & in-place rollback)."""
+        with self._lock:
+            stale_keys = [k for k in self._records_by_key if k[0] == exercise_id]
+            for k in stale_keys:
+                self._records_by_key.pop(k, None)
+            if self._state_db_path is not None:
+                with sqlite3.connect(self._state_db_path) as conn:
+                    conn.execute("DELETE FROM wave_c_handback WHERE exercise_id = ?", (exercise_id,))
+                    for ep_str, recs in (epochs_map or {}).items():
+                        ep_int = int(ep_str)
+                        conn.execute(
+                            "INSERT INTO wave_c_handback (exercise_id, exercise_epoch, payload_json) VALUES (?, ?, ?)",
+                            (exercise_id, ep_int, json.dumps(recs, sort_keys=True)),
+                        )
+                        self._records_by_key[(exercise_id, ep_int)] = copy.deepcopy(recs)
+                    conn.commit()
+            else:
+                for ep_str, recs in (epochs_map or {}).items():
+                    self._records_by_key[(exercise_id, int(ep_str))] = copy.deepcopy(recs)
 
     def revoke_handback(
         self,
@@ -458,3 +567,41 @@ class ControlOfWorkClient:
             self._save_records(exercise_id, exercise_epoch, candidate)
             self._records_by_key[(exercise_id, exercise_epoch)] = candidate
             return copy.deepcopy(rec)
+
+    def export_exercise_state(self, exercise_id: str) -> dict[str, Any]:
+        """Export all persisted epoch handback records for `exercise_id` for paired backup."""
+        with self._lock:
+            out: dict[str, Any] = {}
+            if self._state_db_path is not None:
+                with sqlite3.connect(self._state_db_path) as conn:
+                    rows = conn.execute(
+                        "SELECT exercise_epoch, payload_json FROM wave_c_handback WHERE exercise_id = ? ORDER BY exercise_epoch",
+                        (exercise_id,),
+                    ).fetchall()
+                for ep, blob in rows:
+                    out[str(ep)] = json.loads(blob)
+            for (ex_id, ep), recs in self._records_by_key.items():
+                if ex_id == exercise_id:
+                    out[str(ep)] = copy.deepcopy(recs)
+            return out
+
+    def import_exercise_state(self, exercise_id: str, epochs_map: dict[str, Any]) -> None:
+        """Atomically replace persisted handback records for `exercise_id` (supports fresh restore & in-place rollback)."""
+        with self._lock:
+            stale_keys = [k for k in self._records_by_key if k[0] == exercise_id]
+            for k in stale_keys:
+                self._records_by_key.pop(k, None)
+            if self._state_db_path is not None:
+                with sqlite3.connect(self._state_db_path) as conn:
+                    conn.execute("DELETE FROM wave_c_handback WHERE exercise_id = ?", (exercise_id,))
+                    for ep_str, recs in (epochs_map or {}).items():
+                        ep_int = int(ep_str)
+                        conn.execute(
+                            "INSERT INTO wave_c_handback (exercise_id, exercise_epoch, payload_json) VALUES (?, ?, ?)",
+                            (exercise_id, ep_int, json.dumps(recs, sort_keys=True)),
+                        )
+                        self._records_by_key[(exercise_id, ep_int)] = copy.deepcopy(recs)
+                    conn.commit()
+            else:
+                for ep_str, recs in (epochs_map or {}).items():
+                    self._records_by_key[(exercise_id, int(ep_str))] = copy.deepcopy(recs)

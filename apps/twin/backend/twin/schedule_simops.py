@@ -158,12 +158,35 @@ class P6ScheduleClient:
         economics = copy.deepcopy(raw_econ) if (econ_pub is not None and econ_pub <= cutoff_dt) else {}
         economics.pop("_section", None)
 
-        # Suppress future P6 data_date_utc / baseline metadata when schedule snapshot is not yet published at cutoff
-        data_date_str = sched_doc.get("data_date_utc")
-        data_date_dt = _parse_aware_utc(data_date_str)
-        schedule_available = bool(activities) and (data_date_dt is None or data_date_dt <= cutoff_dt)
-
-        total_shifts = int(sched_doc.get("total_shifts", 56))
+        # Derive schedule_available and data_date_utc strictly from the selected source (never gate live data on offline date)
+        if live_records is not None:
+            meta_rows = [r for r in live_records if r.get("_section") == "metadata"]
+            live_meta = meta_rows[0] if meta_rows else {}
+            live_pub_dates = [
+                str(r.get("published_at_utc"))
+                for r in (*activities, *permits, *logistics)
+                if r.get("published_at_utc")
+            ]
+            candidate_date = live_meta.get("data_date_utc") or (max(live_pub_dates) if live_pub_dates else None)
+            candidate_dt = _parse_aware_utc(candidate_date) if candidate_date else None
+            if candidate_dt is not None and candidate_dt > cutoff_dt:
+                data_date_str = None
+                schedule_available = False
+            else:
+                data_date_str = str(candidate_date) if candidate_date else None
+                schedule_available = bool(activities)
+            baseline_id = str(live_meta.get("baseline_id", "LIVE-PPC-P6"))
+            window_start_utc = live_meta.get("window_start_utc")
+            window_end_utc = live_meta.get("window_end_utc")
+            total_shifts = int(live_meta.get("total_shifts", sched_doc.get("total_shifts", 56)))
+        else:
+            data_date_str = sched_doc.get("data_date_utc")
+            data_date_dt = _parse_aware_utc(data_date_str)
+            schedule_available = bool(activities) and (data_date_dt is None or data_date_dt <= cutoff_dt)
+            baseline_id = str(sched_doc.get("baseline_id", "BL-TAR-5A-2028-REV1"))
+            window_start_utc = sched_doc.get("window_start_utc")
+            window_end_utc = sched_doc.get("window_end_utc")
+            total_shifts = int(sched_doc.get("total_shifts", 56))
         shift_loading: list[dict[str, Any]] = []
         cap_exceedances: list[dict[str, Any]] = []
         if schedule_available:
@@ -212,10 +235,10 @@ class P6ScheduleClient:
             "as_of_month": as_of_month,
             "as_of_timestamp_utc": cutoff_ts,
             "schedule_available": schedule_available,
-            "baseline_id": sched_doc.get("baseline_id", "BL-TAR-5A-2028-REV1") if schedule_available else None,
+            "baseline_id": baseline_id if schedule_available else None,
             "data_date_utc": data_date_str if schedule_available else None,
-            "window_start_utc": sched_doc.get("window_start_utc") if schedule_available else None,
-            "window_end_utc": sched_doc.get("window_end_utc") if schedule_available else None,
+            "window_start_utc": window_start_utc if schedule_available else None,
+            "window_end_utc": window_end_utc if schedule_available else None,
             "total_shifts": total_shifts,
             "shift_hours": int(sched_doc.get("shift_hours", 12)),
             "live_source_status": live_status,
@@ -352,41 +375,54 @@ def detect_simops_clashes(
                 }
             )
 
-        # Check radiography exclusion zone against non-radiography activities across all affected areas (including cross-area 510-C/D)
-        if hazard == "radiography":
-            for act in activities:
-                if act["area"] not in affected_areas:
+        # Check radiography AND crane heavy_lift zones against overlapping scheduled activities across all affected areas
+        for act in activities:
+            if act["area"] not in affected_areas:
+                continue
+            act_hazards = set(act.get("hazard_flags", []))
+            if hazard == "radiography" and "radiography" in act_hazards:
+                continue
+            if hazard == "heavy_lift":
+                # Skip the crane's own heavy-lift activity; flag exposed work (confined space, hot work, work at height, loto)
+                if "heavy_lift" in act_hazards:
                     continue
-                if "radiography" in act.get("hazard_flags", []):
+                if not (act_hazards & {"confined_space", "hot_work", "work_at_height", "loto"}):
                     continue
-                ov_start = max(lo_start, int(act["current_start_shift"]))
-                ov_end = min(lo_end, int(act["current_finish_shift"]))
-                if ov_start > ov_end:
-                    continue
-                ids = tuple(sorted([str(lo["object_id"]), str(act["activity_id"])]))
-                dedup = (ids[0], ids[1], ov_start, ov_end)
-                if dedup in seen_keys:
-                    continue
-                seen_keys.add(dedup)
-                clashes.append(
-                    {
-                        "clash_id": f"SIMOPS-{len(clashes) + 1:03d}",
-                        "severity": "critical",
-                        "area": act["area"],
-                        "overlap_start_shift": ov_start,
-                        "overlap_end_shift": ov_end,
-                        "involved_ids": list(ids),
-                        "involved_types": ["radiography_exclusion", str(act["primary_craft"])],
-                        "geometry_basis": f"zone_footprint_radius_{radius_m:.0f}m_multi_area",
-                        "advisory_label": f"{SIMOPS_ADVISORY_LABEL} (planned work); requires night-window radiography clearance",
-                        "required_authority_roles": ["Area Operations Authority", "Process Safety Lead"],
-                        "reason": (
-                            f"Gamma radiography zone {lo['object_id']} ({radius_m:.0f}m radius covering "
-                            f"{'/'.join(sorted(affected_areas))}) overlaps planned activity {act['activity_id']} "
-                            f"({act['name']}) in {act['area']} shifts {ov_start}..{ov_end}."
-                        ),
-                    }
-                )
+            ov_start = max(lo_start, int(act["current_start_shift"]))
+            ov_end = min(lo_end, int(act["current_finish_shift"]))
+            if ov_start > ov_end:
+                continue
+            ids = tuple(sorted([str(lo["object_id"]), str(act["activity_id"])]))
+            dedup = (ids[0], ids[1], ov_start, ov_end)
+            if dedup in seen_keys:
+                continue
+            seen_keys.add(dedup)
+            clashes.append(
+                {
+                    "clash_id": f"SIMOPS-{len(clashes) + 1:03d}",
+                    "severity": "critical" if hazard == "radiography" else "high",
+                    "area": act["area"],
+                    "overlap_start_shift": ov_start,
+                    "overlap_end_shift": ov_end,
+                    "involved_ids": list(ids),
+                    "involved_types": [
+                        "radiography_exclusion" if hazard == "radiography" else "heavy_lift_zone",
+                        str(act["primary_craft"]),
+                    ],
+                    "geometry_basis": f"zone_footprint_radius_{radius_m:.0f}m_multi_area",
+                    "advisory_label": (
+                        f"{SIMOPS_ADVISORY_LABEL} (planned work); requires night-window radiography clearance"
+                        if hazard == "radiography"
+                        else f"{SIMOPS_ADVISORY_LABEL} (planned work); requires lift-plan and area authority deconfliction"
+                    ),
+                    "required_authority_roles": ["Area Operations Authority", "Process Safety Lead"],
+                    "reason": (
+                        f"Logistics zone {lo['object_id']} ({lo['name']}, {radius_m:.0f}m radius covering "
+                        f"{'/'.join(sorted(affected_areas))}) overlaps planned activity {act['activity_id']} "
+                        f"({act['name']}) in {act['area']} shifts {ov_start}..{ov_end}."
+                    ),
+                }
+            )
 
     clashes.sort(
         key=lambda c: (

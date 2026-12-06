@@ -451,9 +451,13 @@ export const twinApi = {
       expected_revision: number;
       expected_epoch: number;
       mechanical_completion_verified: boolean;
+      mechanical_completion_ref?: string;
       punchlist_category_a_closed: boolean;
+      punchlist_ref?: string;
       blinds_removed_verified: boolean;
+      blind_log_ref?: string;
       moc_closures_verified: boolean;
+      moc_closure_ref?: string;
       notes?: string;
     },
     exerciseId = "EX-DEMO",

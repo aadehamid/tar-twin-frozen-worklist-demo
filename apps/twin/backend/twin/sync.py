@@ -63,6 +63,7 @@ class SyncEngine:
 
         self._locks: dict[str, threading.Lock] = defaultdict(threading.Lock)
         self._states: dict[str, ExerciseSyncState] = {}
+        self._handback_client: Any | None = None
         self._cmms_rows: list[dict[str, Any]] = []
         self._pipeline: MatchingPipeline | None = None
         self._answer_key_rows: list[dict[str, Any]] = []
@@ -1973,6 +1974,31 @@ class SyncEngine:
                 self.plant_store.purge_exercise(exercise_id)
             return {"exercise_id": exercise_id, "purged": True, "existed_in_memory": existed}
 
+    def attach_handback_client(self, cow_client: Any) -> None:
+        """Attach ControlOfWorkClient so paired backups include and atomically restore PSSR handback records."""
+        self._handback_client = cow_client
+
+    def get_authoritative_approved_scope_ids(self, exercise_id: str) -> set[str]:
+        """Read-only lookup of authoritative frozen baseline + approved late-add request IDs (excludes pre-DRB accepted items)."""
+        st = self._states.get(exercise_id)
+        if st is None:
+            return set()
+        approved: set[str] = {
+            str(bi.get("request_id") or bi.get("id") or "")
+            for bi in st.baseline_items
+            if bi.get("request_id") or bi.get("id")
+        }
+        for cr in getattr(st, "all_change_requests", []):
+            if str(cr.get("status", "")).lower() != "approved":
+                continue
+            rid = str(cr.get("request_id") or "")
+            ctype = str(cr.get("change_type", "")).lower()
+            if ctype == "add" and rid:
+                approved.add(rid)
+            elif ctype == "delete" and rid:
+                approved.discard(rid)
+        return approved
+
     def export_twin_only_backup(self) -> dict[str, Any]:
         """Export twin-only state + per-exercise cursor watermarks (docs/hosting.md section 5)."""
         live_exercise_ids: set[str] | None = None
@@ -2002,6 +2028,11 @@ class SyncEngine:
                 "manual_reviews": copy.deepcopy(st.manual_reviews),
                 "saved_cut_line_runs": copy.deepcopy(st.saved_cut_line_runs),
                 "match_by_version": copy.deepcopy(st.match_by_version),
+                "wave_c_handback": (
+                    self._handback_client.export_exercise_state(ex_id)
+                    if self._handback_client is not None
+                    else {}
+                ),
             }
         return {
             "format_version": 1,
@@ -2077,6 +2108,8 @@ class SyncEngine:
                         self._apply_manual_decision_to_item(item, manual)
                         st.match_by_version[f"{rid}@v{item['version']}"] = self._match_snapshot(item)
                 self._push_scope_to_graph_store(st)
+                if self._handback_client is not None and "wave_c_handback" in payload:
+                    self._handback_client.import_exercise_state(ex_id, payload.get("wave_c_handback") or {})
                 restored_exercises.append(ex_id)
 
         return {"restored_exercises": restored_exercises, "cutoffs": bundle_cutoffs}

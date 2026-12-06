@@ -550,6 +550,143 @@ class Neo4jPlantStore:
                 return None
             return json.loads(row["blob"])
 
+    def project_schedule_4_2(self, schedule_doc: dict[str, Any]) -> None:
+        """Project 4.2 Activity, LogisticsObject, and Permit nodes + SCHEDULED_FOR/OCCUPIES_ZONE/PERMITTED_FOR edges into Neo4j."""
+        activities = list(schedule_doc.get("activities", []))
+        logistics = list(schedule_doc.get("logistics_objects", []))
+        permits = list(schedule_doc.get("permits", []))
+
+        def _tx_project(tx) -> None:
+            tx.run("MATCH (n:TwinNode) WHERE n:Activity OR n:LogisticsObject OR n:Permit DETACH DELETE n")
+            if activities:
+                act_rows = [
+                    {
+                        "key": f"act:{a['activity_id']}",
+                        "id": str(a["activity_id"]),
+                        "name": str(a.get("name", "")),
+                        "area": str(a.get("area", "")),
+                        "primary_craft": str(a.get("primary_craft", "")),
+                        "is_critical": bool(a.get("is_critical")),
+                        "current_start_shift": int(a.get("current_start_shift", 0)),
+                        "current_finish_shift": int(a.get("current_finish_shift", 0)),
+                        "equipment_tags": [str(t) for t in a.get("equipment_tags", [])],
+                    }
+                    for a in activities
+                ]
+                tx.run(
+                    "UNWIND $rows AS row "
+                    "MERGE (a:TwinNode:Activity {key: row.key}) "
+                    "SET a.id = row.id, a.activity_id = row.id, a.name = row.name, a.area = row.area, "
+                    "a.primary_craft = row.primary_craft, a.is_critical = row.is_critical, "
+                    "a.current_start_shift = row.current_start_shift, a.current_finish_shift = row.current_finish_shift "
+                    "WITH a, row "
+                    "UNWIND row.equipment_tags AS tag "
+                    "MATCH (eq:Equipment {tag: tag}) "
+                    "MERGE (a)-[:SCHEDULED_FOR]->(eq)",
+                    rows=act_rows,
+                )
+            if logistics:
+                lo_rows = [
+                    {
+                        "key": f"lo:{lo['object_id']}",
+                        "id": str(lo["object_id"]),
+                        "name": str(lo.get("name", "")),
+                        "area": str(lo.get("area", "")),
+                        "hazard_type": str(lo.get("hazard_type", "")),
+                        "radius_m": float(lo.get("radius_m", 0.0)),
+                        "active_start_shift": int(lo.get("active_start_shift", 0)),
+                        "active_end_shift": int(lo.get("active_end_shift", 0)),
+                    }
+                    for lo in logistics
+                ]
+                tx.run(
+                    "UNWIND $rows AS row "
+                    "MERGE (lo:TwinNode:LogisticsObject {key: row.key}) "
+                    "SET lo.id = row.id, lo.object_id = row.id, lo.name = row.name, lo.area = row.area, "
+                    "lo.hazard_type = row.hazard_type, lo.radius_m = row.radius_m, "
+                    "lo.active_start_shift = row.active_start_shift, lo.active_end_shift = row.active_end_shift "
+                    "WITH lo, row "
+                    "OPTIONAL MATCH (ar:Area {code: row.area}) "
+                    "FOREACH (_ IN CASE WHEN ar IS NOT NULL THEN [1] ELSE [] END | MERGE (lo)-[:OCCUPIES_ZONE]->(ar))",
+                    rows=lo_rows,
+                )
+            if permits:
+                ptw_rows = [
+                    {
+                        "key": f"ptw:{p['permit_id']}",
+                        "id": str(p["permit_id"]),
+                        "permit_type": str(p.get("permit_type", "")),
+                        "area": str(p.get("area", "")),
+                        "equipment_tag": str(p.get("equipment_tag", "")),
+                        "start_shift": int(p.get("start_shift", 0)),
+                        "end_shift": int(p.get("end_shift", 0)),
+                        "status": str(p.get("status", "draft_planned")),
+                    }
+                    for p in permits
+                ]
+                tx.run(
+                    "UNWIND $rows AS row "
+                    "MERGE (p:TwinNode:Permit {key: row.key}) "
+                    "SET p.id = row.id, p.permit_id = row.id, p.permit_type = row.permit_type, p.area = row.area, "
+                    "p.equipment_tag = row.equipment_tag, p.start_shift = row.start_shift, p.end_shift = row.end_shift, "
+                    "p.status = row.status "
+                    "WITH p, row "
+                    "OPTIONAL MATCH (eq:Equipment {tag: row.equipment_tag}) "
+                    "FOREACH (_ IN CASE WHEN eq IS NOT NULL THEN [1] ELSE [] END | MERGE (p)-[:PERMITTED_FOR]->(eq))",
+                    rows=ptw_rows,
+                )
+
+        with self._lock:
+            with self._driver.session(database=self.database) as s:
+                s.execute_write(_tx_project)
+
+    def get_equipment_schedule_links(self, equipment_tag: str) -> dict[str, Any]:
+        """Traverse 4.2 SCHEDULED_FOR, PERMITTED_FOR, and area OCCUPIES_ZONE links from an Equipment node in Neo4j."""
+        try:
+            with self._driver.session(database=self.database) as s:
+                acts = [
+                    dict(r["props"])
+                    for r in s.run(
+                        "MATCH (a:Activity)-[:SCHEDULED_FOR]->(eq:Equipment {tag: $tag}) "
+                        "RETURN properties(a) AS props ORDER BY a.id",
+                        tag=equipment_tag,
+                    )
+                ]
+                permits = [
+                    dict(r["props"])
+                    for r in s.run(
+                        "MATCH (p:Permit)-[:PERMITTED_FOR]->(eq:Equipment {tag: $tag}) "
+                        "RETURN properties(p) AS props ORDER BY p.id",
+                        tag=equipment_tag,
+                    )
+                ]
+                logistics = [
+                    dict(r["props"])
+                    for r in s.run(
+                        "MATCH (eq:Equipment {tag: $tag}) "
+                        "MATCH (lo:LogisticsObject) "
+                        "WHERE lo.area = eq.area OR EXISTS { MATCH (lo)-[:OCCUPIES_ZONE]->(:Area {code: eq.area}) } "
+                        "RETURN DISTINCT properties(lo) AS props ORDER BY lo.id",
+                        tag=equipment_tag,
+                    )
+                ]
+            return {
+                "equipment_tag": equipment_tag,
+                "graph_available": True,
+                "activities": acts,
+                "permits": permits,
+                "logistics_objects": logistics,
+            }
+        except Exception as exc:
+            return {
+                "equipment_tag": equipment_tag,
+                "graph_available": False,
+                "error": f"Neo4j 4.2 schedule traversal unavailable: {type(exc).__name__}",
+                "activities": [],
+                "permits": [],
+                "logistics_objects": [],
+            }
+
     def export_cypher(
         self,
         exercise_id: str = "EX-DEMO",

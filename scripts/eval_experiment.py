@@ -246,6 +246,20 @@ def evaluate_cutline(repo_root: Path) -> dict[str, Any]:
     infeasible_probe_ok = (not probe_infeasible.get("duration_feasible")) and float(probe_infeasible.get("objective_score", -1)) == 0.0
     unpublished_probe_ok = (not probe_unpublished.get("schedule_available")) and float(probe_unpublished.get("objective_score", -1)) == 0.0
 
+    # Independently verify API's reported feasibility flags, totals, and craft-violation count agree with ground truth
+    recomputed_craft_ok = total_craft_breaches == 0
+    recomputed_all_ok = recomputed_budget_ok and recomputed_duration_ok and recomputed_craft_ok and critical_covered
+    api_reports_consistent = (
+        bool(opt.get("budget_feasible")) == recomputed_budget_ok
+        and bool(opt.get("duration_feasible")) == recomputed_duration_ok
+        and bool(opt.get("craft_feasible")) == recomputed_craft_ok
+        and bool(opt.get("all_constraints_feasible")) == recomputed_all_ok
+        and bool(opt.get("critical_path_protected")) == critical_covered
+        and round(float(opt.get("selected_total_direct_cost_usd", -1.0)), 2) == round(recomputed_cost, 2)
+        and round(float(opt.get("projected_duration_days") or -1.0), 1) == recomputed_days
+        and len(opt.get("craft_violation_days") or []) == total_craft_breaches
+    )
+
     invariants_ok = (
         critical_covered
         and recomputed_budget_ok
@@ -253,6 +267,7 @@ def evaluate_cutline(repo_root: Path) -> dict[str, Any]:
         and optional_craft_breaches == 0
         and infeasible_probe_ok
         and unpublished_probe_ok
+        and api_reports_consistent
     )
     if not invariants_ok:
         verified_score = 0.0

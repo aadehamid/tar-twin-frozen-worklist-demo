@@ -72,6 +72,12 @@ def test_slice_c1_graph_schema_4_2_slots_and_equipment_traversal():
     assert len(links["permits"]) >= 1
     assert len(links["logistics_objects"]) >= 1
 
+    # Verify Neo4jPlantStore implements the same 4.2 schedule projection and traversal contract
+    from twin.neo4j_store import Neo4jPlantStore
+
+    assert callable(getattr(Neo4jPlantStore, "project_schedule_4_2", None))
+    assert callable(getattr(Neo4jPlantStore, "get_equipment_schedule_links", None))
+
 
 def test_slice_c1_p6_schedule_simops_clashes_lpo_cutline_and_eval_experiment(tmp_path):
     client = _make_twin_client()
@@ -103,13 +109,62 @@ def test_slice_c1_p6_schedule_simops_clashes_lpo_cutline_and_eval_experiment(tmp
     assert "Area Operations Authority" in rt_clash["required_authority_roles"]
     assert "Process Safety Lead" in rt_clash["required_authority_roles"]
 
-    # Crane heavy-lift conflict (CR-5A-02 in 510-G vs PTW-5A-006)
+    # Crane heavy-lift conflict (CR-5A-02 in 510-G vs PTW-5A-006 AND CR-5A-01 in 510-B vs ACT-5A-110 shifts 23..31)
     crane_clash = next(
         (c for c in clashes if {"CR-5A-02", "PTW-5A-006"}.issubset(set(c["involved_ids"]))),
         None,
     )
     assert crane_clash is not None
     assert crane_clash["area"] == "510-G"
+
+    crane_act_clash = next(
+        (c for c in clashes if {"CR-5A-01", "ACT-5A-110"}.issubset(set(c["involved_ids"]))),
+        None,
+    )
+    assert crane_act_clash is not None
+    assert crane_act_clash["area"] == "510-B"
+    assert crane_act_clash["overlap_start_shift"] == 23
+    assert crane_act_clash["overlap_end_shift"] == 31
+
+    # Live schedule reader returning published activity at T-1 must mark schedule_available=True (not gated on offline March 15 date)
+    from twin.schedule_simops import P6ScheduleClient
+
+    class _StubLiveScheduleReader:
+        def query(self, **_kwargs):
+            return [
+                {
+                    "_section": "metadata",
+                    "baseline_id": "BL-LIVE-T1",
+                    "data_date_utc": "2028-02-01T00:00:00Z",
+                    "total_shifts": 56,
+                },
+                {
+                    "_section": "activities",
+                    "activity_id": "ACT-LIVE-1",
+                    "name": "Early Catalyst Mobilization",
+                    "area": "510-B",
+                    "primary_craft": "boilermaker",
+                    "baseline_start_shift": 1,
+                    "baseline_finish_shift": 4,
+                    "current_start_shift": 1,
+                    "current_finish_shift": 4,
+                    "headcount_per_shift": 6,
+                    "is_critical": True,
+                    "total_float_hours": 0,
+                    "published_at_utc": "2028-02-01T00:00:00Z",
+                },
+            ]
+
+    live_cli = P6ScheduleClient(
+        data_dir=REPO_ROOT / "data",
+        ppc_session_token="stub-tok",
+        observable_reader=_StubLiveScheduleReader(),
+    )
+    live_t1 = live_cli.get_schedule_and_simops(as_of_month="T-1")
+    assert live_t1["live_source_status"] == "connected"
+    assert live_t1["schedule_available"] is True
+    assert live_t1["baseline_id"] == "BL-LIVE-T1"
+    assert len(live_t1["shift_loading"]) == 56
 
     # Cross-area radiography perimeter conflict (RT-ZONE-5A-01 "510-C/D" vs 510-D permit)
     cross_area_rt = next(
@@ -321,7 +376,7 @@ def test_slice_c2_impactweb_audited_writeback_delegation_archive_and_cleanup(tmp
         == 200
     )
 
-    # 2) Valid delegated write-back succeeds, records verified user id, and preserves raw equipment_text verbatim
+    # 2) Valid delegated write-back succeeds, increments twin_metadata_version WITHOUT changing wr.version (preserving DRB freeze eligibility), and preserves raw equipment_text verbatim
     r_wb = iw_client.post(
         "/api/v1/twin/writeback",
         headers={"Authorization": "Bearer test-raise-tok-c2"},
@@ -329,6 +384,7 @@ def test_slice_c2_impactweb_audited_writeback_delegation_archive_and_cleanup(tmp
             "exercise_id": "EX-DEMO",
             "request_id": req_id,
             "expected_version": orig_version,
+            "expected_metadata_version": 0,
             "expected_epoch": 1,
             "verified_tag": "R-5102",
             "bundle_id": "ISO-ENV-510-02",
@@ -343,17 +399,20 @@ def test_slice_c2_impactweb_audited_writeback_delegation_archive_and_cleanup(tmp
     wb = r_wb.json()
     assert wb["verified_tag"] == "R-5102"
     assert wb["raw_equipment_text_snapshot"] == raw_text_before
-    assert wb["new_request_version"] == orig_version + 1
+    assert wb["request_version"] == orig_version
+    assert wb["new_metadata_version"] == 1
     assert planner_id in wb["written_by"]
 
-    # Confirm WorkRequest.equipment_text was NOT overwritten
+    # Confirm WorkRequest.equipment_text and wr.version were NOT overwritten
     wrs_after = iw_client.get("/api/v1/work-requests", params={"exercise_id": "EX-DEMO"}, headers=planner_hdrs).json()
     updated_wr = next(w for w in wrs_after if w["id"] == req_id)
     assert updated_wr["equipment_text"] == raw_text_before
+    assert updated_wr["version"] == orig_version
+    assert updated_wr["twin_metadata_version"] == 1
     assert updated_wr["work_package_id"] == "WP-5A-R5102"
     assert updated_wr["schedule_activity_id"] == "ACT-5A-100"
 
-    # 3) Optimistic concurrency check: stale expected_version rejected (409 Conflict)
+    # 3) Optimistic concurrency check: stale expected_metadata_version rejected (409 Conflict)
     r_stale = iw_client.post(
         "/api/v1/twin/writeback",
         headers={"Authorization": "Bearer test-raise-tok-c2"},
@@ -361,6 +420,7 @@ def test_slice_c2_impactweb_audited_writeback_delegation_archive_and_cleanup(tmp
             "exercise_id": "EX-DEMO",
             "request_id": req_id,
             "expected_version": orig_version,
+            "expected_metadata_version": 0,
             "expected_epoch": 1,
             "verified_tag": "R-5101",
             "bundle_id": "ISO-ENV-510-02",
@@ -398,13 +458,76 @@ def test_slice_c2_impactweb_audited_writeback_delegation_archive_and_cleanup(tmp
     assert r_rec.json()["reconciled"] is True
     assert r_rec.json()["raw_text_mismatches"] == 0
 
+    # 5b) DRB-accepted WorkRequest MUST remain eligible for freeze after Twin metadata write-back
+    r_ta = iw_client.post(
+        "/api/v1/auth/login",
+        json={"email": "ta.manager@demo.local", "password": "demo-pass-2028"},
+    )
+    assert r_ta.status_code == 200
+    ta_hdrs = {"Authorization": f"Bearer {r_ta.json()['access_token']}"}
+    assert (
+        iw_client.post(
+            "/api/v1/exercises/EX-DEMO/clock",
+            headers=fac_hdrs,
+            json={"target_step": "drb"},
+        ).status_code
+        == 200
+    )
+    assert (
+        iw_client.post(
+            f"/api/v1/work-requests/{req_id}/decisions",
+            params={"exercise_id": "EX-DEMO"},
+            headers=ta_hdrs,
+            json={"stage": "drb", "kind": "final", "decision": "accept", "reason": "Approved for TAR-5A-2028"},
+        ).status_code
+        == 201
+    )
+    # Apply a second Twin write-back AFTER DRB approval, then freeze -> req_id MUST be frozen!
+    r_wb2 = iw_client.post(
+        "/api/v1/twin/writeback",
+        headers={"Authorization": "Bearer test-raise-tok-c2"},
+        json={
+            "exercise_id": "EX-DEMO",
+            "request_id": req_id,
+            "expected_version": orig_version,
+            "expected_metadata_version": 1,
+            "expected_epoch": 1,
+            "verified_tag": "R-5102",
+            "bundle_id": "ISO-ENV-510-02",
+            "disposition": "include_frozen",
+            "work_package_id": "WP-5A-R5102-REV2",
+            "on_behalf_of": planner_id,
+            "rationale": "Post-DRB work package link update",
+        },
+    )
+    assert r_wb2.status_code == 200
+    assert r_wb2.json()["request_version"] == orig_version
+    assert r_wb2.json()["new_metadata_version"] == 2
+
+    assert (
+        iw_client.post(
+            "/api/v1/exercises/EX-DEMO/clock",
+            headers=fac_hdrs,
+            json={"target_step": "freeze"},
+        ).status_code
+        == 200
+    )
+    r_frz = iw_client.post(
+        "/api/v1/freezes",
+        headers=ta_hdrs,
+        json={"exercise_id": "EX-DEMO", "event_id": "TAR-5A-2028"},
+    )
+    assert r_frz.status_code == 201
+    frz_items = iw_client.get(f"/api/v1/freezes/{r_frz.json()['id']}/items", headers=ta_hdrs).json()
+    assert any(it["request_id"] == req_id for it in frz_items)
+
     # 6) Exercise reset archives full TwinWritebackAudit rows inside ArchivedEventLog before clearing active rows
     r_reset = iw_client.post("/api/v1/exercises/EX-DEMO/reset", headers=fac_hdrs)
     assert r_reset.status_code == 200
     archives = iw_client.get("/api/v1/exercises/EX-DEMO/archives", headers=fac_hdrs).json()
     assert len(archives) >= 1
     archived_summary = archives[0]["summary"]
-    assert archived_summary["twin_writeback_audit_count"] == 1
+    assert archived_summary["twin_writeback_audit_count"] == 2
     assert archived_summary["twin_writeback_audits"][0]["verified_tag"] == "R-5102"
     assert archived_summary["twin_writeback_audits"][0]["raw_equipment_text_snapshot"] == raw_text_before
 
@@ -469,7 +592,24 @@ def test_slice_c2_shadow_scope_and_split_authority_pssr_handback(tmp_path):
         == 409
     )
 
-    # Planner submits all 4 PSSR evidence items -> "pssr_evidence_assembled" (revision 2)
+    # Planner submitting verified booleans WITHOUT evidence references is rejected (422)
+    assert (
+        client.post(
+            "/api/v1/execution/handback/ENV-510-02/evidence",
+            headers=planner_hdrs,
+            json={
+                "expected_revision": 1,
+                "expected_epoch": 1,
+                "mechanical_completion_verified": True,
+                "punchlist_category_a_closed": True,
+                "blinds_removed_verified": True,
+                "moc_closures_verified": True,
+            },
+        ).status_code
+        == 422
+    )
+
+    # Planner submits all 4 PSSR evidence items WITH references -> "pssr_evidence_assembled" (revision 2)
     r_asm = client.post(
         "/api/v1/execution/handback/ENV-510-02/evidence",
         headers=planner_hdrs,
@@ -477,9 +617,13 @@ def test_slice_c2_shadow_scope_and_split_authority_pssr_handback(tmp_path):
             "expected_revision": 1,
             "expected_epoch": 1,
             "mechanical_completion_verified": True,
+            "mechanical_completion_ref": "MC-510-02-01",
             "punchlist_category_a_closed": True,
+            "punchlist_ref": "PL-A-510-02-ZERO",
             "blinds_removed_verified": True,
+            "blind_log_ref": "BL-510-02-CLEAR",
             "moc_closures_verified": True,
+            "moc_closure_ref": "MOC-510-02-CLOSED",
         },
     )
     assert r_asm.status_code == 200
@@ -532,14 +676,20 @@ def test_slice_c2_shadow_scope_and_split_authority_pssr_handback(tmp_path):
                 "expected_epoch": 1,
                 "mechanical_completion_verified": False,
                 "punchlist_category_a_closed": True,
+                "punchlist_ref": "PL-A-510-02-ZERO",
                 "blinds_removed_verified": True,
+                "blind_log_ref": "BL-510-02-CLEAR",
                 "moc_closures_verified": True,
+                "moc_closure_ref": "MOC-510-02-CLOSED",
             },
         ).status_code
         == 409
     )
 
-    # Durable across restart
+    # Durable across restart AND paired backup / in-place rollback
+    backup_bundle = client.app.state.sync_engine.export_twin_only_backup()
+    assert "wave_c_handback" in backup_bundle["exercises"]["EX-DEMO"]
+
     client_restarted = _make_twin_client(db_path=db_file)
     rec_after = next(
         r
@@ -547,6 +697,7 @@ def test_slice_c2_shadow_scope_and_split_authority_pssr_handback(tmp_path):
         if r["envelope_id"] == "ENV-510-02"
     )
     assert rec_after["pssr_status"] == "operations_handback_accepted"
+    assert rec_after["operations_acceptance_evidence_revision"] == 2
     assert rec_after["revision"] == 3
 
     # Plain planner cannot revoke (403); authority role can revoke cleanly back to pssr_evidence_assembled (rev 4)
@@ -568,6 +719,16 @@ def test_slice_c2_shadow_scope_and_split_authority_pssr_handback(tmp_path):
     assert rev["revision"] == 4
     assert rev["pssr_status"] == "pssr_evidence_assembled"
     assert rev["operations_acceptance_signed_by"] is None
+
+    # In-place paired restore rolls back the post-backup revocation to revision 3 accepted state
+    client_restarted.app.state.sync_engine.import_twin_only_backup(backup_bundle)
+    rec_rolled_back = next(
+        r
+        for r in client_restarted.get("/api/v1/execution/handback", headers=planner_hdrs).json()["records"]
+        if r["envelope_id"] == "ENV-510-02"
+    )
+    assert rec_rolled_back["pssr_status"] == "operations_handback_accepted"
+    assert rec_rolled_back["revision"] == 3
 
     # Viewer gets 403 on write, standalone EX-ALT gets 403
     assert (
@@ -647,3 +808,17 @@ def test_slice_c3_multicycle_bow_wave_honest_rbws_and_separated_epm_value_claims
     nii_claim = next(c for c in claims if c["claim_id"] == "VC-5A-DIRECT-01")
     assert nii_claim["valuation_basis"] == "modeled_direct_cost_avoidance"
     assert nii_claim["review_status"] == "pending_finance_controller_review"
+
+    # Historical T-12 lifecycle ledger must NOT change when today's live worklist changes
+    r_t12_before = client.get("/api/v1/ledgers/lifecycle", params={"as_of_month": "T-12"}, headers=hdrs).json()
+    t12_2028_before = next(c for c in r_t12_before["bow_wave_cycles"] if c["cycle_id"] == "TAR-5A-2028")
+    st = client.app.state.sync_engine._get_state("EX-DEMO")
+    st.scope_items["WR-SYN-9999"] = {
+        "request_id": "WR-SYN-9999",
+        "status": "approved",
+        "estimate_hours": 95000,
+        "estimate_cost_usd": 12000000,
+    }
+    r_t12_after = client.get("/api/v1/ledgers/lifecycle", params={"as_of_month": "T-12"}, headers=hdrs).json()
+    t12_2028_after = next(c for c in r_t12_after["bow_wave_cycles"] if c["cycle_id"] == "TAR-5A-2028")
+    assert t12_2028_after["planned_hours"] == t12_2028_before["planned_hours"]

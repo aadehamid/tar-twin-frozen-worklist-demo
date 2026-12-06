@@ -39,11 +39,16 @@ export function ExecutionLedgersView({ exerciseId, token, theme }: ExecutionLedg
   const [actionMsg, setActionMsg] = useState<string | null>(null);
 
   const [selectedEnvId, setSelectedEnvId] = useState<string>("ENV-510-02");
+  const [mcRef, setMcRef] = useState<string>("MC-510-02-01");
+  const [punchlistRef, setPunchlistRef] = useState<string>("PL-A-510-02-ZERO");
+  const [blindLogRef, setBlindLogRef] = useState<string>("BL-510-02-CLEAR");
+  const [mocClosureRef, setMocClosureRef] = useState<string>("MOC-510-02-CLOSED");
   const [authorityNote, setAuthorityNote] = useState<string>("");
 
   const reqKey = `${exerciseId}:${asOfMonth}`;
   const reqKeyRef = useRef<string>(reqKey);
   const genRef = useRef<number>(0);
+  const mutationIdRef = useRef<number>(0);
 
   useEffect(() => {
     reqKeyRef.current = reqKey;
@@ -115,6 +120,7 @@ export function ExecutionLedgersView({ exerciseId, token, theme }: ExecutionLedg
     if (!syncedHandback || isHistoricalReadOnly || savingHandback) return;
     const targetKey = reqKey;
     const gen = ++genRef.current;
+    const mutId = ++mutationIdRef.current;
     setSavingHandback(true);
     setError(null);
     setActionMsg(null);
@@ -125,9 +131,13 @@ export function ExecutionLedgersView({ exerciseId, token, theme }: ExecutionLedg
           expected_revision: rec.revision,
           expected_epoch: syncedHandback.exercise_epoch,
           mechanical_completion_verified: true,
+          mechanical_completion_ref: mcRef.trim(),
           punchlist_category_a_closed: true,
+          punchlist_ref: punchlistRef.trim(),
           blinds_removed_verified: true,
+          blind_log_ref: blindLogRef.trim(),
           moc_closures_verified: true,
+          moc_closure_ref: mocClosureRef.trim(),
           notes: authorityNote.trim(),
         },
         exerciseId,
@@ -141,7 +151,7 @@ export function ExecutionLedgersView({ exerciseId, token, theme }: ExecutionLedg
       setError(err instanceof Error ? err.message : "Failed to submit PSSR evidence");
       void loadAll();
     } finally {
-      if (reqKeyRef.current === targetKey) setSavingHandback(false);
+      if (mutationIdRef.current === mutId) setSavingHandback(false);
     }
   }
 
@@ -149,6 +159,7 @@ export function ExecutionLedgersView({ exerciseId, token, theme }: ExecutionLedg
     if (!syncedHandback || isHistoricalReadOnly || savingHandback) return;
     const targetKey = reqKey;
     const gen = ++genRef.current;
+    const mutId = ++mutationIdRef.current;
     setSavingHandback(true);
     setError(null);
     setActionMsg(null);
@@ -171,7 +182,7 @@ export function ExecutionLedgersView({ exerciseId, token, theme }: ExecutionLedg
       setError(err instanceof Error ? err.message : "Failed to record Operations Authority acceptance");
       void loadAll();
     } finally {
-      if (reqKeyRef.current === targetKey) setSavingHandback(false);
+      if (mutationIdRef.current === mutId) setSavingHandback(false);
     }
   }
 
@@ -179,6 +190,7 @@ export function ExecutionLedgersView({ exerciseId, token, theme }: ExecutionLedg
     if (!syncedHandback || isHistoricalReadOnly || savingHandback) return;
     const targetKey = reqKey;
     const gen = ++genRef.current;
+    const mutId = ++mutationIdRef.current;
     setSavingHandback(true);
     setError(null);
     setActionMsg(null);
@@ -201,7 +213,7 @@ export function ExecutionLedgersView({ exerciseId, token, theme }: ExecutionLedg
       setError(err instanceof Error ? err.message : "Failed to revoke Operations handback acceptance");
       void loadAll();
     } finally {
-      if (reqKeyRef.current === targetKey) setSavingHandback(false);
+      if (mutationIdRef.current === mutId) setSavingHandback(false);
     }
   }
 
@@ -571,6 +583,52 @@ export function ExecutionLedgersView({ exerciseId, token, theme }: ExecutionLedg
                             Revoke acceptance
                           </button>
                         )}
+                      </div>
+                      <div className="wave-a-controls" style={{ marginTop: "0.5rem" }}>
+                        <label className="wave-a-field">
+                          <span>MC certificate ref</span>
+                          <input
+                            type="text"
+                            className="wave-b-input"
+                            aria-label="Mechanical completion reference"
+                            disabled={savingHandback}
+                            value={mcRef}
+                            onChange={(e) => setMcRef(e.target.value)}
+                          />
+                        </label>
+                        <label className="wave-a-field">
+                          <span>Cat-A punchlist ref</span>
+                          <input
+                            type="text"
+                            className="wave-b-input"
+                            aria-label="Punchlist reference"
+                            disabled={savingHandback}
+                            value={punchlistRef}
+                            onChange={(e) => setPunchlistRef(e.target.value)}
+                          />
+                        </label>
+                        <label className="wave-a-field">
+                          <span>Blind-log removal ref</span>
+                          <input
+                            type="text"
+                            className="wave-b-input"
+                            aria-label="Blind log reference"
+                            disabled={savingHandback}
+                            value={blindLogRef}
+                            onChange={(e) => setBlindLogRef(e.target.value)}
+                          />
+                        </label>
+                        <label className="wave-a-field">
+                          <span>MOC closure ref</span>
+                          <input
+                            type="text"
+                            className="wave-b-input"
+                            aria-label="MOC closure reference"
+                            disabled={savingHandback}
+                            value={mocClosureRef}
+                            onChange={(e) => setMocClosureRef(e.target.value)}
+                          />
+                        </label>
                       </div>
                       <label className="wave-a-field" style={{ marginTop: "0.5rem" }}>
                         <span>Evidence / acceptance audit note (signer derived from authenticated authority role)</span>

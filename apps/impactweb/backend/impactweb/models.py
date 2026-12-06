@@ -105,6 +105,7 @@ class WorkRequest(SQLModel, table=True):
     estimate_cost_usd: int
     status: str = Field(default="candidate")
     version: int = Field(default=1)
+    twin_metadata_version: int = Field(default=0)
     decision_reason: str = Field(default="")
     work_package_id: str | None = Field(default=None)
     schedule_activity_id: str | None = Field(default=None)

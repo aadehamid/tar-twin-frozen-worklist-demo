@@ -226,6 +226,7 @@ class TwinWritebackBody(BaseModel):
     exercise_id: str = Field(default="EX-DEMO", min_length=2, max_length=40)
     request_id: str = Field(min_length=2, max_length=40)
     expected_version: int = Field(ge=1)
+    expected_metadata_version: int | None = Field(default=None, ge=0)
     expected_epoch: int = Field(ge=1)
     verified_tag: str = Field(min_length=2, max_length=40)
     bundle_id: str | None = Field(default=None, max_length=64)
@@ -420,6 +421,7 @@ def _serialize_wr(session: Session, wr: WorkRequest) -> dict:
         "estimate_cost_usd": wr.estimate_cost_usd,
         "status": wr.status,
         "version": wr.version,
+        "twin_metadata_version": wr.twin_metadata_version,
         "decision_reason": wr.decision_reason,
         "work_package_id": wr.work_package_id,
         "schedule_activity_id": wr.schedule_activity_id,
@@ -501,7 +503,12 @@ def _ensure_additive_columns(engine) -> None:
         ("prior_tar_2025_hours", "INTEGER NULL"),
     ]
     additive: dict[str, list[tuple[str, str]]] = {
-        "work_request": wr_additive,
+        "work_request": [
+            *wr_additive,
+            ("work_package_id", "VARCHAR(64) NULL"),
+            ("schedule_activity_id", "VARCHAR(64) NULL"),
+            ("twin_metadata_version", "INTEGER NOT NULL DEFAULT 0"),
+        ],
         "freeze_item": wr_additive,
         "user_account": [
             ("is_revoked", "BOOLEAN NOT NULL DEFAULT FALSE"),
@@ -2898,16 +2905,27 @@ def create_app(
             if int(wr.version) != int(body.expected_version):
                 raise HTTPException(
                     status_code=409,
-                    detail=f"Concurrent modification conflict: expected version {body.expected_version}, current version is {wr.version}",
+                    detail=f"Concurrent scope modification conflict: expected version {body.expected_version}, current version is {wr.version}",
+                )
+            if (
+                body.expected_metadata_version is not None
+                and int(wr.twin_metadata_version) != int(body.expected_metadata_version)
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"Concurrent Twin metadata write-back conflict: expected metadata version "
+                        f"{body.expected_metadata_version}, current metadata version is {wr.twin_metadata_version}"
+                    ),
                 )
 
-            # NEVER modify wr.equipment_text — preserve raw free-text intake verbatim
+            # NEVER modify wr.equipment_text or wr.version (DRB approvals bind to wr.version; Twin metadata uses its own revision)
             raw_intake = wr.equipment_text
             if body.work_package_id is not None:
                 wr.work_package_id = body.work_package_id
             if body.schedule_activity_id is not None:
                 wr.schedule_activity_id = body.schedule_activity_id
-            wr.version += 1
+            wr.twin_metadata_version += 1
             wr.updated_at = datetime.now(timezone.utc)
             session.add(wr)
 
@@ -2933,7 +2951,8 @@ def create_app(
                 "writeback",
                 {
                     "request_id": wr.id,
-                    "new_version": wr.version,
+                    "request_version": wr.version,
+                    "new_metadata_version": wr.twin_metadata_version,
                     "verified_tag": body.verified_tag,
                     "bundle_id": body.bundle_id,
                     "disposition": body.disposition,
@@ -2946,7 +2965,8 @@ def create_app(
                 "audit_id": audit.id,
                 "exercise_id": audit.exercise_id,
                 "request_id": audit.request_id,
-                "new_request_version": wr.version,
+                "request_version": wr.version,
+                "new_metadata_version": wr.twin_metadata_version,
                 "verified_tag": audit.verified_tag,
                 "bundle_id": audit.bundle_id,
                 "disposition": audit.disposition,
