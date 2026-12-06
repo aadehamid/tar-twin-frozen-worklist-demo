@@ -59,6 +59,11 @@ ALLOWED_NODE_LABELS: frozenset[str] = frozenset(
         "TrayInspection",
         "ValveOverhaul",
         "VesselInspection",
+        "WorkPackage",
+        "WorkPackageRevision",
+        "Standard",
+        "Material",
+        "Redline",
     }
 )
 
@@ -83,6 +88,11 @@ ALLOWED_REL_TYPES: frozenset[str] = frozenset(
         "RESOLVES_TO",
         "INCLUDES",
         "PART_OF",
+        "REQUIRES_MATERIAL",
+        "GOVERNED_BY_STANDARD",
+        "HAS_REVISION",
+        "HAS_REDLINE",
+        "PACKAGED_FOR",
     }
 )
 

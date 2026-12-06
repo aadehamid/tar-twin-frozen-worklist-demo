@@ -102,6 +102,12 @@ services:
       DECIDER_CHAT_URL: ${DECIDER_CHAT_URL:-}
       DECIDER_MODEL: ${DECIDER_MODEL:-}
       REASON_MODEL: ${REASON_MODEL:-}
+      TWIN_WAVE_B_DB: /var/lib/twin/wave_b.db
+      PPC_OBSERVABLE_API_URL: ${PPC_OBSERVABLE_API_URL:-}
+      PPC_SESSION_TOKEN: ${PPC_SESSION_TOKEN:-}
+      PPC_ROLE: ${PPC_ROLE:-Planner}
+    volumes:
+      - twin_state:/var/lib/twin
     healthcheck:
       test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/utils/health-check/')\""]
       interval: 10s
@@ -133,3 +139,4 @@ services:
 volumes:
   pg_data:
   neo4j_data:
+  twin_state:

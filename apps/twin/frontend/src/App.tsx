@@ -20,6 +20,9 @@ const GraphPanel = React.lazy(() =>
 const TelemetryEngineeringView = React.lazy(() =>
   import("./components/TelemetryEngineeringView").then((m) => ({ default: m.TelemetryEngineeringView })),
 );
+const JobPacksRiskView = React.lazy(() =>
+  import("./components/JobPacksRiskView").then((m) => ({ default: m.JobPacksRiskView })),
+);
 import type { NamedQueryId } from "./relateQueries";
 import type {
   ActiveTagOption,
@@ -59,6 +62,7 @@ const VIEW_TIPS: Record<TwinView, string> = {
   pid: "Pan and zoom across the five Unit 5A P&ID sheets. Click an equipment item or isolation envelope to highlight its boundary valves.",
   graph: "Explore how work requests link to equipment, P&ID sheets, valves, and envelopes. Click any node to read its properties and open the source record.",
   telemetry: "Inspect T-12 to T-0 Unit 5A operating trends against API RP 584 IOW limits, review HOIS-RP-103 NII nominations, verify candidate isolation envelopes, and screen deferrals or OSHA 1910.119(l) MOC triggers.",
+  jobpacks: "Track versioned work package revisions, ERPNext long-lead materials, four independent role-owned Cold Eyes gates, contractor constructability reviews, and AACE RP 112R-20 Monte Carlo discovery risk.",
   trace: "Follow all seven steps that turn one free-text work request into a verified equipment tag and plant location.",
   review: "Confirm or override AI proposals and unmatched items here. Reaching 95% accepted matches passes the freeze readiness gate.",
   lab: "Compare deterministic code rules against AI proposals across all 200 work requests, and test batched SideQuestions triage below.",
@@ -519,6 +523,7 @@ export default function App() {
         { id: "pid", label: "P&ID" },
         { id: "graph", label: "Graph" },
         { id: "telemetry", label: "OT & Engineering" },
+        { id: "jobpacks", label: "Job Packs & Risk" },
       ],
     },
     {
@@ -872,6 +877,17 @@ export default function App() {
                 setHighlightedTags([tag]);
                 setView("pid");
               }}
+            />
+          </React.Suspense>
+        )}
+
+        {view === "jobpacks" && (
+          <React.Suspense fallback={<div className="surface-panel">Loading job packs, ERP readiness, and discovery risk...</div>}>
+            <JobPacksRiskView
+              exerciseId={exerciseId}
+              token={token}
+              theme={theme}
+              onSelectTag={(tag) => setSelectedTag(tag)}
             />
           </React.Suspense>
         )}
