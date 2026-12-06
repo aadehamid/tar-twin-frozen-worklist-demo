@@ -78,11 +78,38 @@ def test_slice_c1_graph_schema_4_2_slots_and_equipment_traversal():
     h5101_links = r_h5101.json()
     assert any(lo["object_id"] == "RT-ZONE-5A-01" for lo in h5101_links["logistics_objects"])
 
-    # Verify Neo4jPlantStore implements the same 4.2 schedule projection and traversal contract
+    # Verify Neo4jPlantStore implements the same 4.2 schedule projection and traversal contract with Neo4j 5-valid Cypher
     from twin.neo4j_store import Neo4jPlantStore
 
     assert callable(getattr(Neo4jPlantStore, "project_schedule_4_2", None))
     assert callable(getattr(Neo4jPlantStore, "get_equipment_schedule_links", None))
+
+    captured_queries: list[str] = []
+
+    class _StubSession:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def run(self, query: str, **_params):
+            captured_queries.append(query)
+            return [{"id": "RT-ZONE-5A-01", "props": {"object_id": "RT-ZONE-5A-01"}}]
+
+    class _StubDriver:
+        def session(self, **_kwargs):
+            return _StubSession()
+
+    stub_store = Neo4jPlantStore.__new__(Neo4jPlantStore)
+    stub_store._driver = _StubDriver()
+    stub_store.database = "neo4j"
+    neo_res = stub_store.get_equipment_schedule_links("H-5101")
+    assert neo_res["graph_available"] is True
+    assert len(captured_queries) == 3
+    lo_query = captured_queries[2]
+    assert "RETURN DISTINCT lo.id AS id, properties(lo) AS props ORDER BY id" in lo_query
+    assert "WHERE ar.code = eq.area" in lo_query
 
 
 def test_slice_c1_p6_schedule_simops_clashes_lpo_cutline_and_eval_experiment(tmp_path):

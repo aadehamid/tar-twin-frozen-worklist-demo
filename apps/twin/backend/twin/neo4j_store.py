@@ -652,7 +652,7 @@ class Neo4jPlantStore:
                     dict(r["props"])
                     for r in s.run(
                         "MATCH (a:Activity)-[:SCHEDULED_FOR]->(eq:Equipment {tag: $tag}) "
-                        "RETURN properties(a) AS props ORDER BY a.id",
+                        "RETURN a.id AS id, properties(a) AS props ORDER BY id",
                         tag=equipment_tag,
                     )
                 ]
@@ -660,7 +660,7 @@ class Neo4jPlantStore:
                     dict(r["props"])
                     for r in s.run(
                         "MATCH (p:Permit)-[:PERMITTED_FOR]->(eq:Equipment {tag: $tag}) "
-                        "RETURN properties(p) AS props ORDER BY p.id",
+                        "RETURN p.id AS id, properties(p) AS props ORDER BY id",
                         tag=equipment_tag,
                     )
                 ]
@@ -670,8 +670,8 @@ class Neo4jPlantStore:
                         "MATCH (eq:Equipment {tag: $tag}) "
                         "MATCH (lo:LogisticsObject) "
                         "WHERE eq.area IN coalesce(lo.affected_areas, [lo.area]) "
-                        "OR EXISTS { MATCH (lo)-[:OCCUPIES_ZONE]->(:Area {code: eq.area}) } "
-                        "RETURN DISTINCT properties(lo) AS props ORDER BY lo.id",
+                        "OR EXISTS { MATCH (lo)-[:OCCUPIES_ZONE]->(ar:Area) WHERE ar.code = eq.area } "
+                        "RETURN DISTINCT lo.id AS id, properties(lo) AS props ORDER BY id",
                         tag=equipment_tag,
                     )
                 ]
