@@ -116,24 +116,31 @@ def _infer_work_type(equipment_class: str) -> WorkTypeKey:
     return mapping.get(equipment_class, "general_mechanical")
 
 
-def _extract_graph_protects_links(plant_store: Any) -> dict[str, set[str]]:
-    """Read `:ReliefValve -[:PROTECTS]-> :Equipment` pairs directly from the loaded plant graph when available."""
-    plant_dict = getattr(plant_store, "_plant", None)
-    if not isinstance(plant_dict, dict):
-        return {}
-    by_key = {n["key"]: n for n in plant_dict.get("nodes", [])}
-    links: dict[str, set[str]] = {}
-    for rel in plant_dict.get("rels", []):
-        if rel.get("type") != "PROTECTS":
-            continue
-        src = by_key.get(rel.get("from"))
-        dst = by_key.get(rel.get("to"))
-        if src and dst and "ReliefValve" in src.get("labels", []):
-            psv_tag = src.get("props", {}).get("tag")
-            eq_tag = dst.get("props", {}).get("tag")
-            if psv_tag and eq_tag:
-                links.setdefault(str(psv_tag), set()).add(str(eq_tag))
-    return links
+def _query_graph_protects_links(
+    plant_store: Any,
+    enveloped_equipment: set[str],
+) -> tuple[str, dict[str, set[str]]]:
+    """Query `:ReliefValve -[:PROTECTS]-> :Equipment` via the plant-store interface.
+
+    Returns `(query_status, links_by_psv)` where `query_status` distinguishes:
+    - `graph_queried`: store queried graph edges cleanly (links may be empty if zero matches exist)
+    - `graph_unavailable`: store does not expose the query interface or the graph backend failed
+    """
+    fn = getattr(plant_store, "list_relief_protections", None)
+    if callable(fn):
+        try:
+            res = fn(enveloped_equipment)
+            if isinstance(res, dict) and res.get("queried") is True and isinstance(res.get("links"), list):
+                links: dict[str, set[str]] = {}
+                for row in res["links"]:
+                    psv_tag = str(row.get("psv_tag") or "")
+                    eq_tag = str(row.get("protects_tag") or "")
+                    if psv_tag and eq_tag:
+                        links.setdefault(psv_tag, set()).add(eq_tag)
+                return "graph_queried", links
+        except Exception:
+            return "graph_unavailable", {}
+    return "graph_unavailable", {}
 
 
 def verify_positive_isolation(
@@ -185,31 +192,53 @@ def verify_positive_isolation(
     else:
         closure_status = "graph_closed"
 
-    # Extract :ReliefValve PROTECTS edges from loaded plant graph, enriched with set pressure/sheet from master
-    graph_protects = _extract_graph_protects_links(plant_store)
+    # Query :ReliefValve -[:PROTECTS]-> :Equipment through the plant-store interface (works on MemoryPlantStore & Neo4jPlantStore)
+    graph_query_status, graph_protects = _query_graph_protects_links(plant_store, enveloped_equipment)
     master_psv_by_tag = {p["tag"]: p for p in master.get("psvs", [])}
     protected_psvs: list[dict[str, Any]] = []
 
-    if graph_protects:
-        for psv_tag, targets in sorted(graph_protects.items()):
-            for target_eq in sorted(targets):
+    if graph_query_status == "graph_queried":
+        if graph_protects:
+            psv_graph_status = "graph_protects_link"
+            for psv_tag, targets in sorted(graph_protects.items()):
+                for target_eq in sorted(targets):
+                    if target_eq in enveloped_equipment:
+                        meta = master_psv_by_tag.get(psv_tag, {})
+                        protected_psvs.append(
+                            {
+                                "psv_tag": psv_tag,
+                                "protects_tag": target_eq,
+                                "protects_selected_equipment": target_eq == equipment_tag,
+                                "set_pressure_barg": meta.get("set_pressure_barg"),
+                                "sheet": meta.get("sheet"),
+                                "relief_path_evidence": "graph_protects_link",
+                                "isolation_check": (
+                                    "Graph :ReliefValve PROTECTS link found; verify relief path stays unblocked while "
+                                    "pressurized and isolate only under Area Operations Authority LOTO sign-off."
+                                ),
+                            }
+                        )
+        else:
+            psv_graph_status = "graph_queried_no_matches"
+            for psv in master.get("psvs", []):
+                target_eq = psv.get("protects_tag") or psv.get("parent_tag")
                 if target_eq in enveloped_equipment:
-                    meta = master_psv_by_tag.get(psv_tag, {})
                     protected_psvs.append(
                         {
-                            "psv_tag": psv_tag,
+                            "psv_tag": psv["tag"],
                             "protects_tag": target_eq,
                             "protects_selected_equipment": target_eq == equipment_tag,
-                            "set_pressure_barg": meta.get("set_pressure_barg"),
-                            "sheet": meta.get("sheet"),
-                            "relief_path_evidence": "graph_protects_link",
+                            "set_pressure_barg": psv.get("set_pressure_barg"),
+                            "sheet": psv.get("sheet"),
+                            "relief_path_evidence": "master_registry_only_no_graph_edge",
                             "isolation_check": (
-                                "Graph :ReliefValve PROTECTS link found; verify relief path stays unblocked while "
-                                "pressurized and isolate only under Area Operations Authority LOTO sign-off."
+                                "Plant graph queried cleanly with no matching :ReliefValve PROTECTS edge; "
+                                "master registry entry requires field P&ID reconciliation."
                             ),
                         }
                     )
     else:
+        psv_graph_status = "graph_unavailable"
         for psv in master.get("psvs", []):
             target_eq = psv.get("protects_tag") or psv.get("parent_tag")
             if target_eq in enveloped_equipment:
@@ -222,8 +251,8 @@ def verify_positive_isolation(
                         "sheet": psv.get("sheet"),
                         "relief_path_evidence": "unknown_graph_connectivity_master_only",
                         "isolation_check": (
-                            "Master registry lists PSV protection, but graph connectivity was not queried; "
-                            "treat relief-path status as unknown until field P&ID verification."
+                            "Graph connectivity unavailable; master registry entry shown as unverified until "
+                            "graph/P&ID verification with Area Operations Authority."
                         ),
                     }
                 )
@@ -243,9 +272,20 @@ def verify_positive_isolation(
             "total_cascade_hours": 0.0,
             "tasks": [],
         }
+    elif not matching_envs or not boundary_valves:
+        child_scope_cascade = {
+            "withheld": True,
+            "reason": (
+                "No candidate hydrocarbon isolation envelope or boundary valves exist in the plant graph for this "
+                "asset (utility/steam driver). Withhold process blinding and child-scope cascade estimates until "
+                "utility-specific isolation basis is defined with Area Operations Authority."
+            ),
+            "total_cascade_hours": 0.0,
+            "tasks": [],
+        }
     else:
         norms = _CASCADE_NORMS[effective_work_type]
-        valve_scale = max(1, min(len(boundary_valves), 24)) if boundary_valves else 1
+        valve_scale = max(1, min(len(boundary_valves), 24))
         cascade_tasks: list[dict[str, Any]] = []
         for category, (craft, base_hours, summary) in norms.items():
             hours = round(base_hours * (valve_scale * 0.25 if category == "blinding" else 1.0), 1)
@@ -296,6 +336,7 @@ def verify_positive_isolation(
         "shared_envelope_equipment": sorted(enveloped_equipment),
         "boundary_valve_count": len(boundary_valves),
         "boundary_valves": boundary_valves,
+        "psv_graph_query_status": psv_graph_status,
         "protected_relief_valves": protected_psvs,
         "psv_relief_path_warning": bool(protected_psvs),
         "work_type": effective_work_type,

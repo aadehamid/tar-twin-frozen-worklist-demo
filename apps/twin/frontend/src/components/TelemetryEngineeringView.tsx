@@ -39,6 +39,7 @@ const STATUS_LABELS: Record<string, string> = {
   standard_exceedance: "Standard IOW",
   critical_exceedance: "Critical IOW",
   no_data_as_of_cutoff: "No data at cutoff",
+  incomplete_publication_evidence: "Incomplete publication evidence",
 };
 
 function triToBool(v: TriState): boolean | null {
@@ -66,16 +67,32 @@ export function TelemetryEngineeringView({
   const [isolationLoading, setIsolationLoading] = useState<boolean>(true);
   const [isolationError, setIsolationError] = useState<string | null>(null);
 
-  const [assessment, setAssessment] = useState<EngineeringAssessResponse | null>(null);
+  const [assessmentState, setAssessmentState] = useState<{
+    key: string;
+    data: EngineeringAssessResponse;
+  } | null>(null);
   const [assessmentLoading, setAssessmentLoading] = useState<boolean>(true);
   const [assessmentError, setAssessmentError] = useState<string | null>(null);
 
-  // Explicit tri-state MOC screening inputs (never auto-pass Replacement-in-Kind when unanswered)
+  // Explicit tri-state MOC screening inputs (reset on asset switch; never carry over across assets)
   const [replacementInKind, setReplacementInKind] = useState<TriState>("");
   const [changesMetallurgy, setChangesMetallurgy] = useState<TriState>("");
   const [modifiesPsv, setModifiesPsv] = useState<TriState>("");
   const [changesEnvelope, setChangesEnvelope] = useState<TriState>("");
   const [tempRepairExt, setTempRepairExt] = useState<TriState>("");
+
+  function handleSelectAsset(nextTag: string) {
+    if (nextTag !== selectedAssetTag) {
+      setSelectedAssetTag(nextTag);
+      setReplacementInKind("");
+      setChangesMetallurgy("");
+      setModifiesPsv("");
+      setChangesEnvelope("");
+      setTempRepairExt("");
+      setAssessmentState(null);
+    }
+    onSelectTag(nextTag);
+  }
 
   useEffect(() => {
     let active = true;
@@ -137,8 +154,31 @@ export function TelemetryEngineeringView({
       ? isolation
       : null;
 
+  const assessmentRequestKey = useMemo(
+    () =>
+      JSON.stringify([
+        selectedAssetTag,
+        asOfMonth,
+        replacementInKind,
+        changesMetallurgy,
+        modifiesPsv,
+        changesEnvelope,
+        tempRepairExt,
+      ]),
+    [
+      selectedAssetTag,
+      asOfMonth,
+      replacementInKind,
+      changesMetallurgy,
+      modifiesPsv,
+      changesEnvelope,
+      tempRepairExt,
+    ],
+  );
+
   useEffect(() => {
     let active = true;
+    const reqKey = assessmentRequestKey;
     setAssessmentLoading(true);
     setAssessmentError(null);
     twinApi
@@ -154,12 +194,12 @@ export function TelemetryEngineeringView({
       })
       .then((res) => {
         if (!active) return;
-        setAssessment(res);
+        setAssessmentState({ key: reqKey, data: res });
         setAssessmentLoading(false);
       })
       .catch((err: unknown) => {
         if (!active) return;
-        setAssessment(null);
+        setAssessmentState(null);
         setAssessmentLoading(false);
         setAssessmentError(err instanceof Error ? err.message : "Failed to run engineering assessment");
       });
@@ -167,6 +207,7 @@ export function TelemetryEngineeringView({
       active = false;
     };
   }, [
+    assessmentRequestKey,
     selectedAssetTag,
     replacementInKind,
     changesMetallurgy,
@@ -176,12 +217,9 @@ export function TelemetryEngineeringView({
     asOfMonth,
   ]);
 
+  // Key displayed assessment strictly to the full submitted input tuple so stale MOC passes hide immediately on any edit
   const syncedAssessment =
-    assessment &&
-    assessment.engineering_basis.equipment_tag === selectedAssetTag &&
-    assessment.engineering_basis.as_of_month === asOfMonth
-      ? assessment
-      : null;
+    assessmentState && assessmentState.key === assessmentRequestKey ? assessmentState.data : null;
 
   const trendChartData = useMemo(() => {
     if (!activeStream || activeStream.points.length === 0) return [];
@@ -317,10 +355,7 @@ export function TelemetryEngineeringView({
             <select
               aria-label="Monitored asset"
               value={selectedAssetTag}
-              onChange={(e) => {
-                setSelectedAssetTag(e.target.value);
-                onSelectTag(e.target.value);
-              }}
+              onChange={(e) => handleSelectAsset(e.target.value)}
             >
               {(syncedIow?.streams || []).map((s) => (
                 <option key={s.stream_id} value={s.equipment_tag}>
@@ -447,10 +482,7 @@ export function TelemetryEngineeringView({
                   <tr
                     key={s.stream_id}
                     className={s.equipment_tag === selectedAssetTag ? "is-selected-row" : ""}
-                    onClick={() => {
-                      setSelectedAssetTag(s.equipment_tag);
-                      onSelectTag(s.equipment_tag);
-                    }}
+                    onClick={() => handleSelectAsset(s.equipment_tag)}
                   >
                     <td>
                       <strong>{s.equipment_tag}</strong>

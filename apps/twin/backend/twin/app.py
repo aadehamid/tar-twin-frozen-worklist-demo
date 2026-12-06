@@ -243,6 +243,8 @@ def create_app(
     ot_client = OtHistorianClient(
         data_dir=candidate_data_dir,
         live_ppc_url=os.environ.get("PPC_OBSERVABLE_API_URL") or None,
+        ppc_session_token=os.environ.get("PPC_SESSION_TOKEN") or None,
+        ppc_role=os.environ.get("PPC_ROLE", "Planner"),
     )
     app.state.ot_client = ot_client
 

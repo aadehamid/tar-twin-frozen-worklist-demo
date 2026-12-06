@@ -272,6 +272,28 @@ class MemoryPlantStore:
                 return copy.deepcopy(env)
         return None
 
+    def list_relief_protections(self, equipment_tags: set[str] | list[str] | None = None) -> dict[str, Any]:
+        """Return `:ReliefValve -[:PROTECTS]-> :Equipment` links from the in-memory plant graph."""
+        _, rels, by_key = self._index()
+        tag_filter = set(equipment_tags) if equipment_tags is not None else None
+        links: list[dict[str, str]] = []
+        seen: set[tuple[str, str]] = set()
+        for rel in rels:
+            if rel.get("type") != "PROTECTS":
+                continue
+            src = by_key.get(rel.get("from"))
+            dst = by_key.get(rel.get("to"))
+            if src and dst and "ReliefValve" in src.get("labels", []) and "Equipment" in dst.get("labels", []):
+                psv_tag = str(src.get("props", {}).get("tag") or "")
+                eq_tag = str(dst.get("props", {}).get("tag") or "")
+                if psv_tag and eq_tag and (tag_filter is None or eq_tag in tag_filter):
+                    pair = (psv_tag, eq_tag)
+                    if pair not in seen:
+                        seen.add(pair)
+                        links.append({"psv_tag": psv_tag, "protects_tag": eq_tag})
+        links.sort(key=lambda r: (r["protects_tag"], r["psv_tag"]))
+        return {"queried": True, "source": "memory_graph", "links": links}
+
     def export_snapshot(self) -> dict[str, Any]:
         nodes, rels, _ = self._index()
         return {
