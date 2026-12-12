@@ -474,3 +474,93 @@ def test_manager_can_read_pack_and_shift_without_a_valid_set_of_cuts(client):
     assert "IRIS" in text(result) and "no crew" in text(result) and "4,932" not in text(result)
     assert client.post(PATH, json={**payload, "question": "What can we cut?"}).status_code == 422
     assert client.post(PATH, json={**payload, "remove_ids": None, "expected_snapshot": "0"*64}).status_code == 409
+
+
+@pytest.fixture
+def live_questions(client, monkeypatch):
+    """Enable both providers and exercise permission, with no network traffic."""
+    calls = []
+    cfg = AiClientConfig(api_key="test", chat_url="https://example.invalid/chat", reason_model="chat",
+                         decider_model="choice", decider_url="https://example.invalid/choice")
+    owner = AuthenticatedMember("owner", "owner@example.test", "Lead", "facilitator", "EX-DEMO", True)
+    monkeypatch.setattr("twin.app.resolve_authenticated_member", lambda *args, **kw: owner)
+    monkeypatch.setenv("TWIN_PLANNING_AI_ONLY", "false")
+    monkeypatch.setattr("twin.side_questions.SideQuestionsEngine.can_score_live", lambda self, cfg: True)
+    monkeypatch.setattr(AiClientConfig, "from_env", lambda: cfg)
+    for module in ("planning_answers", "explorer", "side_questions"):
+        monkeypatch.setattr(f"twin.{module}.call_live_decider", lambda *a, **kw: (calls.append("decision"), "", 1))
+    for module in ("planning_answers", "explorer"):
+        monkeypatch.setattr(f"twin.{module}.call_live_ai_chat", lambda *a, **kw: (calls.append("chat"), False))
+
+    class Client:
+        def get_exercise(self, key):
+            return {"id": key, "allow_external_ai": True}
+
+    app = create_app(impactweb_client=Client(), auth_mode="local")
+    for method in ("planning_snapshot", "list_scope_items", "clusters_and_duplicates"):
+        monkeypatch.setattr(app.state.sync_engine, method, getattr(client.app.state.sync_engine, method))
+    with TestClient(app, headers={"Authorization": "Bearer test"}) as http:
+        yield http, calls
+
+
+@pytest.mark.parametrize(("route", "field", "options"), [
+    ("planning/answer", "question", {**BAY, "use_live_ai": True}),
+    ("explore/query", "query", {"allow_external_ai": True}),
+    ("explore/adhoc-cypher", "question", {"allow_external_ai": True, "allow_local_fallback": True}),
+    ("graph/explain", "target_id", {"use_ai": True}),
+    ("graph/explain", "origin_view", {"use_ai": True, "target_id": "E-5101B"}),
+    ("matching/side-questions/evaluate", "state", {"use_live_ai": True}),
+])
+def test_blocked_question_never_reaches_either_model(live_questions, route, field, options):
+    http, calls = live_questions
+    url = "/api/v1/" + route
+    for token in ("Ex" + "xon", "123-45-6789", "CDU-1234", "cdu-1234"):
+        r = http.post(url, json={**options, field: f"What about {token}?"})
+        assert not calls
+        assert r.status_code == 422 and "no-store" in r.headers["cache-control"]
+        assert "synthetic" in r.json()["detail"] and token not in r.text
+    # Prove this request can reach a model when the input passes the check.
+    r = http.post(url, json={**options, field: "What about the next review?"})
+    assert r.status_code == 200 and calls
+
+
+def test_synthetic_policy_failure_blocks_only_live_questions(live_questions, monkeypatch):
+    http, calls = live_questions
+    question = "Can we defer E-5101C?"
+
+    def broken(*args):
+        raise RuntimeError("internal filter error")
+
+    monkeypatch.setattr("twin.synthetic_input.load_synthetic_filter", broken)
+    r = http.post(PATH, json={**BAY, "question": question, "use_live_ai": True})
+    assert r.status_code == 422 and "internal filter error" not in r.text
+    assert ask(http, question=question)["topic"] == "scope"
+    assert not calls
+
+
+def test_issued_pearland_records_pass_before_model_choice(live_questions):
+    http, calls = live_questions
+    for ref in ("ACT-2025-04", "PO-REF-A-2027-0104", "API-510"):
+        calls.clear()
+        ask(http, PACK, question=f"What does {ref} mean for E-5101B?", use_live_ai=True)
+        assert calls == ["decision"]
+
+
+def test_graph_explanation_rechecks_legacy_work_request_title(live_questions, monkeypatch):
+    http, calls = live_questions
+    row = {"request_id": "WR-5A-0171", "title": "Inspect CDU-1234"}
+    monkeypatch.setattr(http.app.state.sync_engine, "list_scope_items", lambda _: [row])
+    body = {"target_id": row["request_id"], "mode": "work_request_chain", "use_ai": True}
+    r = http.post("/api/v1/graph/explain", json=body)
+    assert not calls and r.status_code == 422 and "CDU-1234" not in r.text
+
+
+def test_chat_only_planning_checks_input_before_reading_evidence():
+    from twin.planning_answers import PlanningQuestion, answer
+    from twin.synthetic_input import UnsafeModelInput
+
+    cfg = AiClientConfig(api_key="test", chat_url="https://example.invalid/chat", reason_model="chat")
+    q = PlanningQuestion(**BAY, question="Can we defer a crew for CDU-1234?", use_live_ai=True)
+    with pytest.raises(UnsafeModelInput):
+        answer(q, at="2028-04-01", cfg=cfg, access=lambda: "available", equipment={q.tag},
+               read=lambda _: pytest.fail("read evidence before verifying input"))

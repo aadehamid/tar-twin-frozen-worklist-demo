@@ -18,6 +18,7 @@ from twin.matcher import (
     call_live_ai_chat,
     store_validated_ai_cache,
 )
+from twin.synthetic_input import require_synthetic_input
 
 ENV_RE = re.compile(r"\b(ENV-510-0[1-6])\b", re.IGNORECASE)
 AREA_RE = re.compile(r"\b(510-[A-G])\b", re.IGNORECASE)
@@ -140,6 +141,8 @@ def run_explore_query(
     allow_external_ai: bool = False,
 ) -> dict[str, Any]:
     """Execute a safe, read-only natural-language exploration over the plant graph and synced scope."""
+    if allow_external_ai:
+        require_synthetic_input(query)
     q_clean = (query or "").strip()
     if not q_clean:
         raise ValueError("Explore query cannot be empty")
@@ -1335,6 +1338,8 @@ def generate_adhoc_cypher(
     ai_cfg: AiClientConfig | None = None,
 ) -> dict[str, Any]:
     """Translate a plain-English TAR question into a strictly validated read-only Cypher query for browser Relate WASM."""
+    if allow_external_ai:
+        require_synthetic_input(question)
     q_clean = (question or "").strip()
     if len(q_clean) < 3:
         raise ValueError("Question must be at least 3 characters.")
@@ -1568,6 +1573,7 @@ def explain_graph_view(
     ai_narrative: str | None = None
     ai_cached = False
     if use_ai:
+        require_synthetic_input(target_id, origin_view, *facts)
         cfg = ai_cfg or AiClientConfig.from_env()
         if cfg.api_key and cfg.chat_url and cfg.reason_model:
             sys_prompt = (

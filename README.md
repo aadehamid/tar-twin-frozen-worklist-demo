@@ -209,7 +209,9 @@ See [docs/hosting.md](docs/hosting.md) for the 4 GB exe.dev VM layout, security 
 
 Open `?view=plot&ask=1` on the Twin to start with a local answer. **Ask** and the suggested questions use local rules. In an open demo, sign in as an administrator to use **Ask with AI**. In a private exercise, sign in as a member. Enable external AI in the exercise and configure the relevant models first. Replace the default administrator password before enabling paid access.
 
-**Ask with AI** sends the question and current view to the decision model, which selects a supported topic. The Twin reads the dated evidence and calculates the figures. The explanation model can select and order statements by ID. It receives the question and candidate statements. Use synthetic data only. The Twin checks every ID, keeps warnings visible and labels live, cached and local answers. A missing model or an invalid answer leaves the local checks in place. This route cannot approve scope, issue a permit or release work.
+**Ask with AI** sends the question and current view to the decision model, which selects a supported topic. The Twin reads the dated evidence and calculates the figures. The explanation model can select and order statements by ID. It receives the question and candidate statements. The Twin checks every ID, keeps warnings visible and labels live, cached and local answers. A missing model or an invalid answer leaves the local checks in place. This route cannot approve scope, issue a permit or release work.
+
+Use only synthetic Pearland data in questions. Before a live model lookup, the Twin checks typed text with the IMPACT Web filter. It rejects known company and refinery names, personal ID patterns and out-of-scope equipment tags. If the check fails, the Twin sends nothing to the model. The filter cannot recognize every kind of private information.
 
 For live explanations the chat endpoint must accept `reasoning.effort` set to `none` and a strict JSON schema with an array of statement IDs at the top level. If the provider rejects either setting or returns prose, the Twin shows **Local fallback** and keeps the cited facts.
 

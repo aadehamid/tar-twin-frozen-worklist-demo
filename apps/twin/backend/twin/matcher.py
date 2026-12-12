@@ -19,6 +19,7 @@ import httpx
 from rapidfuzz import fuzz
 
 from twin.decision_transport import AiClientConfig
+from twin.synthetic_input import require_synthetic_input
 
 ALIAS_TABLE_VERSION = "v1.0"
 AUTO_ACCEPT_ALIAS_THRESHOLD = 0.90
@@ -990,6 +991,8 @@ class MatchingPipeline:
                     facts_map[f["id"]] = (t, f["text"])
 
             request_text = decision_request_text(wr)
+            if live_ai:
+                require_synthetic_input(request_text)
             decider_req = build_decider_request(
                 model=self.ai_config.decider_model,
                 request_text=request_text,

@@ -15,6 +15,7 @@ from twin.matcher import (
     store_validated_ai_cache,
 )
 from twin.planning_evidence import Brief, PlanningQuestion
+from twin.synthetic_input import require_synthetic_input
 
 TOPICS = {
     "brief": "Give the turnaround manager a summary of scope, shift and work pack together.",
@@ -158,6 +159,8 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
     question = q.question or DEFAULTS[q.panel]
     live_access = access()
     live = q.use_live_ai and live_access == "available"
+    if live:
+        require_synthetic_input(question)
     decision = explanation = "local"
     references = _references(question) - {q.tag, q.request_id}
     if _outside_selection(q, at, references, equipment):

@@ -62,6 +62,7 @@ from twin.lifecycle_ledgers import build_lifecycle_ledgers
 from twin.plant_loader import build_plant_graph
 from twin.schedule_simops import CutLineOptimizeRequest, P6ScheduleClient, optimize_schedule_cutline
 from twin.side_questions import SideQuestionsEngine
+from twin.synthetic_input import UnsafeModelInput
 from twin.sync import SyncEngine
 from twin.telemetry_iow import OtHistorianClient, VALID_MONTH_LABELS
 from twin.upstream_paths import (
@@ -272,6 +273,13 @@ def create_app(
             yield
 
     app = FastAPI(title="Unit 5A Turnaround Digital Twin API", version="0.3.0", lifespan=lifespan)
+
+    @app.exception_handler(UnsafeModelInput)
+    async def blocked_model_input(_request: Request, _exc: UnsafeModelInput):
+        return JSONResponse(
+            status_code=422, headers={"Cache-Control": "no-store"},
+            content={"detail": "The Twin could not verify this text. Use only synthetic Pearland Unit 5A data."},
+        )
 
     @app.exception_handler(EvidenceUnavailable)
     async def unavailable(_request: Request, exc: EvidenceUnavailable):

@@ -9,6 +9,7 @@ FROM ghcr.io/astral-sh/uv:python3.12-bookworm
 WORKDIR /app
 COPY apps/twin/backend/pyproject.toml /app/apps/twin/backend/pyproject.toml
 COPY apps/twin/backend/twin /app/apps/twin/backend/twin
+COPY apps/impactweb/backend/impactweb/__init__.py apps/impactweb/backend/impactweb/filter.py /app/apps/impactweb/backend/impactweb/
 COPY --from=frontend-build /backend/twin/frontend /app/apps/twin/backend/twin/frontend
 COPY data/scenario /app/data/scenario
 COPY data/upstream /app/data/upstream

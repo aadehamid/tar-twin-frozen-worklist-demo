@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from .matcher import AiClientConfig, call_live_decider, evict_decider_cache
+from twin.synthetic_input import require_synthetic_input
 
 EPS_PROB = 1e-4
 
@@ -294,6 +295,7 @@ class SideQuestionsEngine:
 
         # 1. Live batched AI decision-model call when enabled and configured
         if allow_external_ai and ai_config and self.can_score_live(ai_config):
+            require_synthetic_input(state)
             payload = build_side_questions_payload(
                 model=ai_config.decider_model,
                 state=state,

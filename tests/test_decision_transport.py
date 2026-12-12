@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps/twin/backend"
 from twin import matcher as m
 from twin.explorer import _classify_intent_with_decider
 from twin.side_questions import build_side_questions_payload, extract_yes_probabilities
+from twin.synthetic_input import UnsafeModelInput
 
 
 INPUT_ENDPOINT = "https://native.invalid/v1beta/decisions"
@@ -178,6 +179,10 @@ def test_native_live_request_bypasses_old_fixture_without_auto_approval(monkeypa
         calls.append(payload)
         return None, cfg.decider_model, 1.0
     monkeypatch.setattr(m, "call_live_decider", unavailable)
+    # Recheck the outgoing text even if a legacy request bypassed today's save checks.
+    with pytest.raises(UnsafeModelInput):
+        pipeline.match_work_request({**row, "title": "Inspect CDU-1234"}, use_ai=True, live_ai=True)
+    assert not calls
     result = pipeline.match_work_request(row, use_ai=True, live_ai=True)
     assert len(calls) == 1 and "Ignore the list" not in calls[0]["state"]
     assert result["match_status"] == "needs_review"
