@@ -706,8 +706,9 @@ def prepare_cut_line(
             for t in env.get("equipment_tags", []):
                 envs_by_tag[str(t)].append(env)
 
-        check_below = [rid for rid in below_ids if (rid in f_exc if f_exc else True)][:15]
-        for rid in check_below:
+        for rid in below_ids:
+            if f_exc and rid not in f_exc:
+                continue
             it = by_id[rid]
             tag = it.get("resolved_tag") or (it.get("proposal") or {}).get("tag")
             if not tag:

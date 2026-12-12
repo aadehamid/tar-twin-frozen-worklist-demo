@@ -707,7 +707,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
                   <td style={{ fontSize: "var(--text-xs)" }}>{tr.summary}</td>
                   <td>
                     <span className={`pill ${tr.covered ? "ok" : "warn"}`}>
-                      {tr.covered ? `${tr.covered_by_request_ids.length} WR linked` : "Uncovered"}
+                      {tr.covered == null ? "Coverage unknown" : tr.covered ? `${tr.covered_by_request_ids?.length} WR linked` : "Uncovered"}
                     </span>
                   </td>
                 </tr>

@@ -276,3 +276,23 @@ def test_keep_a_protected_option_visible_even_when_it_cannot_fit(client, monkeyp
     assert cases["original"]["within_budget"] and not cases["protect"]["within_budget"]
     assert set(cases["protect"]["added_ids"]) == {"WR-5A-0171", "WR-5A-0016"}
     assert cases["protect"]["value"]["approved_usd"] is None
+
+
+def test_historical_context_and_repairs_cannot_know_today_or_accept_new_cuts(client):
+    jan = {"as_of_month": "T-3"}
+    assert client.post(PATH, json={**jan, "remove_ids": BAY}).status_code == 422
+    records = client.get("/api/v1/plant/temporary-repairs", params=jan).json()
+    assert len(records) == 8 and all(r["covered"] is None and r["covered_by_request_ids"] is None for r in records)
+    context = client.get("/api/v1/plant/equipment/E-5104/context", params=jan).json()
+    assert context["active_total_hours"] is None
+    assert context["temporary_repairs"] and all(r["covered"] is None for r in context["temporary_repairs"])
+
+
+def test_every_affected_below_line_job_appears_in_the_impact_list(client):
+    path = "/api/v1/cut-line/evaluate"
+    body = {"budget_usd": 22_000_000}
+    ranked = client.post(path, json=body).json()
+    fixed = client.post(path, json={**body, "force_exclude_ids": ranked["below_ids"]}).json()
+    assert set(ranked["above_ids"]) == set(fixed["above_ids"])
+    assert len(fixed["knock_on_warnings"]) > 15
+    assert ranked["knock_on_warnings"] == fixed["knock_on_warnings"]

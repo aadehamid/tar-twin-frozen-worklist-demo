@@ -317,7 +317,7 @@ def run_explore_query(
             "query": q_clean,
             "intent": intent,
             "routed_by": routed_by,
-            "headline": f"At ${target_budget:,} budget: {status_phrase} Shared clustering saves ${res['shared_cost_saved_usd']:,}.",
+            "headline": f"At ${target_budget:,} budget: {status_phrase} Pricing each job separately adds ${res['shared_cost_saved_usd']:,} in repeated setup estimates.",
             "recommended_action": (
                 f"Recommended action: protect mandatory scope (${res['mandatory_cost_usd']:,}), review the {res['below_count']} "
                 f"discretionary items below the line with DRB, and save this cut-line option for comparison before freeze."

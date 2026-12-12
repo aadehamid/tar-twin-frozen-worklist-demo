@@ -512,7 +512,7 @@ def create_app(
         eq = store.get_equipment(tag)
         if eq is None:
             raise HTTPException(status_code=404, detail=f"Equipment {tag} not found")
-        scope_items = sync_engine.list_scope_items(exercise_id)
+        scope_items = sync_engine.list_scope_items(exercise_id) if as_of_month == "T-0" else None
         return build_asset_context(
             erp=erp_client.sections("erp", as_of_month),
             tag=tag,
@@ -523,7 +523,7 @@ def create_app(
     @api.get("/api/v1/plant/temporary-repairs", dependencies=live_check)
     def get_temporary_repairs(exercise_id: str = Query(default="EX-DEMO"), q: str = Query(default=""),
                               as_of_month: str = Query("T-0", pattern=MONTH_PATTERN)) -> list[dict]:
-        scope_items = sync_engine.list_scope_items(exercise_id)
+        scope_items = sync_engine.list_scope_items(exercise_id) if as_of_month == "T-0" else None
         return list_temporary_repairs(scope_items, q=q, records=erp_client.sections("erp", as_of_month)["review_records"],
                                       equipment=store.list_equipment())
 

@@ -259,7 +259,7 @@ def compute_equipment_knock_on_impact(
 
 
 def list_temporary_repairs(
-    scope_items: list[dict[str, Any]], q: str = "", *, records: list[dict], equipment: list[dict] | None = None,
+    scope_items: list[dict[str, Any]] | None, q: str = "", *, records: list[dict], equipment: list[dict] | None = None,
 ) -> list[dict]:
     """Keep each obligation on its designated request. A match is never evidence of closure."""
     registers = [row for row in records if row["kind"] == "repairs"]
@@ -267,7 +267,7 @@ def list_temporary_repairs(
         raise EvidenceUnavailable("Repair register unavailable for this role and date")
     needle = q.strip().lower()
     areas = {a["tag"]: a["area"] for a in (equipment or [])}
-    active = {r["request_id"] for r in scope_items if in_scope(r)}
+    active = {r["request_id"] for r in scope_items or [] if in_scope(r)}
     out = []
     issue = registers[0]
     for row in issue["entries"]:
@@ -281,7 +281,8 @@ def list_temporary_repairs(
             "expiry_target": issue["event_id"], "summary": row["closure_requirement"],
             "status": "closed" if closed else "open_temp_repair", "closed": closed,
             "source_document": issue["source_id"], "provenance": issue["provenance"],
-            "covered_by_request_ids": [row["request_id"]] if linked else [], "covered": linked,
+            "covered_by_request_ids": None if scope_items is None else ([row["request_id"]] if linked else []),
+            "covered": linked if scope_items is not None else None,
         })
     return out
 
@@ -290,7 +291,7 @@ def build_asset_context(
     *,
     tag: str,
     equipment_detail: dict[str, Any],
-    scope_items: list[dict[str, Any]],
+    scope_items: list[dict[str, Any]] | None,
     erp: dict[str, list[dict]],
 ) -> dict[str, Any]:
     """Return synthetic prior 2025 TAR history, Norms man-hour benchmarks, API 571 RBSR, and Phase 7 temp repairs."""
@@ -301,7 +302,7 @@ def build_asset_context(
     except EvidenceUnavailable:
         repairs = None
     temp_repairs = [r for r in (repairs or []) if tag in {r["tag"], r["parent_equipment"]}]
-    active_reqs = _requests_for_tag(scope_items, tag)
+    active_reqs = _requests_for_tag(scope_items or [], tag)
 
     prior_tar_history = []
     epcc_cost_history = None
@@ -364,7 +365,7 @@ def build_asset_context(
         "inspection_summary": inspection_summary,
         "temporary_repairs": temp_repairs,
         "repair_register_available": repairs is not None,
-        "active_request_count": len(active_reqs),
-        "active_total_hours": sum(int(r.get("estimate_hours", 0)) for r in active_reqs),
-        "active_total_cost_usd": sum(int(r.get("estimate_cost_usd", 0)) for r in active_reqs),
+        "active_request_count": None if scope_items is None else len(active_reqs),
+        "active_total_hours": None if scope_items is None else sum(int(r.get("estimate_hours", 0)) for r in active_reqs),
+        "active_total_cost_usd": None if scope_items is None else sum(int(r.get("estimate_cost_usd", 0)) for r in active_reqs),
     }

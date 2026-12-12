@@ -122,10 +122,9 @@ def compare_scope(payload: ComparisonRequest, *, scenario_dir: Path, records: li
     board = by_kind.get("board")
     basis = by_kind.get("estimate_basis")
     challenge = by_kind.get("challenge")
-    repairs = list_temporary_repairs(items, records=records) if basis else []
-    if not items or payload.as_of_month != "T-0":
-        for repair in repairs:
-            repair.update(covered=None, covered_by_request_ids=None)
+    if payload.remove_ids and payload.as_of_month != "T-0":
+        raise InvalidSelection("Historical observations cannot apply cuts from the current intake.")
+    repairs = list_temporary_repairs(items or None, records=records) if basis else []
     doc = {
         "exercise_id": payload.exercise_id, "as_of_month": payload.as_of_month,
         "basis": basis, "calendar": by_kind.get("calendar"), "budget_usd": basis["budget_usd"] if basis else None,

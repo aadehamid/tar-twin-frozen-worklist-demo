@@ -138,7 +138,7 @@ export const DebriefView: React.FC<DebriefViewProps> = ({ debrief, onRefresh }) 
             {sc.answer_key_source === "planted_answer_key"
               ? "planted Unit 5A cluster answer key"
               : "computed reference clusters from the final list"}
-            . Pricing each job separately would repeat {fmtUsd(sc.shared_cost_saved_usd)} in setup costs.
+            . The estimate counts each shared setup once, for a total of {fmtUsd(sc.shared_cost_saved_usd)}.
           </p>
           {sc.missed_clusters.length === 0 ? (
             <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--accent-ok)" }}>

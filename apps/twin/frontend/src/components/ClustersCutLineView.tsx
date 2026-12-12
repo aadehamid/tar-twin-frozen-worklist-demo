@@ -491,14 +491,14 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
           )}
 
           {(cutLine.knock_on_warnings?.length ?? 0) > 0 && (
-            <div className="notice warn" style={{ marginBottom: "0.65rem", fontSize: "var(--text-xs)" }}>
-              <strong>Upstream/downstream and isolation knock-on warnings ({cutLine.knock_on_warnings!.length}):</strong>
+            <details className="notice warn" style={{ marginBottom: "0.65rem", fontSize: "var(--text-xs)" }}>
+              <summary>Connected work and isolation warnings ({cutLine.knock_on_warnings!.length})</summary>
               <ul style={{ margin: "0.3rem 0 0", paddingLeft: "1.1rem" }}>
-                {cutLine.knock_on_warnings!.slice(0, 5).map((w, i) => (
+                {cutLine.knock_on_warnings!.map((w, i) => (
                   <li key={`${w.request_id}-${i}`}>{w.message}</li>
                 ))}
               </ul>
-            </div>
+            </details>
           )}
 
           <div style={{ overflowX: "auto", maxHeight: 320, overflowY: "auto" }}>
@@ -687,7 +687,7 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
                 {clusters?.confirmed_bundle_count ?? 0} of {clusters?.total_bundle_count ?? 0} candidate bundles confirmed
                 {" · "}
                 {(clusters?.confirmed_shared_hours_saved ?? 0).toLocaleString()} shared-setup hrs ($
-                {(clusters?.confirmed_shared_cost_saved_usd ?? 0).toLocaleString()}) in repeated setup estimates.
+                {(clusters?.confirmed_shared_cost_saved_usd ?? 0).toLocaleString()}) in setup estimates, counted once per confirmed group.
               </span>
               <span style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)" }}>
                 A confirmation records which jobs share a setup. The planner still needs to estimate the effect of a change.

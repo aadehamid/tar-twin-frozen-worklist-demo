@@ -646,8 +646,8 @@ export interface TemporaryRepairRecord {
   summary: string;
   status: string;
   provenance: string;
-  covered_by_request_ids: string[];
-  covered: boolean;
+  covered_by_request_ids: string[] | null;
+  covered: boolean | null;
 }
 
 export interface AssetContextResponse {
@@ -704,9 +704,9 @@ export interface AssetContextResponse {
   };
   temporary_repairs: TemporaryRepairRecord[];
   repair_register_available: boolean;
-  active_request_count: number;
-  active_total_hours: number;
-  active_total_cost_usd: number;
+  active_request_count: number | null;
+  active_total_hours: number | null;
+  active_total_cost_usd: number | null;
 }
 
 export interface LabModeTotals {
