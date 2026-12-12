@@ -1,6 +1,7 @@
 """Full 11-minute demo walkthrough E2E test against a live URL (Docker Compose at http://127.0.0.1:8000).
 
-Run with:
+This test resets EX-DEMO and approves test changes. Use only a disposable exercise.
+Set LIVE_FACILITATOR_PASSWORD to the password for that stack before running.
     LIVE_BASE_URL=http://127.0.0.1:8000 uv run --no-project --with httpx --with playwright --with pytest \
       python -m pytest tests/e2e/test_full_walkthrough_e2e.py -v
 """
@@ -13,6 +14,8 @@ from pathlib import Path
 
 import httpx
 import pytest
+
+from .column_change import verify_column_change
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LIVE_BASE_URL = os.environ.get("LIVE_BASE_URL", "").rstrip("/")
@@ -55,17 +58,17 @@ def test_full_11_minute_demo_walkthrough_against_compose(tmp_path: Path):
         or os.environ.get("DEMO_USER_PASSWORD")
         or "demo-pass-2028"
     )
-    sync_tok = os.environ.get("LIVE_TWIN_SYNC_TOKEN") or os.environ.get("TWIN_SYNC_TOKEN") or ""
     with httpx.Client(base_url=LIVE_BASE_URL, timeout=30.0) as client:
         login_res = client.post(
             "/impactweb/api/v1/auth/login",
             json={"email": "facilitator@demo.local", "password": fac_pw},
         )
-        if login_res.status_code == 200:
-            tok = login_res.json()["access_token"]
-            client.post("/impactweb/api/v1/exercises/EX-DEMO/reset", headers={"Authorization": f"Bearer {tok}"})
-            sync_hdrs = {"X-Sync-Token": sync_tok} if sync_tok else {}
-            client.post("/twin/api/v1/sync?exercise_id=EX-DEMO", headers=sync_hdrs)
+        login_res.raise_for_status()
+        facilitator = {"Authorization": f"Bearer {login_res.json()['access_token']}"}
+        client.post("/impactweb/api/v1/exercises/EX-DEMO/reset", headers=facilitator).raise_for_status()
+        client.post("/twin/api/v1/sync?exercise_id=EX-DEMO", headers=facilitator).raise_for_status()
+        rules_only = client.get("/twin/api/v1/clusters").raise_for_status().json()
+        assert len(rules_only["duplicate_pairs"]) == 12
 
     with sync_playwright() as p:
         browser = _launch_chromium(p)
@@ -76,10 +79,11 @@ def test_full_11_minute_demo_walkthrough_against_compose(tmp_path: Path):
 
         # Step 0: Landing page at / plus Walkthrough Guide & Interactive Workbook
         page.goto(f"{LIVE_BASE_URL}/", wait_until="networkidle")
-        page.get_by_role("heading", name="Unit 5A Frozen Work List Demo").wait_for(timeout=10_000)
+        page.get_by_role("heading", name="Unit 5A frozen work list", exact=True).wait_for(timeout=10_000)
         page.screenshot(path=str(shot_dir / "compose-landing.png"))
 
-        page.get_by_role("link", name="System Walkthrough Guide", exact=False).click()
+        primary = page.get_by_role("navigation", name="Primary links")
+        primary.get_by_role("link", name="Walkthrough", exact=True).click()
         page.get_by_role("heading", name="System Walkthrough Guide").wait_for(timeout=10_000)
         page.locator('button.pill[data-filter="preview"]').click()
         assert page.locator("tr[data-status='preview']:not(.is-hidden)").count() >= 1
@@ -105,7 +109,7 @@ def test_full_11_minute_demo_walkthrough_against_compose(tmp_path: Path):
         page.goto(f"{LIVE_BASE_URL}/", wait_until="networkidle")
 
         # Step 1: IMPACT Web at /impactweb/
-        page.get_by_role("link", name="IMPACT Web", exact=False).click()
+        primary.get_by_role("link", name="IMPACT Web", exact=True).click()
         page.get_by_text("Work requests (200)").wait_for(timeout=15_000)
         assert page.get_by_text("system of record for TAR-5A-2028", exact=False).is_visible()
 
@@ -139,7 +143,7 @@ def test_full_11_minute_demo_walkthrough_against_compose(tmp_path: Path):
         # Step 4 & 5: Clusters, Duplicates, Cut Line
         page.get_by_role("tab", name="Clusters & cut line").click()
         pairs = httpx.get(LIVE_BASE_URL + "/twin" + "/api/v1/clusters", timeout=15).json()["duplicate_pairs"]
-        assert len(pairs) == 12  # The reset above uses the default rules-only sync.
+        assert len(pairs) == 13  # Opening the Twin applies recorded proposals to the rules-only sync.
         page.get_by_role("tab", name=f"Duplicate pairs ({len(pairs)})").click()
         page.get_by_text("DUP-01", exact=False).wait_for(timeout=10_000)
 
@@ -178,21 +182,25 @@ def test_full_11_minute_demo_walkthrough_against_compose(tmp_path: Path):
                 )
                 assert twin_cli.post("/api/v1/sync?exercise_id=EX-DEMO&use_ai=true").status_code == 200
 
-            run_late_scope_simulation(
+            sim = run_late_scope_simulation(
                 impactweb_client=iw_cli,
                 twin_client=twin_cli,
                 scenario_dir=REPO_ROOT / "data" / "scenario",
                 exercise_id="EX-DEMO",
             )
 
+            assert sim["adds_approved"] == 18 and sim["deletes_approved"] == 6 and sim["rejected"] == 5
+
         # Step 7 & 8: Baseline & KPIs, Value Panel, C-5101 N3 Write-Through
         page.get_by_role("tab", name="Baseline & KPIs").click()
         page.get_by_role("button", name="Sync now").click()
-        page.locator("[data-testid='growth-hours-value']", has_text="+4,").wait_for(timeout=15_000)
+        page.locator("[data-testid='growth-hours-value']", has_text="+4,020 hrs").wait_for(timeout=15_000)
         page.get_by_text("Unvalidated assumption", exact=False).first.wait_for(timeout=10_000)
         assert page.get_by_text("$1.13M").is_visible()
         page.screenshot(path=str(shot_dir / "compose-twin-kpis.png"))
 
+        verify_column_change(page, f"{LIVE_BASE_URL}/impactweb", shot_dir)
+        page.screenshot(path=str(shot_dir / "compose-column-approved.png"))
         browser.close()
 
     assert not console_errors, f"Console errors: {console_errors}"

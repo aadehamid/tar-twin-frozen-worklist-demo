@@ -12,6 +12,8 @@ from pathlib import Path
 import httpx
 import pytest
 
+from .column_change import verify_column_change
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 IW_BACKEND_DIR = REPO_ROOT / "apps" / "impactweb" / "backend"
 TWIN_BACKEND_DIR = REPO_ROOT / "apps" / "twin" / "backend"
@@ -313,49 +315,14 @@ def test_twin_phase6_baseline_kpis_and_writethrough_step7(tmp_path: Path):
             page.get_by_role("tab", name="Baseline & KPIs").click()
             page.get_by_role("heading", name="Baseline, KPIs, and value").wait_for(timeout=10_000)
             growth_before = page.locator("[data-testid='growth-hours-value']").text_content()
-            assert growth_before and "+4," in growth_before
+            assert growth_before == "+4,020 hrs"
             assert page.get_by_text("Unvalidated assumption", exact=False).first.is_visible()
             assert page.get_by_text("$1.13M").is_visible()
             assert page.get_by_text("4.1 Work packages").is_visible()
             assert page.get_by_text("4.2 Execution plan and logistics").is_visible()
             page.screenshot(path=str(screenshot_dir / "twin-baseline-kpis.png"))
 
-            # Walkthrough step 7: Click C-5101 on Plot Plan -> Raise change request -> submit N3 from Twin
-            page.get_by_role("tab", name="Plot plan").click()
-            page.locator("svg[aria-label='Unit 5A 2D plot plan'] g[data-tag='C-5101']").click()
-            page.get_by_role("button", name="Raise change request").click()
-            dlg = page.get_by_role("dialog", name="Raise change request for C-5101")
-            dlg.wait_for(timeout=10_000)
-            dlg.get_by_text("ENV-510-06", exact=False).first.wait_for(timeout=10_000)
-            dlg.get_by_role("button", name="Sign in as J. Planner").click()
-            page.screenshot(path=str(screenshot_dir / "twin-raise-cr-modal.png"))
-            dlg.get_by_role("button", name="Submit to IMPACT Web").click()
-            dlg.get_by_text("raised_via = twin", exact=False).wait_for(timeout=10_000)
-            dlg.get_by_role("button", name="Done").click()
-
-            # Approve the twin-raised CR in IMPACT Web as TA manager, then Sync now in Twin UI
-            with httpx.Client(base_url=iw_url, timeout=20.0) as iw_cli:
-                ta_tok = iw_cli.post(
-                    "/api/v1/auth/login", json={"email": "ta.manager@demo.local", "password": "demo-pass-2028"}
-                ).json()["access_token"]
-                ta_hdr = {"Authorization": f"Bearer {ta_tok}"}
-                crs = iw_cli.get("/api/v1/change-requests?exercise_id=EX-DEMO", headers=ta_hdr).json()
-                twin_crs = [c for c in crs if c["raised_via"] == "twin" and c["status"] == "pending"]
-                assert len(twin_crs) == 1
-                assert twin_crs[0]["raised_by_name"] == "J. Planner"
-                assert (
-                    iw_cli.post(
-                        f"/api/v1/change-requests/{twin_crs[0]['id']}/decide?exercise_id=EX-DEMO",
-                        json={"decision": "approved", "reason": "Shared column window approved"},
-                        headers=ta_hdr,
-                    ).status_code
-                    == 200
-                )
-
-            page.get_by_role("tab", name="Baseline & KPIs").click()
-            page.get_by_role("button", name="Sync now").click()
-            page.locator("[data-testid='growth-hours-value']", has_text="+4,160 hrs").wait_for(timeout=10_000)
-            assert page.get_by_text("Raised from twin", exact=False).first.is_visible()
+            verify_column_change(page, iw_url, screenshot_dir)
 
             # Turn write-through OFF and verify read-only copyable fallback in Twin modal
             with httpx.Client(base_url=iw_url, timeout=20.0) as iw_cli:
