@@ -194,6 +194,14 @@ can have received the batch before the person joined it. An active denial
 takes precedence. The Twin uses the issuer's policy verbatim and pins the
 manifest. Change this interpretation only if PPC changes the contract.
 
+### D23 implementation note on planning questions and schedule scenarios
+
+On December 12, 2026, Hamid [asked for free-form turnaround questions and for PPC to supply dependencies and crews](answers/2026-12-12-turnaround-questions.md). These are the implementation choices for this run.
+
+- PPC owns the planning assumptions. [PPC PR 156](https://github.com/aadehamid/pearland-petroleum-corporation/pull/156) supplies `U5A-NET-01` separately from the sealed v2 issue and the 3D bay. The source is [`abf72ba`](https://github.com/aadehamid/pearland-petroleum-corporation/tree/abf72ba60df4fecc6b3ab00a7cac6e0d6a885233/generators). The Twin copies the publisher's `unit5a_cpm.py` and `unit5a_network_access.py` verbatim. The SHA-256 of `data/upstream/unit5a-network.json` is `aa78c2508db1545fe00763a0f69abe2e3cfee2bcbf0ae0126e993930b11fbd0f`.
+- Recalculate start delays only against the matching schedule, working shifts and grant. Three jobs overlap the planned sweep. Keep the original holds in every trial pending Operations review. Show the difference between the issued float and the network calculation. Do not infer an outage change from a list of scope cuts.
+- The external models may classify a question, select sourced statements or propose a limited read. Keep the calculation, current permissions, evidence and open questions in the Twin. Store follow-up context briefly in memory, tied to the reader, role, exercise and selection. The assistant never changes a work list, permit or sign-off.
+
 ## D24. Operator runbook on a shared website
 
 - **Decided on 2026-12-12.** Only the signed-in owner and individual readers the owner grants access may open the runbook through the website. A shared link, a workshop role and an administrator role each give no such access. In his [instructions](answers/2026-12-12-operator-access.md), Hamid wrote "unless i give them operator runbook access".

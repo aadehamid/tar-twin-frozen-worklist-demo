@@ -8,7 +8,7 @@ Open the Digital Twin from the home page. Use the original EX-DEMO list on April
 
 In **Shift**, move from 24 to 25 and open **3D bay**. The schedule counts planned crew only on their assigned shifts. The area review stays open. In **Work pack** select E-5101B. Compare the proposed match for WR-5A-0147 with the inspection method and material need date. Try T-3 to see what was available earlier. The [presenter route](docs/walkthrough.md) explains the evidence, limitations and decisions.
 
-Open **Ask the Twin** under the equipment name to question the selected scope, shift or work pack. Try “Which jobs still need the scaffold?” and **Show sources**. Use **Brief the turnaround manager** to review all three together. The budget calculation leaves the issued schedule unchanged.
+Open **Ask the Twin** under the equipment name to question the selected scope, shift or work pack. Try “Which jobs still need the scaffold?” and **Show sources**. Use **Brief the turnaround manager** to review all three together. To test the schedule, open **Shift**, expand **Crews and dependencies** and ask “What if ACT-5A-140 slips by 2 shifts?” Compare it with the same delay to ACT-5A-100. One runs past a permit. The other also moves handback. Neither trial edits the issued plan.
 
 PPC publishes the planning data and optional exchanger study. The Twin verifies their separate access receipts. The browser loads the model on demand, with a matching elevation for WebGL fallback. Live readers need the activity calendar for a shift-specific forecast. A compact schedule lacking this assignment cannot support the forecast. The bay is available only for the pinned offline issue and supplies no clearance or release.
 
@@ -66,7 +66,9 @@ Planner role where authorized. If a role cannot read the register, repair
 coverage remains unverified and the review gate stays closed. Without the
 calendar, purchase order timing is unknown.
 
-To check the four views against the parent reader offline, run
+The [PPC planning supplement](https://github.com/aadehamid/pearland-petroleum-corporation/pull/156) adds 41 dependencies and 57 planning crews across 26 activities. Its issue is `U5A-NET-01`. The Twin verifies the issue, grants, date, baseline, activity calendar and staffing before using it. The offline copy and the signed PPC Python reader support this supplement. A base-only HTTP reader continues to supply its original views. The Twin withholds additional schedule analysis when that reader cannot provide the supplement.
+
+To check the four views and the planning supplement against the parent reader offline, run
 `python scripts/check_planning_parity.py --ppc-root /path/to/pearland-petroleum-corporation`
 with the Twin backend dependencies and the matching PPC checkout. The check
 generates temporary test credentials in memory and sends no network traffic.
@@ -209,11 +211,17 @@ See [docs/hosting.md](docs/hosting.md) for the 4 GB exe.dev VM layout, security 
 
 Open `?view=plot&ask=1` on the Twin to start with a local answer. **Ask** and the suggested questions use local rules. In an open demo, sign in as an administrator to use **Ask with AI**. In a private exercise, sign in as a member. Enable external AI in the exercise and configure the relevant models first. Replace the default administrator password before enabling paid access.
 
-**Ask with AI** sends the question and current view to the decision model, which selects a supported topic. The Twin reads the dated evidence and calculates the figures. The explanation model can select and order statements by ID. It receives the question and candidate statements. The Twin checks every ID, keeps warnings visible and labels live, cached and local answers. A missing model or an invalid answer leaves the local checks in place. This route cannot approve scope, issue a permit or release work.
+Start with “How many active work requests are there by area?” Follow with “How many direct hours there?” and “Show the top 3 jobs there by hours”. The answer identifies the matching population, the calculation and the records. It counts all matching records before limiting the table. Shared setup charges stay separate from direct hours. Choose **Start over** for a fresh question. The browser keeps up to four earlier exchanges while the selection stays the same.
+
+**Ask with AI** sends the question and view to the decision model. The second model can select statements by ID for a brief or propose up to five reads for an analysis. A brief sends the question and candidate facts. An analysis sends the question, permitted field and tool names, relevant selection, proposed filters and a short description of the previous analysis when applicable. The Twin validates the proposal, calculates the answer against the authorized records and attaches the sources. The planning route accepts no generated database queries. It cannot approve scope, issue a permit or release work.
+
+A start delay follows the scheduled working shifts and the published dependencies to handback. The answer distinguishes the activity float printed in the plan from the float calculated from the network. Crew demand can exceed a daily trade limit. Only ACT-5A-080 has an issued production rule for changing crew strength. Other staffing trials can compare hours when you supply the assumptions. An open review remains open even if a trial moves the work. Lost margin is conditional on the actual outage changing. A work list cut alone cannot establish that change.
 
 Use only synthetic Pearland data in questions. Before a live model lookup, the Twin checks typed text with the IMPACT Web filter. It rejects known company and refinery names, personal ID patterns and out-of-scope equipment tags. If the check fails, the Twin sends nothing to the model. The filter cannot recognize every kind of private information.
 
-For live explanations the chat endpoint must accept `reasoning.effort` set to `none` and a strict JSON schema with an array of statement IDs at the top level. If the provider rejects either setting or returns prose, the Twin shows **Local fallback** and keeps the cited facts.
+The chat endpoint must accept `reasoning.effort` set to `none` and a strict JSON schema for statement IDs or a read plan. The Twin labels live, cached and local responses. A rejected proposal falls back to the local interpretation when one exists. The Twin reports missing evidence when it cannot support the answer.
+
+For `POST /api/v1/planning/answer`, pass `"turn": ""` with the first typed question and send the returned opaque turn ID with a follow-up. The server holds up to 256 short-lived analysis contexts in memory for 20 minutes. A change of user, role, selection or plan invalidates the context. An omitted turn retains the original brief interface.
 
 ### Optional native decisions
 
