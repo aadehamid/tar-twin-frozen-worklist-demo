@@ -2330,7 +2330,10 @@ def create_app(
             if body.version != wr.version:
                 raise HTTPException(
                     status_code=409,
-                    detail=f"Stale version {body.version}; current version is {wr.version}",
+                    detail=(
+                        f"Version {wr.version} is current. Your changes to version {body.version} "
+                        "were not saved. Copy your edits before reloading."
+                    ),
                 )
 
             if body.title is not None:

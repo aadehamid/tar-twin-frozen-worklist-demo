@@ -64,6 +64,54 @@ def _launch_chromium(p):
 
 
 @pytest.mark.skipif(not (FRONTEND_DIST / "index.html").exists(), reason="Built IMPACT Web frontend not present")
+def test_request_shows_only_recorded_twin_references(tmp_path, monkeypatch):
+    from playwright.sync_api import expect, sync_playwright
+
+    monkeypatch.setenv("TWIN_RAISE_TOKEN", "test-reference-writer")
+    server, thread, base = _start_server(tmp_path)
+    try:
+        with sync_playwright() as pw:
+            browser = _launch_chromium(pw)
+            page = browser.new_page(viewport={"width": 320, "height": 640})
+            login = page.request.post(f"{base}/api/v1/auth/login", data={
+                "email": "j.planner@demo.local", "password": "demo-pass-2028",
+            })
+            assert login.ok
+            # Use the issued E-5101B revision and a scheduled activity on the same equipment.
+            pack, activity = "WP-5A-E5101B-REV1", "ACT-5A-140"
+            for version, (wp, task) in enumerate([("", ""), (pack, ""), (pack, activity), ("", activity)]):
+                if version:
+                    write = page.request.post(
+                        f"{base}/api/v1/twin/writeback", headers={"Authorization": "Bearer test-reference-writer"},
+                        data={
+                            "request_id": "WR-5A-0147", "expected_version": 1, "expected_epoch": 1,
+                            "expected_metadata_version": version - 1, "verified_tag": "E-5101B",
+                            "disposition": "needs_review", "on_behalf_of": login.json()["user"]["id"],
+                            "work_package_id": wp, "schedule_activity_id": task,
+                            "rationale": "Record the available references for inspection review",
+                        },
+                    )
+                    assert write.ok, write.text()
+                page.goto(base)
+                page.get_by_role("button", name="Work requests (200)").click()
+                page.get_by_label("Search work requests").fill("WR-5A-0147")
+                page.get_by_role("button", name="WR-5A-0147", exact=True).click()
+                drawer = page.get_by_role("dialog", name="Work request WR-5A-0147")
+                expect(drawer).to_be_visible()
+                text = drawer.inner_text()
+                assert "null" not in text and "schema slots" not in text
+                assert "Saving creates a new version." in text
+                for label, value, present in [("Work package", pack, bool(wp)), ("Schedule activity", activity, bool(task))]:
+                    assert (label in text) == present
+                    assert (value in text) == present
+                assert drawer.locator(".drawer-body").evaluate("el => el.scrollWidth <= el.clientWidth")
+            browser.close()
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5)
+
+
+@pytest.mark.skipif(not (FRONTEND_DIST / "index.html").exists(), reason="Built IMPACT Web frontend not present")
 def test_open_request_and_return_by_keyboard(tmp_path):
     from playwright.sync_api import expect, sync_playwright
 

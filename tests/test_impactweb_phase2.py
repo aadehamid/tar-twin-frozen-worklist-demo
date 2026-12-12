@@ -112,6 +112,10 @@ def test_permissions_optimistic_locking_and_stale_decisions(tmp_path: Path):
         headers=fixed_hdr,
     )
     assert r_stale.status_code == 409
+    assert r_stale.json()["detail"] == (
+        "Version 2 is current. Your changes to version 1 were not saved. "
+        "Copy your edits before reloading."
+    )
 
     # DRB member can record recommendation, NOT final decision
     r_rec = client.post(
