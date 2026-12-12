@@ -63,7 +63,7 @@ generates temporary test credentials in memory and sends no network traffic.
 
 ## Running the demo with one command
 
-For complete step-by-step instructions across macOS, Windows PowerShell (WSL2), Cloudflare tunnels, access control, pre-demo checks, backups, and troubleshooting, open the [operator runbook (Markdown)](docs/runbook.md) or the standalone [interactive HTML runbook](docs/runbook.html) (also served at `/runbook.html`).
+For complete step-by-step instructions across macOS, Windows PowerShell (WSL2), Cloudflare tunnels, access control, pre-demo checks, backups, and troubleshooting, open the [operator runbook (Markdown)](docs/runbook.md) or the standalone [interactive HTML runbook](docs/runbook.html). On the running site use [operator sign-in](docs/hosting.md#operator-access) at `/operator`.
 
 For user-facing walkthroughs and hands-on role labs, open the [System Walkthrough Guide](docs/walkthrough.md) (`/walkthrough.html`) and the [Day-in-the-Life Interactive Workbook](docs/workbook.md) (`/workbook.html`), both linked directly from the landing page (`/`). For the industry research value case, post-workshop evolution roadmap, and instructions for revisiting the permanent `v1.0-workshop-baseline` tag, read [Going beyond the workshop](docs/beyond-workshop-value.md).
 

@@ -65,6 +65,7 @@ services:
       EDGE_AUTH_SECRET: ${EDGE_AUTH_SECRET:-local-dev-edge-secret-change-me}
       TWIN_SYNC_TOKEN: ${TWIN_SYNC_TOKEN:-local-dev-twin-sync-token}
       TWIN_RAISE_TOKEN: ${TWIN_RAISE_TOKEN:-local-dev-twin-raise-token}
+      RUNBOOK_OWNER_EMAIL: ${RUNBOOK_OWNER_EMAIL:-}
       FACILITATOR_EMAILS: ${FACILITATOR_EMAILS:-facilitator@demo.local}
       FACILITATOR_PASSWORD: ${FACILITATOR_PASSWORD:-}
     healthcheck:
@@ -139,7 +140,6 @@ services:
       - ./deploy/caddy/assets:/srv/landing/assets:ro
       - ./docs/walkthrough.html:/srv/landing/walkthrough.html:ro
       - ./docs/workbook.html:/srv/landing/workbook.html:ro
-      - ./docs/runbook.html:/srv/landing/runbook.html:ro
     mem_limit: 128m
 
 secrets:

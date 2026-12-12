@@ -193,3 +193,9 @@ and effective grant for that role at the selected observation time. The role
 can have received the batch before the person joined it. An active denial
 takes precedence. The Twin uses the issuer's policy verbatim and pins the
 manifest. Change this interpretation only if PPC changes the contract.
+
+## D24. Operator runbook on a shared website
+
+- **Decided on 2026-12-12.** Only the signed-in owner and individual readers the owner grants access may open the runbook through the website. A shared link, a workshop role and an administrator role each give no such access. In his [instructions](answers/2026-12-12-operator-access.md), Hamid wrote "unless i give them operator runbook access".
+- **Why.** The edge used to serve the file directly. Both applications also had a copy. Hiding links leaves those paths open.
+- **Implementation.** Use the existing account service and a separate permission for this document. Check that permission on each read. The login method is an implementation choice. No new exercise roles or network access are required. Repository visibility and offline copies are outside this website rule.
