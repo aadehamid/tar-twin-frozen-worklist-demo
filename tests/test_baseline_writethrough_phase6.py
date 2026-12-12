@@ -262,13 +262,21 @@ def test_late_scope_simulation_and_kpis_and_unvalidated_value_panel(tmp_path: Pa
     assert val["measured_in_demo"]["post_freeze_growth_hours"] == expected_net_hours
 
 
-def test_change_prefill_limits_the_example_to_its_column(tmp_path: Path):
+def test_change_prefill_limits_the_example_to_its_column(tmp_path: Path, monkeypatch):
     _, twin = _make_pair(tmp_path)
     assert twin.post("/api/v1/sync?exercise_id=EX-DEMO&use_ai=true").status_code == 200
+    engine = twin.app.state.sync_engine
+    offsets = engine.kpis_summary("EX-DEMO")["one_in_one_out_offsets"][:5]
+
+    def no_summary(*args, **kw):
+        raise AssertionError("A prefill should not load the full KPI dashboard")
+
+    monkeypatch.setattr(engine, "kpis_summary", no_summary)
     for tag in ("E-5101B", "R-5101", "C-5101"):
         response = twin.get("/api/v1/change-requests/prefill", params={"tag": tag, "exercise_id": "EX-DEMO"})
         assert response.status_code == 200
         data = response.json()
+        assert data["one_in_one_out_offsets"] == offsets and offsets
         assert "already_open_job_count" not in data
         assert data["matched_request_count"] >= len(data["matched_requests"])
         assert data["shared_setup_hours_saved"] is None

@@ -40,6 +40,51 @@ class ExerciseSyncState:
         self.match_rate_history: list[dict[str, Any]] = []
         self.last_synced_at: str | None = None
 
+    def active_planning_items(self) -> list[dict[str, Any]]:
+        return [
+            it for it in self.scope_items.values()
+            if it.get("status") not in {"deleted", "rejected", "screened_out", "deferred"}
+        ]
+
+
+def _offset_candidates(active_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Read-only suggestions, using the same eligible work in a change draft and the KPI view."""
+    offset_pool = [
+        it for it in active_items
+        if not it.get("mandatory")
+        and not it.get("critical_path")
+        and not it.get("lookback_temp_repair_id")
+    ]
+    offset_pool.sort(
+        key=lambda it: (
+            0 if not it.get("requires_downtime", True) else (1 if it.get("nii_candidate") else 2),
+            int(it.get("ript_score", 25)),
+            -int(it.get("estimate_hours", 0)),
+            it["request_id"],
+        )
+    )
+    return [
+        {
+            "request_id": it["request_id"],
+            "tag": it.get("resolved_tag") or (it.get("proposal") or {}).get("tag") or it.get("equipment_text"),
+            "title": it["title"],
+            "area": it["area"],
+            "ript_score": int(it["ript_score"]),
+            "estimate_hours": int(it["estimate_hours"]),
+            "estimate_cost_usd": int(it["estimate_cost_usd"]),
+            "rationale": (
+                "Fails Downtime Test (online-executable during normal operation)"
+                if not it.get("requires_downtime", True)
+                else (
+                    "API 580/581 NII deferral candidate (non-intrusive inspection eligible)"
+                    if it.get("nii_candidate")
+                    else f"Low-RIPT discretionary scope (RIPT {it['ript_score']}, non-critical path)"
+                )
+            ),
+        }
+        for it in offset_pool[:8]
+    ]
+
 
 class SyncEngine:
     """One serialized sync per exercise at a time (docs/design.md section 5.2)."""
@@ -1569,10 +1614,7 @@ class SyncEngine:
         duplicate_hours = sum(int(p["overlap_hours"]) for p in clusters["duplicate_pairs"])
 
         # --- Six 3.1 best-practice rollups ---
-        active_items = [
-            it for it in state.scope_items.values()
-            if it.get("status") not in {"deleted", "rejected", "screened_out", "deferred"}
-        ]
+        active_items = state.active_planning_items()
         lpo_econ = self._process_basis.get("lpo_economics") or {}
         ppc_lp_lpo = int(lpo_econ.get("ppc_lp_lpo_usd_per_day", self._scenario_config.get("ppc_lp_lpo_usd_per_day", 1_979_059)))
         workshop_lpo = int(lpo_econ.get("workshop_default_lpo_usd_per_day", self._scenario_config.get("workshop_default_lpo_usd_per_day", 2_000_000)))
@@ -1645,42 +1687,6 @@ class SyncEngine:
             "lpo_usd_per_day": ppc_lp_lpo,
             "items": cp_items,
         }
-
-        offset_pool = [
-            it for it in active_items
-            if not it.get("mandatory")
-            and not it.get("critical_path")
-            and not it.get("lookback_temp_repair_id")
-        ]
-        offset_pool.sort(
-            key=lambda it: (
-                0 if not it.get("requires_downtime", True) else (1 if it.get("nii_candidate") else 2),
-                int(it.get("ript_score", 25)),
-                -int(it.get("estimate_hours", 0)),
-                it["request_id"],
-            )
-        )
-        one_in_one_out_offsets = [
-            {
-                "request_id": it["request_id"],
-                "tag": it.get("resolved_tag") or (it.get("proposal") or {}).get("tag") or it.get("equipment_text"),
-                "title": it["title"],
-                "area": it["area"],
-                "ript_score": int(it["ript_score"]),
-                "estimate_hours": int(it["estimate_hours"]),
-                "estimate_cost_usd": int(it["estimate_cost_usd"]),
-                "rationale": (
-                    "Fails Downtime Test (online-executable during normal operation)"
-                    if not it.get("requires_downtime", True)
-                    else (
-                        "API 580/581 NII deferral candidate (non-intrusive inspection eligible)"
-                        if it.get("nii_candidate")
-                        else f"Low-RIPT discretionary scope (RIPT {it['ript_score']}, non-critical path)"
-                    )
-                ),
-            }
-            for it in offset_pool[:8]
-        ]
 
         # Enhancement #4: T-18 capital tie-in IFC gate status
         capital_tie_ins = [
@@ -1826,7 +1832,7 @@ class SyncEngine:
             "scope_growth_benchmark": scope_growth_benchmark,
             "rbi_and_nii_summary": rbi_and_nii_summary,
             "critical_path_summary": critical_path_summary,
-            "one_in_one_out_offsets": one_in_one_out_offsets,
+            "one_in_one_out_offsets": _offset_candidates(active_items),
             "capital_tie_ins": capital_tie_ins,
             "cold_eyes_checklist": cold_eyes_checklist,
             "prior_tar_2025_comparison": prior_tar_2025_comparison,
@@ -1917,7 +1923,8 @@ class SyncEngine:
         if eq is None:
             raise KeyError(f"Equipment {tag} not found in Unit 5A plant graph")
 
-        matching_jobs = [it for it in state.scope_items.values() if it.get("resolved_tag") == tag]
+        active_items = state.active_planning_items()
+        matching_jobs = [it for it in active_items if it.get("resolved_tag") == tag]
         clusters = self.clusters_and_duplicates(exercise_id)
         shared_scaffolds = [c["id"] for c in clusters["scaffold_clusters"] if tag in c["equipment_tags"]]
         shared_access = [c["id"] for c in clusters["access_clusters"] if tag in c["equipment_tags"]]
@@ -1934,8 +1941,6 @@ class SyncEngine:
         prefilled_title = example.get("title", f"Post-freeze scope addition on {tag} ({eq['description']})")
         prefilled_reason = f"Workshop assumption only. {example['reason']}" if example else ""
 
-        # Enhancement #3: One-In, One-Out offset suggestions + critical-path LPO check
-        kpis = self.kpis_summary(exercise_id)
         is_critical_path = tag in {"R-5101", "R-5102"} or any(j.get("critical_path") for j in matching_jobs)
         ppc_lp_lpo = int((self._process_basis.get("lpo_economics") or {}).get("ppc_lp_lpo_usd_per_day", 1_979_059))
 
@@ -1956,7 +1961,7 @@ class SyncEngine:
             "setup_hours_assumption": example.get("shared_setup_hours_saved"),
             "is_critical_path": is_critical_path,
             "ppc_lp_lpo_usd_per_day": ppc_lp_lpo,
-            "one_in_one_out_offsets": kpis.get("one_in_one_out_offsets", [])[:5],
+            "one_in_one_out_offsets": _offset_candidates(active_items)[:5],
             "prefilled_title": prefilled_title,
             "prefilled_equipment_text": f"{tag} {eq['description']}",
             "prefilled_reason": prefilled_reason,

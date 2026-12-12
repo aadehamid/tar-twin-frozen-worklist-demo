@@ -271,7 +271,7 @@ Confirmed shared isolation and scaffold bundle for E-5101B work under ENV-510-02
 ### Steps
 1. Confirm **`Twin write-through`** is **ON** (it starts ON by default; Admin in **IMPACT Web** -> **TAR Controls** or `M. Turnaround` via the IMPACT Web top-bar toggle can turn it OFF anytime to demonstrate read-only fallback).
 2. Open Digital Twin as **`J. Planner`** (or `Admin (All actions)`), select **`C-5101`** (Product Stripper, Area `510-G`, `ENV-510-06`) on **Plot plan** (or use **Raise change request (C-5101 N3)** on **Baseline & KPIs**).
-3. Read **One-In, One-Out** suggestions as prompts for review. Only the original column example in EX-DEMO suggests 140 h, $32,900 and zero additional days. In another exercise or on other equipment, enter your own estimates.
+3. Read **One-In, One-Out** suggestions as prompts for review. Only the original column example in EX-DEMO suggests 140 h and $32,900. Enter the schedule impact separately. Use zero only for the sample assumption of no extra days. Other exercises require all three estimates.
 4. Review **Sample 3**. Check the title and equipment. Enter incremental hours, cost and **Schedule impact in days**. Confirm the driver, include the assumptions in your reason and select **Submit to IMPACT Web**.
 5. In **IMPACT Web** open **Change requests** as `M. Turnaround`. Check and approve the pending `CR-5A-*` in the rehearsal. Select **Sync now** in the Twin. Approved growth increases by 140 h. If you started after the scripted +4,020 h run, the total becomes +4,160 h.
 6. Finally, toggle **`Twin write-through`** back to **OFF** and reopen **Raise change request** in the Twin to confirm IMPACT Web refuses delegated raises in read-only mode and offers a copyable text block instead.

@@ -23,6 +23,10 @@ def verify_column_change(page, iw_url: str, screenshot_dir: Path, *, open_demo: 
     if not open_demo:
         dlg.get_by_role("button", name="Sign in as J. Planner").click()
     submit = dlg.get_by_role("button", name="Submit to IMPACT Web")
+    duration = dlg.get_by_label("Schedule impact in days")
+    expect(duration).to_have_value("", timeout=1000)
+    expect(submit).to_be_disabled()
+    duration.fill("0")
     expect(submit).to_be_enabled()
     estimates = dlg.get_by_label("Incremental hours")
     estimates.fill("")
@@ -32,6 +36,7 @@ def verify_column_change(page, iw_url: str, screenshot_dir: Path, *, open_demo: 
     page.screenshot(path=str(screenshot_dir / "twin-raise-cr-modal.png"))
     dlg.get_by_role("button", name="Submit to IMPACT Web").click()
     dlg.get_by_text("raised_via = twin", exact=False).wait_for(timeout=10_000)
+    expect(dlg.get_by_role("link", name="Open IMPACT Web")).to_have_attribute("href", "/impactweb/?exercise=EX-DEMO")
     dlg.get_by_role("button", name="Done").click()
 
     # Approve the twin-raised CR in IMPACT Web as TA manager, then Sync now in Twin UI

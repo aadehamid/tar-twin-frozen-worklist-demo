@@ -2,6 +2,14 @@ import React, { useEffect, useState } from "react";
 import { twinApi } from "../api";
 import type { AuthMember, ChangeRequestPrefill } from "../types";
 
+const wholeNumber = "[0-9]+";
+const integerPattern = new RegExp(`^${wholeNumber}$`);
+
+function parseEstimate(raw: string) {
+  const value = Number(raw);
+  return integerPattern.test(raw) && Number.isSafeInteger(value) ? value : null;
+}
+
 interface RaiseChangeRequestModalProps {
   exerciseId: string;
   tag: string;
@@ -51,7 +59,7 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
         setEquipmentText(res.prefilled_equipment_text);
         setHoursDelta(String(res.default_hours_delta ?? ""));
         setCostDeltaUsd(String(res.default_cost_delta_usd ?? ""));
-        setImpactDays(res.setup_hours_assumption == null ? "" : "0");
+        setImpactDays("");
         setReason(res.prefilled_reason);
         setLoading(false);
       })
@@ -70,15 +78,19 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
   const isPlanner = effRole === "planner" || effRole === "admin_all";
   const writeThroughOn = prefill?.twin_write_through ?? false;
 
+  const impactWeb = `/impactweb/?exercise=${encodeURIComponent(exerciseId)}`;
+  const hours = parseEstimate(hoursDelta);
+  const cost = parseEstimate(costDeltaUsd);
+  const days = impactDays === "" ? null : Number(impactDays);
+  const fields = { title: title.trim(), equipment_text: equipmentText.trim(), reason: reason.trim() };
   const canSubmit = isPlanner && prefill?.frozen && writeThroughOn && !submitting
-    && [hoursDelta, costDeltaUsd].every((s) => /^\d+$/.test(s) && Number.isSafeInteger(Number(s)))
-    && impactDays !== "" && Number.isFinite(Number(impactDays)) && Number(impactDays) >= 0
-    && title.trim().length >= 3 && equipmentText.trim().length > 0 && reason.trim().length >= 3;
+    && hours !== null && cost !== null && days !== null && Number.isFinite(days) && days >= 0
+    && fields.title.length >= 3 && fields.equipment_text.length > 0 && fields.reason.length >= 3;
   const copyableBlock = [
     `Title: ${title}`,
     `Equipment (free text): ${equipmentText}`,
-    hoursDelta && costDeltaUsd
-      ? `Estimate · ${hoursDelta} h · $${Number(costDeltaUsd).toLocaleString()} · ${impactDays} days`
+    hours !== null && cost !== null
+      ? `Workshop estimate · ${hours} h · $${cost.toLocaleString()}. Verify the schedule impact.`
       : "Enter labor, cost and schedule estimates in IMPACT Web.",
     reason || "Explain the reason and attach the supporting evidence.",
   ].join("\n");
@@ -104,18 +116,16 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
           request_id: null,
           change_type: "add",
           mandatory,
-          schedule_impact_days: Number(impactDays),
+          schedule_impact_days: days,
           risk_if_not_done: "Requires review by the decision board.",
-          hours_delta: Number(hoursDelta),
-          cost_delta_usd: Number(costDeltaUsd),
-          title: title.trim(),
-          equipment_text: equipmentText.trim(),
+          hours_delta: hours,
+          cost_delta_usd: cost,
+          ...fields,
           category: "Late Scope",
           driver: prefill.default_driver,
           source_group: prefill.default_source_group,
           area: prefill.area,
           evidence: `Planning links for ${tag} only. Confirm the setup and schedule. Envelopes ${prefill.shared_envelopes.join(", ") || "none"}, scaffolds ${prefill.shared_scaffolds.join(", ") || "none"}.`,
-          reason: reason.trim(),
         },
         token
       );
@@ -155,7 +165,7 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
               {prefill.setup_hours_assumption != null && (
                 <p className="tone-ai">
                   Workshop assumption · {prefill.setup_hours_assumption} h of setup could overlap.
-                  The example assumes no extra outage days. The scheduler must verify both estimates.
+                  Enter the impact in days separately. The scheduler must verify both estimates.
                 </p>
               )}
               {prefill.is_critical_path && (
@@ -213,7 +223,7 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
                   <button type="button" className="btn-primary" onClick={handleCopy}>
                     {copied ? "Copied text" : "Copy prefilled text"}
                   </button>
-                  <a className="header-link" href="/impactweb/">
+                  <a className="header-link" href={impactWeb}>
                     Open IMPACT Web
                   </a>
                 </div>
@@ -226,7 +236,7 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
                   Approve it in IMPACT Web DRB and click Sync now to update scope growth.
                 </div>
                 <div style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end" }}>
-                  <a className="header-link" href="/impactweb/">
+                  <a className="header-link" href={impactWeb}>
                     Open IMPACT Web
                   </a>
                   <button type="button" className="btn-primary" onClick={onClose}>
@@ -276,7 +286,7 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
                       type="text"
                       inputMode="numeric"
                       value={hoursDelta}
-                      required pattern="[0-9]+"
+                      required pattern={wholeNumber}
                       onChange={(e) => setHoursDelta(e.target.value)}
                     />
                   </label>
@@ -286,7 +296,7 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
                       type="text"
                       inputMode="numeric"
                       value={costDeltaUsd}
-                      required pattern="[0-9]+"
+                      required pattern={wholeNumber}
                       onChange={(e) => setCostDeltaUsd(e.target.value)}
                     />
                   </label>

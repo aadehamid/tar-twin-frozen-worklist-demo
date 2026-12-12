@@ -277,7 +277,7 @@
             <div><dt>Labor</dt><dd id="cutline-hours">93,284 h</dd></div>
             <div><dt>Estimate</dt><dd id="cutline-cost">$21,965,120</dd></div>
           </dl>
-          <p role="status" id="cutline-status">$34,880 under budget · 80 below the cut · <strong class="warning">6 crafts over capacity</strong></p>
+          <p role="status" id="cutline-status"><span>$34,880 under budget · 80 below the cut</span> · <strong class="warning">6 crafts over capacity</strong></p>
           <button class="text-link" type="button" id="reset">Reset to $22M</button>
         </div>
       </section>
@@ -397,21 +397,21 @@
     </footer>
     <script type="application/json" id="budget-points">
       {
-        "10": {"jobs": 87, "cost": 15932660, "hours": 68196, "over": 4},
-        "11": {"jobs": 87, "cost": 15932660, "hours": 68196, "over": 4},
-        "12": {"jobs": 87, "cost": 15932660, "hours": 68196, "over": 4},
-        "13": {"jobs": 87, "cost": 15932660, "hours": 68196, "over": 4},
-        "14": {"jobs": 87, "cost": 15932660, "hours": 68196, "over": 4},
-        "15": {"jobs": 87, "cost": 15932660, "hours": 68196, "over": 4},
-        "16": {"jobs": 88, "cost": 15980900, "hours": 68428, "over": 4},
-        "17": {"jobs": 95, "cost": 16994960, "hours": 72720, "over": 5},
-        "18": {"jobs": 101, "cost": 17979420, "hours": 76820, "over": 5},
-        "19": {"jobs": 107, "cost": 18980360, "hours": 81116, "over": 5},
-        "20": {"jobs": 111, "cost": 19984440, "hours": 85196, "over": 6},
-        "21": {"jobs": 119, "cost": 20999900, "hours": 89456, "over": 6},
-        "22": {"jobs": 120, "cost": 21965120, "hours": 93284, "over": 6},
-        "23": {"jobs": 128, "cost": 22960860, "hours": 97524, "over": 6},
-        "24": {"jobs": 137, "cost": 23996280, "hours": 101980, "over": 6}
+        "10": {"jobs": 87, "below": 113, "cost": 15932660, "hours": 68196, "over": 4},
+        "11": {"jobs": 87, "below": 113, "cost": 15932660, "hours": 68196, "over": 4},
+        "12": {"jobs": 87, "below": 113, "cost": 15932660, "hours": 68196, "over": 4},
+        "13": {"jobs": 87, "below": 113, "cost": 15932660, "hours": 68196, "over": 4},
+        "14": {"jobs": 87, "below": 113, "cost": 15932660, "hours": 68196, "over": 4},
+        "15": {"jobs": 87, "below": 113, "cost": 15932660, "hours": 68196, "over": 4},
+        "16": {"jobs": 88, "below": 112, "cost": 15980900, "hours": 68428, "over": 4},
+        "17": {"jobs": 95, "below": 105, "cost": 16994960, "hours": 72720, "over": 5},
+        "18": {"jobs": 101, "below": 99, "cost": 17979420, "hours": 76820, "over": 5},
+        "19": {"jobs": 107, "below": 93, "cost": 18980360, "hours": 81116, "over": 5},
+        "20": {"jobs": 111, "below": 89, "cost": 19984440, "hours": 85196, "over": 6},
+        "21": {"jobs": 119, "below": 81, "cost": 20999900, "hours": 89456, "over": 6},
+        "22": {"jobs": 120, "below": 80, "cost": 21965120, "hours": 93284, "over": 6},
+        "23": {"jobs": 128, "below": 72, "cost": 22960860, "hours": 97524, "over": 6},
+        "24": {"jobs": 137, "below": 63, "cost": 23996280, "hours": 101980, "over": 6}
       }
     </script>
     <script>
@@ -433,21 +433,19 @@
           const limit = Number(slider.value);
           const point = curve[limit];
           const delta = limit * 1000000 - point.cost;
-          const over = document.createElement("strong");
-          over.className = "warning";
-          over.textContent = point.over + " crafts over capacity";
+          document.querySelector("#cutline-status strong").textContent = point.over + " crafts over capacity";
           slider.setAttribute("aria-valuetext", "$" + limit + " million");
           document.getElementById("budget-val").textContent = "$" + limit + "M";
           document.getElementById("cutline-jobs").textContent = point.jobs;
           document.getElementById("cutline-hours").textContent = number.format(point.hours) + " h";
           document.getElementById("cutline-cost").textContent = "$" + number.format(point.cost);
-          document.getElementById("cutline-status").replaceChildren(
-            "$" + number.format(Math.abs(delta)) + (delta < 0 ? " short of mandatory work" : " under budget"),
-            " · " + (200 - point.jobs) + " below the cut · ", over
-          );
+          document.querySelector("#cutline-status span").textContent =
+            "$" + number.format(Math.abs(delta)) + (delta < 0 ? " short of mandatory work" : " under budget")
+            + " · " + point.below + " below the cut";
         }
         slider.addEventListener("input", estimate);
         document.getElementById("reset").addEventListener("click", () => {
+          if (slider.value === slider.defaultValue) return;
           slider.value = slider.defaultValue;
           estimate();
         });

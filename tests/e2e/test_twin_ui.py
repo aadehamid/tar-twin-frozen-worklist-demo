@@ -412,6 +412,7 @@ def test_twin_phase6_baseline_kpis_and_writethrough_step7(tmp_path: Path):
             dlg_off.get_by_role("button", name="Copy prefilled text").click()
             assert "Select and copy" in dlg_off.get_by_role("alert").inner_text()
             assert "Copied text" not in dlg_off.inner_text()
+            assert dlg_off.get_by_role("link", name="Open IMPACT Web").get_attribute("href") == "/impactweb/?exercise=EX-DEMO"
             dlg_off.get_by_role("button", name="Close").click()
 
             browser.close()

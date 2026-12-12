@@ -623,7 +623,8 @@ def test_landing_page_examples_and_cutline_curve_match_backend(tmp_path: Path) -
         d = res.json()
         point = curve[str(millions)]
         assert point == {
-            "jobs": d["above_count"], "cost": d["above_cost_usd"], "hours": d["above_total_hours"],
+            "jobs": d["above_count"], "below": d["below_count"],
+            "cost": d["above_cost_usd"], "hours": d["above_total_hours"],
             "over": sum(b["severity"] == "over_capacity" for b in d["craft_bottlenecks"]),
         }
         assert curve["10"]["cost"] == d["mandatory_cost_usd"]
