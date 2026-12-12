@@ -125,25 +125,9 @@ jobs:
       - name: Verify full offline 5-container flow and Cloudflare Quick Tunnel end-to-end
         run: |
           python3 - <<'PY'
-          import json, os, re, subprocess, tempfile, time, urllib.error, urllib.request
+          import json, os, subprocess, time
           from pathlib import Path
-
-          def req(url, method="GET", payload=None, headers=None, timeout=20.0):
-              data = json.dumps(payload).encode("utf-8") if payload is not None else None
-              hdrs = dict(headers or {})
-              if data is not None:
-                  hdrs["Content-Type"] = "application/json"
-              r = urllib.request.Request(url, data=data, headers=hdrs, method=method)
-              try:
-                  with urllib.request.urlopen(r, timeout=timeout) as resp:
-                      return resp.status, resp.read().decode("utf-8")
-              except urllib.error.HTTPError as exc:
-                  return exc.code, exc.read().decode("utf-8", errors="replace")
-
-          def assert_private_guide(base):
-              assert req(base + "/operator")[0] == 200
-              status, body = req(base + "/runbook.html")
-              assert status in (401, 403) and "<title>Operator runbook" not in body
+          from scripts.windows_native_smoke import check_exchanger_history, check_guest_access, quick_tunnel, request as req
 
           deadline = time.monotonic() + 120
           while time.monotonic() < deadline:
@@ -162,21 +146,14 @@ jobs:
           assert req("http://127.0.0.1:8000/")[0] == 200
           assert req("http://127.0.0.1:8000/walkthrough.html")[0] == 200
           assert req("http://127.0.0.1:8000/workbook.html")[0] == 200
-          assert_private_guide("http://127.0.0.1:8000")
           assert req("http://127.0.0.1:8000/impactweb/")[0] == 200
           assert req("http://127.0.0.1:8000/twin/")[0] == 200
           assert req("http://127.0.0.1:7474/")[0] == 200
 
           # 2. Frictionless local open access + spoofed exe.dev headers stripped by Caddyfile.laptop
-          s_mode, mode_txt = req("http://127.0.0.1:8000/impactweb/api/v1/auth/mode")
-          assert s_mode == 200 and json.loads(mode_txt)["demo_open_access"] is True
-          s_me, me_txt = req(
-              "http://127.0.0.1:8000/impactweb/api/v1/auth/me",
-              headers={"X-ExeDev-Email": "facilitator@demo.local", "X-Edge-Auth": "change-me-local-edge-secret"},
-          )
-          me = json.loads(me_txt)
-          assert s_me == 200 and me["email"] == "j.planner@demo.local" and me["is_admin"] is False
-          assert req("http://127.0.0.1:8000/impactweb/api/v1/admin/activity")[0] == 403
+          check_guest_access("http://127.0.0.1:8000", edge=True, headers={
+              "X-ExeDev-Email": "facilitator@demo.local", "X-Edge-Auth": "change-me-local-edge-secret",
+          })
 
           # 3. Write-through default ON + live Neo4j sync + bundle validation + Pilot Measures + effort and cost context
           s_ex, ex_txt = req("http://127.0.0.1:8000/impactweb/api/v1/exercises/EX-DEMO")
@@ -207,7 +184,6 @@ jobs:
           assert kpi["confirmed_shared_hours_saved"] == int(first["shared_hours"])
 
           s_ctx, ctx_txt = req("http://127.0.0.1:8000/twin/api/v1/plant/equipment/E-5101B/context?exercise_id=EX-DEMO")
-          from scripts.windows_native_smoke import check_exchanger_history
           assert s_ctx == 200
           check_exchanger_history(json.loads(ctx_txt))
           s_docs, docs_txt = req("http://127.0.0.1:8000/twin/api/v1/documents")
@@ -225,78 +201,15 @@ jobs:
 
           # 5. Ephemeral Cloudflare Quick Tunnel end-to-end test against Caddy :8000
           cf_bin = str(Path(os.environ["RUNNER_TEMP"]) / "cloudflared")
-          with tempfile.TemporaryDirectory(prefix="cf_compose_") as td:
-              url_re = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
-              last_cf_err = ""
-              tunnel_ok = False
-              for attempt in range(1, 4):
-                  cf_log = Path(td) / f"cloudflared-{attempt}.log"
-                  with cf_log.open("wb") as cf_fh:
-                      cf_proc = subprocess.Popen(
-                          [cf_bin, "tunnel", "--no-autoupdate", "--protocol", "http2", "--url", "http://127.0.0.1:8000"],
-                          stdout=cf_fh,
-                          stderr=subprocess.STDOUT,
-                      )
-                      try:
-                          tunnel_url = None
-                          t_deadline = time.monotonic() + 45
-                          exited_early = False
-                          while time.monotonic() < t_deadline:
-                              if cf_proc.poll() is not None:
-                                  exited_early = True
-                                  break
-                              m = url_re.search(cf_log.read_text(encoding="utf-8", errors="replace"))
-                              if m:
-                                  tunnel_url = m.group(0)
-                                  break
-                              time.sleep(0.5)
-                          if exited_early or not tunnel_url:
-                              log_tail = "\n".join(
-                                  cf_log.read_text(encoding="utf-8", errors="replace").splitlines()[-15:]
-                              )
-                              last_cf_err = f"attempt {attempt} rc={cf_proc.poll()} log:\n{log_tail}"
-                              print(f"[warn] cloudflared {last_cf_err}")
-                              time.sleep(5 * attempt)
-                              continue
-                          print(f"[ok] Ephemeral Cloudflare Quick Tunnel URL: {tunnel_url}")
-
-                          prop_deadline = time.monotonic() + 45
-                          last_err = ""
-                          while time.monotonic() < prop_deadline:
-                              try:
-                                  code, _ = req(f"{tunnel_url}/", timeout=10.0)
-                                  if code == 200:
-                                      break
-                                  last_err = f"HTTP {code}"
-                              except Exception as exc:
-                                  last_err = str(exc)
-                              time.sleep(2.0)
-                          else:
-                              raise TimeoutError(f"Cloudflare Quick Tunnel did not become reachable: {last_err}")
-
-                          assert req(f"{tunnel_url}/walkthrough.html")[0] == 200
-                          assert req(f"{tunnel_url}/workbook.html")[0] == 200
-                          assert_private_guide(tunnel_url)
-                          assert req(f"{tunnel_url}/impactweb/")[0] == 200
-                          assert req(f"{tunnel_url}/twin/")[0] == 200
-                          s_rm, rm_txt = req(f"{tunnel_url}/impactweb/api/v1/auth/me")
-                          rm = json.loads(rm_txt)
-                          assert s_rm == 200 and rm["email"] == "j.planner@demo.local" and rm["is_admin"] is False
-                          assert req(f"{tunnel_url}/impactweb/api/v1/admin/activity")[0] == 403
-                          s_rk, rk_txt = req(f"{tunnel_url}/twin/api/v1/kpis?exercise_id=EX-DEMO")
-                          assert s_rk == 200 and json.loads(rk_txt)["confirmed_shared_hours_saved"] == int(first["shared_hours"])
-                          print("CLOUDFLARE_QUICK_TUNNEL_5CONTAINER_PASSED")
-                          tunnel_ok = True
-                          break
-                      finally:
-                          if cf_proc.poll() is None:
-                              cf_proc.terminate()
-                              try:
-                                  cf_proc.wait(timeout=10)
-                              except subprocess.TimeoutExpired:
-                                  cf_proc.kill()
-              if not tunnel_ok:
-                  raise RuntimeError(f"cloudflared failed after 3 attempts: {last_cf_err}")
+          with quick_tunnel(cf_bin, "http://127.0.0.1:8000") as tunnel_url:
+              check_guest_access(tunnel_url, edge=True)
+              assert req(f"{tunnel_url}/walkthrough.html")[0] == 200
+              assert req(f"{tunnel_url}/workbook.html")[0] == 200
+              assert req(f"{tunnel_url}/impactweb/")[0] == 200
+              assert req(f"{tunnel_url}/twin/")[0] == 200
+              s_rk, rk_txt = req(f"{tunnel_url}/twin/api/v1/kpis?exercise_id=EX-DEMO")
+              assert s_rk == 200 and json.loads(rk_txt)["confirmed_shared_hours_saved"] == int(first["shared_hours"])
+              print("CLOUDFLARE_QUICK_TUNNEL_5CONTAINER_PASSED")
 
           print("FULL_LAPTOP_COMPOSE_SMOKE_PASSED")
           PY
