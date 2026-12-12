@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "apps" / "impactweb" / "backend"))
 
 from impactweb.app import create_app
@@ -226,7 +227,12 @@ def test_sharing_checks_reject_an_exposed_guide_and_missing_login(stack, monkeyp
         smoke.check_guest_access(origin, edge=edge)
         for route, code, body in [
             (BOOK, 200, "welcome"), (BOOK, 401, PRIVATE_MARKER), (BOOK, 404, ""),
-            ("/operator", 200, PRIVATE_MARKER), ("/operator", 200, "home"), ("/operator", 404, ""),
+            ("/operator", 200, "<title>Operator access</title>" + PRIVATE_MARKER),
+            ("/operator", 200, "home"), ("/operator", 404, ""),
+            ("/api/v1/auth/mode", 200, '{"auth_mode":"local","demo_open_access":false}'),
+            ("/api/v1/auth/mode", 200, '{"auth_mode":"sso","demo_open_access":true}'),
+            ("/api/v1/auth/me", 200, '{"email":"j.planner@demo.local","is_admin":true}'),
+            ("/api/v1/auth/me", 200, '{"email":"viewer@example.test","is_admin":false}'),
             ("/api/v1/admin/activity", 200, "{}"),
         ]:
             def changed(url, **kwargs):
