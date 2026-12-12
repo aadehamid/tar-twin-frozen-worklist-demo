@@ -1,6 +1,6 @@
 # Unit 5A overnight review and implementation, 2026-12-11
 
-The date uses America/Chicago. The quotations below preserve the owner's wording.
+The date uses America/Chicago. The owner instructions and reply preserve the owner's wording. The agent wrote the question, options and brief.
 
 ## Owner instructions
 
