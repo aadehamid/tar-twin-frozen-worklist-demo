@@ -7,6 +7,7 @@ import re
 from twin.analyst_query import ADDITIVE, InvalidRead, Plan, Read, condition
 from twin.analyst_scenarios import TRADE, normalized
 from twin.analyst_sources import FIELDS
+from twin.analyst_selection import intake_filters, separate_selection, require_resolved
 
 TOOLS = {
     "asset": "one equipment brief across plant, work, schedule, supplies and prior actuals",
@@ -247,68 +248,21 @@ def _thresholds(text, fields):
     return clauses
 
 
-# A negative word belongs to one qualifier. "Not mandatory but needs downtime"
-# must not reverse both predicates. Reject any remaining unparsed exclusion.
-_NEGATIVE = r"(?:not|no|without|lacks?|lacking|don['’]t|doesn['’]t|isn['’]t|aren['’]t|except|exclud(?:e|es|ing))"
-_PREFIX = rf"\b({_NEGATIVE} (?:(?:have|been|need|require|in|on|the|a|an|area) )*|non[- ]?)?"
-
-
-def _intake_filters(text, fields):
-    clauses = []
-
-    def apply(pattern, key, yes, no):
-        def add(match):
-            if key not in fields:
-                raise InvalidRead
-            clauses.append(f"{key}={no if match[1] else yes}")
-            return " "
-        return re.sub(_PREFIX + rf"(?:{pattern})\b", add, text)
-
-    text = apply("mandatory", "mandatory", "yes", "no")
-    text = apply("discretionary|optional", "mandatory", "no", "yes")
-    text = apply("downtime|shutdown", "downtime", "yes", "no")
-    text = apply("critical", "critical", "yes", "no")
-    text = apply("proposed match(?:es)?|proposals?", "proposed", "yes", "no")
-    text = apply("unresolved|needs? review|unconfirmed|unmatched", "match", "needs_review", "accepted")
-    text = apply("confirmed (?:equipment|tags?|match(?:es)?)|matched", "match", "accepted", "needs_review")
-
-    def value(match):
-        if match["area"]:
-            key, label = "area", match["area"].upper()
-        else:
-            key, label = "risk", (match["before"] or match["after"]).replace(" ", "-").title()
-        if key not in fields:
-            raise InvalidRead
-        clauses.append(key + ("!=" if match[1] else "=") + label)
-        return " "
-
-    tier = r"medium[- ]high|high|medium|low"
-    text = re.sub(_PREFIX + rf"(?:(?P<area>510-[a-z])|(?P<before>{tier})[- ]risk|risk (?:of )?(?P<after>{tier}))\b", value, text)
-    if re.search(rf"\b(?:{_NEGATIVE}|or)\b", re.sub(r"\bno (?:more|less) than\b", "", text)):
-        raise InvalidRead
-    group = r"(fixed equipment|inspection|operations|rotating|projects|instrumentation)"
-    found = re.search(rf"\b{group} (?:work )?requests?\b|\b(?:from|through|submitted by) {group}\b", text)
-    if found:
-        if "group" not in fields:
-            raise InvalidRead
-        clauses.append("group=" + (found[1] or found[2]).replace(" ", "_"))
-    if re.search(r"\bwhich (?:equipment|tags?|assets?) (?:has|have) the (?:most|largest|biggest)\b", text):
-        if "match" in fields:
-            clauses.append("match=accepted")
-    return clauses
-
-
 def _filters(text, source, tag, q):
     fields = FIELDS[source].split()
     where = _thresholds(text, fields)
     if source in {"work", "labor"}:
-        where.extend(_intake_filters(text, fields))
+        where.extend(intake_filters(text, fields))
+    elif source in {"activities", "coverage"}:
+        selection, rest = separate_selection(text)
+        require_resolved(re.sub(r"\bno (?:listed )?float\b", "", rest))
+        where.extend(selection.clauses(fields))
     if tag and "tag" in fields:
         where.append(f"{'origin' if source == 'connections' else 'tag'}={tag}")
     for field_name, pattern in (("area", r"\b510-[a-z]\b"), ("request", r"\bwr-5a-\d+\b"),
                                 ("activity", r"\bact-5a-\d+\b")):
         match = re.search(pattern, text)
-        if field_name == "area" and source in {"work", "labor"}:
+        if field_name == "area" and source in {"work", "labor", "activities", "coverage"}:
             continue
         if match and field_name in fields:
             where.append(f"{field_name}={match[0].upper()}")
@@ -325,8 +279,6 @@ def _filters(text, source, tag, q):
             where.append(f"shift={q.shift}")
     if "day" in fields and (day := re.search(r"\bday\s*#?\s*(\d+)\b", text)):
         where.append("day=" + day[1])
-    if source != "work" and "critical" in fields and "critical" in text:
-        where.append("critical=no" if re.search(r"\b(?:non[- ]?|not )critical\b", text) else "critical=yes")
     if source == "setups" and "scaffold" in text:
         where.append("kind=scaffold")
     elif source == "permits":
@@ -382,6 +334,20 @@ def _follow_up(text):
     return previous, group
 
 
+def _selection(q, text, source, tag, last):
+    """Only the server determines which records qualify, even on a model-only table choice."""
+    filters = _filters(text, source, tag, q)
+    reuse, leading_group = _follow_up(text)
+    prior = last.plan.reads[-1] if reuse and last.plan else None
+    previous = prior if prior and prior.source == source else None
+    if previous:
+        specified = {condition(f)[0] for f in filters}
+        filters += [f for f in previous.where if condition(f)[0] not in specified]
+        if leading_group and last.focus and condition(last.focus)[0] not in specified:
+            filters.append(last.focus)
+    return list(dict.fromkeys(filters)), previous
+
+
 def propose_local(q, last: Context, tag: str | None):
     text = normalized(q.question)
     parts = re.split(r"\s+(?:and|then)\s+(?=(?:count|sum|list|rank|show|how many|how much|group)\b)", text)
@@ -395,8 +361,7 @@ def propose_local(q, last: Context, tag: str | None):
     if special:
         return _one(special)
     previous = last.plan.reads[-1] if last.plan else None
-    reuse, leading_group = _follow_up(text)
-    follow = previous and previous.source in FIELDS and reuse
+    follow = previous and previous.source in FIELDS and _follow_up(text)[0]
     sources = [s for s, pattern in _TABLES.items() if re.search(rf"\b(?:{pattern})\b", text)]
     if re.search(r"\bday\s*#?\s*\d+\b", text) and re.search(r"overload|shortage|trade|excess|cap", text):
         sources = ["overload"]
@@ -433,14 +398,8 @@ def propose_local(q, last: Context, tag: str | None):
         sources = ["labor"]
     reads = []
     for source in sources[:5]:
-        prev = previous if follow and source == previous.source else None
-        filters = _filters(text, source, tag, q)
-        if prev:
-            specified = {condition(f)[0] for f in filters}
-            filters += [f for f in prev.where if condition(f)[0] not in specified]
-            if leading_group and last.focus and condition(last.focus)[0] not in specified:
-                filters.append(last.focus)
-        reads.append(Read(source=source, where=list(dict.fromkeys(filters)), **_aggregation(text, source, prev)))
+        filters, prev = _selection(q, text, source, tag, last)
+        reads.append(Read(source=source, where=filters, **_aggregation(text, source, prev)))
     # Co-occurrence in the same area or on the same equipment does not prove a permit link.
     if len(reads) == 2 and set(sources) == {"activities", "permits"} and "activit" in text:
         task = next(r for r in reads if r.source == "activities")
@@ -449,11 +408,7 @@ def propose_local(q, last: Context, tag: str | None):
     return Plan(reads=reads)
 
 
-def _tokens(text):
-    return re.sub(r"[_-]+", " ", normalized(text)).strip()
-
-
-def validate_plan(plan, question, last, local):
+def validate_plan(plan, q, tag, last, local):
     """A model may resolve wording but cannot silently change an identified population."""
     if plan == _one("candidate") and local:
         return local
@@ -463,9 +418,7 @@ def validate_plan(plan, question, last, local):
             read.measure = ""
     if len({r.model_dump_json() for r in plan.reads}) != len(plan.reads):
         raise InvalidRead
-    words = _tokens(question)
-    previous = last.plan.reads[-1] if last.plan else None
-    reuse, leading_group = _follow_up(normalized(question))
+    text = normalized(q.question)
     candidates = local.reads if local else []
     if candidates and [r.source for r in plan.reads] != [r.source for r in candidates]:
         raise InvalidRead
@@ -487,28 +440,8 @@ def validate_plan(plan, question, last, local):
                 if (read.op, read.measure, read.by, read.order, read.limit) != (
                         match.op, match.measure, match.by, match.order, match.limit):
                     raise InvalidRead
-        thresholds = None if match else set(_thresholds(normalized(question), allowed))
-        if thresholds is not None and not thresholds <= set(read.where):
-            raise InvalidRead
-        for clause in read.where:
-            key, op, value = condition(clause)
-            if key not in allowed:
-                raise InvalidRead
-            if match and clause in match.where:
-                continue
-            if previous and previous.source == read.source and not match:
-                if (leading_group and clause == last.focus) or (reuse and clause in previous.where):
-                    continue
-            # A model cannot manufacture a flag, a number embedded in an ID, or a free-text filter.
-            if value.lower() in ("yes", "no", "true", "false"):
-                raise InvalidRead
-            if not re.search(r"(?<![\w.-])" + re.escape(_tokens(value)) + r"(?![\w.-])", words):
-                raise InvalidRead
-            if op in {"<", ">", "<=", ">="}:
-                if thresholds is None:
-                    thresholds = set(_thresholds(normalized(question), allowed))
-                if clause not in thresholds:
-                    raise InvalidRead
-            if op == "!=" and not re.search(r"\b(except|exclude|without)\b", words):
+        else:
+            expected, _ = _selection(q, text, read.source, tag, last)
+            if set(read.where) != set(expected):
                 raise InvalidRead
     return plan

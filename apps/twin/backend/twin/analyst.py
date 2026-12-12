@@ -67,7 +67,7 @@ class Threads:
         return key
 
 
-def _plan(q, last, local, choice, cfg):
+def _plan(q, last, local, choice, cfg, tag):
     # Schema and field names only. Do not transmit result rows, prior text, access tokens or identity.
     request = {
         "question": q.question, "view": q.panel, "tables": FIELDS, "tools": TOOLS,
@@ -91,7 +91,7 @@ def _plan(q, last, local, choice, cfg):
     )
     if not raw or len(raw) > 8000:
         raise InvalidRead
-    plan = validate_plan(Plan.model_validate_json(raw), q.question, last, local)
+    plan = validate_plan(Plan.model_validate_json(raw), q, tag, last, local)
     return plan, request, kind, raw, cached
 
 
@@ -154,7 +154,7 @@ def _run(e, plan, last, tag, shift):
 
 def _live_read(e, last, local, choice, cfg, tag, shift):
     try:
-        plan, payload, kind, raw, cached = _plan(e.q, last, local, choice, cfg)
+        plan, payload, kind, raw, cached = _plan(e.q, last, local, choice, cfg, tag)
         result = _run(e, plan, last, tag, shift)
     except (InvalidRead, ValidationError, RecursionError):
         return local, Result(), "fallback"

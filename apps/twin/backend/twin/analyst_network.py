@@ -5,6 +5,7 @@ from decimal import Decimal
 import re
 
 from twin.analyst_query import Result
+from twin.analyst_selection import schedule_selection
 from twin.observable import EvidenceUnavailable
 from twin.schedule_simops import detect_simops_clashes
 from twin.unit5a_cpm import rotation, simulate, solve
@@ -76,21 +77,19 @@ def path(e, out: Result, previous, tag):
     key = _activity(e.q.question, previous if not tag else {})
     plan = solve(network, schedule)
     step = schedule["shift_hours"]
+    selection = schedule_selection(e.q.question)
     if not key:
         selected = _select(schedule, None, tag)
-        area = re.search(r"\b510-[A-Z]\b", e.q.question.upper())
-        if area:
-            selected = [a for a in selected if a["area"] == area[0]]
-        off_path = re.search(r"\b(?:not on|off|outside) (?:the )?critical path\b", e.q.question.lower())
-        if "critical" in e.q.question.lower() or not tag:
-            selected = [a for a in selected if (plan[a["activity_id"]].float_shifts == 0) == (off_path is None)]
+        if selection.critical is None and not tag:
+            selected = [a for a in selected if plan[a["activity_id"]].float_shifts == 0]
         rows = []
         for a in selected:
             slot = plan[a["activity_id"]]
-            rows.append([a["activity_id"], _span(slot), ", ".join(slot.drivers) or "Start",
-                         str(slot.float_shifts * step), str(a["total_float_hours"])])
-        location = f" in {area[0]}" if area else ""
-        if off_path:
+            if selection.matches(a, slot.float_shifts == 0):
+                rows.append([a["activity_id"], _span(slot), ", ".join(slot.drivers) or "Start",
+                             str(slot.float_shifts * step), str(a["total_float_hours"])])
+        location = " " + selection.location if selection.area else ""
+        if selection.critical is False:
             location += " off the critical path"
         out.fact(f"{len(rows)} matching activities{location}. Handback is planned for the end of shift "
                  f"{plan[network['handback_activity']].last}. An activity with zero calculated float "
@@ -103,6 +102,8 @@ def path(e, out: Result, previous, tag):
     else:
         task, = _select(schedule, key, tag)
         slot = plan[key]
+        if selection.area and (task["area"] == selection.area) == selection.outside:
+            raise EvidenceUnavailable(f"{key} is in {task['area']}. Check the area filter.")
         out.assumptions = {"activity": key}
         out.fact(f"{key} · {task['name']}. Shifts {_span(slot)}. Calculated float is {slot.float_shifts * step} h. "
                  f"The scheduler lists {task['total_float_hours']} h.", ref)
@@ -132,9 +133,8 @@ def roster(e, out: Result, previous, tag):
         if shift and rotation(number) != requested[1]:
             raise EvidenceUnavailable(f"Shift {number} is a {rotation(number)} shift. Check the shift number.")
     selected = _select(schedule, key, tag)
-    area = re.search(r"\b510-[A-Z]\b", e.q.question.upper())
-    if area:
-        selected = [a for a in selected if a["area"] == area[0]]
+    selection = schedule_selection(text)
+    selected = [a for a in selected if selection.matches(a, a["is_critical"])]
     teams = {t["activity_id"]: t["assignments"] for t in network["tasks"]}
     rows = []
     for a in selected:
@@ -146,8 +146,10 @@ def roster(e, out: Result, previous, tag):
                 continue
             rows.append([aid, crew["crew_id"], crew["rotation"], crew["trade"], str(crew["people"])])
     label = f"Shift {number}" if number else key or tag
-    if area:
-        label += f" · {area[0]}"
+    if selection.area:
+        label += f" · {selection.location}"
+    if selection.critical is not None:
+        label += " · critical work" if selection.critical else " · non-critical work"
     if requested:
         label += f" · {requested[1]} rotation"
     if key:

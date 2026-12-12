@@ -815,3 +815,51 @@ def test_only_answer_the_requested_group_or_ask_to_narrow_it(site):
     assert "510-D" in crews["facts"][0]["text"] and "Shift 25" in crews["facts"][0]["text"]
     when = ask(site, "Show the original handback date")
     assert "28 days" in said(when) and "2028" in said(when)
+
+
+@pytest.mark.parametrize("source,wording,incorrect,expected", [
+    ("work", "How many tickets are not high risk?", "risk=High", "risk!=High"),
+    ("work", "How many tickets are not in area 510-C?", "area=510-C", "area!=510-C"),
+    ("work", "How many tickets are not mandatory?", "mandatory=yes", "mandatory=no"),
+    ("labor", "How many labor hours on tickets outside 510-C?", "area=510-C", "area!=510-C"),
+])
+def test_no_local_table_still_requires_the_same_filter(online, site, source, wording, incorrect, expected):
+    from twin.analyst_plan import Context, propose_local
+    from twin.planning_evidence import PlanningQuestion
+    client, _, response = online
+    items = site.app.state.sync_engine.list_scope_items("EX-DEMO")
+    read = {"source": source, "op": "count"} if source == "work" else {"source": source, "measure": "hours", "op": "sum"}
+    assert propose_local(PlanningQuestion(**BAY, question=wording), Context(), None) is None
+    for clauses in ([], [incorrect], [expected, "status=candidate"]):
+        response["proposal"] = {"reads": [{**read, "where": clauses}]}
+        result = ask(client, wording, use_live_ai=True)
+        assert result["explanation"] == "fallback" and not result["facts"], (wording, clauses)
+    response["proposal"] = {"reads": [{**read, "where": [expected]}]}
+    verified = ask(client, wording, use_live_ai=True)
+    assert verified["explanation"] == "live"
+    selected = {row["request_id"] for row in items if (
+        row["rbi_tier"] != "High" if expected == "risk!=High" else
+        not row["mandatory"] if expected == "mandatory=no" else row["area"] != "510-C")}
+    assert {record.split(" · ")[0] for record in verified["tables"][0]["records"]} == selected
+
+
+def test_schedule_exclusions_select_complements_and_explain_the_choice(site):
+    baseline = ask(site, "Which activities are on the critical path?")["tables"][0]
+    for phrase in ("aren't on the critical path", "are not critical path", "are off the critical path"):
+        result = ask(site, f"Which activities {phrase}?")
+        selected = set(result["tables"][0]["records"])
+        assert len(selected) == 17 and not selected.intersection(baseline["records"])
+        assert "off the critical path" in result["facts"][0]["text"]
+    roster = set(ask(site, "Which crews work on shift 26?")["tables"][0]["records"])
+    inside = set(ask(site, "Which crews work in 510-C on shift 26?")["tables"][0]["records"])
+    assert inside and roster - inside
+    for phrase in ("outside 510-C", "not in 510-C", "outside area 510-C", "excluding 510-C"):
+        result = ask(site, f"Which crews work {phrase} on shift 26?")
+        assert set(result["tables"][0]["records"]) == roster - inside
+        assert "outside 510-C" in result["facts"][0]["text"]
+    result = ask(site, "Which activities outside 510-C are on the critical path?")
+    assert set(result["tables"][0]["records"]) == set(baseline["records"]) - {"ACT-5A-080"}
+    assert "outside 510-C" in result["facts"][0]["text"]
+    for phrase in ("Which crews are not working on shift 26?", "Which crews work outside shift 26?",
+                   "Which activities are on the critical path except ACT-5A-100?"):
+        assert not ask(site, phrase)["facts"], phrase
