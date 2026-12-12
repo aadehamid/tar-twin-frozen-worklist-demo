@@ -1,3 +1,4 @@
+import { Dialog } from "./Dialog";
 import React, { useEffect, useMemo, useState } from "react";
 import { SupportingDocumentItem, apiFetch, documentFileUrl } from "./api";
 import {
@@ -34,14 +35,6 @@ export const SupportingDocsDrawer: React.FC<SupportingDocsDrawerProps> = ({
   );
 
   const typeFilterOptions = useMemo(() => buildTypeFilterOptions(docs), [docs]);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
 
   useEffect(() => {
     let cancelled = false;
@@ -129,14 +122,8 @@ export const SupportingDocsDrawer: React.FC<SupportingDocsDrawerProps> = ({
   }, [selected, selectedFormat, rawContent]);
 
   return (
-    <div className="drawer-backdrop" onClick={onClose}>
-      <div
-        className="drawer docs-drawer"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Supporting documents viewer"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <Dialog className="drawer-backdrop" label="Supporting documents viewer" onClose={onClose}>
+      <div className="drawer docs-drawer">
         <div className="drawer-header">
           <div>
             <h2 className="panel-title">Supporting documents (read-only)</h2>
@@ -351,6 +338,6 @@ export const SupportingDocsDrawer: React.FC<SupportingDocsDrawerProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 };

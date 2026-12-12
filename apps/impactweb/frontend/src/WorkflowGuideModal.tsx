@@ -1,4 +1,5 @@
-import React, { useEffect } from "react";
+import { Dialog } from "./Dialog";
+import React from "react";
 
 interface WorkflowGuideModalProps {
   onClose: () => void;
@@ -11,14 +12,6 @@ export const WorkflowGuideModal: React.FC<WorkflowGuideModalProps> = ({
   onJumpTab,
   twinUrl = "/twin/",
 }) => {
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
   const steps = [
     {
       num: "1",
@@ -87,14 +80,8 @@ export const WorkflowGuideModal: React.FC<WorkflowGuideModalProps> = ({
   ];
 
   return (
-    <div
-      className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label="3.1 Frozen Work List workflow guide"
-      onClick={onClose}
-    >
-      <div className="panel guide-modal" onClick={(e) => e.stopPropagation()}>
+    <Dialog className="modal-backdrop" label="3.1 Frozen Work List workflow guide" onClose={onClose}>
+      <div className="panel guide-modal">
         <div className="panel-header">
           <div>
             <h2 className="panel-title">3.1 Frozen Work List workflow guide</h2>
@@ -149,6 +136,6 @@ export const WorkflowGuideModal: React.FC<WorkflowGuideModalProps> = ({
           ))}
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 };

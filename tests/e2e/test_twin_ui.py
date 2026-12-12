@@ -483,6 +483,18 @@ def test_map_decisions_and_url_restore_the_same_work(tmp_path, monkeypatch):
             expect(panel).to_contain_text("WR-5A-0171")
             expect(panel).to_contain_text("Explicit decision")
             expect(comparison).to_contain_text("$1,222,480 under budget")
+            expect(page.locator(".copy-link")).to_have_accessible_name("Copy link")
+            marks = page.locator(".asset-mark")
+            expect(marks).to_have_count(32)
+            expect(marks.locator("circle + text").first).to_be_visible()
+            for tag, label, text, count in marks.evaluate_all("""els => els.map(el => [
+                el.dataset.tag, el.getAttribute('aria-label'), el.textContent.trim(),
+                el.querySelector('circle + text')?.textContent
+            ])"""):
+                assert label.startswith(f"Equipment {tag}")
+                if count:
+                    assert text.endswith(f"{tag} {count}")
+                    assert f"{tag}, {count} linked" in label
             repairs = panel.locator("details.repair-register")
             repairs.locator("summary").click()
             search = repairs.get_by_role("searchbox", name="Search temporary repairs")
@@ -533,6 +545,9 @@ def test_map_decisions_and_url_restore_the_same_work(tmp_path, monkeypatch):
             expect(panel).to_contain_text("ACT-5A-150")
             expect(panel).to_contain_text("ACT-5A-140")
             expect(panel).to_contain_text("Process Safety Lead")
+            active_shift = page.get_by_role("button", name="Shift 24, 112 planned")
+            expect(active_shift).to_have_text("24 112")
+            expect(active_shift).to_have_attribute("aria-pressed", "true")
             panel.get_by_role("button", name="Next shift").click()
             expect(panel).to_contain_text("Shift 25")
             panel.get_by_text("Handover to shift 26", exact=True).click()
@@ -621,6 +636,7 @@ def test_phone_and_keyboard_review(tmp_path, monkeypatch):
             page.goto(twin, wait_until="networkidle")
             tabs = page.get_by_role("tablist", name="Equipment views")
             expect(tabs).to_be_in_viewport()
+            expect(page.locator(".copy-link")).to_have_accessible_name("Copy link")
             expect(page.get_by_role("button", name="Whole unit", exact=True)).to_be_visible()
             page.get_by_role("button", name="Review E-5101C", exact=True).tap()
             panel = page.get_by_role("region", name="Equipment decision")

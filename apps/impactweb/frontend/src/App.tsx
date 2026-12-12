@@ -16,6 +16,7 @@ import {
   setSavedActAs,
 } from "./api";
 import { FacilitatorConsole } from "./FacilitatorConsole";
+import { Dialog } from "./Dialog";
 import { SupportingDocsDrawer } from "./SupportingDocsDrawer";
 import { WorkflowGuideModal } from "./WorkflowGuideModal";
 import { useSuiteTheme } from "./theme";
@@ -639,6 +640,18 @@ export default function App() {
     );
   }
 
+  // A modal makes the workspace inert. Keep a single live region in the active view.
+  const notice = (
+    <div className={feedback ? `feedback-bar ${feedback.kind}` : undefined}>
+      <span id="request-status" role="status">{feedback?.text}</span>
+      {feedback && (
+        <button type="button" className="btn btn-sm" onClick={() => setFeedback(null)}>
+          Dismiss
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <div>
       <a className="skip-link" href="#iw-main">
@@ -885,14 +898,7 @@ export default function App() {
             </button>
           </div>
         )}
-        {feedback && (
-          <div className={`feedback-bar ${feedback.kind}`} role="status">
-            <span>{feedback.text}</span>
-            <button type="button" className="btn btn-sm" onClick={() => setFeedback(null)}>
-              Dismiss
-            </button>
-          </div>
-        )}
+        {!selectedWr && !showNewWrModal && notice}
 
         {activeTab === "dashboard" && (
           <>
@@ -908,7 +914,7 @@ export default function App() {
                   <button
                     type="button"
                     className="btn"
-                    onClick={() => setShowNewWrModal(true)}
+                    onClick={() => { setFeedback(null); setShowNewWrModal(true); }}
                   >
                     + New work request
                   </button>
@@ -1108,7 +1114,7 @@ export default function App() {
                 <div className="panel-header">
                   <div>
                     <h2 className="panel-title">Scope by plant area</h2>
-                    <p className="panel-subtitle">Click any area row to open Work requests filtered to that area.</p>
+                    <p className="panel-subtitle">Select an area to see its work requests.</p>
                   </div>
                 </div>
                 <div className="table-wrap">
@@ -1132,7 +1138,7 @@ export default function App() {
                             setActiveTab("work-requests");
                           }}
                         >
-                          <td className="mono">{row.area}</td>
+                          <td className="mono"><button type="button" className="row-action">{row.area}</button></td>
                           <td className="num">{fmtNum(row.count)}</td>
                           <td className="num">{fmtNum(row.hours)}</td>
                           <td className="num">{fmtUsd(row.cost)}</td>
@@ -1147,7 +1153,7 @@ export default function App() {
                 <div className="panel-header">
                   <div>
                     <h2 className="panel-title">Scope by discipline team</h2>
-                    <p className="panel-subtitle">Click any discipline team row to filter Work requests to that group.</p>
+                    <p className="panel-subtitle">Select a team to see its work requests.</p>
                   </div>
                 </div>
                 <div className="table-wrap">
@@ -1171,7 +1177,7 @@ export default function App() {
                             setActiveTab("work-requests");
                           }}
                         >
-                          <td>{labelize(row.sg)}</td>
+                          <td><button type="button" className="row-action">{labelize(row.sg)}</button></td>
                           <td className="num">{fmtNum(row.count)}</td>
                           <td className="num">{fmtNum(row.hours)}</td>
                           <td className="num">{fmtUsd(row.cost)}</td>
@@ -1199,7 +1205,7 @@ export default function App() {
                   <button
                     type="button"
                     className="btn btn-primary"
-                    onClick={() => setShowNewWrModal(true)}
+                    onClick={() => { setFeedback(null); setShowNewWrModal(true); }}
                   >
                     + New work request
                   </button>
@@ -1321,9 +1327,9 @@ export default function App() {
                     <tr
                       key={wr.id}
                       className={`clickable ${selectedWr?.id === wr.id ? "selected-row" : ""}`}
-                      onClick={() => setSelectedWr(wr)}
+                      onClick={() => { setFeedback(null); setSelectedWr(wr); }}
                     >
-                      <td className="mono mono-id">{wr.id}</td>
+                      <td className="mono mono-id"><button type="button" className="row-action" aria-haspopup="dialog">{wr.id}</button></td>
                       <td>
                         <div>{wr.title}</div>
                         <div className="wr-flags">
@@ -1922,6 +1928,7 @@ export default function App() {
 
       {selectedWr && (
         <WorkRequestDrawer
+          notice={notice}
           wr={selectedWr}
           epoch={exercise?.epoch ?? 1}
           editable={canEditWr(selectedWr)}
@@ -1943,6 +1950,7 @@ export default function App() {
 
       {showNewWrModal && (
         <NewWorkRequestDrawer
+          notice={notice}
           exerciseId={exerciseId}
           epoch={exercise?.epoch ?? 1}
           token={token}
@@ -1970,7 +1978,19 @@ export default function App() {
   );
 }
 
+function useRequestDraft(onClose: () => void) {
+  const dirty = useRef(false);
+  const canDiscard = () => !dirty.current || window.confirm("Discard unsaved changes to this work request?");
+  return {
+    changed: () => { dirty.current = true; },
+    saved: () => { dirty.current = false; },
+    close: () => { if (canDiscard()) onClose(); },
+    canDiscard,
+  };
+}
+
 function WorkRequestDrawer({
+  notice,
   wr,
   epoch,
   editable,
@@ -1986,11 +2006,13 @@ function WorkRequestDrawer({
   editable: boolean;
   frozen: boolean;
   token: string | null;
+  notice: React.ReactNode;
   onClose: () => void;
   onOpenDocs: (reqId: string) => void;
   onSaved: (msg: string) => Promise<void>;
   onError: (msg: string) => void;
 }) {
+  const draft = useRequestDraft(onClose);
   const [title, setTitle] = useState(wr.title);
   const [equipmentText, setEquipmentText] = useState(wr.equipment_text);
   const [description, setDescription] = useState(wr.description);
@@ -2055,6 +2077,7 @@ function WorkRequestDrawer({
           }),
         },
       );
+      draft.saved();
       await onSaved(`Saved ${updated.id} (now v${updated.version}).`);
     } catch (err) {
       onError(err instanceof ApiError ? err.message : "Could not save work request");
@@ -2064,8 +2087,8 @@ function WorkRequestDrawer({
   }
 
   return (
-    <div className="drawer-backdrop" onClick={onClose}>
-      <div className="drawer" role="dialog" aria-label={`Work request ${wr.id}`} onClick={(e) => e.stopPropagation()}>
+    <Dialog className="drawer-backdrop" label={`Work request ${wr.id}`} descriptionId="request-status" onClose={draft.close}>
+      <div className="drawer">
         <div className="drawer-header">
           <div>
             <div className="mono" style={{ fontWeight: 600 }}>
@@ -2090,17 +2113,21 @@ function WorkRequestDrawer({
             </button>
             <a
               className="twin-link"
+              onClick={(event) => {
+                if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !draft.canDiscard()) event.preventDefault();
+              }}
               href={`/twin/?exercise=${encodeURIComponent(wr.exercise_id)}&request=${encodeURIComponent(wr.id)}`}
             >
               View in twin
             </a>
-            <button type="button" className="btn btn-sm" onClick={onClose}>
+            <button type="button" className="btn btn-sm" onClick={draft.close}>
               Close
             </button>
           </div>
         </div>
 
-        <form className="drawer-body" onSubmit={handleSave}>
+        {notice}
+        <form className="drawer-body" onChange={draft.changed} onSubmit={handleSave}>
           <div className="wr-governance-box">
             <div className="wr-gov-grid">
               <div>
@@ -2282,11 +2309,12 @@ function WorkRequestDrawer({
           </div>
         </form>
       </div>
-    </div>
+    </Dialog>
   );
 }
 
 function NewWorkRequestDrawer({
+  notice,
   exerciseId,
   epoch,
   token,
@@ -2301,10 +2329,12 @@ function NewWorkRequestDrawer({
   token: string | null;
   defaultSourceGroup: string;
   lockSourceGroup: boolean;
+  notice: React.ReactNode;
   onClose: () => void;
   onCreated: (wr: WorkRequestItem) => Promise<void>;
   onError: (msg: string) => void;
 }) {
+  const draft = useRequestDraft(onClose);
   const [title, setTitle] = useState("");
   const [equipmentText, setEquipmentText] = useState("");
   const [description, setDescription] = useState("");
@@ -2352,19 +2382,20 @@ function NewWorkRequestDrawer({
   }
 
   return (
-    <div className="drawer-backdrop" onClick={onClose}>
-      <div className="drawer" role="dialog" aria-label="New work request" onClick={(e) => e.stopPropagation()}>
+    <Dialog className="drawer-backdrop" label="New work request" onClose={draft.close}>
+      <div className="drawer">
         <div className="drawer-header">
           <div>
             <h2 className="panel-title">New work request</h2>
             <div className="field-hint">Equipment field accepts free text; synthetic Unit 5A names only.</div>
           </div>
-          <button type="button" className="btn btn-sm" onClick={onClose}>
+          <button type="button" className="btn btn-sm" onClick={draft.close}>
             Close
           </button>
         </div>
 
-        <form className="drawer-body" onSubmit={handleSubmit}>
+        {notice}
+        <form className="drawer-body" onChange={draft.changed} onSubmit={handleSubmit}>
           <div className="field">
             <label htmlFor="new-title">Title</label>
             <input
@@ -2509,7 +2540,7 @@ function NewWorkRequestDrawer({
             </div>
           </div>
           <div className="drawer-footer" style={{ margin: "16px -20px -32px" }}>
-            <button type="button" className="btn" onClick={onClose}>
+            <button type="button" className="btn" onClick={draft.close}>
               Cancel
             </button>
             <button type="submit" className="btn btn-primary" disabled={submitting}>
@@ -2518,6 +2549,6 @@ function NewWorkRequestDrawer({
           </div>
         </form>
       </div>
-    </div>
+    </Dialog>
   );
 }

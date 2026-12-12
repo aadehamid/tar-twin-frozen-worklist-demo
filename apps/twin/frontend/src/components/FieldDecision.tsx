@@ -25,11 +25,11 @@ export function ShiftSummary({ reads, location: { shift }, navigate }: DecisionP
       const count = schedule.shift_loading.find((row) => row.shift === s)?.total_headcount;
       const inside = review && activeAt(review, s);
       const night = inside && review.active_shifts.includes(s);
-      const title = [shiftTime(schedule, s), count != null ? `${count} planned` : "", night ? "Radiography" : inside ? "Area review" : ""].filter(Boolean).join(" · ");
+      const title = [count != null ? `${count} planned` : "Headcount unknown", shiftTime(schedule, s), night ? "Radiography" : inside ? "Area review" : ""].filter(Boolean).join(" · ");
       return <button key={s} className={night ? "night" : inside ? "overlap" : ""}
         aria-label={`Shift ${s}, ${title}`} type="button" title={title} aria-pressed={s === shift}
         onClick={() => navigate({ shift: s })}>
-        <span>{s}</span>
+        <span>{s}</span>{" "}
         <span className="load-chart">
           {count != null && <i style={{ height: `${100 * count / Math.max(schedule.summary.peak_shift_headcount, 1)}%` }} />}
         </span>
