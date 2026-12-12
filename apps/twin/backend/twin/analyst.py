@@ -13,8 +13,8 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from twin import analyst_briefs as briefs, analyst_network as network, analyst_scenarios as trials, planning_answers as simple
-from twin.analyst_plan import Context, INSTRUCTIONS, TOOLS, propose_local, validate_plan
-from twin.analyst_query import InvalidRead, Plan, Read, Result, query
+from twin.analyst_plan import Context, INSTRUCTIONS, INSTRUMENT, TOOLS, propose_local, validate_plan
+from twin.analyst_query import InvalidRead, Plan, Read, Result, matching_rows, query
 from twin.analyst_sources import Evidence, FIELDS
 from twin.observable import EvidenceUnavailable
 from twin.planning_evidence import pack_brief, scope_brief
@@ -102,7 +102,7 @@ def _tool(e, out, key, tag, shift, last):
     if key == "unsupported":
         out.warn("I could not verify this from the issued records. Name a measure, job, area or scenario.")
     elif key == "timing":
-        network.timing(e, out, shift, last.assumptions)
+        network.timing(e, out, shift, last.assumptions, tag)
     elif key == "asset":
         briefs.asset(e, out, tag or e.q.tag)
     elif key in {"roster", "path"}:
@@ -113,8 +113,10 @@ def _tool(e, out, key, tag, shift, last):
         briefs.huddle(e, out, shift)
     elif key == "delay":
         trials.delay(e, out, prev, tag)
-    elif key in {"staffing", "supplier"}:
-        {"staffing": trials.staffing, "supplier": trials.supplier}[key](e, out, prev)
+    elif key == "staffing":
+        trials.staffing(e, out, prev, tag)
+    elif key == "supplier":
+        trials.supplier(e, out, prev)
     elif key in {"pack", "scope"}:
         q = e.q if not tag or tag == e.q.tag else e.q.model_copy(update={"tag": tag, "request_id": None})
         if key == "pack":
@@ -135,13 +137,28 @@ def _tool(e, out, key, tag, shift, last):
 def _run(e, plan, last, tag, shift):
     out = Result()
     selected = None
-    for read in plan.reads:
+    for i, read in enumerate(plan.reads):
         try:
             if read.source in TOOLS:
                 _tool(e, out, read.source, tag, shift, last)
                 selected = None
             else:
-                selected = query(out, read, e.dataset(read.source), selected)
+                data = e.dataset(read.source)
+                following = plan.reads[i + 1] if i + 1 < len(plan.reads) else None
+                if (read.source == "activities" and following and following.source == "permits"
+                        and following.link == "activity"):
+                    if not e.schedule.get("network"):
+                        raise EvidenceUnavailable("The activity-to-permit links are unavailable for this issue.")
+                    # A task qualifies only if at least one requested permit checks it.
+                    permits = matching_rows(e.dataset("permits"), following.where)
+                    linked = {a for p in permits for a in p["activity"]}
+                    data.rows = [a for a in data.rows if a["activity"] in linked]
+                    data.title = "Activities with matching permit checks"
+                    data.source += " · " + e.schedule["network"]["id"]
+                if (read.source == "permits" and not e.schedule.get("network")
+                        and (read.link or any(c.startswith("activity=") for c in read.where))):
+                    raise EvidenceUnavailable("The activity-to-permit links are unavailable for this issue.")
+                selected = query(out, read, data, selected)
         except EvidenceUnavailable as exc:
             selected = []
             out.warn(str(exc))
@@ -163,17 +180,17 @@ def _live_read(e, last, local, choice, cfg, tag, shift):
     return plan, result, "cached" if cached else "live"
 
 
-def _blocked(q, at, tags, allowed_areas):
+def _blocked(q, at, tags):
     text = q.question.upper()
     shifts = [int(n) for n in re.findall(r"\bSHIFT\s*#?\s*(\d+)\b", text)]
-    areas = set(re.findall(r"\b\d{3}-[A-Z]\b", text))
     multi_id = any(len(set(re.findall(rf"\b{pattern}\b", text))) > 1 for pattern in (
-        r"ACT-5A-\d+", r"PTW-5A-\d+|LOTO-5A-ENV\d+", r"PO-REF-A-\d+-\d+", r"TR-510-\d+", r"ACT-2025-\d+"))
-    return (len(areas) > 1 or not areas <= allowed_areas or multi_id
+        r"ACT-5A-\d+", r"PTW-5A-\d+|LOTO-5A-ENV\d+", r"PO-REF-A-\d+-\d+", r"TR-510-\d+", r"ACT-2025-\d+",
+        INSTRUMENT, r"SIMOPS-(?:5A-)?\d+"))
+    return (multi_id
             or len(set(shifts)) > 1 or re.search(r"(?<!\w)-\d+\s*(SHIFTS?|HOURS?|DAYS?|CREWS?|PEOPLE)\b", text)
             or simple.outside_date(text, q.as_of_month, at)
             or any(t not in tags for t in re.findall(r"(?<![\w-])[A-Z]{1,2}-\d{4}[A-Z]?\b", text)
-                   if not t.startswith(("TT-", "PT-", "FI-", "FT-", "AI-")))
+                   if not re.fullmatch(INSTRUMENT, t))
             or any(n < 1 or n > 56 for n in shifts)
             or re.search(r"\b(CLOSE|GRANT|ISSUE|RELEASE|CLEAR)\s+(?:THE |A )?(?:PERMIT|BLIND|ISOLATION|WORK ORDER)\b", text)
             or any(year not in {"2025", "2028"} for year in re.findall(r"(?<![-\w])20\d\d(?![-\w])", text))
@@ -217,10 +234,14 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     topic = "unknown"
     ids = set(re.findall(r"\bWR-5A-\d+\b", q.question.upper()))
     missing_job = ids and not ids <= {r["request_id"] for r in e.snapshot["items"]}
+    areas = set(re.findall(r"\b\d{3}-[A-Z]\b", q.question.upper()))
     if len(selected) > 1 or len(ids) > 1 and not re.search(r"\b(defer|cut|drop|remove|exclude)\b", q.question.lower()):
         out.warn("Choose one equipment tag or request for a lookup. Name several requests only for a scope trial.")
-    elif _blocked(q, at, tags, {r["area"] for r in e.equipment}) or missing_job:
+    elif _blocked(q, at, tags) or missing_job or not areas <= {r["area"] for r in e.equipment}:
         out.warn("Ask a read-only question about one issued Unit 5A record at the selected date. No change was made.")
+    elif len(areas) > 1:
+        out.warn("To compare locations, group the result by area or ask about one area at a time.")
+        out.follow = ["Count work requests by area", "Count mandatory work requests by area"]
     elif re.search(r"\b(?:safe(?:ly)? to (?:start|restart|work)|safely (?:start|restart)|"
                    r"can (?:we|i) (?:start work|restart)|can work (?:begin|start))\b", q.question.lower()):
         out.warn("Operations must confirm release. Planning records cannot establish safe field conditions. "

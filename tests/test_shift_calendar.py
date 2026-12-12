@@ -112,3 +112,42 @@ def test_incomplete_shift_or_craft_basis_withholds_cost(client):
     client._v2_loader.people["craft_daily_caps"].pop("inspector")
     opt = optimize_schedule_cutline(schedule_client=client, max_direct_budget_usd=50_000_000)
     assert not opt["schedule_available"] and opt["projected_lpo_usd"] is None
+
+
+def test_withheld_review_and_permit_do_not_turn_nights_into_continuous_work(client, monkeypatch):
+    issued = client.sections
+
+    def projection(dataset, month):
+        rows = issued(dataset, month)
+        if dataset == "schedule":
+            rows["shift_reviews"] = []
+            rows["permits"] = [p for p in rows["permits"] if p["activity_id"] != "ACT-5A-210"]
+            assert any(a["activity_id"] == "ACT-5A-210" for a in rows["activities"])
+        return rows
+
+    monkeypatch.setattr(client, "sections", projection)
+    plan = client.get_schedule_and_simops()
+    assert not plan["schedule_available"] and not plan["network"]
+    assert "calendar is missing" in plan["availability_note"]
+    assert not any(plan[key] for key in ("activities", "shift_loading", "craft_cap_exceedances", "simops_clashes"))
+    choice = optimize_schedule_cutline(schedule_client=client, max_direct_budget_usd=50_000_000)
+    assert not choice["schedule_available"] and choice["projected_lpo_usd"] is None
+
+
+def test_a_broken_source_cannot_manufacture_a_continuous_calendar(client):
+    source = client._v2_loader.schedule
+    source["shift_reviews"].clear()
+    source["permits"] = [p for p in source["permits"] if p["permit_type"] != "radiography"]
+    schedule = client.get_schedule_and_simops()
+    assert not schedule["schedule_available"] and not schedule["shift_loading"]
+
+
+def test_projection_without_restricted_task_does_not_need_its_calendar(client):
+    rows = client.sections("schedule", "T-0")
+    rows["activities"] = [a for a in rows["activities"] if a["activity_id"] == "ACT-5A-010"]
+    rows["permits"] = []
+    rows["shift_reviews"] = []
+    header, visible, note = client._check_calendar(rows, "T-0")
+    assert header and not note
+    task, = visible["activities"]
+    assert task["scheduled_shifts"] == [1, 2, 3, 4]

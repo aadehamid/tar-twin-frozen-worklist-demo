@@ -30,10 +30,11 @@ FIELDS = {
     "history": "id tag kind bucket cause failure planned_hours actual_hours variance_hours planned_cost actual_cost variance_cost",
     "signals": "id tag instrument metric units value status excursion_hours tier",
     "risk": "id tag kind failure status excursion_hours probability",
-    "activities": "id activity tag area name trade critical hours people shift start finish slip float_hours",
+    "activities": "id activity tag area name trade critical hours people shift rotation start finish slip float_hours",
     "permits": "id activity tag area kind status issuer shift start finish",
     "logistics": "id area kind name hazard shift start finish",
     "conflicts": "id area severity involves owner start finish shift",
+    "reviews": "id activity permit resource status reviewers start finish shift",
     "loading": "id shift people",
     "coverage": "id crew activity tag area shift day rotation trade people hours critical",
     "overload": "id day trade people capacity excess shift",
@@ -73,17 +74,32 @@ def _schedule(source, schedule):
         rows = [dict(id=a["activity_id"], activity=a["activity_id"], tag=a["equipment_tags"], area=a["area"],
                      trade=a["primary_craft"], name=a["name"], critical=a["is_critical"],
                      hours=a["estimated_manhours"], people=a["headcount_per_shift"], shift=a["scheduled_shifts"],
+                     rotation=sorted({rotation(s) for s in a["scheduled_shifts"]}),
                      start=a["current_start_shift"], finish=a["current_finish_shift"], slip=a["slip_shifts"],
                      float_hours=a["total_float_hours"]) for a in schedule["activities"]]
         return _rows("Scheduled activities", ref, rows, "id name trade hours", SCHEDULE_NOTE,
-                     "hours people start finish slip float_hours", "tag shift")
+                     "hours people start finish slip float_hours", "tag shift rotation")
     if source == "permits":
-        rows = [dict(id=p["permit_id"], activity=p["activity_id"], tag=p["equipment_tag"], area=p["area"],
-                     kind=p["permit_type"], status=p["status"], issuer=p["issuer_role"],
-                     **_window(p, "start_shift", "end_shift")) for p in schedule["permits"]]
-        return _rows("Permits", ref, rows, "id kind status activity",
-                     "Draft windows describe the plan only. Operations must verify actual permit status.",
-                     "start finish", "shift")
+        network = schedule.get("network")
+        links = network["permit_checks"] if network else {}
+        note = "Draft windows describe the plan only. Operations must verify actual permit status."
+        if network:
+            ref += " · " + network["id"]
+            note += " Activities include all required checks. Area and tag describe the originating permit."
+        else:
+            note += " Only originating activities are available. Additional permit dependencies are unknown."
+        rows = [dict(id=p["permit_id"], activity=links.get(p["permit_id"], [p["activity_id"]]),
+                     tag=p["equipment_tag"], area=p["area"], kind=p["permit_type"],
+                     status=p["status"], issuer=p["issuer_role"], **_window(p, "start_shift", "end_shift"))
+                for p in schedule["permits"]]
+        return _rows("Permits", ref, rows, "id kind status activity", note, "start finish", "shift activity")
+    if source == "reviews":
+        rows = [dict(id=r["record_id"], activity=r["activity_id"], permit=r["permit_id"],
+                     resource=r["resource_id"], status=r["status"], reviewers=r["reviewers"],
+                     **_window(r, "start_shift", "end_shift")) for r in schedule["shift_reviews"]]
+        return _rows("Issued shift reviews", ref, rows, "id activity status reviewers",
+                     "The review window includes gaps between working shifts. It grants no clearance.",
+                     "start finish", "reviewers shift")
     if source == "conflicts":
         rows = [dict(id=c["clash_id"], area=c["area"], severity=c["severity"], involves=c["involved_ids"],
                      owner=c["required_authority_roles"], **_window(c, "overlap_start_shift", "overlap_end_shift"))
@@ -173,7 +189,7 @@ class Evidence:
         )
 
     def dataset(self, source):
-        if source in {"activities", "permits", "conflicts", "loading", "logistics", "overload", "coverage"}:
+        if source in {"activities", "permits", "reviews", "conflicts", "loading", "logistics", "overload", "coverage"}:
             return _schedule(source, self.schedule)
         if source in {"equipment", "connections", "relief", "handback"}:
             return self._plant(source)

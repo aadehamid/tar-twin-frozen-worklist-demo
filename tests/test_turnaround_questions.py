@@ -939,7 +939,7 @@ def test_linked_permits_keep_the_requested_activity_area(site):
     tasks, permits = answer["tables"]
     assert "Area != 510-C" in tasks["basis"] and "Area != 510-C" in permits["basis"]
     assert "ACT-5A-140" not in tasks["records"]
-    assert permits["records"] and all(row[3] in tasks["records"] for row in permits["rows"])
+    assert permits["records"] and all(set(row[3].split(", ")) <= set(tasks["records"]) for row in permits["rows"])
     for text in ("Which permits are not open?", "List purchase orders that are not late", "List repairs that aren't open"):
         assert not ask(site, text)["facts"]
 
@@ -976,3 +976,245 @@ def test_ranked_signals_do_not_separate_a_reading_from_its_units(site):
     peak = ask(site, "When is peak demand for people?")["tables"][0]
     assert peak["columns"] == ["Shift", "People"]
     assert {row[0] for row in peak["rows"] if row[1] == "134"} == {"16", "17", "18", "19"}
+
+
+def test_area_exclusions_keep_the_requested_mandatory_population(site, online):
+    client, _, session = online
+    # An area boundary does not say anything about work removed from a scope option.
+    session["proposal"] = {"reads": [{"source": "omissions"}]}
+    mandatory = [r for r in site.app.state.sync_engine.list_scope_items("EX-DEMO") if r["mandatory"]]
+    areas = {r["area"] for r in mandatory}
+    assert len(mandatory) == 87 and len(areas) == 7
+    for area in sorted(areas):
+        expected = {r["request_id"] for r in mandatory if r["area"] != area}
+        answer = ask(client, f"How many mandatory work requests are outside area {area}?")
+        assert set(answer["tables"][0]["records"]) == expected
+    for live in (False, True):
+        answer = ask(client, "How much direct labor in hours is mandatory outside 510-C?", use_live_ai=live)
+        assert len(answer["tables"][0]["records"]) == 71
+        assert "43,864" in answer["facts"][0]["text"]
+        if live:
+            assert answer["explanation"] == "fallback"
+
+
+def test_area_specific_questions_cannot_use_global_scope_cuts(site):
+    for text in ("Are there open repairs outside 510-C?", "Which mandatory jobs were cut in 510-C?"):
+        assert not ask(site, text)["facts"]
+    for text in ("How many mandatory jobs did we drop?", "How many repair jobs are outside the selected option?"):
+        assert "0 are mandatory" in said(ask(site, text))
+
+
+def test_multiple_areas_can_be_compared_by_group_without_guessing(online):
+    client, calls, _ = online
+    response = ask(client, "How many mandatory requests do we have in 510-A and how many are in 510-G?",
+                   use_live_ai=True)
+    assert not response["facts"] and not calls
+    assert "by area" in response["limit"]
+    assert "Count mandatory work requests by area" in response["follow_ups"]
+    grouped = ask(client, "Count mandatory work requests by area", turn=response["turn"])
+    counts = dict(grouped["tables"][0]["rows"])
+    assert counts["510-A"] == "13" and counts["510-G"] == "8"
+    assert sum(int(n) for n in counts.values()) == 87
+    assert not ask(client, "Count work requests in 510-A and 510-Z")["follow_ups"]
+
+
+def test_shared_location_applies_to_the_two_independent_counts(site):
+    for prefix, expected in (("In 510-C", [22, 16]), ("Outside area 510-C", [81, 71])):
+        counts = ask(site, prefix + ", how many tickets are high risk and how many are mandatory?")
+        assert [len(t["records"]) for t in counts["tables"]] == expected
+        assert all("510-C" in t["basis"] for t in counts["tables"])
+    separate = ask(site, "How many tickets are high risk and how many are mandatory?")
+    assert [len(t["records"]) for t in separate["tables"]] == [103, 87]
+
+
+def test_live_reads_must_preserve_the_measure_order_and_limit(online):
+    client, _, cfg = online
+    unknown = "How many submissions are high risk?"
+    for changes in ({"op": "sum", "measure": "cost"}, {"op": "list"}, {"op": "count", "by": "area"},
+                    {"op": "count", "limit": 1}):
+        cfg["proposal"] = {"reads": [{"source": "work", "where": ["risk=High"], **changes}]}
+        result = ask(client, unknown, use_live_ai=True)
+        assert not result["facts"] and result["explanation"] == "fallback", changes
+    cfg["proposal"] = {"reads": [{"source": "work", "where": ["risk=High"], "op": "count"}]}
+    valid = ask(client, unknown, use_live_ai=True)
+    assert valid["explanation"] == "live" and len(valid["tables"][0]["records"]) == 103
+    question = "List all work requests"
+    local = ask(client, question)
+    assert len(local["tables"][0]["records"]) == 200
+    for changes in ({"op": "count"}, {"limit": 1}, {"order": "asc"}, {"measure": "hours"}):
+        cfg["proposal"] = {"reads": [{"source": "work", **changes}]}
+        result = ask(client, question, use_live_ai=True)
+        assert result["tables"] == local["tables"] and result["explanation"] == "fallback"
+
+
+def test_linked_selection_is_replayed_for_the_next_measure(online):
+    client, _, cfg = online
+    first = ask(client, "How many jobs use shared scaffolding?")
+    selected = first["tables"][-1]["records"]
+    assert len(selected) == 74
+    cfg["proposal"] = {"reads": [{"source": "work", "op": "sum", "measure": "hours"}]}
+    for live in (False, True):
+        hours = ask(client, "How many direct hours for those jobs?", turn=first["turn"], use_live_ai=live)
+        assert set(hours["tables"][-1]["records"]) == set(selected)
+        assert "69,676" in str(hours["tables"][-1]["rows"])
+        restricted = ask(client, "Only mandatory ones", turn=hours["turn"])
+        assert set(restricted["tables"][-1]["records"]) < set(selected)
+        fresh = ask(client, "How many jobs are there?", turn=restricted["turn"])
+        assert len(fresh["tables"][-1]["records"]) == 200
+
+
+def test_new_finish_uses_the_named_target_in_the_previous_trial(site):
+    first = ask(site, "What if ACT-5A-140 slips by 2 shifts?")
+    for key, finish in (("210", 30), ("140", 34), ("160", 42)):
+        result = ask(site, f"What is the new finish for ACT-5A-{key}?", turn=first["turn"])
+        assert f"ACT-5A-{key} · the proposed finish is shift {finish}" in said(result)
+    assert not ask(site, "What is the new finish for ACT-5A-999?", turn=first["turn"])["facts"]
+
+
+def test_conflicting_dates_never_reach_a_model_or_another_snapshot(online):
+    client, calls, _ = online
+    for date in ("1 February 2028", "Feb 1, 2028", "1st Feb. 2028", "Feb 2028", "2/1/2028",
+                 "01-02-2028", "2028-02-01", "2028/02/01", "T-3"):
+        question = f"How many permits were published as of {date}?"
+        for fields in ({"turn": ""}, {"turn": None}):
+            answer = ask(client, question, use_live_ai=True, **fields)
+            assert not answer["facts"] and not calls, (date, fields)
+    assert len(ask(client, "How many permits as of 2028-04-01?")["tables"][0]["records"]) == 7
+
+
+def test_explicit_units_are_never_silently_converted(site):
+    for threshold in ("100 EUR", "100 euros", "$100 CAD", "100 tonnes", "100 hours", "€100", "USD 100 EUR"):
+        assert not ask(site, f"How many jobs cost more than {threshold}?")["facts"], threshold
+    standard = ask(site, "How many jobs cost more than $100?")
+    assert standard["tables"] and standard["tables"] == ask(site, "How many jobs cost more than 100 USD?")["tables"]
+
+
+def test_named_filters_cannot_escape_into_a_different_network_scenario(site):
+    for text in ("Show dependencies for non-critical ACT-5A-100",
+                 "What if ACT-5A-140 outside 510-C slips 2 shifts?",
+                 "What if ACT-5A-140 slips by 2 shifts in 510-D?",
+                 "What if we lose two scaffolding crews in 510-D?",
+                 "What if we lose two scaffolding crews outside 510-C?"):
+        result = ask(site, text)
+        assert not result["facts"] and not result["tables"], text
+    match = ask(site, "What if we lose two scaffolding crews in 510-C?")
+    assert "ACT-5A-080" in said(match) and "58" in said(match)
+
+
+def test_named_trade_and_rotation_are_constraints_on_assignments(site):
+    no_match = ask(site, "Which scaffolding crews are working on shift 26?")
+    assert not no_match["tables"] and "scaffold" in said(no_match).lower()
+    actual = ask(site, "Which inspector crews are working on shift 26?")
+    assert actual["tables"] and {r[3] for r in actual["tables"][0]["rows"]} == {"inspector"}
+    for rotation, expected in (("day", False), ("night", True)):
+        query = ask(site, f"Which activities are planned for the {rotation} shift?")
+        assert ("ACT-5A-210" in query["tables"][0]["records"]) == expected
+        eligible = ask(site, f"Which inspectors are assigned to ACT-5A-210 on the {rotation} shift?")
+        assert ("U5A-210-N1" in said(eligible)) == expected
+
+
+def test_permit_links_use_the_issued_evidence_in_both_directions(site):
+    published = json.loads((ROOT / "data/upstream/unit5a-network.json").read_text())
+    source = json.loads((ROOT / "data/upstream/unit5a-v2/schedule/unit5a-p6-baseline.json").read_text())
+    relationships = published["permit_checks"]
+    for activity in ("ACT-5A-250", "ACT-5A-140", "ACT-5A-010"):
+        permits = ask(site, f"List permits for {activity}")
+        expected = {key for key, jobs in relationships.items() if activity in jobs}
+        assert {k for t in permits["tables"] for k in t["records"]} == expected
+        if expected:
+            assert activity in said(permits) and "U5A-NET-01" in said(permits)
+    for phrase, inside in (("outside", False), ("in", True)):
+        eligible = {a["activity_id"] for a in source["activities"] if (a["area"] == "510-C") == inside}
+        expected_tasks = {a for jobs in relationships.values() for a in jobs if a in eligible}
+        expected_permits = {pid for pid, jobs in relationships.items() if set(jobs) & eligible}
+        result = ask(site, f"Which activities {phrase} 510-C need permits?")
+        tasks, permits = result["tables"]
+        assert set(tasks["records"]) == expected_tasks
+        assert set(permits["records"]) == expected_permits
+        for row in permits["rows"]:
+            assert set(row[3].split(", ")) == expected_tasks.intersection(relationships[row[0]])
+    reverse = ask(site, "Which activities require LOTO-5A-ENV02?")
+    assert set(reverse["tables"][0]["records"]) == set(relationships["LOTO-5A-ENV02"])
+
+
+def test_named_review_does_not_substitute_calculated_conflicts(site):
+    answer = ask(site, "Show SIMOPS-5A-01")
+    assert answer["tables"][0]["records"] == ["SIMOPS-5A-01"]
+    assert all(x in said(answer) for x in ("ACT-5A-210", "Area Operations Authority", "Process Safety Lead"))
+    assert "SIMOPS-001" not in said(answer)
+    assert not ask(site, "Show SIMOPS-5A-99")["tables"]
+    assert ask(site, "Show SIMOPS-001")["tables"][0]["records"] == ["SIMOPS-001"]
+
+
+def test_instrument_id_filters_the_issued_stream_or_returns_no_rows(site):
+    for instrument in ("PT-5109", "AT-5518", "AI-5102", "TT-5202"):
+        result = ask(site, f"Show IOW readings for {instrument}")
+        table, = result["tables"]
+        assert len(table["records"]) == 1 and table["rows"][0][0] == instrument
+    for text in ("Show IOW readings for TT-9999", "Show IOW readings for AT-5518 and PT-5109"):
+        assert not ask(site, text)["tables"]
+
+
+def test_schedule_qualifiers_must_be_compatible_with_the_issued_trial(site):
+    for question in ("What if we lose two scaffolding crews on shift 26?",
+                     "Which activities are planned for night shift 25?",
+                     "Show dependencies for the scaffolding task ACT-5A-210",
+                     "Show the day shift dependencies for ACT-5A-210"):
+        assert not ask(site, question)["facts"], question
+    assert "U5A-140-" in said(ask(site, "Which crew covers ACT-5A-140?"))
+    assert "U5A-210-N1" in said(ask(site, "Who is working on shift 26 in 510-C?"))
+
+
+def test_explicit_count_cannot_turn_into_a_tool_summary(online):
+    client, calls, cfg = online
+    cfg["proposal"] = {"reads": [{"source": "scope"}]}
+    result = ask(client, "How many submissions are high risk?", use_live_ai=True)
+    assert result["explanation"] == "fallback" and not result["facts"]
+
+
+def test_partial_date_cannot_silently_use_the_latest_cutoff(site):
+    for date in ("2028-02", "02/2028"):
+        assert not ask(site, "How many permits as of " + date + "?")["facts"]
+
+
+def test_issued_discovery_ranking_keeps_both_leaders(site):
+    result = ask(site, "Where is the greatest likelihood of finding extra work on opening?")
+    assert {tuple(r) for r in result["tables"][0]["rows"][:2]} == {("E-5101B", "80%"), ("H-5101", "80%")}
+
+
+def test_named_permit_always_refers_to_the_requested_task(site):
+    response = ask(site, "List permits for ACT-5A-250")
+    assert response["tables"][0]["rows"][0][3] == "ACT-5A-250"
+    assert "ACT-5A-030" not in response["facts"][0]["text"]
+
+
+def test_unissued_links_cannot_answer_dependency_questions(site, monkeypatch):
+    from twin import schedule_simops
+
+    monkeypatch.setattr(schedule_simops, "project_network", lambda *args: None)
+    for text in ("List permits for ACT-5A-250", "Which activities outside 510-C need permits?"):
+        result = ask(site, text)
+        assert not result["facts"] and not result["tables"]
+        assert "activity-to-permit links are unavailable" in result["limit"]
+    only_origins = ask(site, "List permits")
+    assert only_origins["tables"] and "Only originating activities" in only_origins["limit"]
+
+
+def test_early_cutoff_does_not_inherit_the_later_permit_graph(site):
+    for text in ("List permits for ACT-5A-250", "Which activities outside 510-C need permits?",
+                 "Show SIMOPS-5A-01", "Who is working on shift 26 in 510-C?"):
+        early = ask(site, text, as_of_month="T-3")
+        assert not early["tables"] and not early["facts"]
+        assert "U5A-NET-01" not in said(early)
+
+
+
+def test_path_membership_cannot_drop_the_requested_craft_or_working_shift(site):
+    for phrase, expected in (("for inspectors", {"110", "240"}), ("on shift 26", {"110"}),
+                             ("for scaffolders on shift 6", {"080"}), ("on this shift", {"010"})):
+        result = ask(site, f"Which activities are on the critical path {phrase}?", shift=2)
+        assert set(result["tables"][0]["records"]) == {"ACT-5A-" + n for n in expected}, phrase
+    assert not ask(site, "Show dependencies for ACT-5A-210 on shift 25")["facts"]
+    assert "Direct dependencies" in said(ask(site, "Show dependencies for ACT-5A-210 on shift 26"))
+    for question in ("Which crews work on day 12?", "Which activities are planned for day 12?"):
+        assert not ask(site, question)["facts"], question

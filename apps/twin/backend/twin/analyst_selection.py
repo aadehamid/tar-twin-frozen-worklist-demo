@@ -62,7 +62,32 @@ def separate_selection(text):
     return selection, text
 
 
+# These are the primary trades in the shift schedule. The work estimate uses
+# separate craft categories, e.g. inspector_nde rather than inspector.
+_SCHEDULE_TRADES = {
+    "boilermaker": r"boiler\s?makers?", "inspector": r"inspectors?|nde",
+    "millwright": r"millwrights?", "operator": r"operators?", "pipefitter": r"pipe\s?fitters?",
+    "scaffolder": r"scaffold(?:ing|ers?)?", "welder": r"weld(?:ing|ers?)",
+}
+
+
+def schedule_trade(text):
+    trades = [name for name, pattern in _SCHEDULE_TRADES.items() if re.search(rf"\b(?:{pattern})\b", text)]
+    if len(trades) > 1 or re.search(r"\b(?:electricians?|electrical|instrument(?:ation)?|riggers?|crane|catalyst) crews?\b", text):
+        raise InvalidRead
+    return trades[0] if trades else None
+
+
+def schedule_rotation(text):
+    requested = set(re.findall(r"\b(day|night)[ -]shifts?\b", text))
+    if len(requested) > 1:
+        raise InvalidRead
+    return next(iter(requested), None)
+
+
 def schedule_selection(text):
+    if re.search(r"\bday\s*#?\s*\d+\b", text.lower()):
+        raise InvalidRead
     selection, rest = separate_selection(text)
     require_resolved(rest)
     return selection

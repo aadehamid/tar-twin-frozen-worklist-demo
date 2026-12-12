@@ -5,7 +5,7 @@ from decimal import Decimal
 import re
 
 from twin.analyst_query import Result
-from twin.analyst_selection import schedule_selection
+from twin.analyst_selection import schedule_rotation, schedule_selection, schedule_trade
 from twin.observable import EvidenceUnavailable
 from twin.schedule_simops import detect_simops_clashes
 from twin.unit5a_cpm import rotation, simulate, solve
@@ -65,6 +65,29 @@ def _select(schedule, key, tag):
     return rows
 
 
+def _matches_work(task, text, current=None):
+    """A dependency trace must respect the same assignment and calendar as the roster."""
+    text = text.lower()
+    trade = schedule_trade(text)
+    turn = schedule_rotation(text)
+    match = re.search(r"\bshift\s*#?\s*(\d+)", text)
+    if "this shift" in text and current is None:
+        raise EvidenceUnavailable("Give the shift number for that activity.")
+    number = int(match[1]) if match else current if "this shift" in text else None
+    if number and turn and rotation(number) != turn:
+        raise EvidenceUnavailable(f"Shift {number} is a {rotation(number)} shift. Check the shift number.")
+    return (not trade or task["primary_craft"] == trade) and any(
+        (not number or number == s) and (not turn or rotation(s) == turn) for s in task["scheduled_shifts"])
+
+
+def _check_target(schedule, key, text, tag=None, current=None):
+    task, = _select(schedule, key, tag)
+    selection = schedule_selection(text)
+    if not selection.matches(task, task["is_critical"]) or not _matches_work(task, text, current):
+        raise EvidenceUnavailable(f"{key} does not match the selected area, path, trade or shift.")
+    return task
+
+
 def _span(slot):
     if slot.last - slot.first + 1 != len(slot.load):
         return ", ".join(map(str, slot.load))
@@ -85,7 +108,7 @@ def path(e, out: Result, previous, tag):
         rows = []
         for a in selected:
             slot = plan[a["activity_id"]]
-            if selection.matches(a, slot.float_shifts == 0):
+            if selection.matches(a, slot.float_shifts == 0) and _matches_work(a, e.q.question, e.q.shift):
                 rows.append([a["activity_id"], _span(slot), ", ".join(slot.drivers) or "Start",
                              str(slot.float_shifts * step), str(a["total_float_hours"])])
         location = " " + selection.location if selection.area else ""
@@ -100,10 +123,8 @@ def path(e, out: Result, previous, tag):
                       "Listed float is the scheduler’s estimate.", [r[0] for r in rows])
         out.follow = ["What if ACT-5A-100 slips by 2 shifts?", "What if we lose two scaffolding crews?"]
     else:
-        task, = _select(schedule, key, tag)
+        task = _check_target(schedule, key, e.q.question, tag, e.q.shift)
         slot = plan[key]
-        if selection.area and (task["area"] == selection.area) == selection.outside:
-            raise EvidenceUnavailable(f"{key} is in {task['area']}. Check the area filter.")
         out.assumptions = {"activity": key}
         out.fact(f"{key} · {task['name']}. Shifts {_span(slot)}. Calculated float is {slot.float_shifts * step} h. "
                  f"The scheduler lists {task['total_float_hours']} h.", ref)
@@ -126,11 +147,12 @@ def roster(e, out: Result, previous, tag):
     key = _activity(text, previous if not tag else {})
     shift = re.search(r"\bshift\s*#?\s*(\d+)", text)
     number = int(shift[1]) if shift else e.q.shift if "this shift" in text or (not key and not tag) else None
-    requested = re.search(r"\b(day|night) shift\b", text)
+    requested = schedule_rotation(text)
+    trade = schedule_trade(text)
     if requested:
         if not shift and not key and not tag:
             raise EvidenceUnavailable("Give a shift number or an activity to see that rotation.")
-        if shift and rotation(number) != requested[1]:
+        if shift and rotation(number) != requested:
             raise EvidenceUnavailable(f"Shift {number} is a {rotation(number)} shift. Check the shift number.")
     selected = _select(schedule, key, tag)
     selection = schedule_selection(text)
@@ -142,7 +164,9 @@ def roster(e, out: Result, previous, tag):
     for a in selected:
         aid = a["activity_id"]
         for crew in teams[aid]:
-            if requested and crew["rotation"] != requested[1]:
+            if trade and crew["trade"] != trade:
+                continue
+            if requested and crew["rotation"] != requested:
                 continue
             if number and (number not in a["scheduled_shifts"] or rotation(number) != crew["rotation"]):
                 continue
@@ -153,7 +177,9 @@ def roster(e, out: Result, previous, tag):
     if selection.critical is not None:
         label += " · critical work" if selection.critical else " · non-critical work"
     if requested:
-        label += f" · {requested[1]} rotation"
+        label += f" · {requested} rotation"
+    if trade:
+        label += f" · {trade}"
     if key:
         out.assumptions = {"activity": key}
     if not rows:
@@ -254,9 +280,9 @@ def _show_trial(schedule, out, network, ref, base, result):
     out.warn(LIMIT)
 
 
-def delay_activity(schedule, out: Result, key: str, hours: int):
+def delay_activity(schedule, out: Result, key: str, hours: int, text: str):
     network, ref = _issue(schedule)
-    task, = _select(schedule, key, None)
+    task = _check_target(schedule, key, text)
     step = schedule["shift_hours"]
     if not step or hours % step:
         raise EvidenceUnavailable("Use a delay in whole scheduled shifts for an individual activity.")
@@ -270,7 +296,7 @@ def delay_activity(schedule, out: Result, key: str, hours: int):
     out.follow = [f"Show dependencies for {key}", f"Who is assigned to {key}?"]
 
 
-def crew_loss(schedule, out: Result, trade, crews, text):
+def crew_loss(schedule, out: Result, trade, crews, text, tag):
     network, ref = _issue(schedule)
     candidates = [t for t in network["tasks"] if t.get("reduced_coverage")
                   and t["assignments"][0]["trade"] == trade]
@@ -281,6 +307,7 @@ def crew_loss(schedule, out: Result, trade, crews, text):
     key = task["activity_id"]
     if _activity(text, {}) not in (None, key):
         raise EvidenceUnavailable("The named task has no issued productivity assumption for this trade.")
+    _check_target(schedule, key, re.sub(r"\bwithout (?=\d+ )", "", text), tag)
     one = re.findall(r"\b(day|night)(?:time|s)?\b", text)
     pattern = one[0] if len(set(one)) == 1 else "both"
     base = solve(network, schedule)
@@ -303,7 +330,7 @@ def crew_loss(schedule, out: Result, trade, crews, text):
     return True
 
 
-def timing(e, out, shift, previous):
+def timing(e, out, shift, previous, tag):
     from datetime import timedelta
     from twin.observable import _parse_aware_utc
 
@@ -325,8 +352,10 @@ def timing(e, out, shift, previous):
             raise EvidenceUnavailable("Run one activity delay first.")
         network, ref = _issue(schedule)
         changed = simulate(network, schedule, delay=(key, hours // step))
-        slot = changed.windows[key]
-        out.fact(f"{key} · the proposed finish is shift {slot.last}, {at(slot.last)}. "
+        target = _activity(text, {}) or key
+        _check_target(schedule, target, text, tag, shift)
+        slot = changed.windows[target]
+        out.fact(f"{target} · the proposed finish is shift {slot.last}, {at(slot.last)}. "
                  f"{len(changed.holds)} reviews remain open.", ref)
         out.assumptions = previous
         out.warn(LIMIT)

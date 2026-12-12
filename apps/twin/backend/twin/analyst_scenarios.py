@@ -143,8 +143,10 @@ def reprice(e: Evidence, out: Result):
     _scope_warning(e, out)
 
 
-def staffing(e: Evidence, out: Result, previous):
+def staffing(e: Evidence, out: Result, previous, tag):
     text = normalized(e.q.question)
+    if re.search(r"\b(?:shift|day)\s*#?\s*\d+|\bthis shift\b", text):
+        raise EvidenceUnavailable("A single dated absence needs a shift-specific rule. The PPC crew-loss trial runs until completion.")
     supplied = [k for k, v in TRADE.items() if re.search(rf"\b(?:{v})\b", text)]
     if len(supplied) > 1:
         raise EvidenceUnavailable("Test one trade at a time.")
@@ -163,8 +165,10 @@ def staffing(e: Evidence, out: Result, previous):
         add = add or previous.get("add", False)
     out.assumptions = {"crews": crews, "size": size, "shifts": shifts, "trade": trade, "add": add}
     if trade and crews and not add and not shifts and not size:
-        if network.crew_loss(e.schedule, out, trade, crews, text):
+        if network.crew_loss(e.schedule, out, trade, crews, text, tag):
             return
+    if tag or re.search(r"\b(?:510-[a-z]|act-5a-\d+|critical)\b", text):
+        raise EvidenceUnavailable("Trade capacity is issued for the event. It cannot price a change to this selection.")
     if not all([trade, crews, size, shifts]):
         out.warn("I need the trade, crew count, people per crew and number of affected shifts. "
                  "Use the same crew size on each shift. No delay can be inferred from crew count alone.")
@@ -220,7 +224,7 @@ def delay(e: Evidence, out: Result, previous, tag=None):
             raise EvidenceUnavailable("Name a schedule activity or specify that the entire outage moves.")
         network.exposure(out, schedule, hours, "the change")
         return
-    network.delay_activity(schedule, out, aid, hours)
+    network.delay_activity(schedule, out, aid, hours, text)
 
 
 def supplier(e: Evidence, out: Result, previous):

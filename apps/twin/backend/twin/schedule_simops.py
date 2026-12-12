@@ -109,11 +109,19 @@ class P6ScheduleClient(ObservableClient):
         reviews = [r for r in rows["shift_reviews"]
                    if schedule_available and r.get("baseline_id") == header.get("baseline_id")]
         shifts_by_activity = _work_calendars(header, rows, reviews) if reviews else {}
-        # Without the linked calendar this permit supplies a review window only.
-        missing_calendar = schedule_available and any(
-            p["permit_type"] == "radiography" and p["activity_id"] not in shifts_by_activity
-            for p in rows["permits"]
-        )
+        # Check which assignments the issue requires even when both a permit and its review
+        # were withheld. Never substitute shifts from the reference file for an absent grant.
+        issued = self._v2_loader.schedule
+        required = {p["activity_id"] for p in rows["permits"] if p["permit_type"] == "radiography"}
+        unassigned = set()
+        if header.get("baseline_id") == issued["baseline_id"]:
+            active = {a["activity_id"] for a in rows["activities"]}
+            required.update(r["activity_id"] for r in issued["shift_reviews"] if r["activity_id"] in active)
+            # Only the complete issue can tell us whether an exception has lost
+            # its assignment. A role projection can omit the whole affected task.
+            exceptions = {c["calendar_id"] for c in issued["calendars"] if c["shifts_per_day"] != 2}
+            unassigned = exceptions - {r["activity_calendar_id"] for r in issued["shift_reviews"]}
+        missing_calendar = schedule_available and (bool(unassigned) or not required.issubset(shifts_by_activity))
         if not schedule_available or missing_calendar:
             for section in ("activities", "permits", "logistics_objects", "shift_reviews"):
                 rows[section] = []

@@ -141,6 +141,13 @@ def _predicate(data: Dataset, key, op, value):
     return accepts
 
 
+def matching_rows(data: Dataset, clauses):
+    if not data.rows:
+        return []
+    tests = [_predicate(data, *condition(clause)) for clause in clauses]
+    return [row for row in data.rows if all(test(row) for test in tests)]
+
+
 def _link_values(row, key):
     if key not in row:
         raise InvalidRead
@@ -177,7 +184,7 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
     if read.op == "sum" and read.measure not in ADDITIVE and not can_count_people:
         result.warn(f"I cannot add {name(read.measure).lower()} across records. Ask for the highest, lowest or average.")
         return []
-    selected = sorted(data.rows, key=lambda r: str(r["id"]))
+    selected = sorted(matching_rows(data, read.where), key=lambda r: str(r["id"]))
     context = []
     if read.link:
         if prior is None:
@@ -185,9 +192,14 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
         keys = {v for row in prior for v in _link_values(row, read.link)}
         selected = [row for row in selected if keys & _link_values(row, read.link)]
         context.append(f"same {read.link} as the preceding selection")
+        if read.link == "activity" and read.source == "permits":
+            selected = [dict(row, activity=[a for a in row["activity"] if a in keys]) for row in selected]
+            if result.tables:
+                context.append(result.tables[-1]["basis"])
     for clause in read.where:
         key, op, value = condition(clause)
-        selected = list(filter(_predicate(data, key, op, value), selected))
+        if read.source == "permits" and key == "activity" and op == "=":
+            selected = [dict(row, activity=[value]) for row in selected]
         context.append(f"{name(key)} {op} {show(value)}")
     count = len(selected)
     noun = data.title.lower()
