@@ -863,6 +863,8 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
         {view === "execution" && (
           <React.Suspense fallback={<div className="surface-panel">Loading execution schedule, SIMOPS, and lifecycle ledgers...</div>}>
             <ExecutionLedgersView
+              shift={location.shift}
+              onBack={() => navigate({ view: "plot", panel: "shift" })}
               asOfMonth={asOfMonth}
               setAsOfMonth={setAsOfMonth}
               exerciseId={exerciseId}

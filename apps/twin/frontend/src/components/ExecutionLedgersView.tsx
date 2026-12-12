@@ -8,9 +8,12 @@ import type {
   ScheduleSimopsResponse,
   ShadowScopeResponse,
 } from "../types";
+import { activeAt, shiftWindow } from "../decisionData";
 import { PlotlyChart } from "./PlotlyChart";
 
 interface ExecutionLedgersViewProps {
+  shift: number;
+  onBack: () => void;
   asOfMonth: string;
   setAsOfMonth: (month: string) => void;
   exerciseId: string;
@@ -26,7 +29,7 @@ function fmtUsd(val: number): string {
   return `$${Math.round(val).toLocaleString("en-US")}`;
 }
 
-export function ExecutionLedgersView({ asOfMonth, setAsOfMonth, exerciseId, token, theme }: ExecutionLedgersViewProps) {
+export function ExecutionLedgersView({ shift, onBack, asOfMonth, setAsOfMonth, exerciseId, token, theme }: ExecutionLedgersViewProps) {
   const [budgetCapUsd, setBudgetCapUsd] = useState<number>(3_500_000);
   const [schedState, setSchedState] = useState<{ key: string; data: ScheduleSimopsResponse } | null>(null);
   const [optState, setOptState] = useState<{ key: string; data: CutLineOptimizeResponse } | null>(null);
@@ -226,6 +229,9 @@ export function ExecutionLedgersView({ asOfMonth, setAsOfMonth, exerciseId, toke
     [theme],
   );
 
+  const crew = syncedSched?.shift_loading.find((s) => s.shift === shift);
+  const windowReview = syncedSched && shiftWindow(syncedSched, shift);
+
   const craftChartData = useMemo(() => {
     if (!syncedSched || syncedSched.shift_loading.length === 0) return [];
     const xs = syncedSched.shift_loading.map((s) => `S${s.shift}`);
@@ -258,13 +264,15 @@ export function ExecutionLedgersView({ asOfMonth, setAsOfMonth, exerciseId, toke
 
   const craftChartLayout = useMemo(
     () => ({
-      title: { text: "56-shift Unit 5A craft headcount loading (P6 current schedule)", font: { size: 13 } },
+      title: { text: "Planned crew by shift", font: { size: 13 } },
       barmode: "stack",
-      xaxis: { title: { text: "Turnaround shift (2x12h/day)" } },
+      xaxis: { title: { text: "Turnaround shift" } },
+      shapes: crew ? [{ type: "rect", x0: shift - 1.5, x1: shift - .5, yref: "paper", y0: 0, y1: 1,
+        line: { color: palette.primary, width: 1.5 }, fillcolor: "rgba(0,0,0,0)" }] : [],
       yaxis: { title: { text: "Headcount per shift" } },
       legend: { orientation: "h", y: -0.25 },
     }),
-    [],
+    [crew, shift, palette],
   );
 
   const bowWaveChartData = useMemo(() => {
@@ -302,10 +310,8 @@ export function ExecutionLedgersView({ asOfMonth, setAsOfMonth, exerciseId, toke
     <section className="wave-a-workspace" aria-label="Execution schedule, 4D SIMOPS, PSSR handback, and lifecycle ledgers">
       <div className="wave-a-header">
         <div>
-          <h2>Execution schedule, 4D SIMOPS, handback, and lifecycle ledgers</h2>
-          <p className="wave-a-sub">
-            Primavera P6 baseline control, shift-level SIMOPS clash detection, PPC LP cut-line tradeoffs, shadow-scope alerts, PSSR handback evidence, and multi-cycle EPM ledgers.
-          </p>
+          <h2>Execution schedule and handback</h2>
+          <p className="wave-a-sub">Review planned activity overlaps, crew limits and startup evidence. The activity budget is separate from the scope estimate.</p>
         </div>
 
         <div className="wave-a-controls">
@@ -349,6 +355,13 @@ export function ExecutionLedgersView({ asOfMonth, setAsOfMonth, exerciseId, toke
 
       {syncedSched && syncedOpt && syncedShadow && syncedLedger && (
         <>
+          <section className="wave-a-advisory-box" aria-label="Selected shift">
+            <button type="button" className="btn-subtle" onClick={onBack}>Back to shift</button>{" "}
+            <strong>Shift {shift}</strong>
+            {crew ? <> · {crew.total_headcount} planned · {crew.by_craft.inspector ?? 0} inspectors
+              {windowReview?.status && <> · {windowReview.status} · {windowReview.review.reviewers.join(" and ")} to review</>}
+            </> : " · Staffing unavailable"}
+          </section>
           <div className="wave-a-metrics" aria-label="Execution and economics summary">
             <div className="wave-a-metric">
               <span className="wave-a-metric-label">P6 baseline / data date</span>
@@ -360,11 +373,12 @@ export function ExecutionLedgersView({ asOfMonth, setAsOfMonth, exerciseId, toke
             </div>
             <div className="wave-a-metric">
               <span className="wave-a-metric-label">4D SIMOPS conflicts ({syncedSched.as_of_month})</span>
-              <strong className="wave-a-metric-val tabular-nums">{syncedSched.summary.simops_clash_count}</strong>
+              <strong className="wave-a-metric-val tabular-nums">{syncedSched.schedule_available ? syncedSched.summary.simops_clash_count : "Unknown"}</strong>
             </div>
             <div className="wave-a-metric">
               <span className="wave-a-metric-label">PPC LP daily outage margin</span>
-              <strong className="wave-a-metric-val tabular-nums">{fmtUsd(syncedOpt.lp_daily_outage_margin_usd)}/day</strong>
+              <strong className="wave-a-metric-val tabular-nums">{syncedOpt.lp_daily_outage_margin_usd == null
+                ? "Unavailable" : `${fmtUsd(syncedOpt.lp_daily_outage_margin_usd)}/day`}</strong>
             </div>
             <div className="wave-a-metric">
               <span className="wave-a-metric-label">Shadow-scope WOs</span>
@@ -376,7 +390,7 @@ export function ExecutionLedgersView({ asOfMonth, setAsOfMonth, exerciseId, toke
               <span className="wave-a-metric-label">Cut-line selected / status</span>
               <strong className="wave-a-metric-val tabular-nums">
                 {!syncedOpt.schedule_available
-                  ? "Schedule unpublished"
+                  ? "Comparison unavailable"
                   : `${syncedOpt.selected_count} acts (${syncedOpt.all_constraints_feasible ? "All feasible" : syncedOpt.budget_feasible && syncedOpt.duration_feasible ? "Craft cap warning" : "Infeasible"})`}
               </strong>
             </div>
@@ -399,19 +413,22 @@ export function ExecutionLedgersView({ asOfMonth, setAsOfMonth, exerciseId, toke
                   <PlotlyChart
                     data={craftChartData}
                     layout={craftChartLayout}
-                    ariaLabel="56-shift craft headcount loading chart"
+                    ariaLabel="Planned crew by shift"
                     height={300}
                     theme={theme}
                   />
                   <p className="wave-a-footnote">
-                    Peak shift headcount: {syncedSched.summary.peak_shift_headcount}. Cut-line objective score:{" "}
-                    {syncedOpt.objective_score} (selected direct cost {fmtUsd(syncedOpt.selected_total_direct_cost_usd)}, projected LPO{" "}
-                    {syncedOpt.projected_lpo_usd !== null ? fmtUsd(syncedOpt.projected_lpo_usd) : "N/A"}).
+                    Peak staffing is {syncedSched.summary.peak_shift_headcount}.{" "}
+                    {syncedOpt.schedule_available && syncedOpt.labor_rate_usd_per_hour != null ? <>
+                      The schedule estimate uses an unvalidated {fmtUsd(syncedOpt.labor_rate_usd_per_hour)}/h across crafts.
+                      Selected work costs {fmtUsd(syncedOpt.selected_total_direct_cost_usd)}.
+                      {syncedOpt.projected_lpo_usd != null && <> Modeled production exposure is {fmtUsd(syncedOpt.projected_lpo_usd)}.</>}
+                    </> : syncedOpt.constraint_violations.join(" ")}
                   </p>
                 </>
               ) : (
                 <p className="wave-a-footnote">
-                  P6 schedule loading is unavailable prior to schedule publication ({syncedSched.as_of_month}). Switch to T-0 to inspect the published 56-shift baseline.
+                  Planned staffing is unavailable for {syncedSched.as_of_month}.
                 </p>
               )}
             </div>
@@ -424,14 +441,14 @@ export function ExecutionLedgersView({ asOfMonth, setAsOfMonth, exerciseId, toke
                 theme={theme}
               />
               <p className="wave-a-footnote">
-                Tracks completed TAR-5A-2025 actuals (31-n6), active TAR-5A-2028 P80 forecast, and prospective TAR-5A-2032 planning bow-wave.
+                Compare the 2025 record, 2028 forecast and 2032 plan. A forecast is an estimate.
               </p>
             </div>
           </div>
 
           <div className="wave-a-split-grid">
             <div className="wave-a-panel">
-              <h3>4D shift-level SIMOPS & radiography clashes ({syncedSched.summary.simops_clash_count})</h3>
+              <h3>Potential conflicts across all shifts {syncedSched.schedule_available && `(${syncedSched.summary.simops_clash_count})`}</h3>
               {syncedSched.simops_clashes.length === 0 ? (
                 <p className="wave-a-footnote">No published schedule permits or SIMOPS overlaps as of {syncedSched.as_of_month}.</p>
               ) : (
@@ -448,8 +465,9 @@ export function ExecutionLedgersView({ asOfMonth, setAsOfMonth, exerciseId, toke
                       </tr>
                     </thead>
                     <tbody>
-                      {syncedSched.simops_clashes.map((c) => (
-                        <tr key={c.clash_id}>
+                      {syncedSched.simops_clashes.map((c) => {
+                        const includesShift = activeAt({ start_shift: c.overlap_start_shift, end_shift: c.overlap_end_shift }, shift);
+                        return <tr key={c.clash_id} className={includesShift ? "is-selected-row" : ""}>
                           <td>
                             <strong>{c.clash_id}</strong>
                           </td>
@@ -458,14 +476,15 @@ export function ExecutionLedgersView({ asOfMonth, setAsOfMonth, exerciseId, toke
                           </td>
                           <td>{c.area}</td>
                           <td className="tabular-nums">
-                            {c.overlap_start_shift}..{c.overlap_end_shift}
+                            {c.overlap_start_shift} to {c.overlap_end_shift}
+                            {includesShift && <small> · Includes {shift}</small>}
                           </td>
                           <td>{c.involved_ids.join(", ")}</td>
                           <td>
                             {c.advisory_label} ({c.required_authority_roles.join(", ")})
                           </td>
-                        </tr>
-                      ))}
+                        </tr>;
+                      })}
                     </tbody>
                   </table>
                 </div>

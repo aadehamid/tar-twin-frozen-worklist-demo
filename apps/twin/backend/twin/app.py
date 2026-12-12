@@ -12,7 +12,7 @@ from typing import Literal
 import httpx
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from twin.observable import EvidenceUnavailable, MONTH_PATTERN
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
@@ -1321,6 +1321,23 @@ def create_app(
         if as_of_month not in VALID_MONTH_LABELS:
             raise HTTPException(status_code=422, detail=f"Invalid as_of_month {as_of_month!r}")
         return schedule_client.get_schedule_and_simops(as_of_month=as_of_month)
+
+    @api.get("/api/v1/schedule/bay/{view}")
+    def get_bay_asset(
+        view: Literal["study", "model"],
+        request: Request,
+        as_of_month: str = Query("T-0", pattern=MONTH_PATTERN),
+        exercise_id: str = Query(default="EX-DEMO"),
+    ) -> Response:
+        _resolve_wave_b_member(request, exercise_id)
+        headers = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
+        asset = schedule_client.bay_asset("bay.glb" if view == "model" else "bay.svg", as_of_month)
+        if asset is None:
+            raise HTTPException(404, "No issued bay illustration for this observation", headers=headers)
+        study, raw = asset
+        if view == "model":
+            return Response(raw, media_type="model/gltf-binary", headers=headers)
+        return JSONResponse({**study, "elevation": raw.decode("utf-8")}, headers=headers)
 
     @api.post("/api/v1/schedule/cutline-optimize")
     def post_schedule_cutline_optimize(

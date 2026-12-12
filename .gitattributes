@@ -27,3 +27,5 @@ Caddyfile* text eol=lf
 *.xlsx binary
 # Preserve exact SHA-256 bytes of vendored PPC unit5a-v1/ snapshot across OS checkouts and git archive
 data/upstream/unit5a-v1/** -text
+data/upstream/unit5a-bay/** -text
+*.glb binary

@@ -1,0 +1,132 @@
+{
+  "allowed_roles": [
+    "Auditor",
+    "Contractor Reviewer",
+    "Operator",
+    "Planner",
+    "Risk Analyst",
+    "Shift Supervisor",
+    "TAR Manager"
+  ],
+  "assets": [
+    {
+      "area": "510-C",
+      "center_m": [
+        32,
+        54,
+        1.5
+      ],
+      "footprint_m": [
+        6,
+        3
+      ],
+      "tag": "E-5101A"
+    },
+    {
+      "area": "510-C",
+      "center_m": [
+        44,
+        54,
+        1.5
+      ],
+      "footprint_m": [
+        6,
+        3
+      ],
+      "tag": "E-5101B"
+    },
+    {
+      "area": "510-C",
+      "center_m": [
+        56,
+        54,
+        1.5
+      ],
+      "footprint_m": [
+        6,
+        3
+      ],
+      "tag": "E-5101C"
+    }
+  ],
+  "baseline_id": "BL-TAR-5A-2028-REV1",
+  "clearance": null,
+  "deliveries": {
+    "bay": {
+      "2028-03-15T00:00:00Z": {
+        "receipts": {
+          "Auditor": {
+            "available_at_utc": "2028-03-15T00:00:00Z",
+            "receipt_id": "U5A-REVIEW-01/bay/2028-03-15T00:00:00Z/Auditor"
+          },
+          "Contractor Reviewer": {
+            "available_at_utc": "2028-03-15T00:00:00Z",
+            "receipt_id": "U5A-REVIEW-01/bay/2028-03-15T00:00:00Z/Contractor Reviewer"
+          },
+          "Operator": {
+            "available_at_utc": "2028-03-15T00:00:00Z",
+            "receipt_id": "U5A-REVIEW-01/bay/2028-03-15T00:00:00Z/Operator"
+          },
+          "Planner": {
+            "available_at_utc": "2028-03-15T00:00:00Z",
+            "receipt_id": "U5A-REVIEW-01/bay/2028-03-15T00:00:00Z/Planner"
+          },
+          "Risk Analyst": {
+            "available_at_utc": "2028-03-15T00:00:00Z",
+            "receipt_id": "U5A-REVIEW-01/bay/2028-03-15T00:00:00Z/Risk Analyst"
+          },
+          "Shift Supervisor": {
+            "available_at_utc": "2028-03-15T00:00:00Z",
+            "receipt_id": "U5A-REVIEW-01/bay/2028-03-15T00:00:00Z/Shift Supervisor"
+          },
+          "TAR Manager": {
+            "available_at_utc": "2028-03-15T00:00:00Z",
+            "receipt_id": "U5A-REVIEW-01/bay/2028-03-15T00:00:00Z/TAR Manager"
+          }
+        },
+        "source_recorded_at_utc": "2028-03-15T00:00:00Z"
+      }
+    }
+  },
+  "event_id": "TAR-5A-2028",
+  "evidence_revision": "U5A-REVIEW-01",
+  "frame": {
+    "axes": "Local plot X, Y and elevation. glTF world coordinates are X, elevation and -Y.",
+    "origin_m": [
+      44,
+      54,
+      0
+    ],
+    "svg": {
+      "origin_m": [
+        44,
+        54,
+        1.5
+      ],
+      "units_per_m": 1000,
+      "x": "plot_x",
+      "y": "-elevation"
+    },
+    "unit": "m"
+  },
+  "id": "U5A-BAY-01",
+  "master_sha256": "a5ad42adcd1a8ff4dcdc6390227fe453dc2b0c90cba0ea9b99d9d79e57e347b2",
+  "provenance": "SYNTHETIC",
+  "published_at_utc": "2028-03-15T00:00:00Z",
+  "purpose": "planning_illustration",
+  "route_geometry": {
+    "bundle_length_m": null,
+    "clearance_envelope": null,
+    "coordinate_system": null,
+    "pull_direction": null,
+    "status": "unverified",
+    "surveyed_obstacles": null
+  },
+  "sha256": {
+    "bay.glb": "ca81b9cfe27a5f197c7f59b16c58be3313ab553885e75535258d68e0b266a491",
+    "bay.svg": "eedcff234477b5d81e7935f3410a1a5546cfa1367547f9dec448ec3ca848d4e4"
+  },
+  "sheet": "510-PID-002",
+  "shift_review_id": "SIMOPS-5A-01",
+  "source_manifest_sha256": "d70af85c778bf8abba2f51b7c24142bec1425535a77472338b44dcda52d8ae51"
+}

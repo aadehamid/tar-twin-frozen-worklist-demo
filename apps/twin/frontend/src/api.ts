@@ -83,10 +83,12 @@ export function setSavedActAs(val: string): void {
   }
 }
 
-export async function apiFetch<T>(
-  path: string,
-  options: { method?: string; body?: unknown; token?: string | null; extraHeaders?: Record<string, string>; signal?: AbortSignal } = {}
-): Promise<T> {
+type RequestOptions = {
+  method?: string; body?: unknown; token?: string | null;
+  extraHeaders?: Record<string, string>; signal?: AbortSignal;
+};
+
+export async function apiResponse(path: string, options: RequestOptions = {}): Promise<Response> {
   const headers: Record<string, string> = { ...(options.extraHeaders ?? {}) };
   if (options.body !== undefined) {
     headers["Content-Type"] = "application/json";
@@ -118,7 +120,11 @@ export async function apiFetch<T>(
     }
     throw new Error(msg);
   }
-  return (await resp.json()) as T;
+  return resp;
+}
+
+export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  return (await apiResponse(path, options)).json();
 }
 
 export function twinDocumentFileUrl(filename: string): string {

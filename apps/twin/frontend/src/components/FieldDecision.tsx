@@ -51,10 +51,9 @@ function permitText(schedule: ScheduleSimopsResponse, id: string) {
 export function ShiftBrief({ reads, location: { shift, tag }, navigate, onSelectTag }: DecisionProps) {
   const schedule = reads.schedule.data;
   if (!schedule) return <Loading name="shift evidence" read={reads.schedule} />;
-  if (!schedule.schedule_available) return <p>No schedule published for this date or role.</p>;
-  const { review, open, overlaps, activeTags } = shiftWindow(schedule, shift);
+  if (!schedule.schedule_available) return <p>{schedule.availability_note ?? "No schedule published for this date or role."}</p>;
+  const { review, open, overlaps, activeTags, status } = shiftWindow(schedule, shift);
   const get = (id: string) => schedule.activities.find((a) => a.activity_id === id);
-  const active = review && review.active_shifts.includes(shift);
   const source = review && get(review.activity_id);
   return <>
     <div className="shift-select">
@@ -68,8 +67,7 @@ export function ShiftBrief({ reads, location: { shift, tag }, navigate, onSelect
     {!review ? <p>No area review is available for this baseline. Check with Operations.</p> : <>
       <div className={open ? "question" : "question plain"}>
         <span className="eyebrow">{review.affected_areas.join(" / ")} · Shift {shift}</span>
-        <h3>{open ? active ? "Radiography planned" : "Area review stays open" :
-          shift > review.end_shift ? "Review window ended" : "Review window ahead"}</h3>
+        <h3>{status ?? (shift > review.end_shift ? "Review window ended" : "Review window ahead")}</h3>
         <p>{open ? activeTags.has(tag) ? `${tag} has work inside the review window.` :
           `${tag} has no listed overlap this shift.` : "Check the current plan before work."} No field clearance.</p>
         <p>{review.reviewers.join(" and ")}</p>

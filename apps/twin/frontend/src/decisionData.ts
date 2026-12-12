@@ -91,7 +91,8 @@ export function shiftWindow(schedule: ScheduleSimopsResponse, shift: number) {
   const overlaps = open ? review.overlaps.filter((row) => activeAt(row, shift)) : [];
   const affected = new Set(overlaps.map((r) => r.activity_id));
   const activeTags = new Set(schedule.activities.filter((a) => affected.has(a.activity_id)).flatMap((a) => a.equipment_tags));
-  return { review, open, overlaps, activeTags };
+  const status = !open ? null : review.active_shifts.includes(shift) ? "Radiography planned" : "Area review stays open";
+  return { review, open, overlaps, activeTags, status };
 }
 
 export function hasOptions(data?: Comparison): data is Comparison & { cases: Options; basis: NonNullable<Comparison["basis"]> } {
@@ -129,7 +130,7 @@ export function useDecisionData(loc: PlannerLocation, signedIn: boolean, items: 
     (signal) => apiFetch<Comparison>("/api/v1/cut-line/compare", {
       signal, method: "POST", body: { exercise_id: exercise, as_of_month: month, preset, remove_ids: month === "T-0" ? cuts : null },
     }), items);
-  const schedule = useRead(signedIn && panel !== "scope" ? when : null,
+  const schedule = useRead(signedIn && (panel !== "scope" || loc.bay) ? when : null,
     (signal) => twinApi.scheduleSimops(month, exercise, undefined, signal));
   const packs = useRead(signedIn && panel === "pack" ? when : null,
     (signal) => twinApi.jobPacks(month, exercise, undefined, signal), items);

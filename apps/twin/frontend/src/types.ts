@@ -1489,6 +1489,7 @@ export interface DiscoveryRiskResponse {
 }
 
 export interface ScheduleSimopsResponse {
+  envelope: { data_mode: string };
   shift_reviews: import("./decisionData").ShiftReview[];
   window_start_utc: string | null;
   window_end_utc: string | null;
@@ -1527,6 +1528,7 @@ export interface ScheduleSimopsResponse {
     baseline_finish_shift: number;
     current_start_shift: number;
     current_finish_shift: number;
+    scheduled_shifts: number[];
     slip_shifts: number;
     is_critical: boolean;
     total_float_hours: number;
@@ -1566,7 +1568,8 @@ export interface CutLineOptimizeResponse {
   all_constraints_feasible: boolean;
   budget_shortfall_usd: number;
   constraint_violations: string[];
-  lp_daily_outage_margin_usd: number;
+  lp_daily_outage_margin_usd: number | null;
+  labor_rate_usd_per_hour?: number;
   projected_duration_days: number | null;
   projected_lpo_usd: number | null;
   lpo_delta_vs_baseline_usd: number | null;

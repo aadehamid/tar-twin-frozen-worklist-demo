@@ -11,6 +11,7 @@ export interface PlannerLocation {
   month: string;
   shift: number;
   tag: string;
+  bay: boolean;
   request: string;
   layer: PlotLayer;
   sheet: string;
@@ -23,6 +24,12 @@ export type Navigate = (patch: Partial<PlannerLocation>, replace?: boolean) => v
 const storageKey = "tar5a_active_exercise_id";
 const validId = /^[A-Za-z0-9_.-]{1,80}$/;
 const requestId = /^WR-[A-Za-z0-9-]{1,60}$/;
+
+// The selection shortcut is only an entry point. The server verifies the issue
+// and both deliveries, and the returned manifest identifies the actual shells.
+export function bayCandidate(tag: string, month: string) {
+  return month === "T-0" && /^E-5101[ABC]$/.test(tag);
+}
 
 function fromLocation(): PlannerLocation {
   const p = new URLSearchParams(window.location.search);
@@ -41,12 +48,13 @@ function fromLocation(): PlannerLocation {
   const cuts = p.get("cuts");
   const ids = cuts ? cuts.split(",") : [];
   const request = take("request", requestId, "");
+  const month = take("month", /^T-([0-9]|1[0-2])$/, "T-0");
   return {
     exercise, tag,
     view: pick("view", TWIN_VIEWS, request ? "trace" : "plot"),
     panel: pick("panel", ["scope","shift","pack"], "scope"),
     request: request || (exercise === "EX-DEMO" && !p.has("tag") ? "WR-5A-0171" : ""),
-    month: take("month", /^T-([0-9]|1[0-2])$/, "T-0"),
+    month, bay: p.get("bay") === "1" && bayCandidate(tag, month),
     shift: Number.isInteger(shift) && shift >= 1 && shift <= 56 ? shift : 24,
     sheet: take("sheet", SHEET_VALUE_RE, "510-PID-002"),
     layer: pick("layer", ["match_status","clusters","cut_line","changes"], "match_status"),
@@ -65,7 +73,11 @@ export function usePlannerLocation() {
   const [replaceNext, setReplaceNext] = useState(true);
   const navigate = useCallback<Navigate>((patch, replace = false) => {
     setReplaceNext(replace);
-    setLocation((before) => ({ ...before, ...patch }));
+    setLocation((before) => {
+      const next = { ...before, ...patch };
+      if (!bayCandidate(next.tag, next.month) || next.exercise !== before.exercise) next.bay = false;
+      return next;
+    });
   }, []);
 
   useEffect(() => {
@@ -80,7 +92,10 @@ export function usePlannerLocation() {
     try { window.localStorage.setItem(storageKey, location.exercise); } catch { /* Private browsing. */ }
     const url = new URL(window.location.href);
     for (const [name, value] of Object.entries(location)) {
-      if (value == null || value === "" || (name === "layer" && value === "match_status")
+      if (name === "bay") {
+        if (value) url.searchParams.set(name, "1");
+        else url.searchParams.delete(name);
+      } else if (value == null || value === "" || (name === "layer" && value === "match_status")
           || (name === "sheet" && value === "510-PID-002") || (name === "scenario" && value === "hold")
           || (name === "preset" && value === "bay")) url.searchParams.delete(name);
       else url.searchParams.set(name, String(value));
