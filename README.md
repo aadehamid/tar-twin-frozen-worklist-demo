@@ -1,16 +1,24 @@
 # TAR digital twin: frozen work list demo
 
-A working demo of the 3.1 Frozen Work List MVP from the turnaround (TAR) digital twin proposal. It runs on synthetic data for Pearland Petroleum Corporation (PPC) Refinery A Unit 5A (a fictional 60,000 BPSD diesel hydrotreater, `510`-series tags, `TAR-5A-2028`), and is built like production software so planners and architects see how the real system behaves.
+Plan the Unit 5A turnaround at Pearland Petroleum Corporation’s synthetic Refinery A. The original 3.1 Frozen Work List workshop remains at `v1.0-workshop-baseline`. The current prototype links a scope decision to the issued schedule, materials and work-pack evidence.
+
+## Start with the five cuts
+
+Open the Digital Twin from the home page. Use the original EX-DEMO list on April 1, 2028. Start in **Scope** on E-5101C. Open the report for WR-5A-0171 and compare leaving space open with refilling the same budget. The initial $22M estimate has 93,284 h and exceeds six craft limits. Holding five jobs back removes 4,932 h. Refilling adds 180 h relative to the start. All 16 shared setups remain.
+
+In **Shift**, move from 24 to 25 and open **3D bay**. The schedule counts planned crew only on their assigned shifts. The area review stays open. In **Work pack** select E-5101B. Compare the proposed match for WR-5A-0147 with the inspection method and material need date. Try T-3 to see what was available earlier. The [presenter route](docs/walkthrough.md) explains the evidence, limitations and decisions.
+
+PPC publishes the planning data and optional exchanger study. The Twin verifies their separate access receipts. The browser loads the model on demand, with a matching elevation for WebGL fallback. Live readers need the activity calendar for a shift-specific forecast. A compact schedule lacking this assignment cannot support the forecast. The bay is available only for the pinned offline issue and supplies no clearance or release.
 
 ## What the demo shows
 
-The 3.1 MVP ships five core capabilities plus six turnaround best-practice enhancements and a read-only Supporting Documents viewer. The demo walks through each of them in one flow:
+The map connects these five tasks. IMPACT Web owns decisions, the frozen baseline and approved changes.
 
 1. **Tag registry and match rate.** Scope items in IMPACT Web name their equipment in free text because a code freeze keeps IMPACT Web from adding a tag lookup. The twin resolves each item to a Unit 5A (`510`-series) equipment tag, flags neighboring Pearland unit traps (`4A` FCC, `4B` HCU `K-201`, `5C` Reformer) and retired tags, reports the match rate per site, area, and source group, and sends weak or AI-proposed matches to a review queue. A 7-step mapping trace shows every step from raw IMPACT Web text to the equipment in the twin.
 2. **IMPACT Web read, and optional change requests raised from the twin.** The twin reads each work request's description, driver, RIPT score, API 580/581 RBI metadata, API 571 damage mechanism, T-18 capital IFC status, 2025 lookback repair lock, and estimate through IMPACT Web's public API. Every exercise starts with `twin_write_through` on so a planner can raise a pending change request after freeze through IMPACT Web's own handler (with live One-In, One-Out discretionary offset suggestions), and the DRB approves or rejects it in IMPACT Web. That is the only write. IMPACT Web checks the planner role, the freeze, and the switch. A facilitator or TA manager can switch `twin_write_through` off at any time to demonstrate strict Release One read-only isolation (showing prefilled text to copy into IMPACT Web). Write-through is a demo choice; the real write-back boundary stays open (see [D9](docs/decisions.md)).
 3. **Scope on the plant, Supporting Documents, and natural-language exploration.** Jobs appear on a 2D plot plan, five interactive ISA 5.1 / ISO 10628-2 P&ID SVGs (`510-PID-001.svg` to `005.svg`) aligned to pyDEXPI 2.0.1 XML, and an in-browser Relate WASM graph panel. Both IMPACT Web and the Digital Twin include a read-only Supporting Documents viewer for Outlook `.eml` emails, engineering and inspection PDFs, the 2025 Phase 7 Lookback Report, and the 112-valve Master Blinds List. Planners can also type plain-English questions into the native Explore command bar to highlight shared isolation envelopes, duplicates, clusters, or budget cut-line options directly on the workspace.
 4. **Shared-cost clusters and cut-line ranking preview by location.** Isolation, scaffold, and crane-access clusters and cross-discipline duplicate pairs are computed dynamically from DEXPI isolation envelopes, 2D plot-plan equipment coordinates, and live active scope items so each shared setup is counted once and newly added work requests join clusters automatically. A cut-line ranking preview ranks mandatory drivers first, flags critical-path exposure (`R-5101`/`R-5102` catalyst reload at `$1,979,059/day` PPC LP LPO) and 2025 Lookback temporary-repair expiry locks (`TR-510-01` `510-P-0412` clamp, `TR-510-05` `C-5101` tray clip), and shows above and below the cut line by location without re-estimating individual job Norms.
-5. **Frozen baseline, Cold Eyes readiness, and post-freeze growth.** Freeze happens in IMPACT Web. The twin snapshots the immutable baseline, evaluates the 5-gate Cold Eyes pre-freeze checklist (tag match >= 95%, Downtime Test, lookback repairs locked, T-18 capital IFC verified, duplicates and bundles reviewed), compares 2028 scope against `TAR-5A-2025` man-hours, plots post-freeze growth against AP-Networks quartile bands (~19% industry average vs ~7% top quartile), and displays PPC Refinery A Pyomo LP economics (`$1,979,059/day`) alongside the unvalidated 3.1 focus-area brief assumptions.
+5. **Frozen baseline and post-freeze growth.** Check Cold Eyes readiness and review hours against the baseline in IMPACT Web. Pending requests do not add to approved growth. The Twin withholds rankings without a comparable period. PPC’s estimated $1,979,059/day margin and the workshop value assumptions require validation. Neither a proposal nor a budget difference proves realized savings.
 
 ## Upstream bundle and synthetic scenario split
 
@@ -205,7 +213,7 @@ Leave `DECIDER_URL` and `DECIDER_MODEL` blank for this setup. Chat, explanations
 - **Synthetic data only.** Unit 5A (Pearland Petroleum Corporation Refinery A) tags, equipment, personas, documents, costs, and hours are invented. Real companies, consultancies, real refinery sites, and real people remain blocked by `filter.py`.
 - **Write-through is demo only.** IMPACT Web stays the system of record ([D9](docs/decisions.md)).
 - **Value figures are unvalidated assumptions.** Focus-area brief defaults are labeled as unvalidated everywhere they appear.
-- **Release-one scope.** Work packages (4.1) and execution plan/logistics (4.2) are reserved as null schema slots only.
+- **Planning boundary.** Work packages (4.1) and execution plan and logistics (4.2) use dated prototype records. Site execution, permit and engineering systems retain their authority.
 - **Validation and review.** Run `scripts/check.sh` before pushing; every PR receives cross-model review ([CONTRIBUTING.md](CONTRIBUTING.md)).
 
 ## Documents

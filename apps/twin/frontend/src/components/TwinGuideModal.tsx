@@ -10,46 +10,46 @@ export const TwinGuideModal: React.FC<TwinGuideModalProps> = ({ onClose, onJumpV
   const sections: { step: string; title: string; owner: string; detail: string; view?: TwinView; cta?: string }[] = [
     {
       step: "1",
-      title: "See turnaround scope as a map, not a spreadsheet",
-      owner: "Discipline Planner / TAR Manager",
+      title: "Follow a request across the map",
+      owner: "Planner and TAR Manager",
       detail:
-        "Start on Plot plan or P&ID to see all 200 IMPACT Web work requests placed on Unit 5A equipment and isolation envelopes (ENV-510-01 to ENV-510-06). Click any asset to inspect active jobs and jump to its P&ID or Graph.",
+        "Open Scope, Shift and Work pack on the same asset. In the starting exercise, compare the five cuts on E-5101C. Move from shift 24 to 25. Select E-5101B to see the inspection question and spare. Try an earlier evidence date.",
       view: "plot",
       cta: "Open Plot plan",
     },
     {
       step: "2",
-      title: "Prove how Free Text resolves to Tag and Physical Location",
-      owner: "Discipline Planner + AI Decision Model",
+      title: "Check an equipment match",
+      owner: "Discipline Planner",
       detail:
-        "Open Matching lab to walk through the side-by-side Deterministic vs AI Decision featured pair, inspect full audit trails in Trace, and confirm uncertain AI proposals in Review to pass the 95% readiness gate.",
+        "Use Trace to compare the original request with the proposed equipment. In Review, confirm or correct a match. Matching lab shows the recorded evaluation. A proposal still needs your decision.",
       view: "lab",
       cta: "Open Matching lab",
     },
     {
       step: "3",
-      title: "Eliminate double-counted setups, duplicates, and test cut lines",
-      owner: "Planner / TAR Manager / DRB",
+      title: "Check the effect of the cuts",
+      owner: "Planner and decision board",
       detail:
-        "Open Clusters & cut line to inspect duplicate pairs across discipline teams, bundle shared scaffolding/isolation/access once per cluster, slide the budget target, and save cut-line options for DRB review.",
+        "Open Clusters & cut line. Check possible duplicates and who still needs each shared setup. Compare the hours, budget and craft limits before you save an option.",
       view: "clusters",
       cta: "Open Clusters & cut line",
     },
     {
       step: "4",
-      title: "Monitor frozen baseline readiness and post-freeze growth",
-      owner: "TAR Manager / Planner",
+      title: "Track approved growth",
+      owner: "TAR Manager and Planner",
       detail:
-        "Once frozen in IMPACT Web, open Baseline & KPIs to check 95% match readiness on frozen items, monitor approved vs pending scope growth, and raise demo write-through change requests directly from an asset.",
+        "Freeze the list in IMPACT Web. Check the 95% match gate in Baseline & KPIs. A planner can propose a late change. Only manager approval changes the recorded growth.",
       view: "kpis",
       cta: "Open Baseline & KPIs",
     },
     {
       step: "5",
-      title: "Explore relationships with Graph and natural-language Explore bar",
-      owner: "Any turnaround team member",
+      title: "Follow the evidence",
+      owner: "Any team member",
       detail:
-        "Press Cmd+K (or /) anywhere to run a plain-English query that drives the Plot Plan, P&ID, and Cut Line directly, or open Graph to traverse isolation boundaries and equipment neighborhoods locally in WebAssembly.",
+        "Press Cmd+K or / to find equipment. Open Graph to follow equipment and isolation links, or inspect the source drawings in P&ID. Check field conditions with the site team.",
       view: "graph",
       cta: "Open Graph",
     },
@@ -61,10 +61,10 @@ export const TwinGuideModal: React.FC<TwinGuideModalProps> = ({ onClose, onJumpV
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "1rem", marginBottom: "0.75rem" }}>
           <div>
             <h2 className="panel-heading" style={{ marginBottom: "0.2rem" }}>
-              Unit 5A Digital Twin: 3.1 Frozen Work List guide
+              Unit 5A guide to the frozen work list
             </h2>
             <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ink-secondary)" }}>
-              IMPACT Web owns work requests, DRB approvals, and the scope freeze. The Digital Twin reads from IMPACT Web and adds spatial, relational, matching, and cut-line context.
+              Use the Twin to check the plan. IMPACT Web holds requests, board decisions and the frozen list.
             </p>
           </div>
           <button type="button" className="btn-subtle" onClick={onClose}>
@@ -73,7 +73,8 @@ export const TwinGuideModal: React.FC<TwinGuideModalProps> = ({ onClose, onJumpV
         </div>
 
         <div className="notice ok" style={{ marginBottom: "0.75rem" }}>
-          <strong>TAR Lead (Admin) tip:</strong> Switch the <strong>Acting as</strong> menu in the top bar to <strong>Admin (All actions)</strong> to demonstrate match review, cut-line saving, and write-through change requests from one login, or pick a specific role to show exact permissions.
+          <strong>Before you change the list</strong> · Agree on a rehearsal exercise in IMPACT Web.
+          The demo shares the original work list with everyone in that exercise.
         </div>
 
         <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginBottom: "0.85rem" }}>

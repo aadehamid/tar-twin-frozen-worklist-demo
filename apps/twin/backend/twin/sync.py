@@ -40,6 +40,51 @@ class ExerciseSyncState:
         self.match_rate_history: list[dict[str, Any]] = []
         self.last_synced_at: str | None = None
 
+    def active_planning_items(self) -> list[dict[str, Any]]:
+        return [
+            it for it in self.scope_items.values()
+            if it.get("status") not in {"deleted", "rejected", "screened_out", "deferred"}
+        ]
+
+
+def _offset_candidates(active_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Read-only suggestions, using the same eligible work in a change draft and the KPI view."""
+    offset_pool = [
+        it for it in active_items
+        if not it.get("mandatory")
+        and not it.get("critical_path")
+        and not it.get("lookback_temp_repair_id")
+    ]
+    offset_pool.sort(
+        key=lambda it: (
+            0 if not it.get("requires_downtime", True) else (1 if it.get("nii_candidate") else 2),
+            int(it.get("ript_score", 25)),
+            -int(it.get("estimate_hours", 0)),
+            it["request_id"],
+        )
+    )
+    return [
+        {
+            "request_id": it["request_id"],
+            "tag": it.get("resolved_tag") or (it.get("proposal") or {}).get("tag") or it.get("equipment_text"),
+            "title": it["title"],
+            "area": it["area"],
+            "ript_score": int(it["ript_score"]),
+            "estimate_hours": int(it["estimate_hours"]),
+            "estimate_cost_usd": int(it["estimate_cost_usd"]),
+            "rationale": (
+                "Fails Downtime Test (online-executable during normal operation)"
+                if not it.get("requires_downtime", True)
+                else (
+                    "API 580/581 NII deferral candidate (non-intrusive inspection eligible)"
+                    if it.get("nii_candidate")
+                    else f"Low-RIPT discretionary scope (RIPT {it['ript_score']}, non-critical path)"
+                )
+            ),
+        }
+        for it in offset_pool[:8]
+    ]
+
 
 class SyncEngine:
     """One serialized sync per exercise at a time (docs/design.md section 5.2)."""
@@ -1569,10 +1614,7 @@ class SyncEngine:
         duplicate_hours = sum(int(p["overlap_hours"]) for p in clusters["duplicate_pairs"])
 
         # --- Six 3.1 best-practice rollups ---
-        active_items = [
-            it for it in state.scope_items.values()
-            if it.get("status") not in {"deleted", "rejected", "screened_out", "deferred"}
-        ]
+        active_items = state.active_planning_items()
         lpo_econ = self._process_basis.get("lpo_economics") or {}
         ppc_lp_lpo = int(lpo_econ.get("ppc_lp_lpo_usd_per_day", self._scenario_config.get("ppc_lp_lpo_usd_per_day", 1_979_059)))
         workshop_lpo = int(lpo_econ.get("workshop_default_lpo_usd_per_day", self._scenario_config.get("workshop_default_lpo_usd_per_day", 2_000_000)))
@@ -1645,42 +1687,6 @@ class SyncEngine:
             "lpo_usd_per_day": ppc_lp_lpo,
             "items": cp_items,
         }
-
-        offset_pool = [
-            it for it in active_items
-            if not it.get("mandatory")
-            and not it.get("critical_path")
-            and not it.get("lookback_temp_repair_id")
-        ]
-        offset_pool.sort(
-            key=lambda it: (
-                0 if not it.get("requires_downtime", True) else (1 if it.get("nii_candidate") else 2),
-                int(it.get("ript_score", 25)),
-                -int(it.get("estimate_hours", 0)),
-                it["request_id"],
-            )
-        )
-        one_in_one_out_offsets = [
-            {
-                "request_id": it["request_id"],
-                "tag": it.get("resolved_tag") or (it.get("proposal") or {}).get("tag") or it.get("equipment_text"),
-                "title": it["title"],
-                "area": it["area"],
-                "ript_score": int(it["ript_score"]),
-                "estimate_hours": int(it["estimate_hours"]),
-                "estimate_cost_usd": int(it["estimate_cost_usd"]),
-                "rationale": (
-                    "Fails Downtime Test (online-executable during normal operation)"
-                    if not it.get("requires_downtime", True)
-                    else (
-                        "API 580/581 NII deferral candidate (non-intrusive inspection eligible)"
-                        if it.get("nii_candidate")
-                        else f"Low-RIPT discretionary scope (RIPT {it['ript_score']}, non-critical path)"
-                    )
-                ),
-            }
-            for it in offset_pool[:8]
-        ]
 
         # Enhancement #4: T-18 capital tie-in IFC gate status
         capital_tie_ins = [
@@ -1826,7 +1832,7 @@ class SyncEngine:
             "scope_growth_benchmark": scope_growth_benchmark,
             "rbi_and_nii_summary": rbi_and_nii_summary,
             "critical_path_summary": critical_path_summary,
-            "one_in_one_out_offsets": one_in_one_out_offsets,
+            "one_in_one_out_offsets": _offset_candidates(active_items),
             "capital_tie_ins": capital_tie_ins,
             "cold_eyes_checklist": cold_eyes_checklist,
             "prior_tar_2025_comparison": prior_tar_2025_comparison,
@@ -1917,35 +1923,26 @@ class SyncEngine:
         if eq is None:
             raise KeyError(f"Equipment {tag} not found in Unit 5A plant graph")
 
-        matching_jobs = [it for it in state.scope_items.values() if it.get("resolved_tag") == tag]
+        active_items = state.active_planning_items()
+        matching_jobs = [it for it in active_items if it.get("resolved_tag") == tag]
         clusters = self.clusters_and_duplicates(exercise_id)
         shared_scaffolds = [c["id"] for c in clusters["scaffold_clusters"] if tag in c["equipment_tags"]]
         shared_access = [c["id"] for c in clusters["access_clusters"] if tag in c["equipment_tags"]]
         shared_envelopes = list(eq.get("envelopes", []))
 
-        # Special walkthrough step 7 case: C-5101 nozzle N3 while column is already open
+        # The original workshop provides exactly one illustrative change. A match
+        # to equipment does not show that a job is scheduled or a setup is open.
         late_path = self.scenario_dir / "late-scope.json"
-        live_demo = json.loads(late_path.read_text(encoding="utf-8")).get("live_walkthrough_add", {}) if late_path.is_file() else {}
-        if tag == "C-5101" and live_demo:
-            prefilled_title = live_demo["title"]
-            prefilled_reason = live_demo["reason"]
-            default_hours = int(live_demo["hours_delta"])
-            default_cost = int(live_demo["cost_delta_usd"])
-            shared_saved_hours = int(live_demo.get("shared_setup_hours_saved", 420))
-        else:
-            env_str = ", ".join(shared_envelopes) or "its active isolation boundary"
-            scaf_str = f" and scaffold cluster {', '.join(shared_scaffolds)}" if shared_scaffolds else ""
-            prefilled_title = f"Post-freeze scope addition on {tag} ({eq['description']})"
-            prefilled_reason = (
-                f"Add work on {tag}; {len(matching_jobs)} job(s) are already scheduled on this asset sharing "
-                f"isolation {env_str}{scaf_str}. Only direct craft execution hours are incremental."
-            )
-            default_hours = 140
-            default_cost = 32900
-            shared_saved_hours = 240 if (shared_envelopes or shared_scaffolds) else 0
+        example = {}
+        if exercise_id == "EX-DEMO" and tag == "C-5101" and late_path.is_file():
+            row = json.loads(late_path.read_text(encoding="utf-8")).get("live_walkthrough_add") or {}
+            tray_work = any(j.get("match_status") == "accepted" and j.get("work_type_label") == "TrayInspection"
+                            for j in matching_jobs)
+            if tray_work and row.get("equipment_tag") == tag and row.get("envelope_id") in shared_envelopes:
+                example = row
+        prefilled_title = example.get("title", f"Post-freeze scope addition on {tag} ({eq['description']})")
+        prefilled_reason = f"Workshop assumption only. {example['reason']}" if example else ""
 
-        # Enhancement #3: One-In, One-Out offset suggestions + critical-path LPO check
-        kpis = self.kpis_summary(exercise_id)
         is_critical_path = tag in {"R-5101", "R-5102"} or any(j.get("critical_path") for j in matching_jobs)
         ppc_lp_lpo = int((self._process_basis.get("lpo_economics") or {}).get("ppc_lp_lpo_usd_per_day", 1_979_059))
 
@@ -1957,20 +1954,21 @@ class SyncEngine:
             "sheet": eq["sheet"],
             "frozen": bool(ex_meta.get("frozen", state.baseline_freeze_id is not None)),
             "twin_write_through": bool(ex_meta.get("twin_write_through", False)),
-            "already_open_job_count": len(matching_jobs),
-            "already_open_jobs": [{"request_id": j["request_id"], "title": j["title"]} for j in matching_jobs[:8]],
+            "matched_request_count": len(matching_jobs),
+            "matched_requests": [{"request_id": j["request_id"], "title": j["title"]} for j in matching_jobs[:8]],
             "shared_envelopes": shared_envelopes,
             "shared_scaffolds": shared_scaffolds,
             "shared_access": shared_access,
-            "shared_setup_hours_saved": shared_saved_hours,
+            "shared_setup_hours_saved": None,
+            "setup_hours_assumption": example.get("shared_setup_hours_saved"),
             "is_critical_path": is_critical_path,
             "ppc_lp_lpo_usd_per_day": ppc_lp_lpo,
-            "one_in_one_out_offsets": kpis.get("one_in_one_out_offsets", [])[:5],
+            "one_in_one_out_offsets": _offset_candidates(active_items)[:5],
             "prefilled_title": prefilled_title,
             "prefilled_equipment_text": f"{tag} {eq['description']}",
             "prefilled_reason": prefilled_reason,
-            "default_hours_delta": default_hours,
-            "default_cost_delta_usd": default_cost,
+            "default_hours_delta": example.get("hours_delta"),
+            "default_cost_delta_usd": example.get("cost_delta_usd"),
             "default_source_group": "operations",
             "default_driver": "operations",
         }

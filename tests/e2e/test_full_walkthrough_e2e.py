@@ -83,6 +83,18 @@ def test_full_11_minute_demo_walkthrough_against_compose(tmp_path: Path):
         page.get_by_role("heading", name="Unit 5A frozen work list", exact=True).wait_for(timeout=10_000)
         page.screenshot(path=str(shot_dir / "compose-landing.png"))
 
+        budget = page.locator("#budget-slider")
+        budget.press("Home")
+        assert "$5,932,660 short" in page.locator("#cutline-status").inner_text()
+        assert page.locator("#cutline-jobs").inner_text() == "87"
+        budget.press("End")
+        assert page.locator("#cutline-jobs").inner_text() == "137"
+        assert "6 crafts over capacity" in page.locator("#cutline-status").inner_text()
+        page.get_by_role("button", name="Reset to $22M").click()
+        assert page.locator("#cutline-jobs").inner_text() == "120"
+        assert "93,284 h" in page.locator("#cutline").inner_text()
+        page.get_by_role("button", name="Plant graph", exact=True).click()
+        assert page.get_by_role("link", name="Open plant graph", exact=True).is_visible()
         primary = page.get_by_role("navigation", name="Primary links")
         primary.get_by_role("link", name="Walkthrough", exact=True).click()
         page.get_by_role("heading", name="System Walkthrough Guide").wait_for(timeout=10_000)

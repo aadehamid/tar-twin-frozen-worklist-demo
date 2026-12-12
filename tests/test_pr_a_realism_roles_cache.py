@@ -164,6 +164,7 @@ def test_admin_act_as_role_end_to_end_and_non_admin_spoofing_blocked(tmp_path: P
         json={
             "exercise_id": "EX-DEMO",
             "change_type": "add",
+            "schedule_impact_days": 0,
             "mandatory": True,
             "hours_delta": 80,
             "cost_delta_usd": 18800,

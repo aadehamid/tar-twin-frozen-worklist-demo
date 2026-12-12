@@ -320,6 +320,7 @@ def test_workbook_covers_all_eight_labs_valid_samples_and_tar_controls() -> None
     assert s3["Incremental hours"] == "140"
     assert s3["Incremental cost (USD)"] == "32900"
     assert s3["Mandatory driver"] == "false"
+    assert s3["Schedule impact in days"] == "0"
 
     s4 = _parse_kv_block(by_id["s-4"])
     assert s4["Effect"] == "Log note"
@@ -534,6 +535,8 @@ def test_offline_bundled_fonts_and_landing_assets() -> None:
         assert caddy_font.read_bytes() == iw_font.read_bytes(), f"Font mismatch between Caddy and IMPACT Web for {font_name}"
 
     for shot_name in (
+        "unit5a-map.png",
+        "unit5a-map-bay.png",
         "unit5a-plot-plan.png",
         "unit5a-pid-envelope.png",
         "unit5a-relate-graph.png",
@@ -579,7 +582,7 @@ def test_landing_page_examples_and_cutline_curve_match_backend(tmp_path: Path) -
         ]
     }
     wr147 = wrs["WR-5A-0147"]
-    assert f'Estimate: {wr147["estimate_hours"]:,} h · ${wr147["estimate_cost_usd"]:,}' in landing
+    assert f'Estimate · {wr147["estimate_hours"]:,} h · ${wr147["estimate_cost_usd"]:,}' in landing
     for rid in ("WR-5A-0147", "WR-5A-0015", "WR-5A-0053"):
         eq_text = wrs[rid]["equipment_text"]
         sg_label = wrs[rid]["source_group"].replace("_", " ").title()
@@ -609,51 +612,86 @@ def test_landing_page_examples_and_cutline_curve_match_backend(tmp_path: Path) -
     tc = TestClient(twin_app)
     assert tc.post("/api/v1/sync?exercise_id=EX-DEMO").status_code == 200
 
-    curve_matches = {
-        int(m.group(1)): (int(m.group(2)), float(m.group(3)), m.group(4) == "true", m.group(5))
-        for m in re.finditer(
-            r'^\s*(\d+):\s*\{\s*jobs:\s*(\d+),\s*cost:\s*([0-9.]+),\s*feasible:\s*(true|false),\s*note:\s*"([^"]+)"\s*\}',
-            landing,
-            re.MULTILINE,
-        )
-    }
-    assert set(curve_matches.keys()) == set(range(10, 25)), f"Expected $10M..$24M curve, got {sorted(curve_matches)}"
-
+    points = re.search(r'<script type="application/json" id="budget-points">(.*?)</script>', landing, re.S)
+    assert points, "Missing the frozen example budget data"
+    curve = json.loads(points.group(1))
+    assert set(curve) == {str(i) for i in range(10, 25)}
     for millions in range(10, 25):
-        res = tc.post(
-            "/api/v1/cut-line/evaluate",
-            json={"exercise_id": "EX-DEMO", "budget_usd": millions * 1_000_000},
-        ).json()
-        expected_jobs = int(res["above_count"])
-        expected_below = int(res["below_count"])
-        expected_feasible = bool(res["feasible"])
-        expected_cost_m = round(res["above_cost_usd"] / 1_000_000, 2)
-        floor_m = round(res["mandatory_cost_usd"] / 1_000_000, 2)
-        shortfall_m = round(res["shortfall_usd"] / 1_000_000, 2)
-        got_jobs, got_cost, got_feasible, got_note = curve_matches[millions]
-        assert (got_jobs, got_cost, got_feasible) == (expected_jobs, expected_cost_m, expected_feasible), (
-            f"Landing curve mismatch at ${millions}M: got {(got_jobs, got_cost, got_feasible)}, "
-            f"backend returned {(expected_jobs, expected_cost_m, expected_feasible)}"
-        )
-        assert f"${floor_m:.2f}M" in got_note, f"Missing mandatory floor ${floor_m:.2f}M in ${millions}M note: {got_note}"
-        if expected_feasible:
-            assert f"${expected_cost_m:.2f}M clustered scope funded ({expected_below} jobs deferred)" in got_note, (
-                f"Mismatched funded cost/deferral note at ${millions}M: {got_note}"
-            )
-        else:
-            assert f"(${shortfall_m:.2f}M shortfall)" in got_note, (
-                f"Mismatched shortfall note at ${millions}M: {got_note}"
-            )
-        if millions == 22:
-            assert f'<span id="cutline-jobs">{expected_jobs}</span>' in landing
-            status_m = re.search(r'<p[^>]*id="cutline-status"[^>]*>(.*?)</p>', landing, re.DOTALL)
-            assert status_m is not None, "Missing #cutline-status element on landing page"
-            expected_status = f"Feasible above ${floor_m:.2f}M mandatory floor · ${expected_cost_m:.2f}M clustered scope funded ({expected_below} jobs deferred)"
-            assert status_m.group(1).strip() == expected_status, (
-                f"Static #cutline-status mismatch: got {status_m.group(1).strip()!r}, expected {expected_status!r}"
-            )
+        budget = millions * 1_000_000
+        res = tc.post("/api/v1/cut-line/evaluate", json={"exercise_id": "EX-DEMO", "budget_usd": budget})
+        assert res.status_code == 200
+        d = res.json()
+        point = curve[str(millions)]
+        assert point == {
+            "jobs": d["above_count"], "below": d["below_count"],
+            "cost": d["above_cost_usd"], "hours": d["above_total_hours"],
+            "over": sum(b["severity"] == "over_capacity" for b in d["craft_bottlenecks"]),
+        }
+        assert curve["10"]["cost"] == d["mandatory_cost_usd"]
+        assert (point["cost"] <= budget) == d["feasible"]
+        assert 200 - point["jobs"] == d["below_count"]
+        assert max(0, point["cost"] - budget) == d["shortfall_usd"]
+    for text in ("$15,932,660", "$21,965,120", "93,284 h", "6 crafts over capacity", "80 below the cut",
+                 'id="cutline-jobs">120<', 'id="cutline-status">', 'value="22"', 'min="10"', 'max="24"'):
+        assert text in landing, text
 
 
+def test_guides_keep_readiness_advisory_and_column_estimates_conditional():
+    for name in ("walkthrough", "workbook"):
+        for suffix in ("md", "html"):
+            guide = _read_lf_text(REPO_ROOT / "docs" / f"{name}.{suffix}")
+            for criterion in ("95% tag matching", "shutdown work", "designated repair requests",
+                              "T-18 IFC drawings", "duplicate pairs and shared bundles"):
+                assert criterion in guide, (name, suffix, criterion)
+            assert "IMPACT Web can freeze a list while readiness checks remain open" in guide
+            assert "confirmed tray work" in guide
+            assert "enter hours, cost and schedule impact" in guide
+            assert "and DRB sign-off before freeze" not in guide
+
+
+def test_home_opens_the_same_equipment_and_decision_without_claiming_a_result():
+    from html import unescape
+    from urllib.parse import parse_qsl, urlsplit
+
+    landing = _read_lf_text(LANDING_HTML)
+    for claim in ("Live Twin resolution preview", "Feasible", "top quartile", "approved savings",
+                  "bay.glb", "bay.svg", "runbook.html"):
+        assert claim.casefold() not in landing.casefold()
+    assert "Worked example" in landing
+    map_link = re.search(r'<a href="([^"]+)" aria-label="Inspect E-5101C on the plot plan"', landing)
+    assert map_link and dict(parse_qsl(urlsplit(unescape(map_link[1])).query)) == {
+        "view": "plot", "tag": "E-5101C", "request": "WR-5A-0171", "panel": "scope",
+        "shift": "24", "month": "T-0", "exercise": "EX-DEMO",
+    }
+    links = [dict(parse_qsl(urlsplit(unescape(url)).query)) for url in re.findall(r'href="(/twin/[^"]*)"', landing)]
+    for panel, shell, wr, shift in (("scope", "C", "0171", "24"), ("shift", "C", "0171", "24"),
+                                   ("pack", "B", "0147", "25")):
+        assert {"tag": "E-5101" + shell, "request": "WR-5A-" + wr, "panel": panel,
+                "shift": shift, "view": "plot", "exercise": "EX-DEMO", "month": "T-0"} in links
+    for wr in ("0147", "0015", "0053"):
+        assert {"exercise": "EX-DEMO", "request": "WR-5A-" + wr} in links
+
+
+def test_presenter_guides_keep_the_three_planning_decisions_and_their_limits():
+    for path in USER_GUIDE_FILES:
+        text = _read_lf_text(path)
+        for token in ("E-5101C", "WR-5A-0171", "TR-510-03", "WR-5A-0016", "April 1, 2028",
+                      "Leave space open", "Refill to budget", "4,932", "93,284", "93,464", "$21,965,120",
+                      "$1,187,600", "six crafts", "12 candidates", "13 candidates", "9 pairs", "6 plus 3",
+                      "24, 26 and 28", "25 and 27", "3D bay", "510-D", "May 14", "May 17", "T-3",
+                      "ACT-2025-04", "320", "590", "IRIS", "WR-5A-0147", "146", "147", "420",
+                      "Identified", "Estimated", "Approved", "Realized"):
+            assert token in text, f"{path.name} lacks {token!r}"
+        for obsolete in ("top quartile", "top-quartile", "schema-slot-only",
+                         "hours avoided", "credited savings", "Duplicate pairs (12)",
+                         "confirmed_shared_hours_saved", "Infeasible", "Feasible", "Wave 2 slots"):
+            assert obsolete.casefold() not in text.casefold(), (path.name, obsolete)
+        if path.suffix == ".html":
+            for panel in ("scope", "shift", "pack"):
+                assert f"&amp;panel={panel}" in text
+    readme = _read_lf_text(REPO_ROOT / "README.md")
+    assert "reserved as null schema slots only" not in readme and "quartile bands" not in readme
+    assert "93,284" in readme and "T-3" in readme and "3D bay" in readme
 
 
 def test_guide_names_the_visible_query_button_and_its_accessible_label():

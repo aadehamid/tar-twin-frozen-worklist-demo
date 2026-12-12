@@ -75,14 +75,15 @@ export const DebriefView: React.FC<DebriefViewProps> = ({ debrief, onRefresh }) 
         <div>
           <div className="metric-label">Approved growth after freeze</div>
           <div className={`metric-value ${gr.approved_growth_hours > 0 ? "tone-ai" : "tone-ok"}`}>
-            {gr.approved_growth_hours >= 0 ? "+" : ""}
-            {gr.approved_growth_hours.toLocaleString("en-US")} hrs
+            {debrief.frozen
+              ? `${gr.approved_growth_hours >= 0 ? "+" : ""}${gr.approved_growth_hours.toLocaleString("en-US")} hrs`
+              : "Awaiting baseline"}
           </div>
-          <div className="metric-note">
+          {debrief.frozen && <div className="metric-note">
             Mandatory {gr.mandatory_growth_hours >= 0 ? "+" : ""}
             {gr.mandatory_growth_hours} hrs, discretionary {gr.discretionary_growth_hours >= 0 ? "+" : ""}
             {gr.discretionary_growth_hours} hrs
-          </div>
+          </div>}
         </div>
         <div>
           <div className="metric-label">Pending and rejected changes</div>
@@ -134,11 +135,11 @@ export const DebriefView: React.FC<DebriefViewProps> = ({ debrief, onRefresh }) 
         <section className="surface-panel">
           <h2 className="panel-heading">Shared costs bundled vs missed</h2>
           <p style={{ margin: "0 0 0.7rem", color: "var(--ink-secondary)", fontSize: "var(--text-sm)" }}>
-            Reference:{" "}
+            Compared with the{" "}
             {sc.answer_key_source === "planted_answer_key"
               ? "planted Unit 5A cluster answer key"
               : "computed reference clusters from the final list"}
-            . The estimate counts each shared setup once, for a total of {fmtUsd(sc.shared_cost_saved_usd)}.
+            . Cost of bundled setups in this estimate · {fmtUsd(sc.shared_cost_saved_usd)}. Each counts once. Savings require actual cost records.
           </p>
           {sc.missed_clusters.length === 0 ? (
             <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--accent-ok)" }}>

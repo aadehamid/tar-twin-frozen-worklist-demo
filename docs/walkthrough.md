@@ -1,6 +1,6 @@
 # System Walkthrough Guide: Unit 5A 3.1 Frozen Work List
 
-This guide walks turnaround planners, discipline engineers, DRB members, and TAR leaders through every screen, tab, drawer, and click path in the **Unit 5A Frozen Work List Demo** (`TAR-5A-2028`, synthetic Pearland Petroleum Corporation Refinery A).
+Use this guide to follow one planning decision and the records behind it. The chapters explain the original workshop, the features in the current prototype and the decisions that still belong to a site.
 
 Use this guide to understand:
 - What each screen does during turnaround preparation.
@@ -10,6 +10,42 @@ Use this guide to understand:
 Want to practice hands-on by switching roles and entering new data? Open the companion [Day-in-the-Life Workbook](workbook.md) (`/workbook.html`).
 
 ---
+
+## Present the turnaround in three decisions
+
+Start with the original 200 requests in EX-DEMO on April 1, 2028 (T-0). Use the recorded proposals. March 15 was the freeze target. Only a freeze record in IMPACT Web locks the list. The budget comparison changes no records. The links open the original exercise. Sign in with the access assigned to you.
+
+### Scope · What do five cuts buy?
+
+Select **E-5101C** and **WR-5A-0171**. Read page 3 of the exchanger report. The board must decide whether to keep this inspection. Follow **TR-510-03** to **WR-5A-0016** on E-5104. Including a job in a preview leaves the repair open.
+
+The $22M preview includes 120 jobs, 93,284 h and $21,965,120. It fits the budget, but six crafts exceed capacity. **Leave space open** removes 4,932 h and $1,187,600 from the estimate. **Refill to budget** puts the plan at 93,464 h, up 180 h and $5,700 from the original.
+
+All 16 setups remain. The Twin estimates $3,587,000. The minutes show $3,516,800. The $70,200 difference exceeds the $34,880 left in the original budget. Open **Shared setups** to check the hours and rates.
+
+The board minutes list 9 pairs for the whole unit. The Twin finds 12 candidates with rules alone and 13 candidates with recorded proposals. With the five jobs out, **Duplicate review** shows 6 plus 3 in this option. Six are in the minutes. Three more need review. Check the request IDs before merging any work.
+
+### Shift · What is still open at handover?
+
+Start at shift 24. The radiography activity has a crew on 24, 26 and 28. The area review covers 510-C and 510-D through shift 28, including 25 and 27. At 25 the planned work on A and C ends its overlap, while B still needs review. Check the handover and owners. The schedule runs independently of the budget preview.
+
+Open **3D bay** from the plot plan to locate the three shells. The elevation is available without WebGL. Both images come from the same PPC planning study. Neither proves clearance. At 29 the review window has ended. Only field records can establish actual conditions.
+
+### Work pack · What would hold the job?
+
+Select **E-5101B** and **WR-5A-0147** on shift 25. The request calls for eddy current testing. The activity lists IRIS and weld overlay. The Lead Inspection Engineer must resolve the method. The pack authorizes no overlay. Open **Hold points and sources** for the procedure and drawing.
+
+The required part is promised for May 14 and needed May 17. None is staged at the cutoff. Check the required order separately from the optional kit. **ACT-2025-04** records 320 h planned and 590 h actual. The earlier finding changed step S20. PPC has no comparable result for the revised step.
+
+Try **T-3** (January 1). The selected equipment stays in view, but you cannot see an April pack or schedule before PPC issues it. Switch back to T-0. The cutoff dates the planning evidence. It does not rewind edits to the exercise.
+
+### What counts as value?
+
+**Identified** lists the jobs that move. **Estimated** uses their labor and setup costs. **Approved** needs a finance decision. **Realized** needs comparable actuals. The exercise has neither of the last two. Keep setup, duplicate hours and lost margin separate to avoid counting the same effect twice.
+
+Only demonstrate confirmation in a disposable copy of the original exercise. Confirming WR-5A-0147 moves the accepted count from 146 to 147 and marks the middle shell pack stale. The planner has linked the tag. Engineering still needs to review the revision.
+
+For the separate C-5101 nozzle exercise, 420 h is a setup assumption. Only the original EX-DEMO column with confirmed tray work in ENV-510-06 offers this estimate. In IMPACT Web enter hours, cost and schedule impact for each new request. The example adds 140 h after manager approval. Do not subtract 420 h from the baseline or book it as a saving.
 
 ## Pearland Petroleum Corporation (PPC): Physics-Informed Refinery & Turnaround Context
 
@@ -49,7 +85,7 @@ Alongside the structured records, five interactive ISA 5.1 P&ID sheets (`510-PID
 | Observer / Stakeholder (`viewer`) | `V. Observer` | Both apps (read-only) | Read-only visibility for site leadership, steering committee, Cold Eyes reviewers, and audit observers; cannot create sandboxes or modify data |
 | TAR Lead / Facilitator (`facilitator`) | `A. Facilitator` (`A. Lead (TAR Lead / Admin)` in the persona menu) | IMPACT Web `TAR Controls`; both apps via role switcher | Run isolated rehearsal scenarios, advance governance clock stages, fire field injects, toggle `Twin write-through`, and reset or clean up sandboxes (admin-locked on shared deployments) |
 
-Downstream Phase 4 and 5 execution roles (such as **Turnaround Scheduler**, **Materials / Kitting Coordinator**, and **Field / Contractor Execution Lead**) are intentionally not split into separate roles yet because detailed job-pack authoring (`41-*`) and live execution schedule tracking (`42-*`) are Wave 2 deferred (shown as reserved `null` placeholders on Twin `Baseline & KPIs`).
+The workshop grouped the Turnaround Scheduler, Materials / Kitting Coordinator and Field / Contractor Execution Lead under Wave 2. The demo has no separate logins for these roles. The prototype identifies owners for planning review. The site retains release authority.
 
 ### Master 3.1 Traceability Crosswalk
 
@@ -57,13 +93,13 @@ Downstream Phase 4 and 5 execution roles (such as **Turnaround Scheduler**, **Ma
 |---|---|---|---|
 | `31-f1` | Consolidate scope across 6 discipline groups into one register | **Release 1 built** | IMPACT Web `Dashboard`, `Work requests (200)` |
 | `31-f2` | Resolve free-text equipment descriptions to real Unit `5A` tags with human review | **Release 1 built** | Twin `Trace`, `Review`, `Matching lab` |
-| `31-f3` / `31-d8` | Set-level what-if budget and man-hour cut line with shared-setup savings | **Beyond Release 1 preview** | Twin `Clusters & cut line` (previews target-state capability ahead of standardized Phase 3 Norms estimates) |
-| `31-f4` | Duplicate scope detection and shared scaffold/isolation/access bundling | **Release 1 built** | Twin `Clusters & cut line` (`DUP-01`..`12` at initial sync, `16` clusters) |
+| `31-f3` / `31-d8` | Compare jobs, hours, costs and shared setups at each target | **Beyond Release 1 preview** | `Scope` and `Clusters & cut line` |
+| `31-f4` | Check duplicates and shared setups | **Release 1 built** | Twin `Clusters & cut line`, starting at `DUP-01` |
 | `31-f5` | Immutable frozen work list, Cold Eyes 5-gate readiness, and late-scope governance | **Release 1 built** | IMPACT Web `Review queue`, `Change requests`; Twin `Baseline & KPIs`, `Freeze audit` |
 | `31-d1`..`31-d4` | Equipment master, 2D plot plan, linked P&IDs, and isolation envelopes | **Release 1 built** | Twin `Plot plan`, `P&ID`, `Graph` |
 | `31-d5`..`31-d7` | Supporting evidence library (emails, RBI/API 571 briefs, lookback, blinds list) | **Release 1 built** | Read-only `Documents` drawer in both apps |
-| `41-f1`..`41-f3` | Detailed Phase 4 job-pack authoring, work-order kitting, and material staging | **Wave 2 deferred** | Reserved schema-slot-only (`null`) placeholder on Twin `Baseline & KPIs` |
-| `42-f1`..`42-f2` | Live Phase 4/5 execution schedule integration and daily execution progress tracking | **Wave 2 deferred** | Reserved schema-slot-only (`null`) placeholder on Twin `Baseline & KPIs` |
+| `41-f1`..`41-f3` | Site authoring and material staging | **Wave 2 deferred** | Prototype in `Work pack` and `Job Packs & Risk`. Live package authoring and verified staging remain open. |
+| `42-f1`..`42-f2` | Production schedule and progress integration | **Wave 2 deferred** | Prototype in `Shift` and `Execution & Ledgers`. Live progress, clearance and production scheduling remain open. |
 
 ---
 
@@ -131,7 +167,7 @@ In `TAR Controls` (accessible to Facilitator / Admin accounts), each button chan
 The `Plot plan` overlays turnaround work onto Unit `5A`'s top-down equipment layout across areas `510-A` through `510-G`. Switch layers to color equipment by:
 - **`Match status`** (confirmed, proposed, needs review, unmatched)
 - **`Clusters`** (shared scaffold, isolation, and crane/access bundles)
-- **`Cut line`** (Above the line = IN scope vs Below the line = deferred)
+- **`Cut line`** (inside or outside the estimate)
 - **`Post-freeze changes`** (approved and pending late scope additions)
 
 Clicking any tag (such as `E-5101B`, `R-5101`, or `C-5101`) opens its equipment panel with linked work requests, supporting documents, and direct jumps to its P&ID sheet or Graph neighborhood.
@@ -166,7 +202,7 @@ Real turnaround work lists mix clean tags (`E-5101B`), spacing typos (`e 5101 b`
 
 1. **`Trace`:** Pick any work request (try `WR-5A-0147`) to view IMPACT Web's original free text side-by-side with the Twin's step-by-step matching pipeline, candidate scores, and final resolved tag.
 2. **`Review`:** Shows only uncertain or ambiguous matches needing human sign-off. Planners confirm or override a tag to cross the **`95%` readiness gate** before freeze. Wrong-unit and retired tags never auto-match silently.
-3. **`Matching lab`:** Compares three strategies head-to-head on all `200` work requests from the checked-in evaluation benchmark: **`Code only`: `191/200` (`2` wrong, `14` abstentions)** vs **`Code then AI`: `200/200`** and **`AI on everything`: `200/200`**, showing why deterministic code handles clean items instantly while bounded AI closes messy shorthand with zero hallucinated tags.
+3. **Matching lab** compares recorded results on these 200 examples. `Code only` scored `191/200` with two wrong proposals and `14` abstentions. Seven of those abstentions were correct. `Code then AI` and `AI on everything` each scored `200/200`, including the seven requests best left unresolved. A correct proposal still needs human review. These scores describe a fixed exercise.
 
 ### How we solve this gap technically (3-tier architecture)
 
@@ -180,27 +216,27 @@ Real turnaround work lists mix clean tags (`E-5101B`), spacing typos (`e 5101 b`
 
 ### Duplicate pairs and shared-setup clusters (`Clusters & cut line`)
 
-- **Duplicate pairs (`12` at initial sync, starting with `DUP-01`):** Computed dynamically from active scope items across disciplines on the same equipment tag (updating live as ambiguous tags are resolved in `Review`) so planners remove double-counted hours before DRB.
-- **Shared-setup clusters (`16` total: `6` isolation, `7` scaffold, `3` access):** Computed dynamically from DEXPI isolation envelopes, 2D plot-plan equipment coordinates (`<= 14 m` proximity and `<= 3 m` elevation band across tags with `>= 1` scaffolder job each), and per-area heavy-lift crane bays so newly added work requests join clusters automatically. Planners click **Confirm** or **Reject** with a rationale note; **only planner-confirmed clusters credit `confirmed_shared_hours_saved` into `Baseline & KPIs`**.
+- Open **Clusters & cut line** and select **Duplicate pairs**. Compare both requests in `DUP-01`. The count changes with the matching mode and the current list. Check which items represent the same work before combining them.
+- The original 16 shared setups comprise six isolation, seven scaffold and three access groups. The Twin computes them from isolation envelopes, elevation, proximity and crane areas. Use **Confirm** or **Reject** to record the planner’s judgment. The preview counts each active setup once, even while its validation is pending.
 
 ### Exact Cut-Line Criteria (What goes IN vs OUT)
 
 In the cut-line ranking and shared-setup preview:
-- **Above the line = IN scope** (funded and kept in the turnaround).
-- **Below the line = OUT of scope** (deferred to the next turnaround or online execution).
+- Above the line means the preview includes the job. A separate decision in IMPACT Web determines the frozen list.
+- Below the line means the job remains a proposal for review. The cut does not authorize a deferral.
 - **Ranking order:**
   1. **Mandatory floor first** (safety, regulatory, integrity, and 2025 Lookback temporary-repair expiry locks cannot be silently cut).
   2. **Highest RIPT risk score next** (`8` to `25`, highest risk-priority items stay above the line first).
   3. **Lowest direct cost or hours per RIPT point** as the efficiency tie-breaker.
-  4. **Shared setup counted once per active candidate cluster:** IMPACT Web keeps each work request's lump-sum estimate unchanged. The Twin counts shared setup once per active candidate cluster (with cluster-level pro-rata allocation across included jobs when a cluster spans multiple jobs) regardless of `validation_status`, while planner confirmation separately gates `confirmed_shared_hours_saved` in `Baseline & KPIs`.
+  4. The estimate counts each active candidate setup once, regardless of planner confirmation. IMPACT Web keeps each job’s original estimate. A planner can inspect the allocation before confirming a bundle.
 
 ### Live controls and interactive warnings
 
-- Switch between **`Budget ($)`** mode (`$10M` Infeasible -> `$16M` Feasible -> `$20M` -> `$22M`) and **`Man-hours`** mode (revealing craft bottlenecks by trade).
+- Switch the **Budget ($)** target from $10M to $16M, $20M and $22M. A $10M budget falls $5,932,660 short of the required work. At $16M, the estimate fits but four crafts still exceed capacity. Choose **Man-hours** to inspect the labor limits.
 - **Force-exclude or force-include** any item: force-excluding `WR-5A-0001` on `R-5101` fires **critical-path** and **mandatory override** warnings; force-excluding a lookback-linked request such as `WR-5A-0157` (`TR-510-01` temporary clamp on `510-P-0412`) fires the **2025 Lookback repair expiry lock** warning; splitting a co-isolated pair fires **broken bundle** and **knock-on isolation** warnings.
 - Click **`Save cut-line option`** and **`Color cut line on plot plan`** to project above-the-line vs below-the-line scope onto the 2D layout.
 
-> **Preview scope note (`31-f3` / `31-d8`):** The cut-line toggles provide a scope ranking and shared-setup preview (recalculating cut-line totals, bundled setup savings, craft utilization, and knock-on warnings) without re-estimating individual job Norms ahead of Phase 3 Norms estimates.
+> **Preview scope for `31-f3` and `31-d8`.** The comparison leaves the individual work estimates, approvals and issued schedule unchanged. Confirm the craft plan before committing to a date.
 
 ---
 
@@ -208,12 +244,12 @@ In the cut-line ranking and shared-setup preview:
 
 ### `Baseline & KPIs`
 
-1. **Cold Eyes 5-gate readiness checklist:** Tracks match readiness (`>= 95%`), duplicate resolution, mandatory/lookback coverage, T-18 IFC readiness (`3/4` capital packages ready), and DRB decision completion before freeze.
-2. **Scope growth & published turnaround benchmark bands:** Compares approved and pending post-freeze Change Requests against frozen baseline hours (`<= 7%` top-quartile band vs `~19%` industry average overrun band).
-3. **Unit `5A` LPO & unvalidated value-case assumptions:** Displays the site-specific LP ULSD-cap outage proxy (**`$1,979,059/day`** lost profit opportunity, `$55.4M` over the 28-day planned outage) alongside the **`$2.0M/day` workshop placeholder** and the **`$2.5M` value-case table (both the `$2.0M/day` placeholder and every figure in the `$2.5M` value-case table are unvalidated assumptions)** so leadership distinguishes site planning economics from illustrative focus-area estimates.
-4. **Technical drivers & governance cards:** Catalyst WABT (`382.1 C / 385.0 C` EOR limit), API 580/581 RBI & NII candidates, T-18 IFC gate (`3/4`), and read-only **One-In, One-Out** discretionary offset suggestions when raising late scope.
+1. **Cold Eyes 5-gate readiness checklist.** Check 95% tag matching, shutdown work, designated repair requests, T-18 IFC drawings and the review of duplicate pairs and shared bundles. IMPACT Web can freeze a list while readiness checks remain open. The board records its decision separately.
+2. **Post-freeze growth.** Compare approved changes with the frozen hours. Pending changes stay separate. Without a comparable period the Twin cannot rank the result against other turnarounds.
+3. **Planning economics.** PPC’s unvalidated margin model uses `$1,979,059/day`, or about $55.4M over 28 days. The workshop also shows a $2.0M/day placeholder and a $2.5M illustration. Both are unvalidated assumptions. A change in labor hours does not establish a shorter outage.
+4. **Engineering evidence.** Distinguish the 382.1 C process basis from dated operating records and the 385.0 C end-of-run limit. Review the RBI, NII and T-18 indicators. One-In, One-Out suggestions are read-only.
 5. **`Raise change request`:** When `Twin write-through` is ON, `J. Planner` (or Admin) raises a prefilled Change Request directly from an asset (with shared-setup context and read-only One-In, One-Out suggestions); when OFF, the modal stays read-only and offers a one-click copy block for manual entry in IMPACT Web.
-6. **Wave 2 reserved slots (`4.1`, `4.2`):** Explicitly marks Phase 4 job-pack authoring and live execution schedule integration as Wave 2 deferred schema-slot-only (`null`) placeholders.
+6. **Check the plan.** Open **4.1 Work packages** or **4.2 Execution plan and logistics** at the selected evidence date. Review the illustrative pack and schedule before considering live integration.
 
 ### `Freeze audit`
 
@@ -231,15 +267,15 @@ Displays the **first 40 chronological recorded events** (clock steps, rehearsal 
 | Group 02 | 2D spatial layout, interactive P&IDs, isolation envelopes, and plant graph | **Release 1 built** (`Plot plan` + `P&ID` + `Graph` + `Explore`) |
 | Group 03 | Duplicate detection, shared-setup bundling, and set-level cut line | **Release 1 built** + **Beyond Release 1 preview** for what-if cut line (`Clusters & cut line`) |
 | Group 04 | DRB challenge, Cold Eyes readiness, immutable freeze, and late-scope governance | **Release 1 built** (`Review queue` + `Baseline & KPIs` + `Freeze audit`) |
-| Group 05 | Phase 4 job packs (`4.1`) and live execution schedule integration (`4.2`) | **Wave 2 deferred** (reserved schema-slot-only `null` placeholders) |
+| Group 05 | Live field authoring, verified material staging and shift reporting (4.1 and 4.2) | **Wave 2 deferred** for production. Both planning views are available in the prototype. |
 
 ### Carried-forward implementation items for production rollout
 
 1. Connect live CMMS/IMPACT Web production extracts and site tag-master feeds (replacing synthetic Unit `5A` fixtures).
 2. Calibrate craft-hour norms against Phase 3 Norms before relying on what-if cut lines for binding budget approval.
-3. Validate physical scaffold/crane feasibility in the field or 3D engineering model (2D layout supports review only).
+3. Validate the geometry and planned movements with site engineering. The 3D bay is illustrative.
 4. Implement Wave 2 live Phase 4/5 execution schedule integration (`4.2`).
-5. Complete Phase 4 detailed job-pack authoring and kitting workflows (`4.1`).
+5. Connect authorized work-pack revisions and material staging records to the site systems.
 6. Confirm site-specific LPO economic assumptions with refinery planning before publishing final turnaround business cases.
 
 For the full industry value case, post-workshop roadmap (Waves A, B, and C rooted in PPC), and instructions on revisiting the frozen `v1.0-workshop-baseline` tag with an isolated `git worktree`, see [docs/beyond-workshop-value.md](beyond-workshop-value.md).

@@ -117,6 +117,12 @@ def test_twin_all_frontend_interactions(tmp_path: Path):
             assert page.get_by_label("Explore Unit 5A in plain English").is_visible()
             assert page.locator("svg[aria-label='Unit 5A 2D plot plan'] g[data-tag='E-5101B']").is_visible()
             page.screenshot(path=str(screenshot_dir / "twin-desktop-open.png"))
+            page.get_by_role("button", name="Guide", exact=True).click()
+            help_panel = page.get_by_role("dialog", name="Digital Twin 3.1 workflow guide")
+            assert "Scope, Shift and Work pack" in help_panel.inner_text()
+            assert "all 200 IMPACT Web work requests placed" not in help_panel.inner_text()
+            help_panel.get_by_role("button", name="Open Plot plan").click()
+            help_panel.wait_for(state="hidden")
 
             # Switch plot plan layers and click equipment E-5101B
             page.get_by_role("radio", name="Clusters").click()
@@ -232,6 +238,22 @@ def test_twin_all_frontend_interactions(tmp_path: Path):
             page.get_by_text("1,979,059", exact=False).first.wait_for(timeout=10_000)
             page.screenshot(path=str(screenshot_dir / "twin-kpis-full.png"), full_page=True)
 
+            assert page.get_by_text("Awaiting baseline", exact=True).count() == 2
+            assert page.get_by_text("Possible duplicates", exact=True).is_visible()
+            page.get_by_role("button", name="Raise change request (C-5101 N3)").click()
+            dlg = page.get_by_role("dialog", name="Raise change request for C-5101")
+            assert dlg.get_by_role("button", name="Submit to IMPACT Web").is_disabled()
+            dlg.get_by_role("button", name="Close").click()
+            assert page.get_by_text("schema_slot_only", exact=False).count() == 0
+            page.get_by_role("button", name="4.1 Work packages").click(timeout=4500)
+            page.get_by_label("Wave B cutoff month").wait_for()
+            page.get_by_role("tab", name="Baseline & KPIs").click()
+            page.get_by_role("button", name="4.2 Execution plan and logistics").click()
+            page.get_by_label("Wave C cutoff month").wait_for()
+            page.get_by_role("tab", name="Freeze audit").click()
+            page.get_by_text("Awaiting baseline", exact=True).wait_for()
+            assert page.get_by_text("Cost of bundled setups", exact=False).is_visible()
+
             # 8. Mobile viewport check (390x844, zero horizontal overflow)
             mobile_ctx = browser.new_context(viewport={"width": 390, "height": 844})
             m_page = mobile_ctx.new_page()
@@ -328,13 +350,45 @@ def test_twin_phase6_baseline_kpis_and_writethrough_step7(tmp_path: Path):
             page.get_by_role("heading", name="Baseline, KPIs, and value").wait_for(timeout=10_000)
             growth_before = page.locator("[data-testid='growth-hours-value']").text_content()
             assert growth_before == "+4,020 hrs"
+            assert page.get_by_text("Awaiting baseline", exact=True).count() == 0
+            assert page.get_by_text("+4,020 hrs", exact=True).count() >= 2
             assert page.get_by_text("Unvalidated assumption", exact=False).first.is_visible()
             assert page.get_by_text("$1.13M").is_visible()
             assert page.get_by_text("4.1 Work packages").is_visible()
             assert page.get_by_text("4.2 Execution plan and logistics").is_visible()
             page.screenshot(path=str(screenshot_dir / "twin-baseline-kpis.png"))
 
+            # A different job must not borrow the N3 estimate or receive default setup savings.
+            page.get_by_role("tab", name="Plot plan").click()
+            page.locator(".plot-svg [data-tag='E-5101B']").click()
+            page.get_by_role("button", name="Raise change request", exact=True).click()
+            generic = page.get_by_role("dialog", name="Raise change request for E-5101B")
+            hours = generic.get_by_label("Incremental hours")
+            cost = generic.get_by_label("Incremental cost")
+            assert hours.input_value() == "" and cost.input_value() == ""
+            assert "duplicate setup hours" not in generic.inner_text()
+            assert generic.get_by_label("Schedule impact in days").input_value() == ""
+            assert generic.get_by_label("Reason and twin evidence", exact=False).input_value() == ""
+            assert generic.get_by_role("button", name="Submit to IMPACT Web").is_disabled()
+            generic.get_by_role("button", name="Close").click()
+            page.get_by_role("tab", name="Baseline & KPIs").click()
             verify_column_change(page, iw_url, screenshot_dir)
+
+            # Signed-in planner after freeze. Explicit estimates enable submission, including zero cost.
+            page.get_by_role("tab", name="Plot plan").click()
+            page.locator(".plot-svg [data-tag='E-5101B']").click()
+            page.get_by_role("button", name="Raise change request", exact=True).click()
+            hours.fill("14")
+            cost.fill("0")
+            generic.get_by_label("Reason and twin evidence", exact=False).fill("Check shared access before approval")
+            submit = generic.get_by_role("button", name="Submit to IMPACT Web")
+            assert submit.is_disabled()
+            generic.get_by_label("Schedule impact in days").fill("0.5")
+            assert submit.is_enabled()
+            hours.fill("2.3")
+            assert submit.is_disabled()
+            generic.get_by_role("button", name="Close").click()
+            page.get_by_role("tab", name="Baseline & KPIs").click()
 
             # Turn write-through OFF and verify read-only copyable fallback in Twin modal
             with httpx.Client(base_url=iw_url, timeout=20.0) as iw_cli:
@@ -354,6 +408,11 @@ def test_twin_phase6_baseline_kpis_and_writethrough_step7(tmp_path: Path):
             dlg_off = page.get_by_role("dialog", name="Raise change request for C-5101")
             dlg_off.get_by_text("Write-through is off for this exercise", exact=False).wait_for(timeout=10_000)
             assert dlg_off.get_by_role("button", name="Copy prefilled text").is_visible()
+            page.evaluate("Object.defineProperty(navigator, 'clipboard', {value: null})")
+            dlg_off.get_by_role("button", name="Copy prefilled text").click()
+            assert "Select and copy" in dlg_off.get_by_role("alert").inner_text()
+            assert "Copied text" not in dlg_off.inner_text()
+            assert dlg_off.get_by_role("link", name="Open IMPACT Web").get_attribute("href") == "/impactweb/?exercise=EX-DEMO"
             dlg_off.get_by_role("button", name="Close").click()
 
             browser.close()

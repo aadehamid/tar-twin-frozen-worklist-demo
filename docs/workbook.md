@@ -6,6 +6,42 @@ Need a screen-by-screen reference first? Open the [System Walkthrough Guide](wal
 
 ---
 
+## Try the three decisions before Lab 1
+
+Start with the original 200 requests in EX-DEMO on April 1, 2028 (T-0). Use the recorded proposals. March 15 was the freeze target. Only a freeze record in IMPACT Web locks the list. The budget comparison changes no records. Ask a partner which plan they would defend. Write down the record that would change their mind.
+
+### Scope · What do five cuts buy?
+
+Select **E-5101C** and **WR-5A-0171**. Read page 3 of the exchanger report. The board must decide whether to keep this inspection. Follow **TR-510-03** to **WR-5A-0016** on E-5104. Including a job in a preview leaves the repair open.
+
+The $22M preview includes 120 jobs, 93,284 h and $21,965,120. It fits the budget, but six crafts exceed capacity. **Leave space open** removes 4,932 h and $1,187,600 from the estimate. **Refill to budget** puts the plan at 93,464 h, up 180 h and $5,700 from the original.
+
+All 16 setups remain. The Twin estimates $3,587,000. The minutes show $3,516,800. The $70,200 difference exceeds the $34,880 left in the original budget. Open **Shared setups** to check the hours and rates.
+
+The board minutes list 9 pairs for the whole unit. The Twin finds 12 candidates with rules alone and 13 candidates with recorded proposals. With the five jobs out, **Duplicate review** shows 6 plus 3 in this option. Six are in the minutes. Three more need review. Check the request IDs before merging any work.
+
+### Shift · What is still open at handover?
+
+Start at shift 24. The radiography activity has a crew on 24, 26 and 28. The area review covers 510-C and 510-D through shift 28, including 25 and 27. At 25 the planned work on A and C ends its overlap, while B still needs review. Check the handover and owners. The schedule runs independently of the budget preview.
+
+Open **3D bay** from the plot plan to locate the three shells. The elevation is available without WebGL. Both images come from the same PPC planning study. Neither proves clearance. At 29 the review window has ended. Only field records can establish actual conditions.
+
+### Work pack · What would hold the job?
+
+Select **E-5101B** and **WR-5A-0147** on shift 25. The request calls for eddy current testing. The activity lists IRIS and weld overlay. The Lead Inspection Engineer must resolve the method. The pack authorizes no overlay. Open **Hold points and sources** for the procedure and drawing.
+
+The required part is promised for May 14 and needed May 17. None is staged at the cutoff. Check the required order separately from the optional kit. **ACT-2025-04** records 320 h planned and 590 h actual. The earlier finding changed step S20. PPC has no comparable result for the revised step.
+
+Try **T-3** (January 1). The selected equipment stays in view, but you cannot see an April pack or schedule before PPC issues it. Switch back to T-0. The cutoff dates the planning evidence. It does not rewind edits to the exercise.
+
+### What counts as value?
+
+**Identified** lists the jobs that move. **Estimated** uses their labor and setup costs. **Approved** needs a finance decision. **Realized** needs comparable actuals. The exercise has neither of the last two. Keep setup, duplicate hours and lost margin separate to avoid counting the same effect twice.
+
+Only demonstrate confirmation in a disposable copy of the original exercise. Confirming WR-5A-0147 moves the accepted count from 146 to 147 and marks the middle shell pack stale. The planner has linked the tag. Engineering still needs to review the revision.
+
+For the separate C-5101 nozzle exercise, 420 h is a setup assumption. Only the original EX-DEMO column with confirmed tray work in ENV-510-06 offers this estimate. In IMPACT Web enter hours, cost and schedule impact for each new request. The example adds 140 h after manager approval. Do not subtract 420 h from the baseline or book it as a saving.
+
 ## Quick Start: Switching Roles from the App Header
 
 You can switch turnaround roles from a single browser session using the exact menu for your mode and app:
@@ -28,13 +64,13 @@ All six Phase 3 / 3.1 Frozen Work List roles are modeled across `11` seeded pers
 | **Observer / Stakeholder** (`viewer`) | `V. Observer` | Read-only visibility across both apps for site leadership, steering committee, Cold Eyes reviewers, and audit observers | View-only across IMPACT Web and Digital Twin; cannot create sandboxes, edit scope, record decisions, or trigger sync | Any lab (read-only audit) |
 | **Facilitator / Admin** (`facilitator`) | `A. Facilitator` (shown as `A. Lead (TAR Lead / Admin)` in the persona menu) | Workshop and rehearsal operator; manages isolated exercises, advances governance clock stages, fires mid-planning injects, and resets or cleans up sandboxes | Exclusive access to **TAR Controls**, clock control, injects, scenario resets, and sandbox deletion (`HTTP 403` for non-admin accounts; protected by the Facilitator password on shared deployments). In planning rules, the facilitator orchestrates the exercise rather than owning scope decisions | Lab 7 |
 
-**Wave 2 execution roles (not separate logins in 3.1):** Downstream Phase 4 and 5 execution roles (such as **Turnaround Scheduler**, **Materials / Kitting Coordinator**, and **Field / Contractor Execution Lead**) are intentionally not split into separate roles yet because detailed job-pack authoring (`41-*`) and live execution schedule tracking (`42-*`) are Wave 2 deferred (shown as reserved `null` placeholders on Twin `Baseline & KPIs`).
+The workshop grouped the Turnaround Scheduler, Materials / Kitting Coordinator and Field / Contractor Execution Lead under Wave 2. The demo has no separate logins for these roles. The prototype identifies owners for planning review. The site retains release authority.
 
 ---
 
 ## Unit 5A World-Model Context Card (Prime Any AI Agent Once)
 
-Before using any Lab prompt below, paste this context card once into any **AI agent** so every work request, bundle note, change request, or rehearsal inject it writes stays physically realistic for synthetic Pearland Refinery A `Unit 5A` (`TAR-5A-2028`) and uses valid Unit `5A` equipment tags and form choices:
+Use the synthetic context card with an AI agent only if you want help drafting a sample. Check every tag, area, assumption and estimate against the PPC records before entering anything. The ready-made samples work offline.
 
 ```text
 You are generating synthetic turnaround planning inputs for Pearland Petroleum Corporation Refinery A, Unit 5A Diesel Hydrotreater (event TAR-5A-2028, 28-day planned outage).
@@ -131,7 +167,7 @@ Pipefitter hours: 24
    - Tier 1 deterministic rules find no exact tag.
    - Tier 2 **AI decision model** evaluates strictly real Unit `5A` candidates narrowed by the plant graph and proposes `E-5101B` with bounded probability scores (replayed from the recorded evaluation fixture offline, or live when configured).
    - Tier 3 **AI explanation model** adds a plain-English match rationale on `Trace` only when live external AI is enabled and configured (`DECIDER_API_KEY`, `DECIDER_CHAT_URL`, and `REASON_MODEL`; recorded offline fixtures store decision-model scores without pre-generated explanation prose), and never chooses or changes the tag.
-2. Open **Matching lab** to compare `Code only` (`191/200`: `2` wrong, `14` abstentions) vs `Code then AI` (`200/200`) vs `AI on everything` (`200/200`), and see how wrong-unit traps (`E-4101B`, `K-201`, `P-5301A`) stay blocked from silent auto-matching.
+2. **Matching lab** compares recorded results on these 200 examples. `Code only` scored `191/200` with two wrong proposals and `14` abstentions. Seven of those abstentions were correct. `Code then AI` and `AI on everything` each scored `200/200`, including the seven requests best left unresolved. A correct proposal still needs human review. These scores describe a fixed exercise.
 3. Now test a brand-new messy request: in **IMPACT Web**, click **+ New work request** and enter **Sample 1B** (or generate one with **Prompt 1B**; notice Area `510-F` for gas compression and Category `Rotating equipment`), then click **Sync now** in the Twin.
 4. Inspect your new `WR-5A-0201+` request in **Trace** and **Review**: under default `Sync now` (`live_ai=false`), fresh requests outside the recorded fixture set use deterministic fuzzy fallback rather than live external AI calls, and route straight to **Review** where you confirm or override the tag to keep readiness above the **`95%` gate**.
 
@@ -185,11 +221,11 @@ Pipefitter hours: 64
 - **Goal:** Resolve a cross-discipline duplicate, validate a shared-setup cluster with planner rationale, and test dynamic budget and man-hour cut lines.
 
 ### Steps
-1. Open Twin **Clusters & cut line** and select the **Duplicate pairs (12)** tab. Inspect **`DUP-01`** to see overlapping scope on the same equipment.
-2. Switch to the **Isolation (6)**, **Scaffold (7)**, or **Access (3)** tab (`16` shared-setup clusters total). Pick a pending cluster near `E-5101B` or `ENV-510-02`.
-3. Paste **Sample 2** (or generate a custom rationale with **Prompt 2**) into the planner validation note and click **Confirm** (or **Reject** to simulate a safety clash). Watch `confirmed_shared_hours_saved` update in **Baseline & KPIs** (only planner-confirmed bundles credit KPI savings, while the cut-line optimizer counts shared setup once per active candidate cluster regardless of `validation_status`).
-4. In the cut-line simulator on the same **Clusters & cut line** screen, remember the rule: **Above the line = IN scope**, **Below the line = OUT (deferred)**, ranked mandatory floor -> highest RIPT -> efficiency tie-breaker, with shared setup counted once per active candidate cluster.
-5. Slide the budget target from **`$10M`** (Infeasible) -> **`$16M`** (Feasible) -> **`$20M`** -> **`$22M`**, then toggle to **Man-hours** mode (`55,000 h`) to see craft bottlenecks.
+1. Open **Clusters & cut line** and select **Duplicate pairs**. Compare both requests in `DUP-01`. The count changes with the matching mode and the current list. Check which items represent the same work before combining them.
+2. Inspect a pending setup near `E-5101B` or `ENV-510-02`.
+3. Open **Isolation (6)**, **Scaffold (7)** or **Access (3)** in the starting exercise. Add **Sample 2** as your rationale for a bundle near `E-5101B`, then select **Confirm**. Check the validation state.
+4. The preview ranks mandatory work first, then discretionary jobs by RIPT score and direct cost or hours per point. The Twin charges each shared setup once and allocates that estimate across its included jobs. IMPACT Web retains the original direct job estimates.
+5. Switch the **Budget ($)** target from $10M to $16M, $20M and $22M. A $10M budget falls $5,932,660 short of the required work. At $16M, the estimate fits but four crafts still exceed capacity. Choose **Man-hours** to inspect the labor limits.
 6. Force-exclude **`WR-5A-0001`** (`R-5101` guard reactor catalyst change-out) to watch live **critical-path** and **mandatory override** warnings fire (and try force-excluding **`WR-5A-0157`** to trigger the **2025 Lookback temporary-repair expiry** warning). Restore them, click **`Save cut-line option`**, and click **`Color cut line on plot plan`** to color the 2D layout by cut-line status.
 
 #### Prompt 2 (Copy for any AI agent)
@@ -205,7 +241,7 @@ Keep it operational, realistic, and strictly synthetic.
 Confirmed shared isolation and scaffold bundle for E-5101B work under ENV-510-02: both jobs require the same HP reaction loop depressurization, N2 purge, and channel-head deck access with no conflicting hot-work permits. Field crane and bundle-pull clearances remain subject to Phase 4 walkdown.
 ```
 
-- **What just happened:** Confirming the bundle credited `confirmed_shared_hours_saved` in **Baseline & KPIs**, while cut-line what-if runs showed shared-setup deduplication and live governance warnings when excluding critical-path or lookback-locked jobs.
+- **What just happened?** The planner recorded a judgment. The estimate counts each active setup once. Confirming a bundle alone cannot establish savings.
 - **Workshop gap closed:** Solves `31-f4` (duplicates and shared setups) and previews `31-f3` / `31-d8` (set-level DRB what-if modeling).
 
 ---
@@ -219,10 +255,10 @@ Confirmed shared isolation and scaffold bundle for E-5101B work under ENV-510-02
 1. In **IMPACT Web**, switch role to `P. Review-Board`, open **Review queue**, pick a candidate item, and record a DRB recommendation (**Recommend accept**).
 2. Switch role to `M. Turnaround` and record final **Accept** on that item.
 3. Open that same work request's edit drawer, adjust its scope description or craft hours slightly, and click **Save**. Confirm it immediately flips to **`Needs re-review`** in **Review queue** so stale approvals cannot hide edits. Re-approve it as `M. Turnaround`.
-4. Open Twin **Baseline & KPIs** and review the **Cold Eyes 5-gate readiness checklist** (match readiness `>= 95%`, duplicates, mandatory/lookback items, T-18 IFC `3/4`, DRB sign-off).
+4. In the Twin open **Baseline & KPIs** and the **Cold Eyes 5-gate readiness checklist**. Check 95% tag matching, shutdown work, designated repair requests, T-18 IFC drawings and the review of duplicate pairs and shared bundles. IMPACT Web can freeze a list while readiness checks remain open. The board records its decision separately.
 5. Return to **IMPACT Web** **Review queue**, complete DRB sign-off (or use **Simulate DRB accept all**), and click **Freeze work list** (`FRZ-EX-DEMO-V1`). Confirm pre-freeze edit buttons lock immediately.
 
-- **What just happened:** IMPACT Web locked an immutable frozen baseline snapshot with version-tracked stale-decision guards and full Cold Eyes traceability.
+- **What just happened:** IMPACT Web recorded the frozen list and the version of each request. Check readiness separately in the Twin.
 - **Workshop gap closed:** Solves `31-f5` (disciplined DRB challenge and immutable scope freeze).
 
 ---
@@ -235,21 +271,22 @@ Confirmed shared isolation and scaffold bundle for E-5101B work under ENV-510-02
 ### Steps
 1. Confirm **`Twin write-through`** is **ON** (it starts ON by default; Admin in **IMPACT Web** -> **TAR Controls** or `M. Turnaround` via the IMPACT Web top-bar toggle can turn it OFF anytime to demonstrate read-only fallback).
 2. Open Digital Twin as **`J. Planner`** (or `Admin (All actions)`), select **`C-5101`** (Product Stripper, Area `510-G`, `ENV-510-06`) on **Plot plan** (or use **Raise change request (C-5101 N3)** on **Baseline & KPIs**).
-3. Notice the modal automatically displays shared-setup hours already open on `C-5101` (`420` hours avoided) plus **read-only One-In, One-Out discretionary offset suggestions** for DRB review (the modal displays those candidates as read-only reference rows rather than submitting a selected offset field).
-4. Review or paste **Sample 3** (or generate an alternative using **Prompt 3**; note that the modal submits `Change request title`, `Equipment text`, `Incremental hours`, `Incremental cost (USD)`, `Mandatory driver`, and `Reason and twin evidence (editable)`, while schedule impact defaults to `0.0` days and outage risk uses the UI default unless noted in the editable reason text). Click **Submit to IMPACT Web** and confirm it returns a pending `CR-5A-*` ID (`raised_via = twin`).
-5. Switch to **IMPACT Web** -> **Change requests** as `M. Turnaround`, approve the pending `CR-5A-*`, then click **Sync now** in the Twin. Watch the **published turnaround scope-growth benchmark bar** (`<= 7%` top quartile vs `~19%` industry average) and Unit `5A` LPO (`$1,979,059/day`) context update in **Baseline & KPIs**.
+3. Read **One-In, One-Out** suggestions as prompts for review. Only the original column example in EX-DEMO suggests 140 h and $32,900. Enter the schedule impact separately. Use zero only for the sample assumption of no extra days. Other exercises require all three estimates.
+4. Review **Sample 3**. Check the title and equipment. Enter incremental hours, cost and **Schedule impact in days**. Confirm the driver, include the assumptions in your reason and select **Submit to IMPACT Web**.
+5. In **IMPACT Web** open **Change requests** as `M. Turnaround`. Check and approve the pending `CR-5A-*` in the rehearsal. Select **Sync now** in the Twin. Approved growth increases by 140 h. If you started after the scripted +4,020 h run, the total becomes +4,160 h.
 6. Finally, toggle **`Twin write-through`** back to **OFF** and reopen **Raise change request** in the Twin to confirm IMPACT Web refuses delegated raises in read-only mode and offers a copyable text block instead.
 
 #### Prompt 3 (Copy for any AI agent)
 ```text
-Using the Unit 5A World-Model Context Card, create ONE realistic post-freeze Change Request for the Digital Twin's "Raise change request" modal on C-5101 (Area 510-G, ENV-510-06 Stripper) or K-5101 (Area 510-F, ENV-510-03 Recycle gas).
-Return exact values ONLY for the six fields the Twin modal submits:
+Using only the synthetic Unit 5A records and the N3 email, draft a change request for C-5101. State what needs verification. Ask for any missing estimates. Never book setup time as a saving.
+Use the seven fields from the exercise.
 - Change request title
 - Equipment text
-- Incremental hours (integer, e.g. 90 to 240)
-- Incremental cost (USD) (consistent with ~$235/hr blended rate)
+- Incremental hours (whole hours)
+- Incremental cost (USD)
+- Schedule impact in days
 - Mandatory driver (true or false)
-- Reason and twin evidence (editable) (include inspection/engineering basis, any schedule/risk note, and a suggested One-In, One-Out offset note for DRB review)
+- Reason and twin evidence (editable) with the source, assumptions and open questions
 ```
 
 #### Sample 3 (Ready to paste directly; aligns with `email-01-c5101-nozzle-n3-late-add.eml`)
@@ -258,12 +295,13 @@ Change request title: Add discretionary nozzle N3 on product stripper C-5101 whi
 Equipment text: C-5101
 Incremental hours: 140
 Incremental cost (USD): 32900
+Schedule impact in days: 0
 Mandatory driver: false
-Reason and twin evidence (editable): Discretionary post-freeze request (email-01-c5101-nozzle-n3-late-add.eml) to add nozzle N3 on C-5101 while the 30-tray column is already open inside ENV-510-06 and scaffold cluster CL-SCAF-510-G-C-5101 (avoiding 420 hours of separate setup; 140 incremental direct hours). Submitted for DRB review under the One-In, One-Out rule with an illustrative discretionary offset noted for review.
+Reason and twin evidence (editable): Workshop example from email-01-c5101-nozzle-n3-late-add.eml. The 140 h estimate assumes C-5101 shares entry and setup in ENV-510-06. Confirm overlap and the zero-day assumption with the scheduler. The 420 h reference is unverified.
 ```
 
-- **What just happened:** `J. Planner` raised a governed post-freeze Change Request with prefilled isolation savings and read-only One-In, One-Out suggestions, `M. Turnaround` approved it in IMPACT Web, and toggling write-through OFF restored strict read-only isolation.
-- **Workshop gap closed:** Solves `31-f5` (post-freeze scope growth control tracked against published turnaround scope-growth benchmark bands and Unit `5A` LPO).
+- **What just happened?** `J. Planner` proposed a change and `M. Turnaround` approved it. Turning write-through off keeps the text available for manual entry.
+- **Workshop outcome.** The exercise tracks approved hours after freeze (`31-f5`). No comparable peer period is available for ranking.
 
 ---
 
