@@ -179,9 +179,9 @@ Superseded by D16 on 26 November 2026. Kept for the record.
 ## D23. Authority for the December 11 Unit 5A run
 
 - **Context.** On 2026-12-11, Hamid Adesokan asked to implement the turnaround review overnight. The [instructions and reply](answers/2026-12-11-unit5a-overnight.md) record the exact brief, question and all options.
-- **Decision.** Hamid replied "i approve" when asked about the written brief. He did not name an option. We read that reply as approval of the brief. The approval applies only to the work and conditions the brief states. The recommended option was "Approve the brief. Decide and log reversible choices, add the PPC examples, and merge reviewed PRs after checks pass. No deployment."
-- **Why.** The alternatives were to keep work on local branches or defer the additional examples. The approved brief lets reviewers check the complete exercise. D22 still governs the data source and operational authority.
-- **Limit.** This delegation ends with this run. Preserve the workshop tag and leave decisions about field work, financial approval and release with their existing owners.
+- **Decision.** Hamid replied "i approve" when asked about the written brief. He did not name an option. We read that reply as approval of the brief. The approval applies only to the work and conditions the brief states.
+- **Why.** The brief covers adding PPC examples, recording reversible product and data design choices and merging through each repository’s normal checks. D22 still governs the data source and operational authority.
+- **Limit.** The agent may settle reversible product and data design choices within the brief, record them and merge reviewed pull requests through the normal checks. Require independent review by a different model, passing CI and a current merge verdict from a different reviewer. Never push directly to main. Stop the affected action if the evidence cannot settle it or if it requires external publication, deployment, spending, destructive changes or overriding a failed review. PPC owns every new world fact. Safety, field work, financial approval and release stay with their existing owners. The brief says, "No changes to hosted systems, paid services, live plant records or real customers. No redefinition of EPM metrics." The delegation ends with this run. Preserve the workshop tag.
 
 ## D24. Operator runbook on a shared website
 
