@@ -23,6 +23,8 @@ from twin.asset_context import (
     compute_equipment_knock_on_impact,
     list_temporary_repairs,
 )
+from twin.analyst import Threads, investigate
+from twin.analyst_sources import Evidence
 from twin.auth import resolve_authenticated_member
 from twin.planning_answers import answer
 from twin.planning_evidence import Brief, PlanningQuestion, manager_brief, pack_brief, scope_brief, shift_brief, shift_section
@@ -863,11 +865,14 @@ def create_app(
         except InvalidSelection as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    planning_threads = Threads()
+
     @api.post("/api/v1/planning/answer")
     def planning_answer(body: PlanningQuestion, request: Request, response: Response) -> dict:
         member = _resolve_wave_b_member(request, body.exercise_id)
         response.headers["Cache-Control"] = "no-store"
-        equipment = {eq["tag"] for eq in store.list_equipment()}
+        plant = store.list_equipment()
+        equipment = {eq["tag"] for eq in plant}
         if body.tag not in equipment:
             raise HTTPException(status_code=422, detail="Select an equipment tag on the map.")
         at, _ = erp_client.cutoff(body.as_of_month)
@@ -880,16 +885,18 @@ def create_app(
                 return "sign_in"
             return "available"
 
+        evidence = Evidence(app.state, body, plant, equipment_adjacency)
+
         def read(topic: str) -> Brief:
             month = body.as_of_month
             if topic in {"shift", "handover"}:
                 return shift_brief(body, schedule_client.get_schedule_and_simops(as_of_month=month), topic)
 
-            snapshot = sync_engine.planning_snapshot(body)
-            rows = erp_client.sections("erp", month)
+            snapshot = evidence.snapshot
+            rows = evidence.erp
             if topic in {"scope", "capacity", "setups", "value", "brief"}:
                 try:
-                    data = compare_scope(body, scenario_dir=scen_dir, records=rows["review_records"], **snapshot)
+                    data = evidence.comparison
                 except InvalidSelection as exc:
                     if topic != "brief" or body.expected_snapshot:
                         raise
@@ -921,6 +928,9 @@ def create_app(
             return work
 
         try:
+            if body.turn is not None and body.question:
+                return investigate(evidence, threads=planning_threads, member=member, access=access,
+                                   cfg=planning_ai, at=at, read=read)
             return answer(body, at=at, cfg=planning_ai, access=access, read=read, equipment=equipment)
         except InvalidSelection as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc

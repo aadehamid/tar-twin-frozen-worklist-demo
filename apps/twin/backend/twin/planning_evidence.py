@@ -22,6 +22,8 @@ class PlanningQuestion(ComparisonRequest):
     shift: int = Field(default=24, ge=1, le=56)
     question: str = Field(default="", max_length=400)
     use_live_ai: bool = False
+    # Omitted keeps the original, selection-only contract. Empty starts a fresh analysis.
+    turn: str | None = Field(default=None, pattern=r"^(?:[0-9a-f]{32})?$")
     expected_snapshot: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
 

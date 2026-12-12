@@ -1,0 +1,356 @@
+"""Answer planning questions from the dated PPC network without changing a single activity."""
+from __future__ import annotations
+
+from decimal import Decimal
+import re
+
+from twin.analyst_query import Result
+from twin.observable import EvidenceUnavailable
+from twin.schedule_simops import detect_simops_clashes
+from twin.unit5a_cpm import rotation, simulate, solve
+
+LIMIT = ("PPC planning assumptions. The Lead Scheduler must confirm dates and crews. "
+         "Operations must review handoffs and boundaries before work.")
+
+
+def _issue(schedule):
+    network = schedule.get("network")
+    if not network:
+        raise EvidenceUnavailable("I need matching PPC schedule, crew and dependency records for this date and role.")
+    return network, f"{network['id']} · {schedule['baseline_id']}"
+
+
+def _activity(text, prior):
+    ids = set(re.findall(r"\bACT-5A-\d+\b", text.upper()))
+    if len(ids) > 1:
+        raise EvidenceUnavailable("Choose one scheduled activity to trace.")
+    follow = re.search(r"\b(it|its|that (?:job|task|activity)|same (?:one|job|task|activity))\b", text.lower())
+    return next(iter(ids), prior.get("activity") if follow else None)
+
+
+def delayed_task(schedule, text, prior, tag):
+    """Require the named work to identify one issued activity before moving dates."""
+    key = _activity(text, prior)
+    if key:
+        return _select(schedule, key, tag)[0]["activity_id"]
+    if not tag and re.search(r"^(?:and |now |how about |what (?:if |about )?)?\d+ (shifts?|hours?|days?)\b", text):
+        return prior.get("activity")
+    rows = _select(schedule, None, tag)
+    # Match terms actually used in names. Never manufacture a dependency from a tag.
+    def words(s):
+        return set(re.findall(r"[a-z]{3,}", s.lower())) - {
+            "unit", "area", "critical", "path", "night", "shift", "the", "and", "via", "for",
+        }
+    terms = words(text) & set().union(*(words(row["name"]) for row in schedule["activities"]))
+    if terms:
+        rows = [row for row in rows if terms <= words(row["name"])]
+    if len(rows) == 1 and (terms or tag):
+        return rows[0]["activity_id"]
+    if tag or terms:
+        choices = ", ".join(row["activity_id"] for row in rows)
+        raise EvidenceUnavailable("Choose one scheduled activity." + (f" Matches include {choices}." if choices else ""))
+    return None
+
+
+def _select(schedule, key, tag):
+    rows = schedule["activities"]
+    if key:
+        rows = [a for a in rows if a["activity_id"] == key]
+    if tag:
+        rows = [a for a in rows if tag in a["equipment_tags"]]
+    if not rows:
+        raise EvidenceUnavailable("No activity matches that selection in the issued schedule.")
+    return rows
+
+
+def _span(slot):
+    if slot.last - slot.first + 1 != len(slot.load):
+        return ", ".join(map(str, slot.load))
+    return f"{slot.first} to {slot.last}"
+
+
+def path(e, out: Result, previous, tag):
+    schedule = e.schedule
+    network, ref = _issue(schedule)
+    key = _activity(e.q.question, previous if not tag else {})
+    plan = solve(network, schedule)
+    step = schedule["shift_hours"]
+    if not key:
+        selected = _select(schedule, None, tag)
+        if "critical" in e.q.question.lower() or not tag:
+            selected = [a for a in selected if plan[a["activity_id"]].float_shifts == 0]
+        rows = []
+        for a in selected:
+            slot = plan[a["activity_id"]]
+            rows.append([a["activity_id"], _span(slot), ", ".join(slot.drivers) or "Start",
+                         str(slot.float_shifts * step), str(a["total_float_hours"])])
+        out.fact(f"{len(rows)} matching activities. Handback is planned for the end of shift "
+                 f"{plan[network['handback_activity']].last}. An activity with zero calculated float "
+                 "can move that date.", ref)
+        if rows:
+            out.table("Route to handback", ["Activity", "Shifts", "Driving task", "Float (h)", "Listed (h)"],
+                      rows, ref, "Calculated float measures how late work can start before handback moves. "
+                      "Listed float is the scheduler’s estimate.", [r[0] for r in rows])
+        out.follow = ["What if ACT-5A-100 slips by 2 shifts?", "What if we lose two scaffolding crews?"]
+    else:
+        task, = _select(schedule, key, tag)
+        slot = plan[key]
+        out.assumptions = {"activity": key}
+        out.fact(f"{key} · {task['name']}. Shifts {_span(slot)}. Calculated float is {slot.float_shifts * step} h. "
+                 f"The scheduler lists {task['total_float_hours']} h.", ref)
+        links = [r for r in network["links"] if key in (r["predecessor"], r["successor"])]
+        rows = [[l["predecessor"], l["successor"], l["kind"], str(l["lag"]), l["reason"]] for l in links]
+        out.table("Direct dependencies", ["Before", "After", "Link", "Lag", "Reason"], rows, ref,
+                  "FS waits for finish. SS counts from start. Lag is in elapsed shifts. "
+                  "Partial handoffs can also require a minimum amount of work.", [key])
+        out.follow = [f"What if {key} slips by 2 shifts?", f"Which crews cover {key}?"]
+    if not key or any(h["activity_id"] == key for h in network["source_holds"]):
+        out.fact("Operations hold. Three blind installations start before the sweep finishes. "
+                 "The dates reproduce the issued schedule only.", ref)
+    out.warn(LIMIT)
+
+
+def roster(e, out: Result, previous, tag):
+    schedule = e.schedule
+    network, ref = _issue(schedule)
+    text = e.q.question.lower()
+    key = _activity(text, previous if not tag else {})
+    shift = re.search(r"\bshift\s*#?\s*(\d+)", text)
+    number = int(shift[1]) if shift else e.q.shift if "this shift" in text or (not key and not tag) else None
+    requested = re.search(r"\b(day|night) shift\b", text)
+    if requested:
+        if not shift and not key and not tag:
+            raise EvidenceUnavailable("Give a shift number or an activity to see that rotation.")
+        if shift and rotation(number) != requested[1]:
+            raise EvidenceUnavailable(f"Shift {number} is a {rotation(number)} shift. Check the shift number.")
+    selected = _select(schedule, key, tag)
+    teams = {t["activity_id"]: t["assignments"] for t in network["tasks"]}
+    rows = []
+    for a in selected:
+        aid = a["activity_id"]
+        for crew in teams[aid]:
+            if requested and crew["rotation"] != requested[1]:
+                continue
+            if number and (number not in a["scheduled_shifts"] or rotation(number) != crew["rotation"]):
+                continue
+            rows.append([aid, crew["crew_id"], crew["rotation"], crew["trade"], str(crew["people"])])
+    label = f"Shift {number}" if number else key or tag
+    if requested:
+        label += f" · {requested[1]} rotation"
+    if key:
+        out.assumptions = {"activity": key}
+    if not rows:
+        out.fact(f"{label} · no crew scheduled for {key or tag or 'this selection'}.", ref)
+    else:
+        out.fact(f"{label} · {len(rows)} planned crew assignments. {network['crew_basis']}", ref)
+        out.table("Planned coverage", ["Activity", "Crew", "Rotation", "Trade", "People"], rows, ref,
+                  "An assignment counts only on a working shift. Day and night crews rotate separately.",
+                  [r[1] for r in rows])
+        if number:
+            trades = {r[3] for r in rows}
+            gaps = [g for g in network["coverage_gaps"] if g["day"] == (number + 1) // 2 and g["trade"] in trades]
+            for gap in gaps:
+                out.fact(f"Day {gap['day']} · {gap['trade']} demand exceeds the cap by {gap['unfilled']} "
+                         f"person-shifts across both rotations ({gap['demand']} required, {gap['cap']} available).", ref)
+    out.warn(LIMIT)
+
+
+def exposure(out, schedule, hours, reason):
+    economics = schedule["economics"]
+    if not economics or economics.get("lp_daily_outage_margin_usd") is None:
+        out.warn("No issued outage margin is visible for this role and date.")
+        return
+    rate = Decimal(str(economics["lp_daily_outage_margin_usd"]))
+    amount = rate * Decimal(hours) / 24
+    out.fact(f"Conditional exposure is ${amount:,.2f} if {reason} extends the actual outage by {hours} h. "
+             f"The daily margin is ${rate:,.2f}.", economics["source_artifact"])
+    out.warn("Illustrative lost margin only. The schedule does not establish the restart change.")
+
+
+def _clashes(schedule, trial):
+    def overlaps(rows, staffed):
+        return {(tuple(r["involved_ids"]), r["area"], s) for r in rows
+                for s in range(r["overlap_start_shift"], r["overlap_end_shift"] + 1)
+                if all(s in staffed[key] for key in r["involved_ids"] if key in staffed)}
+
+    changed = []
+    for task in schedule["activities"]:
+        window = trial[task["activity_id"]]
+        changed.append({**task, "current_start_shift": window.first, "current_finish_shift": window.last,
+                        "scheduled_shifts": list(window.load)})
+    fresh = detect_simops_clashes(activities=changed, permits=schedule["permits"],
+                                  logistics=schedule["logistics_objects"], reviews=schedule["shift_reviews"])
+    original = {a["activity_id"]: a["scheduled_shifts"] for a in schedule["activities"]}
+    return sorted(overlaps(fresh, {k: w.load for k, w in trial.items()})
+                  - overlaps(schedule["simops_clashes"], original))
+
+
+def _checks(out, schedule, network, result, ref):
+    trial = result.windows
+    holds = sorted(result.holds, key=lambda r: r["existing"])
+    if holds:
+        out.fact(f"{len(holds)} reviews remain open. "
+                 f"Check {holds[0]['id']} with the {holds[0]['reviewer']}.", ref)
+        rows = []
+        for item in holds:
+            shifts = ", ".join(map(str, item["shifts"])) or "No overlap"
+            if item["existing"] and item["issued_shifts"] != item["shifts"]:
+                shifts += " · originally " + ", ".join(map(str, item["issued_shifts"]))
+            rows.append([item["id"], item["activity_id"], shifts, item["reason"], item["reviewer"]])
+        out.table("Reviews required", ["Record", "Activity", "Shifts", "Reason", "Review with"], rows, ref,
+                  "Permits, routes and logistics keep their original dates. Moving work does not close an issued review.",
+                  [r["id"] for r in holds])
+    gaps = result.coverage_gaps
+    prior = network["coverage_gaps"]
+    changes = [[str(g["day"]), g["trade"], str(g["unfilled"] - g["change"]), str(g["unfilled"])]
+               for g in gaps if g["change"]]
+    if changes:
+        out.table("Changes in staffing shortages", ["Day", "Trade", "Plan", "Trial"], changes, ref,
+                  "Unfilled person-shifts across both rotations. Zero means the shortage clears. "
+                  "Outside the event, capacity is unknown.")
+    extra = _clashes(schedule, trial)
+    if extra:
+        out.table("New overlaps to review", ["Records", "Area", "Shift"],
+                  [[", ".join(ids), area, str(shift)] for ids, area, shift in extra[:10]], ref,
+                  f"First {min(10, len(extra))} of {len(extra)} new pairs by shift against fixed logistics and permits.")
+    open_gaps = sum(g["unfilled"] > 0 for g in gaps)
+    out.warn(f"{len(prior)} daily trade limits already exceeded. {open_gaps} in the trial within the issued window. "
+             "No automatic reallocation, permit extension or clearance.")
+
+
+def _show_trial(schedule, out, network, ref, base, result):
+    trial = result.windows
+    finish = network["handback_activity"]
+    slip = trial[finish].last - base[finish].last
+    step = schedule["shift_hours"]
+    moved = [k for k in base if trial[k].load != base[k].load]
+    if slip:
+        out.fact(f"Handback moves from shift {base[finish].last} to {trial[finish].last}, "
+                 f"{slip * step} hours later. Staffing after shift {schedule['total_shifts']} needs confirmation.", ref)
+        exposure(out, schedule, slip * step, "the handback delay")
+    else:
+        out.fact(f"Handback stays at shift {base[finish].last}. The calculated delay adds no outage hours.", ref)
+    out.table("Affected activities", ["Activity", "Plan", "Trial", "Finish change"],
+              [[key, _span(base[key]), _span(trial[key]), f"+{trial[key].last - base[key].last} shifts"] for key in moved],
+              ref, "Working shifts, with gaps shown separately. Other activities keep their durations.", moved)
+    _checks(out, schedule, network, result, ref)
+    out.warn(LIMIT)
+
+
+def delay_activity(schedule, out: Result, key: str, hours: int):
+    network, ref = _issue(schedule)
+    task, = _select(schedule, key, None)
+    step = schedule["shift_hours"]
+    if not step or hours % step:
+        raise EvidenceUnavailable("Use a delay in whole scheduled shifts for an individual activity.")
+    base = solve(network, schedule)
+    trial = simulate(network, schedule, delay=(key, hours // step))
+    out.assumptions = {"activity": key, "delay_hours": hours}
+    out.fact(f"{key} · move the start by {hours} h, then take the next working shift. "
+             f"The network gives {base[key].float_shifts * step} h of float before handback moves. "
+             f"The scheduler lists {task['total_float_hours']} h.", ref)
+    _show_trial(schedule, out, network, ref, base, trial)
+    out.follow = [f"Show dependencies for {key}", f"Who is assigned to {key}?"]
+
+
+def crew_loss(schedule, out: Result, trade, crews, text):
+    network, ref = _issue(schedule)
+    candidates = [t for t in network["tasks"] if t.get("reduced_coverage")
+                  and t["assignments"][0]["trade"] == trade]
+    if len(candidates) != 1:
+        return False
+    task, = candidates
+    rule = task["reduced_coverage"]
+    key = task["activity_id"]
+    if _activity(text, {}) not in (None, key):
+        raise EvidenceUnavailable("The named task has no issued productivity assumption for this trade.")
+    one = re.findall(r"\b(day|night)(?:time|s)?\b", text)
+    pattern = one[0] if len(set(one)) == 1 else "both"
+    base = solve(network, schedule)
+    trial = {}
+    try:
+        for rotation_name in (("day", "night", "both") if not one else (pattern,)):
+            trial[rotation_name] = simulate(network, schedule, loss=(key, crews, rotation_name))
+    except ValueError as exc:
+        raise EvidenceUnavailable(str(exc)) from exc
+    out.fact(f"{key} · assume {crews} of {rule['crews_per_shift']} crews unavailable on "
+             f"{'both rotations' if pattern == 'both' else 'the ' + pattern + ' rotation'} until completion. "
+             f"{rule['people_per_crew']} people per crew. {rule['basis']}", ref)
+    if len(trial) > 1:
+        out.table("If only one rotation loses crews", ["Loss on", "Finish shift", "Handback shift"],
+                  [[name, str(result.windows[key].last), str(result.windows[network["handback_activity"]].last)]
+                   for name, result in trial.items()], ref,
+                  "Each row uses the same lost crew count per affected shift. The details below use both rotations.")
+    _show_trial(schedule, out, network, ref, base, trial[pattern])
+    out.follow = [f"What if we lose {crews} scaffolding crews on nights only?", f"Show dependencies for {key}"]
+    return True
+
+
+def timing(e, out, shift, previous):
+    from datetime import timedelta
+    from twin.observable import _parse_aware_utc
+
+    schedule = e.schedule
+    step = schedule.get("shift_hours")
+    start = _parse_aware_utc(schedule.get("window_start_utc"))
+    if not start or not step or not schedule["schedule_available"]:
+        raise EvidenceUnavailable("No issued outage calendar for this date and role.")
+
+    def at(boundary):
+        return (start + timedelta(hours=boundary * step)).strftime("%d %b %Y %H:%M UTC")
+
+    text = e.q.question.lower()
+    ref = schedule["baseline_id"]
+    if "new finish" in text or "trial finish" in text:
+        key = previous.get("activity")
+        hours = previous.get("delay_hours")
+        if not key or not hours:
+            raise EvidenceUnavailable("Run one activity delay first.")
+        network, ref = _issue(schedule)
+        changed = simulate(network, schedule, delay=(key, hours // step))
+        slot = changed.windows[key]
+        out.fact(f"{key} · the proposed finish is shift {slot.last}, {at(slot.last)}. "
+                 f"{len(changed.holds)} reviews remain open.", ref)
+        out.assumptions = previous
+        out.warn(LIMIT)
+    elif "shift" in text and "duration" not in text:
+        if "remain" in text:
+            raise EvidenceUnavailable("Remaining work needs actual progress. This view has the issued plan only.")
+        out.fact(f"Shift {shift} runs from {at(shift - 1)} to {at(shift)}.", ref)
+    else:
+        n = schedule["total_shifts"]
+        out.fact(f"The planned outage spans {n} shifts of {step} hours ({n * step / 24:g} days). "
+                 f"{at(0)} to {at(n)}.", ref)
+    if re.search(r"\blpo\b|lost (?:profit|margin)|daily margin", text):
+        economics = schedule["economics"]
+        daily = economics.get("lp_daily_outage_margin_usd")
+        total = economics.get("planned_total_lpo_usd")
+        if daily is None or total is None:
+            out.warn("The outage margin is unavailable for this role and date.")
+        else:
+            out.fact(f"The planning case uses ${daily:,.2f} per day and ${total:,.2f} for the full window.",
+                     economics["source_artifact"])
+            out.warn("This is illustrative exposure. Actual production loss is unknown.")
+    out.warn("These are planned dates. No live progress is implied.")
+
+
+def resources(e, out):
+    schedule = e.schedule
+    network, ref = _issue(schedule)
+    activities = {a["activity_id"]: a for a in schedule["activities"]}
+    if "crane" in e.q.question.lower():
+        for item in schedule["logistics_objects"]:
+            if item["type"] == "crane":
+                jobs = [t["activity_id"] for t in network["tasks"] if item["object_id"] in t["resources"]]
+                if jobs:
+                    out.fact(f"{item['object_id']} · {', '.join(jobs)}. "
+                             f"Planned window {item['active_start_shift']} to {item['active_end_shift']}.", ref)
+        out.warn("A shared resource can constrain the plan. A listed slot is not a lift clearance.")
+        return
+    tasks = [t for t in network["tasks"] if "critical" not in e.q.question.lower()
+             or activities[t["activity_id"]]["is_critical"]]
+    without = [t["activity_id"] for t in tasks if not t["assignments"]]
+    out.fact(f"{len(tasks)} scheduled activities checked. {len(without)} have no crew assignment. "
+             f"The plan still has {len(network['coverage_gaps'])} daily trade shortages.", ref)
+    out.warn("The network covers scheduled activities. It cannot verify a crew for each individual work request.")
+    out.follow = ["Which trades are overloaded on day 9?"]

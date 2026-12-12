@@ -1,0 +1,242 @@
+"""Small read algebra over authorized projections. No expression language or database access."""
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import dataclass, field
+from decimal import Decimal
+import re
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from twin.planning_evidence import Brief
+
+
+# A number can be ranked without being additive. Never total dates, rates, scores or percentages.
+ADDITIVE = frozenset({"hours", "cost", "gap", "excess", "planned_hours", "actual_hours",
+                      "variance_hours", "planned_cost", "actual_cost", "variance_cost"})
+
+
+class InvalidRead(ValueError):
+    """A proposed operation has no meaning on this source."""
+
+
+class Read(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    source: str = Field(pattern=r"^[a-z_]{1,24}$")
+    op: Literal["list", "count", "sum", "avg", "max", "min"] = "list"
+    measure: str = Field(default="", pattern=r"^[a-z_]{0,24}$")
+    by: str = Field(default="", pattern=r"^[a-z_]{0,24}$")
+    where: list[str] = Field(default_factory=list, max_length=7)
+    limit: int = Field(default=8, ge=1, le=30)
+    order: Literal["asc", "desc"] = "desc"
+    # Semi-join against matching keys of the preceding read, without duplicating its rows.
+    link: Literal["", "tag", "area", "activity", "request"] = ""
+
+
+class Plan(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    reads: list[Read] = Field(min_length=1, max_length=5)
+
+
+@dataclass
+class Dataset:
+    title: str
+    source: str
+    rows: list[dict]
+    display: tuple[str, ...]
+    limit: str
+    numeric: tuple[str, ...] = ()
+    # Values with multiple entries can be tested for membership but never grouped and summed twice.
+    multiple: tuple[str, ...] = ()
+
+
+@dataclass
+class Result:
+    brief: Brief = field(default_factory=lambda: Brief(""))
+    tables: list[dict] = field(default_factory=list)
+    focus: str = ""
+    assumptions: dict = field(default_factory=dict)
+    follow: list[str] = field(default_factory=list)
+
+    def table(self, title, columns, rows, source, basis, ids=()):
+        self.tables.append({"title": title, "columns": columns, "rows": rows, "source": source,
+                            "basis": basis, "records": list(dict.fromkeys(ids))})
+
+    def warn(self, message: str):
+        if message and message not in self.brief.limit:
+            self.brief.limit = (self.brief.limit + " " + message).strip()
+
+    def fact(self, text: str, source: str, **refs):
+        self.brief.add(f"finding_{len(self.brief.facts)}", text, source, required=True, **refs)
+
+
+def number(value, *, money=False) -> str:
+    n = Decimal(str(value))
+    return ("$" if money else "") + (f"{n:,.0f}" if n == n.to_integral() else f"{n:,.2f}".rstrip("0"))
+
+
+def show(value, key="") -> str:
+    if isinstance(value, (tuple, list)):
+        return ", ".join(show(v, key) for v in value) or "None listed"
+    if value is None or value == "":
+        return "Unknown"
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, str):
+        return value.replace("_", " ")
+    if key == "probability":
+        return f"{number(value)}%"
+    return number(value, money=key.endswith("cost") or key.endswith("_usd"))
+
+
+def name(key):
+    return {"id": "Record", "tag": "Equipment", "cost": "Cost (USD)", "match": "Tag status",
+            "hours": "Hours", "gap": "Gap (h)", "by": "Group"}.get(key, key.replace("_", " ").capitalize())
+
+
+def condition(text: str) -> tuple[str, str, str]:
+    match = re.fullmatch(r"([a-z_]{1,24})\s*(>=|<=|!=|=|>|<|~)\s*([a-zA-Z0-9][a-zA-Z0-9 ,&./_+-]{0,74}|-\d+(?:\.\d+)?)", text)
+    if not match:
+        raise InvalidRead
+    return match.groups()
+
+
+def _norm(value):
+    return show(value).lower().strip()
+
+
+def _predicate(data: Dataset, key, op, value):
+    if key not in data.rows[0]:
+        raise InvalidRead
+    if key in data.numeric or key == "shift":
+        if not re.fullmatch(r"-?\d{1,12}(\.\d{1,4})?", value) or op == "~":
+            raise InvalidRead
+        if key == "shift" and (not value.isdigit() or not 1 <= int(value) <= 56):
+            raise InvalidRead
+        target = Decimal(value)
+
+        def test(n):
+            n = Decimal(str(n))
+            return {"=": n == target, "!=": n != target, "<": n < target, ">": n > target,
+                    ">=": n >= target, "<=": n <= target}[op]
+    else:
+        if op not in {"=", "!=", "~"}:
+            raise InvalidRead
+        target = _norm(value)
+
+        def test(v):
+            if op == "~":
+                return target in _norm(v)
+            return (_norm(v) == target) == (op == "=")
+
+    def accepts(row):
+        if row[key] is None:
+            return False
+        if key in data.multiple:
+            quantifier = all if op == "!=" else any
+            return quantifier(test(x) for x in row[key])
+        return test(row[key])
+    return accepts
+
+
+def _link_values(row, key):
+    if key not in row:
+        raise InvalidRead
+    v = row[key]
+    return set(v) if isinstance(v, (tuple, list)) else {v} if v else set()
+
+
+def _stat(rows, read: Read):
+    if read.op == "count":
+        return len(rows)
+    values = [Decimal(str(row[read.measure])) for row in rows if row[read.measure] is not None]
+    if not values or len(values) != len(rows):
+        return None
+    if read.op == "avg":
+        return sum(values) / len(values)
+    if read.op in ("max", "min"):
+        return (max if read.op == "max" else min)(values)
+    return sum(values)
+
+
+def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = None) -> list[dict]:
+    """Select first, calculate over the entire selection, then limit only the display."""
+    if not data.rows:
+        result.warn(f"No {data.title.lower()} available for this date and access.")
+        return []
+    if (read.by and (read.by not in data.rows[0] or read.by in data.multiple or read.op == "list")
+            or (read.measure and read.measure not in data.numeric)
+            or (read.op not in ("count", "list") and not read.measure)
+            or (read.op == "count" and read.measure)):
+        raise InvalidRead
+
+    single_shift = any(re.fullmatch(r"shift=\d+", clause) for clause in read.where)
+    can_count_people = read.measure == "people" and read.source == "coverage" and single_shift
+    if read.op == "sum" and read.measure not in ADDITIVE and not can_count_people:
+        result.warn(f"I cannot add {name(read.measure).lower()} across records. Ask for the highest, lowest or average.")
+        return []
+    selected = sorted(data.rows, key=lambda r: str(r["id"]))
+    context = []
+    if read.link:
+        if prior is None:
+            raise InvalidRead
+        keys = {v for row in prior for v in _link_values(row, read.link)}
+        selected = [row for row in selected if keys & _link_values(row, read.link)]
+        context.append(f"same {read.link} as the preceding selection")
+    for clause in read.where:
+        key, op, value = condition(clause)
+        selected = list(filter(_predicate(data, key, op, value), selected))
+        context.append(f"{name(key)} {op} {show(value)}")
+    count = len(selected)
+    noun = data.title.lower()
+    basis = f"{count:,} of {len(data.rows):,} {noun}"
+    if context:
+        basis += " · " + ", ".join(context)
+    result.warn(data.limit)
+    result.focus = ""
+    if not count:
+        result.fact(f"No matching records. {basis}.", data.source)
+        return []
+    reverse = read.order == "desc"
+    if read.op == "list":
+        fields = list(data.display)
+        if read.measure:
+            fields = list(dict.fromkeys(["id", read.measure, *fields]))[:4]
+            # Null is unmeasured, never zero or the largest item.
+            known = [r for r in selected if r[read.measure] is not None]
+            known.sort(key=lambda r: r[read.measure], reverse=reverse)
+            selected = known + [r for r in selected if r[read.measure] is None]
+            basis += f" · {name(read.measure)} {'high to low' if reverse else 'low to high'}"
+        columns = list(map(name, fields))
+        rows = [[show(r[k], k) for k in fields] for r in selected[:read.limit]]
+        first = " · ".join(rows[0])
+        answer = f"{count:,} {noun} matched. {first}."
+    else:
+        metric = {"sum": "Total", "avg": "Average", "max": "Maximum", "min": "Minimum", "count": "Count"}[read.op]
+        caption = f"{metric} {name(read.measure).lower()}" if read.measure else metric
+        total = _stat(selected, read)
+        if total is None:
+            result.warn(f"Missing values for {name(read.measure).lower()}. The total is unavailable.")
+            return []
+        overall = show(total, read.measure)
+        columns = [name(read.by) if read.by else "Population", caption]
+        if read.by:
+            groups = defaultdict(list)
+            for row in selected:
+                groups[row[read.by]].append(row)
+            stats = [(k, _stat(v, read)) for k, v in groups.items()]
+            stats.sort(key=lambda kv: str(kv[0]))
+            stats.sort(key=lambda kv: kv[1], reverse=reverse)
+            rows = [[show(k, read.by), show(v, read.measure)] for k, v in stats[:read.limit]]
+            if stats[0][0] is not None:
+                result.focus = f"{read.by}={show(stats[0][0])}"
+            answer = f"{data.title} · {caption.lower()} {overall}. {rows[0][0]} has the {'highest' if reverse else 'lowest'} value at {rows[0][1]}."
+            basis += f" · {caption} by {name(read.by).lower()} · {len(stats)} groups"
+        else:
+            rows = [[data.title, overall]]
+            answer = f"{data.title} · {caption.lower()} {overall}."
+            basis += f" · {caption}"
+    result.fact(answer, data.source)
+    result.table(data.title, columns, rows, data.source, basis, (str(row["id"]) for row in selected))
+    return selected

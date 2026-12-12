@@ -1,0 +1,254 @@
+"""Reversible comparisons using explicit assumptions, issued calendars and existing cost rules."""
+from __future__ import annotations
+
+from datetime import timedelta
+from decimal import Decimal
+import re
+
+from twin import analyst_network as network
+from twin.analyst_query import Result
+from twin.analyst_sources import Evidence, SCOPE_NOTE
+from twin.clusters import prepare_cut_line
+from twin.observable import EvidenceUnavailable, _parse_aware_utc
+
+WORDS = {s: str(i) for i, s in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
+OPTIONS = {"original": "Original", "hold": "Leave space open", "refill": "Refill to budget",
+           "protect": "Keep review items", "mandatory": "Mandatory only"}
+TRADE = {
+    "scaffolder": r"scaffold\w*", "boilermaker": r"boiler\s?makers?", "pipefitter": r"pipe\s?fitters?",
+    "millwright": r"millwrights?", "inspector_nde": r"inspectors?|nde", "instrument_tech": r"instrument\w*",
+    "crane_rigging": r"riggers?|crane", "catalyst_specialist": r"catalyst",
+}
+
+
+def normalized(text):
+    return re.sub(r"\b(?:" + "|".join(WORDS) + r")\b", lambda m: WORDS[m[0]], text.lower())
+
+
+def _quantity(text, pattern, ceiling):
+    matches = re.findall(pattern, text)
+    if not matches:
+        return None
+    if len(set(matches)) != 1 or not matches[0].isdigit() or not 0 < int(matches[0]) <= ceiling:
+        raise EvidenceUnavailable("Specify one positive whole number within the planning window for each assumption.")
+    return int(matches[0])
+
+
+def _price(value):
+    return f"${value:,.0f}"
+
+
+def _scope_source(e):
+    return f"{e.comparison['basis']['record_id']} · {e.comparison['snapshot'][:10]}"
+
+
+def _scope_warning(e, out):
+    out.warn(SCOPE_NOTE)
+    if e.comparison["inactive_mandatory"]:
+        out.warn("Reconcile mandatory requests outside active scope with the board.")
+    if e.snapshot["frozen"]:
+        out.warn("The frozen list stays unchanged.")
+
+
+def compare(e: Evidence, out: Result):
+    e.has_scope()
+    doc = e.comparison
+    rows = []
+    for key, case in doc["cases"].items():
+        rows.append([OPTIONS[key], f"{case['hours']:,}", _price(case["cost_usd"]),
+                     f"{case['over_capacity_count']}", ", ".join(case["outside_repairs"]) or "None"])
+    source = _scope_source(e)
+    out.table("Scope options", ["Option", "Hours", "Estimate", "Trades over", "Repairs omitted"], rows, source,
+              f"Each option starts from the same list. Shared setups count once. Budget {_price(doc['budget_usd'])}.",
+              doc["selected_ids"])
+    held, filled = doc["cases"]["hold"], doc["cases"]["refill"]
+    out.fact(f"Refilling after {len(doc['selected_ids'])} cuts adds {len(filled['added_ids'])} jobs. "
+             f"Compared with leaving space open, the change is {filled['hours'] - held['hours']:+,} hours "
+             f"and {filled['cost_usd'] - held['cost_usd']:+,} USD.", source)
+    viable = [OPTIONS[k] for k, c in doc["cases"].items()
+              if not c["outside_repairs"] and c["within_budget"] and not c["over_capacity_count"]]
+    if not viable:
+        out.fact("No listed option fits every trade limit, stays within budget and includes every open repair job.", source)
+    else:
+        out.fact(f"Options with all repair jobs within budget and trade limits include {', '.join(viable)}.", source)
+    _scope_warning(e, out)
+    out.follow = ["Which trades exceed capacity?", "Which repairs are still open?"]
+
+
+def _budget(text):
+    amount = re.search(r"(?<![\d.])\$?\s*(\d[\d,]*(?:\.\d+)?)\s*(million|m|k|usd|dollars?)\b", text)
+    if not amount:
+        amount = re.search(r"\$\s*(\d[\d,]*(?:\.\d+)?)\s*(k|m)?\b", text)
+    if not amount or re.search(r"\b(by|increase|reduce|lower|decrease|less|more)\b|%|-\s*\$|[$]\s*-", text):
+        raise EvidenceUnavailable("Give one absolute budget in USD. For example, try $20 million.")
+    if re.search(r"\$|\d", text[amount.end():]) or text[:amount.start()].count("$"):
+        raise EvidenceUnavailable("Give one target budget at a time.")
+    multiplier = {"m": 10**6, "million": 10**6, "k": 1000}.get(amount[2], 1)
+    proposed = Decimal(amount[1].replace(",", "")) * multiplier
+    if not 1 <= proposed <= 10**10 or proposed != int(proposed):
+        raise EvidenceUnavailable("Enter the target budget in whole dollars.")
+    return int(proposed)
+
+
+def reprice(e: Evidence, out: Result):
+    e.has_scope()
+    doc = e.comparison
+    question = normalized(e.q.question)
+    ids = sorted(set(re.findall(r"\bWR-5A-\d+\b", e.q.question.upper())))
+    original = doc["cases"]["original"]
+    active = {i["request_id"]: i for i in e.active}
+    budget = doc["budget_usd"]
+    keep = None
+    if ids:
+        if len(ids) > 12 or any(k not in active for k in ids):
+            raise EvidenceUnavailable("Select up to twelve active requests to test together.")
+        mandatory = [k for k in ids if active[k]["mandatory"]]
+        if mandatory:
+            raise EvidenceUnavailable("Keep mandatory work in scope. Check " + ", ".join(mandatory) + " with the board.")
+        if any(k not in original["included_ids"] for k in ids):
+            raise EvidenceUnavailable("At least one named job is already outside the original option. Check the selection.")
+        if re.search(r"\$|million", question):
+            raise EvidenceUnavailable("Test the new budget and the fixed job removal separately.")
+        keep = set(original["included_ids"]) - set(ids)
+        basis = f"Remove {', '.join(ids)} from the original option without refilling."
+    else:
+        budget = _budget(question)
+        basis = f"Re-rank all active requests at {_price(budget)}. Mandatory work stays in."
+    evaluate = prepare_cut_line(scope_items=e.active, clusters_payload=e.groups, budget_usd=budget)
+    case = evaluate(keep, set(active) - keep if keep is not None else set(), compact=True)
+    source = _scope_source(e)
+    floor = doc["cases"]["mandatory"]["cost_usd"]
+    if budget < floor:
+        out.fact(f"Mandatory work costs {_price(floor)}. The {_price(budget)} budget is {_price(floor - budget)} short "
+                 "before any discretionary work.", source)
+    else:
+        out.fact(f"{basis} {case['above_count']} jobs cost an estimated {_price(case['above_cost_usd'])} "
+                 f"and require {case['above_total_hours']:,} h.", source)
+    rows = [[n, f"{original[a]:,}", f"{case[b]:,}", f"{case[b] - original[a]:+,}"]
+            for n, a, b in [("Jobs", "count", "above_count"), ("Hours", "hours", "above_total_hours"),
+                            ("Shared hours", "shared_hours", "shared_setup_hours_clustered"),
+                            ("Cost (USD)", "cost_usd", "above_cost_usd")]]
+    out.table("Repriced scope", ["Measure", "Original", "Trial", "Change"], rows, source, basis, case["above_ids"])
+    for r in doc["repairs"]:
+        if not r["closed"] and r["request_id"] not in case["above_ids"]:
+            out.fact(f"{r['request_id']} for open repair {r['repair_id']} is outside this option.", r["source_document"],
+                     document=r["source_document"], pages=[r["page"]])
+    if doc["challenge"] and doc["challenge"]["request_id"] not in case["above_ids"]:
+        issue = doc["challenge"]
+        out.fact(f"Escalate {issue['request_id']} to the {issue['owner_role']} for board review.", issue["record_id"],
+                 document=issue["source_id"], pages=[issue["page"]])
+    _scope_warning(e, out)
+
+
+def staffing(e: Evidence, out: Result, previous):
+    text = normalized(e.q.question)
+    supplied = [k for k, v in TRADE.items() if re.search(rf"\b(?:{v})\b", text)]
+    if len(supplied) > 1:
+        raise EvidenceUnavailable("Test one trade at a time.")
+    trade = supplied[0] if supplied else previous.get("trade")
+    crews = _quantity(text, r"([\d.]+)\s+(?:(?!(?:people|per|workers?|persons?|members?|shifts?)\b)[a-z]+ ){0,2}crews?\b", 200) or previous.get("crews")
+    size = _quantity(text, r"([\d.]+)\s*(?:people|persons?|workers?|members?|scaffolders?)\b", 200)
+    if not size:
+        size = _quantity(text, r"(?:crews? of|crew size|each with) ([\d.]+)\b", 200) or previous.get("size")
+    shifts = _quantity(text, r"([\d.]+)\s+shifts?\b", 56) or previous.get("shifts")
+    if "%" in text:
+        raise EvidenceUnavailable("Specify a whole crew count. A percentage cannot identify the affected rotations.")
+    if re.search(r"\d+\s*(?:days?(?!\s+crews?)|weeks?|hours?)\b", text):
+        raise EvidenceUnavailable("Give the number of affected shifts and the crew size to test event capacity.")
+    add = bool(re.search(r"\b(add|gain|extra|hire|bring in|more|adding)\b", text))
+    if previous and not re.search(r"\b(lose|lost|losing|remove|fewer|cut|without)\b", text):
+        add = add or previous.get("add", False)
+    out.assumptions = {"crews": crews, "size": size, "shifts": shifts, "trade": trade, "add": add}
+    if trade and crews and not add and not shifts and not size:
+        if network.crew_loss(e.schedule, out, trade, crews, text):
+            return
+    if not all([trade, crews, size, shifts]):
+        out.warn("I need the trade, crew count, people per crew and number of affected shifts. "
+                 "Use the same crew size on each shift. No delay can be inferred from crew count alone.")
+        return
+    e.has_scope()
+    case = e.comparison["cases"][e.q.scenario]
+    rec = case["crafts"].get(trade)
+    schedule = e.schedule
+    if not rec or not schedule["shift_hours"] or not schedule["schedule_available"]:
+        raise EvidenceUnavailable("The selected trade needs issued capacity and shift length.")
+    hours = crews * size * shifts * schedule["shift_hours"]
+    capacity = rec["capacity"] + (hours if add else -hours)
+    if capacity < 0:
+        raise EvidenceUnavailable("The assumed loss exceeds all available hours for this trade. Check crew size and shifts.")
+    gap = max(0, rec["hours"] - capacity)
+    source = f"{_scope_source(e)} · {schedule['baseline_id']}"
+    out.fact(f"{OPTIONS[e.q.scenario]} · {trade.replace('_', ' ')}. The gap changes from {rec['excess_hours']:,} "
+             f"to {gap:,} hours. {'Adding' if add else 'Losing'} {crews} × {size} people × {shifts} shifts × "
+             f"{schedule['shift_hours']} h changes capacity by {hours:,} h.", source)
+    out.table("Staffing test", ["Event hours", "Plan", "Trial"], [
+        ["Required", f"{rec['hours']:,}", f"{rec['hours']:,}"],
+        ["Available", f"{rec['capacity']:,}", f"{capacity:,}"],
+        ["Shortfall", f"{rec['excess_hours']:,}", f"{gap:,}"]], source,
+        "The assumed hours change event capacity only. Scope and shift assignments stay fixed.")
+    mapping = next(c["daily_trade"] for c in e.comparison["basis"]["crafts"] if c["craft"] == trade)
+    tasks = [a for a in schedule["activities"] if a["primary_craft"] == mapping]
+    critical = [a["activity_id"] for a in tasks if a["is_critical"]]
+    if tasks:
+        out.fact(f"Check {len(tasks)} scheduled activities for this primary trade. "
+                 + ("Critical activities include " + ", ".join(critical) + "." if critical else "None is marked critical."), source)
+    out.warn("The assumed crew mix changes event capacity. It gives no specific activity delay or lost margin.")
+
+
+def delay(e: Evidence, out: Result, previous, tag=None):
+    text = normalized(e.q.question)
+    schedule = e.schedule
+    if not schedule["schedule_available"]:
+        raise EvidenceUnavailable("No schedule is available at this date and access.")
+    aid = network.delayed_task(schedule, text, previous, tag)
+    text = re.sub(r"\ban? (?:extra |additional )?(day|hour|shift)\b", r"1 \1", text)
+    units = re.findall(r"([\d.]+)\s*(?:(?:extra|additional)\s+)?(shift|hour|day)s?\b", text)
+    if len(units) != 1 or not units[0][0].isdigit() or not 0 < int(units[0][0]) <= 672:
+        raise EvidenceUnavailable("Give one positive delay in hours, shifts or days.")
+    n, unit = units[0]
+    step = schedule.get("shift_hours")
+    if unit == "shift" and not step:
+        raise EvidenceUnavailable("No issued shift length is available.")
+    hours = int(n) * {"hour": 1, "day": 24, "shift": step}[unit]
+    if hours > 672:
+        raise EvidenceUnavailable("Test a delay of up to 28 days.")
+    if not aid:
+        if not re.search(r"\b(outage|turnaround|restart|shutdown|downtime|lpo)\b", text):
+            raise EvidenceUnavailable("Name a schedule activity or specify that the entire outage moves.")
+        network.exposure(out, schedule, hours, "the change")
+        return
+    network.delay_activity(schedule, out, aid, hours)
+
+
+def supplier(e: Evidence, out: Result, previous):
+    text = normalized(e.q.question)
+    days = _quantity(text, r"([\d.]+)\s*days?\b", 365)
+    if not days:
+        raise EvidenceUnavailable("Give a delay in whole days against the supplier promise.")
+    kit, order = e.record("materials"), e.record("work_order")
+    choices = [r for r in kit["lines"] if r["required"]]
+    if len(choices) != 1 or kit["order_id"] != order["record_id"] or kit["revision_id"] != order["revision_id"]:
+        raise EvidenceUnavailable("Select one issued requirement with a matching order and step need date.")
+    r = choices[0]
+    orders = set(re.findall(r"\bPO-REF-A-\d+-\d+\b", text.upper()))
+    if orders and orders != {r["po_number"]}:
+        raise EvidenceUnavailable("No dated step requirement is available for that purchase order.")
+    if (order["equipment_tag"] != previous.get("tag", e.q.tag)
+            and order["equipment_tag"] not in text.upper() and r["po_number"] not in text.upper()):
+        raise EvidenceUnavailable("Name the purchase order or select the equipment with the issued step requirement.")
+    promised, need = _parse_aware_utc(r["promise_at_utc"]), _parse_aware_utc(r["need_at_utc"])
+    if not promised or not need:
+        raise EvidenceUnavailable("The promise and need timestamps must both be available.")
+    out.assumptions = {"tag": order["equipment_tag"]}
+    arrival = promised + timedelta(days=days)
+    slack = (need - arrival).total_seconds() / 3600
+    original = (need - promised).total_seconds() / 3600
+    source = f"{kit['record_id']} · {r['po_number']} · {r['step_id']}"
+    out.fact(f"{order['equipment_tag']} · {r['name']}. The promise has {original:g} h before the need date. "
+             f"With {days} days of delay the trial arrival is {abs(slack):g} h {'late' if slack < 0 else 'ahead of need'}.",
+             source)
+    out.table("Supply timing", ["Milestone", "UTC"], [
+        ["Promise", promised.strftime("%b %d, %H:%M")], ["Trial arrival", arrival.strftime("%b %d, %H:%M")],
+        ["Step needs it", need.strftime("%b %d, %H:%M")]], source,
+        "Trial arrival equals the issued promise plus the assumed delay.")
+    out.warn("Materials must confirm physical receipt and staging. A late step does not prove a later restart.")

@@ -192,7 +192,15 @@ class ControlOfWorkClient:
             )
             conn.commit()
 
-    def _ensure_records(self, exercise_id: str, exercise_epoch: int) -> dict[str, dict[str, Any]]:
+    def preview_handback(self, exercise_id: str, exercise_epoch: int) -> list[dict]:
+        """Reading a question must not initialize or commit an Operations ledger."""
+        with self._lock:
+            records = self._ensure_records(exercise_id, exercise_epoch, preview=True)
+            return [{k: r[k] for k in ("envelope_id", "equipment_tags", "revision", "pssr_status",
+                                       "mechanical_completion_verified", "punchlist_category_a_closed",
+                                       "blinds_removed_verified", "moc_closures_verified")} for r in records.values()]
+
+    def _ensure_records(self, exercise_id: str, exercise_epoch: int, *, preview: bool = False) -> dict[str, dict[str, Any]]:
         key = (exercise_id, exercise_epoch)
         if key in self._records_by_key:
             return self._records_by_key[key]
@@ -204,7 +212,8 @@ class ControlOfWorkClient:
                 ).fetchone()
             if row is not None:
                 loaded = json.loads(row[0])
-                self._records_by_key[key] = loaded
+                if not preview:
+                    self._records_by_key[key] = loaded
                 return loaded
 
         auths = {a["role"]: a["display_name"] for a in self._source.people("T-0").get("authorities", [])}
@@ -238,8 +247,9 @@ class ControlOfWorkClient:
                 "notes": "",
                 "audit_transitions": [],
             }
-        self._records_by_key[key] = recs
-        self._save_records(exercise_id, exercise_epoch, recs)
+        if not preview:
+            self._records_by_key[key] = recs
+            self._save_records(exercise_id, exercise_epoch, recs)
         return recs
 
     def _save_records(self, exercise_id: str, exercise_epoch: int, recs: dict[str, dict[str, Any]]) -> None:
