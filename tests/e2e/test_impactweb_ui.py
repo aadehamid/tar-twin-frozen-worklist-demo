@@ -219,3 +219,62 @@ def test_impactweb_all_frontend_interactions(tmp_path: Path):
     finally:
         server.should_exit = True
         thread.join(timeout=5)
+
+
+def test_operator_guide_grant_and_revoke_in_separate_browsers(tmp_path: Path, monkeypatch):
+    from secrets import token_urlsafe
+    import httpx
+    from playwright.sync_api import sync_playwright
+
+    password = token_urlsafe(24)
+    owner, reader = "facilitator@demo.local", "visitor@example.test"
+    monkeypatch.setenv("JWT_SECRET", token_urlsafe(48))
+    monkeypatch.setenv("FACILITATOR_PASSWORD", password)
+    monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
+    monkeypatch.setenv("RUNBOOK_OWNER_EMAIL", owner)
+    server, thread, url = _start_server(tmp_path)
+    try:
+        token = httpx.post(url + "/api/v1/auth/login", json={"email": owner, "password": password}).json()
+        individual = httpx.post(url + "/api/v1/admin/local-users", headers={
+            "Authorization": "Bearer " + token["access_token"]
+        }, json={"email": reader, "full_name": "Guest Reader", "role": "viewer",
+                 "exercise_id": "EX-DEMO", "expires_in_hours": 24}).json()
+        with sync_playwright() as p:
+            browser = _launch_chromium(p)
+            admin = browser.new_page(viewport={"width": 1440, "height": 900})
+            guest = browser.new_page(viewport={"width": 390, "height": 844})
+            for page in (guest, admin):
+                page.set_default_timeout(7000)
+                page.goto(url + "/operator")
+                page.locator("#login").wait_for()
+                assert not page.locator("iframe").get_attribute("srcdoc")
+
+            def sign_in(page, email, secret):
+                page.get_by_label("Email", exact=True).fill(email)
+                page.get_by_label("Password").fill(secret)
+                page.get_by_role("button", name="Sign in").click()
+
+            sign_in(guest, reader, individual["generated_password"])
+            guest.get_by_role("alert").wait_for()
+            assert not guest.locator("#book").is_visible()
+            sign_in(admin, owner, password)
+            admin.frame_locator("#book").get_by_role("heading", name="Operator runbook", level=1).wait_for()
+            admin.get_by_text("Manage access").click()
+            admin.get_by_label("Account email").fill(reader)
+            admin.get_by_text("Grant access", exact=True).click()
+            revoke = admin.get_by_role("button", name=f"Revoke access for {reader}")
+            revoke.wait_for()
+            sign_in(guest, reader, individual["generated_password"])
+            guest.frame_locator("#book").get_by_role("heading", name="Operator runbook", level=1).wait_for()
+            assert not guest.locator("#manage").is_visible()
+            assert guest.evaluate("document.body.scrollWidth <= innerWidth")
+            revoke.click()
+            revoke.wait_for(state="detached")
+            guest.evaluate("window.dispatchEvent(new Event('focus'))")
+            guest.locator("#book").wait_for(state="hidden")
+            assert guest.locator("#book").get_attribute("srcdoc") is None
+            assert guest.request.get(url + "/runbook.html").status in (401, 403)
+            browser.close()
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5)

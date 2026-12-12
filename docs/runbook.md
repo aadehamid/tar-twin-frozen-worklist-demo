@@ -1,6 +1,6 @@
 # Operator runbook: Unit 5A 3.1 Frozen Work List demo
 
-This runbook takes an operator from a clean machine to a running, verified Unit 5A turnaround (TAR) digital twin demo across macOS, Windows, and exe.dev. An interactive HTML version with a platform switcher, copy buttons, and a saved checklist lives at [docs/runbook.html](runbook.html) (and at `/runbook.html` once the stack is running). For turnaround stakeholder walkthroughs and hands-on role labs, see [docs/walkthrough.html](walkthrough.html) (`/walkthrough.html`) and [docs/workbook.html](workbook.html) (`/workbook.html`).
+This runbook takes an operator from a clean machine to a running, verified Unit 5A turnaround (TAR) digital twin demo across macOS, Windows, and exe.dev. An interactive HTML version with a platform switcher, copy buttons, and a saved checklist lives at [docs/runbook.html](runbook.html). On a running site open `/operator` and sign in. See [operator access](hosting.md#operator-access) to configure the owner and manage readers. For turnaround stakeholder walkthroughs and hands-on role labs, see [docs/walkthrough.html](walkthrough.html) (`/walkthrough.html`) and [docs/workbook.html](workbook.html) (`/workbook.html`).
 
 All data in this system is synthetic. Keep client, consultant, real site, and workshop participant names out of the app, `.env` files, and Git commits.
 
@@ -524,5 +524,5 @@ When replaying older workshop notes against `TAR-5A-2028`, use this 1-to-1 mappi
 - [docs/hosting.md](hosting.md): exe.dev architecture, 4 GB memory budget, threat model, and validation gates.
 - [docs/scenario-spec.md](scenario-spec.md): Unit 5A equipment, planted problems, and 11-minute demo walkthrough.
 - [docs/interactive-planning.md](interactive-planning.md): role matrix, workshop clock, injects, and 3-hour facilitator agenda.
-- [docs/decisions.md](decisions.md): recorded architecture choices (D1 to D23).
+- [docs/decisions.md](decisions.md): recorded architecture choices (D1 to D24).
 - [docs/beyond-workshop-value.md](beyond-workshop-value.md): industry value case, post-workshop roadmap, and `v1.0-workshop-baseline` revisit guide.

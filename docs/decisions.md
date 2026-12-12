@@ -182,3 +182,9 @@ Superseded by D16 on 26 November 2026. Kept for the record.
 - **Decision.** Hamid replied "i approve" when asked about the written brief. He did not name an option. We read that reply as approval of the brief. The approval applies only to the work and conditions the brief states. The recommended option was "Approve the brief. Decide and log reversible choices, add the PPC examples, and merge reviewed PRs after checks pass. No deployment."
 - **Why.** The alternatives were to keep work on local branches or defer the additional examples. The approved brief lets reviewers check the complete exercise. D22 still governs the data source and operational authority.
 - **Limit.** This delegation ends with this run. Preserve the workshop tag and leave decisions about field work, financial approval and release with their existing owners.
+
+## D24. Operator runbook on a shared website
+
+- **Decided on 2026-12-12.** Only the signed-in owner and individual readers the owner grants access may open the runbook through the website. A shared link, a workshop role and an administrator role each give no such access. In his [instructions](answers/2026-12-12-operator-access.md), Hamid wrote "unless i give them operator runbook access".
+- **Why.** The edge used to serve the file directly. Both applications also had a copy. Hiding links leaves those paths open.
+- **Implementation.** Use the existing account service and a separate permission for this document. Check that permission on each read. The login method is an implementation choice. No new exercise roles or network access are required. Repository visibility and offline copies are outside this website rule.

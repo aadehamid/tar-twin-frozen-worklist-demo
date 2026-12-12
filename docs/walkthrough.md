@@ -7,7 +7,7 @@ Use this guide to understand:
 - Which Workshop 3.1 pain points and System Inventory requirements (`31-*`, `41-*`, `42-*`) it solves.
 - Where the demo delivers **Release 1 built** capability, where it previews **Beyond Release 1 preview** capability, and what remains **Wave 2 deferred**.
 
-Want to practice hands-on by switching roles and entering new data? Open the companion [Day-in-the-Life Workbook](workbook.md) (`/workbook.html`). For setup and administration, see the [Operator Runbook](runbook.md) (`/runbook.html`).
+Want to practice hands-on by switching roles and entering new data? Open the companion [Day-in-the-Life Workbook](workbook.md) (`/workbook.html`).
 
 ---
 

@@ -190,3 +190,14 @@ NEO4J_URI=bolt://127.0.0.1:7687 NEO4J_USERNAME=neo4j NEO4J_PASSWORD=<local-pass>
 ```
 
 Do not expose port 7687 or run Neo4j MCP against the public network on exe.dev.
+
+## Operator access
+
+The website keeps the guide private even when the workshop is open to visitors. The [owner rule](decisions.md#d24-operator-runbook-on-a-shared-website) applies to this website. The source repository and standalone copies have separate access. Never put private credentials in the guide.
+
+1. Set `RUNBOOK_OWNER_EMAIL` to one active account in the stack’s private environment file. A blank value closes the guide to everyone. Use a fresh random secret of at least 32 characters for `JWT_SECRET` on a laptop or `EDGE_AUTH_SECRET` behind the trusted hosted proxy. Replace all example credentials before sharing.
+2. In local mode, use the private `facilitator@demo.local` account with a unique `FACILITATOR_PASSWORD` or another individually issued account. In hosted mode, enter the exact email the trusted proxy supplies for the owner. The account must have site access. Recreate the application containers after changing settings.
+3. Open `/operator` or choose **Sign in** in the home page footer. Use the laptop’s loopback address or HTTPS. Hosted sign-in uses the existing site identity. A guest session cannot open the guide. A password entered on this page stays out of storage. **Close guide** closes the operator view. Sign out of the site separately on a shared machine.
+4. Choose **Manage access**, enter an individual account email and select **Grant access**. Readers can open the guide. They gain no other permissions. Choose **Revoke** beside the email to remove access without changing the workshop account. The server checks each request. The viewer rechecks on focus and every 30 seconds. Copies a reader already made cannot be recalled.
+
+The owner and sign-in mode scope each grant. Changing either selects a separate reader list. Remove existing grants first if they should remain revoked when you return to the original configuration. The account activity log records grants and revocations.

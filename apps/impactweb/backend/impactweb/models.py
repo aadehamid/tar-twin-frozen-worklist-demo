@@ -41,6 +41,16 @@ class UserAccount(SQLModel, table=True):
     last_login_at: datetime | None = Field(default=None)
 
 
+class RunbookGrant(SQLModel, table=True):
+    __tablename__ = "runbook_grant"
+
+    owner_email: str = Field(primary_key=True)
+    auth_mode: str = Field(primary_key=True)
+    user_id: str = Field(primary_key=True)
+    email: str
+    granted_at: datetime = Field(default_factory=utcnow)
+
+
 class UserActivityLog(SQLModel, table=True):
     __tablename__ = "user_activity_log"
 

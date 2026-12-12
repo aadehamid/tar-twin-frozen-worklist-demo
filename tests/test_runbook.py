@@ -128,13 +128,18 @@ def test_runbook_wired_into_readme_landing_and_compose() -> None:
     assert "docs/runbook.html" in readme, "README.md must link to docs/runbook.html"
 
     landing = _read_lf_text(LANDING_HTML)
-    assert "/runbook.html" in landing, "deploy/caddy/index.html must link to /runbook.html"
+    assert 'href="/operator"' in landing
+    assert "/runbook.html" not in landing and "Operator Runbook" not in landing
+    for name in ("Caddyfile", "Caddyfile.laptop"):
+        edge = _read_lf_text(REPO_ROOT / "deploy" / "caddy" / name)
+        assert "path /operator /runbook.html /impactweb/*" in edge
+        assert edge.index("handle @impact") < edge.index("file_server")
+    assert "docs/runbook.html" not in _read_lf_text(REPO_ROOT / "apps" / "twin" / "Dockerfile")
+    assert "docs/runbook.html" in _read_lf_text(REPO_ROOT / "apps" / "impactweb" / "Dockerfile")
 
     for compose_file in (COMPOSE_YML, COMPOSE_LOCAL_YML):
         txt = _read_lf_text(compose_file)
-        assert "./docs/runbook.html:/srv/landing/runbook.html:ro" in txt, (
-            f"{compose_file.name} must mount docs/runbook.html into Caddy /srv/landing"
-        )
+        assert "runbook.html" not in txt, f"{compose_file.name} must keep the runbook out of the public root"
 
 
 def test_runbook_security_and_accuracy_guards() -> None:

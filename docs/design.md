@@ -1,6 +1,6 @@
 # Design: frozen work list demo
 
-Phase 0 design baseline (implemented in this repository; see [README.md](../README.md) for current build status, later decisions D16 to D23 in [decisions.md](decisions.md), and the post-workshop evolution brief in [beyond-workshop-value.md](beyond-workshop-value.md)).
+Phase 0 design baseline (implemented in this repository; see [README.md](../README.md) for current build status, later decisions D16 to D24 in [decisions.md](decisions.md), and the post-workshop evolution brief in [beyond-workshop-value.md](beyond-workshop-value.md)).
 
 ## 1. Purpose
 
