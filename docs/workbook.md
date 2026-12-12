@@ -323,21 +323,24 @@ Effect: Log note
 ## Lab 8: Plain-English & Text-to-Cypher Graph Exploration (Explanation Model in Action)
 
 - **Role to switch to:** Any role / Planner / Analyst
-- **Goal:** Query Unit `5A`'s plant graph in plain English using deterministic quick queries, interactive **Text-to-Cypher** examples on the **Graph** tab, and **`Ask AI (Ad-Hoc Cypher)`** executed locally in the browser's **Relate WASM** graph (using the configured external AI chat endpoint when `DECIDER_API_KEY`, `DECIDER_CHAT_URL`, and `REASON_MODEL` are set, or the local deterministic Text-to-Cypher translator offline), plus **`Explain with AI`**.
+
+Click **Ask AI** in the Explore bar to try a live query. Screen readers announce `Ask AI (Ad-Hoc Cypher)`.
+
+- **Goal:** Query Unit `5A`'s plant graph in plain English using deterministic quick queries, interactive **Text-to-Cypher** examples on the **Graph** tab, and **`Ask AI`** executed locally in the browser's **Relate WASM** graph (using the configured external AI chat endpoint when `DECIDER_API_KEY`, `DECIDER_CHAT_URL`, and `REASON_MODEL` are set, or the local deterministic Text-to-Cypher translator offline), plus **`Explain with AI`**.
 
 ### Steps
 1. In the **Digital Twin**, press `Cmd+K` (or `/`) to focus the **Explore** bar.
 2. First click a deterministic **Quick query** (for example, `What shares isolation envelope ENV-510-02 with E-5101B?`) and click **Explore**. Notice it runs instantly offline via a named read-only template with zero AI calls and displays the Cypher query.
-3. Paste **Sample 5** (or a fresh question from **Prompt 5**) into the **Explore** bar and click **`Ask AI (Ad-Hoc Cypher)`**, or open the **Graph** tab and click a one-click example in the **Text-to-Cypher** panel. Watch the translator (the configured external AI chat endpoint when set, or the local deterministic translator for supported Unit `5A` patterns when external AI is disabled, unconfigured, or temporarily unavailable) generate one read-only openCypher query, verify the `Read-only syntax checked` badge and `LIMIT <= 100` cap (`50` default), and see **Relate WASM** execute it in-browser with clickable Unit `5A` result cells.
+3. Paste **Sample 5** (or a fresh question from **Prompt 5**) into the **Explore** bar and click **`Ask AI`**, or open the **Graph** tab and click a one-click example in the **Text-to-Cypher** panel. Watch the translator (the configured external AI chat endpoint when set, or the local deterministic translator for supported Unit `5A` patterns when external AI is disabled, unconfigured, or temporarily unavailable) generate one read-only openCypher query, verify the `Read-only syntax checked` badge and `LIMIT <= 100` cap (`50` default), and see **Relate WASM** execute it in-browser with clickable Unit `5A` result cells.
 4. On the **Graph** tab, inspect the instant deterministic summary banner; when external AI is configured, click **`Explain with AI`** (then **`Refresh AI note`**) to read the plain-English narration of the active subgraph. Click **Explore in Neo4j** -> **Copy Cypher** to inspect the exact query in Neo4j Browser.
 
 #### Prompt 5 (Copy for any AI agent)
 ```text
-Using the Unit 5A World-Model Context Card, write 3 plain-English turnaround planning questions I can paste directly into the Digital Twin's "Ask AI (Ad-Hoc Cypher)" bar to query equipment, isolation envelopes (ENV-510-01 to ENV-510-06), high-RIPT work requests (RIPT >= 20), or connected boundary valves across Unit 5A.
+Using the Unit 5A World-Model Context Card, write 3 plain-English turnaround planning questions I can paste directly into the Digital Twin's "Ask AI" bar to query equipment, isolation envelopes (ENV-510-01 to ENV-510-06), high-RIPT work requests (RIPT >= 20), or connected boundary valves across Unit 5A.
 Keep each question concise (one sentence) and focused on read-only discovery.
 ```
 
-#### Sample 5 (Ready to paste into `Ask AI (Ad-Hoc Cypher)`)
+#### Sample 5 (Ready to paste into `Ask AI`)
 ```text
 Which Unit 5A equipment tags in isolation envelope ENV-510-02 have mandatory work requests with RIPT score 20 or higher?
 ```

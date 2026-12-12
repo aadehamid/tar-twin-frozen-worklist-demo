@@ -2,20 +2,27 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { select } from "d3-selection";
 import { zoom, zoomIdentity, type ZoomBehavior } from "d3-zoom";
 import { twinApi } from "../api";
+import { EquipmentMark, PlantLayout, plotFrame } from "./PlantDrawing";
 import { getScopeClassification } from "../classification";
 import type {
-  AssetContextResponse,
   ClustersPayload,
   CutLineResult,
   EquipmentDetail,
-  EquipmentImpactResponse,
   PlotLayer,
   PlotPlanData,
   ScopeItem,
-  TemporaryRepairRecord,
 } from "../types";
 
+import { scopeTag, type Navigate, type PlannerLocation } from "../plannerLocation";
+import { shiftWindow, useDecisionData, useRead } from "../decisionData";
+import { DecisionInspector, DecisionTabs, MeetingHeader, PlanningStrip } from "./DecisionInspector";
+
 interface PlotPlanViewProps {
+  location: PlannerLocation;
+  navigate: Navigate;
+  signedIn: boolean;
+  onSignIn: () => void;
+  onSelectRequest: (request: string) => void;
   exerciseId: string;
   plotPlan: PlotPlanData | null;
   equipment: EquipmentDetail[];
@@ -24,7 +31,6 @@ interface PlotPlanViewProps {
   cutLine: CutLineResult | null;
   layer: PlotLayer;
   onLayerChange: (layer: PlotLayer) => void;
-  selectedTag: string | null;
   highlightedTags: string[];
   onSelectTag: (tag: string) => void;
   onOpenPid: (sheetNo: string, tag: string) => void;
@@ -34,10 +40,10 @@ interface PlotPlanViewProps {
   onOpenDocuments?: (tag: string) => void;
 }
 
-const SCALE = 8; // 120m x 80m -> 960 x 640 SVG units
+
 
 export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
-  exerciseId,
+  exerciseId, location, navigate, signedIn, onSignIn, onSelectRequest,
   plotPlan,
   equipment,
   scopeItems,
@@ -45,7 +51,6 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
   cutLine,
   layer,
   onLayerChange,
-  selectedTag,
   highlightedTags,
   onSelectTag,
   onOpenPid,
@@ -54,63 +59,49 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
   onRaiseChangeRequest,
   onOpenDocuments,
 }) => {
+  const [stacked, setStacked] = useState(() => window.matchMedia("(max-width: 850px)").matches);
+  const [focusArea, setFocusArea] = useState(() => window.matchMedia("(max-width: 620px)").matches);
+  useEffect(() => {
+    const layout = window.matchMedia("(max-width: 850px)");
+    const phone = window.matchMedia("(max-width: 620px)");
+    const resize = () => setStacked(layout.matches);
+    const resetFocus = () => setFocusArea(phone.matches);
+    layout.addEventListener("change", resize);
+    phone.addEventListener("change", resetFocus);
+    return () => {
+      layout.removeEventListener("change", resize);
+      phone.removeEventListener("change", resetFocus);
+    };
+  }, []);
+  const focus = focusArea ? equipment.find((eq) => eq.tag === location.tag)?.area : undefined;
   const svgRef = useRef<SVGSVGElement>(null);
   const gRef = useRef<SVGGElement>(null);
   const zoomBehaviorRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null);
-  const [impact, setImpact] = useState<EquipmentImpactResponse | null>(null);
-  const [assetCtx, setAssetCtx] = useState<AssetContextResponse | null>(null);
-  const [tempRepairs, setTempRepairs] = useState<TemporaryRepairRecord[] | null>();
-  const [tempSearch, setTempSearch] = useState<string>("");
-
-  useEffect(() => {
-    let cancelled = false;
-    setTempRepairs(undefined);
-    twinApi
-      .temporaryRepairs(exerciseId, tempSearch)
-      .then((rows) => {
-        if (!cancelled) setTempRepairs(rows);
-      })
-      .catch(() => {
-        if (!cancelled) setTempRepairs(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [exerciseId, tempSearch]);
-
-  useEffect(() => {
-    const tag = selectedTag ?? equipment[0]?.tag;
-    if (!tag) return;
-    let cancelled = false;
-    Promise.all([
-      twinApi.equipmentImpact(tag, exerciseId).catch(() => null),
-      twinApi.equipmentContext(tag, exerciseId).catch(() => null),
-    ]).then(([imp, ctx]) => {
-      if (!cancelled) {
-        setImpact(imp);
-        setAssetCtx(ctx);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedTag, equipment, exerciseId]);
+  const { month, panel, shift, tag: selectedTag } = location;
+  const reads = useDecisionData(location, signedIn, scopeItems);
+  const assetCtx = reads.context.data;
+  const impact = useRead(month === "T-0" && selectedTag ? selectedTag : null,
+    (signal) => twinApi.equipmentImpact(selectedTag, exerciseId, signal), scopeItems).data;
+  const review = panel === "shift" && reads.schedule.data?.schedule_available
+    ? shiftWindow(reads.schedule.data, shift) : null;
 
   useEffect(() => {
     if (!svgRef.current || !gRef.current) return;
     const svgSel = select(svgRef.current);
     const gSel = select(gRef.current);
     const zb = zoom<SVGSVGElement, unknown>()
-      .scaleExtent([0.65, 4])
+      .scaleExtent([0.8, 5])
+      .filter((event) => event.type === "wheel" ? (event.ctrlKey || event.metaKey)
+        : event.type === "touchstart" ? event.touches.length >= 2 : !event.button)
       .on("zoom", (event) => {
         gSel.attr("transform", event.transform.toString());
       });
     zoomBehaviorRef.current = zb;
-    svgSel.call(zb);
+    svgSel.call(zb).call(zb.transform, zoomIdentity);
     return () => {
       svgSel.on(".zoom", null);
     };
-  }, [plotPlan]);
+  }, [plotPlan, focus]);
 
   const handleZoom = (factor: number) => {
     if (!svgRef.current || !zoomBehaviorRef.current) return;
@@ -131,7 +122,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
   const jobsByTag = useMemo(() => {
     const m = new Map<string, ScopeItem[]>();
     for (const it of scopeItems) {
-      const targetTag = it.resolved_tag ?? (it.match_status === "needs_review" ? it.proposal?.tag ?? null : null);
+      const targetTag = scopeTag(it);
       if (targetTag) {
         const list = m.get(targetTag) ?? [];
         list.push(it);
@@ -161,58 +152,65 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
 
   const highlightSet = useMemo(() => new Set(highlightedTags), [highlightedTags]);
 
-  const colorForTag = (tag: string): { fill: string; stroke: string } => {
+  const colorForTag = (tag: string): string => {
     const jobs = jobsByTag.get(tag) ?? [];
     if (highlightSet.has(tag)) {
-      return { fill: "rgba(56, 189, 248, 0.35)", stroke: "#38bdf8" };
+      return "#38bdf8";
     }
     if (layer === "match_status") {
-      if (jobs.length === 0) return { fill: "#24272d", stroke: "#4c515c" };
+      if (jobs.length === 0) return "#8595a6";
       const hasReview = jobs.some((j) => j.match_status === "needs_review");
-      if (hasReview) return { fill: "rgba(245, 158, 11, 0.25)", stroke: "#f59e0b" };
-      return { fill: "rgba(52, 211, 153, 0.24)", stroke: "#34d399" };
+      if (hasReview) return "#f59e0b";
+      return "#34d399";
     }
     if (layer === "clusters") {
-      if (clusterTags.scaf.has(tag)) return { fill: "rgba(245, 158, 11, 0.28)", stroke: "#f59e0b" };
-      if (clusterTags.acc.has(tag)) return { fill: "rgba(56, 189, 248, 0.26)", stroke: "#38bdf8" };
-      if (clusterTags.iso.has(tag)) return { fill: "rgba(52, 211, 153, 0.22)", stroke: "#34d399" };
-      return { fill: "#24272d", stroke: "#4c515c" };
+      if (clusterTags.scaf.has(tag)) return "#f59e0b";
+      if (clusterTags.acc.has(tag)) return "#38bdf8";
+      if (clusterTags.iso.has(tag)) return "#34d399";
+      return "#8595a6";
     }
     if (layer === "cut_line") {
       const hasBelow = jobs.some((j) => cutLineSets.below.has(j.request_id));
       const hasAbove = jobs.some((j) => cutLineSets.above.has(j.request_id));
-      if (hasBelow && !hasAbove) return { fill: "rgba(248, 113, 113, 0.28)", stroke: "#f87171" };
-      if (hasBelow && hasAbove) return { fill: "rgba(245, 158, 11, 0.28)", stroke: "#f59e0b" };
-      if (hasAbove) return { fill: "rgba(52, 211, 153, 0.26)", stroke: "#34d399" };
-      return { fill: "#24272d", stroke: "#4c515c" };
+      if (hasBelow && !hasAbove) return "#f87171";
+      if (hasBelow && hasAbove) return "#f59e0b";
+      if (hasAbove) return "#34d399";
+      return "#8595a6";
     }
     // post-freeze changes
     const hasLate = jobs.some((j) => j.work_type_label === "LateScopeAdd" || j.version > 1);
-    if (hasLate) return { fill: "rgba(245, 158, 11, 0.30)", stroke: "#f59e0b" };
-    return { fill: "#24272d", stroke: "#4c515c" };
+    if (hasLate) return "#f59e0b";
+    return "#8595a6";
   };
 
   const activeEq = selectedTag ? eqByTag.get(selectedTag) ?? null : equipment[0] ?? null;
-  const activeJobs = activeEq ? jobsByTag.get(activeEq.tag) ?? [] : [];
+  const activeJobs = month === "T-0" && activeEq ? jobsByTag.get(activeEq.tag) ?? [] : [];
+  const actions = { location, navigate, reads, signedIn, onSignIn, onSelectRequest, onSelectTag, scopeItems };
 
   if (!plotPlan) {
     return <div className="surface-panel">Loading Unit 5A plot plan...</div>;
   }
 
-  const widthPx = plotPlan.width_m * SCALE;
-  const heightPx = plotPlan.height_m * SCALE;
-  const [rackY0, rackY1] = plotPlan.pipe_rack_y_range_m;
+  const layers = month === "T-0" && panel !== "shift";
+  const visibleAreas = review?.open ? review.review.affected_areas : [];
+  const selectedOption = reads.comparison.data?.cases[location.scenario];
+  const inOption = new Set(selectedOption?.included_ids);
+  const cut = (item: ScopeItem) => inOption.has(item.request_id);
 
   return (
-    <div>
-      <div className="view-header">
-        <div>
-          <h1 className="view-title">Unit 5A plot plan</h1>
-          <p className="view-subtitle">
-            Unit 5A layout (120 m by 80 m) with 32 major equipment items and seven plant areas. Click any asset to inspect its scope, isolation envelope, and knock-on impact.
-          </p>
-        </div>
-        <div className="segmented" role="radiogroup" aria-label="Plot plan overlay layer">
+    <div className="planning">
+      <MeetingHeader {...actions} equipment={equipment} />
+      {stacked && <DecisionTabs panel={panel} navigate={navigate} />}
+      <div className="planning-grid">
+        <div className="planning-left">
+          <PlanningStrip {...actions} />
+          <div className="map-frame">
+      <div className="map-head">
+        <button className="focus-area" type="button" aria-pressed={Boolean(focus)}
+          onClick={() => setFocusArea(!focusArea)} disabled={!activeEq}>
+          {focus ? "Whole unit" : `Focus ${activeEq?.area ?? "area"}`}
+        </button>
+        {layers ? <div className="segmented" role="radiogroup" aria-label="Plot plan overlay layer">
           {(
             [
               ["match_status", "Match status"],
@@ -231,13 +229,13 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
               {label}
             </button>
           ))}
-        </div>
+        </div> : <span className="map-title">{panel === "shift" ? `Shift ${shift} · area review` : "Equipment locations"}</span>}
       </div>
 
-      <div className="split-workspace">
         <div className="plot-canvas-wrap">
           <div className="plot-toolbar">
             <div className="plot-legend">
+              {!layers ? <span>{review?.open ? "Hatched areas need review · Amber marks overlaps" : "Schematic · select equipment"}</span> : <>
               {layer === "match_status" && (
                 <>
                   <span className="legend-item">
@@ -266,6 +264,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
               )}
               {layer === "cut_line" && (
                 <>
+                  <span>{selectedOption ? "Selected option" : "Expert preview"}</span>
                   <span className="legend-item">
                     <span className="legend-swatch" style={{ background: "#34d399" }} /> Above cut line
                   </span>
@@ -287,13 +286,19 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
                   </span>
                 </>
               )}
+              </>}
             </div>
-            <div style={{ display: "flex", gap: "0.35rem" }}>
-              <button type="button" className="btn-subtle" onClick={() => handleZoom(1.25)}>
-                Zoom in
+            <div className="zoom-tools">
+              {stacked && activeEq ? <button type="button" className="text-link" onClick={() => {
+                const target = document.getElementById("decision-body");
+                target?.focus({ preventScroll: true });
+                target?.scrollIntoView({ block: "start" });
+              }}>Review {activeEq.tag}</button> : <span className="map-caption">Schematic</span>}
+              <button type="button" className="btn-subtle zoom-step" onClick={() => handleZoom(1.25)}>
+                <span aria-hidden="true">+</span><span className="sr-only">Zoom in</span>
               </button>
-              <button type="button" className="btn-subtle" onClick={() => handleZoom(0.8)}>
-                Zoom out
+              <button type="button" className="btn-subtle zoom-step" onClick={() => handleZoom(0.8)}>
+                <span aria-hidden="true">−</span><span className="sr-only">Zoom out</span>
               </button>
               <button type="button" className="btn-subtle" onClick={handleReset}>
                 Reset view
@@ -304,173 +309,35 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
           <svg
             ref={svgRef}
             className="plot-svg"
-            viewBox={`0 0 ${widthPx} ${heightPx}`}
-            aria-label="Unit 5A 2D plot plan"
+            viewBox={plotFrame(plotPlan, focus)}
+            aria-label="Unit 5A 2D plot plan" aria-description="Schematic equipment locations. Not to scale."
           >
             <g ref={gRef}>
-              {/* Engineering grid */}
-              <rect x={0} y={0} width={widthPx} height={heightPx} fill="#141518" />
-              {Array.from({ length: 13 }).map((_, i) => (
-                <line
-                  key={`vx-${i}`}
-                  x1={i * 10 * SCALE}
-                  y1={0}
-                  x2={i * 10 * SCALE}
-                  y2={heightPx}
-                  stroke="#25282e"
-                  strokeWidth={1}
-                />
-              ))}
-              {Array.from({ length: 9 }).map((_, i) => (
-                <line
-                  key={`hy-${i}`}
-                  x1={0}
-                  y1={i * 10 * SCALE}
-                  x2={widthPx}
-                  y2={i * 10 * SCALE}
-                  stroke="#25282e"
-                  strokeWidth={1}
-                />
-              ))}
-
-              {/* Central pipe rack */}
-              <rect
-                x={8}
-                y={rackY0 * SCALE}
-                width={widthPx - 16}
-                height={(rackY1 - rackY0) * SCALE}
-                fill="#1c1e22"
-                stroke="#383d46"
-                strokeDasharray="6 4"
-              />
-              <text
-                x={widthPx / 2}
-                y={((rackY0 + rackY1) / 2) * SCALE + 4}
-                textAnchor="middle"
-                fill="#9da4b0"
-                fontSize={12}
-                fontFamily="JetBrains Mono, monospace"
-              >
-                MAIN PIPE RACK (Y = 36m TO 44m)
-              </text>
-
-              {/* 7 Process Areas */}
-              {plotPlan.areas.map((a) => (
-                <g key={a.code}>
-                  <rect
-                    x={a.x_min_m * SCALE}
-                    y={a.y_min_m * SCALE}
-                    width={(a.x_max_m - a.x_min_m) * SCALE}
-                    height={(a.y_max_m - a.y_min_m) * SCALE}
-                    fill="rgba(32, 34, 38, 0.72)"
-                    stroke="#353942"
-                    strokeWidth={1.2}
-                    rx={4}
-                  />
-                  <text
-                    x={a.x_min_m * SCALE + 8}
-                    y={a.y_min_m * SCALE + 16}
-                    fill="#c4c8d0"
-                    fontSize={12}
-                    fontWeight={600}
-                  >
-                    {a.code} {a.name}
-                  </text>
-                </g>
-              ))}
-
-              {/* 32 Major Equipment Footprints */}
-              {plotPlan.equipment.map((eq) => {
-                const w = Math.max(50, eq.width_m * SCALE);
-                const h = Math.max(24, eq.depth_m * SCALE);
-                const x = eq.x_m * SCALE - w / 2;
-                const y = eq.y_m * SCALE - h / 2;
-                const isSelected = activeEq?.tag === eq.tag;
-                const isHighlighted = highlightSet.has(eq.tag);
-                const colors = colorForTag(eq.tag);
-                const jobCount = (jobsByTag.get(eq.tag) ?? []).length;
-
-                return (
-                  <g
-                    key={eq.tag}
-                    data-tag={eq.tag}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`Equipment ${eq.tag}, ${jobCount} matched jobs`}
-                    style={{ cursor: "pointer" }}
-                    onClick={() => onSelectTag(eq.tag)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        onSelectTag(eq.tag);
-                      }
-                    }}
-                  >
-                    {(isSelected || isHighlighted) && (
-                      <rect
-                        x={x - 4}
-                        y={y - 4}
-                        width={w + 8}
-                        height={h + 8}
-                        fill="none"
-                        stroke={isSelected ? "#edf3fb" : "#38bdf8"}
-                        strokeWidth={2}
-                        rx={5}
-                      />
-                    )}
-                    <rect
-                      x={x}
-                      y={y}
-                      width={w}
-                      height={h}
-                      fill={colors.fill}
-                      stroke={colors.stroke}
-                      strokeWidth={1.6}
-                      rx={3}
-                    />
-                    <text
-                      x={x + w / 2}
-                      y={y + h / 2 + 4}
-                      textAnchor="middle"
-                      fill="#edf3fb"
-                      fontSize={10.5}
-                      fontFamily="JetBrains Mono, monospace"
-                      fontWeight={600}
-                    >
-                      {eq.tag}
-                    </text>
-                    {jobCount > 0 && (
-                      <g transform={`translate(${x + w - 2}, ${y - 2})`}>
-                        <circle r={9} fill="#0c4a6e" stroke="#38bdf8" strokeWidth={1.2} />
-                        <text
-                          y={3.5}
-                          textAnchor="middle"
-                          fill="#f0f9ff"
-                          fontSize={9.5}
-                          fontWeight={700}
-                        >
-                          {jobCount}
-                        </text>
-                      </g>
-                    )}
-                  </g>
-                );
+              <PlantLayout plan={plotPlan} reviewAreas={visibleAreas} focus={focus} />
+              {plotPlan.equipment.filter((eq) => !focus || eq.area === focus).map((eq) => {
+                const tag = eq.tag;
+                const overlap = review?.activeTags.has(tag);
+                const jobs = jobsByTag.get(tag) ?? [];
+                let color = layers ? colorForTag(tag) : overlap ? "#ffb339" : "#90a1b4";
+                if (layers && layer === "cut_line" && selectedOption && jobs.length) {
+                  color = jobs.every(cut) ? "#34d399" : jobs.some(cut) ? "#f59e0b" : "#f87171";
+                }
+                return <EquipmentMark key={tag} asset={eq} kind={eqByTag.get(tag)?.equipment_class ?? ""}
+                  selected={activeEq?.tag === tag} highlighted={Boolean(overlap || highlightSet.has(tag))}
+                  color={color} count={layers ? jobs.length : undefined} onPick={() => onSelectTag(tag)} />;
               })}
             </g>
           </svg>
         </div>
 
-        {/* Right-hand Equipment Inspector */}
-        <aside className="surface-panel" aria-label="Selected equipment details">
-          {activeEq ? (
-            <>
-              <h2 className="view-title" style={{ marginBottom: "0.2rem" }}>
-                {activeEq.tag}
-              </h2>
-              <p style={{ margin: "0 0 0.8rem", color: "var(--ink-secondary)", fontSize: "var(--text-sm)" }}>
-                {activeEq.description}
-              </p>
-
+          </div>
+        </div>
+        <DecisionInspector {...actions} stacked={stacked} asset={activeEq} jobs={activeJobs}
+          onOpenPid={onOpenPid} onOpenGraph={onOpenGraph} onRaise={onRaiseChangeRequest}
+          onOpenDocuments={onOpenDocuments}>
+          {activeEq && (
+            <details className="tech-fold">
+              <summary>Equipment record and connections</summary>
               <dl className="kv-list">
                 <dt>Class</dt>
                 <dd>{activeEq.equipment_class}</dd>
@@ -483,35 +350,12 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
                 <dt>Position</dt>
                 <dd className="mono">
                   {activeEq.plot_position
-                    ? `x ${activeEq.plot_position.x ?? activeEq.plot_position.x_m ?? 0} m, y ${activeEq.plot_position.y ?? activeEq.plot_position.y_m ?? 0} m, el ${activeEq.plot_position.elevation ?? activeEq.plot_position.elevation_m ?? 0} m`
+                    ? `x ${activeEq.plot_position.x ?? activeEq.plot_position.x_m ?? 0} m, y ${activeEq.plot_position.y ?? activeEq.plot_position.y_m ?? 0} m, el ${activeEq.plot_position.elevation ?? activeEq.plot_position.elevation_m ?? "unknown"} m`
                     : "n/a"}
                 </dd>
                 <dt>Nozzles</dt>
                 <dd className="mono">{activeEq.nozzles.map((n) => n.sub_tag).join(", ") || "None"}</dd>
               </dl>
-
-              <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap", marginTop: "0.85rem" }}>
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={() => onOpenPid(activeEq.sheet, activeEq.tag)}
-                >
-                  Open on P&ID
-                </button>
-                <button type="button" onClick={() => onOpenGraph(activeEq.tag)}>
-                  Open in Relate graph
-                </button>
-                <button type="button" onClick={() => onRaiseChangeRequest(activeEq.tag)}>
-                  Raise change request
-                </button>
-                {onOpenDocuments && (
-                  <button type="button" className="btn-subtle" onClick={() => onOpenDocuments(activeEq.tag)}>
-                    Supporting docs
-                  </button>
-                )}
-              </div>
-
-              <hr className="section-divider" />
 
               {impact && impact.tag === activeEq.tag && (
                 <div style={{ marginBottom: "0.85rem" }}>
@@ -611,11 +455,9 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
                 </div>
               )}
 
+              {month === "T-0" && <>
               <hr className="section-divider" />
-
-              <h3 className="panel-heading">
-                Matched work requests ({activeJobs.length})
-              </h3>
+              <h3 className="panel-heading">Work requests on this asset</h3>
               {activeJobs.length === 0 ? (
                 <p style={{ fontSize: "var(--text-sm)", color: "var(--ink-muted)", margin: 0 }}>
                   No accepted scope items resolved to {activeEq.tag} yet.
@@ -644,86 +486,12 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
                   })}
                 </div>
               )}
-            </>
-          ) : (
-            <p className="tone-muted">Select an equipment footprint on the plot plan to inspect its scope and isolation.</p>
+              </>}
+            </details>
           )}
-        </aside>
+        </DecisionInspector>
       </div>
 
-      {/* Phase 7 Lookback: Collapsible Searchable Open Temporary Repairs Register */}
-      <details className="surface-panel lookback-accordion" style={{ marginTop: "1rem" }}>
-        <summary className="lookback-summary">
-          <h2 className="panel-heading lookback-heading">
-            {tempRepairs === null ? "Register unavailable" : tempRepairs === undefined
-              ? "Reading the repair register…" : `Open temporary repairs (${tempRepairs.length})`}
-          </h2>
-          <span className="lookback-subtitle">
-            {tempRepairs === null ? "Check access and the evidence date." : "2025 turnaround lookback"}
-          </span>
-          <span className="lookback-chevron" aria-hidden="true">
-            Expand / collapse
-          </span>
-        </summary>
-        {tempRepairs === null ? <p>Repair register unavailable for this role and date.</p> : <div className="lookback-body">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap", marginBottom: "0.75rem" }}>
-            <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)" }}>
-              Click any repair row to highlight its equipment tag on the 2D plot plan and inspect permanent scope coverage.
-            </div>
-            <input
-              type="search"
-              aria-label="Search temporary repairs"
-              placeholder="Filter by tag, clamp, wrap, plug..."
-              value={tempSearch}
-              onChange={(e) => setTempSearch(e.target.value)}
-              style={{ width: 240 }}
-            />
-          </div>
-          <div style={{ overflowX: "auto" }}>
-            <table className="data-table">
-            <thead>
-              <tr>
-                <th>Repair ID</th>
-                <th>Tag</th>
-                <th>Area</th>
-                <th>Repair type</th>
-                <th>Installed</th>
-                <th>Summary</th>
-                <th>TAR coverage</th>
-              </tr>
-            </thead>
-            <tbody>
-              {tempRepairs?.map((tr) => (
-                <tr
-                  key={tr.repair_id}
-                  style={{ cursor: "pointer" }}
-                  onClick={() => onSelectTag(tr.tag)}
-                >
-                  <td className="mono">{tr.repair_id}</td>
-                  <td className="mono"><strong>{tr.tag}</strong></td>
-                  <td className="mono">{tr.area}</td>
-                  <td>{tr.repair_type}</td>
-                  <td className="mono">{tr.installed_date ?? "Unknown"}</td>
-                  <td style={{ fontSize: "var(--text-xs)" }}>{tr.summary}</td>
-                  <td>
-                    <span className={`pill ${tr.covered ? "ok" : "warn"}`}>
-                      {tr.covered == null ? "Coverage unknown" : tr.covered ? `${tr.covered_by_request_ids?.length} WR linked` : "Uncovered"}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-              {tempRepairs?.length === 0 && (
-                <tr>
-                  <td colSpan={7} style={{ textAlign: "center", color: "var(--ink-muted)" }}>
-                    No temporary repairs match "{tempSearch}".
-                  </td>
-                </tr>
-              )}
-              </tbody>
-            </table>
-          </div>
-        </div>}
-      </details>
     </div>
   );
 };

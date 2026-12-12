@@ -42,7 +42,6 @@ import type {
   SideQuestionsSummaryResponse,
   SupportingDocumentItem,
   TelemetryIowResponse,
-  TemporaryRepairRecord,
   ValuePanelData,
   WorkPackageRecord,
 } from "./types";
@@ -86,7 +85,7 @@ export function setSavedActAs(val: string): void {
 
 export async function apiFetch<T>(
   path: string,
-  options: { method?: string; body?: unknown; token?: string | null; extraHeaders?: Record<string, string> } = {}
+  options: { method?: string; body?: unknown; token?: string | null; extraHeaders?: Record<string, string>; signal?: AbortSignal } = {}
 ): Promise<T> {
   const headers: Record<string, string> = { ...(options.extraHeaders ?? {}) };
   if (options.body !== undefined) {
@@ -105,7 +104,7 @@ export async function apiFetch<T>(
     }
   }
   const resp = await fetch(apiUrl(path), {
-    method: options.method ?? "GET",
+    signal: options.signal, method: options.method ?? "GET",
     headers,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
@@ -147,13 +146,13 @@ export const twinApi = {
 
   plotPlan: () => apiFetch<PlotPlanData>("/api/v1/plant/plot-plan"),
   scenarioConfig: () => apiFetch<ScenarioConfig>("/api/v1/scenario/config"),
-  documents: (params?: { tag?: string; requestId?: string; docType?: string }) => {
+  documents: (params?: { tag?: string; requestId?: string; docType?: string }, signal?: AbortSignal) => {
     const qs = new URLSearchParams();
     if (params?.tag) qs.set("tag", params.tag);
     if (params?.requestId) qs.set("request_id", params.requestId);
     if (params?.docType) qs.set("doc_type", params.docType);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
-    return apiFetch<SupportingDocumentItem[]>(`/api/v1/documents${suffix}`);
+    return apiFetch<SupportingDocumentItem[]>(`/api/v1/documents${suffix}`, { signal });
   },
   equipment: () => apiFetch<EquipmentDetail[]>("/api/v1/plant/equipment"),
   activeTags: () => apiFetch<ActiveTagOption[]>("/api/v1/plant/active-tags"),
@@ -263,17 +262,13 @@ export const twinApi = {
       },
       token,
     }),
-  equipmentImpact: (tag: string, exerciseId = "EX-DEMO") =>
+  equipmentImpact: (tag: string, exerciseId = "EX-DEMO", signal?: AbortSignal) =>
     apiFetch<EquipmentImpactResponse>(
-      `/api/v1/plant/equipment/${encodeURIComponent(tag)}/impact?exercise_id=${encodeURIComponent(exerciseId)}`
+      `/api/v1/plant/equipment/${encodeURIComponent(tag)}/impact?exercise_id=${encodeURIComponent(exerciseId)}`, { signal }
     ),
-  equipmentContext: (tag: string, exerciseId = "EX-DEMO") =>
+  equipmentContext: (tag: string, exerciseId = "EX-DEMO", month = "T-0", signal?: AbortSignal) =>
     apiFetch<AssetContextResponse>(
-      `/api/v1/plant/equipment/${encodeURIComponent(tag)}/context?exercise_id=${encodeURIComponent(exerciseId)}`
-    ),
-  temporaryRepairs: (exerciseId = "EX-DEMO", q = "") =>
-    apiFetch<TemporaryRepairRecord[]>(
-      `/api/v1/plant/temporary-repairs?exercise_id=${encodeURIComponent(exerciseId)}&q=${encodeURIComponent(q)}`
+      `/api/v1/plant/equipment/${encodeURIComponent(tag)}/context?exercise_id=${encodeURIComponent(exerciseId)}&as_of_month=${encodeURIComponent(month)}`, { signal }
     ),
   debrief: (exerciseId = "EX-DEMO") =>
     apiFetch<DebriefReport>(`/api/v1/debrief?exercise_id=${encodeURIComponent(exerciseId)}`),
@@ -350,10 +345,10 @@ export const twinApi = {
       method: "POST",
       body: payload,
     }),
-  jobPacks: (asOfMonth = "T-0", exerciseId = "EX-DEMO", token?: string | null) =>
+  jobPacks: (asOfMonth = "T-0", exerciseId = "EX-DEMO", token?: string | null, signal?: AbortSignal) =>
     apiFetch<JobPacksResponse>(
       `/api/v1/job-packs?as_of_month=${encodeURIComponent(asOfMonth)}&exercise_id=${encodeURIComponent(exerciseId)}`,
-      { token },
+      { token, signal },
     ),
   recordJobPackScopeEdit: (
     packageId: string,
@@ -422,10 +417,10 @@ export const twinApi = {
       `/api/v1/discovery/cases?exercise_id=${encodeURIComponent(exerciseId)}`,
       { method: "POST", body: payload, token },
     ),
-  scheduleSimops: (asOfMonth = "T-0", exerciseId = "EX-DEMO", token?: string | null) =>
+  scheduleSimops: (asOfMonth = "T-0", exerciseId = "EX-DEMO", token?: string | null, signal?: AbortSignal) =>
     apiFetch<ScheduleSimopsResponse>(
       `/api/v1/schedule/simops?as_of_month=${encodeURIComponent(asOfMonth)}&exercise_id=${encodeURIComponent(exerciseId)}`,
-      { token },
+      { token, signal },
     ),
   optimizeScheduleCutline: (
     payload: { max_direct_budget_usd: number; max_duration_days?: number; as_of_month: string },

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { InteractiveNvlWrapper } from "@neo4j-nvl/react";
 import type { Node as NvlNode, Relationship as NvlRel } from "@neo4j-nvl/base";
+import { SHEET_VALUE_RE } from "../types";
 import { apiPrefix, twinApi } from "../api";
 import {
   clampZoom,
@@ -99,7 +100,6 @@ const TEXT_TO_CYPHER_EXAMPLES: { label: string; question: string }[] = [
   },
 ];
 
-const SHEET_VALUE_RE = /^510-PID-00[1-5]$/;
 const ENV_VALUE_RE = /^ENV-510-0[1-6]$/;
 const WR_VALUE_RE = /^WR-5A-\d{4}$/;
 

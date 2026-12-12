@@ -74,7 +74,7 @@ export const ExploreBar: React.FC<ExploreBarProps> = ({
             type="text"
             className="explore-input"
             aria-label="Explore Unit 5A in plain English"
-            placeholder="Explore Unit 5A: ENV-510-02, duplicates, $20M cut line, C-5101..."
+            placeholder="Find equipment or ask about scope"
             value={query}
             onChange={(e) => onQueryChange(e.target.value)}
           />
@@ -94,9 +94,10 @@ export const ExploreBar: React.FC<ExploreBarProps> = ({
               onCloseStarters();
               onAdhocAiSubmit(query.trim());
             }}
+            aria-label="Ask AI (Ad-Hoc Cypher)"
             title="Translate broader English questions into a read-only Cypher query and execute locally in the browser Relate WASM graph"
           >
-            {adhocLoading ? "Generating Cypher..." : "Ask AI (Ad-Hoc Cypher)"}
+            {adhocLoading ? "Generating Cypher..." : "Ask AI"}
           </button>
         )}
         {hasSuggestions && (

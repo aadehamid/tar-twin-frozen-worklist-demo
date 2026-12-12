@@ -11,6 +11,8 @@ import type {
 import { PlotlyChart } from "./PlotlyChart";
 
 interface ExecutionLedgersViewProps {
+  asOfMonth: string;
+  setAsOfMonth: (month: string) => void;
   exerciseId: string;
   token: string | null;
   theme: "light" | "dark";
@@ -24,8 +26,7 @@ function fmtUsd(val: number): string {
   return `$${Math.round(val).toLocaleString("en-US")}`;
 }
 
-export function ExecutionLedgersView({ exerciseId, token, theme }: ExecutionLedgersViewProps) {
-  const [asOfMonth, setAsOfMonth] = useState<string>("T-0");
+export function ExecutionLedgersView({ asOfMonth, setAsOfMonth, exerciseId, token, theme }: ExecutionLedgersViewProps) {
   const [budgetCapUsd, setBudgetCapUsd] = useState<number>(3_500_000);
   const [schedState, setSchedState] = useState<{ key: string; data: ScheduleSimopsResponse } | null>(null);
   const [optState, setOptState] = useState<{ key: string; data: CutLineOptimizeResponse } | null>(null);
