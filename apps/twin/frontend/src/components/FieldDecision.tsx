@@ -33,12 +33,12 @@ export function ShiftSummary({ reads, location: { shift }, navigate }: DecisionP
         <span className="load-chart">
           {count != null && <i style={{ height: `${100 * count / Math.max(schedule.summary.peak_shift_headcount, 1)}%` }} />}
         </span>
-        <small>{count ?? "–"}</small>
+        <small>{count ?? "?"}</small>
       </button>;
     })}</div>
     <div className="option-foot"><span>Planned headcount</span>
       {review && <button className="bare" type="button" onClick={() => navigate({ shift: review.start_shift })}>
-        Area review {review.start_shift}–{review.end_shift}
+        Area review {review.start_shift} to {review.end_shift}
       </button>}</div>
   </section>;
 }
@@ -101,7 +101,7 @@ export function ShiftBrief({ reads, location: { shift, tag }, navigate, onSelect
         <p>{review.route.from} → {review.route.to} · geometry {review.route.geometry.status}</p>
         {review.route.activity_ids.map((id) => {
           const task = get(id);
-          return task && <p key={id}>{id} · shifts {task.current_start_shift}–{task.current_finish_shift} · {task.name}</p>;
+          return task && <p key={id}>{id} · shifts {task.current_start_shift} to {task.current_finish_shift} · {task.name}</p>;
         })}
         <p>{review.route.overlapping_activity_ids.length ? review.route.overlapping_activity_ids.join(", ") : "No listed move overlaps this window."} {review.route.restriction}</p>
       </details>
@@ -123,7 +123,7 @@ function Handover({ schedule, shift, overlaps }: {
     {next.overlaps.map((row) => {
       const task = schedule.activities.find((a) => a.activity_id === row.activity_id);
       return task && <p key={row.activity_id}><strong>{task.activity_id}</strong> · {task.area}<br />
-        Baseline {task.baseline_start_shift}–{task.baseline_finish_shift} · current plan {task.current_start_shift}–{task.current_finish_shift}
+        Baseline {task.baseline_start_shift} to {task.baseline_finish_shift} · current plan {task.current_start_shift} to {task.current_finish_shift}
       </p>;
     })}
     {next.open && <p>{next.review.reviewers.join(" and ")} to verify the handover. {permitText(schedule, next.review.permit_id)}.</p>}
