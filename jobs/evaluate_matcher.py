@@ -63,6 +63,9 @@ def main(argv: list[str] | None = None) -> int:
 
     _load_dotenv_if_needed(REPO_ROOT)
     cfg = AiClientConfig.from_env()
+    if cfg.native and (args.write_fixtures or args.write_report):
+        print("ERROR: Native evaluation cannot overwrite workshop recordings or reports.", file=sys.stderr)
+        return 1
     missing = [] if cfg.decision_ready else ["decision credentials and model"]
     if args.with_reasons:
         for name, val in (("DECIDER_API_KEY", cfg.api_key), ("DECIDER_CHAT_URL", cfg.chat_url), ("REASON_MODEL", cfg.reason_model)):

@@ -1,6 +1,7 @@
 """Native decisions use bounded questions and a separate credential from chat."""
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -14,9 +15,14 @@ from twin.explorer import _classify_intent_with_decider
 from twin.side_questions import build_side_questions_payload, extract_yes_probabilities
 
 
+INPUT_ENDPOINT = "https://native.invalid/v1beta/decisions"
+
+
 @pytest.fixture(autouse=True)
 def env(monkeypatch, tmp_path):
-    for name in ("DECISION_ENV_FILE", "GEMINI_API_KEY", "DECISION_MODEL"):
+    from twin import decision_transport
+    monkeypatch.setattr(decision_transport, "INPUT_ENDPOINT_SHA256", hashlib.sha256(INPUT_ENDPOINT.encode()).hexdigest())
+    for name in ("DECISION_ENV_FILE", "DECISION_API_KEY", "DECISION_MODEL", "DECISION_KEY_FIELD", "DECISION_ENDPOINT"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("DECIDER_API_KEY", "old-chat-only")
     monkeypatch.setenv("DECIDER_URL", "https://legacy.invalid/v1/decisions")
@@ -41,8 +47,9 @@ def answer(choice, other):
 
 
 def test_native_transport_and_chat_use_only_their_own_credentials(monkeypatch, env):
-    env.write_text('export GEMINI_API_KEY="decision-only"\nDECISION_MODEL=native-v1\n'
+    env.write_text('export DECISION_API_KEY="decision-only"\nDECISION_MODEL=native-v1\n'
                    'DECIDER_CHAT_URL=https://ignored.invalid/\nPROJECT_NUMBER=unused\n')
+    monkeypatch.setenv("DECISION_ENDPOINT", INPUT_ENDPOINT)
     monkeypatch.setenv("DECISION_ENV_FILE", str(env))
     cfg = m.AiClientConfig.from_env()
     calls = []
@@ -62,7 +69,7 @@ def test_native_transport_and_chat_use_only_their_own_credentials(monkeypatch, e
     result, _, _ = m.call_live_decider(cfg, payload)
     assert result and json.dumps(payload) == before
     url, headers, body = calls[0]
-    assert url == "https://generativelanguage.googleapis.com/v1beta/decisions"
+    assert url == INPUT_ENDPOINT
     assert headers["x-goog-api-key"] == "decision-only" and "Authorization" not in headers
     assert set(body) == {"model", "input", "questions"} and body["input"] == payload["state"]
     assert all(2 <= len(q["criteria"]) <= 255 and all(q["criteria"].values()) for q in body["questions"].values())
@@ -78,14 +85,16 @@ def test_native_transport_and_chat_use_only_their_own_credentials(monkeypatch, e
     assert "decision-only" not in str(calls[1])
 
 
-@pytest.mark.parametrize("contents", [None, "GEMINI_API_KEY=x", "DECISION_MODEL=m",
-                                       "GEMINI_API_KEY=$(echo bogus)\nDECISION_MODEL=x"])
+@pytest.mark.parametrize("contents", [None, "DECISION_API_KEY=x", "DECISION_MODEL=m",
+                                       "DECISION_API_KEY=$(echo bogus)\nDECISION_MODEL=x"])
 def test_bad_file_never_uses_the_previous_endpoint_or_mixes_key_sources(monkeypatch, env, contents):
     if contents:
         env.write_text(contents)
+    monkeypatch.setenv("DECISION_ENDPOINT", INPUT_ENDPOINT)
     monkeypatch.setenv("DECISION_ENV_FILE", str(env))
     monkeypatch.setenv("DECISION_MODEL", "external")
-    monkeypatch.setenv("GEMINI_API_KEY", "different")
+    monkeypatch.setenv("DECISION_ENDPOINT", INPUT_ENDPOINT)
+    monkeypatch.setenv("DECISION_API_KEY", "different")
     monkeypatch.setattr(m.httpx, "post", lambda *a, **kw: pytest.fail("unexpected request"))
     cfg = m.AiClientConfig.from_env()
     assert not cfg.decision_ready
@@ -94,7 +103,8 @@ def test_bad_file_never_uses_the_previous_endpoint_or_mixes_key_sources(monkeypa
 
 def test_no_chat_key_required_for_intent_or_side_questions(monkeypatch):
     monkeypatch.delenv("DECIDER_API_KEY")
-    monkeypatch.setenv("GEMINI_API_KEY", "native-key")
+    monkeypatch.setenv("DECISION_ENDPOINT", INPUT_ENDPOINT)
+    monkeypatch.setenv("DECISION_API_KEY", "native-key")
     monkeypatch.setenv("DECISION_MODEL", "native-v1")
     cfg = m.AiClientConfig.from_env()
     calls = []
@@ -120,7 +130,8 @@ def test_no_chat_key_required_for_intent_or_side_questions(monkeypatch):
 
 
 def test_native_opt_in_cannot_redirect_key_to_configured_chat_or_legacy_url(monkeypatch):
-    monkeypatch.setenv("GEMINI_API_KEY", "test-native")
+    monkeypatch.setenv("DECISION_ENDPOINT", INPUT_ENDPOINT)
+    monkeypatch.setenv("DECISION_API_KEY", "test-native")
     monkeypatch.setenv("DECISION_MODEL", "test-model")
     cfg = m.AiClientConfig.from_env()
     cfg.decider_url = "https://legacy.invalid/api"
@@ -146,7 +157,8 @@ def test_native_live_request_bypasses_old_fixture_without_auto_approval(monkeypa
     scenario = root / "data/scenario"
     store = MemoryPlantStore(shapes_path=root / "specs/shapes.ttl")
     store.load_plant_graph(build_plant_graph(scenario))
-    monkeypatch.setenv("GEMINI_API_KEY", "native-key")
+    monkeypatch.setenv("DECISION_ENDPOINT", INPUT_ENDPOINT)
+    monkeypatch.setenv("DECISION_API_KEY", "native-key")
     monkeypatch.setenv("DECISION_MODEL", "test-model")
     monkeypatch.delenv("DECIDER_API_KEY")
     eng = SyncEngine(plant_store=store, scenario_dir=scenario)
@@ -197,7 +209,8 @@ def test_evaluation_must_not_publish_fallback_as_a_live_result(monkeypatch, tmp_
 
 def test_live_provenance_distinguishes_a_requested_model_from_an_echo(monkeypatch):
     from jobs import train_side_questions as train
-    monkeypatch.setenv("GEMINI_API_KEY", "native-key")
+    monkeypatch.setenv("DECISION_ENDPOINT", INPUT_ENDPOINT)
+    monkeypatch.setenv("DECISION_API_KEY", "native-key")
     monkeypatch.setenv("DECISION_MODEL", "native-model")
     cfg = m.AiClientConfig.from_env()
     monkeypatch.setattr(m.httpx, "post", lambda **kw: httpx.Response(
@@ -221,7 +234,8 @@ def test_live_provenance_distinguishes_a_requested_model_from_an_echo(monkeypatc
 
 def test_new_model_does_not_use_another_models_side_question_weights(monkeypatch):
     from twin import side_questions as sq
-    monkeypatch.setenv("GEMINI_API_KEY", "native-key")
+    monkeypatch.setenv("DECISION_ENDPOINT", INPUT_ENDPOINT)
+    monkeypatch.setenv("DECISION_API_KEY", "native-key")
     monkeypatch.setenv("DECISION_MODEL", "a-different-model")
     cfg = m.AiClientConfig.from_env()
     engine = sq.SideQuestionsEngine(Path(__file__).resolve().parents[1] / "data/scenario", native=True)
@@ -234,8 +248,8 @@ def test_new_model_does_not_use_another_models_side_question_weights(monkeypatch
 
 
 
-@pytest.mark.parametrize("approval", [None, 1, "true", False, "absent"])
-def test_sync_never_sends_requests_without_explicit_exercise_grant(approval, monkeypatch):
+@pytest.mark.parametrize("approval", [None, 1, "true", False, "absent", True])
+def test_sync_preserves_live_match_only_while_explicit_exercise_grant_is_active(approval, monkeypatch):
     from twin.graph_store import MemoryPlantStore
     from twin.plant_loader import build_plant_graph
     from twin.sync import SyncEngine
@@ -257,14 +271,27 @@ def test_sync_never_sends_requests_without_explicit_exercise_grant(approval, mon
         def list_change_requests(self, _):
             return []
 
-    monkeypatch.setenv("GEMINI_API_KEY", "native-key")
+    monkeypatch.setenv("DECISION_ENDPOINT", INPUT_ENDPOINT)
+    monkeypatch.setenv("DECISION_API_KEY", "native-key")
     monkeypatch.setenv("DECISION_MODEL", "test-model")
     store = MemoryPlantStore(shapes_path=root / "specs/shapes.ttl")
     store.load_plant_graph(build_plant_graph(scenario))
     client = None if approval == "absent" else Fixture()
     engine = SyncEngine(plant_store=store, scenario_dir=scenario, impactweb_client=client)
-    monkeypatch.setattr(m, "call_live_decider", lambda *_: pytest.fail("unapproved external request"))
+    def decide(cfg, payload):
+        assert approval is True
+        options = payload["questions"]["tag"]["criteria"]
+        tag = {"type": "choice", "choice": "none", "confidence": 1.0,
+               "probabilities": {k: float(k == "none") for k in options}}
+        return {"answers": {"tag": tag}}, "", 0
+    monkeypatch.setattr(m, "call_live_decider", decide)
     engine.sync_exercise("EX-DEMO", use_ai=True, live_ai=True)
+    if approval is True:
+        assert all(it["matched_with_live_ai"] for it in engine.list_scope_items("EX-DEMO"))
+        engine.sync_exercise("EX-DEMO", use_ai=True, live_ai=False)
+        assert all(it["matched_with_live_ai"] for it in engine.list_scope_items("EX-DEMO"))
+        approval = False
+        engine.sync_exercise("EX-DEMO", use_ai=True, live_ai=False)
     assert all(not it["matched_with_live_ai"] for it in engine.list_scope_items("EX-DEMO"))
 
 
@@ -273,15 +300,14 @@ def test_native_compose_uses_only_a_twin_secret_and_offline_smoke_clears_it():
     compose = (root / "compose.yml").read_text()
     assert "file: ${DECISION_ENV_FILE:-./.env.example}" in compose
     assert "DECISION_ENV_FILE: ${DECISION_ENV_FILE:+/run/secrets/decision_env}" in compose
-    assert "GEMINI_API_KEY" not in compose
+    assert "DECISION_API_KEY" not in compose
     assert ".env.local" in (root / ".dockerignore").read_text().splitlines()
     smoke = (root / "scripts/windows_native_smoke.py").read_text()
-    for name in ("GEMINI_API_KEY", "DECISION_ENV_FILE", "DECISION_MODEL"):
+    for name in ("DECISION_API_KEY", "DECISION_ENV_FILE", "DECISION_MODEL", "DECISION_ENDPOINT", "DECISION_KEY_FIELD"):
         assert f'"{name}": ""' in smoke
 
 
 def test_invalid_native_intent_is_not_sticky(monkeypatch):
-    from twin.decision_transport import INPUT_ENDPOINT
     cfg = m.AiClientConfig(decision_key="abc", decider_url=INPUT_ENDPOINT, decider_model="test", native=True)
     intents = iter([[], {"choice": ["malformed"]}, answer("area_scope", "equipment_search")])
     monkeypatch.setattr(m.httpx, "post", lambda **kw: httpx.Response(
@@ -292,7 +318,6 @@ def test_invalid_native_intent_is_not_sticky(monkeypatch):
 
 
 def test_native_model_mismatch_is_not_served_or_cached(monkeypatch):
-    from twin.decision_transport import INPUT_ENDPOINT
     cfg = m.AiClientConfig(decision_key="abc", decider_url=INPUT_ENDPOINT, decider_model="test", native=True)
     payload = tag_question("test")
     echoes = iter(["wrong-model", "test"])
@@ -304,7 +329,6 @@ def test_native_model_mismatch_is_not_served_or_cached(monkeypatch):
 
 def test_matching_native_calibration_is_usable_without_a_chat_key(tmp_path, monkeypatch):
     from twin import side_questions as sq
-    from twin.decision_transport import INPUT_ENDPOINT
     cfg = m.AiClientConfig(decision_key="abc", decider_url=INPUT_ENDPOINT, decider_model="test", native=True)
     source = Path(__file__).resolve().parents[1] / "data/scenario" / sq.calibration_file(True)
     doc = json.loads(source.read_text())
@@ -321,3 +345,54 @@ def test_matching_native_calibration_is_usable_without_a_chat_key(tmp_path, monk
     result = engine.evaluate(task_id="match_gate", state="Check E-5101B", example_id=None,
                              allow_external_ai=True, ai_config=cfg)
     assert result["source"] == "live_ai_decision"
+
+
+def test_pinned_native_endpoint_and_key_alias(monkeypatch, env):
+    env.write_text("CUSTOM_API_KEY=only-file-key\nDECISION_MODEL=m\n")
+    monkeypatch.setenv("DECISION_ENDPOINT", INPUT_ENDPOINT)
+    monkeypatch.setenv("DECISION_ENV_FILE", str(env))
+    monkeypatch.setenv("DECISION_KEY_FIELD", "CUSTOM_API_KEY")
+    assert m.AiClientConfig.from_env().decision_ready
+    monkeypatch.setenv("DECISION_ENDPOINT", "https://other.invalid/decisions")
+    assert not m.AiClientConfig.from_env().decision_ready
+
+
+@pytest.mark.parametrize("flag", ["--write-fixtures", "--write-report"])
+def test_native_evaluation_cannot_overwrite_recorded_workshop(monkeypatch, flag, tmp_path, capsys):
+    from jobs import evaluate_matcher
+    monkeypatch.setenv("DECISION_ENDPOINT", INPUT_ENDPOINT)
+    monkeypatch.setenv("DECISION_API_KEY", "native-key")
+    monkeypatch.setenv("DECISION_MODEL", "native-v1")
+    monkeypatch.setattr(evaluate_matcher, "build_plant_graph", lambda *_: pytest.fail("too late"))
+    assert evaluate_matcher.main(["--scenario-dir", str(tmp_path), flag]) == 1
+    assert "workshop" in capsys.readouterr().err
+
+
+def test_changed_legacy_model_cannot_use_unrelated_weights():
+    from twin import side_questions as sq
+    cfg = m.AiClientConfig("test", "https://legacy.invalid", "wrong")
+    engine = sq.SideQuestionsEngine(Path(__file__).resolve().parents[1] / "data/scenario")
+    assert not engine.can_score_live(cfg)
+
+
+def test_native_trainer_serializes_and_counts_wait_time(monkeypatch):
+    from jobs import train_side_questions as trainer
+    clock = [1000.0]
+    monkeypatch.setattr(trainer.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(trainer.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    calls = []
+    class Client:
+        def post(self, **kwargs):
+            calls.append(clock[0])
+            return httpx.Response(200, json={"answers": {"base": answer("yes", "no")}})
+    monkeypatch.setenv("DECISION_ENDPOINT", INPUT_ENDPOINT)
+    monkeypatch.setenv("DECISION_API_KEY", "native-key")
+    monkeypatch.setenv("DECISION_MODEL", "native-v1")
+    cfg = m.AiClientConfig.from_env()
+    pace = trainer.TrainingPace()
+    for wait in (0.0, 2550.0):
+        _, dt_ms, _ = trainer._call_batch_with_retry(
+            client=Client(), cfg=cfg, payload={"model": "native-v1", "state": "inspect", "questions": {}},
+            question_ids=["base"], pace=pace)
+        assert dt_ms == wait
+    assert calls == pytest.approx([1000.0, 1002.55])

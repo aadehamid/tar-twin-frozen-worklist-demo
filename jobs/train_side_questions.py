@@ -18,6 +18,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 import httpx
@@ -232,6 +233,30 @@ def _load_dotenv_if_needed(repo_root: Path) -> None:
                 os.environ[k] = v
 
 
+TRAINING_PACING = {
+    "minimum_start_interval_seconds": 2.55,
+    "rate_limit_cooldown_seconds": 18,
+    "latency_includes_queue": True,
+}
+
+
+class TrainingPace:
+    """Share one outbound request slot across all six native training workers."""
+
+    def __init__(self):
+        self.lock = Lock()
+        self.next_start = 0.0
+
+    def post(self, client, request):
+        with self.lock:
+            time.sleep(max(0.0, self.next_start - time.monotonic()))
+            self.next_start = time.monotonic() + TRAINING_PACING["minimum_start_interval_seconds"]
+            response = client.post(**request, timeout=30.0)
+            if response.status_code == 429:
+                self.next_start += TRAINING_PACING["rate_limit_cooldown_seconds"]
+            return response
+
+
 def _call_batch_with_retry(
     *,
     client: httpx.Client,
@@ -239,12 +264,14 @@ def _call_batch_with_retry(
     payload: dict[str, Any],
     question_ids: list[str],
     max_retries: int = 3,
+    pace: TrainingPace | None = None,
 ) -> tuple[dict[str, float], float, str]:
     last_err = "unknown error"
     for attempt in range(max_retries):
         t0 = time.monotonic()
         try:
-            r = client.post(**cfg.request(payload), timeout=30.0)
+            request = cfg.request(payload)
+            r = pace.post(client, request) if pace else client.post(**request, timeout=30.0)
             dt_ms = round((time.monotonic() - t0) * 1000.0, 1)
             if r.status_code == 200:
                 body = r.json()
@@ -268,13 +295,14 @@ def _score_examples(
     base_q: dict[str, str],
     side_qs: list[dict[str, str]],
     examples: list[dict[str, Any]],
+    pace: TrainingPace | None,
     max_workers: int = 6,
 ) -> tuple[dict[str, dict[str, float]], list[float], set[str]]:
     qids = ["base"] + [sq["id"] for sq in side_qs]
     results: dict[str, dict[str, float]] = {}
     latencies: list[float] = []
     served_models: set[str] = set()
-    with httpx.Client() as client:
+    with httpx.Client(trust_env=False) as client:
         with ThreadPoolExecutor(max_workers=max_workers) as pool:
             fut_map = {}
             for ex in examples:
@@ -284,7 +312,7 @@ def _score_examples(
                     base_question=base_q,
                     side_questions=side_qs,
                 )
-                fut_map[pool.submit(_call_batch_with_retry, client=client, cfg=cfg, payload=payload, question_ids=qids)] = ex["id"]
+                fut_map[pool.submit(_call_batch_with_retry, client=client, cfg=cfg, payload=payload, question_ids=qids, pace=pace)] = ex["id"]
             for fut in as_completed(fut_map):
                 ex_id = fut_map[fut]
                 probs, dt_ms, served = fut.result()
@@ -373,6 +401,7 @@ def main() -> int:
     all_served_models: set[str] = set()
     total_endpoint_responses = 0
     score_digest = hashlib.sha256()
+    pace = TrainingPace() if cfg.native else None
 
     for task_id, task_data in bench["tasks"].items():
         qbank = TASK_QUESTION_BANK[task_id]
@@ -392,6 +421,7 @@ def main() -> int:
             base_q=base_q,
             side_qs=cand_sqs,
             examples=all_exs,
+            pace=pace,
         )
         all_served_models.update(served_models)
         model_provenance(cfg, all_served_models)
@@ -524,6 +554,7 @@ def main() -> int:
             "endpoint_calls_executed": total_endpoint_responses,
             "test_traces_persisted": persisted_traces,
             **model_provenance(cfg, all_served_models),
+            **({"pacing": TRAINING_PACING} if cfg.native else {}),
             "scores_sha256": score_digest.hexdigest(),
             "trainer_script": "jobs/train_side_questions.py",
         },

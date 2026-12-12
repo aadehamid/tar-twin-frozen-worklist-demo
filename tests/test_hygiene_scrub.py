@@ -41,7 +41,7 @@ FORBIDDEN_MODEL_AND_VENDOR: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("Inkling / Thinking Machines", re.compile(r"\binkling\b|thinkingmachines", re.IGNORECASE)),
     ("Anthropic / Claude", re.compile(r"\banthropic\b|\bclaude\b", re.IGNORECASE)),
     ("OpenAI / ChatGPT / GPT", re.compile(r"\bopenai\b|\bchatgpt\b|\bgpt-[0-9a-z]", re.IGNORECASE)),
-    ("Google Gemini", re.compile(r"\bgemini\b", re.IGNORECASE)),
+    ("Google Gemini", re.compile(r"gemini|generativelanguage\.googleapis\.com", re.IGNORECASE)),
     ("Codex / Ollama / other model brands", re.compile(r"\bcodex\b|\bollama\b|\bdeepseek\b|\bqwen\b|\bllama\b|\bmistral\b", re.IGNORECASE)),
 )
 

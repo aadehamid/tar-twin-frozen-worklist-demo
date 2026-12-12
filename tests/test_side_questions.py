@@ -319,6 +319,8 @@ def test_side_questions_api_fail_closed_governance_and_live_mock(monkeypatch) ->
             auth_mode="local",
         )
     )
+    artifact = tc_on.app.state.side_questions_engine._artifact
+    artifact["provenance"]["served_model_sha256"] = hashlib.sha256(b"mock").hexdigest()
     sum_on = tc_on.get("/api/v1/matching/side-questions?exercise_id=EX-DEMO").json()
     assert sum_on["exercise_allow_external_ai"] is True
     r_live = tc_on.post("/api/v1/matching/side-questions/evaluate", json=sample_body)

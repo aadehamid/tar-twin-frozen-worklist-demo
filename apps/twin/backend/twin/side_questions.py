@@ -252,9 +252,8 @@ class SideQuestionsEngine:
     def can_score_live(self, cfg: AiClientConfig) -> bool:
         if not self._artifact or not cfg.decision_ready or self.artifact_path.name != calibration_file(cfg.native):
             return False
-        if not cfg.native:
-            return True
-        return self._artifact["provenance"]["requested_model_sha256"] == cfg.model_fingerprint
+        field = "requested_model_sha256" if cfg.native else "served_model_sha256"
+        return self._artifact.get("provenance", {}).get(field) == cfg.model_fingerprint
 
     def get_summary(self) -> dict[str, Any]:
         if not self._artifact:

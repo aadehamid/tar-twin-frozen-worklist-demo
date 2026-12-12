@@ -10,6 +10,11 @@
     "protocol": "input",
     "requested_model_sha256": "477abdda3321cbd461ea651a4be62a7657eabe6430b17824a4d4be56635b5396",
     "served_model_sha256": null,
+    "pacing": {
+      "minimum_start_interval_seconds": 2.55,
+      "rate_limit_cooldown_seconds": 18,
+      "latency_includes_queue": true
+    },
     "scores_sha256": "3a8ff9cf1f4ab6d88499c17c79781698fd0d86db0f1d367825cdf4494bdd021c",
     "trainer_script": "jobs/train_side_questions.py"
   },

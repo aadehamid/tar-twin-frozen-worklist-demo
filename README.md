@@ -121,6 +121,8 @@ See [docs/hosting.md](docs/hosting.md) for the 4 GB exe.dev VM layout, security 
 | `EDGE_AUTH_SECRET` | Shared secret between Caddy edge and backend services | local dev value |
 | `TWIN_SYNC_TOKEN` | Read-only machine token for twin sync and CMMS reads | local dev value |
 | `TWIN_RAISE_TOKEN` | Delegated machine token restricted to `POST /api/v1/twin/change-requests` | local dev value |
+| `DECISION_ENDPOINT` | Pinned native HTTPS decision endpoint | empty |
+| `DECISION_KEY_FIELD` | Name of the API key variable inside the private file | `DECISION_API_KEY` |
 | `DECISION_ENV_FILE` | Absolute path to a private native decision settings file on the host | empty |
 | `DECIDER_API_KEY` | Key for chat and the legacy decision endpoint | empty |
 | `DECIDER_URL` | Legacy decision endpoint URL | empty |
@@ -132,7 +134,7 @@ See [docs/hosting.md](docs/hosting.md) for the 4 GB exe.dev VM layout, security 
 
 ### Optional native decisions
 
-Set `DECISION_ENV_FILE` in the active Compose environment file to the absolute path of a readable private file outside this checkout. It must contain one literal setting each for `GEMINI_API_KEY` and `DECISION_MODEL`. Restrict the file to its owner. Compose mounts it read-only in the Twin service. The Twin reads only those two settings. For a native Python process, set the path in the environment or supply both variables directly. The native client uses a fixed HTTPS endpoint. An incomplete pair disables live decisions even if legacy credentials are present.
+Set `DECISION_ENV_FILE` in the active Compose environment file to the absolute path of a readable private file outside this checkout. It must contain one literal setting each for `DECISION_API_KEY` and `DECISION_MODEL`. Restrict the file to its owner. Compose mounts it read-only in the Twin service. The Twin reads only those two settings. For a native Python process, set the path in the environment or supply both variables directly. Set `DECISION_KEY_FIELD` if the private file uses a different variable ending in `_API_KEY`. Set `DECISION_ENDPOINT` to the approved native HTTPS URL ending in `/v1beta/decisions`. The client checks the full URL against the SHA-256 pin in `decision_transport.py` before sending credentials. An incomplete pair disables live decisions even if legacy credentials are present.
 
 Leave `DECIDER_URL` and `DECIDER_MODEL` blank for this setup. Chat, explanations and optional graph queries keep their own key and endpoint. Restart Twin after changing settings. A live request still needs explicit exercise permission. The recorded workshop and rules remain available. See [evaluation details](docs/matching-showcase.md).
 

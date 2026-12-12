@@ -347,10 +347,11 @@ class SyncEngine:
             is_planning = state.exercise_meta.get("mode") == "planning"
             allow_ai = bool(state.exercise_meta.get("allow_external_ai", not is_planning))
             effective_use_ai = bool(use_ai and allow_ai)
-            effective_live_ai = bool(
-                effective_use_ai and live_ai and self.impactweb_client is not None
+            live_allowed = (
+                effective_use_ai and self.impactweb_client is not None
                 and state.exercise_meta.get("allow_external_ai") is True
             )
+            effective_live_ai = bool(live_allowed and live_ai)
 
             # Upsert scope items + preserve human review decisions while equipment_text is unchanged
             new_scope: dict[str, dict[str, Any]] = {}
@@ -365,7 +366,11 @@ class SyncEngine:
                     and existing["status"] == wr["status"]
                     and existing["estimate_hours"] == wr["estimate_hours"]
                     and existing.get("matched_with_ai") == effective_use_ai
-                    and existing.get("matched_with_live_ai") == effective_live_ai
+                    and existing["title"] == wr["title"]
+                    and existing["description"] == wr["description"]
+                    and existing["area"] == wr["area"]
+                    # A regular refresh keeps live proposals until consent or input changes.
+                    and (live_allowed if existing.get("matched_with_live_ai") else not effective_live_ai)
                 ):
                     self._stamp_classification(existing)
                     new_scope[rid] = existing

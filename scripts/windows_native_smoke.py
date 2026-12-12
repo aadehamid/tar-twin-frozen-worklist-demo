@@ -207,7 +207,9 @@ def main() -> int:
                 "SHAPES_PATH": str(REPO_ROOT / "specs" / "shapes.ttl"),
                 "DECIDER_API_KEY": "",  # Strictly offline / rules-only
                 "DECISION_ENV_FILE": "",
-                "GEMINI_API_KEY": "",
+                "DECISION_API_KEY": "",
+                "DECISION_ENDPOINT": "",
+                "DECISION_KEY_FIELD": "",
                 "DECISION_MODEL": "",
             }
         )
