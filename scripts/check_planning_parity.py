@@ -25,7 +25,10 @@ ROLES = {"Planner": "tar-planner", "Contractor Reviewer": "contractor-mech", "TA
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ppc-root", type=Path, required=True)
-    sys.path.insert(0, str(parser.parse_args().ppc_root.resolve()))
+    parent = parser.parse_args().ppc_root.resolve()
+    if (parent / "generators/unit5a_access.py").read_bytes() != (ROOT / "apps/twin/backend/twin/unit5a_access.py").read_bytes():
+        raise SystemExit("The offline access policy differs from PPC")
+    sys.path.insert(0, str(parent))
     from generators.unit5a_observable_query import Unit5AObservableReader, issue_principal_session_token
 
     secret = secrets.token_hex(24)
