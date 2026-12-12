@@ -9,6 +9,9 @@ import {
 import type { ActiveTagOption, AuthMember, MatchingSummary, ScopeItem } from "../types";
 
 interface MatchReviewViewProps {
+  onReturn: () => void;
+  selectedId: string;
+  setSelectedId: (request: string) => void;
   exerciseId: string;
   summary: MatchingSummary | null;
   queue: ScopeItem[];
@@ -25,6 +28,7 @@ interface MatchReviewViewProps {
 }
 
 export const MatchReviewView: React.FC<MatchReviewViewProps> = ({
+  onReturn, selectedId, setSelectedId,
   exerciseId,
   summary,
   queue,
@@ -37,7 +41,6 @@ export const MatchReviewView: React.FC<MatchReviewViewProps> = ({
   onOpenTrace,
 }) => {
   const [originFilter, setOriginFilter] = useState<ClassificationFilter>("all");
-  const [selectedId, setSelectedId] = useState<string>(queue[0]?.request_id ?? "");
   const [pickTag, setPickTag] = useState<string>("");
   const [reason, setReason] = useState<string>("");
   const [busy, setBusy] = useState<boolean>(false);
@@ -59,10 +62,15 @@ export const MatchReviewView: React.FC<MatchReviewViewProps> = ({
   const selectedIndex = useMemo(() => {
     if (filteredQueue.length === 0) return -1;
     const idx = filteredQueue.findIndex((q) => q.request_id === selectedId);
-    return idx >= 0 ? idx : 0;
+    return selectedId ? idx : 0;
   }, [filteredQueue, selectedId]);
 
   const selected = selectedIndex >= 0 ? filteredQueue[selectedIndex] : null;
+  useEffect(() => {
+    setReason("");
+    setPickTag("");
+  }, [selected?.request_id]);
+
   const selectedBadge = selected ? getScopeClassification(selected) : null;
   const proposalReason = selected?.proposal?.ai_reason ?? selected?.proposal?.reason ?? null;
   const proposalReasonLabel = selected?.proposal?.ai_reason_label ?? selected?.proposal?.reason_label ?? "AI summary of selected facts";
@@ -295,9 +303,12 @@ export const MatchReviewView: React.FC<MatchReviewViewProps> = ({
                           cursor: "pointer",
                           background: isSel ? "var(--accent-code-dim)" : undefined,
                         }}
-                        onClick={() => setSelectedId(it.request_id)}
+                        onClick={() => { if (!busy) setSelectedId(it.request_id); }}
                       >
-                        <td className="mono tone-code">{it.request_id}</td>
+                        <td className="mono tone-code">
+                          <button type="button" className="btn-subtle" disabled={busy}
+                            onClick={(event) => { event.stopPropagation(); setSelectedId(it.request_id); }}>{it.request_id}</button>
+                        </td>
                         <td>{it.equipment_text || "(blank)"}</td>
                         <td className="mono tone-ai">{it.proposal?.tag ?? "none"}</td>
                         <td>
@@ -322,6 +333,9 @@ export const MatchReviewView: React.FC<MatchReviewViewProps> = ({
 
         {/* Focused Review Inspector */}
         <aside className="surface-panel" aria-label="Review decision panel">
+          {selectedId && !selected && <button type="button" className="btn-subtle" onClick={onReturn}>
+            Return to {selectedId} on the map
+          </button>}
           {selected ? (
             <>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.4rem", flexWrap: "wrap", marginBottom: "0.35rem" }}>
@@ -527,9 +541,12 @@ export const MatchReviewView: React.FC<MatchReviewViewProps> = ({
               </div>
             </>
           ) : (
-            <p className="tone-muted" style={{ margin: 0 }}>
-              No items currently waiting in the queue.
-            </p>
+            <>
+              <p className="tone-muted">{selectedId
+                ? `${selectedId} is outside this review queue.` : "No items currently waiting in the queue."}</p>
+              {filteredQueue.length > 0 && <button type="button" disabled={busy}
+                onClick={() => { setFeedback(null); setSelectedId(filteredQueue[0].request_id); }}>Review next request</button>}
+            </>
           )}
         </aside>
       </div>

@@ -9,6 +9,8 @@ import type {
 import { PlotlyChart } from "./PlotlyChart";
 
 interface TelemetryEngineeringViewProps {
+  asOfMonth: string;
+  setAsOfMonth: (month: string) => void;
   selectedTag: string;
   equipment: EquipmentDetail[];
   theme: "light" | "dark";
@@ -48,15 +50,14 @@ function triToBool(v: TriState): boolean | null {
   return null;
 }
 
-export function TelemetryEngineeringView({
+export function TelemetryEngineeringView({ asOfMonth, setAsOfMonth,
   selectedTag,
   equipment,
   theme,
   onSelectTag,
   onOpenPid,
 }: TelemetryEngineeringViewProps) {
-  const [asOfMonth, setAsOfMonth] = useState<string>("T-0");
-  const [selectedAssetTag, setSelectedAssetTag] = useState<string>(selectedTag || "R-5102");
+  const selectedAssetTag = selectedTag;
   const [workType, setWorkType] = useState<string>("");
 
   const [iowData, setIowData] = useState<TelemetryIowResponse | null>(null);
@@ -81,18 +82,7 @@ export function TelemetryEngineeringView({
   const [changesEnvelope, setChangesEnvelope] = useState<TriState>("");
   const [tempRepairExt, setTempRepairExt] = useState<TriState>("");
 
-  function handleSelectAsset(nextTag: string) {
-    if (nextTag !== selectedAssetTag) {
-      setSelectedAssetTag(nextTag);
-      setReplacementInKind("");
-      setChangesMetallurgy("");
-      setModifiesPsv("");
-      setChangesEnvelope("");
-      setTempRepairExt("");
-      setAssessmentState(null);
-    }
-    onSelectTag(nextTag);
-  }
+  const handleSelectAsset = onSelectTag;
 
   useEffect(() => {
     let active = true;

@@ -1,3 +1,4 @@
+import { scopeTag, usePlannerLocation } from "./plannerLocation";
 import React, { useCallback, useEffect, useState } from "react";
 import { TOKEN_KEY, ACT_AS_OPTIONS, getSavedActAs, setSavedActAs, twinApi } from "./api";
 import { BaselineKpisView } from "./components/BaselineKpisView";
@@ -51,7 +52,6 @@ import type {
   ValuePanelData,
 } from "./types";
 
-const DEFAULT_EXERCISE_ID = "EX-DEMO";
 
 const DEMO_ACCOUNTS = [
   { email: "j.planner@demo.local", label: "J. Planner (Planner)" },
@@ -75,19 +75,22 @@ const VIEW_TIPS: Record<TwinView, string> = {
 };
 
 export default function App() {
+  const routing = usePlannerLocation();
+  return <Workspace key={routing.location.exercise} {...routing} />;
+}
+
+function Workspace({ location, navigate }: ReturnType<typeof usePlannerLocation>) {
   const [theme, toggleTheme] = useSuiteTheme();
   const [exercises, setExercises] = useState<ExerciseSummary[]>([]);
-  const [exerciseId, setExerciseId] = useState<string>(() => {
-    const params = new URLSearchParams(window.location.search);
-    const fromUrl = params.get("exercise");
-    if (fromUrl) return fromUrl;
-    try {
-      return window.localStorage.getItem("tar5a_active_exercise_id") || DEFAULT_EXERCISE_ID;
-    } catch {
-      return DEFAULT_EXERCISE_ID;
-    }
-  });
-  const [view, setView] = useState<TwinView>("plot");
+  const { exercise: exerciseId, tag: selectedTag, request: selectedRequestId, sheet: activeSheet,
+          layer: plotLayer, view, month: asOfMonth } = location;
+  const setExerciseId = (exercise: string, replace = false) => navigate({
+    exercise, view: "plot", request: "", cuts: null, scenario: "hold", panel: "scope",
+  }, replace);
+  const setView = (view: TwinView) => navigate({ view });
+  const setPlotLayer = (layer: PlotLayer) => navigate({ layer });
+  const setAsOfMonth = (month: string) => navigate({ month });
+  const setActiveSheet = (sheet: string) => navigate({ sheet });
   const [plotPlan, setPlotPlan] = useState<PlotPlanData | null>(null);
   const [equipment, setEquipment] = useState<EquipmentDetail[]>([]);
   const [activeTags, setActiveTags] = useState<ActiveTagOption[]>([]);
@@ -111,12 +114,8 @@ export default function App() {
   const [forceExcludeIds, setForceExcludeIds] = useState<string[]>([]);
 
   // Shared cross-view selection and highlights
-  const [plotLayer, setPlotLayer] = useState<PlotLayer>("match_status");
-  const [selectedTag, setSelectedTag] = useState<string>("E-5101B");
   const [highlightedTags, setHighlightedTags] = useState<string[]>([]);
-  const [activeSheet, setActiveSheet] = useState<string>("510-PID-002");
   const [activeEnvelopeId, setActiveEnvelopeId] = useState<string | null>("ENV-510-02");
-  const [selectedRequestId, setSelectedRequestId] = useState<string>("WR-5A-0147");
   const [docsOpen, setDocsOpen] = useState<boolean>(false);
   const [docsInitTag, setDocsInitTag] = useState<string>("");
   const [docsInitReqId, setDocsInitReqId] = useState<string>("");
@@ -149,6 +148,7 @@ export default function App() {
   const [authMember, setAuthMember] = useState<AuthMember | null>(null);
   const [actAsValue, setActAsValue] = useState<string>(() => getSavedActAs());
   const [guideOpen, setGuideOpen] = useState<boolean>(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [showTips, setShowTips] = useState<boolean>(false);
   const [loginModalOpen, setLoginModalOpen] = useState<boolean>(false);
   const [loginEmail, setLoginEmail] = useState<string>("j.planner@demo.local");
@@ -157,24 +157,25 @@ export default function App() {
   const [syncing, setSyncing] = useState<boolean>(false);
   const [bootError, setBootError] = useState<string | null>(null);
 
-  const persistExerciseSelection = useCallback((nextId: string) => {
-    try {
-      window.localStorage.setItem("tar5a_active_exercise_id", nextId);
-    } catch {
-      // ignore storage errors
-    }
-    try {
-      const url = new URL(window.location.href);
-      if (nextId && nextId !== DEFAULT_EXERCISE_ID) {
-        url.searchParams.set("exercise", nextId);
-      } else {
-        url.searchParams.delete("exercise");
-      }
-      window.history.replaceState({}, "", url.toString());
-    } catch {
-      // ignore history errors
-    }
-  }, []);
+  function setSelectedRequestId(request: string) {
+    const item = scopeItems.find((r) => r.request_id === request);
+    const tag = item && scopeTag(item);
+    navigate({ request, ...(tag ? { tag } : {}) });
+  }
+
+  function setSelectedTag(tag: string) {
+    if (tag === selectedTag) return;
+    const matches = scopeItems.filter((r) => scopeTag(r) === tag);
+    const focus = matches.find((r) => r.request_id === "WR-5A-0147" || r.request_id === "WR-5A-0171");
+    navigate({ tag, request: (focus ?? matches[0])?.request_id ?? "" });
+  }
+
+  // Old links contain just a request. Resolve its asset from the loaded exercise.
+  useEffect(() => {
+    const item = scopeItems.find((r) => r.request_id === selectedRequestId);
+    const tag = item && scopeTag(item);
+    if (tag && tag !== selectedTag) navigate({ tag }, true);
+  }, [scopeItems, selectedRequestId, selectedTag, navigate]);
 
   const refreshScopeData = useCallback(
     async (targetBudget: number, targetExerciseId: string) => {
@@ -206,13 +207,6 @@ export default function App() {
 
   // Initial load of shared read-only plant graph + exercise list + handle deep-link ?request=WR-5A-0147
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const reqParam = params.get("request");
-    if (reqParam) {
-      setSelectedRequestId(reqParam);
-      setView("trace");
-    }
-
     let cancelled = false;
     (async () => {
       try {
@@ -231,10 +225,7 @@ export default function App() {
         setDemoOpenAccess(Boolean(modeInfo.demo_open_access));
         setExercises(exList);
         if (exList.length > 0 && !exList.some((e) => e.id === exerciseId)) {
-          setExerciseId(exList[0].id);
-          persistExerciseSelection(exList[0].id);
-        } else {
-          persistExerciseSelection(exerciseId);
+          setExerciseId(exList[0].id, true);
         }
         setPlotPlan(pp);
         setEquipment(eq);
@@ -555,7 +546,7 @@ export default function App() {
     : null;
 
   return (
-    <div className="twin-shell">
+    <div className="twin-shell" data-tools={toolsOpen}>
       <a className="skip-link" href="#twin-main">
         Skip to workspace
       </a>
@@ -588,7 +579,6 @@ export default function App() {
               onChange={(e) => {
                 const next = e.target.value;
                 setExerciseId(next);
-                persistExerciseSelection(next);
                 setExploreResult(null);
                 setHighlightedTags([]);
                 setBootError(null);
@@ -596,7 +586,7 @@ export default function App() {
             >
               {exercises.map((ex) => (
                 <option key={ex.id} value={ex.id}>
-                  {ex.id === "EX-DEMO" ? "TAR-5A-2028 Live" : ex.name || ex.id}
+                  {ex.id === "EX-DEMO" ? "TAR-5A-2028" : ex.name || ex.id}
                 </option>
               ))}
             </select>
@@ -604,6 +594,9 @@ export default function App() {
             <span className="brand-sub">{activeExMeta?.id ?? exerciseId}</span>
           )}
         </div>
+
+        <button type="button" className="tool-switch" aria-expanded={toolsOpen} aria-controls="auxiliary explore-head"
+          onClick={() => setToolsOpen(!toolsOpen)}>Tools {toolsOpen ? "−" : "+"}</button>
 
         <nav className="rail-nav" role="tablist" aria-label="Digital twin views">
           {navGroups.map((grp) => (
@@ -637,7 +630,7 @@ export default function App() {
           ))}
         </nav>
 
-        <div className="rail-footer">
+        <div className="rail-footer" id="auxiliary">
           <button
             type="button"
             className="rail-util-btn"
@@ -654,20 +647,17 @@ export default function App() {
             className="rail-util-btn"
             onClick={() => setGuideOpen(true)}
           >
-            ? Guide
+            Guide
           </button>
           <a className="rail-util-link" href={`/impactweb/?exercise=${encodeURIComponent(exerciseId)}`}>
-            IMPACT Web -&gt;
-          </a>
-          <a className="rail-util-link" href="/">
-            Home -&gt;
+            IMPACT Web ↗
           </a>
         </div>
       </aside>
 
       <div className="twin-stage">
         <header className="twin-topbar">
-          <div className="twin-topbar-left">
+          <div className="twin-topbar-left" id="explore-head">
             <ExploreBar
               query={exploreQuery}
               onQueryChange={setExploreQuery}
@@ -806,7 +796,12 @@ export default function App() {
         )}
         {view === "plot" && (
           <PlotPlanView
-            key={authMember?.user_id ?? "guest"}
+            key={`${authMember?.user_id ?? "guest"}:${actAsValue}`}
+            location={location}
+            navigate={navigate}
+            signedIn={Boolean(authMember || demoOpenAccess)}
+            onSignIn={() => setLoginModalOpen(true)}
+            onSelectRequest={setSelectedRequestId}
             exerciseId={exerciseId}
             plotPlan={plotPlan}
             equipment={equipment}
@@ -876,6 +871,9 @@ export default function App() {
         {view === "telemetry" && (
           <React.Suspense fallback={<div className="surface-panel">Loading OT telemetry and engineering checks...</div>}>
             <TelemetryEngineeringView
+              key={selectedTag}
+              asOfMonth={asOfMonth}
+              setAsOfMonth={setAsOfMonth}
               selectedTag={selectedTag}
               equipment={equipment}
               theme={theme}
@@ -893,6 +891,12 @@ export default function App() {
         {view === "jobpacks" && (
           <React.Suspense fallback={<div className="surface-panel">Loading job packs, ERP readiness, and discovery risk...</div>}>
             <JobPacksRiskView
+              key={selectedTag}
+              onOpenPid={(sheet) => navigate({ view: "pid", sheet })}
+              asOfMonth={asOfMonth}
+              setAsOfMonth={setAsOfMonth}
+              selectedTag={selectedTag}
+              shift={location.shift}
               exerciseId={exerciseId}
               token={token}
               theme={theme}
@@ -904,6 +908,8 @@ export default function App() {
         {view === "execution" && (
           <React.Suspense fallback={<div className="surface-panel">Loading execution schedule, SIMOPS, and lifecycle ledgers...</div>}>
             <ExecutionLedgersView
+              asOfMonth={asOfMonth}
+              setAsOfMonth={setAsOfMonth}
               exerciseId={exerciseId}
               token={token}
               theme={theme}
@@ -998,6 +1004,9 @@ export default function App() {
 
         {view === "review" && (
           <MatchReviewView
+            onReturn={() => setView("plot")}
+            selectedId={selectedRequestId}
+            setSelectedId={setSelectedRequestId}
             exerciseId={exerciseId}
             summary={matchingSummary}
             queue={reviewQueue}

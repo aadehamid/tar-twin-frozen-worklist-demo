@@ -520,6 +520,11 @@ def create_app(
             scope_items=scope_items,
         )
 
+    @api.get("/api/v1/plant/observations")
+    def planning_dates() -> list[dict]:
+        """The public exercise clock uses the same PPC dates as evidence filters."""
+        return [{"label": month, "at": ot_client.cutoff(month)[0]} for month in VALID_MONTH_LABELS]
+
     @api.get("/api/v1/plant/temporary-repairs", dependencies=live_check)
     def get_temporary_repairs(exercise_id: str = Query(default="EX-DEMO"), q: str = Query(default=""),
                               as_of_month: str = Query("T-0", pattern=MONTH_PATTERN)) -> list[dict]:

@@ -449,6 +449,7 @@ export interface KnockOnWarning {
 }
 
 export interface SupportingDocumentItem {
+  delivered_at?: string;
   id: string;
   filename: string;
   title: string;
@@ -637,6 +638,8 @@ export interface GraphExplainResponse {
 }
 
 export interface TemporaryRepairRecord {
+  parent_equipment?: string;
+  source_document?: string;
   repair_id: string;
   tag: string;
   area: string;
@@ -660,6 +663,7 @@ export interface AssetContextResponse {
   operating_temp_c?: number;
   provenance: string;
   prior_tar_history: {
+    actual_id?: string;
     tar_event: string;
     work_summary: string;
     estimated_hours: number;
@@ -1362,6 +1366,7 @@ export interface ContractorReviewEntry {
 }
 
 export interface WorkPackageRecord {
+  planning_basis: import("./decisionData").PlanningBasis | null;
   package_id: string;
   equipment_tag: string;
   equipment_class: string;
@@ -1491,6 +1496,11 @@ export interface DiscoveryRiskResponse {
 }
 
 export interface ScheduleSimopsResponse {
+  shift_reviews: import("./decisionData").ShiftReview[];
+  window_start_utc: string | null;
+  window_end_utc: string | null;
+  shift_hours: number | null;
+  permits: { activity_id: string; permit_id: string; permit_type: string; status: string; issuer_role: string }[];
   unit_id: string;
   as_of_month: string;
   schedule_available: boolean;
@@ -1516,6 +1526,7 @@ export interface ScheduleSimopsResponse {
   };
   activities: {
     activity_id: string;
+    equipment_tags: string[];
     name: string;
     area: string;
     primary_craft: string;

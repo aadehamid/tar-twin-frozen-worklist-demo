@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { twinApi } from "../api";
 import type { DiscoveryCaseRecord, DiscoveryRiskResponse, JobPacksResponse, WorkPackageRecord } from "../types";
+import { OrderSources } from "./OrderSources";
+import { useRead } from "../decisionData";
 import { PlotlyChart } from "./PlotlyChart";
 
 interface JobPacksRiskViewProps {
+  onOpenPid: (sheet: string) => void;
+  selectedTag: string;
+  shift: number;
+  asOfMonth: string;
+  setAsOfMonth: (month: string) => void;
   exerciseId: string;
   token: string | null;
   theme: "light" | "dark";
@@ -18,8 +25,7 @@ function fmtUsd(val: number): string {
   return `$${Math.round(val).toLocaleString("en-US")}`;
 }
 
-export function JobPacksRiskView({ exerciseId, token, theme, onSelectTag }: JobPacksRiskViewProps) {
-  const [asOfMonth, setAsOfMonth] = useState<string>("T-0");
+export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedTag, shift, exerciseId, token, theme, onSelectTag }: JobPacksRiskViewProps) {
   const [jobPacksState, setJobPacksState] = useState<{ key: string; data: JobPacksResponse } | null>(null);
   const [riskState, setRiskState] = useState<{ key: string; data: DiscoveryRiskResponse } | null>(null);
   const [execCasesState, setExecCasesState] = useState<{ key: string; cases: DiscoveryCaseRecord[] } | null>(null);
@@ -27,15 +33,14 @@ export function JobPacksRiskView({ exerciseId, token, theme, onSelectTag }: JobP
   const [error, setError] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
 
-  const [selectedPkgId, setSelectedPkgId] = useState<string>("WP-5A-E5101B");
   const [contractorId, setContractorId] = useState<string>("");
   const [contractorAction, setContractorAction] = useState<"comment" | "acknowledge_revision" | "flag_field_constraint">(
     "flag_field_constraint",
   );
   const [contractorNote, setContractorNote] = useState<string>("");
 
-  const [caseTag, setCaseTag] = useState<string>("E-5101B");
-  const [caseShift, setCaseShift] = useState<number>(21);
+  const [caseTag, setCaseTag] = useState<string>(selectedTag);
+  const [caseShift, setCaseShift] = useState<number>(shift);
   const [caseApiPart, setCaseApiPart] = useState<string>("API 579-1 Part 5 (Local Metal Loss)");
   const [caseKitCode, setCaseKitCode] = useState<string>("REFA-U5A-MAT-012");
   const [caseHours, setCaseHours] = useState<number>(140);
@@ -90,8 +95,11 @@ export function JobPacksRiskView({ exerciseId, token, theme, onSelectTag }: JobP
 
   const selectedPkg: WorkPackageRecord | null = useMemo(() => {
     if (!syncedJobPacks) return null;
-    return syncedJobPacks.packages.find((p) => p.package_id === selectedPkgId) || syncedJobPacks.packages[0] || null;
-  }, [syncedJobPacks, selectedPkgId]);
+    return syncedJobPacks.packages.find((p) => p.equipment_tag === selectedTag) ?? null;
+  }, [syncedJobPacks, selectedTag]);
+
+  const permitPlan = useRead(selectedPkg?.planning_basis?.assignments ? reqKey : null,
+    () => twinApi.scheduleSimops(asOfMonth, exerciseId, token));
 
   useEffect(() => {
     if (selectedPkg && selectedPkg.eligible_contractors.length > 0) {
@@ -537,13 +545,13 @@ export function JobPacksRiskView({ exerciseId, token, theme, onSelectTag }: JobP
                       <tr
                         key={pkg.package_id}
                         className={selectedPkg?.package_id === pkg.package_id ? "is-selected-row" : ""}
-                        onClick={() => {
-                          setSelectedPkgId(pkg.package_id);
-                          onSelectTag(pkg.equipment_tag);
-                        }}
+                        onClick={() => onSelectTag(pkg.equipment_tag)}
                       >
                         <td>
-                          <strong>{pkg.package_id}</strong>
+                          <button type="button" className="link" onClick={(e) => {
+                            e.stopPropagation();
+                            onSelectTag(pkg.equipment_tag);
+                          }}>{pkg.package_id}</button>
                         </td>
                         <td>{pkg.equipment_tag}</td>
                         <td className="tabular-nums">
@@ -571,6 +579,7 @@ export function JobPacksRiskView({ exerciseId, token, theme, onSelectTag }: JobP
             </div>
           </div>
 
+          {!selectedPkg && <p className="notice">No work pack for {selectedTag} at {asOfMonth}. Select a row to inspect a different asset.</p>}
           {selectedPkg && (
             <div className="wave-a-split-grid">
               <div className="wave-a-panel">
@@ -641,6 +650,8 @@ export function JobPacksRiskView({ exerciseId, token, theme, onSelectTag }: JobP
                 <p className="wave-a-footnote">
                   Contractors assigned to area {selectedPkg.area} may comment, acknowledge an active revision, or flag field constraints. Scope and safety approvals remain restricted to site authorities.
                 </p>
+                {selectedPkg.planning_basis && <OrderSources basis={selectedPkg.planning_basis}
+                  schedule={permitPlan.data} onOpenPid={onOpenPid} />}
                 <form className="wave-b-form" onSubmit={handleSubmitContractorReview}>
                   <div className="wave-a-moc-grid">
                     <label className="wave-a-field">

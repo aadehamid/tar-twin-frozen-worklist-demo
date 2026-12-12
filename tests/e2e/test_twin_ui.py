@@ -177,6 +177,18 @@ def test_twin_all_frontend_interactions(tmp_path: Path):
             page.get_by_text("Accepted match for ", exact=False).wait_for(timeout=10_000)
             after_rate = page.locator("[data-testid='match-rate-value']").text_content()
             assert after_rate != before_rate, f"Expected match rate to change after accept: {before_rate} -> {after_rate}"
+            # A planner who just confirmed 0147 must see the affected revision,
+            # without an unrelated request silently taking its place.
+            page.get_by_role("button", name="Return to WR-5A-0147 on the map").click()
+            panel = page.get_by_role("region", name="Equipment decision")
+            page.get_by_role("tab", name="Work pack", exact=True).click()
+            panel.get_by_text("The scope changed after issue.", exact=False).wait_for(timeout=10_000)
+            assert panel.get_by_label("Work request", exact=True).input_value() == "WR-5A-0147"
+            assert "The planning approval covers WP-5A-E5101B-REV1 only" in panel.inner_text()
+            page.get_by_role("tab", name="Review", exact=False).click()
+            assert not page.get_by_role("button", name="Accept proposed tag").count()
+            page.get_by_role("button", name="Review next request").click()
+            page.get_by_role("heading", name="WR-5A-", exact=False).wait_for(timeout=10_000)
 
             # 6. Matching lab: step-through (Code vs AI colors) + 3-mode comparison table
             page.get_by_role("tab", name="Matching lab").click()
@@ -405,6 +417,132 @@ def test_hidden_repair_register_has_no_count(tmp_path, monkeypatch):
             assert "(0)" not in heading.text_content()
             assert not page.get_by_text("No temporary repairs match", exact=False).count()
             assert page.locator("svg[aria-label='Unit 5A 2D plot plan']").is_visible()
+            browser.close()
+    finally:
+        for server in servers:
+            server.should_exit = True
+        for thread in threads:
+            thread.join(timeout=5)
+
+
+@pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Built Twin frontend not present")
+def test_map_decisions_and_url_restore_the_same_work(tmp_path, monkeypatch):
+    from playwright.sync_api import expect, sync_playwright
+    from urllib.parse import parse_qs, urlsplit
+
+    monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
+    servers, threads, _, twin = _start_servers(tmp_path)
+    errors = []
+    try:
+        with sync_playwright() as pw:
+            browser = _launch_chromium(pw)
+            page = browser.new_page(viewport={"width": 1440, "height": 900})
+            page.on("pageerror", lambda err: errors.append(str(err)))
+            page.goto(twin, wait_until="networkidle")
+
+            def tab(name):
+                page.get_by_role("tab", name=name, exact=True).click()
+
+            def query():
+                return {k: v[0] for k, v in parse_qs(urlsplit(page.url).query).items()}
+
+            panel = page.get_by_role("region", name="Equipment decision")
+            comparison = page.get_by_role("region", name="Scope comparison")
+            expect(panel).to_contain_text("WR-5A-0171")
+            expect(panel).to_contain_text("Explicit decision")
+            report = panel.get_by_role("link", name="Exchanger report, page 3")
+            href = report.evaluate("(link) => link.href")
+            assert href.endswith("report-e5101-exchanger-fouling-ep.pdf#page=3")
+            assert page.request.get(href).body().startswith(b"%PDF")
+            expect(comparison).to_contain_text("4,932")
+            expect(comparison).to_contain_text("+180")
+            panel.get_by_text("What counts as value?", exact=True).click()
+            expect(panel).to_contain_text("No finance approval")
+            expect(panel).to_contain_text("No comparable actuals")
+            panel.get_by_text("Why this outage?", exact=True).click()
+            expect(panel.get_by_role("link", name="Readiness brief, page 1")).to_be_visible()
+            expect(panel.get_by_role("link", name="Catalyst memo, page 1")).to_be_visible()
+            expect(panel).to_contain_text("unvalidated")
+            expect(panel).to_contain_text("1,979,059")
+            panel.get_by_text("Shared setups", exact=False).first.click()
+            expect(panel).to_contain_text("1,270 h")
+            expect(panel).to_contain_text("1,260 h")
+            expect(panel).to_contain_text("$70,200")
+            panel.get_by_text("Practice with separate examples", exact=True).click()
+            panel.get_by_label("Remove E-5101A", exact=False).check()
+            expect(panel).to_contain_text("$4,680 still needed")
+            panel.get_by_label("Remove E-5101C", exact=False).check()
+            expect(panel).to_contain_text("$4,680 released")
+            expect(comparison).to_contain_text("4,932")
+            expect(comparison).to_contain_text("6 crafts")
+            comparison.get_by_role("button", name="Refill to budget", exact=False).click()
+            expect(comparison).to_contain_text("5,112")
+            comparison.get_by_text("Choose cuts", exact=False).first.click()
+            comparison.get_by_role("checkbox", name="WR-5A-0171", exact=False).uncheck()
+            expect(comparison).to_contain_text("3,744")
+            comparison.get_by_role("button", name="All five").click()
+            expect(comparison).to_contain_text("4,932")
+
+            tab("Shift")
+            expect(panel).to_contain_text("ACT-5A-150")
+            expect(panel).to_contain_text("ACT-5A-140")
+            expect(panel).to_contain_text("Process Safety Lead")
+            panel.get_by_role("button", name="Next shift").click()
+            expect(panel).to_contain_text("Shift 25")
+            panel.get_by_text("Handover to shift 26", exact=True).click()
+            expect(panel).to_contain_text("19–30")
+            expect(panel).to_contain_text("20–32")
+            expect(panel).to_contain_text("No field report")
+            expect(panel.locator("[data-active-overlaps]")).not_to_contain_text("ACT-5A-150")
+            expect(panel.locator("[data-active-overlaps]")).to_contain_text("ACT-5A-140")
+            panel.get_by_label("Review shift").select_option("29")
+            expect(panel).to_contain_text("Review window ended")
+            panel.get_by_label("Review shift").select_option("25")
+            page.locator(".plot-svg [data-tag='E-5101B']").click()
+            tab("Work pack")
+            expect(panel).to_contain_text("WR-5A-0147")
+            expect(panel).to_contain_text("May 17")
+            expect(panel).to_contain_text("May 14")
+            panel.get_by_text("Hold points and sources", exact=True).click()
+            expect(panel).to_contain_text("510-PID-002 rev 1")
+            expect(panel).to_contain_text("PPC-5A-EX-014 rev 2")
+            expect(panel).to_contain_text("TR-510-02")
+            expect(panel).to_contain_text("ACT-5A-140")
+            expect(panel).to_contain_text("PTW-5A-001")
+            expect(panel).to_contain_text("ACT-2025-04")
+            expect(panel).to_contain_text("IRIS")
+            expect(panel).to_contain_text("S20")
+            expect(panel).to_contain_text("Lead Inspection Engineer")
+            assert query().items() >= dict(exercise="EX-DEMO", tag="E-5101B", request="WR-5A-0147",
+                                           month="T-0", shift="25", panel="pack").items()
+            page.reload()
+            expect(panel).to_contain_text("May 17")
+            date = page.get_by_label("Evidence date", exact=True)
+            date.select_option("T-3")
+            expect(panel).to_contain_text("No issued work pack")
+            expect(panel).not_to_contain_text("May 17")
+            tab("Shift")
+            expect(panel).to_contain_text("No schedule published")
+            expect(panel).not_to_contain_text("ACT-5A-140")
+            page.go_back()
+            expect(panel).to_contain_text("No issued work pack")
+            page.go_back()
+            expect(panel).to_contain_text("May 17")
+            assert query()["shift"] == "25"
+            page.go_forward()
+            expect(date).to_have_value("T-3")
+            page.locator(".plot-svg [data-tag='C-5101']").click()
+            tab("Job Packs & Risk")
+            expect(page.get_by_label("Wave B cutoff month")).to_have_value("T-3")
+            assert query()["tag"] == "C-5101"
+            tab("Plot plan")
+            expect(date).to_have_value("T-3")
+            expect(panel.get_by_role("heading", name="C-5101", exact=True)).to_be_visible()
+            page.goto(twin + "/?request=WR-5A-0147", wait_until="networkidle")
+            expect(page.get_by_role("heading", name="Mapping trace")).to_be_visible()
+            page.get_by_role("tab", name="Review").click()
+            expect(page.get_by_role("heading", name="WR-5A-0147", exact=False)).to_be_visible()
+            assert not errors
             browser.close()
     finally:
         for server in servers:

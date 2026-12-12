@@ -267,13 +267,13 @@ export const twinApi = {
     apiFetch<EquipmentImpactResponse>(
       `/api/v1/plant/equipment/${encodeURIComponent(tag)}/impact?exercise_id=${encodeURIComponent(exerciseId)}`
     ),
-  equipmentContext: (tag: string, exerciseId = "EX-DEMO") =>
+  equipmentContext: (tag: string, exerciseId = "EX-DEMO", month = "T-0") =>
     apiFetch<AssetContextResponse>(
-      `/api/v1/plant/equipment/${encodeURIComponent(tag)}/context?exercise_id=${encodeURIComponent(exerciseId)}`
+      `/api/v1/plant/equipment/${encodeURIComponent(tag)}/context?exercise_id=${encodeURIComponent(exerciseId)}&as_of_month=${encodeURIComponent(month)}`
     ),
-  temporaryRepairs: (exerciseId = "EX-DEMO", q = "") =>
+  temporaryRepairs: (exerciseId = "EX-DEMO", q = "", month = "T-0") =>
     apiFetch<TemporaryRepairRecord[]>(
-      `/api/v1/plant/temporary-repairs?exercise_id=${encodeURIComponent(exerciseId)}&q=${encodeURIComponent(q)}`
+      `/api/v1/plant/temporary-repairs?exercise_id=${encodeURIComponent(exerciseId)}&q=${encodeURIComponent(q)}&as_of_month=${encodeURIComponent(month)}`
     ),
   debrief: (exerciseId = "EX-DEMO") =>
     apiFetch<DebriefReport>(`/api/v1/debrief?exercise_id=${encodeURIComponent(exerciseId)}`),
