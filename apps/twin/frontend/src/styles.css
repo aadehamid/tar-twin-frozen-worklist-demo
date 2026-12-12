@@ -964,47 +964,6 @@ input.explore-input {
   user-select: none;
 }
 
-.lookback-accordion {
-  padding: 0;
-  overflow: hidden;
-}
-
-.lookback-summary {
-  display: flex;
-  align-items: baseline;
-  gap: 0.35rem 0.75rem;
-  padding: 0.85rem 1rem;
-  cursor: pointer;
-  list-style: none;
-  flex-wrap: wrap;
-}
-
-.lookback-heading {
-  margin: 0;
-  font-size: var(--text-md);
-}
-
-.lookback-subtitle {
-  font-size: var(--text-xs);
-  color: var(--ink-secondary);
-}
-
-.lookback-summary::-webkit-details-marker {
-  display: none;
-}
-
-.lookback-chevron {
-  margin-left: auto;
-  font-size: var(--text-xs);
-  color: var(--ink-muted);
-  white-space: nowrap;
-}
-
-.lookback-body {
-  padding: 0.25rem 1rem 1rem;
-  border-top: 1px solid var(--border-subtle);
-}
-
 .plot-svg:active {
   cursor: grabbing;
 }

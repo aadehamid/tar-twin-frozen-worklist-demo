@@ -90,7 +90,7 @@ export function ScopeChoices({ location: loc, navigate, reads, scopeItems }: Dec
     <div className="other-options">
       {(["protect", "mandatory"] as const).map((v) =>
         <button type="button" key={v} aria-pressed={v === loc.scenario} onClick={() => set(v)}>{titles[v]}</button>)}
-      <span>{usd(Math.abs(basis.budget_usd - option.cost_usd))} {option.within_budget ? "left" : "over"} · vs. original</span>
+      <span>{usd(Math.abs(basis.budget_usd - option.cost_usd))} {option.within_budget ? "under" : "over"} budget</span>
     </div>
   </section>;
 }
@@ -134,19 +134,31 @@ function Value({ option, title }: { option: Option; title: string }) {
   </details>;
 }
 
-function Repairs({ data, option, ...props }: DecisionProps & { data: Comparison; option?: Option }) {
+export function RepairRegister({ reads, location: loc, onSelectRequest, onSelectTag }: DecisionProps) {
+  const [search, setSearch] = useState("");
+  const data = reads.comparison.data;
+  if (!data?.basis) return <p className="lookback-heading subtle">
+    {reads.comparison.loading ? "Reading the repair register…" : "Register unavailable for this role or date."}</p>;
+  const option = data.cases[loc.scenario];
   const open = data.repairs.filter((r) => !r.closed);
-  if (!open.length) return null;
-  return <details>
-    <summary>Open repairs <span>{open.length} open</span></summary>
-    <p>Keeping the request carries the obligation forward. The repair stays open until closure is recorded.</p>
-    {open.map((r) => <div className="entry" key={r.repair_id}>
-      <strong>{r.repair_id} · {r.equipment_tag}</strong>
+  const q = search.trim().toLowerCase();
+  const shown = open.filter((r) => [r.tag, r.equipment_tag, r.request_id, r.repair_id, r.repair_type, r.summary]
+    .join(" ").toLowerCase().includes(q));
+  return <details className="repair-register">
+    <summary className="lookback-heading">Open repairs <span>{open.length} open</span></summary>
+    <p>Keeping a request carries the obligation forward. It stays open until closure is recorded.</p>
+    <input type="search" aria-label="Search temporary repairs" placeholder="Search by repair, tag or request"
+      value={search} onChange={(event) => setSearch(event.target.value)} />
+    {!shown.length && <p>No open repairs match this search.</p>}
+    {shown.map((r) => <div className="entry" key={r.repair_id}>
+      <strong>{r.repair_id} · {r.tag}</strong>
       {option && <span className={option.outside_repairs.includes(r.repair_id) ? "attention" : "subtle"}>
-        {option.outside_repairs.includes(r.repair_id) ? "Outside preview" : "Included"}</span>}
+        {option.outside_repairs.includes(r.repair_id) ? "Outside preview" : "Included in preview"}</span>}
       <p>{r.repair_type}. {r.summary}</p>
-      {option ? <Requests ids={[r.request_id]} onPick={props.onSelectRequest} /> : <p>{r.request_id}</p>}
-      {r.source_document && <Source reads={props.reads} id={r.source_document} page={r.page} name="Repair register" />}
+      <p className="subtle">Installed {r.installed_date ?? "date unknown"} · {r.equipment_tag}</p>
+      {option ? <Requests ids={[r.request_id]} onPick={onSelectRequest} />
+        : <button className="text-link" type="button" onClick={() => onSelectTag(r.equipment_tag)}>{r.equipment_tag} · {r.request_id}</button>}
+      {r.source_document && <Source reads={reads} id={r.source_document} page={r.page} name="Repair register" />}
     </div>)}
   </details>;
 }
@@ -247,7 +259,6 @@ export function ScopeBrief(props: DecisionProps & { item?: ScopeItem }) {
       <Capacity option={option} basis={basis} />
       <Value option={option} title={titles[loc.scenario]} />
     </>}
-    <Repairs data={data} option={option} {...props} />
     {option && <SharedWork data={data} option={option} {...props} />}
     {data.drills && <PracticeCases key={data.drills.record_id} drills={data.drills} />}
   </>;

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { DecisionData } from "../decisionData";
 import type { Navigate, Panel } from "../plannerLocation";
 import type { EquipmentDetail, ScopeItem } from "../types";
-import { ScopeBrief, ScopeChoices } from "./ScopeDecision";
+import { RepairRegister, ScopeBrief, ScopeChoices } from "./ScopeDecision";
 import { PackBrief, PackSummary, ShiftBrief, ShiftSummary } from "./FieldDecision";
 import { day, number, Source, type DecisionProps } from "./decisionParts";
 
@@ -26,7 +26,7 @@ export function MeetingHeader({ location: loc, reads, equipment, onSelectTag, na
     </div>
     <div className="selection-controls">
       <label>Equipment
-        <select value={loc.tag} onChange={(e) => onSelectTag(e.target.value)}>
+        <select aria-label="Equipment" value={loc.tag} onChange={(e) => onSelectTag(e.target.value)}>
           {!equipment.some((a) => a.tag === loc.tag) && <option value={loc.tag}>Select equipment</option>}
           {[...equipment].sort((a,b) => a.tag.localeCompare(b.tag)).map((e) => <option key={e.tag} value={e.tag}>{e.tag}</option>)}
         </select>
@@ -63,25 +63,32 @@ export function PlanningStrip(props: DecisionProps) {
 const tabs: { id: Panel; title: string }[] = [
   { id: "scope", title: "Scope" }, { id: "shift", title: "Shift" }, { id: "pack", title: "Work pack" },
 ];
-function DecisionTabs({ panel, navigate }: { panel: Panel; navigate: Navigate }) {
+export function DecisionTabs({ panel, navigate }: { panel: Panel; navigate: Navigate }) {
+  function select(next: Panel) {
+    navigate({ panel: next });
+    if (window.matchMedia("(max-width: 850px)").matches) {
+      requestAnimationFrame(() => document.querySelector(".planning-left > .plan-strip")?.scrollIntoView({ block: "nearest" }));
+    }
+  }
   return <div className="decision-tabs" role="tablist" aria-label="Equipment views">
     {tabs.map(({ id, title }, index) => <button
       key={id} type="button" role="tab" id={`panel-${id}`} aria-controls="decision-body"
       aria-selected={panel === id} tabIndex={panel === id ? 0 : -1}
-      onClick={() => navigate({ panel: id })}
+      onClick={() => select(id)}
       onKeyDown={(event) => {
         const count = tabs.length;
         const next = { ArrowLeft: (index + count - 1) % count, ArrowRight: (index + 1) % count,
           Home: 0, End: count - 1 }[event.key];
         if (next === undefined) return;
         event.preventDefault();
-        navigate({ panel: tabs[next].id });
+        select(tabs[next].id);
         document.getElementById(`panel-${tabs[next].id}`)?.focus();
       }}>{title}</button>)}
   </div>;
 }
 
 type InspectorProps = DecisionProps & {
+  stacked: boolean;
   asset: EquipmentDetail | null;
   jobs: ScopeItem[];
   children: ReactNode;
@@ -138,8 +145,8 @@ export function DecisionInspector(props: InspectorProps) {
   const confirmed = jobs.filter((r) => r.match_status === "accepted").length;
   const proposed = jobs.filter((r) => r.match_status === "needs_review" && r.proposal?.tag).length;
   return <section ref={panelRef} className="equipment-decision" aria-label="Equipment decision">
-    <DecisionTabs panel={loc.panel} navigate={navigate} />
-    <div className="decision-body" id="decision-body" role="tabpanel" aria-labelledby={`panel-${loc.panel}`}>
+    {!props.stacked && <DecisionTabs panel={loc.panel} navigate={navigate} />}
+    <div className="decision-body" id="decision-body" tabIndex={-1} role="tabpanel" aria-labelledby={`panel-${loc.panel}`}>
       {!asset ? <p>Choose a mapped asset to review its work.</p> : <>
         <div className="identity">
           <div className="identity-heading"><h2>{asset.tag}</h2>
@@ -159,6 +166,7 @@ export function DecisionInspector(props: InspectorProps) {
           : loc.panel === "scope" ? <ScopeBrief {...props} item={selected} />
           : loc.panel === "shift" ? <ShiftBrief {...props} />
           : <PackBrief {...props} />}
+        {signedIn && <RepairRegister key={loc.month} {...props} />}
         <div className="record-actions">
           {current && selected && <button type="button" onClick={() => navigate({ view: "trace" })}>Trace {selected.request_id.split("-").pop()}</button>}
           <button type="button" onClick={() => props.onOpenPid(asset.sheet, asset.tag)}>P&amp;ID</button>
@@ -174,6 +182,8 @@ export function DecisionInspector(props: InspectorProps) {
         </details>}
         {signedIn && <><Calendar reads={reads} /><Premise {...props} /></>}
         {children}
+        {props.stacked && <button className="quiet-action" type="button"
+          onClick={() => document.querySelector(".meeting-head")?.scrollIntoView()}>Back to map</button>}
         {current && <button type="button" className="quiet-action" onClick={() => props.onRaise(asset.tag)}>Raise change request</button>}
       </>}
     </div>

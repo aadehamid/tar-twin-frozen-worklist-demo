@@ -42,7 +42,6 @@ import type {
   SideQuestionsSummaryResponse,
   SupportingDocumentItem,
   TelemetryIowResponse,
-  TemporaryRepairRecord,
   ValuePanelData,
   WorkPackageRecord,
 } from "./types";
@@ -270,10 +269,6 @@ export const twinApi = {
   equipmentContext: (tag: string, exerciseId = "EX-DEMO", month = "T-0", signal?: AbortSignal) =>
     apiFetch<AssetContextResponse>(
       `/api/v1/plant/equipment/${encodeURIComponent(tag)}/context?exercise_id=${encodeURIComponent(exerciseId)}&as_of_month=${encodeURIComponent(month)}`, { signal }
-    ),
-  temporaryRepairs: (exerciseId = "EX-DEMO", q = "", month = "T-0", signal?: AbortSignal) =>
-    apiFetch<TemporaryRepairRecord[]>(
-      `/api/v1/plant/temporary-repairs?exercise_id=${encodeURIComponent(exerciseId)}&q=${encodeURIComponent(q)}&as_of_month=${encodeURIComponent(month)}`, { signal }
     ),
   debrief: (exerciseId = "EX-DEMO") =>
     apiFetch<DebriefReport>(`/api/v1/debrief?exercise_id=${encodeURIComponent(exerciseId)}`),

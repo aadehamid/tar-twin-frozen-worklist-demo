@@ -15,7 +15,7 @@ import type {
 
 import { scopeTag, type Navigate, type PlannerLocation } from "../plannerLocation";
 import { shiftWindow, useDecisionData, useRead } from "../decisionData";
-import { DecisionInspector, MeetingHeader, PlanningStrip } from "./DecisionInspector";
+import { DecisionInspector, DecisionTabs, MeetingHeader, PlanningStrip } from "./DecisionInspector";
 
 interface PlotPlanViewProps {
   location: PlannerLocation;
@@ -59,7 +59,17 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
   onRaiseChangeRequest,
   onOpenDocuments,
 }) => {
+  const [stacked, setStacked] = useState(() => window.matchMedia("(max-width: 850px)").matches);
   const [focusArea, setFocusArea] = useState(() => window.matchMedia("(max-width: 620px)").matches);
+  useEffect(() => {
+    const layout = window.matchMedia("(max-width: 850px)");
+    function resize() {
+      setStacked(layout.matches);
+      setFocusArea(window.matchMedia("(max-width: 620px)").matches);
+    }
+    layout.addEventListener("change", resize);
+    return () => layout.removeEventListener("change", resize);
+  }, []);
   const focus = focusArea ? equipment.find((eq) => eq.tag === location.tag)?.area : undefined;
   const svgRef = useRef<SVGSVGElement>(null);
   const gRef = useRef<SVGGElement>(null);
@@ -69,11 +79,6 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
   const assetCtx = reads.context.data;
   const impact = useRead(month === "T-0" && selectedTag ? selectedTag : null,
     (signal) => twinApi.equipmentImpact(selectedTag, exerciseId, signal), scopeItems).data;
-  const [tempSearch, setTempSearch] = useState("");
-  const repairRows = useRead(signedIn ? month : null,
-    (signal) => twinApi.temporaryRepairs(exerciseId, "", month, signal), scopeItems);
-  const tempRepairs = !signedIn || repairRows.error ? null : repairRows.data?.filter((r) =>
-    [r.tag, r.repair_id, r.repair_type, r.summary, r.parent_equipment].join(" ").toLowerCase().includes(tempSearch.trim().toLowerCase()));
   const review = panel === "shift" && reads.schedule.data?.schedule_available
     ? shiftWindow(reads.schedule.data, shift) : null;
 
@@ -192,6 +197,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
   return (
     <div className="planning">
       <MeetingHeader {...actions} equipment={equipment} />
+      {stacked && <DecisionTabs panel={panel} navigate={navigate} />}
       <div className="planning-grid">
         <div className="planning-left">
           <PlanningStrip {...actions} />
@@ -280,11 +286,15 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
               </>}
             </div>
             <div className="zoom-tools">
-              <span className="map-caption">Schematic</span>
-              <button type="button" className="btn-subtle" onClick={() => handleZoom(1.25)}>
+              {stacked && activeEq ? <button type="button" className="text-link" onClick={() => {
+                const target = document.getElementById("decision-body");
+                target?.focus({ preventScroll: true });
+                target?.scrollIntoView({ block: "start" });
+              }}>Review {activeEq.tag}</button> : <span className="map-caption">Schematic</span>}
+              <button type="button" className="btn-subtle zoom-step" onClick={() => handleZoom(1.25)}>
                 <span aria-hidden="true">+</span><span className="sr-only">Zoom in</span>
               </button>
-              <button type="button" className="btn-subtle" onClick={() => handleZoom(0.8)}>
+              <button type="button" className="btn-subtle zoom-step" onClick={() => handleZoom(0.8)}>
                 <span aria-hidden="true">−</span><span className="sr-only">Zoom out</span>
               </button>
               <button type="button" className="btn-subtle" onClick={handleReset}>
@@ -319,7 +329,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
 
           </div>
         </div>
-        <DecisionInspector {...actions} asset={activeEq} jobs={activeJobs}
+        <DecisionInspector {...actions} stacked={stacked} asset={activeEq} jobs={activeJobs}
           onOpenPid={onOpenPid} onOpenGraph={onOpenGraph} onRaise={onRaiseChangeRequest}
           onOpenDocuments={onOpenDocuments}>
           {activeEq && (
@@ -479,79 +489,6 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
         </DecisionInspector>
       </div>
 
-      {/* Phase 7 Lookback: Collapsible Searchable Open Temporary Repairs Register */}
-      <details className="surface-panel lookback-accordion" style={{ marginTop: "1rem" }}>
-        <summary className="lookback-summary">
-          <h2 className="panel-heading lookback-heading">
-            {tempRepairs === null ? "Register unavailable" : tempRepairs === undefined
-              ? "Reading the repair register…" : `Open temporary repairs (${tempRepairs.length})`}
-          </h2>
-          <span className="lookback-subtitle">
-            {tempRepairs === null ? "Check access and the evidence date." : "2025 turnaround lookback"}
-          </span>
-          <span className="lookback-chevron" aria-hidden="true">
-            Expand / collapse
-          </span>
-        </summary>
-        {tempRepairs === null ? <p>Repair register unavailable for this role and date.</p> : <div className="lookback-body">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap", marginBottom: "0.75rem" }}>
-            <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)" }}>
-              Click any repair row to highlight its equipment tag on the 2D plot plan and inspect permanent scope coverage.
-            </div>
-            <input
-              type="search"
-              aria-label="Search temporary repairs"
-              placeholder="Filter by tag, clamp, wrap, plug..."
-              value={tempSearch}
-              onChange={(e) => setTempSearch(e.target.value)}
-              style={{ width: 240 }}
-            />
-          </div>
-          <div style={{ overflowX: "auto" }}>
-            <table className="data-table">
-            <thead>
-              <tr>
-                <th>Repair ID</th>
-                <th>Tag</th>
-                <th>Area</th>
-                <th>Repair type</th>
-                <th>Installed</th>
-                <th>Summary</th>
-                <th>TAR coverage</th>
-              </tr>
-            </thead>
-            <tbody>
-              {tempRepairs?.map((tr) => (
-                <tr
-                  key={tr.repair_id}
-                  style={{ cursor: "pointer" }}
-                  onClick={() => onSelectTag(tr.parent_equipment || tr.tag)}
-                >
-                  <td className="mono">{tr.repair_id}</td>
-                  <td className="mono"><strong>{tr.tag}</strong></td>
-                  <td className="mono">{tr.area}</td>
-                  <td>{tr.repair_type}</td>
-                  <td className="mono">{tr.installed_date ?? "Unknown"}</td>
-                  <td style={{ fontSize: "var(--text-xs)" }}>{tr.summary}</td>
-                  <td>
-                    <span className={`pill ${tr.covered ? "ok" : "warn"}`}>
-                      {tr.covered == null ? "Coverage unknown" : tr.covered ? `${tr.covered_by_request_ids?.length} WR linked` : "Uncovered"}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-              {tempRepairs?.length === 0 && (
-                <tr>
-                  <td colSpan={7} style={{ textAlign: "center", color: "var(--ink-muted)" }}>
-                    No temporary repairs match "{tempSearch}".
-                  </td>
-                </tr>
-              )}
-              </tbody>
-            </table>
-          </div>
-        </div>}
-      </details>
     </div>
   );
 };

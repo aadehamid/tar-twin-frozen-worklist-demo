@@ -408,6 +408,7 @@ def test_map_decisions_and_url_restore_the_same_work(tmp_path, monkeypatch):
             reads = []
             page.on("request", lambda req: reads.append(urlsplit(req.url).path))
             page.goto(twin, wait_until="networkidle")
+            assert "/api/v1/plant/temporary-repairs" not in reads
             assert reads.count("/api/v1/plant/plot-plan") == 1
             assert reads.count("/api/v1/cut-line/compare") == 1
             assert reads.count("/api/v1/sync") <= 1
@@ -421,6 +422,18 @@ def test_map_decisions_and_url_restore_the_same_work(tmp_path, monkeypatch):
             panel = page.get_by_role("region", name="Equipment decision")
             comparison = page.get_by_role("region", name="Scope comparison")
             expect(panel).to_contain_text("WR-5A-0171")
+            expect(panel).to_contain_text("Explicit decision")
+            expect(comparison).to_contain_text("$1,222,480 under budget")
+            repairs = panel.locator("details.repair-register")
+            repairs.locator("summary").click()
+            search = repairs.get_by_role("searchbox", name="Search temporary repairs")
+            search.fill("TR-510-03")
+            expect(repairs.locator(".entry")).to_have_count(1)
+            expect(repairs).to_contain_text("Outside preview")
+            repairs.get_by_role("button", name="WR-5A-0016").click()
+            expect(panel.get_by_role("heading", name="E-5104", exact=True)).to_be_visible()
+            expect(panel).to_contain_text("16 temporary tube plugs")
+            page.go_back()
             expect(panel).to_contain_text("Explicit decision")
             report = panel.get_by_role("link", name="Exchanger report, page 3")
             href = report.evaluate("(link) => link.href")
@@ -519,6 +532,46 @@ def test_map_decisions_and_url_restore_the_same_work(tmp_path, monkeypatch):
             expect(page.get_by_label("Select work request", exact=True)).to_have_value("")
             assert query()["request"] == "WR-5A-0999"
             assert not errors
+            browser.close()
+    finally:
+        for server in servers:
+            server.should_exit = True
+        for thread in threads:
+            thread.join(timeout=5)
+
+
+@pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Built Twin frontend not present")
+def test_phone_and_keyboard_review(tmp_path, monkeypatch):
+    from playwright.sync_api import expect, sync_playwright
+
+    monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
+    servers, threads, _, twin = _start_servers(tmp_path)
+    try:
+        with sync_playwright() as pw:
+            browser = _launch_chromium(pw)
+            page = browser.new_page(viewport={"width": 360, "height": 800}, has_touch=True)
+            page.goto(twin, wait_until="networkidle")
+            tabs = page.get_by_role("tablist", name="Equipment views")
+            expect(tabs).to_be_in_viewport()
+            expect(page.get_by_role("button", name="Whole unit", exact=True)).to_be_visible()
+            page.get_by_role("button", name="Review E-5101C", exact=True).tap()
+            panel = page.get_by_role("region", name="Equipment decision")
+            expect(panel.get_by_text("Should this inspection stay in scope?")).to_be_in_viewport()
+            tabs.get_by_role("tab", name="Scope").press("ArrowRight")
+            expect(tabs.get_by_role("tab", name="Shift")).to_be_focused()
+            expect(page.get_by_role("region", name="Shift timeline")).to_be_in_viewport()
+            page.keyboard.press("End")
+            expect(tabs.get_by_role("tab", name="Work pack")).to_be_focused()
+            page.get_by_role("button", name="Tools", exact=False).first.tap()
+            page.get_by_role("button", name="Switch to light mode").tap()
+            page.get_by_label("Equipment", exact=True).select_option("E-5101B")
+            expect(panel).to_contain_text("May 17")
+            for width in [320, 390, 768, 820, 1024, 1366]:
+                page.set_viewport_size({"width": width, "height": 850})
+                expect(tabs).to_be_visible()
+                assert page.evaluate("document.body.scrollWidth <= window.innerWidth"), width
+            expect(panel.get_by_role("heading", name="E-5101B", exact=True)).to_be_visible()
+            assert "shift=24" in page.url and "panel=pack" in page.url
             browser.close()
     finally:
         for server in servers:
