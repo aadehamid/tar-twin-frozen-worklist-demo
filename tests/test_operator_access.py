@@ -216,15 +216,18 @@ def test_sharing_checks_reject_an_exposed_guide_and_missing_login(stack, monkeyp
 
     with stack[0]() as client:
         responses = {}
+        headers = {"X-ExeDev-Email": OWNER, "X-Edge-Auth": "untrusted"} if edge else None
 
         def record(url, **kwargs):
+            if url.endswith("/auth/me"):
+                assert kwargs.get("headers") == headers
             response = client.get(url, **kwargs)
             responses[url] = response.status_code, response.text
             return responses[url]
 
         monkeypatch.setattr(smoke, "request", record)
         origin = "http://testserver"
-        smoke.check_guest_access(origin, edge=edge)
+        smoke.check_guest_access(origin, edge=edge, headers=headers)
         for route, code, body in [
             (BOOK, 200, "welcome"), (BOOK, 401, PRIVATE_MARKER), (BOOK, 404, ""),
             ("/operator", 200, "<title>Operator access</title>" + PRIVATE_MARKER),
