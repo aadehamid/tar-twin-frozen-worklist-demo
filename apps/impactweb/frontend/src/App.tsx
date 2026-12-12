@@ -954,20 +954,12 @@ export default function App() {
                     Follow these five stages from raw discipline scope intake to a locked turnaround baseline and post-freeze governance.
                   </p>
                 </div>
-                <span className="status-text status-accepted">
-                  {(() => {
-                    if (exercise?.frozen) return "Frozen baseline locked";
-                    const freezeDate = exercise?.event?.freeze_date;
-                    if (!freezeDate) return "Scope freeze open";
-                    const targetMs = Date.parse(`${freezeDate}T00:00:00Z`);
-                    if (Number.isNaN(targetMs)) return `Freeze target: ${freezeDate}`;
-                    const nowDate = new Date();
-                    const todayUtcMs = Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth(), nowDate.getUTCDate());
-                    const diffDays = Math.round((targetMs - todayUtcMs) / 86_400_000);
-                    if (diffDays > 0) return `Freeze target: ${freezeDate} (${diffDays} days)`;
-                    if (diffDays === 0) return `Freeze target: ${freezeDate} (today)`;
-                    return `Freeze target: ${freezeDate} (${Math.abs(diffDays)} days past target)`;
-                  })()}
+                <span className={exercise?.frozen ? "status-text status-accepted" : "status-text"}>
+                  {exercise?.frozen
+                    ? "Frozen baseline locked"
+                    : exercise?.event?.freeze_date && exercise.event.planned_start
+                      ? `Freeze target ${exercise.event.freeze_date} · Planned start ${exercise.event.planned_start}`
+                      : "Planning dates unavailable"}
                 </span>
               </div>
               <div className="panel-body lifecycle-grid">

@@ -1047,6 +1047,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
 
         {view === "kpis" && (
           <BaselineKpisView
+            onOpenPlanning={setView}
             baseline={baseline}
             kpis={kpis}
             valuePanel={valuePanel}

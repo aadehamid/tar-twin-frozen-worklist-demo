@@ -232,6 +232,18 @@ def test_twin_all_frontend_interactions(tmp_path: Path):
             page.get_by_text("1,979,059", exact=False).first.wait_for(timeout=10_000)
             page.screenshot(path=str(screenshot_dir / "twin-kpis-full.png"), full_page=True)
 
+            assert page.get_by_text("Awaiting baseline", exact=True).count() == 2
+            assert page.get_by_text("Possible duplicates", exact=True).is_visible()
+            assert page.get_by_text("schema_slot_only", exact=False).count() == 0
+            page.get_by_role("button", name="4.1 Work packages").click(timeout=4500)
+            page.get_by_label("Wave B cutoff month").wait_for()
+            page.get_by_role("tab", name="Baseline & KPIs").click()
+            page.get_by_role("button", name="4.2 Execution plan and logistics").click()
+            page.get_by_label("Wave C cutoff month").wait_for()
+            page.get_by_role("tab", name="Freeze audit").click()
+            page.get_by_text("Awaiting baseline", exact=True).wait_for()
+            assert page.get_by_text("Cost of bundled setups", exact=False).is_visible()
+
             # 8. Mobile viewport check (390x844, zero horizontal overflow)
             mobile_ctx = browser.new_context(viewport={"width": 390, "height": 844})
             m_page = mobile_ctx.new_page()
@@ -328,6 +340,8 @@ def test_twin_phase6_baseline_kpis_and_writethrough_step7(tmp_path: Path):
             page.get_by_role("heading", name="Baseline, KPIs, and value").wait_for(timeout=10_000)
             growth_before = page.locator("[data-testid='growth-hours-value']").text_content()
             assert growth_before == "+4,020 hrs"
+            assert page.get_by_text("Awaiting baseline", exact=True).count() == 0
+            assert page.get_by_text("+4,020 hrs", exact=True).count() >= 2
             assert page.get_by_text("Unvalidated assumption", exact=False).first.is_visible()
             assert page.get_by_text("$1.13M").is_visible()
             assert page.get_by_text("4.1 Work packages").is_visible()

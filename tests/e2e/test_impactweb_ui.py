@@ -88,6 +88,8 @@ def test_impactweb_all_frontend_interactions(tmp_path: Path):
             page.get_by_text("Work requests (200)").wait_for(timeout=10_000)
             assert page.get_by_text("System of record for TAR-5A-2028").is_visible()
             assert page.get_by_text("Open for review").is_visible()
+            target = page.get_by_text("Freeze target", exact=False).first
+            assert target.inner_text() == "Freeze target 2028-03-15 · Planned start 2028-05-01"
             page.screenshot(path=str(screenshot_dir / "impactweb-desktop-open.png"))
 
             # Scroll and capture scrolled view

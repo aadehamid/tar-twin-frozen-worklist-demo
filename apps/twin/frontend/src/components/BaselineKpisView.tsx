@@ -5,6 +5,7 @@ interface BaselineKpisViewProps {
   baseline: BaselineSummary | null;
   kpis: KpisSummary | null;
   valuePanel: ValuePanelData | null;
+  onOpenPlanning: (view: "jobpacks" | "execution") => void;
   onOpenRaiseModal: (tag: string) => void;
 }
 
@@ -13,6 +14,7 @@ export const BaselineKpisView: React.FC<BaselineKpisViewProps> = ({
   kpis,
   valuePanel,
   onOpenRaiseModal,
+  onOpenPlanning,
 }) => {
   const frozenRatePct =
     baseline?.frozen_match_rate != null ? `${(baseline.frozen_match_rate * 100).toFixed(1)}%` : "n/a";
@@ -151,7 +153,7 @@ export const BaselineKpisView: React.FC<BaselineKpisViewProps> = ({
             {kpis.scope_growth_benchmark.comparison_status === "requires_freeze"
               ? "Ranking needs a frozen list with positive hours and a comparable observation period."
               : "No comparable peer period is available for ranking."}
-            {" "}The planning model uses ${kpis.scope_growth_benchmark.ppc_lp_lpo_usd_per_day.toLocaleString()} per outage day.
+            {" "}The unvalidated planning model uses ${kpis.scope_growth_benchmark.ppc_lp_lpo_usd_per_day.toLocaleString()} per outage day.
             A change in labor hours alone cannot establish a change in outage duration.
           </p>
         )}
@@ -383,33 +385,34 @@ export const BaselineKpisView: React.FC<BaselineKpisViewProps> = ({
           </section>
 
           <section className="surface-panel panel-code">
-            <h2 className="panel-heading">Measured in Unit 5A dataset &amp; PPC Refinery A basis</h2>
+            <h2 className="panel-heading">Unit 5A estimates and exercise records</h2>
             <p style={{ margin: "0 0 0.75rem", fontSize: "var(--text-sm)", color: "var(--ink-secondary)" }}>
-              Counts computed from the synthetic Pearland Refinery A Unit 5A plant graph, PPC Pyomo LP, and synced IMPACT Web scope.
+              The Twin counts shared work once. A possible duplicate needs a planner’s review. Neither count proves savings.
             </p>
             <dl className="kv-list">
               <dt>Tag match rate</dt>
               <dd className="mono">{siteRatePct}</dd>
-              <dt>Hours bundled</dt>
+              <dt>Shared setup estimate</dt>
               <dd className="mono">{valuePanel.measured_in_demo.hours_bundled.toLocaleString()} shared hrs</dd>
-              <dt>Duplicate pairs</dt>
+              <dt>Possible duplicates</dt>
               <dd className="mono">
                 {valuePanel.measured_in_demo.duplicate_pair_count} pairs (
-                {valuePanel.measured_in_demo.duplicate_hours_flagged.toLocaleString()} overlap hrs)
+                {valuePanel.measured_in_demo.duplicate_hours_flagged.toLocaleString()} flagged hrs)
               </dd>
               <dt>Baseline hours</dt>
-              <dd className="mono">{valuePanel.measured_in_demo.baseline_hours.toLocaleString()} hrs</dd>
+              <dd className="mono">{baseline?.frozen ? `${valuePanel.measured_in_demo.baseline_hours.toLocaleString()} hrs` : "No frozen list"}</dd>
               <dt>Growth after freeze</dt>
               <dd className="mono">
-                {valuePanel.measured_in_demo.post_freeze_growth_hours >= 0 ? "+" : ""}
-                {valuePanel.measured_in_demo.post_freeze_growth_hours.toLocaleString()} hrs
+                {baseline?.frozen
+                  ? `${valuePanel.measured_in_demo.post_freeze_growth_hours >= 0 ? "+" : ""}${valuePanel.measured_in_demo.post_freeze_growth_hours.toLocaleString()} hrs`
+                  : "Awaiting baseline"}
               </dd>
               {valuePanel.ppc_lp_economics && (
                 <>
-                  <dt>PPC LP LPO/day</dt>
+                  <dt>PPC margin at risk</dt>
                   <dd className="mono tone-code">
-                    ${valuePanel.ppc_lp_economics.ppc_lp_lpo_usd_per_day.toLocaleString()}/day (0.3d = $
-                    {valuePanel.ppc_lp_economics.duration_0_3_day_ppc_usd.toLocaleString()})
+                    ${valuePanel.ppc_lp_economics.ppc_lp_lpo_usd_per_day.toLocaleString()}/day (0.3 day = $
+                    {valuePanel.ppc_lp_economics.duration_0_3_day_ppc_usd.toLocaleString()}) · Unvalidated assumption
                   </dd>
                 </>
               )}
@@ -435,26 +438,16 @@ export const BaselineKpisView: React.FC<BaselineKpisViewProps> = ({
         </div>
       )}
 
-      {/* Reserved 4.1 and 4.2 Schema Slots Only */}
       <section className="surface-panel">
-        <h2 className="panel-heading">Reserved wave-2 schema slots (release one scope boundary)</h2>
+        <h2 className="panel-heading">Check the plan</h2>
+        <p>Inspect the current revision, parts and schedule at your selected date. Open items still need owner review.</p>
         <div className="split-even">
-          <div>
-            <div style={{ fontWeight: 600, marginBottom: "0.25rem" }}>4.1 Work packages</div>
-            <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ink-secondary)" }}>
-              Schema slots reserved on the same graph (<span className="mono">WorkPackage</span>,{" "}
-              <span className="mono">Standard</span>, <span className="mono">Material</span>,{" "}
-              <span className="mono">Redline</span>). Status: <span className="mono">schema_slot_only (null)</span>.
-            </p>
-          </div>
-          <div>
-            <div style={{ fontWeight: 600, marginBottom: "0.25rem" }}>4.2 Execution plan and logistics</div>
-            <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ink-secondary)" }}>
-              Schema slots reserved on the same graph (<span className="mono">Activity</span>,{" "}
-              <span className="mono">LogisticsObject</span>, <span className="mono">Permit</span>). Status:{" "}
-              <span className="mono">schema_slot_only (null)</span>.
-            </p>
-          </div>
+          <button className="btn-secondary" type="button" onClick={() => onOpenPlanning("jobpacks")}>
+            4.1 Work packages
+          </button>
+          <button className="btn-secondary" type="button" onClick={() => onOpenPlanning("execution")}>
+            4.2 Execution plan and logistics
+          </button>
         </div>
       </section>
     </div>
