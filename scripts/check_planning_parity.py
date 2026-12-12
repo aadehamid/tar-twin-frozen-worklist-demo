@@ -54,13 +54,18 @@ def main() -> None:
             except EvidenceUnavailable:
                 continue
             raise SystemExit("The reader accepted a role outside the principal's grants")
-        def compare(role, months, *, delayed=False):
+
+        def compare(role, months, *, delayed=None):
             token = issue_principal_session_token("principal-" + ROLES[role], secret=secret)
             channels = [{}, {"observable_reader": reader, "ppc_session_token": token},
                         {"live_ppc_url": "https://ppc.invalid", "http_client": transport, "ppc_session_token": token}]
             checked = 0
-            for cls, method in [(ErpClient, "get_materials_readiness"), (P6ScheduleClient, "get_schedule_and_simops"),
-                                (OtHistorianClient, "get_iow_drift"), (ErpClient, "people")]:
+            for dataset, cls, method in [
+                ("erp", ErpClient, "get_materials_readiness"), ("schedule", P6ScheduleClient, "get_schedule_and_simops"),
+                ("ot", OtHistorianClient, "get_iow_drift"), ("people", ErpClient, "people"),
+            ]:
+                if delayed and dataset != delayed:
+                    continue
                 clients = [cls(data_dir=ROOT / "data", ppc_role=role, **channel) for channel in channels]
                 for month in months:
                     def response(client):
@@ -76,6 +81,21 @@ def main() -> None:
                     local, direct, http = map(response, clients)
                     if local != direct or direct != http or (delayed and issued == local):
                         raise SystemExit(f"Reader discrepancy in {method} for {role} at {month}, delayed={delayed}")
+                    if delayed:
+                        if dataset == "schedule":
+                            withheld = not local["schedule_available"] and not local["activities"] and local["craft_daily_caps"]
+                        elif dataset == "people":
+                            withheld = local == {}
+                        elif dataset == "ot":
+                            withheld = bool(local["streams"]) and all(
+                                "nii_rationale" not in stream and len(stream["points"]) == 12
+                                for stream in local["streams"]
+                            )
+                        else:
+                            po, = [r for r in local["purchase_orders"] if r["po_number"] == order["po_number"]]
+                            withheld = po["status_as_of_utc"] == order["lifecycle_events"][-2]["published_at_utc"]
+                        if not withheld:
+                            raise SystemExit(f"The delayed {dataset} batch was not withheld")
                     checked += 1
             return checked
 
@@ -84,11 +104,15 @@ def main() -> None:
         # Delay the final OT reading and assessment, a status update, the schedule and the people file.
         order = next(o for o in reader._verified_docs["erp/unit5a-erpnext-projection.json"]["purchase_orders"]
                      if len(o["lifecycle_events"]) > 1)
-        for dataset, batches in reader._history["deliveries"].items():
+        normal = reader._history
+        for dataset in normal["deliveries"]:
+            reader._history = deepcopy(normal)
+            batches = reader._history["deliveries"][dataset]
             stamp = (order["lifecycle_events"][-1]["published_at_utc"] if dataset == "erp"
                      else max(key for key, batch in batches.items() if "Planner" in batch["receipts"]))
             batches[stamp]["receipts"]["Planner"]["available_at_utc"] = "2028-04-02T00:00:00Z"
-        compare("Planner", ["T-0"], delayed=True)
+            if compare("Planner", ["T-0"], delayed=dataset) != 1:
+                raise SystemExit(f"Unverified dataset {dataset}")
     print(f"{count} dated views and four delayed deliveries matched across file, PPC reader and simulated HTTP.")
 
 

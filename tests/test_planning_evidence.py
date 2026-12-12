@@ -324,7 +324,7 @@ def test_receipts_cover_individual_events_and_stream_assessments():
 
 
 @pytest.mark.parametrize("case", [
-    "denial", "expired", "recorded_late", "unknown_key", "wrong_branch", "no_principal",
+    "other_role", "other_principal", "denial", "expired", "recorded_late", "unknown_key", "wrong_branch", "no_principal",
     "missing_dataset", "bad_deliveries", "missing_receipt", "mismatched_receipt", "early_receipt",
 ])
 def test_replay_cannot_use_another_principal_or_its_later_authority(case):
@@ -334,7 +334,11 @@ def test_replay_cannot_use_another_principal_or_its_later_authority(case):
     history = client._v2_loader.manifest["access_history"]
     grants = history["grants"][history["offline_principals"]["Planner"]]
     receipt = history["deliveries"]["schedule"]["2028-03-15T00:00:00Z"]["receipts"]["Planner"]
-    if case == "denial":
+    if case == "other_role":
+        grants[0]["role"] = "Contractor Reviewer"
+    elif case == "other_principal":
+        history["offline_principals"]["Planner"] = history["offline_principals"]["Contractor Reviewer"]
+    elif case == "denial":
         grants.append({**grants[0], "effect": "deny", "recorded_at_utc": "2028-03-31T00:00:00Z"})
     elif case == "expired":
         grants[0]["end_utc"] = "2028-04-01T00:00:00Z"
@@ -362,6 +366,15 @@ def test_replay_cannot_use_another_principal_or_its_later_authority(case):
         return
     with pytest.raises(EvidenceUnavailable):
         client.get_schedule_and_simops()
+
+
+def test_access_is_checked_at_cutoff_after_the_role_received_the_schedule():
+    client = P6ScheduleClient(data_dir=DATA)
+    history = client._v2_loader.manifest["access_history"]
+    grant, = history["grants"][history["offline_principals"]["Planner"]]
+    grant["recorded_at_utc"] = grant["start_utc"] = "2028-03-20T00:00:00Z"
+    snapshot = client.get_schedule_and_simops()
+    assert snapshot["schedule_available"] and snapshot["data_date_utc"] == "2028-03-15T00:00:00Z"
 
 
 def test_no_invalid_telemetry_is_a_receipt():
