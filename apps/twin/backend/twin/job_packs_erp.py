@@ -422,6 +422,10 @@ class JobPackRegistry:
             bom[k].sort()
         return bom
 
+    def _existing_packages(self, exercise_id: str, epoch: int) -> dict[str, dict[str, Any]] | None:
+        cached = self._packages_by_key.get((exercise_id, epoch))
+        return cached if cached is not None else self._load_persisted(exercise_id, epoch)
+
     def _ensure_exercise_packages(
         self,
         exercise_id: str,
@@ -429,13 +433,17 @@ class JobPackRegistry:
         scope_items: list[dict[str, Any]],
     ) -> dict[str, dict[str, Any]]:
         key = (exercise_id, exercise_epoch)
-        if key in self._packages_by_key:
-            return self._packages_by_key[key]
-        loaded = self._load_persisted(exercise_id, exercise_epoch)
+        loaded = self._existing_packages(exercise_id, exercise_epoch)
         if loaded is not None:
             self._packages_by_key[key] = loaded
             return loaded
 
+        pkgs = self._initial_packages()
+        self._packages_by_key[key] = pkgs
+        self._save_persisted(exercise_id, exercise_epoch, pkgs)
+        return pkgs
+
+    def _initial_packages(self, only_tag: str | None = None) -> dict[str, dict[str, Any]]:
         bom_map = self._required_bom_by_equipment()
         target_specs = [
             ("WP-5A-R5102", "R-5102", "R-5102 Main Reactor Catalyst Reload & HTHA Inspection"),
@@ -449,6 +457,8 @@ class JobPackRegistry:
         ]
         pkgs: dict[str, dict[str, Any]] = {}
         for pkg_id, eq_tag, title in target_specs:
+            if only_tag is not None and eq_tag != only_tag:
+                continue
             eq = self.plant_store.get_equipment(eq_tag) or {}
             eq_class = str(eq.get("equipment_class", "vessel"))
             area = str(eq.get("area", "510-B"))
@@ -485,9 +495,25 @@ class JobPackRegistry:
                 "revisions": [rev1],
                 "contractor_reviews": [],
             }
-        self._packages_by_key[key] = pkgs
-        self._save_persisted(exercise_id, exercise_epoch, pkgs)
         return pkgs
+
+    def preview_package(self, tag: str, *, exercise_id: str, epoch: int, as_of_month: str,
+                        scope_items: list[dict], erp_rows: dict) -> dict | None:
+        """Read one revision without seeding a ledger or fetching a second ERP issue."""
+        if not erp_rows["review_records"]:
+            return None
+        _, cutoff = self.erp_client.cutoff(as_of_month)
+        erp = self.erp_client.materials_from(erp_rows, as_of_month)
+        erp["people"] = self.erp_client.people(as_of_month)
+        with self._lock:
+            packages = self._existing_packages(exercise_id, epoch)
+            if packages is None:
+                packages = self._initial_packages(only_tag=tag)
+            pkg = next((p for p in packages.values() if p["equipment_tag"] == tag), None)
+            if pkg:
+                return self._build_package_view(pkg, as_of_month=as_of_month, cutoff_dt=cutoff,
+                                                erp_snap=erp, scope_items=scope_items)
+        return None
 
     def _build_package_view(
         self,

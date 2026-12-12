@@ -24,7 +24,9 @@ from twin.asset_context import (
     list_temporary_repairs,
 )
 from twin.auth import resolve_authenticated_member
-from twin.scope_comparison import ComparisonRequest, InvalidSelection
+from twin.planning_answers import answer
+from twin.planning_evidence import Brief, PlanningQuestion, manager_brief, pack_brief, scope_brief, shift_brief
+from twin.scope_comparison import ComparisonRequest, InvalidSelection, compare_scope
 from twin.clients import CmmsClient, ImpactWebClient
 from twin.discovery_risk import DiscoveryCasePayload, DiscoveryRiskEngine
 from twin.execution_handback import (
@@ -55,7 +57,7 @@ from twin.job_packs_erp import (
     RevisionConflictError,
     ScopeEditPayload,
 )
-from twin.matcher import AiClientConfig
+from twin.matcher import AiClientConfig, chat_ready
 from twin.lifecycle_ledgers import build_lifecycle_ledgers
 from twin.plant_loader import build_plant_graph
 from twin.schedule_simops import CutLineOptimizeRequest, P6ScheduleClient, optimize_schedule_cutline
@@ -247,12 +249,16 @@ def create_app(
 
     equipment_adjacency = build_equipment_adjacency(scen_dir)
 
+    planning_ai = AiClientConfig.from_env()
+    # A local rehearsal can reserve the two configured endpoints for signed-in
+    # planning answers without also enabling live calls in the public labs.
+    planning_only = os.environ.get("TWIN_PLANNING_AI_ONLY", "").lower() == "true"
     sync_engine = SyncEngine(
         plant_store=store,
         scenario_dir=scen_dir,
         impactweb_client=iw_cli,
         cmms_client=cmms_cli,
-        ai_config=AiClientConfig.from_env(),
+        ai_config=AiClientConfig() if planning_only else planning_ai,
     )
 
     @asynccontextmanager
@@ -355,9 +361,7 @@ def create_app(
         return {
             "auth_mode": mode,
             "impactweb_connected": iw_cli is not None,
-            "ai_configured": bool(
-                ai_cfg.decision_ready or (ai_cfg.api_key and ai_cfg.chat_url and ai_cfg.reason_model)
-            ),
+            "ai_configured": ai_cfg.decision_ready or chat_ready(ai_cfg),
             "demo_open_access": effective_open_access,
         }
 
@@ -851,6 +855,55 @@ def create_app(
         except InvalidSelection as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    @api.post("/api/v1/planning/answer")
+    def planning_answer(body: PlanningQuestion, request: Request, response: Response) -> dict:
+        member = _resolve_wave_b_member(request, body.exercise_id)
+        response.headers["Cache-Control"] = "no-store"
+        if not store.get_equipment(body.tag):
+            raise HTTPException(status_code=422, detail="Select an equipment tag on the map.")
+        at, _ = erp_client.cutoff(body.as_of_month)
+        configured = planning_ai.decision_ready or chat_ready(planning_ai)
+
+        def access() -> str:
+            if not configured or not _resolve_external_ai_allowed(body.exercise_id, True):
+                return "off"
+            if effective_open_access and not member.is_admin:
+                return "sign_in"
+            return "available"
+
+        def read(topic: str) -> Brief:
+            month = body.as_of_month
+            if topic in {"shift", "handover"}:
+                return shift_brief(body, schedule_client.get_schedule_and_simops(as_of_month=month), topic)
+
+            snapshot = sync_engine.planning_snapshot(body)
+            rows = erp_client.sections("erp", month)
+            if topic in {"scope", "capacity", "setups", "value", "brief"}:
+                data = compare_scope(body, scenario_dir=scen_dir, records=rows["review_records"], **snapshot)
+                if body.expected_snapshot and body.expected_snapshot != data.get("snapshot"):
+                    raise HTTPException(status_code=409, detail="The work list changed. Refresh the preview before asking again.")
+                scope = scope_brief(body, data, "scope" if topic == "brief" else topic, snapshot["items"])
+                if topic != "brief":
+                    return scope
+
+            if snapshot["epoch"] != sync_engine.get_exercise_epoch(body.exercise_id):
+                raise HTTPException(status_code=409, detail="The exercise changed. Sync the work list first.")
+            pack = job_pack_registry.preview_package(
+                body.tag, exercise_id=body.exercise_id, epoch=snapshot["epoch"], as_of_month=month,
+                scope_items=snapshot["items"], erp_rows=rows,
+            )
+            schedule = schedule_client.get_schedule_and_simops(as_of_month=month)
+            work = pack_brief(body, pack, schedule, "pack" if topic == "brief" else topic,
+                              rows["historical_actuals_2025"])
+            if topic == "brief":
+                return manager_brief(scope, shift_brief(body, schedule, "shift"), work)
+            return work
+
+        try:
+            return answer(body, at=at, cfg=planning_ai, access=access, read=read)
+        except InvalidSelection as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
     @api.post("/api/v1/cut-line/evaluate")
     def post_cut_line(body: CutLineEvaluatePayload, request: Request) -> dict:
         require_live_member(request, body.exercise_id)
@@ -935,6 +988,7 @@ def create_app(
                 question=body.question,
                 allow_external_ai=effective_ai,
                 allow_local_fallback=body.allow_local_fallback,
+                ai_cfg=sync_engine.ai_config,
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -961,6 +1015,7 @@ def create_app(
             sync_engine=sync_engine,
             exercise_id=body.exercise_id,
             use_ai=effective_use_ai,
+            ai_cfg=sync_engine.ai_config,
         )
 
     # --- Baseline, KPIs, Value Panel, and Delegated Write-Through (Phase 6) ---

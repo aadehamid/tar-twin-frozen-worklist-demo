@@ -1114,16 +1114,19 @@ class SyncEngine:
             all_updated = updated["isolation_clusters"] + updated["scaffold_clusters"] + updated["access_clusters"]
             return next(c for c in all_updated if c["id"] == cluster_id)
 
-    def compare_scope(self, payload: ComparisonRequest, records: list[dict]) -> dict:
-        # All options refer to the same set of versions, even if a review arrives meanwhile.
+    def planning_snapshot(self, payload: ComparisonRequest) -> dict:
+        """Read the request versions, freeze and epoch together, before any outside call."""
         exercise_id = payload.exercise_id
         with self._locks[exercise_id]:
             state = self._get_state(exercise_id)
-            epoch = state.epoch
-            frozen = state.baseline_freeze_id is not None
-            items = self.list_scope_items(exercise_id) if payload.as_of_month == "T-0" else []
+            return {
+                "epoch": state.epoch, "frozen": state.baseline_freeze_id is not None,
+                "items": self.list_scope_items(exercise_id) if payload.as_of_month == "T-0" else [],
+            }
+
+    def compare_scope(self, payload: ComparisonRequest, records: list[dict]) -> dict:
         return compare_scope(payload, scenario_dir=self.scenario_dir, records=records,
-                             items=items, epoch=epoch, frozen=frozen)
+                             **self.planning_snapshot(payload))
 
     def evaluate_cut_line(
         self,

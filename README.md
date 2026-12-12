@@ -8,6 +8,8 @@ Open the Digital Twin from the home page. Use the original EX-DEMO list on April
 
 In **Shift**, move from 24 to 25 and open **3D bay**. The schedule counts planned crew only on their assigned shifts. The area review stays open. In **Work pack** select E-5101B. Compare the proposed match for WR-5A-0147 with the inspection method and material need date. Try T-3 to see what was available earlier. The [presenter route](docs/walkthrough.md) explains the evidence, limitations and decisions.
 
+Open **Ask the Twin** under the equipment name to question the selected scope, shift or work pack. Try “Which jobs still need the scaffold?” and **Show sources**. Use **Brief the turnaround manager** to review all three together. The budget calculation leaves the issued schedule unchanged.
+
 PPC publishes the planning data and optional exchanger study. The Twin verifies their separate access receipts. The browser loads the model on demand, with a matching elevation for WebGL fallback. Live readers need the activity calendar for a shift-specific forecast. A compact schedule lacking this assignment cannot support the forecast. The bay is available only for the pinned offline issue and supplies no clearance or release.
 
 ## What the demo shows
@@ -198,9 +200,16 @@ See [docs/hosting.md](docs/hosting.md) for the 4 GB exe.dev VM layout, security 
 | `DECIDER_URL` | Legacy decision endpoint URL | empty |
 | `DECIDER_CHAT_URL` | External AI chat completions endpoint URL (required for live explanations and ad-hoc Cypher) | empty |
 | `DECIDER_MODEL` | Legacy decision model ID | empty |
-| `REASON_MODEL` | Explanation model ID for planner-facing fact sentences (required for live explanations) | empty |
+| `REASON_MODEL` | Explanation model for match reasons and optional planning answers | empty |
+| `TWIN_PLANNING_AI_ONLY` | Reserve configured models for Ask the Twin. Matching, graph queries and the labs use local logic or recorded examples. | `false` |
 | `NEO4J_URI` | Twin graph store | `bolt://neo4j:7687` |
 | `DATABASE_URL` | IMPACT Web PostgreSQL connection string | Compose Postgres URL |
+
+### Planning questions
+
+Open `?view=plot&ask=1` on the Twin to start with a local answer. **Ask** and the suggested questions use local rules. In an open demo, sign in as an administrator to use **Ask with AI**. In a private exercise, sign in as a member. Enable external AI in the exercise and configure the relevant models first. Replace the default administrator password before enabling paid access.
+
+**Ask with AI** sends the question and current view to the decision model, which selects a supported topic. The Twin reads the dated evidence and calculates the figures. The explanation model can select and order statements by ID. It receives the question and candidate statements. Use synthetic data only. The Twin checks every ID, keeps warnings visible and labels live, cached and local answers. A missing model or an invalid answer leaves the local checks in place. This route cannot approve scope, issue a permit or release work.
 
 ### Optional native decisions
 

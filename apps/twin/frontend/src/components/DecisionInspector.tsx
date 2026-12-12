@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { DecisionData } from "../decisionData";
 import { scopeTag, type Navigate, type Panel } from "../plannerLocation";
 import type { EquipmentDetail, ScopeItem } from "../types";
+import { PlanningAnswer } from "./PlanningAnswer";
 import { RepairRegister, ScopeBrief, ScopeChoices } from "./ScopeDecision";
 import { PackBrief, PackSummary, ShiftBrief, ShiftSummary } from "./FieldDecision";
 import { day, number, Source, type DecisionProps } from "./decisionParts";
@@ -164,6 +165,7 @@ export function DecisionInspector(props: InspectorProps) {
             <span>{current ? `${confirmed} confirmed · ${proposed} proposed` : "Earlier evidence"}</span>
           </div>
         </div>
+        {signedIn && <PlanningAnswer {...props} />}
         {selected && !selected.active && <div className="attention">
           {selected.status[0].toUpperCase() + selected.status.slice(1).replaceAll("_", " ")} in IMPACT Web · Outside active scope
         </div>}

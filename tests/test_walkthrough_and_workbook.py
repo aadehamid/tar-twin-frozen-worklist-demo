@@ -680,7 +680,8 @@ def test_presenter_guides_keep_the_three_planning_decisions_and_their_limits():
                       "$1,187,600", "six crafts", "12 candidates", "13 candidates", "9 pairs", "6 plus 3",
                       "24, 26 and 28", "25 and 27", "3D bay", "510-D", "May 14", "May 17", "T-3",
                       "ACT-2025-04", "320", "590", "IRIS", "WR-5A-0147", "146", "147", "420",
-                      "Identified", "Estimated", "Approved", "Realized"):
+                      "Identified", "Estimated", "Approved", "Realized",
+                      "Ask the Twin", "Show sources", "Brief the turnaround manager", "Ask with AI"):
             assert token in text, f"{path.name} lacks {token!r}"
         for obsolete in ("top quartile", "top-quartile", "schema-slot-only",
                          "hours avoided", "credited savings", "Duplicate pairs (12)",
@@ -692,6 +693,7 @@ def test_presenter_guides_keep_the_three_planning_decisions_and_their_limits():
     readme = _read_lf_text(REPO_ROOT / "README.md")
     assert "reserved as null schema slots only" not in readme and "quartile bands" not in readme
     assert "93,284" in readme and "T-3" in readme and "3D bay" in readme
+    assert "Ask the Twin" in readme and "TWIN_PLANNING_AI_ONLY" in readme
 
 
 def test_guide_names_the_visible_query_button_and_its_accessible_label():

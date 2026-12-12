@@ -583,6 +583,10 @@ def call_live_decider(
         return None, "", round((time.monotonic() - t0) * 1000.0, 1)
 
 
+def chat_ready(cfg: AiClientConfig) -> bool:
+    return bool(cfg.api_key and cfg.chat_url and cfg.reason_model)
+
+
 def call_live_ai_reason(
     cfg: AiClientConfig,
     *,
@@ -592,7 +596,7 @@ def call_live_ai_reason(
     timeout: float = 12.0,
 ) -> str | None:
     """Ask the explanation model for a one-sentence reason from picked_tag's facts only (display only, bounded LRU+TTL cache)."""
-    if not cfg.api_key or not cfg.chat_url or not cfg.reason_model:
+    if not chat_ready(cfg):
         return None
     ck = _cache_key(
         "ai_reason",
@@ -642,14 +646,26 @@ def call_live_ai_chat(
     max_tokens: int = 1024,
     timeout: float = 20.0,
     cache_result: bool = True,
+    extract_keys: list[str] | None = None,
 ) -> tuple[str | None, bool]:
     """Call explanation model chat completion via bounded LRU+TTL cache. Returns (text, from_cache)."""
-    if not cfg.api_key or not cfg.chat_url or not cfg.reason_model:
+    if not chat_ready(cfg):
         return None, False
     ck = _cache_key(cache_kind, cfg.reason_model, cache_payload)
     hit, cached = _ai_cache_get(ck)
     if hit and isinstance(cached, str):
         return cached, True
+    options = {}
+    if extract_keys:
+        options["reasoning"] = {"effort": "none", "exclude": True}
+        options["response_format"] = {
+            "type": "json_schema",
+            "json_schema": {
+                "name": "evidence", "strict": True,
+                "schema": {"type": "array", "minItems": 2, "maxItems": 3,
+                           "items": {"type": "string", "enum": extract_keys}},
+            },
+        }
     try:
         r = httpx.post(
             cfg.chat_url,
@@ -661,6 +677,7 @@ def call_live_ai_chat(
                     {"role": "user", "content": user_prompt},
                 ],
                 "max_tokens": max_tokens,
+                **options,
                 "temperature": 0.1,
             },
             timeout=timeout,

@@ -12,6 +12,7 @@ export interface PlannerLocation {
   shift: number;
   tag: string;
   bay: boolean;
+  ask: boolean;
   request: string;
   layer: PlotLayer;
   sheet: string;
@@ -54,7 +55,7 @@ function fromLocation(): PlannerLocation {
     view: pick("view", TWIN_VIEWS, request ? "trace" : "plot"),
     panel: pick("panel", ["scope","shift","pack"], "scope"),
     request: request || (exercise === "EX-DEMO" && !p.has("tag") ? "WR-5A-0171" : ""),
-    month, bay: p.get("bay") === "1" && bayCandidate(tag, month),
+    month, ask: p.get("ask") === "1", bay: p.get("bay") === "1" && bayCandidate(tag, month),
     shift: Number.isInteger(shift) && shift >= 1 && shift <= 56 ? shift : 24,
     sheet: take("sheet", SHEET_VALUE_RE, "510-PID-002"),
     layer: pick("layer", ["match_status","clusters","cut_line","changes"], "match_status"),
@@ -92,7 +93,7 @@ export function usePlannerLocation() {
     try { window.localStorage.setItem(storageKey, location.exercise); } catch { /* Private browsing. */ }
     const url = new URL(window.location.href);
     for (const [name, value] of Object.entries(location)) {
-      if (name === "bay") {
+      if (name === "bay" || name === "ask") {
         if (value) url.searchParams.set(name, "1");
         else url.searchParams.delete(name);
       } else if (value == null || value === "" || (name === "layer" && value === "match_status")

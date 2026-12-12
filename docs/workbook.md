@@ -10,6 +10,10 @@ Need a screen-by-screen reference first? Open the [System Walkthrough Guide](wal
 
 Start with the original 200 requests in EX-DEMO on April 1, 2028 (T-0). Use the recorded proposals. March 15 was the freeze target. Only a freeze record in IMPACT Web locks the list. The budget comparison changes no records. Ask a partner which plan they would defend. Write down the record that would change their mind.
 
+Open **Ask the Twin** below the equipment name. Try “Which jobs still need the scaffold?” in **Scope**. On E-5101B at shift 25, choose **Brief the turnaround manager** and **Show sources**. Identify the inspection conflict, the missing spare and the open area review. The work list estimate does not change the shift plan.
+
+**Ask** uses local rules. If the exercise permits external models, **Ask with AI** sends the question and selected planning facts for review. Use synthetic data only. Check the source of each number. A copied link opens the selection without your question or AI response.
+
 ### Scope · What do five cuts buy?
 
 Select **E-5101C** and **WR-5A-0171**. Read page 3 of the exchanger report. The board must decide whether to keep this inspection. Follow **TR-510-03** to **WR-5A-0016** on E-5104. Including a job in a preview leaves the repair open.
