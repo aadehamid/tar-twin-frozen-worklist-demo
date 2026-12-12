@@ -1,7 +1,6 @@
 """The operator guide has one configured owner and named, revocable readers."""
 from __future__ import annotations
 
-import os
 from functools import cache
 from pathlib import Path
 
@@ -12,7 +11,7 @@ from sqlmodel import Session, select
 
 from impactweb.auth import Caller, as_utc, has_site_access, hash_password, is_user_account_active
 from impactweb.models import RunbookGrant, UserAccount, utcnow
-from impactweb.seed import DEMO_PASSWORD
+from impactweb.seed import DEMO_PASSWORD, DEMO_USERS
 
 PRIVATE_OPERATOR_HEADERS = {
     "Cache-Control": "private, no-store, max-age=0",
@@ -47,19 +46,22 @@ def _eligible(user: UserAccount, mode: str, session: Session) -> bool:
 
 
 def install_operator_access(
-    app: FastAPI, api: APIRouter, *, mode: str, jwt_secret: str, edge_secret: str,
+    app: FastAPI, api: APIRouter, *, owner: str, mode: str, jwt_secret: str, edge_secret: str,
     get_session, get_caller, log_activity, docs_dir: Path,
 ) -> None:
-    owner = os.getenv("RUNBOOK_OWNER_EMAIL", "").strip().lower()
+    # Local user issuers receive the passwords they create. Only the
+    # pre-existing private facilitator can own the laptop guide.
+    local_id, local_email = next((row[0], row[1]) for row in DEMO_USERS if row[0] == "usr-facilitator")
     key = jwt_secret if mode == "local" else edge_secret
-    configured = (mode in {"local", "exe"} and owner.count("@") == 1 and "," not in owner
+    configured = ((mode == "exe" or (mode == "local" and owner == local_email))
+                  and owner.count("@") == 1 and "," not in owner
                   and len(key.strip()) >= 32 and not key.startswith(("change-me-", "local-dev-", "tar-twin-local-dev-")))
 
     def get_grant(session: Session, user_id: str) -> RunbookGrant | None:
         return session.get(RunbookGrant, {"owner_email": owner, "auth_mode": mode, "user_id": user_id})
 
     def is_owner(user: UserAccount) -> bool:
-        return user.email.strip().lower() == owner
+        return user.email.strip().lower() == owner and (mode == "exe" or user.id == local_id)
 
     def current_reader(
         request: Request, session: Session = Depends(get_session), caller: Caller = Depends(get_caller),

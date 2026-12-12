@@ -1540,6 +1540,18 @@ ENV_FILE=.env.local bash scripts/restore.sh ./backups/&lt;timestamp&gt;</code></
 
     <script>
       (function () {
+        // Fragment links in an embedded guide resolve against the outer sign-in page.
+        if (document.URL === "about:srcdoc") {
+          document.addEventListener("click", function (event) {
+            var link = event.target.closest('a[href^="#"]');
+            if (!link) return;
+            var target = document.getElementById(link.getAttribute("href").slice(1));
+            if (!target) return;
+            event.preventDefault();
+            target.scrollIntoView();
+            target.focus({ preventScroll: true });
+          });
+        }
         var STORAGE_PLATFORM = "tar-runbook-platform-v1";
         var STORAGE_CHECKS = "tar-runbook-checks-v1";
 

@@ -178,3 +178,30 @@ def test_hosted_sign_in_and_cross_origin_requests(stack, monkeypatch):
     with build("exe") as changed:
         assert_private(changed.get(BOOK, headers=headers))
         assert_private(changed.get(BOOK, headers=other), True)
+
+
+def test_issued_accounts_cannot_claim_the_private_owner_identity(stack, monkeypatch):
+    build, private, _ = stack
+    with build() as original:
+        admin = login(original, OWNER, private)
+        issued = issue(original, admin)
+        reader = login(original, READER, issued["generated_password"])
+    monkeypatch.setenv("RUNBOOK_OWNER_EMAIL", READER)
+    with build() as misconfigured:
+        assert_private(misconfigured.get(BOOK, headers=reader))
+        assert misconfigured.get(API, headers=reader).status_code == 403
+    monkeypatch.setenv("RUNBOOK_OWNER_EMAIL", "pending@example.test")
+    with build() as waiting:
+        response = waiting.post("/api/v1/admin/local-users", headers=admin, json={
+            "email": "Pending@example.test", "full_name": "Test Account", "role": "planner",
+            "exercise_id": "EX-DEMO", "expires_in_hours": 24,
+        })
+        assert response.status_code == 409 and "generated_password" not in response.json()
+
+
+def test_smoke_guide_contract_includes_public_laptop_and_tunnel():
+    workflow = (ROOT / ".github/workflows/laptop-windows-smoke.yml").read_text()
+    assert 'runbook.html")[0] == 200' not in workflow
+    assert workflow.count('assert_private_guide(') == 3
+    assert 'status in (401, 403)' in workflow
+    assert '"/operator"' in workflow

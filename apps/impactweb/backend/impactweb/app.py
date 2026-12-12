@@ -579,6 +579,7 @@ def create_app(
     db_url = database_url or os.environ.get("DATABASE_URL") or f"sqlite:///{repo_root / 'impactweb-local.db'}"
     scen_dir = scenario_dir or Path(os.environ.get("SCENARIO_DIR", str(repo_root / "data" / "scenario")))
     mode = auth_mode or os.environ.get("AUTH_MODE", "local")
+    runbook_owner = os.getenv("RUNBOOK_OWNER_EMAIL", "").strip().lower()
     j_secret = jwt_secret or os.environ.get("JWT_SECRET", "tar-twin-local-dev-jwt-secret")
     e_secret = edge_auth_secret or os.environ.get("EDGE_AUTH_SECRET", "")
     sync_tok = twin_sync_token or os.environ.get("TWIN_SYNC_TOKEN", "demo-twin-sync-token")
@@ -994,6 +995,8 @@ def create_app(
         if body.role == "source_group" and not body.source_group:
             raise HTTPException(status_code=422, detail="source_group role requires a source_group code")
         norm_email = body.email.strip().lower()
+        if runbook_owner and norm_email == runbook_owner:
+            raise HTTPException(status_code=409, detail="This account is reserved")
         try:
             assert_synthetic_text(body.full_name)
             assert_synthetic_text(norm_email)
@@ -3346,7 +3349,7 @@ def create_app(
         return FileResponse(fpath, media_type=media, headers=headers)
 
     install_operator_access(
-        app, api, mode=mode, jwt_secret=j_secret, edge_secret=e_secret,
+        app, api, owner=runbook_owner, mode=mode, jwt_secret=j_secret, edge_secret=e_secret,
         get_session=get_session, get_caller=get_caller, log_activity=_log_activity, docs_dir=repo_root / "docs",
     )
     app.include_router(api)
