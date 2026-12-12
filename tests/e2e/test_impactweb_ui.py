@@ -112,10 +112,11 @@ def test_open_request_and_return_by_keyboard(tmp_path):
             work.press("Enter")
             title = drawer.get_by_label("Title", exact=True)
             title.fill("Inspect E-5101B")
-            for _ in range(2):
+            for _ in range(3):
                 page.once("dialog", keep_draft)
                 page.keyboard.press("Escape")
                 expect(title).to_have_value("Inspect E-5101B")
+                expect(title).to_be_focused()
             page.once("dialog", lambda prompt: prompt.accept())
             drawer.get_by_role("button", name="Close", exact=True).click()
             expect(work).to_be_focused()
@@ -129,9 +130,11 @@ def test_open_request_and_return_by_keyboard(tmp_path):
             expect(submit).to_be_in_viewport(ratio=1)
             description = new.get_by_label("Scope description")
             description.fill("Inspect E-5101B")
-            page.once("dialog", keep_draft)
-            page.keyboard.press("Escape")
-            expect(description).to_have_value("Inspect E-5101B")
+            for _ in range(3):
+                page.once("dialog", keep_draft)
+                page.keyboard.press("Escape")
+                expect(description).to_have_value("Inspect E-5101B")
+                expect(description).to_be_focused()
             page.once("dialog", lambda prompt: prompt.accept())
             new.get_by_role("button", name="Cancel").press("Enter")
             expect(create).to_be_focused()
@@ -195,6 +198,13 @@ def test_impactweb_all_frontend_interactions(tmp_path: Path):
             drawer.get_by_label("Equipment text (free text, no catalog lookup)").fill(
                 "feed effluent exchanger middle shell revised"
             )
+            page.once("dialog", lambda prompt: prompt.dismiss())
+            page.mouse.click(20, 180)  # Outside the drawer.
+            page.once("dialog", lambda prompt: prompt.dismiss())
+            drawer.get_by_role("button", name="Close", exact=True).click()
+            expect(drawer.get_by_label("Equipment text (free text, no catalog lookup)")).to_have_value(
+                "feed effluent exchanger middle shell revised"
+            )
             drawer.get_by_role("button", name="Save changes").click()
             expect(drawer.get_by_role("status")).to_contain_text("Saved WR-5A-0147 (now v2).")
             drawer.get_by_role("button", name="Dismiss").press("Enter")
@@ -208,6 +218,9 @@ def test_impactweb_all_frontend_interactions(tmp_path: Path):
             new_dlg.get_by_label("Title").fill("ExxonMobil Baytown valve tie-in")
             new_dlg.get_by_label("Equipment text (free text)").fill("HV-5101")
             new_dlg.get_by_label("Scope description").fill("Blocked real company test")
+            page.once("dialog", lambda prompt: prompt.dismiss())
+            page.mouse.click(20, 180)
+            expect(new_dlg.get_by_label("Scope description")).to_have_value("Blocked real company test")
             new_dlg.get_by_role("button", name="Create work request").click()
             expect(new_dlg.get_by_role("status")).to_contain_text("Synthetic-data filter blocked")
             expect(new_dlg.get_by_role("status")).to_be_in_viewport()
@@ -218,6 +231,7 @@ def test_impactweb_all_frontend_interactions(tmp_path: Path):
             new_dlg.get_by_role("button", name="Create work request").click()
             created = page.get_by_role("dialog", name="Work request WR-5A-0201")
             expect(created.get_by_role("status")).to_contain_text("Created work request WR-5A-0201.")
+            expect(created).to_have_accessible_description("Created work request WR-5A-0201.")
             created.get_by_role("button", name="Close").click()
             page.get_by_label("Search work requests").fill("")
 

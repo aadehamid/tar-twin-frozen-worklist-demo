@@ -2,13 +2,15 @@ import { useLayoutEffect, useRef, type ReactNode } from "react";
 
 type Props = {
   label: string;
+  descriptionId?: string;
   className: "drawer-backdrop" | "modal-backdrop";
   onClose: () => void;
   children: ReactNode;
 };
 
-export function Dialog({ label, className, onClose, children }: Props) {
+export function Dialog({ label, descriptionId, className, onClose, children }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
+  const focusBeforeCancel = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
@@ -21,10 +23,13 @@ export function Dialog({ label, className, onClose, children }: Props) {
       ref={ref}
       className={className}
       aria-label={label}
+      aria-describedby={descriptionId}
       onCancel={(event) => {
         if (event.cancelable) {
           event.preventDefault();
           onClose();
+        } else if (document.activeElement instanceof HTMLElement) {
+          focusBeforeCancel.current = document.activeElement;
         }
       }}
       onClose={(event) => {
@@ -33,6 +38,8 @@ export function Dialog({ label, className, onClose, children }: Props) {
         const dialog = event.currentTarget;
         if (dialog.isConnected && !dialog.open) {
           dialog.showModal();
+          focusBeforeCancel.current?.focus();
+          focusBeforeCancel.current = null;
           onClose();
         }
       }}

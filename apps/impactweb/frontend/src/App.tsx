@@ -642,14 +642,12 @@ export default function App() {
 
   // A modal makes the workspace inert. Keep a single live region in the active view.
   const notice = (
-    <div role="status">
+    <div className={feedback ? `feedback-bar ${feedback.kind}` : undefined}>
+      <span id="request-status" role="status">{feedback?.text}</span>
       {feedback && (
-        <div className={`feedback-bar ${feedback.kind}`}>
-          <span>{feedback.text}</span>
-          <button type="button" className="btn btn-sm" onClick={() => setFeedback(null)}>
-            Dismiss
-          </button>
-        </div>
+        <button type="button" className="btn btn-sm" onClick={() => setFeedback(null)}>
+          Dismiss
+        </button>
       )}
     </div>
   );
@@ -2089,7 +2087,7 @@ function WorkRequestDrawer({
   }
 
   return (
-    <Dialog className="drawer-backdrop" label={`Work request ${wr.id}`} onClose={draft.close}>
+    <Dialog className="drawer-backdrop" label={`Work request ${wr.id}`} descriptionId="request-status" onClose={draft.close}>
       <div className="drawer">
         <div className="drawer-header">
           <div>
