@@ -35,7 +35,7 @@ Load only the document matching the current task:
 - **Deterministic vs AI matching split, difficulty classes, evaluation fixtures:** [docs/matching-showcase.md](docs/matching-showcase.md)
 - **Planning mode roles, exercise clock, injects, debrief:** [docs/interactive-planning.md](docs/interactive-planning.md)
 - **exe.dev VM hosting, auth headers, 4 GB memory budget:** [docs/hosting.md](docs/hosting.md)
-- **Recorded architecture choices (D1 to D22):** [docs/decisions.md](docs/decisions.md)
+- **Recorded architecture choices (D1 to D23):** [docs/decisions.md](docs/decisions.md)
 - **Beyond-workshop value case and roadmap (`v1.0-workshop-baseline`):** [docs/beyond-workshop-value.md](docs/beyond-workshop-value.md)
 - **Shared facts and cross-line repo search (`summary`, `check`, `find`):** [scripts/repo_facts.py](scripts/repo_facts.py)
 - **Twin specification graph in Relate (`check`, `impact`, `query`):** [scripts/twin_graph.py](scripts/twin_graph.py)
