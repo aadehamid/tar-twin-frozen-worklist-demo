@@ -203,7 +203,11 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
     if read.op == "list":
         fields = list(data.display)
         if read.measure:
-            fields = list(dict.fromkeys(["id", read.measure, *fields]))[:4]
+            if read.source == "signals":
+                # Sort by elapsed hours without showing a process reading divorced from its unit.
+                fields = ["instrument", "tag", "excursion_hours", "status"]
+            elif read.source != "loading":
+                fields = list(dict.fromkeys(["id", read.measure, *fields]))[:4]
             # Null is unmeasured, never zero or the largest item.
             known = [r for r in selected if r[read.measure] is not None]
             known.sort(key=lambda r: r[read.measure], reverse=reverse)
@@ -212,6 +216,14 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
         columns = list(map(name, fields))
         rows = [[show(r[k], k) for k in fields] for r in selected[:read.limit]]
         first = " · ".join(rows[0])
+        if read.source == "signals" and read.measure == "excursion_hours":
+            instrument, tag, hours, status = rows[0]
+            first = f"{instrument} on {tag} · {hours} cumulative excursion hours · {status}"
+        elif read.source == "loading" and read.measure == "people":
+            peak = selected[0]["people"]
+            shifts = sorted(row["shift"] for row in selected if row["people"] == peak)
+            label = "shift" if len(shifts) == 1 else "shifts"
+            first = f"{show(peak)} people planned on {label} {show(shifts)}"
         answer = f"{count:,} {noun} matched. {first}."
     else:
         metric = {"sum": "Total", "avg": "Average", "max": "Maximum", "min": "Minimum", "count": "Count"}[read.op]

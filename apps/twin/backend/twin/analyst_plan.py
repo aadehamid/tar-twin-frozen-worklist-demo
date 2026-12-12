@@ -71,6 +71,8 @@ def _one(key):
 
 
 def _special(text, last):
+    if re.search(r"\b(?:help[ -]desk|parking|flight|travel|concert|airline|support) tickets?\b|\btickets? to\b", text):
+        return "unsupported"
     if re.search(r"\b(last year|this year|year to date|releas\w* status|fraction|percentage of|"
                  r"highest risk|lowest risk|(?:biggest|largest) (?:crew|shift) shortage)\b", text):
         return "unsupported"
@@ -145,10 +147,10 @@ def _special(text, last):
 _TABLES = {
     "conflicts": r"conflicts?|clashes?|simops",
     "permits": r"permits?|ptw-5a-\d+|loto-5a-env\d+",
-    "activities": r"activities|activity|act-5a-\d+|scheduled tasks?|critical path|schedule tasks?",
-    "orders": r"purchase orders?|pos|po-ref-a-\S+|long.lead|(?<!work )orders",
+    "activities": r"activities|activity|act-5a-\d+|scheduled? tasks?|critical path|tasks? (?:are )?in (?:the )?(?:published )?(?:sequence|schedule)",
+    "orders": r"purchase orders?|supplier items?|pos|po-ref-a-\S+|long.lead|(?<!work )orders",
     "history": r"2025|overruns?|actuals|prior cycles?|recurring|last \d+ turnarounds?|previous turnarounds",
-    "signals": r"iow|excursions?|telemetry|operating (?:windows?|conditions?)|signals?",
+    "signals": r"iow|excursions?|telemetry|operating (?:windows?|conditions?|limits?)|signals?",
     "risk": r"discovery (?:risks?|probabilit\w*)|likely is discovery|probability of discovery",
     "repairs": r"(?:temporary |open )?repairs?|tr-510-\d+",
     "handback": r"handbacks?|pssr|startup readiness",
@@ -156,10 +158,10 @@ _TABLES = {
     "connections": r"upstream|downstream|neighbours?|neighbors?|connected to",
     "relief": r"relief valves?|psvs?|protects",
     "overload": r"daily (?:craft|trade|overload|limit)|overloaded days",
-    "loading": r"headcount|busiest shift|peak shift|shift load",
+    "loading": r"headcount|busiest shift|peak shift|shift load|peak demand for (?:people|staff)",
     "trades": r"(?:trade|craft)s? (?:are |that )?(?:over|exceed)|trade gaps?|staffing (?:gaps?|shortage)|bottleneck",
     "setups": r"shared setups?|clusters?|scaffold groups?",
-    "work": r"requests?|jobs?|notifications?|backlog|proposed match(?:es)?|work list|worklist|wr-5a-\d+|intake|scope items?|direct costs?|"
+    "work": r"requests?|jobs?|tickets?|notifications?|backlog|proposed match(?:es)?|work list|worklist|wr-5a-\d+|intake|scope items?|direct costs?|"
             r"(?:work|issues?) (?:has|in|have|that|with)|not been matched|no confirmed tag",
 }
 
@@ -167,7 +169,7 @@ _TABLES = {
 def _aggregation(text, source, prev):
     by = ""
     for word, key in (("area|zone", "area"), ("trade|craft", "trade"), ("type|class|kind", "kind"),
-                      ("equipment|tag|asset", "tag"), ("source group|discipline", "group"),
+                      ("equipment|tag|asset", "tag"), ("source group|originator group|discipline", "group"),
                       ("driver", "driver"), ("status", "status"), ("cause", "cause"), ("match", "match")):
         if (re.search(rf"\b(?:by|per|each|which|what|across) (?:primary )?(?:{word})s?\b", text)
                 and key in FIELDS[source].split()):
@@ -183,13 +185,13 @@ def _aggregation(text, source, prev):
     elif source == "coverage":
         measure = "hours" if "hour" in text else "people"
     elif source in {"signals", "risk", "loading", "overload", "trades"}:
-        measure = {"signals": "excursion_hours" if re.search(r"excursion|hours?", text) else "", "risk": "probability", "loading": "people",
+        measure = {"signals": "excursion_hours" if re.search(r"excursion|hours?|longest|shortest", text) else "", "risk": "probability", "loading": "people",
                    "overload": "excess", "trades": "gap"}[source]
         if source == "trades" and "hours" in text and not re.search(r"gap|shortage|exceed|overload", text):
             measure = "hours"
     elif source == "activities" and "float" in text:
         measure = "float_hours"
-    elif source == "orders" and ("lead" in text or "weeks" in text):
+    elif source == "orders" and re.search(r"lead|weeks|(?:longest|shortest) to (?:arrive|deliver)", text):
         measure = "weeks"
     elif source == "work" and ("score" in text or "ript" in text):
         measure = "score"
@@ -253,17 +255,19 @@ def _filters(text, source, tag, q):
     where = _thresholds(text, fields)
     if source in {"work", "labor"}:
         where.extend(intake_filters(text, fields))
-    elif source in {"activities", "coverage"}:
+    else:
         selection, rest = separate_selection(text)
-        require_resolved(re.sub(r"\bno (?:listed )?float\b", "", rest))
-        where.extend(selection.clauses(fields))
+        if source == "activities":
+            rest = re.sub(r"\bno (?:listed )?float\b", "", rest)
+        require_resolved(rest)
+        if source == "signals" and selection.critical is not None and not selection.area:
+            where.append("status=critical_exceedance" if selection.critical else "status!=critical_exceedance")
+        else:
+            where.extend(selection.clauses(fields))
     if tag and "tag" in fields:
         where.append(f"{'origin' if source == 'connections' else 'tag'}={tag}")
-    for field_name, pattern in (("area", r"\b510-[a-z]\b"), ("request", r"\bwr-5a-\d+\b"),
-                                ("activity", r"\bact-5a-\d+\b")):
+    for field_name, pattern in (("request", r"\bwr-5a-\d+\b"), ("activity", r"\bact-5a-\d+\b")):
         match = re.search(pattern, text)
-        if field_name == "area" and source in {"work", "labor", "activities", "coverage"}:
-            continue
         if match and field_name in fields:
             where.append(f"{field_name}={match[0].upper()}")
     for label, pattern in (("permits", r"(?:ptw-5a-\d+|loto-5a-env\d+)"), ("relief", r"psv-\d+"), ("orders", r"po-ref-a-\d+-\d+"),
@@ -294,8 +298,6 @@ def _filters(text, source, tag, q):
             where.append("slip>0")
         if re.search(r"\b(no|zero|0) (?:listed )?float\b", text):
             where.append("float_hours=0")
-    elif source == "signals" and "critical" in text:
-        where.append("status=critical_exceedance")
     elif source == "labor":
         for trade, pattern in TRADE.items():
             if re.search(rf"\b(?:{pattern})\b", text):
@@ -351,12 +353,19 @@ def _selection(q, text, source, tag, last):
 def propose_local(q, last: Context, tag: str | None):
     text = normalized(q.question)
     parts = re.split(r"\s+(?:and|then)\s+(?=(?:count|sum|list|rank|show|how many|how much|group)\b)", text)
-    if 1 < len(parts) <= 5:
-        plans = [propose_local(q.model_copy(update={"question": part}), last, tag) for part in parts]
-        if all(plans):
-            combined = [r for plan in plans for r in plan.reads]
-            if len(combined) <= 5:
-                return Plan(reads=combined)
+    if len(parts) > 1:
+        # Two counts are independent. A single count with both conditions is their intersection.
+        if len(parts) > 5:
+            raise InvalidRead
+        combined = []
+        for part in parts:
+            if combined and combined[-1].source == "work" and re.match(r"how many (?:are|have|need|require)\b", part):
+                part = part.replace("how many ", "how many work requests ", 1)
+            plan = propose_local(q.model_copy(update={"question": part}), last, tag)
+            if not plan or len(combined) + len(plan.reads) > 5:
+                raise InvalidRead
+            combined.extend(plan.reads)
+        return Plan(reads=combined)
     special = _special(text, last)
     if special:
         return _one(special)

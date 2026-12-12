@@ -483,13 +483,13 @@ def test_model_cannot_reverse_inequalities_or_duplicate_an_answer(online):
 
 
 @pytest.mark.parametrize("topic", ["analysis", "scope"])
-@pytest.mark.parametrize("noun", ["backlog", "pile"])
+@pytest.mark.parametrize("noun", ["backlog of tickets", "pile of tickets", "pile of submissions"])
 def test_live_language_can_resolve_familiar_and_unfamiliar_phrases(online, topic, noun):
     client, calls, response = online
     response["topic"] = topic
     response["proposal"] = {"reads": [{"source": "work", "op": "count", "by": "area"}]}
-    wording = f"Which area has the biggest {noun} of tickets?"
-    assert bool(ask(client, wording)["facts"]) == (noun == "backlog")
+    wording = f"Which area has the biggest {noun}?"
+    assert bool(ask(client, wording)["facts"]) == ("tickets" in noun)
     out = ask(client, wording, use_live_ai=True)
     assert out["explanation"] == "live" and len(calls) == 2
     assert out["tables"][0]["rows"][0] == ["510-C", "46"] and len(out["tables"][0]["records"]) == 200
@@ -829,6 +829,9 @@ def test_no_local_table_still_requires_the_same_filter(online, site, source, wor
     client, _, response = online
     items = site.app.state.sync_engine.list_scope_items("EX-DEMO")
     read = {"source": source, "op": "count"} if source == "work" else {"source": source, "measure": "hours", "op": "sum"}
+    # The local vocabulary now recognizes tickets. Exercise an unfamiliar synonym too.
+    assert propose_local(PlanningQuestion(**BAY, question=wording), Context(), None) is not None
+    wording = wording.replace("tickets", "submissions")
     assert propose_local(PlanningQuestion(**BAY, question=wording), Context(), None) is None
     for clauses in ([], [incorrect], [expected, "status=candidate"]):
         response["proposal"] = {"reads": [{**read, "where": clauses}]}
@@ -863,3 +866,113 @@ def test_schedule_exclusions_select_complements_and_explain_the_choice(site):
     for phrase in ("Which crews are not working on shift 26?", "Which crews work outside shift 26?",
                    "Which activities are on the critical path except ACT-5A-100?"):
         assert not ask(site, phrase)["facts"], phrase
+
+
+@pytest.mark.parametrize("wording,criterion", [
+    ("How many tickets are in this turnaround?", lambda item: True),
+    ("How many tickets are not high risk?", lambda item: item["rbi_tier"] != "High"),
+    ("How many tickets aren't mandatory?", lambda item: not item["mandatory"]),
+    ("How many tickets are in 510-C?", lambda item: item["area"] == "510-C"),
+    ("How many tickets are still unmatched?", lambda item: item["match_status"] == "needs_review"),
+])
+def test_intake_count_never_becomes_an_unrelated_board_summary(online, site, wording, criterion):
+    client, _, proposal = online
+    items = site.app.state.sync_engine.list_scope_items("EX-DEMO")
+    expected = {row["request_id"] for row in items if criterion(row)}
+    proposal.update(topic="scope", proposal={"reads": [{"source": "work", "op": "count", "where": ["kind=ticket"]}]})
+    for live in (False, True):
+        response = ask(client, wording, use_live_ai=live)
+        assert response["topic"] == "analysis" and len(response["tables"]) == 1
+        assert set(response["tables"][0]["records"]) == expected
+        assert response["tables"][0]["rows"] == [["Active requests", str(len(expected))]]
+        assert response["explanation"] == ("fallback" if live else "local")
+
+
+def test_a_count_or_ranking_needs_a_matching_table(site):
+    for wording in ("How many submissions are not high risk?", "Count mandatory presentations",
+                    "Which supplier item takes the longest to arrive?"):
+        response = ask(site, wording)
+        assert not response["facts"] or response["tables"], wording
+    grouped = ask(site, "Break the ticket count down by originator group")
+    assert grouped["tables"][0]["rows"][0] == ["fixed equipment", "100"]
+    assert len(grouped["tables"][0]["records"]) == 200
+    total = ask(site, "What is the total estimated effort for our tickets?")
+    assert "118,500" in total["facts"][0]["text"]
+    hours = ask(site, "How many labor hours on tickets outside 510-C?")
+    assert "92,036" in hours["facts"][0]["text"]
+    assert "Area !=" in hours["facts"][0]["text"]
+
+
+def test_unrelated_tickets_never_substitute_the_intake(site):
+    for wording in ("How many help desk tickets are there?", "What is the price of tickets to Paris?",
+                    "How many parking tickets have we issued?"):
+        assert not ask(site, wording)["facts"], wording
+
+
+@pytest.mark.parametrize("source,subject", [
+    ("equipment", "equipment"), ("permits", "permits"), ("setups", "shared setups"),
+    ("logistics", "logistics"), ("conflicts", "conflicts"), ("activities", "activities"),
+    ("work", "work requests"), ("labor", "job hours by trade"), ("coverage", "people on shift 26"),
+])
+def test_every_area_filter_uses_the_whole_population_or_its_complement(site, source, subject):
+    from twin.analyst_sources import FIELDS, Evidence
+    from twin.asset_context import build_equipment_adjacency
+    from twin.planning_evidence import PlanningQuestion
+
+    assert {key for key, columns in FIELDS.items() if "area" in columns.split()} == {
+        "equipment", "permits", "setups", "logistics", "conflicts", "activities", "work", "labor", "coverage"}
+    state = site.app.state
+    e = Evidence(state, PlanningQuestion(**BAY), state.store.list_equipment(), build_equipment_adjacency(state.scenario_dir))
+    data = e.dataset(source)
+    rows = [r for r in data.rows if source != "coverage" or r["shift"] == 26]
+    inside = {r["id"] for r in rows if "510-C" in (r["area"] if "area" in data.multiple else [r["area"]])}
+    population = {r["id"] for r in rows}
+    assert population
+    for phrase, expected in (("in", inside), ("outside", population - inside), ("not in", population - inside)):
+        result = ask(site, f"Show {subject} {phrase} 510-C")
+        assert ("Area = 510-C" if phrase == "in" else "Area != 510-C") in said(result)
+        assert ({row for table in result["tables"] for row in table["records"]}) == expected
+
+
+def test_linked_permits_keep_the_requested_activity_area(site):
+    answer = ask(site, "Which activities outside 510-C need permits?")
+    tasks, permits = answer["tables"]
+    assert "Area != 510-C" in tasks["basis"] and "Area != 510-C" in permits["basis"]
+    assert "ACT-5A-140" not in tasks["records"]
+    assert permits["records"] and all(row[3] in tasks["records"] for row in permits["rows"])
+    for text in ("Which permits are not open?", "List purchase orders that are not late", "List repairs that aren't open"):
+        assert not ask(site, text)["facts"]
+
+
+def test_two_counts_never_become_their_intersection(online):
+    client, _, session = online
+    session["proposal"] = {"reads": [{"source": "work", "op": "count", "where": ["mandatory=yes", "risk=High"]}]}
+    for subject in ("tickets", "work requests", "submissions"):
+        result = ask(client, f"How many {subject} are high risk and how many are mandatory?", use_live_ai=True)
+        if subject == "submissions":
+            assert not result["facts"]
+        else:
+            assert [len(t["records"]) for t in result["tables"]] == [103, 87]
+    both = ask(client, "How many tickets are high risk and mandatory?")
+    assert [len(t["records"]) for t in both["tables"]] == [64]
+
+
+def test_a_roster_filter_conflict_cannot_imply_no_crew(site):
+    for wording in ("Which crews cover ACT-5A-210 outside 510-C on shift 26?",
+                    "Which crews cover non-critical ACT-5A-100?",
+                    "Which crews cover ACT-5A-210 in 510-D?"):
+        response = ask(site, wording)
+        assert not response["facts"] and "filter" in response["limit"], wording
+    assert "U5A-210-N1" in said(ask(site, "Which crews cover ACT-5A-210 in 510-C on shift 26?"))
+
+
+def test_ranked_signals_do_not_separate_a_reading_from_its_units(site):
+    answer = ask(site, "Which instrument spent the longest beyond its operating limit?")
+    first = answer["facts"][0]["text"]
+    assert all(detail in first for detail in ("PT-5109", "E-5101B", "730", "hours"))
+    table = answer["tables"][0]
+    assert "Value" not in table["columns"] or "Units" in table["columns"]
+    assert "IOW-5A-E5101B-PRESS" in table["records"]
+    peak = ask(site, "When is peak demand for people?")["tables"][0]
+    assert peak["columns"] == ["Shift", "People"]
+    assert {row[0] for row in peak["rows"] if row[1] == "134"} == {"16", "17", "18", "19"}

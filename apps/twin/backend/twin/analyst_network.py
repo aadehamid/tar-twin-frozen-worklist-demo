@@ -135,6 +135,8 @@ def roster(e, out: Result, previous, tag):
     selected = _select(schedule, key, tag)
     selection = schedule_selection(text)
     selected = [a for a in selected if selection.matches(a, a["is_critical"])]
+    if not selected and (key or tag):
+        raise EvidenceUnavailable(f"{key or tag} does not match the area or critical path filter. Check the selection.")
     teams = {t["activity_id"]: t["assignments"] for t in network["tasks"]}
     rows = []
     for a in selected:

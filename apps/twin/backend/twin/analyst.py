@@ -241,7 +241,9 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         # A broad classification (e.g. "scope") is not evidence for an unfamiliar question.
         # Request an explicit read instead of showing an unrelated panel summary.
         unfamiliar = not direct and hint == "unknown" and choice != "unknown"
-        if local or choice == "analysis" or unfamiliar:
+        quantitative = not direct and re.search(
+            r"\b(how many|count|number of|longest|shortest|rank|average)\b", q.question.lower())
+        if local or choice == "analysis" or unfamiliar or quantitative:
             plan = local
             if live and decision in {"live", "cached"} and simple.chat_ready(cfg):
                 live_access = access()
