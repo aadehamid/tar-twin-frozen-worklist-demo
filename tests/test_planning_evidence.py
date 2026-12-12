@@ -267,6 +267,9 @@ def test_an_unavailable_register_never_satisfies_a_gate(role, monkeypatch):
                               ("engineering/assess", {"equipment_tag": "E-5101B"})]:
             assert http.post(f"/api/v1/{path}", json=payload).status_code == 503
         assert http.get("/api/v1/plant/temporary-repairs").status_code == 503
+        ctx = http.get("/api/v1/plant/equipment/E-5101B/context").json()
+        assert not ctx["repair_register_available"]
+        assert bool(ctx["prior_tar_history"]) == (role == "TAR Manager")
 
 
 def test_unreleased_calendar_cannot_show_a_green_order():
@@ -275,8 +278,11 @@ def test_unreleased_calendar_cannot_show_a_green_order():
     assert result["tar_start_utc"] is None
     assert result["purchase_orders"]
     assert result["summary"]["at_risk_slip_count"] is None
-    assert all(p["slips_past_tar_start"] is None and p["feasibility_status"] == "timing_unverified"
-               for p in result["purchase_orders"])
+    assert all(p["slips_past_tar_start"] is None for p in result["purchase_orders"])
+    orders = {p["po_number"][-4:]: p["feasibility_status"] for p in result["purchase_orders"]}
+    assert orders["0104"] == orders["0115"] == "at_risk"
+    assert orders["0129"] == "pending_technical_substitution"
+    assert orders["0101"] == "timing_unverified"
 
 
 def test_cost_history_retains_the_variance_label():

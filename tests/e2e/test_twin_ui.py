@@ -385,3 +385,27 @@ def test_twin_phase6_baseline_kpis_and_writethrough_step7(tmp_path: Path):
         for t in threads:
             t.join(timeout=5)
 
+
+@pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Built Twin frontend not present")
+def test_hidden_repair_register_has_no_count(tmp_path, monkeypatch):
+    from playwright.sync_api import sync_playwright
+
+    monkeypatch.setenv("PPC_ROLE", "TAR Manager")
+    monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
+    servers, threads, _, twin_url = _start_servers(tmp_path)
+    try:
+        with sync_playwright() as p:
+            browser = _launch_chromium(p)
+            page = browser.new_page()
+            page.goto(twin_url, wait_until="networkidle")
+            heading = page.locator(".lookback-heading")
+            assert "Register unavailable" in heading.text_content(timeout=5000)
+            assert "(0)" not in heading.text_content()
+            assert not page.get_by_text("No temporary repairs match", exact=False).count()
+            assert page.locator("svg[aria-label='Unit 5A 2D plot plan']").is_visible()
+            browser.close()
+    finally:
+        for server in servers:
+            server.should_exit = True
+        for thread in threads:
+            thread.join(timeout=5)

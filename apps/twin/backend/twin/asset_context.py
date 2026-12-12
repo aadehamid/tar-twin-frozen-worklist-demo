@@ -296,10 +296,11 @@ def build_asset_context(
     """Return synthetic prior 2025 TAR history, Norms man-hour benchmarks, API 571 RBSR, and Phase 7 temp repairs."""
     eq_class = str(equipment_detail.get("equipment_class", "vessel")).lower()
     norms = NORMS_BY_CLASS.get(eq_class, NORMS_BY_CLASS["vessel"])
-    temp_repairs = [
-        t for t in list_temporary_repairs(scope_items, records=erp["review_records"], equipment=[equipment_detail])
-        if t["tag"] == tag or t.get("parent_equipment") == tag
-    ]
+    try:
+        repairs = list_temporary_repairs(scope_items, records=erp["review_records"], equipment=[equipment_detail])
+    except EvidenceUnavailable:
+        repairs = None
+    temp_repairs = [r for r in (repairs or []) if tag in {r["tag"], r["parent_equipment"]}]
     active_reqs = _requests_for_tag(scope_items, tag)
 
     prior_tar_history = []
@@ -362,6 +363,7 @@ def build_asset_context(
         "norms_benchmarks": norms,
         "inspection_summary": inspection_summary,
         "temporary_repairs": temp_repairs,
+        "repair_register_available": repairs is not None,
         "active_request_count": len(active_reqs),
         "active_total_hours": sum(int(r.get("estimate_hours", 0)) for r in active_reqs),
         "active_total_cost_usd": sum(int(r.get("estimate_cost_usd", 0)) for r in active_reqs),

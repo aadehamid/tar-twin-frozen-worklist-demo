@@ -59,18 +59,19 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
   const zoomBehaviorRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null);
   const [impact, setImpact] = useState<EquipmentImpactResponse | null>(null);
   const [assetCtx, setAssetCtx] = useState<AssetContextResponse | null>(null);
-  const [tempRepairs, setTempRepairs] = useState<TemporaryRepairRecord[]>([]);
+  const [tempRepairs, setTempRepairs] = useState<TemporaryRepairRecord[] | null>();
   const [tempSearch, setTempSearch] = useState<string>("");
 
   useEffect(() => {
     let cancelled = false;
+    setTempRepairs(undefined);
     twinApi
       .temporaryRepairs(exerciseId, tempSearch)
       .then((rows) => {
         if (!cancelled) setTempRepairs(rows);
       })
       .catch(() => {
-        if (!cancelled) setTempRepairs([]);
+        if (!cancelled) setTempRepairs(null);
       });
     return () => {
       cancelled = true;
@@ -565,6 +566,10 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
                 </div>
               )}
 
+              {!assetCtx && <p className="metric-note">Equipment history unavailable.</p>}
+              {assetCtx && !assetCtx.repair_register_available && (
+                <p className="tone-warn">Repair register unavailable for this role and date.</p>
+              )}
               {assetCtx && assetCtx.tag === activeEq.tag && (
                 <div style={{ marginBottom: "0.85rem", padding: "0.65rem", borderRadius: 4, background: "var(--bg-inset)", border: "1px solid var(--border-subtle)" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
@@ -650,16 +655,17 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
       <details className="surface-panel lookback-accordion" style={{ marginTop: "1rem" }}>
         <summary className="lookback-summary">
           <h2 className="panel-heading lookback-heading">
-            Phase 7 lookback: open temporary repairs ({tempRepairs.length})
+            {tempRepairs === null ? "Register unavailable" : tempRepairs === undefined
+              ? "Reading the repair register…" : `Open temporary repairs (${tempRepairs.length})`}
           </h2>
           <span className="lookback-subtitle">
-            Clamps, wraps, tube plugs, and temporary bypasses installed since the 2024 TAR
+            {tempRepairs === null ? "Check access and the evidence date." : "2025 turnaround lookback"}
           </span>
           <span className="lookback-chevron" aria-hidden="true">
             Expand / collapse
           </span>
         </summary>
-        <div className="lookback-body">
+        {tempRepairs === null ? <p>Repair register unavailable for this role and date.</p> : <div className="lookback-body">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap", marginBottom: "0.75rem" }}>
             <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)" }}>
               Click any repair row to highlight its equipment tag on the 2D plot plan and inspect permanent scope coverage.
@@ -687,7 +693,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
               </tr>
             </thead>
             <tbody>
-              {tempRepairs.map((tr) => (
+              {tempRepairs?.map((tr) => (
                 <tr
                   key={tr.repair_id}
                   style={{ cursor: "pointer" }}
@@ -697,7 +703,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
                   <td className="mono"><strong>{tr.tag}</strong></td>
                   <td className="mono">{tr.area}</td>
                   <td>{tr.repair_type}</td>
-                  <td className="mono">{tr.installed_date}</td>
+                  <td className="mono">{tr.installed_date ?? "Unknown"}</td>
                   <td style={{ fontSize: "var(--text-xs)" }}>{tr.summary}</td>
                   <td>
                     <span className={`pill ${tr.covered ? "ok" : "warn"}`}>
@@ -706,7 +712,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
                   </td>
                 </tr>
               ))}
-              {tempRepairs.length === 0 && (
+              {tempRepairs?.length === 0 && (
                 <tr>
                   <td colSpan={7} style={{ textAlign: "center", color: "var(--ink-muted)" }}>
                     No temporary repairs match "{tempSearch}".
@@ -716,7 +722,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
               </tbody>
             </table>
           </div>
-        </div>
+        </div>}
       </details>
     </div>
   );

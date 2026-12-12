@@ -640,7 +640,7 @@ export interface TemporaryRepairRecord {
   repair_id: string;
   tag: string;
   area: string;
-  installed_date: string;
+  installed_date: string | null;
   repair_type: string;
   expiry_target: string;
   summary: string;
@@ -703,6 +703,7 @@ export interface AssetContextResponse {
     statutory_window_due: string;
   };
   temporary_repairs: TemporaryRepairRecord[];
+  repair_register_available: boolean;
   active_request_count: number;
   active_total_hours: number;
   active_total_cost_usd: number;

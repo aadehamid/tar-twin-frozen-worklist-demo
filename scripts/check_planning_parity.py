@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "apps/twin/backend"))
 
 from twin.job_packs_erp import ErpClient
-from twin.observable import VALID_MONTH_LABELS
+from twin.observable import EvidenceUnavailable, VALID_MONTH_LABELS
 from twin.schedule_simops import P6ScheduleClient
 from twin.telemetry_iow import OtHistorianClient
 from twin.v2_bundle_verify import PINNED_UNIT5A_V2_MANIFEST_SHA256
@@ -42,6 +42,15 @@ def main() -> None:
 
     count = 0
     with httpx.Client(transport=httpx.MockTransport(respond)) as transport:
+        denied = issue_principal_session_token("principal-contractor-mech", secret=secret)
+        for channel in ({"observable_reader": reader},
+                        {"live_ppc_url": "https://ppc.invalid", "http_client": transport}):
+            try:
+                ErpClient(data_dir=ROOT / "data", ppc_role="Planner", ppc_session_token=denied,
+                          **channel).get_materials_readiness()
+            except EvidenceUnavailable:
+                continue
+            raise SystemExit("The reader accepted a role outside the principal's grants")
         for role, principal in ROLES.items():
             token = issue_principal_session_token(f"principal-{principal}", secret=secret)
             channels = [{}, {"observable_reader": reader, "ppc_session_token": token},
