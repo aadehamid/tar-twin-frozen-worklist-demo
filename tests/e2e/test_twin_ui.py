@@ -446,6 +446,8 @@ def test_map_decisions_and_url_restore_the_same_work(tmp_path, monkeypatch):
             expect(panel).to_contain_text("No comparable actuals")
             panel.get_by_text("Why this outage?", exact=True).click()
             expect(panel.get_by_role("link", name="Readiness brief, page 1")).to_be_visible()
+            expect(panel).to_contain_text("372.44 C")
+            expect(panel).not_to_contain_text("Refinery leadership used")
             expect(panel.get_by_role("link", name="Catalyst memo, page 1")).to_be_visible()
             expect(panel).to_contain_text("unvalidated")
             expect(panel).to_contain_text("1,979,059")
@@ -566,12 +568,77 @@ def test_phone_and_keyboard_review(tmp_path, monkeypatch):
             page.get_by_role("button", name="Switch to light mode").tap()
             page.get_by_label("Equipment", exact=True).select_option("E-5101B")
             expect(panel).to_contain_text("May 17")
-            for width in [320, 390, 768, 820, 1024, 1366]:
+            for width in [320, 390, 700, 620, 768, 820, 1024, 1366]:
                 page.set_viewport_size({"width": width, "height": 850})
                 expect(tabs).to_be_visible()
+                target = "Whole unit" if width <= 620 else "Focus 510-C"
+                expect(page.get_by_role("button", name=target, exact=True)).to_be_visible(timeout=1800)
                 assert page.evaluate("document.body.scrollWidth <= window.innerWidth"), width
             expect(panel.get_by_role("heading", name="E-5101B", exact=True)).to_be_visible()
             assert "shift=24" in page.url and "panel=pack" in page.url
+            browser.close()
+    finally:
+        for server in servers:
+            server.should_exit = True
+        for thread in threads:
+            thread.join(timeout=5)
+
+
+@pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Build the Twin before this test")
+def test_job_pack_drafts_follow_the_revision_and_equipment(tmp_path, monkeypatch):
+    from playwright.sync_api import expect, sync_playwright
+    from urllib.parse import urlsplit
+
+    monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
+    servers, threads, _, twin = _start_servers(tmp_path)
+    try:
+        with sync_playwright() as pw:
+            browser = _launch_chromium(pw)
+            page = browser.new_page(viewport={"width": 1366, "height": 800})
+            reads = []
+            page.on("request", lambda req: reads.append(urlsplit(req.url).path))
+            page.goto(twin + "/?view=jobpacks&tag=E-5101B&shift=25", wait_until="networkidle")
+            note = page.get_by_label("Contractor field note")
+            case = page.get_by_label("Discovery finding summary")
+            hours = page.get_by_label("Discovery added hours")
+            tag = page.get_by_label("Discovery equipment tag")
+            shift = page.get_by_label("Discovery shift number")
+            expect(tag).to_have_value("E-5101B")
+            expect(shift).to_have_value("25")
+            note.fill("Check the original record")
+            case.fill("Finding on B")
+            expect(hours).to_have_value("", timeout=1000)
+            expect(page.get_by_label("Discovery added cost")).to_have_value("")
+            expect(page.get_by_label("If-found kit code")).to_have_value("")
+            post = page.get_by_role("button", name="Log discovery case")
+            expect(post).to_be_disabled()
+            hours.fill("18")
+            expect(post).to_be_disabled()
+            page.get_by_label("Discovery added cost").fill("0")
+            expect(post).to_be_disabled()
+            page.get_by_label("API 579 part").select_option(index=1)
+            expect(post).to_be_enabled()
+            selected = page.locator("tr.is-selected-row").filter(has_text="E-5101B").first
+            other = page.locator("tr:not(.is-selected-row)").filter(
+                has=page.locator("button.link")
+            ).first
+            new_tag = other.locator("td").nth(1).inner_text()
+            assert new_tag and new_tag != "E-5101B"
+            other.get_by_role("button").first.click()
+            expect(tag).to_have_value(new_tag)
+            expect(note).to_have_value("")
+            expect(case).to_have_value("")
+            note.fill("Check the other record")
+            page.go_back()
+            expect(selected).to_be_visible()
+            expect(tag).to_have_value("E-5101B")
+            expect(note).to_have_value("Check the original record")
+            expect(case).to_have_value("Finding on B")
+            expect(hours).to_have_value("18")
+            assert reads.count("/api/v1/job-packs") == 1
+            page.get_by_role("button", name="Issue new revision").click()
+            expect(note).to_have_value("")
+            expect(case).to_have_value("")
             browser.close()
     finally:
         for server in servers:

@@ -383,3 +383,29 @@ def test_no_invalid_telemetry_is_a_receipt():
     for stream in client._v2_loader.ot["asset_streams"]:
         stream["points"] = [{"published_at_utc": "bad date"}]
     assert client.get_iow_drift()["streams"] == []
+
+
+def test_public_observation_clock_matches_ppc_and_rejects_unknown_dates(monkeypatch):
+    from twin.app import create_app
+
+    endpoint = "/api/v1/plant/observations"
+    source = DATA / "upstream/unit5a-v2/ot/unit5a-iow-telemetry-t12-t0.json"
+    months = json.loads(source.read_bytes())["timeline_months"]
+    assert [row["label"] for row in months] == [f"T-{i}" for i in range(12, -1, -1)]
+    expected = [{"label": row["label"], "at": row["timestamp_utc"]} for row in months]
+    monkeypatch.setenv("PPC_OBSERVABLE_API_URL", "https://ppc.invalid")
+    monkeypatch.delenv("PPC_SESSION_TOKEN", raising=False)
+    with TestClient(create_app(scenario_dir=DATA / "scenario", auth_mode="local"),
+                    raise_server_exceptions=False) as client:
+        # Public clock on a closed server, with no credentials, role or activity details.
+        assert client.get("/api/v1/plant/temporary-repairs").status_code == 401
+        assert client.get(endpoint).json() == expected
+        timeline = client.app.state.ot_client._v2_loader.ot["timeline_months"]
+        for change in ({"label": "T-0"}, {"timestamp_utc": "unknown"}, {"timestamp_utc": None}, {}):
+            timeline[3] = {**months[3], **change} if change else {}
+            result = client.get(endpoint)
+            assert result.status_code == 503 and result.headers["cache-control"] == "no-store"
+            assert "2028" not in result.text
+        timeline[3] = months[3]
+        timeline.pop()
+        assert client.get(endpoint).status_code == 503

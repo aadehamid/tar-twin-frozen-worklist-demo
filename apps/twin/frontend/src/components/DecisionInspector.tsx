@@ -108,14 +108,14 @@ function Premise({ reads, navigate, onSelectTag }: DecisionProps) {
     <summary>Why this outage?</summary>
     {brief && <div className="entry">
       <strong>{day(brief.delivered_at, true)} · Readiness</strong>
-      <p>Refinery leadership used catalyst aging and the modeled cost of downtime to frame this turnaround.</p>
+      <p>{brief.summary || brief.preview_text}</p>
       <Source reads={reads} id={brief.id} page={1} name="Readiness brief" />
     </div>}
     {memo && <div className="entry">
       <strong>{day(memo.delivered_at, true)} · Reload planning</strong>
       <p>{memo.summary}</p>
       <Source reads={reads} id={memo.id} page={1} name="Catalyst memo" />
-      <p>Daily margin is an unvalidated planning assumption. Only a change in outage duration can change this exposure.</p>
+      <p>Daily margin is an unvalidated planning estimate. The work list alone cannot show a change in outage length.</p>
       {issued.register && <Source reads={reads} id={issued.register.source_id} page={3} name="Board minutes" />}
     </div>}
     {memo && <button type="button" className="text-link" onClick={() => {
