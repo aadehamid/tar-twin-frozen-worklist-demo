@@ -691,8 +691,6 @@ def prepare_cut_line(
                             ),
                         }
                     )
-            if not f_exc and len(broken_bundle_warnings) >= 12:
-                break
 
         # Knock-on warnings when an excluded job sits on equipment connected to active above-line equipment or shared envelopes
         knock_on_warnings: list[dict[str, Any]] = []

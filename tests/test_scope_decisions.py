@@ -172,7 +172,7 @@ def test_no_invented_savings_claims_or_duration_credit(client):
     cases = compare(client)["cases"]
     for case, delta in (("hold", 1187600), ("refill", -5700), ("protect", 718900)):
         v = cases[case]["value"]
-        assert v["stage"] == "estimated" and v["estimated_value_usd"] == delta
+        assert v["stage"] == "estimated" and v["estimate_change_usd"] == -delta == cases[case]["delta_usd"]
         assert v["approved_usd"] is None and v["realized_usd"] is None
         assert v["source_id"] == "EST-5A-2028-01" and v["estimate_key"]
     assert len({cases[c]["value"]["estimate_key"] for c in ("hold", "refill", "protect")}) == 3
@@ -224,3 +224,55 @@ def test_empty_clusters_and_unpublished_computation_are_distinct():
     assert _register(minutes)["estimate_hours"] is None
     computed = _register(minutes, [{"request_ids": ["a", "b"]}], [])
     assert computed["estimate_hours"] == 0 and computed["computed_pairs"] == 1
+
+
+@pytest.mark.parametrize("decision", ["keep", "defer", {"owner": "board"}])
+def test_decision_needs_a_reconciled_issue_instead_of_guessing_a_new_status(client, monkeypatch, decision):
+    source = client.app.state.erp_client
+    original = source.sections
+
+    def revised(dataset, month):
+        rows = original(dataset, month)
+        row = next(r for r in rows["review_records"] if r["kind"] == "challenge")
+        row["decision"] = decision
+        return rows
+
+    monkeypatch.setattr(source, "sections", revised)
+    doc = compare(client)
+    assert doc["snapshot_status"] == "reconcile_decision"
+    assert doc["cases"] == {} and doc["candidate_ids"] == []
+    assert client.post(PATH, json={"remove_ids": BAY}).status_code == 422
+
+
+def test_full_membership_and_historical_coverage(client):
+    jan = compare(client, as_of_month="T-3")
+    assert len(jan["repairs"]) == 8
+    assert all(r["covered"] is None and r["covered_by_request_ids"] is None for r in jan["repairs"])
+    doc = compare(client)
+    assert doc["candidate_count"] == len(doc["candidate_ids"]) == 5
+    assert doc["cases"]["mandatory"]["value"] is None
+    assert doc["cases"]["original"]["value"] is None
+    res = client.post("/api/v1/cut-line/evaluate", json={"budget_usd": 22_000_000})
+    assert res.status_code == 200
+    result = res.json()
+    active = set(result["active_clusters"])
+    expected = {(r["request_id"], cid) for r in result["item_breakdowns"] if not r["above_line"]
+                for cid in r["cluster_ids"] if cid in active}
+    assert len(expected) > 12
+    assert {(w["request_id"], w["cluster_id"]) for w in result["broken_bundle_warnings"]} == expected
+
+
+def test_keep_a_protected_option_visible_even_when_it_cannot_fit(client, monkeypatch):
+    source = client.app.state.erp_client
+    original = source.sections
+
+    def revised(dataset, month):
+        rows = original(dataset, month)
+        next(r for r in rows["review_records"] if r["kind"] == "estimate_basis")["budget_usd"] = 15_932_660
+        return rows
+
+    monkeypatch.setattr(source, "sections", revised)
+    cases = compare(client)["cases"]
+    assert cases["original"]["within_budget"] and not cases["protect"]["within_budget"]
+    assert set(cases["protect"]["added_ids"]) == {"WR-5A-0171", "WR-5A-0016"}
+    assert cases["protect"]["value"]["approved_usd"] is None

@@ -201,7 +201,7 @@ def test_twin_all_frontend_interactions(tmp_path: Path):
 
             # Switch to Duplicate pairs tab inside Clusters view
             pairs = httpx.get(twin_url + "/api/v1/clusters", timeout=15).json()["duplicate_pairs"]
-            assert len(pairs) >= 9
+            assert len(pairs) == 13  # Recorded matching, including proposals.
             page.get_by_role("tab", name=f"Duplicate pairs ({len(pairs)})").click()
             page.get_by_text("DUP-01", exact=False).wait_for(timeout=10_000)
 

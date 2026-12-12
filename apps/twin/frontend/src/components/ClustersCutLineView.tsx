@@ -418,7 +418,7 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
                 Scope ranking and shared-setup preview (what-if toggles)
               </h2>
               <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)" }}>
-                Force-keep or force-cut borderline jobs as a set to preview net cut-line totals, bundled setup savings, craft utilization, and upstream/downstream knock-on warnings. This is a ranking preview only; individual job Norms estimates are not re-estimated.
+                Force-keep or force-cut borderline jobs as a set to preview net cut-line totals, changes in setup estimates, craft utilization, and upstream/downstream knock-on warnings. This is a ranking preview only; individual job Norms estimates are not re-estimated.
               </div>
             </div>
             <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
@@ -459,7 +459,7 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
 
           {remainingSetups.length > 0 && (
             <details className="notice warn" style={{ marginBottom: "0.65rem" }}>
-              <summary>{remainingSetups.length} shared setups still needed after exclusions</summary>
+              <summary>{remainingSetups.length} shared setups used by work on both sides of the cut line</summary>
               <ul>
                 {remainingSetups.map((w) => (
                   <li key={w.cluster_id}>{w.cluster_name} · {w.remaining_above_count} remaining · {w.unrecovered_shared_hours.toLocaleString()} h</li>
@@ -687,7 +687,7 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
                 {clusters?.confirmed_bundle_count ?? 0} of {clusters?.total_bundle_count ?? 0} candidate bundles confirmed
                 {" · "}
                 {(clusters?.confirmed_shared_hours_saved ?? 0).toLocaleString()} shared-setup hrs ($
-                {(clusters?.confirmed_shared_cost_saved_usd ?? 0).toLocaleString()}) planner-confirmed.
+                {(clusters?.confirmed_shared_cost_saved_usd ?? 0).toLocaleString()}) in repeated setup estimates.
               </span>
               <span style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)" }}>
                 A confirmation records which jobs share a setup. The planner still needs to estimate the effect of a change.

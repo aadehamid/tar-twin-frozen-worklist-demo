@@ -62,8 +62,8 @@ def _estimate(basis: dict, snapshot: str, ids: set[str], delta: int) -> dict:
     return {
         "estimate_key": hashlib.sha256(identity.encode()).hexdigest(),
         "stage": "estimated", "source_id": basis["record_id"], "revision": basis["revision"],
-        "estimated_value_usd": -delta, "approved_usd": None, "realized_usd": None,
-        "basis_description": "Original estimate less this option, including each active setup once.",
+        "estimate_change_usd": delta, "approved_usd": None, "realized_usd": None,
+        "basis_description": "Option cost less original cost. Counts each setup once. Deferred work can still cost money.",
         "approval_role": "Finance Controller", "realization_status": "no_comparable_outcome",
         "review_status": ("needs_finance_evidence" if basis.get("financial_approval") is None
                           else "unverified_financial_record"),
@@ -71,7 +71,7 @@ def _estimate(basis: dict, snapshot: str, ids: set[str], delta: int) -> dict:
 
 
 def _case(result: dict, original: dict, *, source: dict, snapshot: str, groups: list[dict],
-          pairs: list[dict], repairs: list[dict], direct: dict[str, int]) -> dict:
+          pairs: list[dict], repairs: list[dict], direct: dict[str, int], is_floor: bool) -> dict:
     before, ids = set(original["above_ids"]), set(result["above_ids"])
     added = [rid for rid in result["above_ids"] if rid not in before]
     removed = sorted(before - ids)
@@ -110,7 +110,7 @@ def _case(result: dict, original: dict, *, source: dict, snapshot: str, groups: 
         "pairs": [p for p in pairs if ids.issuperset(p["request_ids"])],
         "outside_repairs": [r["repair_id"] for r in repairs if not r["closed"] and r["request_id"] not in ids],
         "affected_setups": affected, "outage_change_days": None,
-        "value": _estimate(source, snapshot, ids, delta) if ids != before else None,
+        "value": _estimate(source, snapshot, ids, delta) if ids != before and not is_floor else None,
     }
 
 
@@ -123,11 +123,14 @@ def compare_scope(payload: ComparisonRequest, *, scenario_dir: Path, records: li
     basis = by_kind.get("estimate_basis")
     challenge = by_kind.get("challenge")
     repairs = list_temporary_repairs(items, records=records) if basis else []
+    if not items or payload.as_of_month != "T-0":
+        for repair in repairs:
+            repair.update(covered=None, covered_by_request_ids=None)
     doc = {
         "exercise_id": payload.exercise_id, "as_of_month": payload.as_of_month,
         "basis": basis, "calendar": by_kind.get("calendar"), "budget_usd": basis["budget_usd"] if basis else None,
         "challenge": challenge, "repairs": repairs, "drills": by_kind.get("drills"),
-        "register": _register(board), "cases": {}, "selected_ids": [], "candidate_ids": [],
+        "register": _register(board), "cases": {}, "selected_ids": [], "candidate_ids": [], "candidate_count": 0,
     }
     if not basis:
         return {**doc, "snapshot_status": "no_basis"}
@@ -135,6 +138,13 @@ def compare_scope(payload: ComparisonRequest, *, scenario_dir: Path, records: li
         return {**doc, "snapshot_status": "historical"}
     if not items:
         return {**doc, "snapshot_status": "awaiting_sync"}
+
+    # PPC issued an open question only. The Twin cannot interpret a new board
+    # decision as an instruction to edit or re-rank the IMPACT Web intake.
+    if challenge and challenge.get("decision") is not None:
+        if payload.remove_ids:
+            raise InvalidSelection("Reconcile the board decision with IMPACT Web before comparing cuts.")
+        return {**doc, "snapshot_status": "reconcile_decision"}
 
     active = [i for i in items if in_scope(i)]
     clusters = compute_clusters_and_duplicates(scope_items=active, scenario_dir=scenario_dir)
@@ -157,15 +167,15 @@ def compare_scope(payload: ComparisonRequest, *, scenario_dir: Path, records: li
     start = set(original["above_ids"])
     optional = [row for row in original["item_breakdowns"] if row["above_line"] and not row["mandatory"]]
     if payload.preset == "bay":
-        candidates = sorted(row["request_id"] for row in optional if row["resolved_tag"] in BAY_TAGS)[:5]
+        candidates = [row["request_id"] for row in optional if row["resolved_tag"] in BAY_TAGS]
     else:
         candidates = [row["request_id"] for row in optional[-5:]]
-    selected = candidates if payload.remove_ids is None else payload.remove_ids
+    selected = candidates[:5] if payload.remove_ids is None else payload.remove_ids
     cuts = set(selected)
     if len(selected) != len(cuts) or not cuts.issubset(candidates):
         raise InvalidSelection("The selected requests have changed. Reopen the current preview.")
     protect = {r["request_id"] for r in repairs if not r["closed"]}
-    if challenge and not challenge.get("decision"):
+    if challenge:
         protect.add(challenge["request_id"])
     held = start - cuts
 
@@ -183,7 +193,7 @@ def compare_scope(payload: ComparisonRequest, *, scenario_dir: Path, records: li
     return {
         **doc, "snapshot_status": "frozen_preview" if frozen else "preview", "epoch": epoch,
         "snapshot": snapshot, "register": register,
-        "candidate_ids": candidates, "selected_ids": sorted(cuts), "preset": payload.preset,
+        "candidate_ids": candidates, "candidate_count": len(candidates), "selected_ids": sorted(cuts), "preset": payload.preset,
         "cases": {k: _case(r, original, source=basis, snapshot=snapshot, groups=groups, pairs=pairs,
-                           repairs=repairs, direct=direct) for k, r in runs.items()},
+                           repairs=repairs, direct=direct, is_floor=k == "mandatory") for k, r in runs.items()},
     }
