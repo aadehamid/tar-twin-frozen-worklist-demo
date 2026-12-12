@@ -222,7 +222,9 @@
 
 .twin-shell .tool-switch { display: none; }
 .plan-loading { padding: 1.25rem; color: var(--ink-secondary); }
-.planning .zoom-tools { display: flex; align-items: center; gap: .32rem; }
+.planning .zoom-tools { display: flex; align-items: center; gap: .32rem; flex-wrap: wrap; }
+.planning .zoom-tools .bay-link { display: inline-flex; align-items: center; gap: .32rem; color: var(--accent-code); }
+.planning .zoom-tools:has(.bay-link) .map-caption { display: none; }
 .zoom-tools .map-caption { font-size: .76rem; color: var(--ink-muted); margin-right: .45rem; }
 .planning .zoom-tools button { min-width: 31px; }
 .planning .zoom-tools .zoom-step { font: 500 1.08rem/1 var(--font-mono); }

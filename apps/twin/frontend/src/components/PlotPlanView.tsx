@@ -1,3 +1,4 @@
+import { ZOOM_IN, ZOOM_OUT } from "./mapZoom";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { select } from "d3-selection";
 import { zoom, zoomIdentity, type ZoomBehavior } from "d3-zoom";
@@ -13,9 +14,11 @@ import type {
   ScopeItem,
 } from "../types";
 
-import { scopeTag, type Navigate, type PlannerLocation } from "../plannerLocation";
+import { bayCandidate, scopeTag, type Navigate, type PlannerLocation } from "../plannerLocation";
 import { shiftWindow, useDecisionData, useRead } from "../decisionData";
 import { DecisionInspector, DecisionTabs, MeetingHeader, PlanningStrip } from "./DecisionInspector";
+
+const BayViewer = React.lazy(() => import("./BayViewer"));
 
 interface PlotPlanViewProps {
   location: PlannerLocation;
@@ -75,6 +78,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
   const gRef = useRef<SVGGElement>(null);
   const zoomBehaviorRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null);
   const { month, panel, shift, tag: selectedTag } = location;
+  const showBay = signedIn && location.bay;
   const reads = useDecisionData(location, signedIn, scopeItems);
   const assetCtx = reads.context.data;
   const impact = useRead(month === "T-0" && selectedTag ? selectedTag : null,
@@ -98,7 +102,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
     return () => {
       svgSel.on(".zoom", null);
     };
-  }, [plotPlan, focus]);
+  }, [plotPlan, focus, showBay]);
 
   const handleZoom = (factor: number) => {
     if (!svgRef.current || !zoomBehaviorRef.current) return;
@@ -201,6 +205,9 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
       <div className="planning-grid">
         <div className="planning-left">
           <PlanningStrip {...actions} />
+          {showBay ? <React.Suspense fallback={<div className="map-frame plan-loading" role="status">Loading the bay…</div>}>
+            <BayViewer {...actions} />
+          </React.Suspense> : (
           <div className="map-frame">
       <div className="map-head">
         <button className="focus-area" type="button" aria-pressed={Boolean(focus)}
@@ -286,15 +293,23 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
               </>}
             </div>
             <div className="zoom-tools">
+              {signedIn && bayCandidate(selectedTag, month) &&
+                <button className="btn-subtle bay-link" type="button" onClick={() => navigate({ bay: true })}>
+                  <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+                    <path d="M10 1 18 5.5V14L10 19 2 14V5.5ZM2 5.5 10 10 18 5.5M10 10V19" />
+                  </svg>
+                  3D bay
+                </button>}
+
               {stacked && activeEq ? <button type="button" className="text-link" onClick={() => {
                 const target = document.getElementById("decision-body");
                 target?.focus({ preventScroll: true });
                 target?.scrollIntoView({ block: "start" });
               }}>Review {activeEq.tag}</button> : <span className="map-caption">Schematic</span>}
-              <button type="button" className="btn-subtle zoom-step" onClick={() => handleZoom(1.25)}>
+              <button type="button" className="btn-subtle zoom-step" onClick={() => handleZoom(ZOOM_IN)}>
                 <span aria-hidden="true">+</span><span className="sr-only">Zoom in</span>
               </button>
-              <button type="button" className="btn-subtle zoom-step" onClick={() => handleZoom(0.8)}>
+              <button type="button" className="btn-subtle zoom-step" onClick={() => handleZoom(ZOOM_OUT)}>
                 <span aria-hidden="true">−</span><span className="sr-only">Zoom out</span>
               </button>
               <button type="button" className="btn-subtle" onClick={handleReset}>
@@ -327,7 +342,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
           </svg>
         </div>
 
-          </div>
+          </div>)}
         </div>
         <DecisionInspector {...actions} stacked={stacked} asset={activeEq} jobs={activeJobs}
           onOpenPid={onOpenPid} onOpenGraph={onOpenGraph} onRaise={onRaiseChangeRequest}
