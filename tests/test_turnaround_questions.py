@@ -483,11 +483,14 @@ def test_model_cannot_reverse_inequalities_or_duplicate_an_answer(online):
 
 
 @pytest.mark.parametrize("topic", ["analysis", "scope"])
-def test_live_language_can_bridge_a_phrase_missing_in_local_rules(online, topic):
+@pytest.mark.parametrize("noun", ["backlog", "pile"])
+def test_live_language_can_resolve_familiar_and_unfamiliar_phrases(online, topic, noun):
     client, calls, response = online
     response["topic"] = topic
     response["proposal"] = {"reads": [{"source": "work", "op": "count", "by": "area"}]}
-    out = ask(client, "Which area has the biggest backlog of tickets?", use_live_ai=True)
+    wording = f"Which area has the biggest {noun} of tickets?"
+    assert bool(ask(client, wording)["facts"]) == (noun == "backlog")
+    out = ask(client, wording, use_live_ai=True)
     assert out["explanation"] == "live" and len(calls) == 2
     assert out["tables"][0]["rows"][0] == ["510-C", "46"] and len(out["tables"][0]["records"]) == 200
 
@@ -665,3 +668,150 @@ def test_trial_shows_original_radiography_review_separately_from_expiry(site):
         assert pending[2] == expected and "24 to 28" in pending[3]
         assert [r[2] for r in rows if "expires" in r[3]] == ([extra] if extra else [])
         assert all("Area Operations Authority" in row[-1] and "Process Safety Lead" in row[-1] for row in rows)
+
+
+def test_there_only_inherits_an_area_on_a_real_reference(site):
+    first = ask(site, "How many jobs are there by area?")
+    for text, count in (("How many mandatory jobs are there?", 87),
+                        ("How many work requests are there by status?", 200)):
+        result = ask(site, text, turn=first["turn"])
+        assert len(result["tables"][0]["records"]) == count
+        assert "Area = 510-C" not in said(result)
+    for text in ("How many direct hours there?", "What about the total direct hours in that area?"):
+        result = ask(site, text, turn=first["turn"])
+        headline = result["facts"][0]["text"]
+        assert "26,464" in headline and "510-C" in headline
+    case = ask(site, "What if ACT-5A-100 slips by 2 shifts?")
+    cost = ask(site, "What does it cost if the outage runs 2 extra days?", turn=case["turn"])
+    assert "ACT-5A-100" not in said(cost) and "3,958,118.80" in said(cost)
+    another = ask(site, "What if it slips 3 shifts?", turn=case["turn"])
+    assert "ACT-5A-100" in said(another) and "36 h" in said(another)
+
+
+def test_a_model_cannot_reuse_an_old_group_on_a_new_question(online):
+    client, _, response = online
+    first = ask(client, "Count mandatory jobs by area")
+    source = first["tables"][0]["rows"][0][0]
+    for question, clause in (("How many mandatory jobs are there?", f"area={source}"),
+                             ("How many tickets are there?", f"area={source}"),
+                             ("How many tickets are there?", "mandatory=yes"),
+                             ("Count all tickets that belong to this exercise", "mandatory=yes")):
+        response["proposal"] = {"reads": [{"source": "work", "op": "count", "where": [clause]}]}
+        result = ask(client, question, turn=first["turn"], use_live_ai=True)
+        assert result["explanation"] == "fallback", question
+        if "jobs" in question:
+            assert len(result["tables"][0]["records"]) == 87
+
+
+@pytest.mark.parametrize(("question", "expected"), [
+    ("How many medium risk jobs need downtime?", lambda r: r["requires_downtime"] and r["rbi_tier"] == "Medium"),
+    ("How many medium-high risk jobs are there?", lambda r: r["rbi_tier"] == "Medium-High"),
+    ("How many jobs are not mandatory?", lambda r: not r["mandatory"]),
+    ("How many jobs have confirmed equipment?", lambda r: r["match_status"] == "accepted"),
+    ("How many work requests have a proposed match?", lambda r: r["match_status"] == "needs_review" and r.get("proposal")),
+    ("How many inspection requests are there?", lambda r: r["source_group"] == "inspection"),
+    ("How many jobs came in through inspection?", lambda r: r["source_group"] == "inspection"),
+    ("How many jobs are not mandatory but require downtime?", lambda r: not r["mandatory"] and r["requires_downtime"]),
+    ("Which work requests need a shutdown?", lambda r: r["requires_downtime"]),
+    ("Which jobs don't need downtime?", lambda r: not r["requires_downtime"]),
+    ("How many jobs are not optional?", lambda r: r["mandatory"]),
+    ("How many jobs need review and lack a proposal?", lambda r: r["match_status"] == "needs_review" and not r.get("proposal")),
+    ("How many jobs do not have a confirmed tag?", lambda r: r["match_status"] == "needs_review"),
+    ("How many unconfirmed work requests have proposed matches?", lambda r: r["match_status"] == "needs_review" and r.get("proposal")),
+    ("How many proposed matches are waiting for review?", lambda r: r["match_status"] == "needs_review" and r.get("proposal")),
+    ("How many jobs are not high risk?", lambda r: r["rbi_tier"] != "High"),
+    ("How many jobs with a risk of medium-high?", lambda r: r["rbi_tier"] == "Medium-High"),
+    ("Which jobs are not critical?", lambda r: not r["critical_path"]),
+    ("How many jobs are not in 510-C?", lambda r: r["area"] != "510-C"),
+])
+def test_work_qualifiers_select_exact_source_rows(site, question, expected):
+    items = site.app.state.sync_engine.list_scope_items("EX-DEMO")
+    answer = ask(site, question)
+    records = {i["request_id"] for i in items if expected(i)}
+    assert 0 < len(records) < 200
+    assert set(answer["tables"][0]["records"]) == records
+
+
+def test_qualified_questions_cannot_return_the_whole_list(site):
+    assert "No matching" in said(ask(site, "How many low risk jobs are there?"))
+    by_tag = ask(site, "Which equipment has the most work requests?")
+    assert "Unknown" not in by_tag["tables"][0]["rows"][0]
+    assert len(by_tag["tables"][0]["records"]) == 146
+    critical = ask(site, "Which equipment has critical IOW excursions?")
+    assert set(r[0] for r in critical["tables"][0]["rows"]) == {"C-5101", "H-5101", "E-5101B"}
+    for text in ("What did we spend last year?", "Show the release status of the crew for each shift",
+                 "How many critical jobs are staffed at night?", "Give me the top 5 jobs with the highest risk",
+                 "Which shift has the biggest crew shortage?", "What if our budget is $19 billion?",
+                 "What if the budget is -19 million?", "Compare 14 million to a budget of $22 million",
+                 "What if our budget is $19,00,0?", "What fraction of work requests are mandatory?"):
+        assert not ask(site, text)["facts"], text
+
+
+def test_path_site_and_rotation_apply_as_qualifiers(site):
+    path = ask(site, "Which activities in area 510-C are on the critical path?")
+    assert path["tables"][0]["records"] == ["ACT-5A-080"]
+    assert "510-C" in path["facts"][0]["text"]
+    zero = ask(site, "Which activities have no float?")
+    assert len(zero["tables"][0]["records"]) == 9
+    crews = ask(site, "Which crews are working in 510-C on shift 26?")
+    assert crews["tables"][0]["records"] == ["U5A-140-N1", "U5A-210-N1"]
+    assert "ACT-5A-080" in said(ask(site, "What happens if we lose two scaffold teams?"))
+    trade = ask(site, "Which trade needs the most hours?")
+    assert trade["tables"][0]["rows"][0] == ["scaffolder", "25,404"]
+    direct = ask(site, "Which jobs consume the most scaffolder hours?")
+    items = site.app.state.sync_engine.list_scope_items("EX-DEMO")
+    expected = max(i["estimate_hours_by_craft"].get("scaffolder", 0) for i in items)
+    assert direct["tables"][0]["rows"][0][1] == f"{expected:,}"
+    assert "Trade = scaffolder" in direct["tables"][0]["basis"]
+    assert "No matching" in said(ask(site, "How many hours do scaffolders need on day 9?"))
+
+
+def test_new_outage_and_crew_questions_need_their_own_basis(site):
+    trial = ask(site, "What if ACT-5A-100 slips by 2 shifts?")
+    for words in ("Explain the price of one day of slippage", "What does one day of slippage cost?"):
+        answer = ask(site, words, turn=trial["turn"])
+        assert "1,979,059.40" in said(answer) and "Conditional" in said(answer)
+        assert "ACT-5A-100" not in said(answer) and "actual outage" in said(answer)
+    change = ask(site, "Make it 3 shifts instead", turn=trial["turn"])
+    assert "ACT-5A-100" in said(change) and "59" in said(change)
+    crews = ask(site, "What if we trade a day for an additional crew?")
+    assert not crews["facts"] and "crew" in crews["limit"].lower()
+    assert "18,904" not in said(crews)
+
+
+def test_startup_questions_distinguish_authority_from_a_review(site):
+    check = ask(site, "What do I need to clear startup?")
+    assert "PSSR" in said(check) and "Operations" in said(check)
+    for words in ("Can we start work now?", "Is it safe to start work in 510-C on shift 25?",
+                  "When can we safely start the reactor?"):
+        ask_to_release = ask(site, words)
+        assert "Operations" in ask_to_release["limit"]
+        assert not ask_to_release["facts"] and not ask_to_release["tables"]
+
+
+def test_backlog_is_active_intake_even_if_a_model_adds_an_open_status(online):
+    client, _, response = online
+    question = "Which area has the biggest backlog of tickets?"
+    response["proposal"] = {"reads": [{"source": "work", "op": "count", "by": "area", "where": ["status=open"]}]}
+    for live in (False, True):
+        out = ask(client, question, use_live_ai=live)
+        assert out["explanation"] == ("fallback" if live else "local")
+        assert out["tables"][0]["rows"][0] == ["510-C", "46"]
+        assert len(out["tables"][0]["records"]) == 200
+
+
+def test_only_answer_the_requested_group_or_ask_to_narrow_it(site):
+    for phrase in ("How many jobs are mandatory or high risk?", "Which jobs exclude projects?",
+                   "How many jobs are not directly attributable to corrosion?"):
+        assert not ask(site, phrase)["facts"], phrase
+    top = ask(site, "Which assets have the largest backlog?")
+    assert top["tables"][0]["rows"][0] == ["C-5101", "7"]
+    assert len(top["tables"][0]["records"]) == 146
+    other = ask(site, "Which activities are not on the critical path?")
+    path = ask(site, "Which activities are on the critical path?")
+    a, b = (set(r["tables"][0]["records"]) for r in (other, path))
+    assert not a & b and len(a | b) == 26 and len(b) == 9
+    crews = ask(site, "Which crew is on shift 25 in 510-D?")
+    assert "510-D" in crews["facts"][0]["text"] and "Shift 25" in crews["facts"][0]["text"]
+    when = ask(site, "Show the original handback date")
+    assert "28 days" in said(when) and "2028" in said(when)

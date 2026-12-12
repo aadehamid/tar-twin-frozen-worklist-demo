@@ -87,10 +87,8 @@ def main() -> None:
                             raise SystemExit("The HTTP adapter substituted local planning data")
                         if local["network"] != direct["network"]:
                             raise SystemExit(f"Network mismatch for {role} at {month}")
-                        if role == "Planner" and month == "T-0" and not delayed and not direct["network"]:
-                            raise SystemExit("Expected a signed PPC network for the Planner")
-                        if delayed and local["network"]:
-                            raise SystemExit("A delayed schedule still supplied a network")
+                        if bool(direct["network"]) != (month == "T-0" and not delayed):
+                            raise SystemExit(f"Unexpected network availability for {role} at {month}, delayed={delayed}")
                     expected_http = {**local, "network": None} if dataset == "schedule" else local
                     if local != direct or expected_http != http or (delayed and issued == local):
                         raise SystemExit(f"Reader discrepancy in {method} for {role} at {month}, delayed={delayed}")

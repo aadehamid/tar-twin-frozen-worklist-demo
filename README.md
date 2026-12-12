@@ -66,7 +66,7 @@ Planner role where authorized. If a role cannot read the register, repair
 coverage remains unverified and the review gate stays closed. Without the
 calendar, purchase order timing is unknown.
 
-The [PPC planning supplement](https://github.com/aadehamid/pearland-petroleum-corporation/pull/156) adds 41 dependencies and 57 planning crews across 26 activities. Its issue is `U5A-NET-01`. The Twin verifies the issue, grants, date, baseline, activity calendar and staffing before using it. The offline copy and the signed PPC Python reader support this supplement. A base-only HTTP reader continues to supply its original views. The Twin withholds additional schedule analysis when that reader cannot provide the supplement.
+The PPC planning supplement (PPC PR 156) adds 41 dependencies and 57 planning crews across 26 activities. Its issue is `U5A-NET-01`. The Twin verifies the issue, grants, date, baseline, activity calendar and staffing before using it. The offline copy and the signed PPC Python reader support this supplement. A base-only HTTP reader continues to supply its original views. The Twin withholds additional schedule analysis when that reader cannot provide the supplement.
 
 To check the four views and the planning supplement against the parent reader offline, run
 `python scripts/check_planning_parity.py --ppc-root /path/to/pearland-petroleum-corporation`

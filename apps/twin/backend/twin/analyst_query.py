@@ -92,6 +92,7 @@ def show(value, key="") -> str:
 
 def name(key):
     return {"id": "Record", "tag": "Equipment", "cost": "Cost (USD)", "match": "Tag status",
+            "proposed": "Pending proposal",
             "hours": "Hours", "gap": "Gap (h)", "by": "Group"}.get(key, key.replace("_", " ").capitalize())
 
 
@@ -237,6 +238,8 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
             rows = [[data.title, overall]]
             answer = f"{data.title} · {caption.lower()} {overall}."
             basis += f" · {caption}"
+    if context:
+        answer += " " + " · ".join(context) + "."
     result.fact(answer, data.source)
     result.table(data.title, columns, rows, data.source, basis, (str(row["id"]) for row in selected))
     return selected

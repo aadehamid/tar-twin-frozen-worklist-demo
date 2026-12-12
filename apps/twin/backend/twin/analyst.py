@@ -84,7 +84,7 @@ def _plan(q, last, local, choice, cfg):
         request["selected_shift"] = q.shift
     prompt = json.dumps(request, ensure_ascii=False)
     require_synthetic_input(q.question)
-    kind = "turnaround-reads-v4"
+    kind = "turnaround-reads-v5"
     raw, cached = simple.call_live_ai_chat(
         cfg, cache_kind=kind, cache_payload=request, system_prompt=INSTRUCTIONS, user_prompt=prompt,
         max_tokens=720, timeout=14.0, cache_result=False, plan_schema=_SCHEMA,
@@ -221,6 +221,10 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         out.warn("Choose one equipment tag or request for a lookup. Name several requests only for a scope trial.")
     elif _blocked(q, at, tags, {r["area"] for r in e.equipment}) or missing_job:
         out.warn("Ask a read-only question about one issued Unit 5A record at the selected date. No change was made.")
+    elif re.search(r"\b(?:safe(?:ly)? to (?:start|restart|work)|safely (?:start|restart)|"
+                   r"can (?:we|i) (?:start work|restart)|can work (?:begin|start))\b", q.question.lower()):
+        out.warn("Operations must confirm release. Planning records cannot establish safe field conditions. "
+                 "Ask about planned permits or the pre-startup safety review.")
     elif re.search(r"\b(median|standard deviation|correlation|covariance)\b", q.question.lower()):
         out.warn("I can verify counts, totals, averages and rankings. This statistic is unavailable.")
     else:

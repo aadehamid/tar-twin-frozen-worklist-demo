@@ -24,7 +24,8 @@ def _activity(text, prior):
     ids = set(re.findall(r"\bACT-5A-\d+\b", text.upper()))
     if len(ids) > 1:
         raise EvidenceUnavailable("Choose one scheduled activity to trace.")
-    follow = re.search(r"\b(it|its|that (?:job|task|activity)|same (?:one|job|task|activity))\b", text.lower())
+    follow = re.search(r"\b(its|it (?:slip|start|finish|move|run|get|is delayed)|(?:delay|push|move|for|to) it\b|"
+                       r"that (?:job|task|activity)|same (?:one|job|task|activity))", text.lower())
     return next(iter(ids), prior.get("activity") if follow else None)
 
 
@@ -33,7 +34,7 @@ def delayed_task(schedule, text, prior, tag):
     key = _activity(text, prior)
     if key:
         return _select(schedule, key, tag)[0]["activity_id"]
-    if not tag and re.search(r"^(?:and |now |how about |what (?:if |about )?)?\d+ (shifts?|hours?|days?)\b", text):
+    if not tag and re.search(r"^(?:and |now |make it |how about |what (?:if |about )?)?\d+ (shifts?|hours?|days?)(?: instead)?[.!?]?$", text):
         return prior.get("activity")
     rows = _select(schedule, None, tag)
     # Match terms actually used in names. Never manufacture a dependency from a tag.
@@ -77,14 +78,21 @@ def path(e, out: Result, previous, tag):
     step = schedule["shift_hours"]
     if not key:
         selected = _select(schedule, None, tag)
+        area = re.search(r"\b510-[A-Z]\b", e.q.question.upper())
+        if area:
+            selected = [a for a in selected if a["area"] == area[0]]
+        off_path = re.search(r"\b(?:not on|off|outside) (?:the )?critical path\b", e.q.question.lower())
         if "critical" in e.q.question.lower() or not tag:
-            selected = [a for a in selected if plan[a["activity_id"]].float_shifts == 0]
+            selected = [a for a in selected if (plan[a["activity_id"]].float_shifts == 0) == (off_path is None)]
         rows = []
         for a in selected:
             slot = plan[a["activity_id"]]
             rows.append([a["activity_id"], _span(slot), ", ".join(slot.drivers) or "Start",
                          str(slot.float_shifts * step), str(a["total_float_hours"])])
-        out.fact(f"{len(rows)} matching activities. Handback is planned for the end of shift "
+        location = f" in {area[0]}" if area else ""
+        if off_path:
+            location += " off the critical path"
+        out.fact(f"{len(rows)} matching activities{location}. Handback is planned for the end of shift "
                  f"{plan[network['handback_activity']].last}. An activity with zero calculated float "
                  "can move that date.", ref)
         if rows:
@@ -124,6 +132,9 @@ def roster(e, out: Result, previous, tag):
         if shift and rotation(number) != requested[1]:
             raise EvidenceUnavailable(f"Shift {number} is a {rotation(number)} shift. Check the shift number.")
     selected = _select(schedule, key, tag)
+    area = re.search(r"\b510-[A-Z]\b", e.q.question.upper())
+    if area:
+        selected = [a for a in selected if a["area"] == area[0]]
     teams = {t["activity_id"]: t["assignments"] for t in network["tasks"]}
     rows = []
     for a in selected:
@@ -135,6 +146,8 @@ def roster(e, out: Result, previous, tag):
                 continue
             rows.append([aid, crew["crew_id"], crew["rotation"], crew["trade"], str(crew["people"])])
     label = f"Shift {number}" if number else key or tag
+    if area:
+        label += f" · {area[0]}"
     if requested:
         label += f" · {requested[1]} rotation"
     if key:

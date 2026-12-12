@@ -22,7 +22,8 @@ TRADE = {
 
 
 def normalized(text):
-    return re.sub(r"\b(?:" + "|".join(WORDS) + r")\b", lambda m: WORDS[m[0]], text.lower())
+    text = re.sub(r"\bteam(s?)\b", r"crew\1", text.lower())
+    return re.sub(r"\b(?:" + "|".join(WORDS) + r")\b", lambda m: WORDS[m[0]], text)
 
 
 def _quantity(text, pattern, ceiling):
@@ -79,9 +80,11 @@ def _budget(text):
     amount = re.search(r"(?<![\d.])\$?\s*(\d[\d,]*(?:\.\d+)?)\s*(million|m|k|usd|dollars?)\b", text)
     if not amount:
         amount = re.search(r"\$\s*(\d[\d,]*(?:\.\d+)?)\s*(k|m)?\b", text)
-    if not amount or re.search(r"\b(by|increase|reduce|lower|decrease|less|more)\b|%|-\s*\$|[$]\s*-", text):
+    if (not amount or not re.fullmatch(r"(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?", amount[1])
+            or re.search(r"\b(by|increase|reduce|lower|decrease|less|more|billions?|trillions?|thousand)\b|"
+                         r"%|-\s*(?:\$|\d)|[$]\s*-", text)):
         raise EvidenceUnavailable("Give one absolute budget in USD. For example, try $20 million.")
-    if re.search(r"\$|\d", text[amount.end():]) or text[:amount.start()].count("$"):
+    if re.search(r"\$|\d", text[amount.end():]) or re.search(r"\$|\d", text[:amount.start()].replace("5a", "")):
         raise EvidenceUnavailable("Give one target budget at a time.")
     multiplier = {"m": 10**6, "million": 10**6, "k": 1000}.get(amount[2], 1)
     proposed = Decimal(amount[1].replace(",", "")) * multiplier
@@ -155,7 +158,7 @@ def staffing(e: Evidence, out: Result, previous):
         raise EvidenceUnavailable("Specify a whole crew count. A percentage cannot identify the affected rotations.")
     if re.search(r"\d+\s*(?:days?(?!\s+crews?)|weeks?|hours?)\b", text):
         raise EvidenceUnavailable("Give the number of affected shifts and the crew size to test event capacity.")
-    add = bool(re.search(r"\b(add|gain|extra|hire|bring in|more|adding)\b", text))
+    add = bool(re.search(r"\b(add|gain|extra|additional|hire|bring in|more|adding)\b", text))
     if previous and not re.search(r"\b(lose|lost|losing|remove|fewer|cut|without)\b", text):
         add = add or previous.get("add", False)
     out.assumptions = {"crews": crews, "size": size, "shifts": shifts, "trade": trade, "add": add}
@@ -213,7 +216,7 @@ def delay(e: Evidence, out: Result, previous, tag=None):
     if hours > 672:
         raise EvidenceUnavailable("Test a delay of up to 28 days.")
     if not aid:
-        if not re.search(r"\b(outage|turnaround|restart|shutdown|downtime|lpo)\b", text):
+        if not re.search(r"\b(outage|turnaround|restart|shutdown|downtime|lpo|slippage)\b", text):
             raise EvidenceUnavailable("Name a schedule activity or specify that the entire outage moves.")
         network.exposure(out, schedule, hours, "the change")
         return

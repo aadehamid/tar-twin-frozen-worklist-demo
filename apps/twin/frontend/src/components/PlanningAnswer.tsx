@@ -36,11 +36,17 @@ const questions = {
 const mode = { local: "Local", live: "Live AI", cached: "Cached AI", fallback: "Local fallback" };
 
 function Evidence({ row, reads, navigate }: Pick<DecisionProps, "reads" | "navigate"> & { row: Fact }) {
-  const name = row.key === "board" ? "Exchanger report" : row.key === "basis" ? "Board minutes" : "Repair register";
+  const plan = reads.comparison.data;
+  function documentName(id: string) {
+    if (id === plan?.challenge?.source_id) return "Exchanger report";
+    if (id === plan?.register?.source_id) return "Board minutes";
+    if (plan?.repairs.some(repair => repair.source_document === id)) return "Repair register";
+    return reads.documents.find(doc => doc.id === id)?.title ?? id;
+  }
   return <li>
     <p>{row.text}</p>
     <span className="mono">{row.source}</span>
-    {row.document && row.pages?.map(page => <Source key={page} reads={reads} id={row.document!} name={name} page={page} />)}
+    {row.document && row.pages?.map(page => <Source key={page} reads={reads} id={row.document!} name={documentName(row.document!)} page={page} />)}
     {row.sheet && <button className="text-link" type="button" onClick={() => navigate({ sheet: row.sheet!, view: "pid" })}>
       Open {row.sheet} →
     </button>}
