@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from twin.observable import EvidenceUnavailable, MONTH_PATTERN
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from twin.asset_context import (
     build_asset_context,
@@ -127,10 +127,10 @@ class RaiseFromTwinPayload(BaseModel):
     request_id: str | None = None
     change_type: Literal["add", "delete", "change"] = "add"
     mandatory: bool = False
-    schedule_impact_days: float = 0.0
+    schedule_impact_days: float = Field(strict=True, allow_inf_nan=False)
     risk_if_not_done: str = Field(default="", max_length=2000)
-    hours_delta: int
-    cost_delta_usd: int
+    hours_delta: int = Field(strict=True, ge=-2_147_483_648, le=2_147_483_647)
+    cost_delta_usd: int = Field(strict=True, ge=-2_147_483_648, le=2_147_483_647)
     title: str = Field(min_length=3, max_length=240)
     equipment_text: str | None = None
     category: str | None = None
@@ -139,6 +139,15 @@ class RaiseFromTwinPayload(BaseModel):
     area: str | None = None
     evidence: str = Field(default="", max_length=2000)
     reason: str = Field(min_length=3, max_length=4000)
+
+    @model_validator(mode="after")
+    def check_added_work(self):
+        # A change or deletion can return time and money. New work needs a positive labor estimate.
+        if self.change_type == "add" and (
+            self.hours_delta <= 0 or self.cost_delta_usd < 0 or self.schedule_impact_days < 0
+        ):
+            raise ValueError("New work needs positive hours and nonnegative cost and schedule impact")
+        return self
 
 
 class AdhocCypherPayload(BaseModel):

@@ -45,7 +45,7 @@ Try **T-3** (January 1). The selected equipment stays in view, but you cannot se
 
 Only demonstrate confirmation in a disposable copy of the original exercise. Confirming WR-5A-0147 moves the accepted count from 146 to 147 and marks the middle shell pack stale. The planner has linked the tag. Engineering still needs to review the revision.
 
-For the separate C-5101 nozzle exercise, 420 h is a setup assumption. The example adds 140 h after manager approval. Do not subtract 420 h from the baseline or book it as a saving.
+For the separate C-5101 nozzle exercise, 420 h is a setup assumption. Only the original EX-DEMO column with confirmed tray work in ENV-510-06 offers this estimate. In IMPACT Web enter hours, cost and schedule impact for each new request. The example adds 140 h after manager approval. Do not subtract 420 h from the baseline or book it as a saving.
 
 ## Pearland Petroleum Corporation (PPC): Physics-Informed Refinery & Turnaround Context
 
@@ -244,7 +244,7 @@ In the cut-line ranking and shared-setup preview:
 
 ### `Baseline & KPIs`
 
-1. **Cold Eyes 5-gate readiness checklist:** Tracks match readiness (`>= 95%`), duplicate resolution, mandatory/lookback coverage, T-18 IFC readiness (`3/4` capital packages ready), and DRB decision completion before freeze.
+1. **Cold Eyes 5-gate readiness checklist.** Check 95% tag matching, shutdown work, designated repair requests, T-18 IFC drawings and the review of duplicate pairs and shared bundles. IMPACT Web can freeze a list while readiness checks remain open. The board records its decision separately.
 2. **Post-freeze growth.** Compare approved changes with the frozen hours. Pending changes stay separate. Without a comparable period the Twin cannot rank the result against other turnarounds.
 3. **Planning economics.** PPC’s unvalidated margin model uses `$1,979,059/day`, or about $55.4M over 28 days. The workshop also shows a $2.0M/day placeholder and a $2.5M illustration. Both are unvalidated assumptions. A change in labor hours does not establish a shorter outage.
 4. **Engineering evidence.** Distinguish the 382.1 C process basis from dated operating records and the 385.0 C end-of-run limit. Review the RBI, NII and T-18 indicators. One-In, One-Out suggestions are read-only.

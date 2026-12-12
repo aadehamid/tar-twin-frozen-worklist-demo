@@ -454,6 +454,7 @@ def test_quint_trace_late_add_replay_against_real_apis(tmp_path: Path):
             "exercise_id": "EX-DEMO",
             "request_id": None,
             "change_type": "add",
+            "schedule_impact_days": 0,
             "mandatory": True,
             "hours_delta": 140,
             "cost_delta_usd": 32900,

@@ -108,14 +108,7 @@ export default function App() {
   const [crFormOpen, setCrFormOpen] = useState(false);
   const [crTargetId, setCrTargetId] = useState<string>("");
   const [crType, setCrType] = useState<"change" | "add" | "delete">("change");
-  const [crMandatory, setCrMandatory] = useState(false);
-  const [crHoursDelta, setCrHoursDelta] = useState("140");
-  const [crCostDelta, setCrCostDelta] = useState("32900");
-  const [crTitle, setCrTitle] = useState("");
-  const [crEquipText, setCrEquipText] = useState("");
-  const [crArea, setCrArea] = useState("510-E");
-  const [crSourceGroup, setCrSourceGroup] = useState("fixed_equipment");
-  const [crReason, setCrReason] = useState("");
+  const [raisingChange, setRaisingChange] = useState(false);
 
   const [exercises, setExercises] = useState<ExerciseListItem[]>([]);
   const [creatingSandbox, setCreatingSandbox] = useState(false);
@@ -301,10 +294,10 @@ export default function App() {
   const isDrbCapable = role === "drb_member" || role === "admin_all";
 
   useEffect(() => {
-    if (userSourceGroup) {
-      setCrSourceGroup(userSourceGroup);
-    }
-  }, [userSourceGroup]);
+    setCrFormOpen(false);
+    setCrTargetId("");
+    setCrType("change");
+  }, [exerciseId, user?.id, role, userSourceGroup]);
 
   const canCreateWr =
     !exercise?.frozen && (role === "admin_all" || role === "ta_manager" || role === "planner" || role === "source_group");
@@ -516,8 +509,12 @@ export default function App() {
     }
   }
 
-  async function handleRaiseChangeRequest(e: React.FormEvent) {
+  async function handleRaiseChangeRequest(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (raisingChange || !e.currentTarget.reportValidity()) return;
+    const data = new FormData(e.currentTarget);
+    const field = (key: string) => String(data.get(key) ?? "").trim();
+    setRaisingChange(true);
     setFeedback(null);
     try {
       const created = await apiFetch<ChangeRequestItem>("/api/v1/change-requests", token, {
@@ -527,20 +524,20 @@ export default function App() {
           exercise_id: exerciseId,
           request_id: crType === "add" ? null : crTargetId || null,
           change_type: crType,
-          mandatory: crMandatory,
-          hours_delta: Number(crHoursDelta) || 0,
-          cost_delta_usd: Number(crCostDelta) || 0,
-          title: crTitle.trim(),
-          equipment_text: crEquipText.trim() || null,
-          source_group: crType === "add" ? (role === "source_group" && userSourceGroup ? userSourceGroup : crSourceGroup) : null,
-          area: crType === "add" ? crArea : null,
-          reason: crReason.trim(),
+          mandatory: data.has("mandatory"),
+          hours_delta: Number(field("hours")),
+          cost_delta_usd: Number(field("cost")),
+          schedule_impact_days: Number(field("days")),
+          title: field("title"),
+          equipment_text: field("equipment") || null,
+          source_group: crType === "add" ? (userSourceGroup || field("source")) : null,
+          area: crType === "add" ? field("area") : null,
+          reason: field("reason"),
         }),
       });
       setCrFormOpen(false);
-      setCrTitle("");
-      setCrEquipText("");
-      setCrReason("");
+      setCrTargetId("");
+      setCrType("change");
       await loadWorkspace(token);
       setFeedback({
         kind: "success",
@@ -551,6 +548,8 @@ export default function App() {
         kind: "error",
         text: err instanceof Error ? err.message : "Could not raise change request",
       });
+    } finally {
+      setRaisingChange(false);
     }
   }
 
@@ -1677,7 +1676,10 @@ export default function App() {
                       id="cr-type"
                       className="select"
                       value={crType}
-                      onChange={(e) => setCrType(e.target.value as "change" | "add" | "delete")}
+                      onChange={(e) => {
+                        setCrType(e.target.value as "change" | "add" | "delete");
+                        setCrTargetId("");
+                      }}
                     >
                       <option value="change">Modify existing request</option>
                       <option value="add">Add new post-freeze work</option>
@@ -1690,6 +1692,7 @@ export default function App() {
                       id="cr-target"
                       className="select"
                       disabled={crType === "add"}
+                      required={crType !== "add"}
                       value={crTargetId}
                       onChange={(e) => setCrTargetId(e.target.value)}
                     >
@@ -1707,8 +1710,7 @@ export default function App() {
                       id="cr-title"
                       required
                       className="input"
-                      value={crTitle}
-                      onChange={(e) => setCrTitle(e.target.value)}
+                      name="title" minLength={3} maxLength={240}
                       placeholder="Short change title"
                     />
                   </div>
@@ -1717,19 +1719,19 @@ export default function App() {
                     <input
                       id="cr-equip"
                       className="input"
-                      value={crEquipText}
-                      onChange={(e) => setCrEquipText(e.target.value)}
+                      name="equipment"
                       placeholder="e.g. C-5101 nozzle N3"
                     />
                   </div>
+                </div>
+                <div className="form-grid" key={`${crType}:${crTargetId}`}>
                   <div className="field">
                     <label htmlFor="cr-hours">Hours delta</label>
                     <input
                       id="cr-hours"
                       type="number"
                       className="input"
-                      value={crHoursDelta}
-                      onChange={(e) => setCrHoursDelta(e.target.value)}
+                      name="hours" required min={crType === "add" ? 1 : -2147483648} max={2147483647}
                     />
                   </div>
                   <div className="field">
@@ -1738,20 +1740,24 @@ export default function App() {
                       id="cr-cost"
                       type="number"
                       className="input"
-                      value={crCostDelta}
-                      onChange={(e) => setCrCostDelta(e.target.value)}
+                      name="cost" required min={crType === "add" ? 0 : -2147483648} max={2147483647}
                     />
                   </div>
+                  <div className="field">
+                    <label htmlFor="cr-days">Schedule impact in days</label>
+                    <input id="cr-days" type="number" className="input" name="days" required
+                      min={crType === "add" ? 0 : undefined} step="any" />
+                  </div>
                 </div>
-                <div className="form-grid">
+                {crType === "add" && <div className="form-grid">
                   <div className="field">
                     <label htmlFor="cr-area">Area</label>
                     <select
                       id="cr-area"
                       className="select"
-                      value={crArea}
-                      onChange={(e) => setCrArea(e.target.value)}
+                      name="area" required defaultValue=""
                     >
+                      <option value="">Select area</option>
                       {AREAS.map((a) => (
                         <option key={a} value={a}>
                           {a}
@@ -1764,10 +1770,10 @@ export default function App() {
                     <select
                       id="cr-source-group"
                       className="select"
-                      disabled={crType !== "add" || (role === "source_group" && Boolean(userSourceGroup))}
-                      value={role === "source_group" && userSourceGroup ? userSourceGroup : crSourceGroup}
-                      onChange={(e) => setCrSourceGroup(e.target.value)}
+                      disabled={Boolean(userSourceGroup)}
+                      name="source" required defaultValue={userSourceGroup || ""}
                     >
+                      <option value="">Select group</option>
                       {SOURCE_GROUPS.map((sg) => (
                         <option key={sg} value={sg}>
                           {labelize(sg)}
@@ -1775,14 +1781,10 @@ export default function App() {
                       ))}
                     </select>
                   </div>
-                </div>
+                </div>}
                 <div className="field">
                   <label style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                    <input
-                      type="checkbox"
-                      checked={crMandatory}
-                      onChange={(e) => setCrMandatory(e.target.checked)}
-                    />
+                    <input type="checkbox" name="mandatory" />
                     Mandatory safety or regulatory change
                   </label>
                 </div>
@@ -1793,13 +1795,12 @@ export default function App() {
                     required
                     rows={2}
                     className="textarea"
-                    value={crReason}
-                    onChange={(e) => setCrReason(e.target.value)}
+                    name="reason" minLength={3} maxLength={4000}
                     placeholder="Evidence and scope justification"
                   />
                 </div>
                 <div className="action-row">
-                  <button type="submit" className="btn btn-primary">
+                  <button type="submit" className="btn btn-primary" disabled={raisingChange}>
                     Submit change request
                   </button>
                   <button type="button" className="btn" onClick={() => setCrFormOpen(false)}>
@@ -1834,6 +1835,7 @@ export default function App() {
                       <td>
                         <div style={{ fontWeight: 500 }}>{cr.title}</div>
                         <div className="field-hint">{cr.reason}</div>
+                        <div className="field-hint">Estimate · {fmtUsd(cr.cost_delta_usd)} · {cr.schedule_impact_days} days</div>
                       </td>
                       <td className="num">
                         {cr.hours_delta >= 0 ? `+${fmtNum(cr.hours_delta)}` : fmtNum(cr.hours_delta)}

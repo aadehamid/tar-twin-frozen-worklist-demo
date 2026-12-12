@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func, inspect, text
 from sqlmodel import Session, SQLModel, create_engine, select
 
@@ -170,10 +170,10 @@ class DirectChangeRequestBody(BaseModel):
     request_id: str | None = None
     change_type: Literal["add", "delete", "change"]
     mandatory: bool = False
-    schedule_impact_days: float = 0.0
+    schedule_impact_days: float = Field(strict=True, allow_inf_nan=False)
     risk_if_not_done: str = ""
-    hours_delta: int
-    cost_delta_usd: int
+    hours_delta: int = Field(strict=True, ge=-2_147_483_648, le=2_147_483_647)
+    cost_delta_usd: int = Field(strict=True, ge=-2_147_483_648, le=2_147_483_647)
     title: str = Field(min_length=3, max_length=240)
     equipment_text: str | None = None
     category: str | None = None
@@ -183,28 +183,20 @@ class DirectChangeRequestBody(BaseModel):
     evidence: str = ""
     reason: str = Field(min_length=3, max_length=4000)
 
+    @model_validator(mode="after")
+    def check_added_work(self):
+        # A change or deletion can return time and money. New work needs a positive labor estimate.
+        if self.change_type == "add" and (
+            self.hours_delta <= 0 or self.cost_delta_usd < 0 or self.schedule_impact_days < 0
+        ):
+            raise ValueError("New work needs positive hours and nonnegative cost and schedule impact")
+        return self
 
-class TwinChangeRequestBody(BaseModel):
-    """Delegated raise on POST /api/v1/twin/change-requests (design.md section 5.8). Rejects raised_via with 422."""
 
-    model_config = ConfigDict(extra="forbid")
+class TwinChangeRequestBody(DirectChangeRequestBody):
+    """The delegate must also name the exercise and the signed-in planner."""
 
-    exercise_id: str
-    request_id: str | None = None
-    change_type: Literal["add", "delete", "change"]
-    mandatory: bool = False
-    schedule_impact_days: float = 0.0
-    risk_if_not_done: str = ""
-    hours_delta: int
-    cost_delta_usd: int
-    title: str = Field(min_length=3, max_length=240)
-    equipment_text: str | None = None
-    category: str | None = None
-    driver: Literal["inspection", "reliability", "regulatory", "capital", "operations"] | None = None
-    source_group: Literal["fixed_equipment", "rotating", "inspection", "operations", "projects", "instrumentation"] | None = None
-    area: str | None = None
-    evidence: str = ""
-    reason: str = Field(min_length=3, max_length=4000)
+    exercise_id: str = Field(...)
     on_behalf_of: str = Field(min_length=1)
     act_as_role: Literal["admin_all", "planner"] | None = None
 

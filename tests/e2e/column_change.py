@@ -17,6 +17,7 @@ def verify_column_change(page, iw_url: str, screenshot_dir: Path, *, open_demo: 
     dlg.wait_for(timeout=10_000)
     dlg.get_by_text("ENV-510-06", exact=False).first.wait_for(timeout=10_000)
     assert "420 h" in dlg.inner_text() and "assumption" in dlg.inner_text().lower()
+    assert not dlg.get_by_label("Equipment text").is_editable()
     assert dlg.get_by_label("Incremental hours").input_value() == "140"
     assert dlg.get_by_label("Incremental cost").input_value() == "32900"
     # The open laptop exercise already has J. Planner. The normal local stack requires sign-in.

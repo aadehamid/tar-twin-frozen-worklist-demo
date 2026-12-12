@@ -7,7 +7,7 @@ const integerPattern = new RegExp(`^${wholeNumber}$`);
 
 function parseEstimate(raw: string) {
   const value = Number(raw);
-  return integerPattern.test(raw) && Number.isSafeInteger(value) ? value : null;
+  return integerPattern.test(raw) && value <= 2147483647 ? value : null;
 }
 
 interface RaiseChangeRequestModalProps {
@@ -33,7 +33,7 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
 }) => {
   const [prefill, setPrefill] = useState<ChangeRequestPrefill | null>(null);
   const [title, setTitle] = useState("");
-  const [equipmentText, setEquipmentText] = useState("");
+  const equipmentText = prefill?.prefilled_equipment_text ?? "";
   const [hoursDelta, setHoursDelta] = useState("");
   const [costDeltaUsd, setCostDeltaUsd] = useState("");
   const [impactDays, setImpactDays] = useState("");
@@ -56,7 +56,6 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
         if (cancelled) return;
         setPrefill(res);
         setTitle(res.prefilled_title);
-        setEquipmentText(res.prefilled_equipment_text);
         setHoursDelta(String(res.default_hours_delta ?? ""));
         setCostDeltaUsd(String(res.default_cost_delta_usd ?? ""));
         setImpactDays("");
@@ -84,7 +83,7 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
   const days = impactDays === "" ? null : Number(impactDays);
   const fields = { title: title.trim(), equipment_text: equipmentText.trim(), reason: reason.trim() };
   const canSubmit = isPlanner && prefill?.frozen && writeThroughOn && !submitting
-    && hours !== null && cost !== null && days !== null && Number.isFinite(days) && days >= 0
+    && hours !== null && hours > 0 && cost !== null && days !== null && Number.isFinite(days) && days >= 0
     && fields.title.length >= 3 && fields.equipment_text.length > 0 && fields.reason.length >= 3;
   const copyableBlock = [
     `Title: ${title}`,
@@ -275,8 +274,8 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
                 </label>
 
                 <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem", fontSize: "var(--text-sm)" }}>
-                  Equipment text (plain text only in IMPACT Web; normalized link stays in Twin)
-                  <input type="text" value={equipmentText} onChange={(e) => setEquipmentText(e.target.value)} required />
+                  Equipment text · Select another asset on the map to change it.
+                  <input type="text" value={equipmentText} readOnly />
                 </label>
 
                 <div className="split-even">

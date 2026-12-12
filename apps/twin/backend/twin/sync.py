@@ -1936,7 +1936,9 @@ class SyncEngine:
         example = {}
         if exercise_id == "EX-DEMO" and tag == "C-5101" and late_path.is_file():
             row = json.loads(late_path.read_text(encoding="utf-8")).get("live_walkthrough_add") or {}
-            if row.get("equipment_tag") == tag:
+            tray_work = any(j.get("match_status") == "accepted" and j.get("work_type_label") == "TrayInspection"
+                            for j in matching_jobs)
+            if tray_work and row.get("equipment_tag") == tag and row.get("envelope_id") in shared_envelopes:
                 example = row
         prefilled_title = example.get("title", f"Post-freeze scope addition on {tag} ({eq['description']})")
         prefilled_reason = f"Workshop assumption only. {example['reason']}" if example else ""

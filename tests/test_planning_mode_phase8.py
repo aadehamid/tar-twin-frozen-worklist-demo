@@ -555,14 +555,14 @@ def test_rules_only_default_in_planning_mode_and_debrief_numbers_and_cut_line_co
     assert iw.post(f"/api/v1/exercises/{eid}/clock", json={"target_step": "t_minus_9"}, headers=fac).status_code == 200
     c1 = iw.post(
         "/api/v1/change-requests",
-        json={"exercise_id": eid, "request_id": id_a, "change_type": "change", "mandatory": True, "hours_delta": 20, "cost_delta_usd": 4700, "title": "UT tube sheet repair", "reason": "Mandatory NDE finding"},
+        json={"exercise_id": eid, "request_id": id_a, "change_type": "change", "mandatory": True, "schedule_impact_days": 0, "hours_delta": 20, "cost_delta_usd": 4700, "title": "UT tube sheet repair", "reason": "Mandatory NDE finding"},
         headers=pl,
     ).json()["id"]
     assert iw.post(f"/api/v1/change-requests/{c1}/decide?exercise_id={eid}", json={"decision": "approved", "reason": "Approved"}, headers=ta).status_code == 200
 
     c2 = iw.post(
         "/api/v1/change-requests",
-        json={"exercise_id": eid, "request_id": id_a, "change_type": "change", "mandatory": False, "hours_delta": 10, "cost_delta_usd": 2350, "title": "Extra nozzle clean", "reason": "Discretionary add"},
+        json={"exercise_id": eid, "request_id": id_a, "change_type": "change", "mandatory": False, "schedule_impact_days": 0, "hours_delta": 10, "cost_delta_usd": 2350, "title": "Extra nozzle clean", "reason": "Discretionary add"},
         headers=pl,
     ).json()["id"]
     assert iw.post(f"/api/v1/change-requests/{c2}/decide?exercise_id={eid}", json={"decision": "approved", "reason": "Approved"}, headers=ta).status_code == 200
@@ -570,12 +570,12 @@ def test_rules_only_default_in_planning_mode_and_debrief_numbers_and_cut_line_co
     # Pending + rejected changes
     c3 = iw.post(
         "/api/v1/change-requests",
-        json={"exercise_id": eid, "request_id": id_b, "change_type": "change", "mandatory": False, "hours_delta": 50, "cost_delta_usd": 11000, "title": "Pending extra", "reason": "Still pending"},
+        json={"exercise_id": eid, "request_id": id_b, "change_type": "change", "mandatory": False, "schedule_impact_days": 0, "hours_delta": 50, "cost_delta_usd": 11000, "title": "Pending extra", "reason": "Still pending"},
         headers=pl,
     ).json()["id"]
     c4 = iw.post(
         "/api/v1/change-requests",
-        json={"exercise_id": eid, "request_id": id_b, "change_type": "change", "mandatory": False, "hours_delta": 40, "cost_delta_usd": 9000, "title": "Rejected extra", "reason": "Out of scope"},
+        json={"exercise_id": eid, "request_id": id_b, "change_type": "change", "mandatory": False, "schedule_impact_days": 0, "hours_delta": 40, "cost_delta_usd": 9000, "title": "Rejected extra", "reason": "Out of scope"},
         headers=pl,
     ).json()["id"]
     assert iw.post(f"/api/v1/change-requests/{c4}/decide?exercise_id={eid}", json={"decision": "rejected", "reason": "Rejected"}, headers=ta).status_code == 200
@@ -659,6 +659,7 @@ def test_hypothesis_debrief_growth_equals_sum_over_approved_events(tmp_path_fact
                 "exercise_id": eid,
                 "request_id": wr_id,
                 "change_type": "change",
+                "schedule_impact_days": 0,
                 "mandatory": mand,
                 "hours_delta": hrs,
                 "cost_delta_usd": hrs * 235,

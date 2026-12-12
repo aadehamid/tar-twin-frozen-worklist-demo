@@ -636,6 +636,19 @@ def test_landing_page_examples_and_cutline_curve_match_backend(tmp_path: Path) -
         assert text in landing, text
 
 
+def test_guides_keep_readiness_advisory_and_column_estimates_conditional():
+    for name in ("walkthrough", "workbook"):
+        for suffix in ("md", "html"):
+            guide = _read_lf_text(REPO_ROOT / "docs" / f"{name}.{suffix}")
+            for criterion in ("95% tag matching", "shutdown work", "designated repair requests",
+                              "T-18 IFC drawings", "duplicate pairs and shared bundles"):
+                assert criterion in guide, (name, suffix, criterion)
+            assert "IMPACT Web can freeze a list while readiness checks remain open" in guide
+            assert "confirmed tray work" in guide
+            assert "enter hours, cost and schedule impact" in guide
+            assert "and DRB sign-off before freeze" not in guide
+
+
 def test_home_opens_the_same_equipment_and_decision_without_claiming_a_result():
     from html import unescape
     from urllib.parse import parse_qsl, urlsplit
@@ -645,6 +658,11 @@ def test_home_opens_the_same_equipment_and_decision_without_claiming_a_result():
                   "bay.glb", "bay.svg", "runbook.html"):
         assert claim.casefold() not in landing.casefold()
     assert "Worked example" in landing
+    map_link = re.search(r'<a href="([^"]+)" aria-label="Inspect E-5101C on the plot plan"', landing)
+    assert map_link and dict(parse_qsl(urlsplit(unescape(map_link[1])).query)) == {
+        "view": "plot", "tag": "E-5101C", "request": "WR-5A-0171", "panel": "scope",
+        "shift": "24", "month": "T-0", "exercise": "EX-DEMO",
+    }
     links = [dict(parse_qsl(urlsplit(unescape(url)).query)) for url in re.findall(r'href="(/twin/[^"]*)"', landing)]
     for panel, shell, wr, shift in (("scope", "C", "0171", "24"), ("shift", "C", "0171", "24"),
                                    ("pack", "B", "0147", "25")):

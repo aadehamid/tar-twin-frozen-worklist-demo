@@ -120,6 +120,7 @@ def test_baseline_readiness_gate_independent_of_freeze_and_reserved_slots(tmp_pa
             "exercise_id": "EX-DEMO",
             "request_id": "WR-5A-0001",
             "change_type": "change",
+            "schedule_impact_days": 0,
             "mandatory": False,
             "hours_delta": 10,
             "cost_delta_usd": 2350,
@@ -175,6 +176,7 @@ def test_late_scope_simulation_fails_closed_on_missing_delete_target_and_resumes
             "exercise_id": "EX-DEMO",
             "request_id": None,
             "change_type": "add",
+            "schedule_impact_days": late_first["schedule_impact_days"],
             "mandatory": True,
             "hours_delta": late_first["hours_delta"],
             "cost_delta_usd": late_first["cost_delta_usd"],
@@ -288,6 +290,52 @@ def test_change_prefill_limits_the_example_to_its_column(tmp_path: Path, monkeyp
             assert data["setup_hours_assumption"] is None
             assert data["default_hours_delta"] is None and data["default_cost_delta_usd"] is None
             assert not data["prefilled_reason"]
+
+
+def test_column_requires_active_confirmed_tray_work_in_the_example_envelope(tmp_path: Path):
+    _, twin = _make_pair(tmp_path)
+    assert twin.post("/api/v1/sync?exercise_id=EX-DEMO&use_ai=true").status_code == 200
+    engine = twin.app.state.sync_engine
+    state = engine._get_state("EX-DEMO")
+    column = [it for it in state.active_planning_items() if it.get("resolved_tag") == "C-5101"]
+    assert column
+    for it in column:
+        it["status"] = "deferred"
+    for override in ({}, {"status": "candidate", "match_status": "proposed"},
+                     {"match_status": "accepted", "work_type_label": "Other"}):
+        column[0].update(override)
+        response = twin.get("/api/v1/change-requests/prefill", params={"tag": "C-5101"})
+        assert response.status_code == 200
+        data = response.json()
+        assert data["matched_request_count"] == int(bool(override))
+        assert data["default_hours_delta"] is None and data["default_cost_delta_usd"] is None
+        assert data["setup_hours_assumption"] is None and not data["prefilled_reason"]
+        assert "N3" not in data["prefilled_title"]
+
+
+def test_explicit_add_estimates_on_both_forms_and_the_delegate(tmp_path: Path):
+    iw, twin = _make_pair(tmp_path)
+    planner = _login(iw, "j.planner@demo.local")
+    _accept_all_and_freeze(iw, _login(iw, "ta.manager@demo.local"))
+    assert twin.post("/api/v1/sync?exercise_id=EX-DEMO").status_code == 200
+    example = json.loads((REPO_ROOT / "data/scenario/late-scope.json").read_text())["live_walkthrough_add"]
+    body = {key: example[key] for key in ("title", "reason", "hours_delta", "cost_delta_usd", "source_group")}
+    body.update(exercise_id="EX-DEMO", change_type="add", area="510-G")
+    for client, path, headers, identity in (
+        (iw, "/api/v1/change-requests", planner, {}),
+        (twin, "/api/v1/change-requests/raise-from-twin", planner, {}),
+        (iw, "/api/v1/twin/change-requests", {"Authorization": "Bearer raise-p6"}, {"on_behalf_of": "usr-planner"}),
+    ):
+        for fields in ({}, {"schedule_impact_days": -0.5}, {"schedule_impact_days": "NaN"},
+                       {"schedule_impact_days": 0, "hours_delta": -1},
+                       {"schedule_impact_days": 0, "hours_delta": 0},
+                       {"schedule_impact_days": 0, "hours_delta": True},
+                       {"schedule_impact_days": 0, "cost_delta_usd": -1}):
+            r = client.post(path, headers=headers, json={**body, **identity, **fields})
+            assert r.status_code == 422, (path, fields, r.text)
+        valid = client.post(path, headers=headers, json={**body, **identity, "schedule_impact_days": 0})
+        assert valid.status_code == 201, valid.text
+        assert valid.json()["schedule_impact_days"] == 0
 
 
 def test_column_in_another_exercise_does_not_borrow_the_n3_change(tmp_path: Path):

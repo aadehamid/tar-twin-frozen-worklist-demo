@@ -40,7 +40,7 @@ Try **T-3** (January 1). The selected equipment stays in view, but you cannot se
 
 Only demonstrate confirmation in a disposable copy of the original exercise. Confirming WR-5A-0147 moves the accepted count from 146 to 147 and marks the middle shell pack stale. The planner has linked the tag. Engineering still needs to review the revision.
 
-For the separate C-5101 nozzle exercise, 420 h is a setup assumption. The example adds 140 h after manager approval. Do not subtract 420 h from the baseline or book it as a saving.
+For the separate C-5101 nozzle exercise, 420 h is a setup assumption. Only the original EX-DEMO column with confirmed tray work in ENV-510-06 offers this estimate. In IMPACT Web enter hours, cost and schedule impact for each new request. The example adds 140 h after manager approval. Do not subtract 420 h from the baseline or book it as a saving.
 
 ## Quick Start: Switching Roles from the App Header
 
@@ -255,10 +255,10 @@ Confirmed shared isolation and scaffold bundle for E-5101B work under ENV-510-02
 1. In **IMPACT Web**, switch role to `P. Review-Board`, open **Review queue**, pick a candidate item, and record a DRB recommendation (**Recommend accept**).
 2. Switch role to `M. Turnaround` and record final **Accept** on that item.
 3. Open that same work request's edit drawer, adjust its scope description or craft hours slightly, and click **Save**. Confirm it immediately flips to **`Needs re-review`** in **Review queue** so stale approvals cannot hide edits. Re-approve it as `M. Turnaround`.
-4. Open Twin **Baseline & KPIs** and review the **Cold Eyes 5-gate readiness checklist** (match readiness `>= 95%`, duplicates, mandatory/lookback items, T-18 IFC `3/4`, DRB sign-off).
+4. In the Twin open **Baseline & KPIs** and the **Cold Eyes 5-gate readiness checklist**. Check 95% tag matching, shutdown work, designated repair requests, T-18 IFC drawings and the review of duplicate pairs and shared bundles. IMPACT Web can freeze a list while readiness checks remain open. The board records its decision separately.
 5. Return to **IMPACT Web** **Review queue**, complete DRB sign-off (or use **Simulate DRB accept all**), and click **Freeze work list** (`FRZ-EX-DEMO-V1`). Confirm pre-freeze edit buttons lock immediately.
 
-- **What just happened:** IMPACT Web locked an immutable frozen baseline snapshot with version-tracked stale-decision guards and full Cold Eyes traceability.
+- **What just happened:** IMPACT Web recorded the frozen list and the version of each request. Check readiness separately in the Twin.
 - **Workshop gap closed:** Solves `31-f5` (disciplined DRB challenge and immutable scope freeze).
 
 ---

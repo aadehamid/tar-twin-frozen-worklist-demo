@@ -175,12 +175,33 @@ def test_impactweb_all_frontend_interactions(tmp_path: Path):
             page.get_by_role("button", name="Change requests (0)").click()
             page.get_by_role("button", name="Raise change request").click()
             page.get_by_label("Target work request").select_option("WR-5A-0152")
+            hours = page.get_by_label("Hours delta")
+            cost = page.get_by_label("Cost delta (USD)")
+            assert hours.input_value() == cost.input_value() == ""
+            duration = page.get_by_label("Schedule impact in days")
+            assert duration.input_value() == ""
+            hours.fill("40")
+            cost.fill("9000")
+            duration.fill("0.5")
+            page.get_by_label("Target work request").select_option("WR-5A-0053")
+            assert hours.input_value() == cost.input_value() == duration.input_value() == ""
+            hours.fill("-1")
+            assert hours.evaluate("(e) => e.checkValidity()")
+            page.get_by_label("Change type").select_option("add")
+            assert hours.input_value() == cost.input_value() == duration.input_value() == ""
+            hours.fill("140")
+            cost.fill("32900")
+            page.locator("#cr-area").select_option("510-G")
+            page.locator("#cr-source-group").select_option("operations")
             page.get_by_label("Title").fill("Add nozzle N3 inspection on C-5101")
             page.get_by_label("Equipment text (free text)").fill("C-5101 nozzle N3")
             page.get_by_label("Justification").fill("Shares entry, scaffold, and isolation envelope ENV-510-06")
+            assert not duration.evaluate("(e) => e.checkValidity()")
+            duration.fill("0")
             page.get_by_role("button", name="Submit change request").click()
             page.get_by_text("Raised pending change request CR-5A-").wait_for()
             assert page.locator("table.data-table tbody tr").filter(has_text="IMPACT Web").first.is_visible()
+            assert page.get_by_text("Estimate · $32,900 · 0 days").is_visible()
 
             page.locator("table.data-table tbody tr").first.get_by_role("button", name="Approve").click()
             page.get_by_text("marked approved.").wait_for()
@@ -211,7 +232,8 @@ def test_impactweb_all_frontend_interactions(tmp_path: Path):
             # 11. Prefixed /impactweb/ mount loads and communicates with /impactweb/api/v1/...
             page.set_viewport_size({"width": 1440, "height": 900})
             page.goto(f"{base_url}/impactweb/", wait_until="networkidle")
-            page.get_by_text("Work requests (201)").wait_for(timeout=10_000)
+            # One pre-freeze addition and the new scope just approved.
+            page.get_by_text("Work requests (202)").wait_for(timeout=10_000)
 
             browser.close()
 
