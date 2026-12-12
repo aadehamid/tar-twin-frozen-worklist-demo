@@ -2160,6 +2160,15 @@ function WorkRequestDrawer({
                   2025: {wr.prior_tar_2025_hours ? `${fmtNum(wr.prior_tar_2025_hours)} h` : "new in 2028"}
                 </div>
               </div>
+              {[
+                ["Work package", wr.work_package_id],
+                ["Schedule activity", wr.schedule_activity_id],
+              ].map(([label, value]) => value?.trim() && (
+                <div key={label}>
+                  <span className="field-hint">{label}</span>
+                  <div className="gov-val mono">{value}</div>
+                </div>
+              ))}
             </div>
           </div>
           <div className="field">
@@ -2285,20 +2294,12 @@ function WorkRequestDrawer({
             </div>
           </div>
 
-          <div className="field">
-            <label>Downstream 4.1 / 4.2 schema slots (release-one reserved)</label>
-            <div className="field-hint mono">
-              work_package_id: {wr.work_package_id ?? "null"} · schedule_activity_id:{" "}
-              {wr.schedule_activity_id ?? "null"}
-            </div>
-          </div>
-
           <div className="drawer-footer" style={{ margin: "16px -20px -32px" }}>
             <span className="field-hint">
               {frozen
                 ? "Work list is frozen. Use Change requests to modify scope."
                 : editable
-                  ? `Optimistic lock: saving against v${wr.version}`
+                  ? "Saving creates a new version."
                   : "Read-only for current role or source group."}
             </span>
             {editable && (
