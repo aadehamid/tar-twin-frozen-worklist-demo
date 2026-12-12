@@ -190,13 +190,13 @@ def _checks(out, schedule, network, result, ref):
     holds = sorted(result.holds, key=lambda r: r["existing"])
     if holds:
         out.fact(f"{len(holds)} reviews remain open. "
-                 f"Check {holds[0]['id']} with the {holds[0]['reviewer']}.", ref)
+                 f"Check {holds[0]['id']} with the {' and '.join(holds[0]['reviewers'])}.", ref)
         rows = []
         for item in holds:
             shifts = ", ".join(map(str, item["shifts"])) or "No overlap"
             if item["existing"] and item["issued_shifts"] != item["shifts"]:
                 shifts += " · originally " + ", ".join(map(str, item["issued_shifts"]))
-            rows.append([item["id"], item["activity_id"], shifts, item["reason"], item["reviewer"]])
+            rows.append([item["id"], item["activity_id"], shifts, item["reason"], " and ".join(item["reviewers"])])
         out.table("Reviews required", ["Record", "Activity", "Shifts", "Reason", "Review with"], rows, ref,
                   "Permits, routes and logistics keep their original dates. Moving work does not close an issued review.",
                   [r["id"] for r in holds])

@@ -222,11 +222,11 @@ def simulate(network: dict, schedule: dict, *, basis: str = "current",
     resources = {r["object_id"]: r for r in schedule["logistics_objects"]}
     holds = []
 
-    def flag(record, activity, shifts, reason, reviewer, *, issued=()):
+    def flag(record, activity, shifts, reason, reviewer, *, issued=(), reviewers=()):
         # A trial can remove an overlap. Only a reviewer can close the issued hold.
         if shifts or issued:
             holds.append({"id": record, "activity_id": activity, "shifts": shifts,
-                          "reason": reason, "reviewer": reviewer,
+                          "reason": reason, "reviewer": reviewer, "reviewers": list(reviewers) or [reviewer],
                           "existing": bool(issued), "issued_shifts": sorted(issued)})
 
     def outside(key, start, end):
@@ -245,11 +245,18 @@ def simulate(network: dict, schedule: dict, *, basis: str = "current",
     start = instant(schedule["window_start_utc"])
     for review in schedule["shift_reviews"]:
         key, route = review["activity_id"], review["route"]
+        # The review on radiography itself stays open even if every proposed shift moves.
+        # Its staffed shifts are discontinuous. The area review spans the full window.
+        if review["status"] == "review_required" and review["clearance"] is None:
+            staffed = set(review["active_shifts"])
+            flag(review["record_id"], key, sorted(staffed.intersection(windows[key].load)),
+                 f"Open radiography review for shifts {review['start_shift']} to {review['end_shift']}. "
+                 "No clearance recorded.", review["owner_role"], issued=staffed, reviewers=review["reviewers"])
         expiry = instant(review["expires_at_utc"])
         expired = [s for s in windows[key].load if s not in review["active_shifts"]
                    or start + timedelta(hours=s * schedule["shift_hours"]) > expiry]
         flag(review["record_id"], key, expired, f"Outside reviewed shifts. Review expires {review['expires_at_utc']}.",
-             review["owner_role"])
+             review["owner_role"], reviewers=review["reviewers"])
         previous = {item["activity_id"]: set(range(item["start_shift"], item["end_shift"] + 1))
                     for item in review["overlaps"]}
         for row in schedule["activities"]:
@@ -259,12 +266,13 @@ def simulate(network: dict, schedule: dict, *, basis: str = "current",
             affected = {s for s in windows[activity].load if review["start_shift"] <= s <= review["end_shift"]}
             known = previous.get(activity, set())
             flag(review["record_id"], activity, sorted(affected & known), "Existing area review",
-                 review["owner_role"], issued=known)
+                 review["owner_role"], issued=known, reviewers=review["reviewers"])
             flag(review["record_id"], activity, sorted(affected - known), "New overlap in the area review window",
-                 review["owner_role"])
+                 review["owner_role"], reviewers=review["reviewers"])
             concurrent = set(windows[activity].load) & set(expired)
             flag(review["resource_id"], activity, sorted(concurrent),
-                 "Work coincides with a proposed radiography shift outside the review", review["owner_role"])
+                 "Work coincides with a proposed radiography shift outside the review", review["owner_role"],
+                 reviewers=review["reviewers"])
         for activity in route["activity_ids"]:
             overlap = [s for s in windows[activity].load if review["start_shift"] <= s <= review["end_shift"]]
             flag(route["route_id"], activity, overlap, route["restriction"], review["owner_role"])

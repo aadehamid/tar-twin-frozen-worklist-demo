@@ -649,3 +649,19 @@ def test_read_schema_exposes_only_allowed_operations_and_limits():
         assert set(actual[name]["enum"]) == set(fields[name]["enum"])
     for name, constraint in [("limit", "minimum"), ("limit", "maximum"), ("where", "maxItems")]:
         assert actual[name][constraint] == fields[name][constraint]
+
+
+def test_trial_shows_original_radiography_review_separately_from_expiry(site):
+    for question, expected, extra in (
+        ("Delay ACT-5A-260 by 1 shift", "24, 26, 28", None),
+        ("Delay ACT-5A-140 by 2 shifts", "26, 28 · originally 24, 26, 28", "30"),
+        ("Delay ACT-5A-210 by 1 shift", "26, 28 · originally 24, 26, 28", "30"),
+        ("What if we lose two scaffolding crews?", "No overlap · originally 24, 26, 28", "30, 32, 34"),
+    ):
+        out = ask(site, question)
+        reviews, = (t for t in out["tables"] if t["title"] == "Reviews required")
+        rows = [r for r in reviews["rows"] if r[:2] == ["SIMOPS-5A-01", "ACT-5A-210"]]
+        pending, = [r for r in rows if "no clearance" in r[3].lower()]
+        assert pending[2] == expected and "24 to 28" in pending[3]
+        assert [r[2] for r in rows if "expires" in r[3]] == ([extra] if extra else [])
+        assert all("Area Operations Authority" in row[-1] and "Process Safety Lead" in row[-1] for row in rows)
