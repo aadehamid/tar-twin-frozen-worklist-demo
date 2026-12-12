@@ -104,7 +104,10 @@ def test_planning_answers_follow_the_map(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Build the Twin first")
-def test_live_planning_requires_an_explicit_signed_in_request(tmp_path, monkeypatch):
+@pytest.mark.parametrize("width", [1280, 390])
+def test_live_planning_requires_an_explicit_signed_in_request(tmp_path, monkeypatch, width):
+    from threading import Event
+
     from playwright.sync_api import expect, sync_playwright
 
     from .test_twin_ui import TWIN_BACKEND_DIR
@@ -121,9 +124,11 @@ def test_live_planning_requires_an_explicit_signed_in_request(tmp_path, monkeypa
         decider_url="https://example.invalid", decider_model="bounded",
     ))
     calls = []
+    resume = Event()
 
     def classify(cfg, payload, **kw):
         calls.append("decision")
+        assert resume.wait(10)
         probs = {k: float(k == "capacity") for k in planning_answers.TOPICS}
         return {"answers": {"topic": {"choice": "capacity", "type": "choice", "confidence": 1,
                                        "probabilities": probs}}}, "bounded", 10
@@ -138,7 +143,7 @@ def test_live_planning_requires_an_explicit_signed_in_request(tmp_path, monkeypa
     try:
         with sync_playwright() as pw:
             browser = _launch_chromium(pw)
-            page = browser.new_page(viewport={"width": 1280, "height": 800})
+            page = browser.new_page(viewport={"width": width, "height": 850})
             page.goto(url, wait_until="networkidle")
             page.get_by_role("button", name="Ask the Twin").click()
             panel = page.get_by_role("region", name="Planning answer")
@@ -155,8 +160,19 @@ def test_live_planning_requires_an_explicit_signed_in_request(tmp_path, monkeypa
             panel.get_by_role("button", name="Can we free a crew?").click()
             expect(panel).to_contain_text("scaffolder")
             assert not calls
-            live.click()
+            # A second tap at phone width used to hit a suggestion that moved
+            # under the pointer, replacing the pending answer with a different one.
+            live.scroll_into_view_if_needed()
+            box = live.bounding_box()
+            assert box
+            try:
+                page.mouse.dblclick(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+                expect(live).to_be_disabled(timeout=3000)
+                expect(panel.get_by_role("button", name="What can Finance count?")).to_be_disabled()
+            finally:
+                resume.set()
             expect(panel).to_contain_text("Question · Live AI")
+            expect(live).to_be_enabled()
             expect(panel).to_contain_text("Brief · Live AI")
             expect(panel).to_contain_text("TR-510-03")
             expect(panel).to_contain_text("4,932")

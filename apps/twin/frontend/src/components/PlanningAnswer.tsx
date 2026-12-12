@@ -64,6 +64,10 @@ function Question({ location: loc, reads, navigate, onSignIn, scopeItems }: Deci
     },
   }), scopeItems);
   const data = read.data;
+  // Leave the controls mounted during a live call so a second tap cannot
+  // land on a suggestion and replace the answer with a different question.
+  const askingAI = live && read.loading;
+  const canAskLive = askingAI || data?.live_access === "available";
   const error = (defaultScope && previewError) || read.error;
   function submit(question: string, live = false) {
     setShowSources(false);
@@ -75,19 +79,22 @@ function Question({ location: loc, reads, navigate, onSignIn, scopeItems }: Deci
     <form onSubmit={(e) => { e.preventDefault(); submit(draft); }}>
       <input type="text" aria-label="Planning question" maxLength={400} placeholder="Ask about this plan"
         autoComplete="off" value={draft} onChange={(e) => setDraft(e.target.value)} />
-      <button type="submit">Ask</button>
+      <button type="submit" disabled={askingAI}>Ask</button>
     </form>
-    {data && <div className="answer-method">
-      {data.decision === "local" && data.explanation === "local" ? <small>Local evidence · No model call</small>
+    {(data || askingAI) && <div className="answer-method">
+      {!data ? <small>Waiting for AI</small>
+        : data.decision === "local" && data.explanation === "local" ? <small>Local evidence · No model call</small>
         : <small>Question · {mode[data.decision]}<br />Brief · {mode[data.explanation]}</small>}
-      {data.live_access === "sign_in" && <button type="button" className="bare" onClick={onSignIn}>Admin sign-in for AI</button>}
-      {data.live_access === "available" && <button type="button" className="answer-live" disabled={loading} onClick={() => submit(draft, true)}>Ask with AI</button>}
+      {data?.live_access === "sign_in" && <button type="button" className="bare" onClick={onSignIn}>Admin sign-in for AI</button>}
+      {canAskLive && <button type="button" className="answer-live" disabled={loading || askingAI}
+        onClick={() => submit(draft, true)}>Ask with AI</button>}
     </div>}
-    {data?.live_access === "available" && <small className="answer-consent">
+    {canAskLive && <small className="answer-consent">
       Ask with AI sends your question and planning facts to external models. Use synthetic data only.
     </small>}
     <div className="answer-questions">
-      {[...questions[loc.panel], "Brief the turnaround manager"].map((q) => <button className="bare" key={q} type="button" onClick={() => submit(q)}>{q}</button>)}
+      {[...questions[loc.panel], "Brief the turnaround manager"].map((q) => <button className="bare" key={q}
+        type="button" disabled={askingAI} onClick={() => submit(q)}>{q}</button>)}
     </div>
     {previewError && loc.cuts && <p role="alert">
       Scope preview unavailable. <button type="button" className="bare" onClick={() => navigate({ cuts: null })}>Use preset cuts</button>
