@@ -533,6 +533,13 @@ def test_map_decisions_and_url_restore_the_same_work(tmp_path, monkeypatch):
             expect(page.get_by_text("WR-5A-0999 is not in this exercise.", exact=False)).to_be_visible()
             expect(page.get_by_label("Select work request", exact=True)).to_have_value("")
             assert query()["request"] == "WR-5A-0999"
+            page.goto(twin + "/?month=T-9", wait_until="networkidle")
+            premise = panel.locator("details").filter(has_text="Why this outage?").last
+            premise.locator("summary").click()
+            expect(premise.get_by_role("link", name="Readiness brief, page 1")).to_be_visible()
+            expect(premise).to_contain_text("1,979,059")
+            expect(premise).to_contain_text("unvalidated", timeout=1000)
+            expect(premise.get_by_role("link", name="Catalyst memo, page 1")).to_have_count(0)
             assert not errors
             browser.close()
     finally:
@@ -639,6 +646,22 @@ def test_job_pack_drafts_follow_the_revision_and_equipment(tmp_path, monkeypatch
             page.get_by_role("button", name="Issue new revision").click()
             expect(note).to_have_value("")
             expect(case).to_have_value("")
+            issued = page.get_by_text("Issued immutable", exact=False)
+            expect(issued).to_be_visible()
+            other.get_by_role("button").first.click()
+            expect(tag).to_have_value(new_tag)
+            expect(issued).to_have_count(0, timeout=1000)
+            page.go_back()
+            expect(tag).to_have_value("E-5101B")
+            page.route("**/job-packs/*/revisions?*", lambda route: route.fulfill(
+                status=409, json={"detail": "Stale revision for B"}
+            ))
+            page.get_by_role("button", name="Issue new revision").click()
+            stale = page.get_by_text("Stale revision for B", exact=False)
+            expect(stale).to_be_visible()
+            other.get_by_role("button").first.click()
+            expect(tag).to_have_value(new_tag)
+            expect(stale).to_have_count(0, timeout=1000)
             browser.close()
     finally:
         for server in servers:
