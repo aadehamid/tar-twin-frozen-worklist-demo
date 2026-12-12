@@ -415,7 +415,8 @@ def validate_plan(plan, question, last, local):
                 if (read.op, read.measure, read.by, read.order, read.limit) != (
                         match.op, match.measure, match.by, match.order, match.limit):
                     raise InvalidRead
-        if not match and not set(_thresholds(normalized(question), allowed)) <= set(read.where):
+        thresholds = None if match else set(_thresholds(normalized(question), allowed))
+        if thresholds is not None and not thresholds <= set(read.where):
             raise InvalidRead
         for clause in read.where:
             key, op, value = condition(clause)
@@ -432,8 +433,11 @@ def validate_plan(plan, question, last, local):
                 raise InvalidRead
             if not re.search(r"(?<![\w.-])" + re.escape(_tokens(value)) + r"(?![\w.-])", words):
                 raise InvalidRead
-            if op in {"<", ">", "<=", ">="} and clause not in _thresholds(normalized(question), allowed):
-                raise InvalidRead
+            if op in {"<", ">", "<=", ">="}:
+                if thresholds is None:
+                    thresholds = set(_thresholds(normalized(question), allowed))
+                if clause not in thresholds:
+                    raise InvalidRead
             if op == "!=" and not re.search(r"\b(except|exclude|without)\b", words):
                 raise InvalidRead
     return plan

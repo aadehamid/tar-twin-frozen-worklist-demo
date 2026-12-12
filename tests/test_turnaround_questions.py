@@ -614,3 +614,38 @@ def test_unknown_qualifications_do_not_become_unfiltered_counts(site):
     for q in ("How many jobs are in Area 999-Z?", "What permits apply to E-9999?", "Count work requests on day 8",
               "Which jobs have more than 100 tonnes of steel?", "How many tickets were issued in 2023?"):
         assert not ask(site, q)["facts"], q
+
+
+def test_turn_binding_changes_on_any_relevant_item_change(site):
+    from types import SimpleNamespace
+    from twin.analyst import _scope
+    from twin.planning_evidence import PlanningQuestion
+
+    member = SimpleNamespace(user_id="person", effective_role="planner", is_admin=False)
+    original = dict(request_id="WR-5A-0001", version=1, match_status="needs_review", resolved_tag=None, status="candidate")
+    snapshot = dict(epoch=1, frozen=False, items=[original])
+    e = SimpleNamespace(q=PlanningQuestion(**BAY), state=site.app.state, snapshot=snapshot)
+    initial = _scope(e, member)
+    for key, value in dict(request_id="WR-5A-0002", version=2, match_status="accepted",
+                           resolved_tag="E-5101B", status="inactive").items():
+        snapshot["items"] = [{**original, key: value}]
+        assert _scope(e, member) != initial
+    snapshot["items"] = [original] * 200
+    assert len(repr(_scope(e, member))) <= len(repr(initial)) + 20
+
+
+def test_read_schema_exposes_only_allowed_operations_and_limits():
+    from twin.analyst import _SCHEMA
+    from twin.analyst_query import Plan, Read
+
+    reads = _SCHEMA["properties"]["reads"]
+    expected = Plan.model_json_schema()["properties"]["reads"]
+    assert (reads["minItems"], reads["maxItems"]) == (expected["minItems"], expected["maxItems"])
+    contract = reads["items"]["anyOf"][1]
+    actual = contract["properties"]
+    assert set(contract["required"]) == set(actual) == set(Read.model_fields)
+    fields = Read.model_json_schema()["properties"]
+    for name in ("op", "link", "order"):
+        assert set(actual[name]["enum"]) == set(fields[name]["enum"])
+    for name, constraint in [("limit", "minimum"), ("limit", "maximum"), ("where", "maxItems")]:
+        assert actual[name][constraint] == fields[name][constraint]

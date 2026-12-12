@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+import hashlib
 import json
 import re
 import secrets
@@ -151,6 +152,17 @@ def _run(e, plan, last, tag, shift):
     return out
 
 
+def _live_read(e, last, local, choice, cfg, tag, shift):
+    try:
+        plan, payload, kind, raw, cached = _plan(e.q, last, local, choice, cfg)
+        result = _run(e, plan, last, tag, shift)
+    except (InvalidRead, ValidationError, RecursionError):
+        return local, Result(), "fallback"
+    if not cached:
+        simple.store_validated_ai_cache(cfg, cache_kind=kind, cache_payload=payload, value=raw)
+    return plan, result, "cached" if cached else "live"
+
+
 def _blocked(q, at, tags, allowed_areas):
     text = q.question.upper()
     shifts = [int(n) for n in re.findall(r"\bSHIFT\s*#?\s*(\d+)\b", text)]
@@ -159,8 +171,7 @@ def _blocked(q, at, tags, allowed_areas):
         r"ACT-5A-\d+", r"PTW-5A-\d+|LOTO-5A-ENV\d+", r"PO-REF-A-\d+-\d+", r"TR-510-\d+", r"ACT-2025-\d+"))
     return (len(areas) > 1 or not areas <= allowed_areas or multi_id
             or len(set(shifts)) > 1 or re.search(r"(?<!\w)-\d+\s*(SHIFTS?|HOURS?|DAYS?|CREWS?|PEOPLE)\b", text)
-            or any(m != q.as_of_month for m in re.findall(r"\bT-\d+\b", text))
-            or any(d != at[:10] for d in re.findall(r"\b\d{4}-\d{2}-\d{2}\b", text))
+            or simple.outside_date(text, q.as_of_month, at)
             or any(t not in tags for t in re.findall(r"(?<![\w-])[A-Z]{1,2}-\d{4}[A-Z]?\b", text)
                    if not t.startswith(("TT-", "PT-", "FI-", "FT-", "AI-")))
             or any(n < 1 or n > 56 for n in shifts)
@@ -173,12 +184,13 @@ def _blocked(q, at, tags, allowed_areas):
 
 def _scope(e, member):
     q = e.q
+    versions = [(r["request_id"], r["version"], r["match_status"], r["resolved_tag"], r["status"])
+                for r in e.snapshot["items"]]
+    revision = hashlib.sha256(json.dumps(versions, separators=(",", ":")).encode()).hexdigest()
     return (q.exercise_id, member.user_id, member.effective_role, member.is_admin, e.state.erp_client.ppc_role,
             e.state.schedule_client.ppc_role, e.state.ot_client.ppc_role,
             q.as_of_month, q.panel, q.tag, q.shift, q.request_id, q.scenario, q.preset, tuple(q.remove_ids or ()),
-            q.remove_ids is None, e.snapshot["epoch"], e.snapshot["frozen"],
-            tuple((r["request_id"], r["version"], r["match_status"], r["resolved_tag"], r["status"])
-                  for r in e.snapshot["items"]))
+            q.remove_ids is None, e.snapshot["epoch"], e.snapshot["frozen"], revision)
 
 
 def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
@@ -230,16 +242,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
             if live and decision in {"live", "cached"} and simple.chat_ready(cfg):
                 live_access = access()
                 if live_access == "available":
-                    try:
-                        proposal, payload, kind, raw, cached = _plan(q, last, local, choice, cfg)
-                        out = _run(e, proposal, last, tag, shift)
-                    except (InvalidRead, ValidationError, RecursionError):
-                        explanation = "fallback"
-                    else:
-                        plan = proposal
-                        explanation = "cached" if cached else "live"
-                        if not cached:
-                            simple.store_validated_ai_cache(cfg, cache_kind=kind, cache_payload=payload, value=raw)
+                    plan, out, explanation = _live_read(e, last, local, choice, cfg, tag, shift)
             if plan and explanation in {"local", "fallback"}:
                 try:
                     out = _run(e, plan, last, tag, shift)

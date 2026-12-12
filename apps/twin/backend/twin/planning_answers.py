@@ -72,17 +72,20 @@ def _pin_sources(brief: Brief, references: set[str]) -> bool:
     return not missing
 
 
+def outside_date(text: str, month: str, at: str) -> bool:
+    return (any(m != month for m in re.findall(r"\bT-\d+\b", text))
+            or any(d != at[:10] for d in re.findall(r"\b\d{4}-\d{2}-\d{2}\b", text)))
+
+
 def _outside_selection(q: PlanningQuestion, at: str, references: set[str], equipment: set[str]) -> bool:
     text = q.question.upper()
     shifts = re.findall(r"\bSHIFT\s*#?\s*(\d+)\b", text)
     allowed = {q.shift}
     if q.shift < 56 and re.search(rf"\b(?:{_HANDOVER})\b", text, re.IGNORECASE):
         allowed.add(q.shift + 1)
-    months = re.findall(r"\bT-\d+\b", text)
-    dates = re.findall(r"\b\d{4}-\d{2}-\d{2}\b", text)
     scenarios = {"REFILL": "refill", "MANDATORY ONLY": "mandatory", "LEAVE SPACE OPEN": "hold",
                  "KEEP REVIEW ITEMS": "protect"}
-    return (any(m != q.as_of_month for m in months) or any(d != at[:10] for d in dates)
+    return (outside_date(text, q.as_of_month, at)
             or any(re.search(rf"\b{name}\b", text) and q.scenario != scenario for name, scenario in scenarios.items())
             or bool(references & equipment) or any(key.startswith("WR-") for key in references)
             or any(int(n) not in allowed for n in shifts)
