@@ -1,0 +1,1150 @@
+{
+  "allowed_roles": [
+    "Auditor",
+    "Contractor Reviewer",
+    "Operator",
+    "Planner",
+    "Risk Analyst",
+    "Shift Supervisor",
+    "TAR Manager"
+  ],
+  "baseline_id": "BL-TAR-5A-2028-REV1",
+  "calendar_steps": {
+    "CAL-5A-24X7": 1,
+    "CAL-5A-NIGHT-RT": 2
+  },
+  "classification": "SCENARIO_ASSUMPTION",
+  "coverage_gaps": [
+    {
+      "cap": 24,
+      "day": 1,
+      "demand": 28,
+      "trade": "operator",
+      "unfilled": 4
+    },
+    {
+      "cap": 24,
+      "day": 2,
+      "demand": 28,
+      "trade": "operator",
+      "unfilled": 4
+    },
+    {
+      "cap": 64,
+      "day": 3,
+      "demand": 148,
+      "trade": "pipefitter",
+      "unfilled": 84
+    },
+    {
+      "cap": 64,
+      "day": 4,
+      "demand": 106,
+      "trade": "pipefitter",
+      "unfilled": 42
+    },
+    {
+      "cap": 92,
+      "day": 6,
+      "demand": 148,
+      "trade": "boilermaker",
+      "unfilled": 56
+    },
+    {
+      "cap": 92,
+      "day": 7,
+      "demand": 190,
+      "trade": "boilermaker",
+      "unfilled": 98
+    },
+    {
+      "cap": 92,
+      "day": 8,
+      "demand": 200,
+      "trade": "boilermaker",
+      "unfilled": 108
+    },
+    {
+      "cap": 92,
+      "day": 9,
+      "demand": 200,
+      "trade": "boilermaker",
+      "unfilled": 108
+    },
+    {
+      "cap": 92,
+      "day": 10,
+      "demand": 166,
+      "trade": "boilermaker",
+      "unfilled": 74
+    },
+    {
+      "cap": 92,
+      "day": 11,
+      "demand": 132,
+      "trade": "boilermaker",
+      "unfilled": 40
+    },
+    {
+      "cap": 40,
+      "day": 11,
+      "demand": 42,
+      "trade": "welder",
+      "unfilled": 2
+    },
+    {
+      "cap": 28,
+      "day": 12,
+      "demand": 34,
+      "trade": "inspector",
+      "unfilled": 6
+    },
+    {
+      "cap": 40,
+      "day": 12,
+      "demand": 56,
+      "trade": "welder",
+      "unfilled": 16
+    },
+    {
+      "cap": 28,
+      "day": 13,
+      "demand": 34,
+      "trade": "inspector",
+      "unfilled": 6
+    },
+    {
+      "cap": 40,
+      "day": 13,
+      "demand": 56,
+      "trade": "welder",
+      "unfilled": 16
+    },
+    {
+      "cap": 28,
+      "day": 14,
+      "demand": 34,
+      "trade": "inspector",
+      "unfilled": 6
+    },
+    {
+      "cap": 40,
+      "day": 14,
+      "demand": 56,
+      "trade": "welder",
+      "unfilled": 16
+    },
+    {
+      "cap": 40,
+      "day": 15,
+      "demand": 56,
+      "trade": "welder",
+      "unfilled": 16
+    },
+    {
+      "cap": 40,
+      "day": 16,
+      "demand": 56,
+      "trade": "welder",
+      "unfilled": 16
+    },
+    {
+      "cap": 92,
+      "day": 17,
+      "demand": 96,
+      "trade": "boilermaker",
+      "unfilled": 4
+    }
+  ],
+  "crew_basis": "Each ID covers a planned trade position or team on one rotation. Staffing remains unconfirmed.",
+  "daily_limits": {
+    "boilermaker": 92,
+    "e_and_i": 24,
+    "inspector": 28,
+    "millwright": 26,
+    "operator": 24,
+    "pipefitter": 64,
+    "scaffolder": 38,
+    "welder": 40
+  },
+  "deliveries": {
+    "network": {
+      "2028-03-15T00:00:00Z": {
+        "receipts": {
+          "Auditor": {
+            "available_at_utc": "2028-03-15T00:00:00Z",
+            "receipt_id": "U5A-REVIEW-01/network/2028-03-15T00:00:00Z/Auditor"
+          },
+          "Contractor Reviewer": {
+            "available_at_utc": "2028-03-15T00:00:00Z",
+            "receipt_id": "U5A-REVIEW-01/network/2028-03-15T00:00:00Z/Contractor Reviewer"
+          },
+          "Operator": {
+            "available_at_utc": "2028-03-15T00:00:00Z",
+            "receipt_id": "U5A-REVIEW-01/network/2028-03-15T00:00:00Z/Operator"
+          },
+          "Planner": {
+            "available_at_utc": "2028-03-15T00:00:00Z",
+            "receipt_id": "U5A-REVIEW-01/network/2028-03-15T00:00:00Z/Planner"
+          },
+          "Risk Analyst": {
+            "available_at_utc": "2028-03-15T00:00:00Z",
+            "receipt_id": "U5A-REVIEW-01/network/2028-03-15T00:00:00Z/Risk Analyst"
+          },
+          "Shift Supervisor": {
+            "available_at_utc": "2028-03-15T00:00:00Z",
+            "receipt_id": "U5A-REVIEW-01/network/2028-03-15T00:00:00Z/Shift Supervisor"
+          },
+          "TAR Manager": {
+            "available_at_utc": "2028-03-15T00:00:00Z",
+            "receipt_id": "U5A-REVIEW-01/network/2028-03-15T00:00:00Z/TAR Manager"
+          }
+        },
+        "source_recorded_at_utc": "2028-03-15T00:00:00Z"
+      }
+    }
+  },
+  "event_id": "TAR-5A-2028",
+  "evidence_revision": "U5A-REVIEW-01",
+  "handback_activity": "ACT-5A-260",
+  "id": "U5A-NET-01",
+  "links": [
+    {
+      "kind": "SS",
+      "lag": 2,
+      "predecessor": "ACT-5A-010",
+      "reason": "Issued feed surge installation overlaps the sweep. Hold for Operations.",
+      "successor": "ACT-5A-020"
+    },
+    {
+      "kind": "SS",
+      "lag": 3,
+      "predecessor": "ACT-5A-010",
+      "reason": "Issued reactor installation overlaps the sweep. Hold for Operations.",
+      "successor": "ACT-5A-030"
+    },
+    {
+      "kind": "SS",
+      "lag": 3,
+      "predecessor": "ACT-5A-010",
+      "reason": "Issued heater installation overlaps the sweep. Hold for Operations and reconcile the boundary.",
+      "successor": "ACT-5A-040"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-010",
+      "reason": "Wait for the unit sweep. Reconcile the separator boundary.",
+      "successor": "ACT-5A-050"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-010",
+      "reason": "Wait for the unit sweep. Reconcile the compressor boundary.",
+      "successor": "ACT-5A-060"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-010",
+      "reason": "Wait for the unit sweep before stripper preparation.",
+      "successor": "ACT-5A-070"
+    },
+    {
+      "kind": "SS",
+      "lag": 2,
+      "predecessor": "ACT-5A-030",
+      "reason": "Plan shared scaffold staging after reactor area preparation starts.",
+      "successor": "ACT-5A-080"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-030",
+      "reason": "Check the guard reactor boundary before the catalyst campaign.",
+      "successor": "ACT-5A-090"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-030",
+      "reason": "Check the main reactor boundary before the catalyst campaign.",
+      "successor": "ACT-5A-100"
+    },
+    {
+      "kind": "SS",
+      "lag": 2,
+      "predecessor": "ACT-5A-080",
+      "reason": "Reserve the first section of the shared scaffold for reactor access.",
+      "required_person_shifts": 32,
+      "successor": "ACT-5A-090"
+    },
+    {
+      "kind": "SS",
+      "lag": 2,
+      "predecessor": "ACT-5A-080",
+      "reason": "Reserve the first section of the shared scaffold for reactor access.",
+      "required_person_shifts": 32,
+      "successor": "ACT-5A-100"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-100",
+      "reason": "Inspect the main reactor after catalyst removal.",
+      "successor": "ACT-5A-110"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-110",
+      "reason": "Allow for inspection and repairs before reload.",
+      "successor": "ACT-5A-120"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-030",
+      "reason": "Check the exchanger work front before the bundle pull.",
+      "successor": "ACT-5A-130"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-080",
+      "reason": "Plan full access before bringing in the bundle crane.",
+      "successor": "ACT-5A-130"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-130",
+      "reason": "The inspection requires the removed bundle.",
+      "successor": "ACT-5A-140"
+    },
+    {
+      "kind": "SS",
+      "lag": 1,
+      "predecessor": "ACT-5A-130",
+      "reason": "Stagger access to adjacent exchangers after the first crane shift.",
+      "successor": "ACT-5A-150"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-140",
+      "reason": "Complete the bundle inspection and repair before return.",
+      "successor": "ACT-5A-160"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-040",
+      "reason": "Confirm the heater work front. The envelope discrepancy remains open.",
+      "successor": "ACT-5A-170"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-170",
+      "reason": "Inspect the heater before planning the repair.",
+      "successor": "ACT-5A-180"
+    },
+    {
+      "kind": "FS",
+      "lag": 1,
+      "predecessor": "ACT-5A-060",
+      "reason": "Reserve one shift for compressor handover and review of the boundary.",
+      "successor": "ACT-5A-190"
+    },
+    {
+      "kind": "FS",
+      "lag": 3,
+      "predecessor": "ACT-5A-070",
+      "reason": "Reserve three shifts for stripper access and trade staging.",
+      "successor": "ACT-5A-200"
+    },
+    {
+      "kind": "SS",
+      "lag": 4,
+      "predecessor": "ACT-5A-140",
+      "reason": "Allow four shifts to identify exchanger joints for the night review.",
+      "successor": "ACT-5A-210"
+    },
+    {
+      "kind": "SS",
+      "lag": 2,
+      "predecessor": "ACT-5A-180",
+      "reason": "Allow two shifts to identify heater joints for the night review.",
+      "successor": "ACT-5A-210"
+    },
+    {
+      "kind": "FS",
+      "lag": 5,
+      "predecessor": "ACT-5A-050",
+      "reason": "Allow five shifts for cooler access staging and boundary review.",
+      "successor": "ACT-5A-220"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-030",
+      "reason": "Include the reactor work front in the valve campaign review.",
+      "successor": "ACT-5A-230"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-050",
+      "reason": "Include the separator work front in the valve campaign review.",
+      "successor": "ACT-5A-230"
+    },
+    {
+      "kind": "FS",
+      "lag": 7,
+      "predecessor": "ACT-5A-070",
+      "reason": "Reserve seven shifts for the shared valve bench campaign to mobilize.",
+      "successor": "ACT-5A-230"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-020",
+      "reason": "Include this work front in mechanical completion walkdowns.",
+      "successor": "ACT-5A-240"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-090",
+      "reason": "Include this work front in mechanical completion walkdowns.",
+      "successor": "ACT-5A-240"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-120",
+      "reason": "Include this work front in mechanical completion walkdowns.",
+      "successor": "ACT-5A-240"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-150",
+      "reason": "Include this work front in mechanical completion walkdowns.",
+      "successor": "ACT-5A-240"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-160",
+      "reason": "Include this work front in mechanical completion walkdowns.",
+      "successor": "ACT-5A-240"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-180",
+      "reason": "Include this work front in mechanical completion walkdowns.",
+      "successor": "ACT-5A-240"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-190",
+      "reason": "Include this work front in mechanical completion walkdowns.",
+      "successor": "ACT-5A-240"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-200",
+      "reason": "Include this work front in mechanical completion walkdowns.",
+      "successor": "ACT-5A-240"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-210",
+      "reason": "Include this work front in mechanical completion walkdowns.",
+      "successor": "ACT-5A-240"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-220",
+      "reason": "Include this work front in mechanical completion walkdowns.",
+      "successor": "ACT-5A-240"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-230",
+      "reason": "Include this work front in mechanical completion walkdowns.",
+      "successor": "ACT-5A-240"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-240",
+      "reason": "Close the mechanical completion review before reinstatement.",
+      "successor": "ACT-5A-250"
+    },
+    {
+      "kind": "FS",
+      "lag": 0,
+      "predecessor": "ACT-5A-250",
+      "reason": "Collect reinstatement evidence for the final Operations review.",
+      "successor": "ACT-5A-260"
+    }
+  ],
+  "logic_basis": "Lags use elapsed shifts. Operations must review every partial handoff and boundary.",
+  "owner_role": "Lead Scheduler",
+  "people_at_utc": "2028-01-15T00:00:00Z",
+  "permit_checks": {
+    "LOTO-5A-ENV02": [
+      "ACT-5A-030",
+      "ACT-5A-080",
+      "ACT-5A-090",
+      "ACT-5A-100",
+      "ACT-5A-110",
+      "ACT-5A-120",
+      "ACT-5A-130",
+      "ACT-5A-140",
+      "ACT-5A-150",
+      "ACT-5A-160",
+      "ACT-5A-210",
+      "ACT-5A-230",
+      "ACT-5A-240",
+      "ACT-5A-250"
+    ],
+    "PTW-5A-001": [
+      "ACT-5A-140"
+    ],
+    "PTW-5A-002": [
+      "ACT-5A-210"
+    ],
+    "PTW-5A-003": [
+      "ACT-5A-130"
+    ],
+    "PTW-5A-004": [
+      "ACT-5A-100"
+    ],
+    "PTW-5A-005": [
+      "ACT-5A-180"
+    ],
+    "PTW-5A-006": [
+      "ACT-5A-200"
+    ]
+  },
+  "provenance": "SYNTHETIC",
+  "published_at_utc": "2028-03-15T00:00:00Z",
+  "release_authority": null,
+  "schedule_at_utc": "2028-03-15T00:00:00Z",
+  "source_holds": [
+    {
+      "activity_id": "ACT-5A-020",
+      "prerequisite": "ACT-5A-010",
+      "reason": "Installation starts before the unit sweep finishes. Hold for Operations.",
+      "reviewer": "Area Operations Authority"
+    },
+    {
+      "activity_id": "ACT-5A-030",
+      "prerequisite": "ACT-5A-010",
+      "reason": "Installation starts before the unit sweep finishes. Hold for Operations.",
+      "reviewer": "Area Operations Authority"
+    },
+    {
+      "activity_id": "ACT-5A-040",
+      "prerequisite": "ACT-5A-010",
+      "reason": "Installation starts before the unit sweep finishes. Hold for Operations.",
+      "reviewer": "Area Operations Authority"
+    }
+  ],
+  "source_manifest_sha256": "d70af85c778bf8abba2f51b7c24142bec1425535a77472338b44dcda52d8ae51",
+  "start_activity": "ACT-5A-010",
+  "tasks": [
+    {
+      "activity_id": "ACT-5A-010",
+      "assignments": [
+        {
+          "crew_id": "U5A-010-D1",
+          "people": 14,
+          "rotation": "day",
+          "trade": "operator"
+        },
+        {
+          "crew_id": "U5A-010-N1",
+          "people": 14,
+          "rotation": "night",
+          "trade": "operator"
+        }
+      ],
+      "calendar_id": "CAL-5A-24X7",
+      "not_before_shift": 1,
+      "resources": []
+    },
+    {
+      "activity_id": "ACT-5A-020",
+      "assignments": [
+        {
+          "crew_id": "U5A-020-D1",
+          "people": 12,
+          "rotation": "day",
+          "trade": "pipefitter"
+        },
+        {
+          "crew_id": "U5A-020-N1",
+          "people": 12,
+          "rotation": "night",
+          "trade": "pipefitter"
+        }
+      ],
+      "calendar_id": "CAL-5A-24X7",
+      "not_before_shift": 1,
+      "resources": []
+    },
+    {
+      "activity_id": "ACT-5A-030",
+      "assignments": [
+        {
+          "crew_id": "U5A-030-D1",
+          "people": 18,
+          "rotation": "day",
+          "trade": "pipefitter"
+        },
+        {
+          "crew_id": "U5A-030-N1",
+          "people": 18,
+          "rotation": "night",
+          "trade": "pipefitter"
+        }
+      ],
+      "calendar_id": "CAL-5A-24X7",
+      "not_before_shift": 1,
+      "resources": []
+    },
+    {
+      "activity_id": "ACT-5A-040",
+      "assignments": [
+        {
+          "crew_id": "U5A-040-D1",
+          "people": 10,
+          "rotation": "day",
+          "trade": "pipefitter"
+        },
+        {
+          "crew_id": "U5A-040-N1",
+          "people": 10,
+          "rotation": "night",
+          "trade": "pipefitter"
+        }
+      ],
+      "calendar_id": "CAL-5A-24X7",
+      "not_before_shift": 1,
+      "resources": []
+    },
+    {
+      "activity_id": "ACT-5A-050",
+      "assignments": [
+        {
+          "crew_id": "U5A-050-D1",
+          "people": 10,
+          "rotation": "day",
+          "trade": "pipefitter"
+        },
+        {
+          "crew_id": "U5A-050-N1",
+          "people": 10,
+          "rotation": "night",
+          "trade": "pipefitter"
+        }
+      ],
+      "calendar_id": "CAL-5A-24X7",
+      "not_before_shift": 1,
+      "resources": []
+    },
+    {
+      "activity_id": "ACT-5A-060",
+      "assignments": [
+        {
+          "crew_id": "U5A-060-D1",
+          "people": 12,
+          "rotation": "day",
+          "trade": "pipefitter"
+        },
+        {
+          "crew_id": "U5A-060-N1",
+          "people": 12,
+          "rotation": "night",
+          "trade": "pipefitter"
+        }
+      ],
+      "calendar_id": "CAL-5A-24X7",
+      "not_before_shift": 1,
+      "resources": []
+    },
+    {
+      "activity_id": "ACT-5A-070",
+      "assignments": [
+        {
+          "crew_id": "U5A-070-D1",
+          "people": 12,
+          "rotation": "day",
+          "trade": "pipefitter"
+        },
+        {
+          "crew_id": "U5A-070-N1",
+          "people": 12,
+          "rotation": "night",
+          "trade": "pipefitter"
+        }
+      ],
+      "calendar_id": "CAL-5A-24X7",
+      "not_before_shift": 1,
+      "resources": []
+    },
+    {
+      "activity_id": "ACT-5A-080",
+      "assignments": [
+        {
+          "crew_id": "U5A-080-D1",
+          "people": 4,
+          "rotation": "day",
+          "trade": "scaffolder"
+        },
+        {
+          "crew_id": "U5A-080-D2",
+          "people": 4,
+          "rotation": "day",
+          "trade": "scaffolder"
+        },
+        {
+          "crew_id": "U5A-080-D3",
+          "people": 4,
+          "rotation": "day",
+          "trade": "scaffolder"
+        },
+        {
+          "crew_id": "U5A-080-D4",
+          "people": 4,
+          "rotation": "day",
+          "trade": "scaffolder"
+        },
+        {
+          "crew_id": "U5A-080-N1",
+          "people": 4,
+          "rotation": "night",
+          "trade": "scaffolder"
+        },
+        {
+          "crew_id": "U5A-080-N2",
+          "people": 4,
+          "rotation": "night",
+          "trade": "scaffolder"
+        },
+        {
+          "crew_id": "U5A-080-N3",
+          "people": 4,
+          "rotation": "night",
+          "trade": "scaffolder"
+        },
+        {
+          "crew_id": "U5A-080-N4",
+          "people": 4,
+          "rotation": "night",
+          "trade": "scaffolder"
+        }
+      ],
+      "calendar_id": "CAL-5A-24X7",
+      "not_before_shift": 1,
+      "reduced_coverage": {
+        "basis": "Fixed effort. Each complete crew adds the same output. No backfill or overtime.",
+        "crews_per_shift": 4,
+        "people_per_crew": 4
+      },
+      "resources": [
+        "SCF-5A-01"
+      ]
+    },
+    {
+      "activity_id": "ACT-5A-090",
+      "assignments": [
+        {
+          "crew_id": "U5A-090-D1",
+          "people": 18,
+          "rotation": "day",
+          "trade": "boilermaker"
+        },
+        {
+          "crew_id": "U5A-090-N1",
+          "people": 18,
+          "rotation": "night",
+          "trade": "boilermaker"
+        }
+      ],
+      "calendar_id": "CAL-5A-24X7",
+      "not_before_shift": 1,
+      "resources": [
+        "SCF-5A-01"
+      ]
+    },
+    {
+      "activity_id": "ACT-5A-100",
+      "assignments": [
+        {
+          "crew_id": "U5A-100-D1",
+          "people": 24,
+          "rotation": "day",
+          "trade": "boilermaker"
+        },
+        {
+          "crew_id": "U5A-100-N1",
+          "people": 24,
+          "rotation": "night",
+          "trade": "boilermaker"
+        }
+      ],
+      "calendar_id": "CAL-5A-24X7",
+      "not_before_shift": 1,
+      "resources": [
+        "SCF-5A-01"
+      ]
+    },
+    {
+      "activity_id": "ACT-5A-110",
+      "assignments": [
+        {
+          "crew_id": "U5A-110-D1",
+          "people": 14,
+          "rotation": "day",
+          "trade": "inspector"
+        },
+        {
+          "crew_id": "U5A-110-N1",
+          "people": 14,
+          "rotation": "night",
+          "trade": "inspector"
+        }
+      ],
+      "calendar_id": "CAL-5A-24X7",
+      "not_before_shift": 1,
+      "resources": [
+        "SCF-5A-01"
+      ]
+    },
+    {
+      "activity_id": "ACT-5A-120",
+      "assignments": [
+        {
+          "crew_id": "U5A-120-D1",
+          "people": 24,
+          "rotation": "day",
+          "trade": "boilermaker"
+        },
+        {
+          "crew_id": "U5A-120-N1",
+          "people": 24,
+          "rotation": "night",
+          "trade": "boilermaker"
+        }
+      ],
+      "calendar_id": "CAL-5A-24X7",
+      "not_before_shift": 1,
+      "resources": [
+        "SCF-5A-01"
+      ]
+    },
+    {
+      "activity_id": "ACT-5A-130",
+      "assignments": [
+        {
+          "crew_id": "U5A-130-D1",
+          "people": 16,
+          "rotation": "day",
+          "trade": "boilermaker"
+        },
+        {
+          "crew_id": "U5A-130-N1",
+          "people": 16,
+          "rotation": "night",
+          "trade": "boilermaker"
+        }
+      ],
+      "calendar_id": "CAL-5A-24X7",
+      "not_before_shift": 1,
+      "resources": [
+        "CR-5A-01",
+        "LAY-5A-01"
+      ]
+    },
+    {
+      "activity_id": "ACT-5A-140",
+      "assignments": [
+        {
+          "crew_id": "U5A-140-D1",
+          "people": 14,
+          "rotation": "day",
+          "trade": "welder"
+        },
+        {
+          "crew_id": "U5A-140-N1",
+          "people": 14,
+          "rotation": "night",
+          "trade": "welder"
+        }
+      ],
+      "calendar_id": "CAL-5A-24X7",
+      "not_before_shift": 1,
+      "resources": [
+        "LAY-5A-01"
+      ]
+    },
+    {
+      "activity_id": "ACT-5A-150",
+      "assignments": [
+        {
+          "crew_id": "U5A-150-D1",
+          "people": 16,
+          "rotation": "day",
+          "trade": "boilermaker"
+        },
+        {
+          "crew_id": "U5A-150-N1",
+          "people": 16,
+          "rotation": "night",
+          "trade": "boilermaker"
+        }
+      ],
+      "calendar_id": "CAL-5A-24X7",
+      "not_before_shift": 1,
+      "resources": [
+        "SCF-5A-01"
+      ]
+    },
+    {
+      "activity_id": "ACT-5A-160",
+      "assignments": [
+        {
+          "crew_id": "U5A-160-D1",
+          "people": 16,
+          "rotation": "day",
+          "trade": "boilermaker"
+        },
+        {
+          "crew_id": "U5A-160-N1",
+          "people": 16,
+          "rotation": "night",
+          "trade": "boilermaker"
+        }
+      ],
+      "calendar_id": "CAL-5A-24X7",
+      "not_before_shift": 1,
+      "resources": [
+        "CR-5A-01",
+        "LAY-5A-01"
+      ]
+    },
+    {
+      "activity_id": "ACT-5A-170",
+      "assignments": [
+        {
+          "crew_id": "U5A-170-D1",
+          "people": 12,
+          "rotation": "day",
+          "trade": "inspector"
+        },
+        {
+          "crew_id": "U5A-170-N1",
+          "people": 12,
+          "rotation": "night",
+          "trade": "inspector"
+        }
+      ],
+      "calendar_id": "CAL-5A-24X7",
+      "constraint": "The heater inspection service first mobilizes on shift 9.",
+      "not_before_shift": 9,
+      "resources": []
+    },
+    {
+      "activity_id": "ACT-5A-180",
+      "assignments": [
+        {
+          "crew_id": "U5A-180-D1",
+          "people": 14,
+          "rotation": "day",
+          "trade": "welder"
+        },
+        {
+          "crew_id": "U5A-180-N1",
+          "people": 14,
+          "rotation": "night",
+          "trade": "welder"
+        }
+      ],
+      "calendar_id": "CAL-5A-24X7",
+      "not_before_shift": 1,
+      "resources": []
+    },
+    {
+      "activity_id": "ACT-5A-190",
+      "assignments": [
+        {
+          "crew_id": "U5A-190-D1",
+          "people": 12,
+          "rotation": "day",
+          "trade": "millwright"
+        },
+        {
+          "crew_id": "U5A-190-N1",
+          "people": 12,
+          "rotation": "night",
+          "trade": "millwright"
+        }
+      ],
+      "calendar_id": "CAL-5A-24X7",
+      "not_before_shift": 1,
+      "resources": []
+    },
+    {
+      "activity_id": "ACT-5A-200",
+      "assignments": [
+        {
+          "crew_id": "U5A-200-D1",
+          "people": 16,
+          "rotation": "day",
+          "trade": "boilermaker"
+        },
+        {
+          "crew_id": "U5A-200-N1",
+          "people": 16,
+          "rotation": "night",
+          "trade": "boilermaker"
+        }
+      ],
+      "calendar_id": "CAL-5A-24X7",
+      "not_before_shift": 1,
+      "resources": [
+        "CR-5A-02"
+      ]
+    },
+    {
+      "activity_id": "ACT-5A-210",
+      "assignments": [
+        {
+          "crew_id": "U5A-210-N1",
+          "people": 6,
+          "rotation": "night",
+          "trade": "inspector"
+        }
+      ],
+      "calendar_id": "CAL-5A-NIGHT-RT",
+      "not_before_shift": 1,
+      "resources": [
+        "RT-ZONE-5A-01"
+      ]
+    },
+    {
+      "activity_id": "ACT-5A-220",
+      "assignments": [
+        {
+          "crew_id": "U5A-220-D1",
+          "people": 10,
+          "rotation": "day",
+          "trade": "boilermaker"
+        },
+        {
+          "crew_id": "U5A-220-N1",
+          "people": 10,
+          "rotation": "night",
+          "trade": "boilermaker"
+        }
+      ],
+      "calendar_id": "CAL-5A-24X7",
+      "not_before_shift": 1,
+      "resources": []
+    },
+    {
+      "activity_id": "ACT-5A-230",
+      "assignments": [
+        {
+          "crew_id": "U5A-230-D1",
+          "people": 10,
+          "rotation": "day",
+          "trade": "pipefitter"
+        },
+        {
+          "crew_id": "U5A-230-N1",
+          "people": 10,
+          "rotation": "night",
+          "trade": "pipefitter"
+        }
+      ],
+      "calendar_id": "CAL-5A-24X7",
+      "not_before_shift": 1,
+      "resources": []
+    },
+    {
+      "activity_id": "ACT-5A-240",
+      "assignments": [
+        {
+          "crew_id": "U5A-240-D1",
+          "people": 14,
+          "rotation": "day",
+          "trade": "inspector"
+        },
+        {
+          "crew_id": "U5A-240-N1",
+          "people": 14,
+          "rotation": "night",
+          "trade": "inspector"
+        }
+      ],
+      "calendar_id": "CAL-5A-24X7",
+      "not_before_shift": 1,
+      "resources": []
+    },
+    {
+      "activity_id": "ACT-5A-250",
+      "assignments": [
+        {
+          "crew_id": "U5A-250-D1",
+          "people": 20,
+          "rotation": "day",
+          "trade": "pipefitter"
+        },
+        {
+          "crew_id": "U5A-250-N1",
+          "people": 20,
+          "rotation": "night",
+          "trade": "pipefitter"
+        }
+      ],
+      "calendar_id": "CAL-5A-24X7",
+      "not_before_shift": 1,
+      "resources": []
+    },
+    {
+      "activity_id": "ACT-5A-260",
+      "assignments": [
+        {
+          "crew_id": "U5A-260-D1",
+          "people": 12,
+          "rotation": "day",
+          "trade": "operator"
+        },
+        {
+          "crew_id": "U5A-260-N1",
+          "people": 12,
+          "rotation": "night",
+          "trade": "operator"
+        }
+      ],
+      "calendar_id": "CAL-5A-24X7",
+      "not_before_shift": 1,
+      "resources": []
+    }
+  ],
+  "trial_input_sha256": "f62bc8ae4076c68eaf22623542536f7978fa53b9b2ebaa730087a2e681115be0"
+}

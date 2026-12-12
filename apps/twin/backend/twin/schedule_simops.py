@@ -6,6 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from twin.planning_network import project_network
 from twin.unit5a_bay_access import read_bay
 from twin.observable import EvidenceUnavailable, ObservableClient, _parse_aware_utc
 
@@ -192,6 +193,7 @@ class P6ScheduleClient(ObservableClient):
             "as_of_month": as_of_month,
             "as_of_timestamp_utc": self.cutoff(as_of_month)[0],
             "schedule_available": schedule_available,
+            "network": project_network(self, as_of_month, header, rows, people),
             "baseline_id": header.get("baseline_id"),
             "data_date_utc": header.get("data_date_utc"),
             "window_start_utc": header.get("window_start_utc"),

@@ -27,8 +27,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ppc-root", type=Path, required=True)
     parent = parser.parse_args().ppc_root.resolve()
-    if (parent / "generators/unit5a_access.py").read_bytes() != (ROOT / "apps/twin/backend/twin/unit5a_access.py").read_bytes():
-        raise SystemExit("The offline access policy differs from PPC")
+    for module in ("unit5a_access.py", "unit5a_network_access.py", "unit5a_cpm.py"):
+        if (parent / "generators" / module).read_bytes() != (ROOT / "apps/twin/backend/twin" / module).read_bytes():
+            raise SystemExit(f"The offline copy of {module} differs from PPC")
     sys.path.insert(0, str(parent))
     from generators.unit5a_observable_query import Unit5AObservableReader, issue_principal_session_token
 
@@ -79,7 +80,19 @@ def main() -> None:
                         issued = response(clients[0])
                         clients[0]._v2_loader.manifest["access_history"] = deepcopy(reader._history)
                     local, direct, http = map(response, clients)
-                    if local != direct or direct != http or (delayed and issued == local):
+                    if dataset == "schedule":
+                        # HTTP supports only the sealed base contract. Compare all of it, and separately
+                        # check the signed Python supplement against the authorized offline projection.
+                        if http["network"] is not None:
+                            raise SystemExit("The HTTP adapter substituted local planning data")
+                        if local["network"] != direct["network"]:
+                            raise SystemExit(f"Network mismatch for {role} at {month}")
+                        if role == "Planner" and month == "T-0" and not delayed and not direct["network"]:
+                            raise SystemExit("Expected a signed PPC network for the Planner")
+                        if delayed and local["network"]:
+                            raise SystemExit("A delayed schedule still supplied a network")
+                    expected_http = {**local, "network": None} if dataset == "schedule" else local
+                    if local != direct or expected_http != http or (delayed and issued == local):
                         raise SystemExit(f"Reader discrepancy in {method} for {role} at {month}, delayed={delayed}")
                     if delayed:
                         if dataset == "schedule":
@@ -113,7 +126,8 @@ def main() -> None:
             batches[stamp]["receipts"]["Planner"]["available_at_utc"] = "2028-04-02T00:00:00Z"
             if compare("Planner", ["T-0"], delayed=dataset) != 1:
                 raise SystemExit(f"Unverified dataset {dataset}")
-    print(f"{count} dated views and four delayed deliveries matched across file, PPC reader and simulated HTTP.")
+    print(f"{count} base views and four delayed deliveries matched across file, PPC reader and simulated HTTP.")
+    print("Planning supplement matched signed Python reads. Base-only HTTP withheld the supplement.")
 
 
 if __name__ == "__main__":
