@@ -16,6 +16,7 @@ import {
   setSavedActAs,
 } from "./api";
 import { FacilitatorConsole } from "./FacilitatorConsole";
+import { Dialog } from "./Dialog";
 import { SupportingDocsDrawer } from "./SupportingDocsDrawer";
 import { WorkflowGuideModal } from "./WorkflowGuideModal";
 import { useSuiteTheme } from "./theme";
@@ -1108,7 +1109,7 @@ export default function App() {
                 <div className="panel-header">
                   <div>
                     <h2 className="panel-title">Scope by plant area</h2>
-                    <p className="panel-subtitle">Click any area row to open Work requests filtered to that area.</p>
+                    <p className="panel-subtitle">Select an area to see its work requests.</p>
                   </div>
                 </div>
                 <div className="table-wrap">
@@ -1132,7 +1133,7 @@ export default function App() {
                             setActiveTab("work-requests");
                           }}
                         >
-                          <td className="mono">{row.area}</td>
+                          <td className="mono"><button type="button" className="row-action">{row.area}</button></td>
                           <td className="num">{fmtNum(row.count)}</td>
                           <td className="num">{fmtNum(row.hours)}</td>
                           <td className="num">{fmtUsd(row.cost)}</td>
@@ -1147,7 +1148,7 @@ export default function App() {
                 <div className="panel-header">
                   <div>
                     <h2 className="panel-title">Scope by discipline team</h2>
-                    <p className="panel-subtitle">Click any discipline team row to filter Work requests to that group.</p>
+                    <p className="panel-subtitle">Select a team to see its work requests.</p>
                   </div>
                 </div>
                 <div className="table-wrap">
@@ -1171,7 +1172,7 @@ export default function App() {
                             setActiveTab("work-requests");
                           }}
                         >
-                          <td>{labelize(row.sg)}</td>
+                          <td><button type="button" className="row-action">{labelize(row.sg)}</button></td>
                           <td className="num">{fmtNum(row.count)}</td>
                           <td className="num">{fmtNum(row.hours)}</td>
                           <td className="num">{fmtUsd(row.cost)}</td>
@@ -1323,7 +1324,7 @@ export default function App() {
                       className={`clickable ${selectedWr?.id === wr.id ? "selected-row" : ""}`}
                       onClick={() => setSelectedWr(wr)}
                     >
-                      <td className="mono mono-id">{wr.id}</td>
+                      <td className="mono mono-id"><button type="button" className="row-action" aria-haspopup="dialog">{wr.id}</button></td>
                       <td>
                         <div>{wr.title}</div>
                         <div className="wr-flags">
@@ -2064,8 +2065,8 @@ function WorkRequestDrawer({
   }
 
   return (
-    <div className="drawer-backdrop" onClick={onClose}>
-      <div className="drawer" role="dialog" aria-label={`Work request ${wr.id}`} onClick={(e) => e.stopPropagation()}>
+    <Dialog className="drawer-backdrop" label={`Work request ${wr.id}`} onClose={onClose}>
+      <div className="drawer">
         <div className="drawer-header">
           <div>
             <div className="mono" style={{ fontWeight: 600 }}>
@@ -2282,7 +2283,7 @@ function WorkRequestDrawer({
           </div>
         </form>
       </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -2352,8 +2353,8 @@ function NewWorkRequestDrawer({
   }
 
   return (
-    <div className="drawer-backdrop" onClick={onClose}>
-      <div className="drawer" role="dialog" aria-label="New work request" onClick={(e) => e.stopPropagation()}>
+    <Dialog className="drawer-backdrop" label="New work request" onClose={onClose}>
+      <div className="drawer">
         <div className="drawer-header">
           <div>
             <h2 className="panel-title">New work request</h2>
@@ -2518,6 +2519,6 @@ function NewWorkRequestDrawer({
           </div>
         </form>
       </div>
-    </div>
+    </Dialog>
   );
 }

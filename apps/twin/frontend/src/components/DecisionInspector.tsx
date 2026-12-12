@@ -38,7 +38,7 @@ export function MeetingHeader({ location: loc, reads, equipment, onSelectTag, na
           {reads.dates.data?.map(({ label, at }) => <option key={label} value={label}>{day(at, true)} · {label}</option>)}
         </select>
       </label>
-      <button className="copy-link" type="button" onClick={copy} aria-label="Copy decision link" title="Copy decision link">
+      <button className="copy-link" type="button" onClick={copy} title="Copy link to this decision">
         <svg viewBox="0 0 24 24" fill="none" width="18" height="18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
           <path d="M9 15l6-6M7 11l-2 2a4.25 4.25 0 0 0 6 6l2-2M11 7l2-2a4.25 4.25 0 0 1 6 6l-2 2" />
         </svg>

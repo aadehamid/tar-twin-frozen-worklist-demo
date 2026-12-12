@@ -123,11 +123,11 @@ export function EquipmentMark({ asset, kind, selected, highlighted, color, count
     <g stroke={stroke} fill={color} fillOpacity=".17" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round">
       <SymbolFor kind={kind} />
     </g>
+    <text y={height} textAnchor="middle" fill="#f0f5fc" fontSize={kind === "pump" ? 13 : 15}
+      fontFamily="var(--font-mono)" fontWeight="600">{asset.tag}</text>{" "}
     {Boolean(count) && <g transform={`translate(${width/2-6} ${10-height})`}>
       <circle r="10" fill="#111b25" stroke={stroke} />
       <text y="4.6" textAnchor="middle" fontSize="13" fill={stroke} fontWeight="600">{count}</text>
     </g>}
-    <text y={height} textAnchor="middle" fill="#f0f5fc" fontSize={kind === "pump" ? 13 : 15}
-      fontFamily="var(--font-mono)" fontWeight="600">{asset.tag}</text>
   </g>;
 }

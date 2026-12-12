@@ -64,6 +64,45 @@ def _launch_chromium(p):
 
 
 @pytest.mark.skipif(not (FRONTEND_DIST / "index.html").exists(), reason="Built IMPACT Web frontend not present")
+def test_open_request_and_return_by_keyboard(tmp_path):
+    from playwright.sync_api import expect, sync_playwright
+
+    server, thread, base_url = _start_server(tmp_path)
+    try:
+        with sync_playwright() as pw:
+            browser = _launch_chromium(pw)
+            page = browser.new_page(viewport={"width": 390, "height": 844})
+            page.goto(base_url)
+            rows = page.get_by_role("table")
+            area = rows.get_by_role("button", name="510-C", exact=True)
+            expect(area).to_be_visible()
+            area.press("Enter")
+            expect(page.get_by_label("Filter by area")).to_have_value("510-C")
+            page.get_by_role("button", name="Dashboard").press("Enter")
+            rows.get_by_role("button", name="Fixed equipment", exact=True).press("Space")
+            expect(page.get_by_label("Filter by discipline team")).to_have_value("fixed_equipment")
+            page.get_by_role("button", name="Clear filters").press("Enter")
+            page.get_by_label("Search work requests").fill("WR-5A-0147")
+            work = rows.get_by_role("button", name="WR-5A-0147", exact=True)
+            work.press("Enter")
+            drawer = page.get_by_role("dialog", name="Work request WR-5A-0147")
+            expect(drawer.locator(":focus")).to_have_count(1)
+            docs = drawer.get_by_role("button", name="Documents")
+            expect(docs).to_be_in_viewport()
+            docs.press("Enter")
+            viewer = page.get_by_role("dialog", name="Supporting documents viewer")
+            expect(viewer.get_by_role("button", name="Close", exact=True)).to_be_focused()
+            page.keyboard.press("Escape")
+            expect(docs).to_be_focused()
+            page.keyboard.press("Escape")
+            expect(work).to_be_focused()
+            browser.close()
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5)
+
+
+@pytest.mark.skipif(not (FRONTEND_DIST / "index.html").exists(), reason="Built IMPACT Web frontend not present")
 def test_impactweb_all_frontend_interactions(tmp_path: Path):
     from playwright.sync_api import sync_playwright
 
