@@ -8,6 +8,7 @@ from typing import Any, Callable
 
 import httpx
 
+from twin.unit5a_access import ERP_SECTIONS, SCHEDULE_SECTIONS, delivered
 from twin.contracts import ConnectorEnvelope, UpstreamV2BundleLoader
 
 VALID_MONTH_LABELS = tuple(f"T-{m}" for m in range(12, -1, -1))
@@ -19,8 +20,8 @@ HEADER_FIELDS = (
     "window_start_utc", "window_end_utc", "total_shifts", "shift_hours", "allowed_roles",
 )
 SECTIONS = {
-    "erp": ("purchase_orders", "substitutions", "shadow_work_orders", "historical_actuals_2025", "review_records"),
-    "schedule": ("activities", "logistics_objects", "permits", "shift_reviews", "economics", "header", "metadata"),
+    "erp": ("purchase_orders", *ERP_SECTIONS),
+    "schedule": (*SCHEDULE_SECTIONS, "economics", "header", "metadata"),
 }
 
 
@@ -36,6 +37,25 @@ def _parse_aware_utc(raw: Any) -> datetime | None:
     except ValueError:
         return None
     return dt.astimezone(timezone.utc) if dt.tzinfo is not None else None
+
+
+def _delivered_row(row: dict, dataset: str, issues: frozenset[str]) -> dict | None:
+    if dataset == "ot":
+        # Leave invalid stamps for the telemetry completeness check. It counts
+        # rejected points and cannot infer an inspection alternative from them.
+        points = [p for p in row["points"] if not isinstance(p, dict)
+                  or _parse_aware_utc(p.get("published_at_utc")) is None or p["published_at_utc"] in issues]
+        if not points and row["published_at_utc"] not in issues:
+            return None
+        row = {**row, "points": points}
+        if row.get("assessment_published_at_utc") not in issues:
+            for key in ("assessment_published_at_utc", "nii_rationale", "recommended_scope_action"):
+                row.pop(key, None)
+        return row
+    if row.get("_section") == "purchase_orders":
+        events = [e for e in row["lifecycle_events"] if e["published_at_utc"] in issues]
+        return {**row, "lifecycle_events": events} if events else None
+    return row if row.get("published_at_utc") in issues else None
 
 
 class ObservableClient:
@@ -117,7 +137,16 @@ class ObservableClient:
         if self.ppc_role not in ROLES:
             raise EvidenceUnavailable("Unknown PPC role")
         ts, cutoff = self.cutoff(month)
-        rows = self._query(dataset, ts) if self.live else self._project(dataset)
+        if self.live:
+            rows = self._query(dataset, ts)
+        else:
+            try:
+                policy = self._v2_loader.manifest["access_history"]
+                principal = policy["offline_principals"][self.ppc_role]
+                issues = delivered(policy, principal, self.ppc_role, dataset, cutoff)
+            except (KeyError, TypeError, ValueError, PermissionError):
+                raise EvidenceUnavailable("PPC access unavailable for this observation") from None
+            rows = self._project(dataset)
         out = []
         for record in rows:
             section = record.get("_section")
@@ -137,6 +166,10 @@ class ObservableClient:
                 dataset == "ot" or section in {"purchase_orders", "metadata", "activities"}
             ):
                 raise EvidenceUnavailable("Missing PPC record permissions")
+            if not self.live:
+                record = _delivered_row(record, dataset, issues)
+                if record is None:
+                    continue
             if section == "review_records" and record.get("event_id") != "TAR-5A-2028":
                 raise EvidenceUnavailable("Unexpected PPC event")
             if dataset != "ot" and section != "purchase_orders":

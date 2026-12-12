@@ -52,7 +52,7 @@ def test_complete_and_denied_projections():
         assert review["active_shifts"] == [24, 26, 28] and review["clearance"] is None
         assert review["route"]["overlapping_activity_ids"] == []
         assert set(review["affected_areas"]) == {"510-C", "510-D"}
-        assert materials["envelope"]["source_revision"].startswith("unit5a-v2:a9fe9a80")
+        assert materials["envelope"]["source_revision"].startswith("unit5a-v2:d70af85c")
 
 
 def test_contractor_views_respect_ppc_grants_in_all_months():
@@ -290,3 +290,34 @@ def test_cost_history_retains_the_variance_label():
     with TestClient(create_app(scenario_dir=DATA / "scenario", auth_mode="local")) as http:
         history = http.get("/api/v1/plant/equipment/E-5101B/context").json()["epcc_cost_history"]
         assert history["variance_driver"] and history["estimated_cost_usd"] == 88000
+
+
+def test_pinned_authority_and_role_receipt_are_required_independently():
+    from twin.observable import EvidenceUnavailable
+
+    schedule = P6ScheduleClient(data_dir=DATA)
+    access = schedule._v2_loader.manifest["access_history"]
+    receipt = access["deliveries"]["schedule"]["2028-03-15T00:00:00Z"]["receipts"].pop("Planner")
+    hidden = schedule.get_schedule_and_simops(as_of_month="T-0")
+    assert not hidden["schedule_available"] and not hidden["shift_reviews"]
+    assert hidden["economics"]
+    assert receipt["receipt_id"] and "Planner" in access["offline_principals"]
+    grant, = access["grants"][access["offline_principals"]["Planner"]]
+    grant["start_utc"] = "2028-04-01T00:00:01Z"
+    with pytest.raises(EvidenceUnavailable):
+        schedule.get_schedule_and_simops(as_of_month="T-0")
+
+
+def test_receipts_cover_individual_events_and_stream_assessments():
+    ot = OtHistorianClient(data_dir=DATA)
+    history = ot._v2_loader.manifest["access_history"]
+    final = "2028-04-01T00:00:00Z"
+    history["deliveries"]["ot"][final]["receipts"]["Planner"]["available_at_utc"] = "2028-04-01T00:00:01Z"
+    rows = ot.get_iow_drift()["streams"]
+    assert rows and all(len(row["points"]) == 12 and "nii_rationale" not in row for row in rows)
+    erp = ErpClient(data_dir=DATA)
+    history = erp._v2_loader.manifest["access_history"]
+    for batch in history["deliveries"]["erp"].values():
+        batch["receipts"].pop("Planner", None)
+    material = erp.get_materials_readiness()
+    assert not material["review_records"] and not material["purchase_orders"] and not material["items"]

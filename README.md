@@ -35,7 +35,13 @@ outage is a plan. The freeze target is separate from the actual freeze in
 IMPACT Web. A request match, a review window or a planning approval gives
 no field clearance.
 
-The default reader uses the verified files. For a live reader, set
+The default reader uses the verified files and the dated permissions in
+the same manifest. It checks when PPC recorded the grant, when it applied
+and when the role received each batch. An active denial takes precedence.
+The parity check below also compares the copy of `unit5a_access.py` with
+PPC's original. Refresh that file and the manifest together.
+
+For a live reader, set
 `PPC_OBSERVABLE_API_URL`, `PPC_SESSION_TOKEN` and `PPC_ROLE` on the Twin
 server. Use a role whose access suits everyone in this instance. The server
 requests that role from PPC for every signed-in member. Guest access turns

@@ -1,4 +1,1369 @@
 {
+  "access_history": {
+    "context": {
+      "branch": "baseline",
+      "channel": "unit5a-observable",
+      "label": "synthetic-unit5a",
+      "purpose": "turnaround-planning",
+      "release": "U5A-REVIEW-01",
+      "scope": "SITE-REF-A/5A"
+    },
+    "deliveries": {
+      "erp": {
+        "2025-05-15T15:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2025-05-15T15:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2025-05-15T15:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2025-05-15T15:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2025-05-15T15:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2025-05-15T15:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2025-05-15T15:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2025-05-15T15:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2025-05-15T15:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2025-05-15T15:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2025-05-15T15:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2025-05-15T15:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2025-05-15T15:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2025-05-15T15:00:00Z"
+        },
+        "2027-04-01T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2027-04-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-04-01T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2027-04-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-04-01T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2027-04-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-04-01T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2027-04-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-04-01T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2027-04-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-04-01T00:00:00Z/Shift Supervisor"
+            }
+          },
+          "source_recorded_at_utc": "2027-04-01T00:00:00Z"
+        },
+        "2027-05-12T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2027-05-12T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-05-12T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2027-05-12T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-05-12T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2027-05-12T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-05-12T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2027-05-12T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-05-12T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2027-05-12T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-05-12T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2027-05-12T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-05-12T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2027-05-12T00:00:00Z"
+        },
+        "2027-06-01T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2027-06-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-06-01T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2027-06-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-06-01T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2027-06-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-06-01T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2027-06-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-06-01T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2027-06-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-06-01T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2027-06-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-06-01T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2027-06-01T00:00:00Z"
+        },
+        "2027-06-14T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2027-06-14T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-06-14T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2027-06-14T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-06-14T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2027-06-14T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-06-14T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2027-06-14T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-06-14T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2027-06-14T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-06-14T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2027-06-14T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-06-14T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2027-06-14T00:00:00Z"
+        },
+        "2027-06-20T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2027-06-20T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-06-20T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2027-06-20T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-06-20T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2027-06-20T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-06-20T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2027-06-20T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-06-20T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2027-06-20T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-06-20T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2027-06-20T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-06-20T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2027-06-20T00:00:00Z"
+        },
+        "2027-07-18T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2027-07-18T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-07-18T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2027-07-18T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-07-18T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2027-07-18T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-07-18T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2027-07-18T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-07-18T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2027-07-18T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-07-18T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2027-07-18T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-07-18T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2027-07-18T00:00:00Z"
+        },
+        "2027-08-05T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2027-08-05T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-08-05T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2027-08-05T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-08-05T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2027-08-05T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-08-05T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2027-08-05T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-08-05T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2027-08-05T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-08-05T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2027-08-05T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-08-05T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2027-08-05T00:00:00Z"
+        },
+        "2027-09-17T16:30:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2027-09-17T16:30:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-09-17T16:30:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2027-09-17T16:30:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-09-17T16:30:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2027-09-17T16:30:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-09-17T16:30:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2027-09-17T16:30:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-09-17T16:30:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2027-09-17T16:30:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-09-17T16:30:00Z/Shift Supervisor"
+            }
+          },
+          "source_recorded_at_utc": "2027-09-17T16:30:00Z"
+        },
+        "2027-10-15T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2027-10-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-10-15T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2027-10-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-10-15T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2027-10-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-10-15T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2027-10-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-10-15T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2027-10-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-10-15T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2027-10-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-10-15T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2027-10-15T00:00:00Z"
+        },
+        "2027-11-01T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2027-11-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-11-01T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2027-11-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-11-01T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2027-11-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-11-01T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2027-11-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-11-01T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2027-11-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-11-01T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2027-11-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-11-01T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2027-11-01T00:00:00Z"
+        },
+        "2027-11-05T19:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2027-11-05T19:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-11-05T19:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2027-11-05T19:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-11-05T19:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2027-11-05T19:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-11-05T19:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2027-11-05T19:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-11-05T19:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2027-11-05T19:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-11-05T19:00:00Z/Shift Supervisor"
+            }
+          },
+          "source_recorded_at_utc": "2027-11-05T19:00:00Z"
+        },
+        "2027-12-08T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2027-12-08T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-12-08T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2027-12-08T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-12-08T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2027-12-08T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-12-08T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2027-12-08T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-12-08T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2027-12-08T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-12-08T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2027-12-08T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2027-12-08T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2027-12-08T00:00:00Z"
+        },
+        "2028-01-04T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2028-01-04T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-01-04T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2028-01-04T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-01-04T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2028-01-04T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-01-04T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2028-01-04T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-01-04T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2028-01-04T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-01-04T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2028-01-04T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-01-04T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2028-01-04T00:00:00Z"
+        },
+        "2028-02-01T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2028-02-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-01T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2028-02-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-01T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2028-02-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-01T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2028-02-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-01T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2028-02-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-01T00:00:00Z/Shift Supervisor"
+            }
+          },
+          "source_recorded_at_utc": "2028-02-01T00:00:00Z"
+        },
+        "2028-02-10T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2028-02-10T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-10T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2028-02-10T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-10T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2028-02-10T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-10T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2028-02-10T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-10T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2028-02-10T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-10T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2028-02-10T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-10T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2028-02-10T00:00:00Z"
+        },
+        "2028-02-15T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2028-02-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-15T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2028-02-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-15T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2028-02-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-15T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2028-02-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-15T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2028-02-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-15T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2028-02-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-15T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2028-02-15T00:00:00Z"
+        },
+        "2028-02-20T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2028-02-20T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-20T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2028-02-20T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-20T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2028-02-20T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-20T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2028-02-20T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-20T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2028-02-20T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-20T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2028-02-20T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-20T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2028-02-20T00:00:00Z"
+        },
+        "2028-02-25T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2028-02-25T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-25T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2028-02-25T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-25T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2028-02-25T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-25T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2028-02-25T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-25T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2028-02-25T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-25T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2028-02-25T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-25T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2028-02-25T00:00:00Z"
+        },
+        "2028-02-28T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2028-02-28T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-28T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2028-02-28T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-28T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2028-02-28T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-28T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2028-02-28T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-28T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2028-02-28T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-28T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2028-02-28T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-02-28T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2028-02-28T00:00:00Z"
+        },
+        "2028-03-14T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2028-03-14T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-14T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2028-03-14T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-14T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2028-03-14T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-14T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2028-03-14T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-14T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2028-03-14T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-14T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2028-03-14T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-14T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2028-03-14T00:00:00Z"
+        },
+        "2028-03-15T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2028-03-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-15T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2028-03-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-15T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2028-03-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-15T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2028-03-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-15T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2028-03-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-15T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2028-03-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-15T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2028-03-15T00:00:00Z"
+        },
+        "2028-03-18T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2028-03-18T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-18T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2028-03-18T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-18T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2028-03-18T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-18T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2028-03-18T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-18T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2028-03-18T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-18T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2028-03-18T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-18T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2028-03-18T00:00:00Z"
+        },
+        "2028-03-20T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2028-03-20T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-20T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2028-03-20T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-20T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2028-03-20T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-20T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2028-03-20T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-20T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2028-03-20T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-20T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2028-03-20T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-20T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2028-03-20T00:00:00Z"
+        },
+        "2028-03-22T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2028-03-22T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-22T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2028-03-22T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-22T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2028-03-22T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-22T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2028-03-22T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-22T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2028-03-22T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-22T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2028-03-22T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-22T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2028-03-22T00:00:00Z"
+        },
+        "2028-03-24T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2028-03-24T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-24T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2028-03-24T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-24T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2028-03-24T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-24T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2028-03-24T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-24T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2028-03-24T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-24T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2028-03-24T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-24T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2028-03-24T00:00:00Z"
+        },
+        "2028-03-26T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2028-03-26T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-26T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2028-03-26T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-26T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2028-03-26T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-26T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2028-03-26T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-26T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2028-03-26T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-26T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2028-03-26T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-26T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2028-03-26T00:00:00Z"
+        },
+        "2028-03-28T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2028-03-28T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-28T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2028-03-28T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-28T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2028-03-28T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-28T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2028-03-28T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-28T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2028-03-28T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-28T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2028-03-28T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/erp/2028-03-28T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2028-03-28T00:00:00Z"
+        }
+      },
+      "ot": {
+        "2027-04-01T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2027-04-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-04-01T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2027-04-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-04-01T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2027-04-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-04-01T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2027-04-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-04-01T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2027-04-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-04-01T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2027-04-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-04-01T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2027-04-01T00:00:00Z"
+        },
+        "2027-05-01T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2027-05-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-05-01T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2027-05-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-05-01T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2027-05-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-05-01T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2027-05-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-05-01T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2027-05-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-05-01T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2027-05-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-05-01T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2027-05-01T00:00:00Z"
+        },
+        "2027-06-01T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2027-06-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-06-01T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2027-06-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-06-01T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2027-06-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-06-01T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2027-06-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-06-01T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2027-06-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-06-01T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2027-06-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-06-01T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2027-06-01T00:00:00Z"
+        },
+        "2027-07-01T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2027-07-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-07-01T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2027-07-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-07-01T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2027-07-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-07-01T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2027-07-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-07-01T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2027-07-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-07-01T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2027-07-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-07-01T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2027-07-01T00:00:00Z"
+        },
+        "2027-08-01T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2027-08-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-08-01T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2027-08-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-08-01T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2027-08-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-08-01T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2027-08-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-08-01T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2027-08-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-08-01T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2027-08-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-08-01T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2027-08-01T00:00:00Z"
+        },
+        "2027-09-01T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2027-09-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-09-01T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2027-09-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-09-01T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2027-09-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-09-01T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2027-09-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-09-01T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2027-09-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-09-01T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2027-09-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-09-01T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2027-09-01T00:00:00Z"
+        },
+        "2027-10-01T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2027-10-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-10-01T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2027-10-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-10-01T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2027-10-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-10-01T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2027-10-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-10-01T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2027-10-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-10-01T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2027-10-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-10-01T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2027-10-01T00:00:00Z"
+        },
+        "2027-11-01T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2027-11-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-11-01T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2027-11-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-11-01T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2027-11-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-11-01T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2027-11-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-11-01T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2027-11-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-11-01T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2027-11-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-11-01T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2027-11-01T00:00:00Z"
+        },
+        "2027-12-01T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2027-12-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-12-01T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2027-12-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-12-01T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2027-12-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-12-01T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2027-12-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-12-01T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2027-12-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-12-01T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2027-12-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2027-12-01T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2027-12-01T00:00:00Z"
+        },
+        "2028-01-01T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2028-01-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2028-01-01T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2028-01-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2028-01-01T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2028-01-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2028-01-01T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2028-01-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2028-01-01T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2028-01-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2028-01-01T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2028-01-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2028-01-01T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2028-01-01T00:00:00Z"
+        },
+        "2028-02-01T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2028-02-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2028-02-01T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2028-02-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2028-02-01T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2028-02-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2028-02-01T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2028-02-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2028-02-01T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2028-02-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2028-02-01T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2028-02-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2028-02-01T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2028-02-01T00:00:00Z"
+        },
+        "2028-03-01T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2028-03-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2028-03-01T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2028-03-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2028-03-01T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2028-03-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2028-03-01T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2028-03-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2028-03-01T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2028-03-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2028-03-01T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2028-03-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2028-03-01T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2028-03-01T00:00:00Z"
+        },
+        "2028-04-01T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2028-04-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2028-04-01T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2028-04-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2028-04-01T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2028-04-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2028-04-01T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2028-04-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2028-04-01T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2028-04-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2028-04-01T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2028-04-01T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/ot/2028-04-01T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2028-04-01T00:00:00Z"
+        }
+      },
+      "people": {
+        "2028-01-15T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2028-01-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/people/2028-01-15T00:00:00Z/Auditor"
+            },
+            "Contractor Reviewer": {
+              "available_at_utc": "2028-01-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/people/2028-01-15T00:00:00Z/Contractor Reviewer"
+            },
+            "Operator": {
+              "available_at_utc": "2028-01-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/people/2028-01-15T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2028-01-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/people/2028-01-15T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2028-01-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/people/2028-01-15T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2028-01-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/people/2028-01-15T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2028-01-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/people/2028-01-15T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2028-01-15T00:00:00Z"
+        }
+      },
+      "schedule": {
+        "2026-06-05T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2026-06-05T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/schedule/2026-06-05T00:00:00Z/Auditor"
+            },
+            "Operator": {
+              "available_at_utc": "2026-06-05T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/schedule/2026-06-05T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2026-06-05T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/schedule/2026-06-05T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2026-06-05T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/schedule/2026-06-05T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2026-06-05T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/schedule/2026-06-05T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2026-06-05T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/schedule/2026-06-05T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2026-06-05T00:00:00Z"
+        },
+        "2028-03-15T00:00:00Z": {
+          "receipts": {
+            "Auditor": {
+              "available_at_utc": "2028-03-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/schedule/2028-03-15T00:00:00Z/Auditor"
+            },
+            "Contractor Reviewer": {
+              "available_at_utc": "2028-03-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/schedule/2028-03-15T00:00:00Z/Contractor Reviewer"
+            },
+            "Operator": {
+              "available_at_utc": "2028-03-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/schedule/2028-03-15T00:00:00Z/Operator"
+            },
+            "Planner": {
+              "available_at_utc": "2028-03-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/schedule/2028-03-15T00:00:00Z/Planner"
+            },
+            "Risk Analyst": {
+              "available_at_utc": "2028-03-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/schedule/2028-03-15T00:00:00Z/Risk Analyst"
+            },
+            "Shift Supervisor": {
+              "available_at_utc": "2028-03-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/schedule/2028-03-15T00:00:00Z/Shift Supervisor"
+            },
+            "TAR Manager": {
+              "available_at_utc": "2028-03-15T00:00:00Z",
+              "receipt_id": "U5A-REVIEW-01/schedule/2028-03-15T00:00:00Z/TAR Manager"
+            }
+          },
+          "source_recorded_at_utc": "2028-03-15T00:00:00Z"
+        }
+      }
+    },
+    "grants": {
+      "principal-contractor-mech": [
+        {
+          "effect": "allow",
+          "end_utc": null,
+          "recorded_at_utc": "2025-05-15T00:00:00Z",
+          "role": "Contractor Reviewer",
+          "start_utc": "2025-05-15T00:00:00Z"
+        }
+      ],
+      "principal-ops-authority": [
+        {
+          "effect": "allow",
+          "end_utc": null,
+          "recorded_at_utc": "2025-05-15T00:00:00Z",
+          "role": "Operator",
+          "start_utc": "2025-05-15T00:00:00Z"
+        },
+        {
+          "effect": "allow",
+          "end_utc": null,
+          "recorded_at_utc": "2025-05-15T00:00:00Z",
+          "role": "Shift Supervisor",
+          "start_utc": "2025-05-15T00:00:00Z"
+        }
+      ],
+      "principal-risk-auditor": [
+        {
+          "effect": "allow",
+          "end_utc": null,
+          "recorded_at_utc": "2025-05-15T00:00:00Z",
+          "role": "Risk Analyst",
+          "start_utc": "2025-05-15T00:00:00Z"
+        },
+        {
+          "effect": "allow",
+          "end_utc": null,
+          "recorded_at_utc": "2025-05-15T00:00:00Z",
+          "role": "Auditor",
+          "start_utc": "2025-05-15T00:00:00Z"
+        }
+      ],
+      "principal-tar-manager": [
+        {
+          "effect": "allow",
+          "end_utc": null,
+          "recorded_at_utc": "2025-05-15T00:00:00Z",
+          "role": "TAR Manager",
+          "start_utc": "2025-05-15T00:00:00Z"
+        },
+        {
+          "effect": "allow",
+          "end_utc": null,
+          "recorded_at_utc": "2025-05-15T00:00:00Z",
+          "role": "Planner",
+          "start_utc": "2025-05-15T00:00:00Z"
+        }
+      ],
+      "principal-tar-planner": [
+        {
+          "effect": "allow",
+          "end_utc": null,
+          "recorded_at_utc": "2025-05-15T00:00:00Z",
+          "role": "Planner",
+          "start_utc": "2025-05-15T00:00:00Z"
+        }
+      ]
+    },
+    "offline_principals": {
+      "Auditor": "principal-risk-auditor",
+      "Contractor Reviewer": "principal-contractor-mech",
+      "Operator": "principal-ops-authority",
+      "Planner": "principal-tar-planner",
+      "Risk Analyst": "principal-risk-auditor",
+      "Shift Supervisor": "principal-ops-authority",
+      "TAR Manager": "principal-tar-manager"
+    }
+  },
   "bundle_contract_adr": "ADR-0083",
   "bundle_id": "unit5a-v2",
   "evidence_revision": "U5A-REVIEW-01",
