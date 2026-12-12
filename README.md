@@ -211,6 +211,8 @@ Open `?view=plot&ask=1` on the Twin to start with a local answer. **Ask** and th
 
 **Ask with AI** sends the question and current view to the decision model, which selects a supported topic. The Twin reads the dated evidence and calculates the figures. The explanation model can select and order statements by ID. It receives the question and candidate statements. Use synthetic data only. The Twin checks every ID, keeps warnings visible and labels live, cached and local answers. A missing model or an invalid answer leaves the local checks in place. This route cannot approve scope, issue a permit or release work.
 
+For live explanations the chat endpoint must accept `reasoning.effort` set to `none` and a strict JSON schema with an array of statement IDs at the top level. If the provider rejects either setting or returns prose, the Twin shows **Local fallback** and keeps the cited facts.
+
 ### Optional native decisions
 
 Set `DECISION_ENV_FILE` in the active Compose environment file to the absolute path of a readable private file outside this checkout. It must contain one literal setting each for `DECISION_API_KEY` and `DECISION_MODEL`. Restrict the file to its owner. Compose mounts it read-only in the Twin service. The Twin reads only those two settings. For a native Python process, set the path in the environment or supply both variables directly. Set `DECISION_KEY_FIELD` if the private file uses a different variable ending in `_API_KEY`. Set `DECISION_ENDPOINT` and `DECISION_KEY_HEADER` to the approved HTTPS URL and API key header from your account settings. The client checks both SHA-256 pins in `decision_transport.py` before sending credentials. An incomplete pair disables live decisions even if legacy credentials are present.

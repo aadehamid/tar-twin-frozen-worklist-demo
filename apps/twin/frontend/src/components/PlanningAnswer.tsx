@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { apiFetch } from "../api";
-import { comparisonBody, useRead, type Comparison } from "../decisionData";
+import { comparisonBody, useRead } from "../decisionData";
 import { day, Source, type DecisionProps } from "./decisionParts";
 import "./planningAnswer.css";
 
@@ -43,29 +43,32 @@ function Evidence({ row, reads, navigate }: Pick<DecisionProps, "reads" | "navig
   </li>;
 }
 
-function Question({ location: loc, reads, navigate, onSignIn }: DecisionProps) {
+function Question({ location: loc, reads, navigate, onSignIn, scopeItems }: DecisionProps) {
   const [draft, setDraft] = useState("");
   const [showSources, setShowSources] = useState(false);
-  const [submission, setSubmission] = useState<{ question: string; id: number; liveFor?: Comparison }>({
+  const [submission, setSubmission] = useState<{ question: string; id: number; liveFor?: typeof reads.comparison.revision }>({
     question: "", id: 0,
   });
   // The user's explicit request applies to this preview only, even if the
   // refreshed work list happens to contain the same request versions.
-  const preview = reads.comparison.data;
-  const live = Boolean(preview && submission.liveFor === preview);
-  const read = useRead(preview ? String(submission.id) : null, (signal) => apiFetch<Answer>("/api/v1/planning/answer", {
+  const { data: preview, revision, loading, error: previewError } = reads.comparison;
+  const live = Boolean(revision && submission.liveFor === revision);
+  // A stale shared cut list must not hide an independent shift or pack review.
+  const defaultScope = loc.panel === "scope" && !submission.question;
+  const key = (defaultScope && !preview) || (loading && submission.question) ? null : String(submission.id);
+  const read = useRead(key, (signal) => apiFetch<Answer>("/api/v1/planning/answer", {
     method: "POST", signal, body: {
       ...comparisonBody(loc), tag: loc.tag, request_id: loc.request || null,
       scenario: loc.scenario, panel: loc.panel, shift: loc.shift,
       expected_snapshot: preview?.snapshot, question: submission.question, use_live_ai: live,
     },
-  }));
+  }), scopeItems);
   const data = read.data;
-  const error = reads.comparison.error || read.error;
+  const error = (defaultScope && previewError) || read.error;
   function submit(question: string, live = false) {
     setShowSources(false);
     setDraft(question);
-    setSubmission({ question: question.trim(), liveFor: live ? preview : undefined, id: submission.id + 1 });
+    setSubmission({ question: question.trim(), liveFor: live ? revision : undefined, id: submission.id + 1 });
   }
 
   return <section className="answer-body" aria-label="Planning answer">
@@ -78,7 +81,7 @@ function Question({ location: loc, reads, navigate, onSignIn }: DecisionProps) {
       {data.decision === "local" && data.explanation === "local" ? <small>Local evidence · No model call</small>
         : <small>Question · {mode[data.decision]}<br />Brief · {mode[data.explanation]}</small>}
       {data.live_access === "sign_in" && <button type="button" className="bare" onClick={onSignIn}>Admin sign-in for AI</button>}
-      {data.live_access === "available" && <button type="button" className="answer-live" onClick={() => submit(draft, true)}>Ask with AI</button>}
+      {data.live_access === "available" && <button type="button" className="answer-live" disabled={loading} onClick={() => submit(draft, true)}>Ask with AI</button>}
     </div>}
     {data?.live_access === "available" && <small className="answer-consent">
       Ask with AI sends your question and planning facts to external models. Use synthetic data only.
@@ -86,7 +89,10 @@ function Question({ location: loc, reads, navigate, onSignIn }: DecisionProps) {
     <div className="answer-questions">
       {[...questions[loc.panel], "Brief the turnaround manager"].map((q) => <button className="bare" key={q} type="button" onClick={() => submit(q)}>{q}</button>)}
     </div>
-    {(reads.comparison.loading || read.loading) && <p role="status">{live ? "Checking the evidence with AI…" : "Checking the evidence…"}</p>}
+    {previewError && loc.cuts && <p role="alert">
+      Scope preview unavailable. <button type="button" className="bare" onClick={() => navigate({ cuts: null })}>Use preset cuts</button>
+    </p>}
+    {((loading && !key) || read.loading) && <p role="status">{live ? "Checking the evidence with AI…" : "Checking the evidence…"}</p>}
     {error && <p role="alert">{error} <button type="button" className="bare" onClick={() => {
       reads.comparison.retry();
       submit(draft);

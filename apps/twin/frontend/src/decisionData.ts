@@ -117,7 +117,7 @@ export function useRead<T>(key: string | null, fetcher: (signal: AbortSignal) =>
     return () => controller.abort();
   }, [key, attempt, scope]);
   const current = state?.key === key && state.scope === scope ? state : undefined;
-  return { data: current?.data, error: current?.error, loading: Boolean(key && !current),
+  return { data: current?.data, error: current?.error, loading: Boolean(key && !current), revision: current,
     retry: () => { setState(undefined); retry((n) => n + 1); } };
 }
 

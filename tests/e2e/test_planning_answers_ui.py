@@ -78,6 +78,21 @@ def test_planning_answers_follow_the_map(tmp_path, monkeypatch):
             query.press("Escape")
             expect(launch).to_be_focused()
             expect(panel).to_have_count(0)
+            page.goto(url + "/?view=plot&panel=shift&tag=E-5101B&request=WR-5A-0147&ask=1&shift=25&cuts=WR-5A-0016",
+                      wait_until="networkidle")
+            expect(panel).to_contain_text("no crew")
+            assert requests[-1]["panel"] == "shift" and not requests[-1].get("expected_snapshot")
+            page.get_by_role("tab", name="Work pack", exact=True).click()
+            expect(panel).to_contain_text("IRIS")
+            panel.get_by_role("button", name="Brief the turnaround manager").click()
+            expect(panel).to_contain_text("Manager brief")
+            expect(panel).to_contain_text("IRIS")
+            expect(panel).to_contain_text("no crew")
+            expect(panel).not_to_contain_text("4,932")
+            panel.get_by_role("button", name="Use preset cuts").click()
+            expect(panel).to_contain_text("Work pack review")
+            expect(panel).to_contain_text("IRIS")
+            assert "cuts=" not in page.url
             assert requests and all(r.get("use_live_ai") is False for r in requests)
             assert not errors
             browser.close()
@@ -91,6 +106,7 @@ def test_planning_answers_follow_the_map(tmp_path, monkeypatch):
 @pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Build the Twin first")
 def test_live_planning_requires_an_explicit_signed_in_request(tmp_path, monkeypatch):
     from playwright.sync_api import expect, sync_playwright
+
     from .test_twin_ui import TWIN_BACKEND_DIR
 
     monkeypatch.syspath_prepend(str(TWIN_BACKEND_DIR))

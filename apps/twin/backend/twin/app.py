@@ -25,7 +25,7 @@ from twin.asset_context import (
 )
 from twin.auth import resolve_authenticated_member
 from twin.planning_answers import answer
-from twin.planning_evidence import Brief, PlanningQuestion, manager_brief, pack_brief, scope_brief, shift_brief
+from twin.planning_evidence import Brief, PlanningQuestion, manager_brief, pack_brief, scope_brief, shift_brief, shift_section
 from twin.scope_comparison import ComparisonRequest, InvalidSelection, compare_scope
 from twin.clients import CmmsClient, ImpactWebClient
 from twin.discovery_risk import DiscoveryCasePayload, DiscoveryRiskEngine
@@ -859,7 +859,8 @@ def create_app(
     def planning_answer(body: PlanningQuestion, request: Request, response: Response) -> dict:
         member = _resolve_wave_b_member(request, body.exercise_id)
         response.headers["Cache-Control"] = "no-store"
-        if not store.get_equipment(body.tag):
+        equipment = {eq["tag"] for eq in store.list_equipment()}
+        if body.tag not in equipment:
             raise HTTPException(status_code=422, detail="Select an equipment tag on the map.")
         at, _ = erp_client.cutoff(body.as_of_month)
         configured = planning_ai.decision_ready or chat_ready(planning_ai)
@@ -879,10 +880,16 @@ def create_app(
             snapshot = sync_engine.planning_snapshot(body)
             rows = erp_client.sections("erp", month)
             if topic in {"scope", "capacity", "setups", "value", "brief"}:
-                data = compare_scope(body, scenario_dir=scen_dir, records=rows["review_records"], **snapshot)
-                if body.expected_snapshot and body.expected_snapshot != data.get("snapshot"):
-                    raise HTTPException(status_code=409, detail="The work list changed. Refresh the preview before asking again.")
-                scope = scope_brief(body, data, "scope" if topic == "brief" else topic, snapshot["items"])
+                try:
+                    data = compare_scope(body, scenario_dir=scen_dir, records=rows["review_records"], **snapshot)
+                except InvalidSelection as exc:
+                    if topic != "brief" or body.expected_snapshot:
+                        raise
+                    scope = Brief(str(exc))
+                else:
+                    if body.expected_snapshot and body.expected_snapshot != data.get("snapshot"):
+                        raise HTTPException(status_code=409, detail="The work list changed. Refresh the preview before asking again.")
+                    scope = scope_brief(body, data, "scope" if topic == "brief" else topic, snapshot["items"])
                 if topic != "brief":
                     return scope
 
@@ -892,15 +899,21 @@ def create_app(
                 body.tag, exercise_id=body.exercise_id, epoch=snapshot["epoch"], as_of_month=month,
                 scope_items=snapshot["items"], erp_rows=rows,
             )
-            schedule = schedule_client.get_schedule_and_simops(as_of_month=month)
+            schedule = {"schedule_available": False}
+            if topic == "brief" or (pack and pack.get("planning_basis")):
+                try:
+                    schedule = schedule_client.get_schedule_and_simops(as_of_month=month)
+                except EvidenceUnavailable:
+                    # The pack can still report its own dated facts, never a method comparison.
+                    pass
             work = pack_brief(body, pack, schedule, "pack" if topic == "brief" else topic,
                               rows["historical_actuals_2025"])
             if topic == "brief":
-                return manager_brief(scope, shift_brief(body, schedule, "shift"), work)
+                return manager_brief(scope, shift_section(body, schedule), work)
             return work
 
         try:
-            return answer(body, at=at, cfg=planning_ai, access=access, read=read)
+            return answer(body, at=at, cfg=planning_ai, access=access, read=read, equipment=equipment)
         except InvalidSelection as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -988,7 +1001,7 @@ def create_app(
                 question=body.question,
                 allow_external_ai=effective_ai,
                 allow_local_fallback=body.allow_local_fallback,
-                ai_cfg=sync_engine.ai_config,
+                ai_cfg=sync_engine.ai_config if planning_only else None,
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -1015,7 +1028,7 @@ def create_app(
             sync_engine=sync_engine,
             exercise_id=body.exercise_id,
             use_ai=effective_use_ai,
-            ai_cfg=sync_engine.ai_config,
+            ai_cfg=sync_engine.ai_config if planning_only else None,
         )
 
     # --- Baseline, KPIs, Value Panel, and Delegated Write-Through (Phase 6) ---

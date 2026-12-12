@@ -1,6 +1,7 @@
 """Read a dated Unit 5A projection. Only these cited statements may appear in a planning answer."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
@@ -114,14 +115,22 @@ def scope_brief(q: PlanningQuestion, data: dict, topic: str, items: list[dict]) 
                   f"{challenge['reason'].rstrip('.')}.", _ref(challenge),
                   document=challenge["source_id"], pages=[challenge["page"]], required=True)
     for r in data["repairs"]:
-        if r["repair_id"] in selected["outside_repairs"]:
-            brief.add("repair_" + r["repair_id"],
-                      f"This option omits {r['request_id']}, the job that closes open repair {r['repair_id']}.",
-                      r["repair_id"], document=r["source_document"], pages=[r["page"]], required=True)
+        repair, request = r["repair_id"], r["request_id"]
+        if repair in selected["outside_repairs"]:
+            effect = f"This option omits {request}, the job that closes open repair {repair}."
+        elif repair in q.question.upper():
+            status = "closed" if r["closed"] else "open"
+            action = "retains" if request in selected["included_ids"] else "omits"
+            effect = f"This option {action} {request}. The register lists repair {repair} as {status}."
+        else:
+            continue
+        brief.add("repair_" + repair, effect, repair, document=r["source_document"], pages=[r["page"]], required=True)
 
     added = (f" {len(selected['added_ids'])} replacement jobs add {selected['added_direct_hours']:,} direct hours."
              if selected["added_ids"] else "")
-    brief.add("workload", f"“{name}” needs {selected['hours']:,} h, "
+    removed = len(selected["removed_ids"])
+    option = f"“{name}” ({removed} cut{'s' if removed != 1 else ''})"
+    brief.add("workload", f"{option} needs {selected['hours']:,} h, "
               f"{_change(selected['delta_hours'], 'h')} the original {original['hours']:,} h.{added}", source)
     excess = sorted(((c["excess_hours"], k) for k, c in selected["crafts"].items() if c["excess_hours"]), reverse=True)
     if excess:
@@ -131,7 +140,7 @@ def scope_brief(q: PlanningQuestion, data: dict, topic: str, items: list[dict]) 
                   f"Check staffing with the {basis['owner_role']}.", source)
     else:
         brief.add("capacity", "The estimate fits the listed craft limits. Verify crew commitments.", source)
-    brief.add("estimate", f"“{name}” costs an estimated ${selected['cost_usd']:,}, "
+    brief.add("estimate", f"{option} costs an estimated ${selected['cost_usd']:,}, "
               f"{_change(selected['delta_usd'])} the original. Finance needs a signed basis and actual spend.", source)
     brief.add("setups", f"{selected['setup_count']} shared setups remain. Their estimated cost is "
               f"{_change(selected['delta_shared_usd'])} the original.", source)
@@ -203,7 +212,8 @@ def _materials(brief: Brief, basis: dict):
         promise, need = _parse_aware_utc(row.get("promise_at_utc")), _parse_aware_utc(row.get("need_at_utc"))
         if promise and need and promise > need:
             action = "The promise is after the need date. " + action
-        brief.add("spare_" + row["item_code"], f"{row['step_id']} · {row['staged_qty']} of {row['quantity']} staged. "
+        brief.add("spare_" + row["item_code"], f"{row['step_id']} · {row['name']}. "
+                  f"{row['staged_qty']} of {row['quantity']} staged. "
                   f"Promised {_day(promise)}, needed {_day(need)}. {action}",
                   f"{_ref(supply)} · {row['po_number']} · {row['item_code']}", required=pending)
 
@@ -242,6 +252,12 @@ def pack_brief(q: PlanningQuestion, pack: dict | None, schedule: dict, topic: st
               f"Drawing mismatch with {', '.join(sorted(sheets))}. Refer to {order['owner_role']}.")
     brief.add("drawing", f"The order cites {drawing['sheet']} rev {drawing['revision']}. {detail}",
               f"{_ref(order)} · {rev['revision_id']}", sheet=drawing["sheet"] if match else None, required=not match)
+    procedure = order["procedure"]
+    brief.add("procedure", f"The order specifies {procedure['id']} rev {procedure['revision']}. {procedure['title']}.",
+              _ref(order))
+    if pack["standards"]:
+        brief.add("standards", f"The pack template lists {', '.join(pack['standards'])}. "
+                  "Confirm applicability with Engineering.", pack["package_id"])
     finding = order["finding"]
     outcome = (f"Review outcome {finding['comparable_outcome_id']}." if finding["comparable_outcome_id"]
                else "No comparable outcome yet.")
@@ -251,6 +267,12 @@ def pack_brief(q: PlanningQuestion, pack: dict | None, schedule: dict, topic: st
     brief.add("lesson", f"{variance}{finding['step_id']} changed in {finding['adopted_in']}. {finding['change']} {outcome}",
               f"{finding['actual_id']} · {_ref(order)}")
     focus = {"materials": "spare", "lesson": "lesson", "pack": "method"}[topic]
+    if topic == "pack":
+        for keyword, match in (("drawing", "drawing|sheet|pid"), ("procedure", "procedure"),
+                               ("standards", "standards?|api"), ("revision", "revision|request")):
+            if re.search(rf"\b(?:{match})\b", q.question, re.IGNORECASE):
+                focus = keyword
+                break
     for row in brief.facts:
         if row["key"].startswith(("method", "activity_", focus)):
             brief.required.add(row["key"])
@@ -258,9 +280,19 @@ def pack_brief(q: PlanningQuestion, pack: dict | None, schedule: dict, topic: st
     return brief
 
 
+def shift_section(q: PlanningQuestion, schedule: dict) -> Brief:
+    """In a manager brief, a gap in the schedule must not hide the other two reviews."""
+    try:
+        return shift_brief(q, schedule, "shift")
+    except EvidenceUnavailable as exc:
+        gap = Brief(f"{exc} {SHIFT_LIMIT}")
+        gap.add("shift_gap", str(exc), f"{schedule['baseline_id']} · shift {q.shift}", required=True)
+        return gap
+
+
 def shift_brief(q: PlanningQuestion, schedule: dict, topic: str) -> Brief:
     if not schedule["schedule_available"]:
-        return Brief("No issued schedule for this role and date. No field clearance.")
+        return Brief("No issued schedule available for this role and date. No field clearance.")
     shift = q.shift
     baseline = schedule["baseline_id"]
     plans = [r for r in schedule["shift_reviews"] if r["baseline_id"] == baseline]

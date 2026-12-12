@@ -1,10 +1,10 @@
 """The planner gets dated evidence. No model can authorize an action or create a fact."""
 from __future__ import annotations
 
-from copy import deepcopy
 import json
-from pathlib import Path
 import sys
+from copy import deepcopy
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -157,8 +157,8 @@ def test_two_models_must_stay_inside_the_evidence(client, monkeypatch):
     from twin import planning_answers as answers
 
     clear_ai_cache()
-    valid = dict(api_key="chat", chat_url="https://example.invalid/chat", reason_model="explanation",
-                 decider_model="bounded", decider_url="https://example.invalid/choice")
+    valid = {"api_key": "chat", "chat_url": "https://example.invalid/chat", "reason_model": "explanation",
+             "decider_model": "bounded", "decider_url": "https://example.invalid/choice"}
     calls = []
 
     def decide(config, payload, **kw):
@@ -178,7 +178,7 @@ def test_two_models_must_stay_inside_the_evidence(client, monkeypatch):
 
     monkeypatch.setattr(answers, "call_live_decider", decide)
     monkeypatch.setattr(answers, "call_live_ai_chat", compose)
-    req = dict(question="Can we free a crew?", use_live_ai=True)
+    req = {"question": "Can we free a crew?", "use_live_ai": True}
     limits = {}
     member = AuthenticatedMember("owner", "owner@example.test", "Lead", "facilitator", "EX-DEMO", True)
     monkeypatch.setattr("twin.app.resolve_authenticated_member", lambda *a, **kw: member)
@@ -214,7 +214,7 @@ def test_two_models_must_stay_inside_the_evidence(client, monkeypatch):
         assert result["topic"] == "capacity" and result["facts"][0]["key"] == "capacity"
         for invalid in ('"Permit now approved"', '["capacity", "capacity"]', '["capacity", "invented"]',
                         '{"action":"issue"}', '[[null]]', None):
-            monkeypatch.setattr(answers, "call_live_ai_chat", lambda *a, **kw: (invalid, False))
+            monkeypatch.setattr(answers, "call_live_ai_chat", lambda *a, invalid=invalid, **kw: (invalid, False))
             fallback = ask(http, **req)
             assert fallback["explanation"] == "fallback" and "approved" not in text(fallback)
             assert "TR-510-03" in text(fallback)
@@ -238,10 +238,10 @@ def test_two_models_must_stay_inside_the_evidence(client, monkeypatch):
 
 
 def test_live_extract_has_no_extra_reasoning_budget(monkeypatch):
-    from twin import planning_answers as answers
-    from twin.planning_evidence import Brief
-    from twin.matcher import call_live_ai_chat
     import httpx
+    from twin import planning_answers as answers
+    from twin.matcher import call_live_ai_chat
+    from twin.planning_evidence import Brief
 
     clear_ai_cache()
     cfg = AiClientConfig(api_key="test", reason_model="test", chat_url="https://example.invalid")
@@ -356,7 +356,9 @@ def test_manager_reads_one_scope_and_erp_snapshot_and_writes_nothing(client, mon
     reads = []
     for obj, name in [(state.erp_client, "sections"), (state.sync_engine, "list_scope_items"),
                       (state.job_pack_registry, "_save_persisted")]:
-        def count(*args, original=getattr(obj, name), key=name, **kwargs):
+        original = getattr(obj, name)
+
+        def count(*args, original=original, key=name, **kwargs):
             reads.append(key)
             return original(*args, **kwargs)
         monkeypatch.setattr(obj, name, count)
@@ -396,3 +398,79 @@ def test_finance_explains_the_allocation_sources_and_current_cost(client):
     assert basis in result["facts"][:result["visible"]]
     unchanged = ask(client, remove_ids=[], question="How much did this save?")
     assert "unchanged" in text(unchanged) and "1,187,600" not in text(unchanged)
+
+
+@pytest.mark.parametrize(("selection", "question", "topic", "proof"), [
+    (BAY, "If we cut WR-5A-0171, does the repair TR-510-03 stay open?", "scope", "TR-510-03"),
+    (PACK, "Does drawing 510-PID-002 match the order?", "pack", "510-PID-002"),
+    (PACK, "What did ACT-2025-04 take?", "lesson", "590"),
+    (PACK, "Is PO-REF-A-2027-0104 on time?", "materials", "May 14"),
+    (PACK, "Does API-510 apply?", "pack", "API 510"),
+    (PACK, "Which procedure is on the order?", "pack", "PPC-5A-EX-014"),
+    (PACK, "Which drawing does the order reference?", "pack", "510-PID-002"),
+    (PACK, "Is the spare on hand?", "materials", "Alloy 825 Replacement Tube Bundle"),
+    ({**PACK, "panel": "shift"}, "What changes next shift, shift 25?", "handover", "112"),
+    (BAY, "Who needs to sign off on the decision?", "scope", "TAR Manager"),
+    (BAY, "Can we defer this inspection?", "scope", "TR-510-03"),
+    (PACK, "Did we fix the problem from 2025?", "lesson", "590"),
+    ({**PACK, "panel": "shift"}, "What does the next crew inherit?", "handover", "112"),
+    (BAY, "Will this shorten our outage?", "value", "Finance"),
+])
+def test_follow_issued_references_and_planner_questions(client, selection, question, topic, proof):
+    result = ask(client, selection, question=question)
+    assert result["topic"] == topic
+    assert proof in " ".join(row["text"] for row in result["facts"][:result["visible"]])
+
+
+def test_references_must_match_released_evidence_and_the_selection(client):
+    for question in ("Does drawing 510-PID-004 match?", "Is PO-REF-A-2027-0000 on time?",
+                     "Does ACT-2025-04 belong to E-5101C?", "Sign off on the inspection",
+                     "What changes next shift, shift 26?", "Is the spare ready on shift 25?"):
+        result = ask(client, PACK, question=question)
+        assert not result["facts"] and result["topic"] == "unknown", question
+    previous = ask(client, PACK, as_of_month="T-1", question="Is PO-REF-A-2027-0104 on time?")
+    assert "May 14" not in str(previous) and "PO-REF-A-2027-0104" not in str(previous)
+    protected = ask(client, scenario="protect", question="Did we keep the job for repair TR-510-03?")
+    assert "TR-510-03" in text(protected) and "retains" in text(protected)
+    assert "omits WR-5A-0016" not in text(protected)
+
+
+def test_manager_still_sees_scope_and_pack_if_shift_evidence_disagrees(client, monkeypatch):
+    schedule = client.app.state.schedule_client
+    original = schedule.get_schedule_and_simops(as_of_month="T-0")
+    original["activities"] = [a for a in original["activities"] if a["activity_id"] != "ACT-5A-180"]
+    monkeypatch.setattr(schedule, "get_schedule_and_simops", lambda **kw: original)
+    result = ask(client, PACK, shift=25, question="Brief the turnaround manager")
+    visible = " ".join(row["text"] for row in result["facts"][:result["visible"]])
+    assert "missing activity" in result["limit"].lower() and "missing activity" in visible.lower()
+    assert "IRIS" in visible and "TR-510-03" in visible and "no crew" not in text(result)
+
+
+def test_manager_keeps_dated_pack_if_schedule_read_fails(client, monkeypatch):
+    from twin.observable import EvidenceUnavailable
+
+    def fail(**kw):
+        raise EvidenceUnavailable("private upstream detail")
+
+    monkeypatch.setattr(client.app.state.schedule_client, "get_schedule_and_simops", fail)
+    result = ask(client, PACK, shift=25, question="Brief the turnaround manager")
+    assert "schedule" in result["limit"].lower() and "private" not in str(result)
+    assert "staged" in text(result) and "TR-510-03" in text(result) and "IRIS" not in text(result)
+    assert "matching schedule" in text(ask(client, PACK)).lower()
+
+
+def test_a_selected_job_does_not_get_credit_for_all_the_proposed_cuts(client):
+    for question in ("Can we cut this request?", "What can Finance count?", "Is any crew available?"):
+        all_five = ask(client, question=question)
+        assert "5 cuts" in " ".join(row["text"] for row in all_five["facts"][:all_five["visible"]])
+        one = ask(client, question=question, remove_ids=[BAY["request_id"]])
+        assert "1 cut" in text(one) and "4,932" not in text(one)
+
+
+def test_manager_can_read_pack_and_shift_without_a_valid_set_of_cuts(client):
+    payload = {**PACK, "shift": 25, "question": "Brief the turnaround manager", "remove_ids": ["WR-5A-0016"]}
+    result = ask(client, payload)
+    assert "selected requests" in result["limit"].lower()
+    assert "IRIS" in text(result) and "no crew" in text(result) and "4,932" not in text(result)
+    assert client.post(PATH, json={**payload, "question": "What can we cut?"}).status_code == 422
+    assert client.post(PATH, json={**payload, "remove_ids": None, "expected_snapshot": "0"*64}).status_code == 409
