@@ -1549,6 +1549,7 @@ ENV_FILE=.env.local bash scripts/restore.sh ./backups/&lt;timestamp&gt;</code></
             if (!target) return;
             event.preventDefault();
             target.scrollIntoView();
+            if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
             target.focus({ preventScroll: true });
           });
         }

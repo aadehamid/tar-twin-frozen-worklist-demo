@@ -995,8 +995,6 @@ def create_app(
         if body.role == "source_group" and not body.source_group:
             raise HTTPException(status_code=422, detail="source_group role requires a source_group code")
         norm_email = body.email.strip().lower()
-        if runbook_owner and norm_email == runbook_owner:
-            raise HTTPException(status_code=409, detail="This account is reserved")
         try:
             assert_synthetic_text(body.full_name)
             assert_synthetic_text(norm_email)
@@ -1011,8 +1009,8 @@ def create_app(
 
         with locks[body.exercise_id]:
             existing = session.exec(select(UserAccount).where(UserAccount.email == norm_email)).first()
-            if existing is not None:
-                raise HTTPException(status_code=409, detail="An account with that email already exists")
+            if existing is not None or (runbook_owner and norm_email == runbook_owner):
+                raise HTTPException(status_code=409, detail="This address is unavailable")
 
             user = UserAccount(
                 id=f"usr-{uuid.uuid4().hex[:8]}",
