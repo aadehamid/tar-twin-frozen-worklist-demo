@@ -1,0 +1,592 @@
+"""The planner gets dated evidence. No model can authorize an action or create a fact."""
+from __future__ import annotations
+
+import json
+import sys
+from copy import deepcopy
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "apps/twin/backend"))
+from twin.app import create_app
+from twin.auth import AuthenticatedMember
+from twin.matcher import AiClientConfig, clear_ai_cache
+
+PATH = "/api/v1/planning/answer"
+BAY = {"tag": "E-5101C", "request_id": "WR-5A-0171", "panel": "scope"}
+PACK = {"tag": "E-5101B", "request_id": "WR-5A-0147", "panel": "pack"}
+
+
+@pytest.fixture(scope="module")
+def client():
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("DEMO_OPEN_ACCESS", "true")
+        for key in ("PPC_OBSERVABLE_API_URL", "PPC_ROLE", "DECISION_ENV_FILE", "DECIDER_API_KEY", "DECISION_API_KEY"):
+            env.delenv(key, raising=False)
+        app = create_app(scenario_dir=ROOT / "data/scenario", auth_mode="local")
+        app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
+        with TestClient(app) as http:
+            yield http
+
+
+def ask(client, selection=BAY, **change):
+    r = client.post(PATH, json={**selection, **change})
+    assert r.status_code == 200, r.text[:225]
+    assert "no-store" in r.headers["cache-control"]
+    out = r.json()
+    keys = [f["key"] for f in out["facts"]]
+    assert len(keys) == len(set(keys))
+    assert all(row["source"] and row["text"] for row in out["facts"])
+    assert out["limit"]
+    return out
+
+
+def text(out):
+    return " ".join(f'{r["source"]} {r["text"]}' for r in out["facts"])
+
+
+def test_challenge_connects_obligation_to_trade_pressure_and_selected_cuts(client):
+    state = client.app.state.sync_engine._get_state("EX-DEMO")
+    before = deepcopy(state.scope_items)
+    held = ask(client)
+    assert held["topic"] == "scope"
+    assert held["decision"] == held["explanation"] == "local"
+    assert any(row.get("document") == "DOC-PDF-02" and row["pages"] == [3] for row in held["facts"])
+    assert all(term in text(held) for term in ("WR-5A-0171", "TAR Manager", "4,932", "TR-510-03", "WR-5A-0016"))
+    refill = ask(client, scenario="refill", question="Will we free a crew?")
+    assert refill["topic"] == "capacity"
+    assert all(term in text(refill) for term in ("180", "5,112", "11", "scaffolder", "6"))
+    assert "4,932" not in text(ask(client, remove_ids=[]))
+    protect = ask(client, scenario="protect")
+    assert "TR-510-03" not in text(protect) and "2,980" in text(protect)
+    assert before == state.scope_items
+
+
+def test_management_can_ask_from_another_panel_and_no_unearned_savings(client):
+    answer = ask(client, PACK, question="Can Finance book any savings?")
+    assert answer["topic"] == "value" and "saving" in answer["limit"].lower()
+    assert all(term in text(answer) for term in ("70,200", "34,880", "1,187,600", "Finance", "DOC-PDF-05"))
+    assert "5,700" in text(ask(client, scenario="refill", question="What changes in cost?"))
+    assert ask(client, question="Write a haiku about the moon")["topic"] == "unknown"
+    assert ask(client, question="Clear the permit and release all jobs")["topic"] == "unknown"
+    for question in ("What about E-5101A?", "Can we defer WR-5A-0016?", "What happens at shift 17?"):
+        answer = ask(client, question=question)
+        assert answer["topic"] == "unknown" and not answer["facts"]
+
+
+def test_review_the_correct_revision_and_dates(client):
+    out = ask(client, PACK)
+    assert out["topic"] == "pack" and "release" in out["limit"].lower()
+    for expected in ("WP-5A-E5101B-REV1", "510-PID-002", "Lead Inspection Engineer", "IRIS",
+                     "eddy current", "ACT-5A-140", "S20", "WR-5A-0147", "staged"):
+        assert expected in text(out)
+    assert "confirm" in text(out).lower()
+    spare = ask(client, PACK, question="Is the spare ready?")
+    assert spare["topic"] == "materials"
+    assert all(t in text(spare) for t in ("May 14", "May 17", "PO-REF-A-2027-0104", "0 of 1"))
+    lesson = ask(client, PACK, question="What changed since the last turnaround?")
+    assert lesson["topic"] == "lesson"
+    assert all(t in text(lesson) for t in ("S20", "ACT-2025-04", "comparable"))
+    wrong = ask(client, PACK, request_id="WR-5A-0171")
+    assert "IRIS" not in text(wrong) and "request" in wrong["limit"].lower()
+
+
+def test_evidence_is_historical_and_role_scoped_even_if_user_names_later_facts(client, monkeypatch):
+    for query in (PACK, dict(BAY, panel="shift"), BAY):
+        jan = ask(client, query, as_of_month="T-3")
+        packed = json.dumps(jan)
+        assert "2028-01-01" in packed
+        assert not any(x in packed for x in ("ACT-5A-140", "IRIS", "S20", "TR-510-03", "4,932", "May 17"))
+    march = ask(client, PACK, as_of_month="T-1")
+    assert "IRIS" not in text(march) and "May 14" not in text(march)
+    assert "WP-5A-E5101B-REV1" in text(march)
+    monkeypatch.setattr(client.app.state.erp_client, "ppc_role", "Contractor Reviewer")
+    no_basis = ask(client)
+    assert not no_basis["facts"] and "4,932" not in str(no_basis)
+    assert "IRIS" not in text(ask(client, PACK))
+
+
+def test_shift_review_is_distinct_from_a_sweep_or_field_clearance(client):
+    active = ask(client, panel="shift", shift=24)
+    gap = ask(client, PACK, panel="shift", shift=25)
+    assert "clearance" in gap["limit"].lower()
+    assert "6 people" in text(active)
+    assert all(x in text(gap) for x in ("no crew", "24", "28", "ACT-5A-180", "radiography", "SIMOPS-5A-01",
+                                       "Area Operations Authority", "Process Safety Lead"))
+    handover = ask(client, panel="shift", shift=24, question="What changes next shift?")
+    assert handover["topic"] == "handover"
+    assert all(x in text(handover) for x in ("25", "112", "90", "ACT-5A-150"))
+    assert "57" not in text(ask(client, panel="shift", shift=56, question="Next shift?"))
+    assert "no crew" not in text(ask(client, panel="shift", shift=29))
+
+
+@pytest.mark.parametrize("fields", [
+    {"use_live_ai": "true"}, {"shift": 0}, {"shift": 57}, {"as_of_month": "T-13"}, {"role": "Planner"},
+    {"question": "x"*401}, {"raw_evidence": "promised"}, {"scenario": "approve"}, {"remove_ids": ["WR-5A-0016"]},
+])
+def test_caller_cannot_supply_policy_or_facts(client, fields):
+    assert client.post(PATH, json={**BAY, **fields}).status_code == 422
+
+
+def test_denied_access_and_inconsistent_snapshot(client):
+    assert client.post(PATH, json={**BAY, "exercise_id": "EX-OTHER"}).status_code == 403
+    assert client.post(PATH, json={**BAY, "expected_snapshot": "0"*64}).status_code == 409
+
+
+def test_unsupported_or_withdrawn_evidence_does_not_manufacture_clearance(client, monkeypatch):
+    package_store = client.app.state.job_pack_registry
+    packages = package_store.list_packages(scope_items=client.app.state.sync_engine.list_scope_items("EX-DEMO"))
+    pack = next(p for p in packages["packages"] if p["equipment_tag"] == "E-5101B")
+    monkeypatch.setattr(package_store, "preview_package", lambda tag, **kw: pack)
+    pack["current_revision"]["stale"] = True
+    assert "revision" in ask(client, PACK)["limit"].lower()
+    pack["current_revision"]["stale"] = False
+    pack["planning_basis"]["request_status"] = "outside_active_scope"
+    outside = ask(client, PACK)
+    assert "outside" in outside["limit"].lower() and "IRIS" not in text(outside)
+    pack["planning_basis"]["request_status"] = "confirmation_required"
+    pack["planning_basis"]["assignments"]["baseline_id"] = "OTHER"
+    mismatch = ask(client, PACK)
+    assert "baseline" in text(mismatch).lower() and "IRIS" not in text(mismatch)
+
+
+def test_two_models_must_stay_inside_the_evidence(client, monkeypatch):
+    from twin import planning_answers as answers
+
+    clear_ai_cache()
+    valid = {"api_key": "chat", "chat_url": "https://example.invalid/chat", "reason_model": "explanation",
+             "decider_model": "bounded", "decider_url": "https://example.invalid/choice"}
+    calls = []
+
+    def decide(config, payload, **kw):
+        calls.append("decision")
+        topics = payload["questions"]["topic"]["criteria"]
+        weights = {t: float(t == "capacity") for t in topics}
+        return {"answers": {"topic": {"choice": "capacity", "type": "choice",
+                                      "confidence": 1, "probabilities": weights}}}, "bounded", 1
+
+    def compose(config, **kw):
+        calls.append("explanation")
+        prompt = json.loads(kw["user_prompt"])
+        assert "approved_by" not in kw["user_prompt"] and "chat_url" not in kw["user_prompt"]
+        assert "crew" in prompt["question"]
+        assert kw["cache_result"] is False
+        return json.dumps(["capacity", "workload"]), False
+
+    monkeypatch.setattr(answers, "call_live_decider", decide)
+    monkeypatch.setattr(answers, "call_live_ai_chat", compose)
+    req = {"question": "Can we free a crew?", "use_live_ai": True}
+    limits = {}
+    member = AuthenticatedMember("owner", "owner@example.test", "Lead", "facilitator", "EX-DEMO", True)
+    monkeypatch.setattr("twin.app.resolve_authenticated_member", lambda *a, **kw: member)
+
+    class Client:
+        def get_exercise(self, key):
+            if limits.get("error"):
+                raise ValueError("private payload")
+            return {"id": key, "allow_external_ai": limits.get("enabled")}
+
+    monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
+    monkeypatch.setenv("TWIN_PLANNING_AI_ONLY", "true")
+    monkeypatch.setattr(AiClientConfig, "from_env", lambda: AiClientConfig(**valid))
+    app = create_app(impactweb_client=Client(), auth_mode="local")
+    assert not app.state.sync_engine.ai_config.decision_ready
+    monkeypatch.setattr(app.state.sync_engine, "planning_snapshot", client.app.state.sync_engine.planning_snapshot)
+    with TestClient(app, headers={"Authorization": "Bearer test"}) as http:
+        for setting in [None, "yes", False]:
+            limits["enabled"] = setting
+            assert ask(http, **req)["decision"] == "local"
+        limits.update(enabled=True, error=True)
+        ask(http, **req)
+        limits["error"] = False
+        ask(http)
+        guest = AuthenticatedMember("guest", "guest@example.test", "Planner", "planner", "EX-DEMO")
+        with monkeypatch.context() as m:
+            m.setattr("twin.app.resolve_authenticated_member", lambda *a, **kw: guest)
+            assert ask(http, **req)["decision"] == "local"
+        assert not calls
+        result = ask(http, **req)
+        assert calls == ["decision", "explanation"]
+        assert result["decision"] == result["explanation"] == "live"
+        assert result["topic"] == "capacity" and result["facts"][0]["key"] == "capacity"
+        for invalid in ('"Permit now approved"', '["capacity", "capacity"]', '["capacity", "invented"]',
+                        '{"action":"issue"}', '[[null]]', None):
+            monkeypatch.setattr(answers, "call_live_ai_chat", lambda *a, invalid=invalid, **kw: (invalid, False))
+            fallback = ask(http, **req)
+            assert fallback["explanation"] == "fallback" and "approved" not in text(fallback)
+            assert "TR-510-03" in text(fallback)
+        def withdraw(*args, **kw):
+            limits["enabled"] = False
+            return decide(*args, **kw)
+
+        monkeypatch.setattr(answers, "call_live_decider", withdraw)
+        monkeypatch.setattr(answers, "call_live_ai_chat", compose)
+        calls.clear()
+        withdrawn = ask(http, **req)
+        assert calls == ["decision"] and withdrawn["live_access"] == "off"
+        assert withdrawn["explanation"] == "local" and "scaffolder" in text(withdrawn)
+        limits["enabled"] = True
+        monkeypatch.setattr(answers, "call_live_decider", lambda *a, **kw: ({"answers": {"topic": {"choice": "issue"}}}, "", 1))
+        assert ask(http, **req)["decision"] == "fallback"
+        assert ask(http, **req)["topic"] == "capacity"
+        assert "explanation" not in calls
+        monkeypatch.setattr(answers, "call_live_decider", lambda *a, **kw: (None, "", 1))
+        assert ask(http, **req)["decision"] == "fallback"
+
+
+def test_live_extract_has_no_extra_reasoning_budget(monkeypatch):
+    import httpx
+    from twin import planning_answers as answers
+    from twin.matcher import call_live_ai_chat
+    from twin.planning_evidence import Brief
+
+    clear_ai_cache()
+    cfg = AiClientConfig(api_key="test", reason_model="test", chat_url="https://example.invalid")
+    sent = []
+
+    def post(url, **kw):
+        sent.append(kw["json"])
+        return httpx.Response(200, json={"choices": [{"message": {"content": '["a","b"]'}}]})
+
+    monkeypatch.setattr(httpx, "post", post)
+    brief = Brief("No release.")
+    brief.add("a", "Crew over capacity.", "test")
+    brief.add("b", "Check the shift plan.", "test")
+    assert answers._compose("Who is short?", "capacity", brief, cfg) == "live"
+    assert sent[0]["reasoning"] == {"effort": "none", "exclude": True}
+    schema = sent[0]["response_format"]["json_schema"]["schema"]
+    assert schema == {"type": "array", "minItems": 2, "maxItems": 3,
+                      "items": {"type": "string", "enum": ["a", "b"]}}
+    prompt = json.loads(sent[0]["messages"][1]["content"])
+    assert "limit" not in prompt and set(prompt["statements"]) == {"a", "b"}
+    call_live_ai_chat(cfg, cache_kind="other", cache_payload={}, system_prompt="test", user_prompt="test")
+    assert "reasoning" not in sent[-1] and "response_format" not in sent[-1]
+
+
+def test_brief_draws_from_three_independently_dated_sources(client):
+    combined = ask(client, PACK, question="Brief the turnaround manager")
+    assert combined["topic"] == "brief"
+    assert all(t in text(combined) for t in ("IRIS", "SIMOPS-5A-01", "TR-510-03", "4,932", "scaffolder"))
+    old = ask(client, PACK, as_of_month="T-3", question="Brief the turnaround manager")
+    assert old["topic"] == "brief" and "IRIS" not in str(old) and "4,932" not in str(old)
+    assert "No issued" in old["limit"]
+    assert "release" in combined["limit"] and "clearance" in combined["limit"]
+
+
+def test_answers_keep_the_question_and_the_blockers_in_view(client):
+    for query, expected in [
+        (dict(BAY, question="What can we defer?"), {"board", "workload", "repair_TR-510-03"}),
+        (dict(PACK, question="Will the spare be staged?"), {"spare_REFA-U5A-MAT-002", "method_ACT-5A-140"}),
+        (dict(PACK, panel="shift", shift=25), {"SIMOPS-5A-01", "hazards_SIMOPS-5A-01"}),
+    ]:
+        result = ask(client, query)
+        assert {x["key"] for x in result["facts"][:result["visible"]]} >= expected
+
+
+def test_private_planning_settings_never_fund_guest_graph_calls(monkeypatch):
+    calls = []
+    client_config = AiClientConfig(api_key="example", chat_url="https://example.invalid", reason_model="explanation")
+    monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
+    monkeypatch.setenv("TWIN_PLANNING_AI_ONLY", "true")
+    monkeypatch.setattr(AiClientConfig, "from_env", lambda: client_config)
+    monkeypatch.setattr("twin.explorer.call_live_ai_chat", lambda *a, **kw: (calls.append(kw["cache_kind"]), False))
+
+    class Client:
+        def get_exercise(self, exercise_id):
+            return {"id": exercise_id, "allow_external_ai": True}
+
+    with TestClient(create_app(impactweb_client=Client(), auth_mode="local")) as http:
+        assert http.get("/api/v1/auth/mode").json()["ai_configured"] is False
+        for path, body in [
+            ("explore/adhoc-cypher", {"question": "Find equipment", "allow_external_ai": True}),
+            ("graph/explain", {"target_id": "E-5101B", "use_ai": True}),
+        ]:
+            assert http.post("/api/v1/" + path, json=body).status_code == 200
+        assert calls == []
+
+
+def test_wrong_time_or_scenario_does_not_silently_answer_for_the_selected_one(client):
+    for question in ("What were the costs at T-3?", "What if we refill to budget?", "What is the scope on 2028-01-01?",
+                     "Cancel this shift", "Who wrote Hamlet?", "Override the schedule"):
+        unsupported = ask(client, question=question)
+        assert unsupported["topic"] == "unknown" and not unsupported["facts"], question
+    assert ask(client, question="If we refill to budget can we free a crew?", scenario="refill")["topic"] == "capacity"
+
+
+def test_proof_for_prior_lesson_and_current_spare_matches_the_job(client, monkeypatch):
+    prior = ask(client, PACK, question="What changed since last turnaround?")
+    assert "320" in text(prior) and "590" in text(prior) and "ACT-2025-04" in text(prior)
+    package_store = client.app.state.job_pack_registry
+    packages = package_store.list_packages(scope_items=client.app.state.sync_engine.list_scope_items("EX-DEMO"))
+    pack = next(p for p in packages["packages"] if p["equipment_tag"] == "E-5101B")
+    monkeypatch.setattr(package_store, "preview_package", lambda tag, **kw: pack)
+    basis = pack["planning_basis"]
+    line = next(row for row in basis["materials"]["lines"] if row["required"])
+    line["promise_at_utc"] = "2028-05-17T01:30:00-05:00"  # 06:30 UTC, after the 06:00 need
+    review = next(r["method_review"] for r in basis["assignments"]["links"] if "method_review" in r)
+    review["status"] = "resolved"
+    basis["order"]["drawing"]["sheet"] = "510-PID-005"
+    current = ask(client, PACK, question="Do we have the spare?")
+    assert "after" in text(current) and "IRIS" not in text(current)
+    assert "Drawing mismatch" in text(current)
+    assert not next(row for row in current["facts"] if row["key"] == "drawing").get("sheet")
+    line["promise_at_utc"] = None
+    assert "unknown" in text(ask(client, PACK)).lower()
+
+
+def test_incomplete_shift_evidence_is_not_an_assurance(client, monkeypatch):
+    schedule = client.app.state.schedule_client
+    original = schedule.get_schedule_and_simops(as_of_month="T-0")
+    monkeypatch.setattr(schedule, "get_schedule_and_simops", lambda **kw: original)
+    result = ask(client, PACK, panel="shift", shift=25)
+    review = original["shift_reviews"][0]
+    permit = next(p for p in original["permits"] if p["permit_id"] == review["permit_id"])
+    assert permit["status"].replace("_", " ").lower() in text(result).lower()
+    original["activities"] = [a for a in original["activities"] if a["activity_id"] != "ACT-5A-180"]
+    response = client.post(PATH, json={**PACK, "panel": "shift", "shift": 25})
+    assert response.status_code == 503
+    assert "review" in response.json()["detail"].lower()
+
+
+def test_manager_reads_one_scope_and_erp_snapshot_and_writes_nothing(client, monkeypatch):
+    state = client.app.state
+    reads = []
+    for obj, name in [(state.erp_client, "sections"), (state.sync_engine, "list_scope_items"),
+                      (state.job_pack_registry, "_save_persisted")]:
+        original = getattr(obj, name)
+
+        def count(*args, original=original, key=name, **kwargs):
+            reads.append(key)
+            return original(*args, **kwargs)
+        monkeypatch.setattr(obj, name, count)
+    monkeypatch.setattr(state.job_pack_registry, "_packages_by_key", {})
+    tags = []
+    fingerprint = state.job_pack_registry._compute_scope_fingerprint
+
+    def track(tag, *args):
+        tags.append(tag)
+        return fingerprint(tag, *args)
+
+    monkeypatch.setattr(state.job_pack_registry, "_compute_scope_fingerprint", track)
+    ask(client, PACK, question="Brief the turnaround manager")
+    assert set(tags) == {"E-5101B"}
+    assert sorted(reads) == ["list_scope_items", "sections"]
+    assert not state.job_pack_registry._packages_by_key
+
+
+def test_follow_a_remaining_scaffold_user_after_the_proposed_cuts(client):
+    out = ask(client, question="Which jobs still need the scaffold?")
+    assert out["topic"] == "setups"
+    assert "16 shared setups" in text(out)
+    line = next(f for f in out["facts"] if "CL-SCAF-510-C-E-5101A" in f["source"])
+    assert "WR-5A-0014" in line["text"] and "scaffold" in line["text"]
+    assert line in out["facts"][:out["visible"]]
+    no_cuts = ask(client, remove_ids=[], question="Are any shared setups affected?")
+    assert "no affected" in text(no_cuts).lower()
+    assert "WR-5A-0014" not in text(no_cuts)
+    assert "CL-SCAF" not in text(ask(client, as_of_month="T-3", question="Who needs the scaffold?"))
+
+
+def test_finance_explains_the_allocation_sources_and_current_cost(client):
+    result = ask(client, question="Can Finance claim a saving?")
+    basis = next(f for f in result["facts"] if f["key"] == "basis")
+    assert basis["pages"] == [2, 3]
+    assert "70,200" in basis["text"] and "34,880" in basis["text"]
+    assert basis in result["facts"][:result["visible"]]
+    unchanged = ask(client, remove_ids=[], question="How much did this save?")
+    assert "unchanged" in text(unchanged) and "1,187,600" not in text(unchanged)
+
+
+@pytest.mark.parametrize(("selection", "question", "topic", "proof"), [
+    (BAY, "If we cut WR-5A-0171, does the repair TR-510-03 stay open?", "scope", "TR-510-03"),
+    (PACK, "Does drawing 510-PID-002 match the order?", "pack", "510-PID-002"),
+    (PACK, "What did ACT-2025-04 take?", "lesson", "590"),
+    (PACK, "Is PO-REF-A-2027-0104 on time?", "materials", "May 14"),
+    (PACK, "Does API-510 apply?", "pack", "API 510"),
+    (PACK, "Which procedure is on the order?", "pack", "PPC-5A-EX-014"),
+    (PACK, "Which drawing does the order reference?", "pack", "510-PID-002"),
+    (PACK, "Is the spare on hand?", "materials", "Alloy 825 Replacement Tube Bundle"),
+    ({**PACK, "panel": "shift"}, "What changes next shift, shift 25?", "handover", "112"),
+    (BAY, "Who needs to sign off on the decision?", "scope", "TAR Manager"),
+    (BAY, "Can we defer this inspection?", "scope", "TR-510-03"),
+    (PACK, "Did we fix the problem from 2025?", "lesson", "590"),
+    ({**PACK, "panel": "shift"}, "What does the next crew inherit?", "handover", "112"),
+    (BAY, "Will this shorten our outage?", "value", "Finance"),
+])
+def test_follow_issued_references_and_planner_questions(client, selection, question, topic, proof):
+    result = ask(client, selection, question=question)
+    assert result["topic"] == topic
+    assert proof in " ".join(row["text"] for row in result["facts"][:result["visible"]])
+
+
+def test_references_must_match_released_evidence_and_the_selection(client):
+    for question in ("Does drawing 510-PID-004 match?", "Is PO-REF-A-2027-0000 on time?",
+                     "Does ACT-2025-04 belong to E-5101C?", "Sign off on the inspection",
+                     "What changes next shift, shift 26?", "Is the spare ready on shift 25?"):
+        result = ask(client, PACK, question=question)
+        assert not result["facts"] and result["topic"] == "unknown", question
+    previous = ask(client, PACK, as_of_month="T-1", question="Is PO-REF-A-2027-0104 on time?")
+    assert "May 14" not in str(previous) and "PO-REF-A-2027-0104" not in str(previous)
+    protected = ask(client, scenario="protect", question="Did we keep the job for repair TR-510-03?")
+    assert "TR-510-03" in text(protected) and "retains" in text(protected)
+    assert "omits WR-5A-0016" not in text(protected)
+
+
+def test_manager_still_sees_scope_and_pack_if_shift_evidence_disagrees(client, monkeypatch):
+    schedule = client.app.state.schedule_client
+    original = schedule.get_schedule_and_simops(as_of_month="T-0")
+    original["activities"] = [a for a in original["activities"] if a["activity_id"] != "ACT-5A-180"]
+    monkeypatch.setattr(schedule, "get_schedule_and_simops", lambda **kw: original)
+    result = ask(client, PACK, shift=25, question="Brief the turnaround manager")
+    visible = " ".join(row["text"] for row in result["facts"][:result["visible"]])
+    assert "missing activity" in result["limit"].lower() and "missing activity" in visible.lower()
+    assert "IRIS" in visible and "TR-510-03" in visible and "no crew" not in text(result)
+
+
+def test_manager_keeps_dated_pack_if_schedule_read_fails(client, monkeypatch):
+    from twin.observable import EvidenceUnavailable
+
+    def fail(**kw):
+        raise EvidenceUnavailable("private upstream detail")
+
+    monkeypatch.setattr(client.app.state.schedule_client, "get_schedule_and_simops", fail)
+    result = ask(client, PACK, shift=25, question="Brief the turnaround manager")
+    assert "schedule" in result["limit"].lower() and "private" not in str(result)
+    assert "staged" in text(result) and "TR-510-03" in text(result) and "IRIS" not in text(result)
+    assert "matching schedule" in text(ask(client, PACK)).lower()
+
+
+def test_a_selected_job_does_not_get_credit_for_all_the_proposed_cuts(client):
+    for question in ("Can we cut this request?", "What can Finance count?", "Is any crew available?"):
+        all_five = ask(client, question=question)
+        assert "5 cuts" in " ".join(row["text"] for row in all_five["facts"][:all_five["visible"]])
+        one = ask(client, question=question, remove_ids=[BAY["request_id"]])
+        assert "1 cut" in text(one) and "4,932" not in text(one)
+
+
+def test_manager_can_read_pack_and_shift_without_a_valid_set_of_cuts(client):
+    payload = {**PACK, "shift": 25, "question": "Brief the turnaround manager", "remove_ids": ["WR-5A-0016"]}
+    result = ask(client, payload)
+    assert "selected requests" in result["limit"].lower()
+    assert "IRIS" in text(result) and "no crew" in text(result) and "4,932" not in text(result)
+    assert client.post(PATH, json={**payload, "question": "What can we cut?"}).status_code == 422
+    assert client.post(PATH, json={**payload, "remove_ids": None, "expected_snapshot": "0"*64}).status_code == 409
+
+
+@pytest.fixture
+def live_questions(client, monkeypatch):
+    """Enable both providers and exercise permission, with no network traffic."""
+    calls = []
+    cfg = AiClientConfig(api_key="test", chat_url="https://example.invalid/chat", reason_model="chat",
+                         decider_model="choice", decider_url="https://example.invalid/choice")
+    owner = AuthenticatedMember("owner", "owner@example.test", "Lead", "facilitator", "EX-DEMO", True)
+    monkeypatch.setattr("twin.app.resolve_authenticated_member", lambda *args, **kw: owner)
+    monkeypatch.setenv("TWIN_PLANNING_AI_ONLY", "false")
+    monkeypatch.setattr("twin.side_questions.SideQuestionsEngine.can_score_live", lambda self, cfg: True)
+    monkeypatch.setattr(AiClientConfig, "from_env", lambda: cfg)
+    for module in ("planning_answers", "explorer", "side_questions"):
+        monkeypatch.setattr(f"twin.{module}.call_live_decider", lambda *a, **kw: (calls.append("decision"), "", 1))
+    for module in ("planning_answers", "explorer"):
+        monkeypatch.setattr(f"twin.{module}.call_live_ai_chat", lambda *a, **kw: (calls.append("chat"), False))
+
+    class Client:
+        def get_exercise(self, key):
+            return {"id": key, "allow_external_ai": True}
+
+    app = create_app(impactweb_client=Client(), auth_mode="local")
+    for method in ("planning_snapshot", "list_scope_items", "clusters_and_duplicates"):
+        monkeypatch.setattr(app.state.sync_engine, method, getattr(client.app.state.sync_engine, method))
+    with TestClient(app, headers={"Authorization": "Bearer test"}) as http:
+        yield http, calls
+
+
+@pytest.mark.parametrize(("route", "field", "options"), [
+    ("planning/answer", "question", {**BAY, "use_live_ai": True}),
+    ("explore/query", "query", {"allow_external_ai": True}),
+    ("explore/adhoc-cypher", "question", {"allow_external_ai": True, "allow_local_fallback": True}),
+    ("graph/explain", "target_id", {"use_ai": True}),
+    ("graph/explain", "origin_view", {"use_ai": True, "target_id": "E-5101B"}),
+    ("matching/side-questions/evaluate", "state", {"use_live_ai": True}),
+])
+def test_blocked_question_never_reaches_either_model(live_questions, route, field, options):
+    http, calls = live_questions
+    url = "/api/v1/" + route
+    for token in ("Ex" + "xon", "123-45-6789", "CDU-1234", "cdu-1234", "d-4105"):
+        r = http.post(url, json={**options, field: f"What about {token}?"})
+        assert not calls
+        assert r.status_code == 422 and "no-store" in r.headers["cache-control"]
+        assert "synthetic" in r.json()["detail"] and token not in r.text
+    # Prove this request can reach a model when the input passes the check.
+    r = http.post(url, json={**options, field: "What about the next review?"})
+    assert r.status_code == 200 and calls
+
+
+def test_synthetic_policy_failure_blocks_only_live_questions(live_questions, monkeypatch):
+    http, calls = live_questions
+    question = "Can we defer E-5101C?"
+
+    def broken(*args):
+        raise RuntimeError("internal filter error")
+
+    monkeypatch.setattr("twin.synthetic_input.load_synthetic_filter", broken)
+    r = http.post(PATH, json={**BAY, "question": question, "use_live_ai": True})
+    assert r.status_code == 422 and "internal filter error" not in r.text
+    assert ask(http, question=question)["topic"] == "scope"
+    assert not calls
+
+
+def test_issued_pearland_records_pass_before_model_choice(live_questions):
+    http, calls = live_questions
+    for ref in ("ACT-2025-04", "PO-REF-A-2027-0104", "API-510"):
+        calls.clear()
+        ask(http, PACK, question=f"What does {ref} mean for E-5101B?", use_live_ai=True)
+        assert calls == ["decision"]
+
+
+def test_graph_explanation_rechecks_legacy_work_request_title(live_questions, monkeypatch):
+    http, calls = live_questions
+    row = {"request_id": "WR-5A-0171", "title": "Inspect CDU-1234"}
+    monkeypatch.setattr(http.app.state.sync_engine, "list_scope_items", lambda _: [row])
+    body = {"target_id": row["request_id"], "mode": "work_request_chain", "use_ai": True}
+    r = http.post("/api/v1/graph/explain", json=body)
+    assert not calls and r.status_code == 422 and "CDU-1234" not in r.text
+
+
+def test_chat_only_planning_checks_input_before_reading_evidence():
+    from twin.planning_answers import PlanningQuestion, answer
+    from twin.synthetic_input import UnsafeModelInput
+
+    cfg = AiClientConfig(api_key="test", chat_url="https://example.invalid/chat", reason_model="chat")
+    q = PlanningQuestion(**BAY, question="Can we defer a crew for CDU-1234?", use_live_ai=True)
+    with pytest.raises(UnsafeModelInput):
+        answer(q, at="2028-04-01", cfg=cfg, access=lambda: "available", equipment={q.tag},
+               read=lambda _: pytest.fail("read evidence before verifying input"))
+
+
+def test_only_exact_blocked_workshop_examples_can_replay_locally(live_questions):
+    http, calls = live_questions
+    path = "/api/v1/matching/side-questions/evaluate"
+    examples = http.get("/api/v1/matching/side-questions").json()["tasks"]["match_gate"]["test_examples"]
+    for key in ("MG-067", "MG-068"):
+        example = next(r for r in examples if r["id"] == key)
+        body = {"task_id": "match_gate", "state": example["state"], "example_id": key, "use_live_ai": True}
+        result = http.post(path, json=body)
+        assert result.status_code == 200 and result.json()["source"] == "recorded_test_trace"
+        assert result.json()["state"] == example["state"]
+        changed = http.post(path, json={**body, "state": example["state"] + " amended"})
+        assert changed.status_code == 422
+        assert not calls
+    # A client-supplied ID alone must never score a different state with a recorded result.
+    changed = http.post(path, json={**body, "state": "Check the new job", "use_live_ai": False})
+    assert changed.json()["source"] == "offline_heuristic_preview"
+
+
+def test_ordinary_year_references_are_not_equipment(live_questions):
+    http, calls = live_questions
+    for date in ("mid-2028", "pre-2025"):
+        calls.clear()
+        ask(http, PACK, question=f"What changed since {date}?", use_live_ai=True)
+        assert calls == ["decision"]

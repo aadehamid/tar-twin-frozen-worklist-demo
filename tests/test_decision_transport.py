@@ -178,6 +178,10 @@ def test_native_live_request_bypasses_old_fixture_without_auto_approval(monkeypa
         calls.append(payload)
         return None, cfg.decider_model, 1.0
     monkeypatch.setattr(m, "call_live_decider", unavailable)
+    # Recheck the outgoing text even if a legacy request bypassed today's save checks.
+    denied = pipeline.match_work_request({**row, "title": "Inspect CDU-1234"}, use_ai=True, live_ai=True)
+    assert denied["match_status"] == "needs_review" and denied["mapping_trace"]["ai_error"]
+    assert not calls
     result = pipeline.match_work_request(row, use_ai=True, live_ai=True)
     assert len(calls) == 1 and "Ignore the list" not in calls[0]["state"]
     assert result["match_status"] == "needs_review"
@@ -414,3 +418,44 @@ def test_native_trainer_serializes_and_counts_wait_time(monkeypatch):
     pace.post(Client(), {})
     assert calls[-1] == pytest.approx(1000 + 3 * 2.55 + 18)
     assert json.loads(trainer.artifact_path(cfg).read_bytes())["provenance"]["pacing"] == trainer.TRAINING_PACING
+
+
+def test_one_unsafe_request_stays_local_without_stopping_a_live_sync(monkeypatch):
+    from twin.graph_store import MemoryPlantStore
+    from twin.plant_loader import build_plant_graph
+    from twin.sync import SyncEngine
+
+    root = Path(__file__).resolve().parents[1]
+    scenario = root / "data/scenario"
+    row = json.loads((scenario / "work-requests.json").read_text())["work_requests"][0]
+    safe = {**row, "id": row["request_id"], "version": 1, "status": "candidate", "updated_at": ""}
+    blocked = {**safe, "id": "WR-5A-0002", "title": "Inspect cdu-101 charge pump south"}
+
+    class Pair:
+        def get_exercise(self, key):
+            return {"id": key, "allow_external_ai": True}
+
+        def list_work_requests(self, key):
+            return [blocked, safe]
+
+        def get_changes(self, *args, **kw):
+            return []
+
+        def list_change_requests(self, key):
+            return []
+
+    monkeypatch.setenv("DECISION_ENDPOINT", INPUT_ENDPOINT)
+    monkeypatch.setenv("DECISION_API_KEY", "native-key")
+    monkeypatch.setenv("DECISION_MODEL", "test-model")
+    calls = []
+    monkeypatch.setattr(m, "call_live_decider", lambda cfg, payload: (calls.append(payload["state"]), "", 1))
+    store = MemoryPlantStore(shapes_path=root / "specs/shapes.ttl")
+    store.load_plant_graph(build_plant_graph(scenario))
+    engine = SyncEngine(plant_store=store, scenario_dir=scenario, impactweb_client=Pair())
+    engine.sync_exercise("EX-DEMO", use_ai=True, live_ai=True)
+    items = {r["request_id"]: r for r in engine.list_scope_items("EX-DEMO")}
+    assert set(items) == {safe["id"], blocked["id"]}
+    denied = items[blocked["id"]]
+    assert not denied["matched_with_live_ai"] and denied["match_status"] == "needs_review"
+    assert "synthetic" in denied["mapping_trace"]["ai_error"]
+    assert len(calls) == 1 and "cdu-101" not in calls[0]

@@ -9,8 +9,9 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-import sys
 from typing import Any
+
+from twin.synthetic_input import load_synthetic_filter
 
 PINNED_UNIT5A_V2_MANIFEST_SHA256 = "d70af85c778bf8abba2f51b7c24142bec1425535a77472338b44dcda52d8ae51"
 
@@ -33,15 +34,6 @@ FORBIDDEN_HIDDEN_TOKENS: tuple[str, ...] = (
 
 def _sha256_bytes(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
-
-
-def _load_assert_synthetic_text(repo_root: Path):
-    iw_backend = repo_root / "apps" / "impactweb" / "backend"
-    if iw_backend.is_dir() and str(iw_backend) not in sys.path:
-        sys.path.insert(0, str(iw_backend))
-    from impactweb.filter import assert_synthetic_text
-
-    return assert_synthetic_text
 
 
 def verify_unit5a_v2_bundle(
@@ -105,7 +97,7 @@ def verify_unit5a_v2_bundle(
     assert_synthetic = None
     if run_synthetic_filter:
         root = repo_root or v2_resolved.parents[2]
-        assert_synthetic = _load_assert_synthetic_text(root)
+        assert_synthetic = load_synthetic_filter(root)
 
     verified_docs: dict[str, dict[str, Any]] = {}
     for entry in entries:

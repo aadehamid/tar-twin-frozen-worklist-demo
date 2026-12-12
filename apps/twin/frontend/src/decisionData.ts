@@ -30,7 +30,7 @@ export type Options = Record<Scenario | "original", Option>;
 export interface Comparison {
   inactive_mandatory: { request_id: string; status: string }[];
   snapshot_status: "no_active_scope" | "no_basis" | "historical" | "awaiting_sync" | "preview" | "frozen_preview" | "reconcile_decision";
-  exercise_id: string; epoch?: number; as_of_month: string; selected_ids: string[]; candidate_ids: string[];
+  exercise_id: string; epoch?: number; snapshot?: string; as_of_month: string; selected_ids: string[]; candidate_ids: string[];
   challenge: null | (Issue & { source_id: string; page: number; request_id: string; equipment_tag: string;
     reason: string; required_review: string; decision: unknown; valid_until_utc: string });
   calendar: null | (Issue & { window_start_utc: string; window_end_utc: string; freeze_target_utc: string;
@@ -117,8 +117,12 @@ export function useRead<T>(key: string | null, fetcher: (signal: AbortSignal) =>
     return () => controller.abort();
   }, [key, attempt, scope]);
   const current = state?.key === key && state.scope === scope ? state : undefined;
-  return { data: current?.data, error: current?.error, loading: Boolean(key && !current),
+  return { data: current?.data, error: current?.error, loading: Boolean(key && !current), revision: current,
     retry: () => { setState(undefined); retry((n) => n + 1); } };
+}
+
+export function comparisonBody({ exercise, month, preset, cuts }: PlannerLocation) {
+  return { exercise_id: exercise, as_of_month: month, preset, remove_ids: month === "T-0" ? cuts : null };
 }
 
 export function useDecisionData(loc: PlannerLocation, signedIn: boolean, items: ScopeItem[]) {
@@ -129,7 +133,7 @@ export function useDecisionData(loc: PlannerLocation, signedIn: boolean, items: 
   const documents = useRead(signedIn ? "sources" : null, (signal) => twinApi.documents({ docType: "pdf" }, signal));
   const comparison = useRead(signedIn ? JSON.stringify([when, preset, cuts]) : null,
     (signal) => apiFetch<Comparison>("/api/v1/cut-line/compare", {
-      signal, method: "POST", body: { exercise_id: exercise, as_of_month: month, preset, remove_ids: month === "T-0" ? cuts : null },
+      signal, method: "POST", body: comparisonBody(loc),
     }), items);
   const schedule = useRead(signedIn && (panel !== "scope" || loc.bay) ? when : null,
     (signal) => twinApi.scheduleSimops(month, exercise, undefined, signal));
