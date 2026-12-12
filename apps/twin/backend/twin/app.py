@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 import hmac
 import json
 import os
@@ -9,9 +10,10 @@ from pathlib import Path
 from typing import Literal
 
 import httpx
-from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from twin.observable import EvidenceUnavailable
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -206,7 +208,8 @@ def create_app(
     j_secret = jwt_secret if jwt_secret is not None else os.environ.get("JWT_SECRET", "")
     e_secret = edge_auth_secret or os.environ.get("EDGE_AUTH_SECRET", "")
     open_access_raw = os.environ.get("DEMO_OPEN_ACCESS", "false").strip().lower() in {"1", "true", "yes"}
-    effective_open_access = bool(mode == "local" and open_access_raw)
+    live_url = os.environ.get("PPC_OBSERVABLE_API_URL") or None
+    effective_open_access = bool(mode == "local" and open_access_raw and not live_url)
     dist_dir = frontend_dist_dir or (Path(__file__).resolve().parent / "frontend")
 
     if n_uri:
@@ -242,7 +245,22 @@ def create_app(
         ai_config=AiClientConfig.from_env(),
     )
 
-    app = FastAPI(title="Unit 5A Turnaround Digital Twin API", version="0.3.0")
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        if live_url:
+            with httpx.Client() as pool:
+                for client in (ot_client, erp_client, schedule_client):
+                    client._http_client = pool
+                yield
+        else:
+            yield
+
+    app = FastAPI(title="Unit 5A Turnaround Digital Twin API", version="0.3.0", lifespan=lifespan)
+
+    @app.exception_handler(EvidenceUnavailable)
+    async def unavailable(_request: Request, exc: EvidenceUnavailable):
+        return JSONResponse(status_code=503, content={"detail": str(exc)}, headers={"Cache-Control": "no-store"})
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -259,20 +277,17 @@ def create_app(
     candidate_data_dir = scen_dir.parent
     if not (candidate_data_dir / "upstream" / "unit5a-v2").is_dir():
         candidate_data_dir = Path(__file__).resolve().parents[4] / "data"
-    ot_client = OtHistorianClient(
+    observable = dict(
         data_dir=candidate_data_dir,
-        live_ppc_url=os.environ.get("PPC_OBSERVABLE_API_URL") or None,
+        live_ppc_url=live_url,
         ppc_session_token=os.environ.get("PPC_SESSION_TOKEN") or None,
         ppc_role=os.environ.get("PPC_ROLE", "Planner"),
     )
+    ot_client = OtHistorianClient(**observable)
     app.state.ot_client = ot_client
-    erp_client = ErpClient(
-        data_dir=candidate_data_dir,
-        live_ppc_url=os.environ.get("PPC_OBSERVABLE_API_URL") or None,
-        ppc_session_token=os.environ.get("PPC_SESSION_TOKEN") or None,
-        ppc_role=os.environ.get("PPC_ROLE", "Planner"),
-    )
+    erp_client = ErpClient(**observable)
     app.state.erp_client = erp_client
+    sync_engine.ppc = erp_client
     raw_wave_b_db = str(wave_b_db_path) if wave_b_db_path is not None else os.environ.get("TWIN_WAVE_B_DB", "").strip()
     resolved_wave_b_db = Path(raw_wave_b_db) if raw_wave_b_db else None
     job_pack_registry = JobPackRegistry(
@@ -291,21 +306,19 @@ def create_app(
         state_db_path=resolved_wave_b_db,
     )
     app.state.discovery_engine = discovery_engine
-    schedule_client = P6ScheduleClient(
-        data_dir=candidate_data_dir,
-        live_ppc_url=os.environ.get("PPC_OBSERVABLE_API_URL") or None,
-        ppc_session_token=os.environ.get("PPC_SESSION_TOKEN") or None,
-        ppc_role=os.environ.get("PPC_ROLE", "Planner"),
-    )
+    schedule_client = P6ScheduleClient(**observable)
     app.state.schedule_client = schedule_client
     app.state.schedule_4_2_error = None
-    if hasattr(store, "project_schedule_4_2"):
+    if not schedule_client.live and hasattr(store, "project_schedule_4_2"):
         try:
-            store.project_schedule_4_2(schedule_client._v2_loader.schedule)
+            rows = schedule_client.sections("schedule", "T-0")
+            if rows["header"]:
+                store.project_schedule_4_2({**rows["header"][0], **{k: rows[k] for k in (
+                    "activities", "logistics_objects", "permits")}})
         except Exception as exc:
-            app.state.schedule_4_2_error = f"{type(exc).__name__}: {exc}"
+            app.state.schedule_4_2_error = type(exc).__name__
     cow_client = ControlOfWorkClient(
-        data_dir=candidate_data_dir,
+        data_dir=candidate_data_dir, source=erp_client,
         plant_store=store,
         state_db_path=resolved_wave_b_db,
     )
@@ -313,6 +326,15 @@ def create_app(
     sync_engine.attach_handback_client(cow_client)
 
     api = APIRouter()
+    month_pattern = r"^T-(?:[0-9]|1[012])$"
+
+    def require_live_member(request: Request, exercise_id: str = "EX-DEMO"):
+        if live_url:
+            _resolve_wave_b_member(request, exercise_id)
+
+    # Local workshop pages can still open without a login. A live PPC token
+    # belongs to the configured service and can never authenticate visitors.
+    live_check = [Depends(require_live_member)] if live_url else []
 
     @api.get("/api/v1/utils/health-check/")
     def health_check() -> bool:
@@ -484,22 +506,26 @@ def create_app(
             adjacency=equipment_adjacency,
         )
 
-    @api.get("/api/v1/plant/equipment/{tag}/context")
-    def get_equipment_context(tag: str, exercise_id: str = Query(default="EX-DEMO")) -> dict:
+    @api.get("/api/v1/plant/equipment/{tag}/context", dependencies=live_check)
+    def get_equipment_context(tag: str, exercise_id: str = Query(default="EX-DEMO"),
+                              as_of_month: str = Query("T-0", pattern=month_pattern)) -> dict:
         eq = store.get_equipment(tag)
         if eq is None:
             raise HTTPException(status_code=404, detail=f"Equipment {tag} not found")
         scope_items = sync_engine.list_scope_items(exercise_id)
         return build_asset_context(
+            erp=erp_client.sections("erp", as_of_month),
             tag=tag,
             equipment_detail=eq,
             scope_items=scope_items,
         )
 
-    @api.get("/api/v1/plant/temporary-repairs")
-    def get_temporary_repairs(exercise_id: str = Query(default="EX-DEMO"), q: str = Query(default="")) -> list[dict]:
+    @api.get("/api/v1/plant/temporary-repairs", dependencies=live_check)
+    def get_temporary_repairs(exercise_id: str = Query(default="EX-DEMO"), q: str = Query(default=""),
+                              as_of_month: str = Query("T-0", pattern=month_pattern)) -> list[dict]:
         scope_items = sync_engine.list_scope_items(exercise_id)
-        return list_temporary_repairs(scope_items, q=q)
+        return list_temporary_repairs(scope_items, q=q, records=erp_client.sections("erp", as_of_month)["review_records"],
+                                      equipment=store.list_equipment())
 
     @api.get("/api/v1/plant/plot-plan")
     def get_plot_plan() -> dict:
@@ -528,11 +554,11 @@ def create_app(
             raise HTTPException(status_code=404, detail=f"Isolation envelope {env_id} not found")
         return env
 
-    @api.get("/api/v1/plant/snapshot")
+    @api.get("/api/v1/plant/snapshot", dependencies=live_check)
     def get_snapshot() -> dict:
         return store.export_snapshot()
 
-    @api.get("/api/v1/graph/export.cypher", response_class=PlainTextResponse)
+    @api.get("/api/v1/graph/export.cypher", dependencies=live_check, response_class=PlainTextResponse)
     def export_cypher(
         exercise_id: str = Query(default="EX-DEMO"),
         event_id: str | None = Query(default=None),
@@ -798,12 +824,13 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    @api.get("/api/v1/cut-line/runs")
+    @api.get("/api/v1/cut-line/runs", dependencies=live_check)
     def list_cut_line_runs(exercise_id: str = Query(default="EX-DEMO")) -> list[dict]:
         return sync_engine.list_cut_line_runs(exercise_id)
 
     @api.post("/api/v1/cut-line/evaluate")
     def post_cut_line(body: CutLineEvaluatePayload, request: Request) -> dict:
+        require_live_member(request, body.exercise_id)
         saved_by = body.saved_by
         if body.save_name and iw_cli is not None:
             try:
@@ -846,7 +873,7 @@ def create_app(
             equipment_adjacency=equipment_adjacency,
         )
 
-    @api.get("/api/v1/debrief")
+    @api.get("/api/v1/debrief", dependencies=live_check)
     def get_debrief(exercise_id: str = Query(default="EX-DEMO")) -> dict:
         return sync_engine.debrief_report(exercise_id)
 
@@ -855,7 +882,8 @@ def create_app(
         return STARTER_PROMPTS
 
     @api.post("/api/v1/explore/query")
-    def post_explore_query(body: ExploreQueryPayload) -> dict:
+    def post_explore_query(body: ExploreQueryPayload, request: Request) -> dict:
+        require_live_member(request, body.exercise_id)
         try:
             return run_explore_query(
                 query=body.query,
@@ -918,15 +946,15 @@ def create_app(
     def get_baseline(exercise_id: str = Query(default="EX-DEMO")) -> dict:
         return sync_engine.baseline_summary(exercise_id)
 
-    @api.get("/api/v1/kpis")
+    @api.get("/api/v1/kpis", dependencies=live_check)
     def get_kpis(exercise_id: str = Query(default="EX-DEMO")) -> dict:
         return sync_engine.kpis_summary(exercise_id)
 
-    @api.get("/api/v1/value")
+    @api.get("/api/v1/value", dependencies=live_check)
     def get_value_panel(exercise_id: str = Query(default="EX-DEMO")) -> dict:
         return sync_engine.value_panel(exercise_id)
 
-    @api.get("/api/v1/change-requests/prefill")
+    @api.get("/api/v1/change-requests/prefill", dependencies=live_check)
     def get_change_request_prefill(
         tag: str = Query(min_length=2),
         exercise_id: str = Query(default="EX-DEMO"),
@@ -1019,7 +1047,7 @@ def create_app(
         except RuntimeError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-    @api.get("/api/v1/telemetry/iow")
+    @api.get("/api/v1/telemetry/iow", dependencies=live_check)
     def get_telemetry_iow(
         as_of_month: str = Query(default="T-0"),
         equipment_tag: str | None = Query(default=None),
@@ -1047,7 +1075,8 @@ def create_app(
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @api.post("/api/v1/engineering/assess")
-    def post_engineering_assess(payload: EngineeringAssessRequest) -> dict:
+    def post_engineering_assess(payload: EngineeringAssessRequest, request: Request) -> dict:
+        require_live_member(request)
         if payload.as_of_month not in VALID_MONTH_LABELS:
             raise HTTPException(
                 status_code=422,
@@ -1306,7 +1335,7 @@ def create_app(
             raise HTTPException(status_code=422, detail=f"Invalid as_of_month {as_of_month!r}")
         reconcile_live = as_of_month == "T-0"
         return detect_shadow_scope(
-            data_dir=candidate_data_dir,
+            data_dir=candidate_data_dir, source=erp_client,
             as_of_month=as_of_month,
             frozen_scope_items=sync_engine.list_scope_items(exercise_id) if reconcile_live else None,
             authoritative_approved_ids=(
@@ -1331,8 +1360,14 @@ def create_app(
         equipment_tag: str,
         request: Request,
         exercise_id: str = Query(default="EX-DEMO"),
+        as_of_month: str = Query("T-0", pattern=month_pattern),
     ) -> dict:
         _resolve_wave_b_member(request, exercise_id, require_write=False)
+        if schedule_client.live:
+            raise EvidenceUnavailable("Schedule graph links require the matching offline issue")
+        if as_of_month != "T-0" or not schedule_client.sections("schedule", as_of_month)["header"]:
+            return {"equipment_tag": equipment_tag, "activities": [], "permits": [], "logistics_objects": [],
+                    "schedule_available": False}
         if app.state.schedule_4_2_error is not None:
             raise HTTPException(
                 status_code=503,

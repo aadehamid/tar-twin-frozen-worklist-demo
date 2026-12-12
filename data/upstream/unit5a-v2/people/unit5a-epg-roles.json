@@ -10,7 +10,8 @@
   ],
   "authorities": [
     {
-      "authority_scope": "Frozen list governance, DRB chair, cut-line sign-off",
+      "authority_scope": "Planning order preparation, frozen list governance, DRB chair, cut-line sign-off",
+      "can_approve_planning_order": true,
       "display_name": "Elena Vance (Synthetic)",
       "role": "TAR Manager"
     },

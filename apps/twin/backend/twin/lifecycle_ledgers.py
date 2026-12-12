@@ -4,7 +4,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from twin.contracts import UpstreamV2BundleLoader
 from twin.discovery_risk import DiscoveryRiskEngine
 from twin.telemetry_iow import OtHistorianClient, VALID_MONTH_LABELS
 
@@ -23,18 +22,18 @@ def build_lifecycle_ledgers(
     if as_of_month not in VALID_MONTH_LABELS:
         raise ValueError(f"Invalid as_of_month {as_of_month!r}")
 
-    loader = UpstreamV2BundleLoader(Path(data_dir) / "upstream" / "unit5a-v2")
-    erp_doc = loader.erp
-    sched_doc = loader.schedule
-    people_doc = loader.people
-    actuals = erp_doc.get("historical_actuals_2025", [])
+    source = discovery_engine.erp_client
+    erp_doc = source.sections("erp", as_of_month)
+    actuals = erp_doc["historical_actuals_2025"]
+    people_doc = source.people(as_of_month)
+    economics = source.sections("schedule", as_of_month)["economics"]
 
     iow_report = ot_client.get_iow_drift(as_of_month=as_of_month)
     iow_by_eq = {s["equipment_tag"]: s for s in iow_report["streams"]}
     risk_report = discovery_engine.get_discovery_risk(
         exercise_id=exercise_id,
         exercise_epoch=exercise_epoch,
-        as_of_month=as_of_month,
+        as_of_month=as_of_month, erp_doc=erp_doc, iow_report=iow_report,
     )
 
     # 1) ISO 14224 + 31-n6 calibration by scope_bucket, failure mode, and variance cause
@@ -200,7 +199,7 @@ def build_lifecycle_ledgers(
     # 3) EPM-aligned ValueClaim ledger with INDEPENDENT `valuation_basis` and `review_status` fields
     auths = {a["role"]: a["display_name"] for a in people_doc.get("authorities", [])}
     finance_owner = auths.get("Finance Controller", "Finance Controller")
-    lp_daily = float(sched_doc.get("economics", {}).get("lp_daily_outage_margin_usd", 1_979_059.40))
+    lp_daily = float(economics[0]["lp_daily_outage_margin_usd"]) if economics else 0.0
 
     value_claims = [
         {
@@ -270,7 +269,7 @@ def build_lifecycle_ledgers(
             "by_variance_cause": by_variance_cause,
         },
         "rbws_repeat_no_defect_candidates": rbws_candidates,
-        "value_claims": value_claims,
+        "value_claims": value_claims if economics and actuals else [],
         "epm_governance_note": (
             "Value claims store valuation basis (published benchmark, synthetic LP outage margin, modeled direct "
             "cost avoidance) independently from Finance Controller review status. No claim is booked until approved."

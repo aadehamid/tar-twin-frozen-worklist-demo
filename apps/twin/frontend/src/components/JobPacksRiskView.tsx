@@ -290,10 +290,10 @@ export function JobPacksRiskView({ exerciseId, token, theme, onSelectTag }: JobP
 
   const poChartData = useMemo(() => {
     if (!syncedJobPacks) return [];
-    const pos = syncedJobPacks.erp_readiness.purchase_orders;
+    const pos = syncedJobPacks.erp_readiness.purchase_orders.filter((p) => p.days_slack_to_tar_start !== null);
     if (pos.length === 0) return [];
     const labels = pos.map((p) => `${p.equipment_tag} (${p.po_number.slice(-4)})`);
-    const slacks = pos.map((p) => p.days_slack_to_tar_start ?? 0);
+    const slacks = pos.map((p) => p.days_slack_to_tar_start);
     const texts = pos.map((p) => {
       if (p.slips_past_tar_start && (p.days_slack_to_tar_start ?? 0) === 0) {
         return `LATE (<1d slip) | ${p.kitting_status}`;
@@ -319,7 +319,7 @@ export function JobPacksRiskView({ exerciseId, token, theme, onSelectTag }: JobP
       {
         type: "bar",
         orientation: "h",
-        name: "Days slack to May 1 TAR start",
+        name: "Days until the planned start",
         y: labels,
         x: slacks,
         text: texts,
@@ -331,7 +331,7 @@ export function JobPacksRiskView({ exerciseId, token, theme, onSelectTag }: JobP
 
   const poChartLayout = useMemo(
     () => ({
-      title: { text: "ERP long-lead PO slack vs May 1, 2028 TAR start (days)", font: { size: 13 } },
+      title: { text: "Delivery dates relative to the planned start", font: { size: 13 } },
       xaxis: { title: { text: "Days before (+) or after (-) TAR start" }, zeroline: true },
       margin: { t: 40, r: 24, b: 48, l: 125 },
     }),
@@ -428,7 +428,9 @@ export function JobPacksRiskView({ exerciseId, token, theme, onSelectTag }: JobP
             <div className="wave-a-metric">
               <span className="wave-a-metric-label">Long-lead PO slips</span>
               <strong className="wave-a-metric-val tabular-nums">
-                {syncedJobPacks.erp_readiness.summary.at_risk_slip_count} of {syncedJobPacks.erp_readiness.summary.po_count}
+                {syncedJobPacks.erp_readiness.summary.at_risk_slip_count == null
+                  ? "Timing unverified"
+                  : [syncedJobPacks.erp_readiness.summary.at_risk_slip_count, syncedJobPacks.erp_readiness.summary.po_count].join(" of ")}
               </strong>
             </div>
             <div className="wave-a-metric">

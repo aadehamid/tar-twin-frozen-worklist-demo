@@ -56,6 +56,7 @@ function apiUrl(path: string): string {
   return `${apiPrefix()}${path}`;
 }
 
+export const TOKEN_KEY = "tar_twin_local_token";
 export const ACT_AS_STORAGE_KEY = "tar_twin_act_as_role";
 
 export const ACT_AS_OPTIONS = [
@@ -91,9 +92,9 @@ export async function apiFetch<T>(
   if (options.body !== undefined) {
     headers["Content-Type"] = "application/json";
   }
-  if (options.token) {
-    headers["Authorization"] = `Bearer ${options.token}`;
-  }
+  const token = options.token === undefined && path.startsWith("/api/v1/") && !path.startsWith("/api/v1/auth/")
+    ? window.sessionStorage.getItem(TOKEN_KEY) : options.token;
+  if (token) headers["Authorization"] = `Bearer ${token}`;
   const actAs = getSavedActAs();
   if (actAs && !headers["X-Act-As-Role"]) {
     if (actAs.startsWith("source_group:")) {

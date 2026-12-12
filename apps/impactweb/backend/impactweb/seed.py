@@ -24,6 +24,7 @@ from impactweb.planning import (
     BOOTSTRAP_FACILITATOR_ID_PREFIX,
     SSO_DISABLED_PASSWORD_HASH,
     facilitator_email_allowlist,
+    issued_calendar,
 )
 
 DEMO_PASSWORD = "demo-pass-2028"
@@ -217,13 +218,17 @@ def seed_exercise_work_requests(
         site=wl["site"],
         unit=wl["unit"],
         name=cfg.get("event_name", "Unit 5A Diesel Hydrotreater Turnaround 2028"),
-        planned_start="2028-10-01",
-        duration_days=wl["planned_duration_days"],
-        freeze_date="2027-10-01",
+        **issued_calendar(scenario_dir),
         budget_target_usd=wl["budget_target_usd"],
     )
-    if session.get(TurnaroundEvent, (event.id, exercise_id)) is None:
+    existing = session.get(TurnaroundEvent, (event.id, exercise_id))
+    if existing is None:
         session.add(event)
+    elif (exercise_id == "EX-DEMO" and existing.planned_start == "2028-10-01"
+          and existing.freeze_date == "2027-10-01"):
+        existing.planned_start, existing.freeze_date = event.planned_start, event.freeze_date
+        existing.duration_days = event.duration_days
+        session.add(existing)
 
     rows = wl["work_requests"]
     if starting_fixture == "partial":

@@ -10,14 +10,12 @@ import sqlite3
 import threading
 from typing import Any, Literal
 
-import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
+from twin.clusters import in_scope
 from twin.asset_context import list_temporary_repairs
-from twin.contracts import ConnectorEnvelope, DataMode, UpstreamV2BundleLoader
-from twin.telemetry_iow import VALID_MONTH_LABELS, _parse_aware_utc
+from twin.observable import EvidenceUnavailable, ObservableClient, _parse_aware_utc
 
-TAR_START_UTC_STR = "2028-05-01T06:00:00Z"
 TAR_START_DT = datetime(2028, 5, 1, 6, 0, 0, tzinfo=timezone.utc)
 INITIAL_REV1_PUBLISHED_UTC = "2028-02-01T00:00:00Z"
 
@@ -63,124 +61,26 @@ class ContractorReviewPayload(BaseModel):
     expected_epoch: int | None = Field(default=None, ge=1)
 
 
-class ErpClient:
-    """Dual-mode ERP client reading authenticated PPC observable `evidence/erp` or verified `unit5a-v2/erp/`."""
-
-    def __init__(
-        self,
-        *,
-        data_dir: Path,
-        live_ppc_url: str | None = None,
-        ppc_session_token: str | None = None,
-        ppc_role: str = "Planner",
-        observable_reader: Any | None = None,
-        http_timeout: float = 2.0,
-    ) -> None:
-        self.data_dir = Path(data_dir)
-        self.live_ppc_url = live_ppc_url.rstrip("/") if live_ppc_url else None
-        self.ppc_session_token = (ppc_session_token or "").strip() or None
-        self.ppc_role = (ppc_role or "Planner").strip()
-        self._observable_reader = observable_reader
-        self._http_timeout = http_timeout
-        self._v2_loader = UpstreamV2BundleLoader(self.data_dir / "upstream" / "unit5a-v2")
-
-    def _try_fetch_live_erp(self, cutoff_ts: str) -> tuple[list[dict[str, Any]] | None, str | None, str | None]:
-        """Attempt an authenticated scoped PPC observable read (`schema=evidence, unit_id=5A, dataset=erp`)."""
-        if self._observable_reader is not None:
-            if not self.ppc_session_token:
-                return None, None, "Missing PPC_SESSION_TOKEN for ERP observable reader; fell back to unit5a-v2."
-            try:
-                raw = self._observable_reader.query(
-                    session_token=self.ppc_session_token,
-                    requested_role=self.ppc_role,
-                    schema="evidence",
-                    unit_id="5A",
-                    dataset="erp",
-                    as_of_utc=cutoff_ts,
-                )
-                if not isinstance(raw, list) or not all(isinstance(r, dict) and "_section" in r for r in raw):
-                    return None, None, "ERP observable reader returned malformed records; fell back to unit5a-v2."
-                return raw, "ppc_erpnext_observable_reader", None
-            except Exception as exc:
-                return None, None, f"ERP observable reader rejected/failed ({type(exc).__name__}); using unit5a-v2."
-
-        if not self.live_ppc_url:
-            return None, None, None
-        if not self.ppc_session_token:
-            return None, None, "Missing PPC_SESSION_TOKEN for live PPC ERP API; serving verified unit5a-v2 projection."
-
-        try:
-            resp = httpx.get(
-                f"{self.live_ppc_url}/api/v1/observable/query",
-                headers={"Authorization": f"Bearer {self.ppc_session_token}"},
-                params={
-                    "schema": "evidence",
-                    "unit_id": "5A",
-                    "dataset": "erp",
-                    "requested_role": self.ppc_role,
-                    "as_of_utc": cutoff_ts,
-                },
-                timeout=self._http_timeout,
-            )
-            resp.raise_for_status()
-            data = resp.json()
-            if isinstance(data, list):
-                records = data
-            elif isinstance(data, dict):
-                if (
-                    data.get("schema") != "evidence"
-                    or data.get("unit_id") != "5A"
-                    or data.get("dataset") != "erp"
-                    or not isinstance(data.get("records"), list)
-                ):
-                    return None, None, "Live PPC ERP envelope failed schema/unit/dataset validation."
-                records = data["records"]
-            else:
-                return None, None, "Live PPC ERP endpoint returned malformed payload."
-            if not all(isinstance(r, dict) and "_section" in r for r in records):
-                return None, None, "Live PPC ERP records missing _section metadata."
-            return records, "ppc_erpnext_v15_live", None
-        except Exception as exc:
-            return None, None, f"Live PPC ERP endpoint unavailable ({type(exc).__name__}); serving unit5a-v2 projection."
-
+class ErpClient(ObservableClient):
     def get_materials_readiness(self, *, as_of_month: str = "T-0") -> dict[str, Any]:
-        """Return cutoff-accurate PO lifecycle states, unrounded slip feasibility, kitting, and substitutions."""
-        if as_of_month not in VALID_MONTH_LABELS:
-            raise ValueError(f"Invalid as_of_month {as_of_month!r}; expected one of {VALID_MONTH_LABELS}")
+        return self.materials_from(self.sections("erp", as_of_month), as_of_month)
 
-        ot_doc = self._v2_loader.ot
-        erp_doc = self._v2_loader.erp
-        timeline = ot_doc["timeline_months"]
-        cutoff_idx = VALID_MONTH_LABELS.index(as_of_month)
-        cutoff_ts = timeline[cutoff_idx]["timestamp_utc"]
-        cutoff_dt = _parse_aware_utc(cutoff_ts)
-        if cutoff_dt is None:
-            raise ValueError(f"Corrupt cutoff timestamp: {cutoff_ts!r}")
+    def materials_from(self, rows: dict[str, list[dict]], as_of_month: str) -> dict[str, Any]:
+        cutoff_ts, cutoff_dt = self.cutoff(as_of_month)
+        raw_pos = rows["purchase_orders"]
+        raw_subs = rows["substitutions"]
+        reviews = rows["review_records"]
+        if len({r["kind"] for r in reviews}) != len(reviews):
+            raise EvidenceUnavailable("Ambiguous PPC review revision")
+        calendar = next((r for r in reviews if r["kind"] == "calendar"), {})
+        start = _parse_aware_utc(calendar.get("window_start_utc"))
+        # SKU descriptions are static dictionary data. Join only to visible purchase orders.
+        catalog = {it["item_code"]: it for it in self._v2_loader.erp["items"]}
+        items_by_code = {}
 
-        items_by_code = {it["item_code"]: copy.deepcopy(it) for it in erp_doc.get("items", [])}
-        live_configured = bool(self.live_ppc_url or self._observable_reader is not None)
-        live_records, live_source_system, live_err = self._try_fetch_live_erp(cutoff_ts)
-
-        if live_records is not None:
-            raw_pos = [r for r in live_records if r.get("_section") == "purchase_orders"]
-            raw_subs = [r for r in live_records if r.get("_section") == "substitutions"]
-            actual_mode: DataMode = "ppc_live"
-            source_system = live_source_system or "ppc_erpnext_v15_live"
-            live_status = "connected"
-        else:
-            raw_pos = erp_doc.get("purchase_orders", [])
-            raw_subs = erp_doc.get("substitutions", [])
-            actual_mode = "ppc_projection_v2"
-            source_system = "ppc_unit5a_v2_erp_projection"
-            live_status = "fallback_to_projection" if live_configured else "projection_configured"
-
-        # Filter substitutions strictly by published_at_utc <= cutoff_dt
         visible_subs: list[dict[str, Any]] = []
         pending_tech_sub_pos: set[str] = set()
         for sub in raw_subs:
-            pub_dt = _parse_aware_utc(sub.get("published_at_utc"))
-            if pub_dt is None or pub_dt > cutoff_dt:
-                continue
             is_tech = sub.get("kind") == "technical" or bool(sub.get("engineering_review_required"))
             routing_roles = (
                 ["Lead Inspection Engineer", "Process Safety Lead"]
@@ -197,7 +97,7 @@ class ErpClient:
 
         # Resolve each PO strictly from lifecycle_events with published_at_utc <= cutoff_dt.
         # Prefer event-level promised_eta_utc / lead_time_weeks when supplied, and compare unrounded timestamps.
-        weeks_until_tar = round((TAR_START_DT - cutoff_dt).total_seconds() / (7 * 86400), 1)
+        weeks_until_tar = round((start - cutoff_dt).total_seconds() / (7 * 86400), 1) if start else None
         resolved_pos: list[dict[str, Any]] = []
         for po in raw_pos:
             events = po.get("lifecycle_events", [])
@@ -223,17 +123,26 @@ class ErpClient:
                 if ev.get("lead_time_weeks") is not None:
                     effective_lead_weeks = int(ev["lead_time_weeks"])
             eta_dt = _parse_aware_utc(effective_eta_str)
-            slack_seconds = (TAR_START_DT - eta_dt).total_seconds() if eta_dt is not None else None
-            # Unrounded check: even 1 second after TAR_START_DT is a slip
-            slips_past_tar_start = (slack_seconds is not None) and (slack_seconds < 0)
+            slack_seconds = (start - eta_dt).total_seconds() if start and eta_dt else None
+            # Unrounded check: even 1 second after the issued start is a slip
+            slips_past_tar_start = slack_seconds < 0 if slack_seconds is not None else None
             days_slack_display = int(round(slack_seconds / 86400)) if slack_seconds is not None else None
-            item_meta = items_by_code.get(po["item_code"], {})
+            item_meta = catalog.get(po["item_code"], {})
+            if item_meta.get("equipment_tag") == po["equipment_tag"]:
+                items_by_code[po["item_code"]] = {k: item_meta[k] for k in (
+                    "equipment_tag", "item_code", "item_name", "item_group", "stock_uom") if k in item_meta}
+            else:
+                item_meta = {}
 
             if po["po_number"] in pending_tech_sub_pos or kitting_as_of == "Substitution Pending":
                 feasibility = "pending_technical_substitution"
+            elif status_as_of == "At Risk" and not slips_past_tar_start:
+                feasibility = "at_risk"
+            elif slack_seconds is None:
+                feasibility = "timing_unverified"
             elif status_as_of == "On Hand" and kitting_as_of == "Kitted":
                 feasibility = "feasible_on_hand"
-            elif slips_past_tar_start or status_as_of == "At Risk":
+            elif slips_past_tar_start:
                 feasibility = "critical_slip_past_tar_start"
             elif status_as_of == "In Transit":
                 feasibility = "feasible_in_transit"
@@ -246,7 +155,7 @@ class ErpClient:
                     "item_code": po["item_code"],
                     "item_name": item_meta.get("item_name", po["item_code"]),
                     "item_group": item_meta.get("item_group", "Unit 5A Material"),
-                    "unit_cost_usd": float(item_meta.get("unit_cost_usd", 0.0)),
+                    "unit_cost_usd": po.get("unit_cost_usd"),
                     "equipment_tag": po["equipment_tag"],
                     "supplier": po["supplier"],
                     "warehouse": po["warehouse"],
@@ -270,30 +179,23 @@ class ErpClient:
             )
         )
 
-        envelope: ConnectorEnvelope = self._v2_loader.make_envelope(
-            source_system=source_system,
-            source_record_id=f"unit5a-erp-materials:{as_of_month}",
-            source_updated_at=cutoff_ts,
-            data_mode=actual_mode,
-        )
-
+        unverified = any(p["slips_past_tar_start"] is None for p in resolved_pos)
         return {
             "unit_id": "5A",
             "site_code": "SITE-REF-A",
-            "erp_system": erp_doc.get("erp_system", "ERPNext v15.58.0"),
+            "erp_system": self._v2_loader.erp["erp_system"] if not self.live else "PPC observable",
             "as_of_month": as_of_month,
             "as_of_timestamp_utc": cutoff_ts,
-            "tar_start_utc": TAR_START_UTC_STR,
+            "tar_start_utc": calendar.get("window_start_utc"),
             "weeks_until_tar_start": weeks_until_tar,
-            "live_source_status": live_status,
-            "live_source_error": live_err,
-            "envelope": envelope.model_dump(),
+            **self.provenance("erp", as_of_month),
+            "review_records": reviews,
             "summary": {
                 "po_count": len(resolved_pos),
                 "long_lead_po_count": sum(1 for p in resolved_pos if p["is_long_lead"]),
                 "kitted_count": sum(1 for p in resolved_pos if p["kitting_status"] == "Kitted"),
-                "at_risk_slip_count": sum(
-                    1 for p in resolved_pos if p["feasibility_status"] == "critical_slip_past_tar_start"
+                "at_risk_slip_count": None if unverified else sum(
+                    1 for p in resolved_pos if p["slips_past_tar_start"]
                 ),
                 "pending_technical_substitution_count": sum(
                     1 for s in visible_subs if s["blocks_cold_eyes"]
@@ -322,7 +224,10 @@ class JobPackRegistry:
         self.erp_client = erp_client
         self._state_db_path = Path(state_db_path) if state_db_path else None
         self._baseline_pipeline_factory = baseline_pipeline_factory
-        self._v2_loader = UpstreamV2BundleLoader(self.data_dir / "upstream" / "unit5a-v2")
+        self._v2_loader = erp_client._v2_loader
+        # As-issued engineering forms part of the immutable baseline, even if the
+        # upstream drawing changes before the first read of this exercise.
+        self._issued_orders = self._orders(self._v2_loader.erp["review_records"])
         self._lock = threading.Lock()
         self._packages_by_key: dict[tuple[str, int], dict[str, dict[str, Any]]] = {}
         self._pinned_rev1_scope_items: list[dict[str, Any]] = self._load_pinned_baseline_scope_items()
@@ -409,11 +314,54 @@ class JobPackRegistry:
             )
             conn.commit()
 
+    @staticmethod
+    def _orders(records: list[dict]) -> dict[str, dict]:
+        return {r["equipment_tag"]: r for r in records if r["kind"] == "work_order"}
+
+    def _snapshot(self, month: str, *, write: bool = False) -> dict:
+        snap = self.erp_client.get_materials_readiness(as_of_month=month)
+        snap["people"] = self.erp_client.people(month)
+        if write:
+            # Build the same evidence the result view will require before any mutation.
+            list_temporary_repairs([], records=snap["review_records"])
+            if not snap["tar_start_utc"]:
+                raise EvidenceUnavailable("No authorized work package calendar")
+        return snap
+
+    @staticmethod
+    def _planning_basis(pkg: dict, rev: dict | None, snap: dict, scope: list[dict]) -> dict | None:
+        records = {r["kind"]: r for r in snap["review_records"]}
+        order = records.get("work_order")
+        if not order or order["equipment_tag"] != pkg["equipment_tag"] or not rev:
+            return None
+        def linked(kind: str):
+            row = records.get(kind)
+            if row and row["order_id"] == order["record_id"] and row["revision_id"] == order["revision_id"]:
+                return row
+            return None
+
+        requests = [i for i in scope if i["request_id"] in order["request_ids"]]
+        confirmed = (len(requests) == len(order["request_ids"]) and all(
+            r.get("resolved_tag") == pkg["equipment_tag"] and in_scope(r)
+            for r in requests))
+        materials = linked("materials")
+        required = [row for row in materials["lines"] if row["required"]] if materials else []
+        unmet = sum(max(0, line["quantity"] - line["staged_qty"]) for line in required) if required else None
+        return {
+            "order": order, "assignments": linked("assignments"), "materials": materials, "unmet_quantity": unmet,
+            "request_status": "confirmed" if confirmed else "confirmation_required",
+            "approval_applies_to_current_revision": (
+                not rev["stale"] and order["status"] == "approved_for_planning"
+                and rev["revision_id"] == order["revision_id"] and bool(order["approved_by"])
+            ),
+        }
+
     def _compute_scope_fingerprint(
         self,
         equipment_tag: str,
         scope_edit_seq: int,
         scope_items: list[dict[str, Any]],
+        snap: dict | None = None,
     ) -> str:
         """Bind revision fingerprint to real sync.py WorkRequest versions, descriptions, estimates, and drawings."""
         eq = self.plant_store.get_equipment(equipment_tag) or {}
@@ -436,9 +384,12 @@ class JobPackRegistry:
             ],
             key=lambda x: x["request_id"],
         )
+        orders = self._issued_orders if snap is None else self._orders(snap["review_records"])
+        order = orders.get(equipment_tag)
         raw = json.dumps(
             {
                 "tag": equipment_tag,
+                **({"engineering": order} if order else {}),
                 "sheet": str(eq.get("sheet", "")),
                 "edit_seq": scope_edit_seq,
                 "items": relevant,
@@ -476,7 +427,7 @@ class JobPackRegistry:
         bom_map = self._required_bom_by_equipment()
         target_specs = [
             ("WP-5A-R5102", "R-5102", "R-5102 Main Reactor Catalyst Reload & HTHA Inspection"),
-            ("WP-5A-E5101B", "E-5101B", "E-5101B Feed/Effluent Bundle Replacement & Weld Overlay"),
+            ("WP-5A-E5101B", "E-5101B", "E-5101B · Exchanger inspection and reinstatement review"),
             ("WP-5A-H5101", "H-5101", "H-5101 Charge Heater Decoke & P91 Radiant Coil Repair"),
             ("WP-5A-C5101", "C-5101", "C-5101 Product Stripper Top-6 Monel Tray Deck Replacement"),
             ("WP-5A-K5101", "K-5101", "K-5101 Recycle H2 Compressor Dry Gas Seal Cartridge Swap"),
@@ -526,24 +477,6 @@ class JobPackRegistry:
         self._save_persisted(exercise_id, exercise_epoch, pkgs)
         return pkgs
 
-    def _authority_map(self) -> dict[str, dict[str, Any]]:
-        people = self._v2_loader.people
-        return {a["role"]: a for a in people.get("authorities", [])}
-
-    def _contractor_map(self) -> dict[str, dict[str, Any]]:
-        people = self._v2_loader.people
-        return {c["contractor_id"]: c for c in people.get("contractors", [])}
-
-    def _cutoff_for_month(self, as_of_month: str) -> tuple[str, datetime]:
-        if as_of_month not in VALID_MONTH_LABELS:
-            raise ValueError(f"Invalid as_of_month {as_of_month!r}; expected one of {VALID_MONTH_LABELS}")
-        timeline = self._v2_loader.ot["timeline_months"]
-        ts = timeline[VALID_MONTH_LABELS.index(as_of_month)]["timestamp_utc"]
-        dt = _parse_aware_utc(ts)
-        if dt is None:
-            raise ValueError(f"Invalid timeline timestamp {ts!r}")
-        return ts, dt
-
     def _build_package_view(
         self,
         pkg: dict[str, Any],
@@ -554,7 +487,7 @@ class JobPackRegistry:
         scope_items: list[dict[str, Any]],
     ) -> dict[str, Any]:
         eq_tag = pkg["equipment_tag"]
-        auths = self._authority_map()
+        auths = {a["role"]: a for a in erp_snap["people"].get("authorities", [])}
 
         # Filter revisions, scope_edits, and contractor_reviews strictly by published_at_utc <= cutoff_dt (INFO-001)
         visible_edits = [
@@ -575,8 +508,8 @@ class JobPackRegistry:
             if (_parse_aware_utc(cr.get("published_at_utc")) or datetime.max.replace(tzinfo=timezone.utc)) <= cutoff_dt
         ]
 
-        effective_scope_items = scope_items if scope_items else self._pinned_rev1_scope_items
-        live_fp = self._compute_scope_fingerprint(eq_tag, visible_edit_seq, effective_scope_items)
+        effective_scope_items = scope_items if scope_items and as_of_month == "T-0" else self._pinned_rev1_scope_items
+        live_fp = self._compute_scope_fingerprint(eq_tag, visible_edit_seq, effective_scope_items, erp_snap)
         if visible_revs:
             for prev in visible_revs[:-1]:
                 prev["status"] = "superseded"
@@ -594,6 +527,7 @@ class JobPackRegistry:
             current_rev = None
             is_stale = False
 
+        basis = self._planning_basis(pkg, current_rev, erp_snap, effective_scope_items)
         pkg_pos = [p for p in erp_snap["purchase_orders"] if p["equipment_tag"] == eq_tag]
         pkg_subs = [s for s in erp_snap["substitutions"] if s["equipment_tag"] == eq_tag]
         required_items = list(pkg.get("required_item_codes", []))
@@ -602,7 +536,8 @@ class JobPackRegistry:
 
         active_trs = [
             r
-            for r in list_temporary_repairs(scope_items)
+            for r in list_temporary_repairs(effective_scope_items, records=erp_snap["review_records"],
+                                                equipment=[{"tag": eq_tag, "area": pkg["area"]}])
             if eq_tag in {r.get("tag"), r.get("parent_equipment")}
         ]
 
@@ -617,6 +552,9 @@ class JobPackRegistry:
         elif is_stale:
             eng_status = "blocked"
             eng_reason = "Work package revision is stale after scope change; issue a new immutable revision."
+        elif basis and (basis["request_status"] != "confirmed" or basis["order"]["moc"]["screening"] == "pending"):
+            eng_status = "pending_review"
+            eng_reason = "Confirm the request and reconcile the inspection method and change screening."
         elif tech_sub_blocked:
             eng_status = "blocked"
             eng_reason = "Pending technical metallurgy substitution requires Lead Inspection Engineer sign-off."
@@ -628,15 +566,23 @@ class JobPackRegistry:
         if missing_bom_items:
             mat_status = "unverified_missing_po"
             mat_reason = (
-                f"Required BOM item(s) {', '.join(missing_bom_items)} have no visible purchasing evidence as of "
-                f"{as_of_month}; cannot clear materials gate."
+                f"Purchasing evidence is incomplete at {as_of_month}. Materials review remains open."
             )
-        elif mat_slip_blocked:
+        elif basis and basis["unmet_quantity"]:
             mat_status = "blocked"
-            mat_reason = "Long-lead PO promised ETA slips past May 1, 2028 turnaround start window."
+            mat_reason = "Required spare is not staged. Compare the promised arrival with its step need date."
         elif tech_sub_blocked:
             mat_status = "blocked"
             mat_reason = "Material kitting held pending technical metallurgy substitution disposition."
+        elif mat_slip_blocked:
+            mat_status = "blocked"
+            mat_reason = "Promised delivery falls after the planned start. Check the required date."
+        elif any(p["feasibility_status"] in {"at_risk", "pending_technical_substitution"} for p in pkg_pos):
+            mat_status = "blocked"
+            mat_reason = "Purchasing flagged a supply risk or a pending substitution."
+        elif any(p["slips_past_tar_start"] is None for p in pkg_pos):
+            mat_status = "timing_unverified"
+            mat_reason = "Check the outage calendar and promise dates before reviewing material timing."
         elif mat_all_kitted:
             mat_status = "ready_for_signoff"
             mat_reason = "All required BOM items received on hand and kitted in warehouse/laydown."
@@ -707,7 +653,7 @@ class JobPackRegistry:
                 "disciplines": list(c["disciplines"]),
                 "allowed_actions": list(c["allowed_actions"]),
             }
-            for c in self._v2_loader.people.get("contractors", [])
+            for c in erp_snap["people"].get("contractors", [])
             if pkg["area"] in c.get("assigned_areas", [])
         ]
 
@@ -719,9 +665,11 @@ class JobPackRegistry:
             "sheet": pkg["sheet"],
             "title": pkg["title"],
             "standards": list(pkg["standards"]),
-            "required_item_codes": required_items,
-            "missing_bom_item_codes": missing_bom_items,
+            "required_item_codes": [code for code in required_items if code in covered_items],
+            "missing_bom_item_codes": [],
+            "missing_bom_count": len(missing_bom_items),
             "current_revision": current_rev,
+            "planning_basis": basis,
             "revision_history": visible_revs,
             "scope_edits": visible_edits,
             "materials": pkg_pos,
@@ -740,11 +688,11 @@ class JobPackRegistry:
         as_of_month: str = "T-0",
         scope_items: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        _, cutoff_dt = self._cutoff_for_month(as_of_month)
-        erp_snap = self.erp_client.get_materials_readiness(as_of_month=as_of_month)
+        _, cutoff_dt = self.erp_client.cutoff(as_of_month)
+        erp_snap = self._snapshot(as_of_month)
         items = scope_items or []
         with self._lock:
-            pkgs = self._ensure_exercise_packages(exercise_id, exercise_epoch, items)
+            pkgs = self._ensure_exercise_packages(exercise_id, exercise_epoch, items) if erp_snap["review_records"] else {}
             packages = [
                 self._build_package_view(
                     pkg,
@@ -765,9 +713,9 @@ class JobPackRegistry:
                 "Cold Eyes readiness is tracked across four independent named role gates; "
                 "this view intentionally omits any single collapsed green readiness score."
             ),
-            "erp_readiness": erp_snap,
-            "contractors": copy.deepcopy(self._v2_loader.people.get("contractors", [])),
-            "authorities": copy.deepcopy(self._v2_loader.people.get("authorities", [])),
+            "erp_readiness": {k: v for k, v in erp_snap.items() if k != "people"},
+            "contractors": copy.deepcopy(erp_snap["people"].get("contractors", [])),
+            "authorities": copy.deepcopy(erp_snap["people"].get("authorities", [])),
             "packages": packages,
         }
 
@@ -790,9 +738,9 @@ class JobPackRegistry:
             raise RevisionConflictError(
                 f"Stale exercise epoch {payload.expected_epoch}; active epoch is {exercise_epoch}"
             )
-        cutoff_ts, cutoff_dt = self._cutoff_for_month(as_of_month)
+        cutoff_ts, cutoff_dt = self.erp_client.cutoff(as_of_month)
         # Validate and fetch ERP snapshot BEFORE mutating or committing storage so failed reads never leave partial commits
-        erp_snap = self.erp_client.get_materials_readiness(as_of_month=as_of_month)
+        erp_snap = self._snapshot(as_of_month, write=True)
         items = scope_items or []
         with self._lock:
             pkgs = self._ensure_exercise_packages(exercise_id, exercise_epoch, items)
@@ -842,8 +790,8 @@ class JobPackRegistry:
             raise RevisionConflictError(
                 f"Stale exercise epoch {payload.expected_epoch}; active epoch is {exercise_epoch}"
             )
-        cutoff_ts, cutoff_dt = self._cutoff_for_month(as_of_month)
-        erp_snap = self.erp_client.get_materials_readiness(as_of_month=as_of_month)
+        cutoff_ts, cutoff_dt = self.erp_client.cutoff(as_of_month)
+        erp_snap = self._snapshot(as_of_month, write=True)
         items = scope_items or []
         with self._lock:
             pkgs = self._ensure_exercise_packages(exercise_id, exercise_epoch, items)
@@ -855,7 +803,7 @@ class JobPackRegistry:
                 prev["status"] = "superseded"
             next_num = len(pkg["revisions"]) + 1
             effective_items = items if items else self._pinned_rev1_scope_items
-            fp = self._compute_scope_fingerprint(pkg["equipment_tag"], pkg["scope_edit_seq"], effective_items)
+            fp = self._compute_scope_fingerprint(pkg["equipment_tag"], pkg["scope_edit_seq"], effective_items, erp_snap)
             prior_redlines = copy.deepcopy(pkg["revisions"][-1]["redlines"])
             if payload.redline_summary:
                 prior_redlines.append(
@@ -911,12 +859,12 @@ class JobPackRegistry:
             raise RevisionConflictError(
                 f"Stale exercise epoch {payload.expected_epoch}; active epoch is {exercise_epoch}"
             )
-        contractors = self._contractor_map()
+        erp_snap = self._snapshot(as_of_month, write=True)
+        contractors = {c["contractor_id"]: c for c in erp_snap["people"].get("contractors", [])}
         contractor = contractors.get(payload.contractor_id)
         if contractor is None:
             raise KeyError(f"Unknown EPG contractor_id: {payload.contractor_id}")
-        cutoff_ts, cutoff_dt = self._cutoff_for_month(as_of_month)
-        erp_snap = self.erp_client.get_materials_readiness(as_of_month=as_of_month)
+        cutoff_ts, cutoff_dt = self.erp_client.cutoff(as_of_month)
         items = scope_items or []
         with self._lock:
             pkgs = self._ensure_exercise_packages(exercise_id, exercise_epoch, items)
@@ -940,7 +888,7 @@ class JobPackRegistry:
                     f"{current_rev['revision_id']}. Refresh and review the latest revision."
                 )
             effective_items = items if items else self._pinned_rev1_scope_items
-            live_fp = self._compute_scope_fingerprint(pkg["equipment_tag"], pkg["scope_edit_seq"], effective_items)
+            live_fp = self._compute_scope_fingerprint(pkg["equipment_tag"], pkg["scope_edit_seq"], effective_items, erp_snap)
             if payload.action == "acknowledge_revision" and current_rev["scope_fingerprint"] != live_fp:
                 raise RevisionConflictError(
                     f"Cannot acknowledge stale revision {current_rev['revision_id']}; issue a refreshed revision first."

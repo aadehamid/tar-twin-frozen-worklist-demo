@@ -1,16 +1,11 @@
 """Slice A1: Live/projected OT & API RP 584 IOW drift monitor with strict cutoff invariance and HOIS-RP-103 NII flags."""
 from __future__ import annotations
 
-import copy
-from datetime import datetime, timezone
-from pathlib import Path
+from datetime import datetime
 from typing import Any
 
-import httpx
+from twin.observable import EvidenceUnavailable, ObservableClient, VALID_MONTH_LABELS, _parse_aware_utc
 
-from twin.contracts import ConnectorEnvelope, DataMode, UpstreamV2BundleLoader
-
-VALID_MONTH_LABELS: tuple[str, ...] = tuple(f"T-{m}" for m in range(12, -1, -1))
 _REQUIRED_STREAM_KEYS: frozenset[str] = frozenset(
     {
         "stream_id",
@@ -29,154 +24,12 @@ _REQUIRED_STREAM_KEYS: frozenset[str] = frozenset(
 )
 
 
-def _parse_aware_utc(raw: Any) -> datetime | None:
-    """Parse an ISO-8601 timestamp with an explicit timezone offset into UTC; return None if missing or naive."""
-    if not isinstance(raw, str):
-        return None
-    cleaned = raw.strip()
-    if not cleaned:
-        return None
-    if cleaned.endswith(("Z", "z")):
-        cleaned = cleaned[:-1] + "+00:00"
-    try:
-        dt = datetime.fromisoformat(cleaned)
-    except ValueError:
-        return None
-    if dt.tzinfo is None or dt.utcoffset() is None:
-        return None
-    return dt.astimezone(timezone.utc)
+def _is_stream(record: dict) -> bool:
+    return (_REQUIRED_STREAM_KEYS.issubset(record) and isinstance(record["points"], list)
+            and isinstance(record["limits"], dict))
 
 
-def _validate_scoped_stream_records(records: Any) -> list[dict[str, Any]] | None:
-    """Validate that scoped PPC observable records match the `Unit5AObservableReader` OT contract."""
-    if not isinstance(records, list) or not records:
-        return None
-    validated: list[dict[str, Any]] = []
-    for item in records:
-        if not isinstance(item, dict):
-            return None
-        if not _REQUIRED_STREAM_KEYS.issubset(item.keys()):
-            return None
-        if not isinstance(item.get("points"), list) or not isinstance(item.get("limits"), dict):
-            return None
-        validated.append(item)
-    return validated
-
-
-class OtHistorianClient:
-    """Dual-mode OT / IOW client reading live scoped PPC observable API or verified `unit5a-v2/ot/` projection."""
-
-    def __init__(
-        self,
-        *,
-        data_dir: Path,
-        live_ppc_url: str | None = None,
-        ppc_session_token: str | None = None,
-        ppc_role: str = "Planner",
-        observable_reader: Any | None = None,
-        http_timeout: float = 2.0,
-    ) -> None:
-        self.data_dir = Path(data_dir)
-        self.live_ppc_url = live_ppc_url.rstrip("/") if live_ppc_url else None
-        self.ppc_session_token = (ppc_session_token or "").strip() or None
-        self.ppc_role = (ppc_role or "Planner").strip()
-        self._observable_reader = observable_reader
-        self._http_timeout = http_timeout
-        self._v2_loader = UpstreamV2BundleLoader(self.data_dir / "upstream" / "unit5a-v2")
-
-    def _try_fetch_live_ot(self, cutoff_ts: str) -> tuple[list[dict[str, Any]] | None, str | None, str | None]:
-        """Attempt an authenticated scoped PPC observable read (`schema=historian, unit_id=5A, dataset=ot`).
-
-        Returns `(records, source_system, error_note)`. Never claims `ppc_live` without an authenticated,
-        schema/unit-validated response matching PPC `Unit5AObservableReader.query(...)`.
-        """
-        if self._observable_reader is not None:
-            if not self.ppc_session_token:
-                return (
-                    None,
-                    None,
-                    "Missing PPC_SESSION_TOKEN for authenticated observable reader; fell back to verified unit5a-v2 snapshot.",
-                )
-            try:
-                raw = self._observable_reader.query(
-                    session_token=self.ppc_session_token,
-                    requested_role=self.ppc_role,
-                    schema="historian",
-                    unit_id="5A",
-                    dataset="ot",
-                    as_of_utc=cutoff_ts,
-                )
-                validated = _validate_scoped_stream_records(raw)
-                if validated is None:
-                    return (
-                        None,
-                        None,
-                        "Authenticated PPC observable reader returned invalid OT records; fell back to unit5a-v2 snapshot.",
-                    )
-                return validated, "ppc_observable_reader_historian", None
-            except Exception as exc:
-                return (
-                    None,
-                    None,
-                    f"Authenticated PPC observable reader rejected/failed ({type(exc).__name__}); serving verified unit5a-v2 projection.",
-                )
-
-        if not self.live_ppc_url:
-            return None, None, None
-
-        if not self.ppc_session_token:
-            return (
-                None,
-                None,
-                "Missing PPC_SESSION_TOKEN for live PPC observable API; serving verified unit5a-v2 projection.",
-            )
-
-        try:
-            resp = httpx.get(
-                f"{self.live_ppc_url}/api/v1/observable/query",
-                headers={"Authorization": f"Bearer {self.ppc_session_token}"},
-                params={
-                    "schema": "historian",
-                    "unit_id": "5A",
-                    "dataset": "ot",
-                    "requested_role": self.ppc_role,
-                    "as_of_utc": cutoff_ts,
-                },
-                timeout=self._http_timeout,
-            )
-            resp.raise_for_status()
-            data = resp.json()
-            if isinstance(data, list):
-                validated = _validate_scoped_stream_records(data)
-            elif isinstance(data, dict):
-                if (
-                    data.get("schema") != "historian"
-                    or data.get("unit_id") != "5A"
-                    or data.get("dataset") != "ot"
-                ):
-                    return (
-                        None,
-                        None,
-                        "Live PPC observable envelope failed schema/unit/dataset validation; fell back to unit5a-v2 snapshot.",
-                    )
-                validated = _validate_scoped_stream_records(data.get("records"))
-            else:
-                validated = None
-
-            if validated is None:
-                return (
-                    None,
-                    None,
-                    "Live PPC observable endpoint returned malformed OT records; fell back to verified unit5a-v2 snapshot.",
-                )
-            return validated, "ppc_timescaledb_historian", None
-        except Exception as exc:
-            return (
-                None,
-                None,
-                f"Live PPC observable endpoint unavailable or unauthorized ({type(exc).__name__}); serving verified unit5a-v2 projection.",
-            )
-
+class OtHistorianClient(ObservableClient):
     def get_iow_drift(
         self,
         *,
@@ -184,38 +37,19 @@ class OtHistorianClient:
         equipment_tag: str | None = None,
     ) -> dict[str, Any]:
         """Return cutoff-invariant T-12..as_of_month OT streams, API RP 584 IOW bands, and HOIS-RP-103 NII flags."""
-        if as_of_month not in VALID_MONTH_LABELS:
-            raise ValueError(f"Invalid as_of_month {as_of_month!r}; expected one of {VALID_MONTH_LABELS}")
-
         projection_doc = self._v2_loader.ot
         timeline = projection_doc["timeline_months"]
-        cutoff_idx = VALID_MONTH_LABELS.index(as_of_month)
-        cutoff_ts = timeline[cutoff_idx]["timestamp_utc"]
-        cutoff_dt = _parse_aware_utc(cutoff_ts)
-        if cutoff_dt is None:
-            raise ValueError(f"Corrupt timeline cutoff timestamp: {cutoff_ts!r}")
+        cutoff_ts, cutoff_dt = self.cutoff(as_of_month)
+        def selected(stream: dict) -> bool:
+            if not _is_stream(stream):
+                raise EvidenceUnavailable("Invalid PPC telemetry")
+            return not equipment_tag or stream["equipment_tag"] == equipment_tag
 
-        projection_by_stream_id = {s["stream_id"]: s for s in projection_doc["asset_streams"]}
-        live_configured = bool(self.live_ppc_url or self._observable_reader is not None)
-        live_records, live_source_system, live_err = self._try_fetch_live_ot(cutoff_ts)
-        if live_records is not None:
-            raw_streams = live_records
-            actual_mode: DataMode = "ppc_live"
-            source_system = live_source_system or "ppc_timescaledb_historian"
-            live_status = "connected"
-        else:
-            raw_streams = projection_doc["asset_streams"]
-            actual_mode = "ppc_projection_v2"
-            source_system = "ppc_unit5a_v2_ot_projection"
-            live_status = "fallback_to_projection" if live_configured else "projection_configured"
-
+        raw_streams = self.rows("ot", as_of_month, include=selected)
         streams_out: list[dict[str, Any]] = []
         nii_candidates: list[dict[str, Any]] = []
 
         for stream in raw_streams:
-            if equipment_tag and stream["equipment_tag"] != equipment_tag:
-                continue
-
             # Parse BOTH observation and publication timestamps as timezone-aware UTC instants (INFO-001).
             # Reject any point with missing, naive, or unparseable timestamps and flag incomplete evidence.
             parsed_visible: list[tuple[datetime, dict[str, Any]]] = []
@@ -230,20 +64,16 @@ class OtHistorianClient:
                     invalid_ts_count += 1
                     continue
                 if obs_dt <= cutoff_dt and pub_dt <= cutoff_dt:
-                    parsed_visible.append((obs_dt, copy.deepcopy(pt)))
+                    parsed_visible.append((obs_dt, pt))
 
             parsed_visible.sort(key=lambda item: item[0])
             visible_points = [pt for _, pt in parsed_visible]
             publication_evidence_complete = invalid_ts_count == 0
 
             # Derive intrusive requirement fail-closed (True if absent on live record & unknown in projection)
-            proj_meta = projection_by_stream_id.get(stream["stream_id"], {})
-            if "intrusive_required_regardless_of_iow" in stream:
-                intrusive_req = bool(stream["intrusive_required_regardless_of_iow"])
-            elif "intrusive_required_regardless_of_iow" in proj_meta:
-                intrusive_req = bool(proj_meta["intrusive_required_regardless_of_iow"])
-            else:
-                intrusive_req = True
+            intrusive_req = stream.get("intrusive_required_regardless_of_iow") is not False
+            if self.live and "intrusive_required_regardless_of_iow" not in stream:
+                intrusive_req = stream.get("nii_eligible_as_of") is not True
 
             if not publication_evidence_complete:
                 cum_hours = sum(int(pt.get("monthly_excursion_hours", 0)) for pt in visible_points)
@@ -272,7 +102,7 @@ class OtHistorianClient:
                 "unit": stream["unit"],
                 "iow_tier": stream["iow_tier"],
                 "damage_mechanism": stream["damage_mechanism"],
-                "limits": copy.deepcopy(stream["limits"]),
+                "limits": stream["limits"],
                 "physics_source": stream["physics_source"],
                 "latest_value_as_of": latest_val,
                 "latest_iow_status_as_of": latest_status,
@@ -313,13 +143,6 @@ class OtHistorianClient:
                     }
                 )
 
-        envelope: ConnectorEnvelope = self._v2_loader.make_envelope(
-            source_system=source_system,
-            source_record_id=f"unit5a-iow-telemetry:{as_of_month}",
-            source_updated_at=cutoff_ts,
-            data_mode=actual_mode,
-        )
-
         critical_count = sum(1 for s in streams_out if s["latest_iow_status_as_of"] == "critical_exceedance")
         standard_count = sum(1 for s in streams_out if s["latest_iow_status_as_of"] == "standard_exceedance")
 
@@ -331,9 +154,7 @@ class OtHistorianClient:
             "timeline_months": [m["label"] for m in timeline],
             "advisory_role": "operating_context_only",
             "safety_boundary_note": projection_doc["safety_boundary_note"],
-            "live_source_status": live_status,
-            "live_source_error": live_err,
-            "envelope": envelope.model_dump(),
+            **self.provenance("ot", as_of_month),
             "summary": {
                 "stream_count": len(streams_out),
                 "critical_exceedance_count": critical_count,

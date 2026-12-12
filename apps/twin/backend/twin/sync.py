@@ -11,7 +11,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from twin.asset_context import SYNTHETIC_TEMPORARY_REPAIRS
+from twin.asset_context import list_temporary_repairs
+from twin.observable import EvidenceUnavailable, ObservableClient
 from twin.clients import CmmsClient, ImpactWebClient
 from twin.clusters import compute_clusters_and_duplicates, evaluate_cut_line
 from twin.matcher import ALLOWED_WORK_TYPE_LABELS, AiClientConfig, MatchingPipeline, ai_cache_stats
@@ -55,6 +56,7 @@ class SyncEngine:
     ):
         self.plant_store = plant_store
         self.scenario_dir = scenario_dir
+        self.ppc: ObservableClient | None = None
         self.impactweb_client = impactweb_client
         self.cmms_client = cmms_client
         self.ai_config = ai_config or AiClientConfig.from_env()
@@ -689,6 +691,12 @@ class SyncEngine:
         state = self._get_state(exercise_id)
         return [copy.deepcopy(v) for _, v in sorted(state.scope_items.items())]
 
+    def repair_obligations(self, month: str = "T-0") -> list[dict]:
+        if self.ppc is None:
+            self.ppc = ObservableClient(data_dir=self.scenario_dir.parent)
+        return list_temporary_repairs([], records=self.ppc.sections("erp", month)["review_records"],
+                                      equipment=self.plant_store.list_equipment())
+
     def get_exercise_epoch(self, exercise_id: str) -> int:
         """Return the authoritative exercise epoch without mutating cached sync state (wipe/reload belongs to sync_exercise)."""
         state = self._get_state(exercise_id)
@@ -1068,6 +1076,7 @@ class SyncEngine:
         force_exclude_ids: list[str] | None = None,
         equipment_adjacency: dict[str, dict[str, list[dict[str, str]]]] | None = None,
     ) -> dict[str, Any]:
+        obligations = self.repair_obligations()
         with self._locks[exercise_id]:
             state = self._get_state(exercise_id)
             clusters = self.clusters_and_duplicates(exercise_id)
@@ -1087,7 +1096,7 @@ class SyncEngine:
                 force_exclude_ids=force_exclude_ids,
                 equipment_adjacency=equipment_adjacency,
                 envelopes=self.plant_store.list_envelopes(),
-                temporary_repairs=SYNTHETIC_TEMPORARY_REPAIRS,
+                temporary_repairs=obligations,
                 lpo_usd_per_day=lpo_day,
             )
             if save_name:
@@ -1680,20 +1689,13 @@ class SyncEngine:
         ]
 
         # Enhancement #5: 2025 Phase 7 Lookback temporary repairs coverage
-        open_lookback_trs = [tr for tr in SYNTHETIC_TEMPORARY_REPAIRS if str(tr.get("status", "")).startswith("open")]
-        covered_tr_ids = {str(it["lookback_temp_repair_id"]) for it in active_items if it.get("lookback_temp_repair_id")}
-        active_tags_by_drv = {
-            str(it.get("resolved_tag") or (it.get("proposal") or {}).get("tag") or "")
-            for it in active_items
-            if it.get("driver") in {"inspection", "reliability", "regulatory"}
-        }
-        lookback_uncovered = [
-            tr["repair_id"]
-            for tr in open_lookback_trs
-            if tr["repair_id"] not in covered_tr_ids
-            and tr["tag"] not in active_tags_by_drv
-            and tr.get("parent_equipment", "") not in active_tags_by_drv
-        ]
+        try:
+            obligations = self.repair_obligations()
+        except EvidenceUnavailable:
+            obligations = None
+        open_lookback_trs = [tr for tr in (obligations or []) if not tr["closed"]]
+        active_request_ids = {it["request_id"] for it in active_items}
+        lookback_uncovered = [tr["repair_id"] for tr in open_lookback_trs if tr["request_id"] not in active_request_ids]
 
         # Enhancement #6: Pre-freeze Cold Eyes 5-gate readiness checklist + prior TAR-5A-2025 hours comparison
         online_active = [
@@ -1728,13 +1730,16 @@ class SyncEngine:
             },
             {
                 "id": "lookback_repairs_locked",
-                "label": "100% 2025 Phase 7 Lookback repairs locked",
-                "passed": len(lookback_uncovered) == 0,
-                "actual": f"{len(open_lookback_trs) - len(lookback_uncovered)}/{len(open_lookback_trs)} temporary repairs covered",
+                "label": "Open 2025 repairs have designated work in scope",
+                "passed": obligations is not None and not lookback_uncovered,
+                "actual": (
+                    "Register unavailable" if obligations is None
+                    else f"{len(open_lookback_trs) - len(lookback_uncovered)}/{len(open_lookback_trs)} temporary repairs covered"
+                ),
                 "detail": (
-                    "All open 2025 Lookback temporary repairs (including 510-P-0412 clamp and C-5101 tray clip) are locked in scope."
-                    if not lookback_uncovered
-                    else f"Uncovered temporary repairs: {', '.join(lookback_uncovered)}"
+                    "Check access to the repair register before review." if obligations is None
+                    else "Missing designated work for " + ", ".join(lookback_uncovered) if lookback_uncovered
+                    else "All open repairs have designated requests. Closure still needs inspection evidence."
                 ),
             },
             {

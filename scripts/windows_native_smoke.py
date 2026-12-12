@@ -4,7 +4,7 @@
 Boots IMPACT Web (SQLite) and the Digital Twin (in-memory plant store + built SPAs) on loopback
 with AUTH_MODE=local, DEMO_OPEN_ACCESS=true, and DECIDER_API_KEY="" (strictly offline rules-only),
 verifies frictionless guest exploration, protected TAR Controls, write-through default ON,
-bundle validation, synthetic P6/EPCC asset context, scripts/warmup_ai_cache.py, and (optionally)
+bundle validation, synthetic effort and cost asset context, scripts/warmup_ai_cache.py, and (optionally)
 an ephemeral Cloudflare Quick Tunnel via --cloudflared-bin.
 """
 
@@ -156,6 +156,16 @@ def _verify_cloudflared_quick_tunnel(cloudflared_bin: str, target_url: str, tmp_
                     cf_proc.kill()
 
 
+def check_exchanger_history(ctx: dict) -> None:
+    """PPC publishes the 2025 effort and cost. The current P6 plan cannot supply a prior duration."""
+    assert ctx["tag"] == "E-5101B" and ctx["p6_schedule_history"] is None
+    actual = ctx["prior_tar_history"][0]
+    cost = ctx["epcc_cost_history"]
+    assert actual["actual_id"] == cost["cost_code"] == "ACT-2025-04"
+    assert actual["estimated_hours"] == 320 and actual["actual_hours"] == cost["actual_hours"] == 590
+    assert cost["provenance"] == "SYNTHETIC" and cost["actual_cost_usd"] == 196000
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Cross-platform offline native smoke test for local laptop mode.")
     parser.add_argument(
@@ -273,7 +283,7 @@ def main() -> int:
                 s_ex, ex_raw = _http(f"{iw_base}/api/v1/exercises/EX-DEMO")
                 assert s_ex == 200 and json.loads(ex_raw)["twin_write_through"] is True
 
-                # 3. Twin offline sync, clusters, bundle validation, KPIs, and synthetic P6/EPCC context
+                # 3. Twin offline sync, clusters, bundle validation, KPIs, and synthetic effort and cost context
                 s_sync, _ = _http(f"{tw_base}/api/v1/sync?exercise_id=EX-DEMO", method="POST")
                 assert s_sync == 200, f"Twin sync failed: {s_sync}"
 
@@ -295,9 +305,8 @@ def main() -> int:
                 assert kpi_json["confirmed_shared_hours_saved"] == int(first_cl["shared_hours"])
 
                 s_ctx, ctx_raw = _http(f"{tw_base}/api/v1/plant/equipment/E-5101B/context?exercise_id=EX-DEMO")
-                ctx_json = json.loads(ctx_raw)
-                assert s_ctx == 200 and ctx_json["p6_schedule_history"]["provenance"] == "SYNTHETIC"
-                assert ctx_json["epcc_cost_history"]["provenance"] == "SYNTHETIC"
+                assert s_ctx == 200
+                check_exchanger_history(json.loads(ctx_raw))
 
                 # 3b. Verify Supporting Documents (18 Stage 1/2/3 docs), safe headers, P&ID SVG, and Unit 5A KPIs
                 s_docs, docs_raw = _http(f"{tw_base}/api/v1/documents")

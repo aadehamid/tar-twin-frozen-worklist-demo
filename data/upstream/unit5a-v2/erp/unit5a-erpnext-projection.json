@@ -1,5 +1,6 @@
 {
   "erp_system": "ERPNext v15.58.0",
+  "evidence_revision": "U5A-REVIEW-01",
   "historical_actuals_2025": [
     {
       "actual_cost_usd": 189000.0,
@@ -1054,6 +1055,888 @@
       "status_published_at_utc": "2028-03-20T00:00:00Z",
       "supplier": "Brazos Heat Transfer Fabrication (Synthetic)",
       "warehouse": "Laydown Yard 5A - REF-A"
+    }
+  ],
+  "review_records": [
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor"
+      ],
+      "amendments": [],
+      "authority": "TAR Manager",
+      "disposition_page": 2,
+      "effective_at_utc": "2025-05-15T14:00:00Z",
+      "entries": [
+        {
+          "affected_item": "510-P-0412",
+          "closed_by": null,
+          "closure_requirement": "Replace the thinned spool and record weld examination.",
+          "condition": "Transfer line clamp",
+          "disposition_id": null,
+          "equipment_tag": "E-5101C",
+          "installed_date": null,
+          "page": 1,
+          "repair_id": "TR-510-01",
+          "request_id": "WR-5A-0157"
+        },
+        {
+          "affected_item": "E-5101B",
+          "closed_by": null,
+          "closure_requirement": "Record permanent flange restoration and test evidence.",
+          "condition": "Shell inlet injection clamp",
+          "disposition_id": null,
+          "equipment_tag": "E-5101B",
+          "installed_date": null,
+          "page": 1,
+          "repair_id": "TR-510-02",
+          "request_id": "WR-5A-0147"
+        },
+        {
+          "affected_item": "E-5104",
+          "closed_by": null,
+          "closure_requirement": "Replace plugged tubes and document the pressure test.",
+          "condition": "16 temporary tube plugs",
+          "disposition_id": null,
+          "equipment_tag": "E-5104",
+          "installed_date": null,
+          "page": 1,
+          "repair_id": "TR-510-03",
+          "request_id": "WR-5A-0016"
+        },
+        {
+          "affected_item": "H-5101",
+          "closed_by": null,
+          "closure_requirement": "Record the permanent refractory rebuild.",
+          "condition": "North convection patch",
+          "disposition_id": null,
+          "equipment_tag": "H-5101",
+          "installed_date": null,
+          "page": 2,
+          "repair_id": "TR-510-04",
+          "request_id": "WR-5A-0160"
+        },
+        {
+          "affected_item": "C-5101",
+          "closed_by": null,
+          "closure_requirement": "Document tray clip replacement and permanent repair.",
+          "condition": "Tray clip and weld box clamp",
+          "disposition_id": null,
+          "equipment_tag": "C-5101",
+          "installed_date": null,
+          "page": 2,
+          "repair_id": "TR-510-05",
+          "request_id": "WR-5A-0053"
+        },
+        {
+          "affected_item": "D-5102",
+          "closed_by": null,
+          "closure_requirement": "Document the engineered permanent repair.",
+          "condition": "Boot drain composite wrap",
+          "disposition_id": null,
+          "equipment_tag": "D-5102",
+          "installed_date": null,
+          "page": 2,
+          "repair_id": "TR-510-06",
+          "request_id": "WR-5A-0058"
+        },
+        {
+          "affected_item": "K-5101",
+          "closed_by": null,
+          "closure_requirement": "Record permanent restoration at overhaul.",
+          "condition": "Suction drain clamp",
+          "disposition_id": null,
+          "equipment_tag": "K-5101",
+          "installed_date": null,
+          "page": 2,
+          "repair_id": "TR-510-07",
+          "request_id": "WR-5A-0077"
+        },
+        {
+          "affected_item": "A-5101",
+          "closed_by": null,
+          "closure_requirement": "Record permanent header seal repair.",
+          "condition": "Bay 2 header seal injection",
+          "disposition_id": null,
+          "equipment_tag": "A-5101",
+          "installed_date": null,
+          "page": 2,
+          "repair_id": "TR-510-08",
+          "request_id": "WR-5A-0036"
+        }
+      ],
+      "event_id": "TAR-5A-2028",
+      "kind": "repairs",
+      "owner_role": "TAR Manager",
+      "prior_event_id": "TAR-5A-2025",
+      "provenance": "SYNTHETIC",
+      "published_at_utc": "2025-05-15T15:00:00Z",
+      "record_id": "REG-5A-2025-TR",
+      "revision": 1,
+      "source_id": "DOC-PDF-04",
+      "technical_custodian": "Lead Inspection Engineer"
+    },
+    {
+      "actual_freeze_utc": null,
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor"
+      ],
+      "calendar_id": "CAL-5A-24X7",
+      "effective_at_utc": "2027-04-01T00:00:00Z",
+      "event_id": "TAR-5A-2028",
+      "freeze_target_utc": "2028-03-15T23:59:59Z",
+      "kind": "calendar",
+      "owner_role": "Lead Scheduler",
+      "provenance": "SYNTHETIC",
+      "published_at_utc": "2027-04-01T00:00:00Z",
+      "record_id": "CAL-5A-2028-REV1",
+      "revision": 1,
+      "supersedes": {
+        "freeze_target": "2027-10-01",
+        "planned_start": "2028-10-01"
+      },
+      "timezone": "UTC",
+      "window_end_utc": "2028-05-29T06:00:00Z",
+      "window_start_utc": "2028-05-01T06:00:00Z"
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor"
+      ],
+      "authority": "planning_only",
+      "basis": "Test direct hours and one charge per active setup against each craft limit. The separate $22 million budget can pass while crafts exceed their limits.",
+      "budget_usd": 22000000,
+      "calendar_id": "CAL-5A-24X7",
+      "capacity_basis": "workshop_stress_test",
+      "crafts": [
+        {
+          "craft": "boilermaker",
+          "daily_trade": "boilermaker",
+          "event_hours": 14000,
+          "rate_usd_h": 235
+        },
+        {
+          "craft": "pipefitter",
+          "daily_trade": "pipefitter",
+          "event_hours": 12000,
+          "rate_usd_h": 225
+        },
+        {
+          "craft": "scaffolder",
+          "daily_trade": "scaffolder",
+          "event_hours": 6500,
+          "rate_usd_h": 195
+        },
+        {
+          "craft": "millwright",
+          "daily_trade": "millwright",
+          "event_hours": 4500,
+          "rate_usd_h": 245
+        },
+        {
+          "craft": "instrument_tech",
+          "daily_trade": "e_and_i",
+          "event_hours": 4000,
+          "rate_usd_h": 240
+        },
+        {
+          "craft": "inspector_nde",
+          "daily_trade": "inspector",
+          "event_hours": 3500,
+          "rate_usd_h": 260
+        },
+        {
+          "craft": "crane_rigging",
+          "daily_trade": null,
+          "event_hours": 2500,
+          "rate_usd_h": 275
+        },
+        {
+          "craft": "catalyst_specialist",
+          "daily_trade": null,
+          "event_hours": 3000,
+          "rate_usd_h": 295
+        }
+      ],
+      "crew_commitments": null,
+      "currency": "USD",
+      "daily_trade_basis": "Related trade only. No conversion to productive availability.",
+      "effective_at_utc": "2027-04-01T00:00:00Z",
+      "event_id": "TAR-5A-2028",
+      "financial_approval": null,
+      "kind": "estimate_basis",
+      "owner_role": "TAR Manager",
+      "productive_hours_per_person": null,
+      "provenance": "SYNTHETIC",
+      "published_at_utc": "2027-04-01T00:00:00Z",
+      "record_id": "EST-5A-2028-01",
+      "revision": 1,
+      "source": "Unit 5A original frozen work list exercise"
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor"
+      ],
+      "decision": null,
+      "effective_at_utc": "2027-09-17T15:30:00Z",
+      "equipment_tag": "E-5101C",
+      "event_id": "TAR-5A-2028",
+      "kind": "challenge",
+      "owner_role": "TAR Manager",
+      "page": 3,
+      "provenance": "SYNTHETIC",
+      "published_at_utc": "2027-09-17T16:30:00Z",
+      "reason": "Discretionary scope with high inspection risk and a reliability driver",
+      "record_id": "DRB-5A-0171",
+      "request_id": "WR-5A-0171",
+      "required_review": "Explicit decision by the decision review board",
+      "revision": 1,
+      "source_id": "DOC-PDF-02",
+      "valid_until_utc": "2028-05-01T06:00:00Z"
+    },
+    {
+      "allocations": [
+        {
+          "cost_usd": 282750,
+          "equipment_tags": [
+            "R-5101",
+            "R-5102"
+          ],
+          "hours": 1450,
+          "id": "CL-SCAF-01",
+          "kind": "scaffold",
+          "name": "Reactor top heads",
+          "page": 2,
+          "rate_usd_h": 195
+        },
+        {
+          "cost_usd": 218400,
+          "equipment_tags": [
+            "C-5101",
+            "E-5103"
+          ],
+          "hours": 1120,
+          "id": "CL-SCAF-02",
+          "kind": "scaffold",
+          "name": "Stripper upper manways",
+          "page": 2,
+          "rate_usd_h": 195
+        },
+        {
+          "cost_usd": 191100,
+          "equipment_tags": [
+            "A-5101"
+          ],
+          "hours": 980,
+          "id": "CL-SCAF-03",
+          "kind": "scaffold",
+          "name": "Air cooler header boxes",
+          "page": 2,
+          "rate_usd_h": 195
+        },
+        {
+          "cost_usd": 245700,
+          "equipment_tags": [
+            "E-5101A",
+            "E-5101B",
+            "E-5101C"
+          ],
+          "hours": 1260,
+          "id": "CL-SCAF-04",
+          "kind": "scaffold",
+          "name": "Feed/effluent exchanger bank",
+          "page": 2,
+          "rate_usd_h": 195
+        },
+        {
+          "cost_usd": 173550,
+          "equipment_tags": [
+            "H-5101"
+          ],
+          "hours": 890,
+          "id": "CL-SCAF-05",
+          "kind": "scaffold",
+          "name": "Charge heater convection deck",
+          "page": 2,
+          "rate_usd_h": 195
+        },
+        {
+          "cost_usd": 144300,
+          "equipment_tags": [
+            "D-5102",
+            "D-5103"
+          ],
+          "hours": 740,
+          "id": "CL-SCAF-06",
+          "kind": "scaffold",
+          "name": "Separator platforms",
+          "page": 2,
+          "rate_usd_h": 195
+        },
+        {
+          "cost_usd": 132600,
+          "equipment_tags": [
+            "C-5102",
+            "D-5104"
+          ],
+          "hours": 680,
+          "id": "CL-SCAF-07",
+          "kind": "scaffold",
+          "name": "Amine scrubber manways",
+          "page": 2,
+          "rate_usd_h": 195
+        },
+        {
+          "cost_usd": 445500,
+          "equipment_tags": [
+            "E-5101A",
+            "E-5101B",
+            "E-5101C",
+            "E-5102",
+            "E-5104"
+          ],
+          "hours": 1620,
+          "id": "CL-ACC-01",
+          "kind": "access",
+          "name": "Exchanger crane pad",
+          "page": 3,
+          "rate_usd_h": 275
+        },
+        {
+          "cost_usd": 379500,
+          "equipment_tags": [
+            "R-5101",
+            "R-5102"
+          ],
+          "hours": 1380,
+          "id": "CL-ACC-02",
+          "kind": "access",
+          "name": "Reactor catalyst crane and hopper",
+          "page": 3,
+          "rate_usd_h": 275
+        },
+        {
+          "cost_usd": 258500,
+          "equipment_tags": [
+            "K-5101",
+            "KT-5101",
+            "K-5102A",
+            "K-5102B"
+          ],
+          "hours": 940,
+          "id": "CL-ACC-03",
+          "kind": "access",
+          "name": "Compressor overhead rigging",
+          "page": 3,
+          "rate_usd_h": 275
+        },
+        {
+          "boundary_valves": 14,
+          "cost_usd": 129600,
+          "equipment_tags": [
+            "D-5101",
+            "FL-5101A",
+            "FL-5101B",
+            "P-5101A",
+            "P-5101B"
+          ],
+          "hours": 576,
+          "id": "ENV-510-01",
+          "kind": "isolation",
+          "name": "Feed",
+          "page": 2,
+          "rate_usd_h": 225
+        },
+        {
+          "boundary_valves": 38,
+          "cost_usd": 348300,
+          "equipment_tags": [
+            "A-5101",
+            "D-5102",
+            "E-5101A",
+            "E-5101B",
+            "E-5101C",
+            "E-5102",
+            "H-5101",
+            "P-5101A",
+            "P-5101B",
+            "R-5101",
+            "R-5102"
+          ],
+          "hours": 1548,
+          "id": "ENV-510-02",
+          "kind": "isolation",
+          "name": "HP reaction loop",
+          "page": 2,
+          "rate_usd_h": 225
+        },
+        {
+          "boundary_valves": 16,
+          "cost_usd": 145800,
+          "equipment_tags": [
+            "C-5102",
+            "D-5104",
+            "K-5101"
+          ],
+          "hours": 648,
+          "id": "ENV-510-03",
+          "kind": "isolation",
+          "name": "Recycle gas",
+          "page": 2,
+          "rate_usd_h": 225
+        },
+        {
+          "boundary_valves": 12,
+          "cost_usd": 113400,
+          "equipment_tags": [
+            "D-5106",
+            "K-5102A",
+            "K-5102B"
+          ],
+          "hours": 504,
+          "id": "ENV-510-04",
+          "kind": "isolation",
+          "name": "Makeup gas",
+          "page": 3,
+          "rate_usd_h": 225
+        },
+        {
+          "boundary_valves": 10,
+          "cost_usd": 97200,
+          "equipment_tags": [
+            "D-5103",
+            "P-5104A",
+            "P-5104B"
+          ],
+          "hours": 432,
+          "id": "ENV-510-05",
+          "kind": "isolation",
+          "name": "LP separation",
+          "page": 3,
+          "rate_usd_h": 225
+        },
+        {
+          "boundary_valves": 22,
+          "cost_usd": 210600,
+          "equipment_tags": [
+            "C-5101",
+            "D-5105",
+            "E-5103",
+            "E-5104",
+            "P-5102A",
+            "P-5102B",
+            "P-5103A",
+            "P-5103B"
+          ],
+          "hours": 936,
+          "id": "ENV-510-06",
+          "kind": "isolation",
+          "name": "Stripper",
+          "page": 3,
+          "rate_usd_h": 225
+        }
+      ],
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor"
+      ],
+      "basis": "Shared planning allocation per setup",
+      "duplicates": [
+        {
+          "decision": null,
+          "equipment_tag": "A-5101",
+          "id": "DUP-01",
+          "page": 2,
+          "request_ids": [
+            "WR-5A-0034",
+            "WR-5A-0035"
+          ]
+        },
+        {
+          "decision": null,
+          "equipment_tag": "C-5101",
+          "id": "DUP-02",
+          "page": 2,
+          "request_ids": [
+            "WR-5A-0053",
+            "WR-5A-0054"
+          ]
+        },
+        {
+          "decision": null,
+          "equipment_tag": "C-5102",
+          "id": "DUP-03",
+          "page": 2,
+          "request_ids": [
+            "WR-5A-0056",
+            "WR-5A-0057"
+          ]
+        },
+        {
+          "decision": null,
+          "equipment_tag": "D-5102",
+          "id": "DUP-04",
+          "page": 2,
+          "request_ids": [
+            "WR-5A-0058",
+            "WR-5A-0059"
+          ]
+        },
+        {
+          "decision": null,
+          "equipment_tag": "E-5101B",
+          "id": "DUP-05",
+          "page": 2,
+          "request_ids": [
+            "WR-5A-0015",
+            "WR-5A-0021"
+          ]
+        },
+        {
+          "decision": null,
+          "equipment_tag": "E-5102",
+          "id": "DUP-06",
+          "page": 2,
+          "request_ids": [
+            "WR-5A-0018",
+            "WR-5A-0027"
+          ]
+        },
+        {
+          "decision": null,
+          "equipment_tag": "E-5103",
+          "id": "DUP-07",
+          "page": 2,
+          "request_ids": [
+            "WR-5A-0019",
+            "WR-5A-0028"
+          ]
+        },
+        {
+          "decision": null,
+          "equipment_tag": "E-5104",
+          "id": "DUP-08",
+          "page": 2,
+          "request_ids": [
+            "WR-5A-0016",
+            "WR-5A-0020"
+          ]
+        },
+        {
+          "decision": null,
+          "equipment_tag": "H-5101",
+          "id": "DUP-09",
+          "page": 2,
+          "request_ids": [
+            "WR-5A-0042",
+            "WR-5A-0043"
+          ]
+        }
+      ],
+      "effective_at_utc": "2027-11-05T18:00:00Z",
+      "event_id": "TAR-5A-2028",
+      "kind": "board",
+      "owner_role": "TAR Manager",
+      "provenance": "SYNTHETIC",
+      "published_at_utc": "2027-11-05T19:00:00Z",
+      "record_id": "DRB-5A-2027-11",
+      "revision": 1,
+      "source_id": "DOC-PDF-05",
+      "worked_example": {
+        "direct_cost_usd": 32900,
+        "direct_hours": 140,
+        "page": 4,
+        "reference": "CR-5A-LIVE-N3",
+        "shared_hours": 420,
+        "status": "illustration_only"
+      }
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor"
+      ],
+      "approval_role": "TAR Manager",
+      "approval_scope": "Prepare this revision and plan spare availability only.",
+      "approved_at_utc": "2028-02-01T00:00:00Z",
+      "approved_by": "Elena Vance (Synthetic)",
+      "drawing": {
+        "revision": "1",
+        "sheet": "510-PID-002"
+      },
+      "effective_at_utc": "2028-02-01T00:00:00Z",
+      "equipment_tag": "E-5101B",
+      "event_id": "TAR-5A-2028",
+      "finding": {
+        "actual_id": "ACT-2025-04",
+        "adopted_in": "WP-5A-E5101B-REV1",
+        "change": "Add tube and baffle condition to the inspection hold point.",
+        "comparable_outcome_id": null,
+        "decision": "adopted",
+        "decision_role": "Lead Inspection Engineer",
+        "step_id": "S20"
+      },
+      "functional_location": "REFA-U5A-510-C-E-5101B",
+      "kind": "work_order",
+      "moc": {
+        "decision_id": null,
+        "owner_role": "Process Safety Lead",
+        "screening": "pending"
+      },
+      "owner_role": "Lead Inspection Engineer",
+      "previous_pack_id": "WP-5A-E5101B-2025",
+      "procedure": {
+        "id": "PPC-5A-EX-014",
+        "revision": "2",
+        "title": "Exchanger inspection and restoration review"
+      },
+      "provenance": "SYNTHETIC",
+      "published_at_utc": "2028-02-01T00:00:00Z",
+      "record_id": "WO-5A-2028-0147",
+      "relationship": "pending_planner_confirmation",
+      "release_authority": null,
+      "repair_id": "TR-510-02",
+      "request_ids": [
+        "WR-5A-0147"
+      ],
+      "revision": 1,
+      "revision_id": "WP-5A-E5101B-REV1",
+      "spare_requirement": {
+        "id": "RSV-5A-0147-01",
+        "installation_disposition_id": null,
+        "item_code": "REFA-U5A-MAT-002",
+        "reason": "Have a spare available for reinstatement if inspection finds tube damage. Installation requires a separate inspection disposition and scope approval.",
+        "step_id": "S30",
+        "use": "availability_only"
+      },
+      "status": "approved_for_planning",
+      "steps": [
+        {
+          "basis": [
+            "drawing",
+            "repair"
+          ],
+          "evidence": "Confirmed tag, approved work boundary, isolation and access review",
+          "hold": true,
+          "owner_role": "Area Operations Authority",
+          "step_id": "S10",
+          "title": "Reconcile the shell inlet repair with the bundle scope"
+        },
+        {
+          "basis": [
+            "drawing",
+            "procedure",
+            "finding"
+          ],
+          "evidence": "Inspection report and signed disposition of findings",
+          "hold": true,
+          "owner_role": "Lead Inspection Engineer",
+          "step_id": "S20",
+          "title": "Review tube and baffle corrosion before reinstatement"
+        },
+        {
+          "basis": [
+            "drawing",
+            "procedure",
+            "repair"
+          ],
+          "evidence": "Flange restoration, test record and repair closure reference",
+          "hold": true,
+          "owner_role": "Lead Inspection Engineer",
+          "step_id": "S30",
+          "title": "Check permanent restoration of the shell inlet"
+        }
+      ]
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor"
+      ],
+      "baseline_id": "BL-TAR-5A-2028-REV1",
+      "effective_at_utc": "2028-03-15T00:00:00Z",
+      "event_id": "TAR-5A-2028",
+      "kind": "assignments",
+      "links": [
+        {
+          "activity_id": "ACT-5A-130",
+          "purpose": "Bundle pull",
+          "step_id": "S10"
+        },
+        {
+          "activity_id": "ACT-5A-140",
+          "method_review": {
+            "issue": "Reconcile the request for eddy current testing with the IRIS and weld overlay activity. No overlay is authorized.",
+            "owner_role": "Lead Inspection Engineer",
+            "status": "unresolved"
+          },
+          "purpose": "Inspection and disposition",
+          "step_id": "S20"
+        },
+        {
+          "activity_id": "ACT-5A-160",
+          "purpose": "Reinstatement",
+          "step_id": "S30"
+        }
+      ],
+      "order_id": "WO-5A-2028-0147",
+      "owner_role": "Lead Scheduler",
+      "provenance": "SYNTHETIC",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "record_id": "LINK-5A-0147-01",
+      "revision": 1,
+      "revision_id": "WP-5A-E5101B-REV1"
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor"
+      ],
+      "effective_at_utc": "2028-03-20T00:00:00Z",
+      "event_id": "TAR-5A-2028",
+      "kind": "materials",
+      "lines": [
+        {
+          "basis_id": "RSV-5A-0147-01",
+          "item_code": "REFA-U5A-MAT-002",
+          "location": "Laydown Yard 5A - REF-A",
+          "name": "E-5101B Alloy 825 Replacement Tube Bundle",
+          "need_at_utc": "2028-05-17T06:00:00Z",
+          "po_number": "PO-REF-A-2027-0104",
+          "promise_at_utc": "2028-05-14T00:00:00Z",
+          "quantity": 1,
+          "received_qty": 0,
+          "required": true,
+          "reserved_qty": 0,
+          "source": "purchase_order",
+          "staged_qty": 0,
+          "step_id": "S30",
+          "substitution_approval": null,
+          "unit": "ea"
+        },
+        {
+          "basis_id": null,
+          "item_code": "REFA-U5A-MAT-012",
+          "location": "Laydown Yard 5A - REF-A",
+          "name": "If-Found Weld-Overlay & Alloy Patch Kit (H-5101/E-5101B)",
+          "need_at_utc": "2028-05-10T18:00:00Z",
+          "po_number": "PO-REF-A-2028-0149",
+          "promise_at_utc": "2028-03-17T00:00:00Z",
+          "quantity": 1,
+          "received_qty": 1,
+          "required": false,
+          "reserved_qty": 1,
+          "source": "purchase_order",
+          "staged_qty": 1,
+          "step_id": "S20",
+          "substitution_approval": null,
+          "unit": "kit"
+        }
+      ],
+      "order_id": "WO-5A-2028-0147",
+      "owner_role": "Materials & Logistics Lead",
+      "provenance": "SYNTHETIC",
+      "published_at_utc": "2028-03-20T00:00:00Z",
+      "record_id": "KIT-5A-0147-01",
+      "revision": 1,
+      "revision_id": "WP-5A-E5101B-REV1"
+    },
+    {
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor"
+      ],
+      "effective_at_utc": "2028-03-20T00:00:00Z",
+      "event_id": "TAR-5A-2028",
+      "kind": "drills",
+      "owner_role": "TAR Manager",
+      "provenance": "SYNTHETIC",
+      "published_at_utc": "2028-03-20T00:00:00Z",
+      "record_id": "EX-5A-PLANNING-01",
+      "revision": 1,
+      "scope": "separate_exercise",
+      "setup": {
+        "basis": "One independent eight-hour survey platform setup for a three-person scaffold crew",
+        "cost_usd": 4680,
+        "hours": 24,
+        "id": "EX-5A-ACCESS-01",
+        "name": "Optional exchanger bay survey access",
+        "rate_usd_h": 195,
+        "users": [
+          {
+            "equipment_tag": "E-5101A",
+            "id": "EX-5A-JOB-1",
+            "mandatory": false
+          },
+          {
+            "equipment_tag": "E-5101C",
+            "id": "EX-5A-JOB-2",
+            "mandatory": false
+          }
+        ]
+      },
+      "tag_cases": [
+        {
+          "area": "510-C",
+          "equipment_text": "Feed/effluent exchanger bank",
+          "id": "EX-5A-TAG-1",
+          "title": "Check tubes"
+        },
+        {
+          "area": "510-C",
+          "equipment_text": "Middle shell of the feed/effluent bank",
+          "id": "EX-5A-TAG-2",
+          "title": "Check tubes"
+        },
+        {
+          "area": "510-C",
+          "equipment_text": "E-4101B",
+          "id": "EX-5A-TAG-3",
+          "title": "Check tubes"
+        },
+        {
+          "area": "510-C",
+          "equipment_text": "E-5099",
+          "id": "EX-5A-TAG-4",
+          "title": "Check tubes"
+        },
+        {
+          "area": "510-C",
+          "equipment_text": "E-5101C, middle shell",
+          "id": "EX-5A-TAG-5",
+          "title": "Check tubes"
+        }
+      ]
     }
   ],
   "schema_version": "2.0.0",

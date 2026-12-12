@@ -52,6 +52,11 @@ _ACCESS_CLASS_RIGGING_HRS: dict[str, int] = {
 _ACCESS_DEFAULT_RIGGING_HRS: int = 200
 
 
+def in_scope(item: dict[str, Any]) -> bool:
+    """Deferred requests still count toward a preview until the planner takes them out."""
+    return item.get("status") not in {"deleted", "rejected", "screened_out"}
+
+
 def scaffold_shared_hours(
     tags: list[str],
     pos_by_tag: dict[str, dict[str, Any]],
@@ -145,7 +150,7 @@ def compute_clusters_and_duplicates(
     coordinates (plot-plan.json), equipment master classes (equipment-master.json), and live active
     scope items rather than reading clusters-and-duplicates.json at runtime.
     """
-    active_items = [it for it in scope_items if it.get("status") not in {"deleted", "rejected", "screened_out"}]
+    active_items = [it for it in scope_items if in_scope(it)]
 
     # Load physical plant basis files (never clusters-and-duplicates.json)
     envelopes_doc = json.loads((scenario_dir / "isolation-envelopes.json").read_text(encoding="utf-8"))
@@ -401,7 +406,7 @@ def evaluate_cut_line(
     f_inc = set(force_include_ids or [])
     f_exc = set(force_exclude_ids or [])
 
-    active = [it for it in scope_items if it.get("status") not in {"deleted", "rejected", "screened_out"}]
+    active = [it for it in scope_items if in_scope(it)]
     by_id = {it["request_id"]: it for it in active}
 
     all_clusters = (
@@ -718,54 +723,15 @@ def evaluate_cut_line(
             )
 
     # 2025 Phase 7 Lookback temporary repair expiry lock warnings (Enhancement #5)
-    open_tr_by_id: dict[str, dict[str, Any]] = {}
-    open_tr_by_tag: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for tr in temporary_repairs or []:
-        st = str(tr.get("status", ""))
-        if st.startswith("open"):
-            tr_id_key = str(tr.get("repair_id") or tr.get("id") or "")
-            if tr_id_key:
-                open_tr_by_id[tr_id_key] = tr
-            open_tr_by_tag[str(tr["tag"])].append(tr)
-            if tr.get("parent_equipment") and tr["parent_equipment"] != tr["tag"]:
-                open_tr_by_tag[str(tr["parent_equipment"])].append(tr)
-
     lookback_expiry_warnings: list[dict[str, Any]] = []
-    for rid in below_ids:
-        it = by_id[rid]
-        tag = str(it.get("resolved_tag") or (it.get("proposal") or {}).get("tag") or "")
-        tr_id = it.get("lookback_temp_repair_id")
-        matched_tr = open_tr_by_id.get(str(tr_id)) if tr_id else None
-        if matched_tr is None and tag and tag in open_tr_by_tag and it.get("driver") in {"inspection", "reliability", "regulatory"}:
-            cand_tr = open_tr_by_tag[tag][0]
-            cand_tr_id = str(cand_tr.get("repair_id") or cand_tr.get("id") or "")
-            covered_above = any(
-                (by_id[arid].get("lookback_temp_repair_id") == cand_tr_id)
-                or (
-                    (by_id[arid].get("resolved_tag") or (by_id[arid].get("proposal") or {}).get("tag")) == tag
-                    and by_id[arid].get("driver") in {"inspection", "reliability", "regulatory"}
-                )
-                for arid in above_ids
-            )
-            if not covered_above:
-                matched_tr = cand_tr
-        if matched_tr is not None:
-            m_tr_id = str(matched_tr.get("repair_id") or matched_tr.get("id") or "")
-            m_exp = str(matched_tr.get("expiry_target") or matched_tr.get("expiry") or "TAR-5A-2028")
-            lookback_expiry_warnings.append(
-                {
-                    "request_id": rid,
-                    "tag": tag or str(matched_tr.get("tag", "")),
-                    "temp_repair_id": m_tr_id,
-                    "repair_type": str(matched_tr.get("repair_type", "")),
-                    "expiry": m_exp,
-                    "message": (
-                        f"Cutting {rid} on {tag or matched_tr['tag']} leaves 2025 Phase 7 Lookback temporary repair "
-                        f"{m_tr_id} ({matched_tr.get('repair_type', '')}) unresolved past its "
-                        f"{m_exp} expiry lock."
-                    ),
-                }
-            )
+    for tr in temporary_repairs or []:
+        rid = tr.get("request_id")
+        if tr.get("status", "").startswith("open") and rid not in above_ids:
+            lookback_expiry_warnings.append({
+                "request_id": rid, "tag": tr["tag"], "temp_repair_id": tr["repair_id"],
+                "repair_type": tr["repair_type"], "expiry": tr["expiry_target"],
+                "message": f"{rid} is outside this selection. Confirm which request will carry {tr['repair_id']}.",
+            })
 
     # Per-item direct vs shared setup breakdown (ordered by cut-line rank)
     item_breakdowns: list[dict[str, Any]] = []

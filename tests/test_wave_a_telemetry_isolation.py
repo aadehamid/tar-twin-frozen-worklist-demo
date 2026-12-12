@@ -6,12 +6,14 @@ import sys
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TWIN_BACKEND = REPO_ROOT / "apps" / "twin" / "backend"
 if str(TWIN_BACKEND) not in sys.path:
     sys.path.insert(0, str(TWIN_BACKEND))
 
+from twin.observable import EvidenceUnavailable
 from twin.app import create_app as create_twin_app  # noqa: E402
 from twin.isolation_engineering import verify_positive_isolation  # noqa: E402
 from twin.telemetry_iow import OtHistorianClient  # noqa: E402
@@ -61,16 +63,15 @@ def test_slice_a1_telemetry_iow_t0_and_strict_cutoff_invariance():
 
 
 def test_slice_a1_unreachable_live_url_never_labels_snapshot_as_live_and_delayed_publication_filtered():
-    # 1) Unreachable live URL must fall back to ppc_projection_v2 with explicit fallback status
+    # 1) Missing credentials cannot expose the offline projection.
     cli = OtHistorianClient(
         data_dir=REPO_ROOT / "data",
         live_ppc_url="http://127.0.0.1:1",
         http_timeout=0.2,
     )
-    res = cli.get_iow_drift(as_of_month="T-0", equipment_tag="R-5102")
-    assert res["envelope"]["data_mode"] == "ppc_projection_v2"
-    assert res["live_source_status"] == "fallback_to_projection"
-    assert res["live_source_error"] is not None
+    with pytest.raises(EvidenceUnavailable):
+        cli.get_iow_drift(as_of_month="T-0", equipment_tag="R-5102")
+    cli = OtHistorianClient(data_dir=REPO_ROOT / "data")
 
     # 2) Delayed publication: a T-12 point published at T-0 must NOT appear in a T-12 replay
     mutated_ot = copy.deepcopy(cli._v2_loader.ot)
@@ -262,10 +263,8 @@ def test_slice_a1_authenticated_ppc_contract_and_strict_utc_timestamp_filtering(
         ppc_role="Planner",
         observable_reader=reader_denied,
     )
-    denied_res = denied_cli.get_iow_drift(as_of_month="T-0", equipment_tag="R-5102")
-    assert denied_res["envelope"]["data_mode"] == "ppc_projection_v2"
-    assert denied_res["live_source_status"] == "fallback_to_projection"
-    assert denied_res["live_source_error"] is not None
+    with pytest.raises(EvidenceUnavailable):
+        denied_cli.get_iow_drift(as_of_month="T-0", equipment_tag="R-5102")
 
     # 2) HTTP scoped observable endpoint with Bearer token + schema/unit/dataset validation
     captured_req: dict = {}
@@ -313,11 +312,10 @@ def test_slice_a1_authenticated_ppc_contract_and_strict_utc_timestamp_filtering(
     assert captured_req["params"]["unit_id"] == "5A"
     assert captured_req["params"]["dataset"] == "ot"
 
-    # Missing token must fail closed to projection without hitting HTTP
+    # Reject missing tokens without hitting HTTP.
     no_tok_cli = OtHistorianClient(data_dir=REPO_ROOT / "data", live_ppc_url="http://ppc.local:8090")
-    no_tok_res = no_tok_cli.get_iow_drift(as_of_month="T-0", equipment_tag="D-5104")
-    assert no_tok_res["envelope"]["data_mode"] == "ppc_projection_v2"
-    assert no_tok_res["live_source_status"] == "fallback_to_projection"
+    with pytest.raises(EvidenceUnavailable):
+        no_tok_cli.get_iow_drift(as_of_month="T-0", equipment_tag="D-5104")
 
     # 3) Missing published_at_utc AND non-UTC offset after cutoff (2027-04-01T00:00:00-01:00 = 01:00Z > 00:00Z)
     #    must both be rejected at T-12, and missing publication evidence must suppress NII screening.

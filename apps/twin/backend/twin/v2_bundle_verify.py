@@ -12,7 +12,7 @@ from pathlib import Path
 import sys
 from typing import Any
 
-PINNED_UNIT5A_V2_MANIFEST_SHA256 = "a58b63c9e0a8b6cc836d9f5032b16379c1ea04129691c5bb748c4b239d48df4c"
+PINNED_UNIT5A_V2_MANIFEST_SHA256 = "d70af85c778bf8abba2f51b7c24142bec1425535a77472338b44dcda52d8ae51"
 
 EXPECTED_V2_FILES: tuple[str, ...] = (
     "erp/unit5a-erpnext-projection.json",

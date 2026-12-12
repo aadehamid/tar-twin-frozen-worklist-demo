@@ -113,6 +113,12 @@
       "area": "510-D",
       "baseline_finish_shift": 7,
       "baseline_start_shift": 4,
+      "boundary_review": {
+        "envelope_id": "ENV-510-03",
+        "owner_role": "Area Operations Authority",
+        "register_scope": "Recycle gas",
+        "status": "reconcile_before_use"
+      },
       "current_finish_shift": 8,
       "current_start_shift": 4,
       "elevation_m": 4.0,
@@ -143,6 +149,12 @@
       "area": "510-E",
       "baseline_finish_shift": 8,
       "baseline_start_shift": 5,
+      "boundary_review": {
+        "envelope_id": "ENV-510-04",
+        "owner_role": "Area Operations Authority",
+        "register_scope": "Makeup gas",
+        "status": "reconcile_before_use"
+      },
       "current_finish_shift": 8,
       "current_start_shift": 5,
       "elevation_m": 8.0,
@@ -175,6 +187,12 @@
       "area": "510-F",
       "baseline_finish_shift": 8,
       "baseline_start_shift": 5,
+      "boundary_review": {
+        "envelope_id": "ENV-510-05",
+        "owner_role": "Area Operations Authority",
+        "register_scope": "LP separation",
+        "status": "reconcile_before_use"
+      },
       "current_finish_shift": 8,
       "current_start_shift": 5,
       "elevation_m": 4.0,
@@ -831,7 +849,17 @@
       "total_float_hours": 0
     }
   ],
+  "allowed_roles": [
+    "Planner",
+    "Operator",
+    "Shift Supervisor",
+    "Risk Analyst",
+    "Auditor",
+    "TAR Manager",
+    "Contractor Reviewer"
+  ],
   "baseline_id": "BL-TAR-5A-2028-REV1",
+  "calendar_id": "CAL-5A-24X7",
   "calendars": [
     {
       "calendar_id": "CAL-5A-24X7",
@@ -860,10 +888,16 @@
     "published_at_utc": "2026-06-05T00:00:00Z",
     "source_artifact": "ART-U5A-03-XLSX (PPC ADR-0079 Pyomo LP)"
   },
+  "event_id": "TAR-5A-2028",
+  "evidence_revision": "U5A-REVIEW-01",
   "logistics_objects": [
     {
       "active_end_shift": 44,
       "active_start_shift": 11,
+      "affected_areas": [
+        "510-B",
+        "510-C"
+      ],
       "allowed_roles": [
         "Planner",
         "Operator",
@@ -886,6 +920,9 @@
     {
       "active_end_shift": 34,
       "active_start_shift": 12,
+      "affected_areas": [
+        "510-G"
+      ],
       "allowed_roles": [
         "Planner",
         "Operator",
@@ -908,6 +945,10 @@
     {
       "active_end_shift": 28,
       "active_start_shift": 24,
+      "affected_areas": [
+        "510-C",
+        "510-D"
+      ],
       "allowed_roles": [
         "Planner",
         "Operator",
@@ -930,6 +971,9 @@
     {
       "active_end_shift": 42,
       "active_start_shift": 10,
+      "affected_areas": [
+        "510-C"
+      ],
       "allowed_roles": [
         "Planner",
         "Operator",
@@ -952,6 +996,10 @@
     {
       "active_end_shift": 48,
       "active_start_shift": 6,
+      "affected_areas": [
+        "510-B",
+        "510-C"
+      ],
       "allowed_roles": [
         "Planner",
         "Operator",
@@ -1129,8 +1177,111 @@
     }
   ],
   "provenance": "SYNTHETIC",
+  "published_at_utc": "2028-03-15T00:00:00Z",
   "schema_version": "2.0.0",
   "shift_hours": 12,
+  "shift_reviews": [
+    {
+      "active_shifts": [
+        24,
+        26,
+        28
+      ],
+      "activity_calendar_id": "CAL-5A-NIGHT-RT",
+      "activity_id": "ACT-5A-210",
+      "affected_areas": [
+        "510-C",
+        "510-D"
+      ],
+      "allowed_roles": [
+        "Planner",
+        "Operator",
+        "Shift Supervisor",
+        "Risk Analyst",
+        "Auditor",
+        "TAR Manager",
+        "Contractor Reviewer"
+      ],
+      "baseline_id": "BL-TAR-5A-2028-REV1",
+      "calendar_id": "CAL-5A-24X7",
+      "clearance": null,
+      "effective_at_utc": "2028-03-15T00:00:00Z",
+      "end_shift": 28,
+      "event_id": "TAR-5A-2028",
+      "expires_at_utc": "2028-05-15T06:00:00Z",
+      "invalidate_on": [
+        "baseline",
+        "resource window",
+        "permit",
+        "route"
+      ],
+      "kind": "shift_review",
+      "overlaps": [
+        {
+          "activity_id": "ACT-5A-140",
+          "area": "510-C",
+          "end_shift": 28,
+          "permit_ids": [
+            "PTW-5A-001"
+          ],
+          "start_shift": 24
+        },
+        {
+          "activity_id": "ACT-5A-150",
+          "area": "510-C",
+          "end_shift": 24,
+          "permit_ids": [],
+          "start_shift": 24
+        },
+        {
+          "activity_id": "ACT-5A-180",
+          "area": "510-D",
+          "end_shift": 28,
+          "permit_ids": [
+            "PTW-5A-005"
+          ],
+          "start_shift": 24
+        }
+      ],
+      "owner_role": "Area Operations Authority",
+      "permit_id": "PTW-5A-002",
+      "provenance": "SYNTHETIC",
+      "published_at_utc": "2028-03-15T00:00:00Z",
+      "record_id": "SIMOPS-5A-01",
+      "resource_id": "RT-ZONE-5A-01",
+      "reviewed_at_utc": null,
+      "reviewed_by": null,
+      "reviewers": [
+        "Area Operations Authority",
+        "Process Safety Lead"
+      ],
+      "revision": 1,
+      "route": {
+        "activity_ids": [
+          "ACT-5A-130",
+          "ACT-5A-160"
+        ],
+        "alternate": null,
+        "from": "CR-5A-01",
+        "geometry": {
+          "bundle_length_m": null,
+          "clearance_envelope": null,
+          "coordinate_system": null,
+          "pull_direction": null,
+          "status": "unverified",
+          "surveyed_obstacles": null
+        },
+        "next_transfer_shift": 33,
+        "overlapping_activity_ids": [],
+        "restriction": "Recheck access with Operations if either move shifts into the review window.",
+        "route_id": "PATH-5A-01",
+        "subject": "Exchanger bundle transfer",
+        "to": "LAY-5A-01"
+      },
+      "start_shift": 24,
+      "status": "review_required"
+    }
+  ],
   "site_code": "SITE-REF-A",
   "timestamp_basis": "logical",
   "total_shifts": 56,

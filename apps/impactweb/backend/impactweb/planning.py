@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -272,6 +274,21 @@ def load_starting_fixture(scenario_dir: Path, kind: str) -> dict[str, Any]:
     }
 
 
+def issued_calendar(scenario_dir: Path) -> dict:
+    """Seed both exercise types from the issued planning calendar. A target is never a freeze."""
+    path = scenario_dir.parent / "upstream/unit5a-v2/erp/unit5a-erpnext-projection.json"
+    if not path.is_file() and not (scenario_dir.parent / "upstream/unit5a-v2").exists():
+        path = Path(__file__).resolve().parents[4] / "data/upstream/unit5a-v2/erp/unit5a-erpnext-projection.json"
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != "115885464601acc60048d9bdd964bb4b6b183fb5c5219e56b184ca512f680801":
+        raise ValueError("The planning calendar does not match the issued Unit 5A revision")
+    issue, = (r for r in json.loads(raw)["review_records"] if r["kind"] == "calendar")
+    start = datetime.fromisoformat(issue["window_start_utc"])
+    end = datetime.fromisoformat(issue["window_end_utc"])
+    return {"planned_start": start.date().isoformat(), "duration_days": (end - start).days,
+            "freeze_date": issue["freeze_target_utc"][:10]}
+
+
 def seed_exercise_from_fixture(
     session: Session,
     scenario_dir: Path,
@@ -282,6 +299,8 @@ def seed_exercise_from_fixture(
     wl = json.loads((scenario_dir / "work-requests.json").read_text(encoding="utf-8"))
     existing_ev = session.get(TurnaroundEvent, (wl["event_id"], exercise_id))
     if existing_ev is not None:
+        for field, value in issued_calendar(scenario_dir).items():
+            setattr(existing_ev, field, value)
         existing_ev.budget_target_usd = int(fixture.get("budget_target_usd", wl["budget_target_usd"]))
         session.add(existing_ev)
     else:
@@ -292,9 +311,7 @@ def seed_exercise_from_fixture(
                 site=wl["site"],
                 unit=wl["unit"],
                 name="Unit 5A Diesel Hydrotreater Turnaround 2028",
-                planned_start="2028-10-01",
-                duration_days=wl["planned_duration_days"],
-                freeze_date="2027-10-01",
+                **issued_calendar(scenario_dir),
                 budget_target_usd=int(fixture.get("budget_target_usd", wl["budget_target_usd"])),
             )
         )

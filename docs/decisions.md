@@ -185,6 +185,15 @@ Superseded by D16 on 26 November 2026. Kept for the record.
 - **Why.** The brief covers adding PPC examples, recording reversible product and data design choices and merging through each repository’s normal checks. D22 still governs the data source and operational authority.
 - **Limit.** The agent may settle reversible product and data design choices within the brief, record them and merge reviewed pull requests through the normal checks. Require independent review by a different model, passing CI and a current merge verdict from a different reviewer. Never push directly to main. Stop the affected action if the evidence cannot settle it or if it requires external publication, deployment, spending, destructive changes or overriding a failed review. PPC owns every new world fact. Safety, field work, financial approval and release stay with their existing owners. The brief says, "No changes to hosted systems, paid services, live plant records or real customers. No redefinition of EPM metrics." The delegation ends with this run. Preserve the workshop tag.
 
+### D23 implementation note on reading earlier dates
+
+On December 12, 2026, the rehearsal adopted PPC's dated register under the
+proposed ADR-0083. PPC issues each batch to a role. A person needs a recorded
+and effective grant for that role at the selected observation time. The role
+can have received the batch before the person joined it. An active denial
+takes precedence. The Twin uses the issuer's policy verbatim and pins the
+manifest. Change this interpretation only if PPC changes the contract.
+
 ## D24. Operator runbook on a shared website
 
 - **Decided on 2026-12-12.** Only the signed-in owner and individual readers the owner grants access may open the runbook through the website. A shared link, a workshop role and an administrator role each give no such access. In his [instructions](answers/2026-12-12-operator-access.md), Hamid wrote "unless i give them operator runbook access".
