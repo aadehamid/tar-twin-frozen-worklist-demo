@@ -640,7 +640,7 @@ export interface TemporaryRepairRecord {
   repair_id: string;
   tag: string;
   area: string;
-  installed_date: string;
+  installed_date: string | null;
   repair_type: string;
   expiry_target: string;
   summary: string;
@@ -664,7 +664,7 @@ export interface AssetContextResponse {
     work_summary: string;
     estimated_hours: number;
     actual_hours: number;
-    variance_pct: number;
+    variance_pct: number | null;
     lesson_learned: string;
   }[];
   p6_schedule_history?: {
@@ -685,7 +685,7 @@ export interface AssetContextResponse {
     estimated_cost_usd: number;
     actual_cost_usd: number;
     actual_hours: number;
-    variance_pct: number;
+    variance_pct: number | null;
     variance_driver: string;
   };
   norms_benchmarks: {
@@ -703,6 +703,7 @@ export interface AssetContextResponse {
     statutory_window_due: string;
   };
   temporary_repairs: TemporaryRepairRecord[];
+  repair_register_available: boolean;
   active_request_count: number;
   active_total_hours: number;
   active_total_cost_usd: number;
@@ -1304,7 +1305,7 @@ export interface ErpPurchaseOrder {
   promised_eta_utc: string;
   lead_time_weeks: number;
   is_long_lead: boolean;
-  slips_past_tar_start: boolean;
+  slips_past_tar_start: boolean | null;
   days_slack_to_tar_start: number | null;
   status: string;
   kitting_status: string;
@@ -1390,15 +1391,15 @@ export interface JobPacksResponse {
   erp_readiness: {
     erp_system: string;
     as_of_month: string;
-    tar_start_utc: string;
-    weeks_until_tar_start: number;
+    tar_start_utc: string | null;
+    weeks_until_tar_start: number | null;
     live_source_status: string;
     envelope: { data_mode: string; provenance: string; source_system: string };
     summary: {
       po_count: number;
       long_lead_po_count: number;
       kitted_count: number;
-      at_risk_slip_count: number;
+      at_risk_slip_count: number | null;
       pending_technical_substitution_count: number;
     };
     purchase_orders: ErpPurchaseOrder[];

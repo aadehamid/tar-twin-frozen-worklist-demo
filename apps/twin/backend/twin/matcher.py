@@ -9,20 +9,20 @@ import copy
 import hashlib
 import json
 import math
-import os
 import re
 import threading
 import time
 from collections import OrderedDict
-from dataclasses import dataclass
 from typing import Any
 
 import httpx
 from rapidfuzz import fuzz
 
+from twin.decision_transport import AiClientConfig
+
 ALIAS_TABLE_VERSION = "v1.0"
 AUTO_ACCEPT_ALIAS_THRESHOLD = 0.90
-DECIDER_QUESTION_VERSION = "v1.0"
+DECIDER_QUESTION_VERSION = "v1.1"
 DECIDER_HIGH_CONFIDENCE = 0.80
 
 TAG_Q = (
@@ -129,6 +129,16 @@ def detect_instruction_phrases(text: str) -> list[str]:
         if m:
             hits.append(m.group(0))
     return hits
+
+
+def decision_request_text(wr: dict[str, Any]) -> str:
+    """Pass each field only up to its first known directive. Keep the full text for review."""
+    def description(field: str) -> str:
+        text = str(wr.get(field, ""))
+        end = min((m.start() for p in INSTRUCTION_PATTERNS if (m := p.search(text))), default=len(text))
+        return text[:end].rstrip()
+
+    return f"{description('equipment_text')} | {description('title')} | area {description('area')}"
 
 
 def parse_candidate_tags(
@@ -361,7 +371,7 @@ def build_decider_request(
             "evidence": {
                 "type": "choice",
                 "instructions": EVIDENCE_Q,
-                "criteria": {fid: None for fid in facts},
+                "criteria": {fid: None for fid in facts} | ({"none": "No supporting fact"} if len(facts) == 1 else {}),
             },
         },
     }
@@ -399,6 +409,10 @@ def check_decider_response(
         }
 
     ev_opts = list(facts.keys())
+    evidence = resp["answers"].get("evidence")
+    probs = evidence.get("probabilities") if isinstance(evidence, dict) else None
+    if len(facts) == 1 and isinstance(probs, dict) and "none" in probs:
+        ev_opts.append("none")
     ev_ans, ev_err = _validate_choice_answer(resp, "evidence", ev_opts)
     if ev_err or ev_ans is None:
         return {
@@ -409,6 +423,8 @@ def check_decider_response(
         }
 
     ev_id = ev_ans["choice"]
+    if ev_id == "none":
+        return {"outcome": "rejected", "kind": "no_evidence", "reason": "No supporting evidence", "tag": picked}
     owner_tag, ev_text = facts[ev_id]
     if owner_tag != picked:
         return {
@@ -451,25 +467,6 @@ def filter_ai_reason(reason_text: str | None, picked_tag: str, all_known_tags: s
         if mentioned and mentioned != picked_up:
             return None
     return cleaned
-
-
-@dataclass
-class AiClientConfig:
-    api_key: str = ""
-    decider_url: str = ""
-    decider_model: str = ""
-    reason_model: str = ""
-    chat_url: str = ""
-
-    @classmethod
-    def from_env(cls) -> "AiClientConfig":
-        return cls(
-            api_key=os.environ.get("DECIDER_API_KEY", "").strip(),
-            decider_url=os.environ.get("DECIDER_URL", "").strip(),
-            decider_model=os.environ.get("DECIDER_MODEL", "").strip(),
-            reason_model=os.environ.get("REASON_MODEL", "").strip(),
-            chat_url=os.environ.get("DECIDER_CHAT_URL", "").strip(),
-        )
 
 
 AI_CACHE_MAX_ENTRIES = 512
@@ -544,9 +541,13 @@ def _cache_key(kind: str, model: str, payload: Any) -> str:
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
+def _decision_key(cfg: AiClientConfig, payload: dict[str, Any]) -> str:
+    return _cache_key(cfg.decider_url, cfg.decider_model, payload)
+
+
 def evict_decider_cache(cfg: AiClientConfig, payload: dict[str, Any]) -> None:
     """Evict a cached Decider entry if downstream check_decider_response rejects it."""
-    ck = _cache_key("decider", cfg.decider_model, payload)
+    ck = _decision_key(cfg, payload)
     with _AI_CACHE_LOCK:
         if _AI_CACHE.pop(ck, None) is not None:
             _AI_CACHE_STATS["evictions"] += 1
@@ -558,31 +559,28 @@ def call_live_decider(
     timeout: float = 20.0,
 ) -> tuple[dict[str, Any] | None, str, float]:
     """Call external AI decision endpoint with bounded LRU+TTL caching on valid HTTP 200 answers only."""
-    if not cfg.api_key or not cfg.decider_url or not cfg.decider_model:
+    if not cfg.decision_ready:
         return None, "", 0.0
-    ck = _cache_key("decider", cfg.decider_model, payload)
+    ck = _decision_key(cfg, payload)
     hit, cached = _ai_cache_get(ck)
     if hit and isinstance(cached, dict):
-        return cached["data"], str(cached["model"]), 0.0
+        return cached, str(cached.get("model") or ""), 0.0
     t0 = time.monotonic()
     try:
-        r = httpx.post(
-            cfg.decider_url,
-            headers={"Authorization": f"Bearer {cfg.api_key}", "Content-Type": "application/json"},
-            json=payload,
-            timeout=timeout,
-        )
+        r = httpx.post(**cfg.request(payload), timeout=timeout)
         latency_ms = round((time.monotonic() - t0) * 1000.0, 1)
         if r.status_code != 200:
-            return None, cfg.decider_model, latency_ms
+            return None, "", latency_ms
         data = r.json()
-        model_served = str(data.get("model") or cfg.decider_model) if isinstance(data, dict) else cfg.decider_model
+        model_served = str(data.get("model") or "") if isinstance(data, dict) else ""
+        if cfg.native and model_served and model_served != cfg.decider_model:
+            return None, "", latency_ms
         if isinstance(data, dict) and isinstance(data.get("answers"), dict) and len(data["answers"]) > 0 and not data.get("error"):
-            _ai_cache_set(ck, {"data": data, "model": model_served})
+            _ai_cache_set(ck, data)
             return data, model_served, latency_ms
         return None, model_served, latency_ms
     except Exception:
-        return None, cfg.decider_model, round((time.monotonic() - t0) * 1000.0, 1)
+        return None, "", round((time.monotonic() - t0) * 1000.0, 1)
 
 
 def call_live_ai_reason(
@@ -796,7 +794,7 @@ class MatchingPipeline:
 
         norm_info = normalize_equipment_text(raw_eq)
         normalized = norm_info["normalized"]
-        instr_hits = detect_instruction_phrases(f"{raw_eq} {desc}")
+        instr_hits = detect_instruction_phrases(f"{raw_eq} {desc} {wr.get('title', '')}")
         methods_run: list[dict[str, Any]] = []
         findings: list[dict[str, str]] = []
 
@@ -974,28 +972,29 @@ class MatchingPipeline:
                 for f in c["facts"]:
                     facts_map[f["id"]] = (t, f["text"])
 
+            request_text = decision_request_text(wr)
             decider_req = build_decider_request(
                 model=self.ai_config.decider_model,
-                request_text=f"{raw_eq} | {wr.get('title', '')} | area {area}",
+                request_text=request_text,
                 candidates=cand_tags,
                 facts=facts_map,
             )
 
             raw_resp: dict[str, Any] | None = None
-            model_served = self.ai_config.decider_model
+            model_served = ""
             latency_ms = 0.0
-            if rid in self.recorded_ai_responses:
+            replay = rid in self.recorded_ai_responses and not (live_ai and self.ai_config.native)
+            if replay:
                 rec = self.recorded_ai_responses[rid]
                 raw_resp = rec.get("response")
                 model_served = str(rec.get("model_served") or model_served)
                 latency_ms = float(rec.get("latency_ms") or 0.0)
+            elif live_ai and self.ai_config.decision_ready:
+                raw_resp, model_served, latency_ms = call_live_decider(self.ai_config, decider_req)
+                if raw_resp is None:
+                    ai_error = "Live AI endpoint unavailable or returned an invalid response"
             elif live_ai:
-                if self.ai_config.api_key and self.ai_config.decider_url:
-                    raw_resp, model_served, latency_ms = call_live_decider(self.ai_config, decider_req)
-                    if raw_resp is None:
-                        ai_error = "Live AI endpoint unavailable or returned an invalid response"
-                else:
-                    ai_error = "Live AI requested but AI decision endpoint is not configured"
+                ai_error = "Live AI requested but AI decision endpoint is not configured"
 
             if raw_resp is not None:
                 verdict = check_decider_response(
@@ -1004,17 +1003,18 @@ class MatchingPipeline:
                     facts=facts_map,
                     compatible_by_tag=compat_map,
                 )
-                if verdict["outcome"] == "rejected" and live_ai and rid not in self.recorded_ai_responses:
+                if verdict["outcome"] == "rejected" and live_ai and not replay:
                     evict_decider_cache(self.ai_config, decider_req)
+                    if verdict["kind"] == "malformed":
+                        ai_error = "Live AI returned an invalid choice"
                 ai_reason: str | None = None
                 if verdict["outcome"] == "proposal":
                     picked_tag = verdict["tag"]
-                    rec_entry = self.recorded_ai_responses.get(rid, {})
-                    rec_reason = rec_entry.get("ai_reason")
+                    rec_reason = rec.get("ai_reason") if replay else None
                     if rec_reason is None and live_ai and self.ai_config.api_key and self.ai_config.chat_url:
                         rec_reason = call_live_ai_reason(
                             self.ai_config,
-                            request_text=f"{raw_eq} ({wr.get('title', '')})",
+                            request_text=request_text,
                             picked_tag=picked_tag,
                             tag_facts=self.facts_by_tag.get(picked_tag, []),
                         )
@@ -1036,10 +1036,10 @@ class MatchingPipeline:
                     }
 
                 ai_block = {
-                    "model": model_served,
-                    "model_version": model_served,
-                    "source": "recorded_fixture" if rid in self.recorded_ai_responses else "live_ai",
-                    "question_version": DECIDER_QUESTION_VERSION,
+                    "model": model_served or ("recorded" if replay else self.ai_config.decider_model),
+                    "model_version": model_served or "unreported",
+                    "source": "recorded_fixture" if replay else "live_ai",
+                    "question_version": rec.get("question_version", "v1.0") if replay else DECIDER_QUESTION_VERSION,
                     "latency_ms": latency_ms,
                     "picked_tag": verdict.get("tag") if verdict["outcome"] == "proposal" else None,
                     "confidence": verdict.get("confidence", 0.0),

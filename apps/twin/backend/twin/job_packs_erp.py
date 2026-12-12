@@ -125,7 +125,7 @@ class ErpClient(ObservableClient):
             eta_dt = _parse_aware_utc(effective_eta_str)
             slack_seconds = (start - eta_dt).total_seconds() if start and eta_dt else None
             # Unrounded check: even 1 second after the issued start is a slip
-            slips_past_tar_start = (slack_seconds is not None) and (slack_seconds < 0)
+            slips_past_tar_start = slack_seconds < 0 if slack_seconds is not None else None
             days_slack_display = int(round(slack_seconds / 86400)) if slack_seconds is not None else None
             item_meta = catalog.get(po["item_code"], {})
             if item_meta.get("equipment_tag") == po["equipment_tag"]:
@@ -136,9 +136,13 @@ class ErpClient(ObservableClient):
 
             if po["po_number"] in pending_tech_sub_pos or kitting_as_of == "Substitution Pending":
                 feasibility = "pending_technical_substitution"
+            elif status_as_of == "At Risk" and not slips_past_tar_start:
+                feasibility = "at_risk"
+            elif slack_seconds is None:
+                feasibility = "timing_unverified"
             elif status_as_of == "On Hand" and kitting_as_of == "Kitted":
                 feasibility = "feasible_on_hand"
-            elif slips_past_tar_start or status_as_of == "At Risk":
+            elif slips_past_tar_start:
                 feasibility = "critical_slip_past_tar_start"
             elif status_as_of == "In Transit":
                 feasibility = "feasible_in_transit"
@@ -175,6 +179,7 @@ class ErpClient(ObservableClient):
             )
         )
 
+        unverified = any(p["slips_past_tar_start"] is None for p in resolved_pos)
         return {
             "unit_id": "5A",
             "site_code": "SITE-REF-A",
@@ -189,8 +194,8 @@ class ErpClient(ObservableClient):
                 "po_count": len(resolved_pos),
                 "long_lead_po_count": sum(1 for p in resolved_pos if p["is_long_lead"]),
                 "kitted_count": sum(1 for p in resolved_pos if p["kitting_status"] == "Kitted"),
-                "at_risk_slip_count": sum(
-                    1 for p in resolved_pos if p["feasibility_status"] == "critical_slip_past_tar_start"
+                "at_risk_slip_count": None if unverified else sum(
+                    1 for p in resolved_pos if p["slips_past_tar_start"]
                 ),
                 "pending_technical_substitution_count": sum(
                     1 for s in visible_subs if s["blocks_cold_eyes"]
@@ -316,8 +321,11 @@ class JobPackRegistry:
     def _snapshot(self, month: str, *, write: bool = False) -> dict:
         snap = self.erp_client.get_materials_readiness(as_of_month=month)
         snap["people"] = self.erp_client.people(month)
-        if write and not snap["review_records"]:
-            raise EvidenceUnavailable("No authorized work package basis")
+        if write:
+            # Build the same evidence the result view will require before any mutation.
+            list_temporary_repairs([], records=snap["review_records"])
+            if not snap["tar_start_utc"]:
+                raise EvidenceUnavailable("No authorized work package calendar")
         return snap
 
     @staticmethod
@@ -563,12 +571,18 @@ class JobPackRegistry:
         elif basis and basis["unmet_quantity"]:
             mat_status = "blocked"
             mat_reason = "Required spare is not staged. Compare the promised arrival with its step need date."
-        elif mat_slip_blocked:
-            mat_status = "blocked"
-            mat_reason = "Long-lead PO promised ETA slips past May 1, 2028 turnaround start window."
         elif tech_sub_blocked:
             mat_status = "blocked"
             mat_reason = "Material kitting held pending technical metallurgy substitution disposition."
+        elif mat_slip_blocked:
+            mat_status = "blocked"
+            mat_reason = "Promised delivery falls after the planned start. Check the required date."
+        elif any(p["feasibility_status"] in {"at_risk", "pending_technical_substitution"} for p in pkg_pos):
+            mat_status = "blocked"
+            mat_reason = "Purchasing flagged a supply risk or a pending substitution."
+        elif any(p["slips_past_tar_start"] is None for p in pkg_pos):
+            mat_status = "timing_unverified"
+            mat_reason = "Check the outage calendar and promise dates before reviewing material timing."
         elif mat_all_kitted:
             mat_status = "ready_for_signoff"
             mat_reason = "All required BOM items received on hand and kitted in warehouse/laydown."

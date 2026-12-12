@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from twin.asset_context import list_temporary_repairs
-from twin.observable import ObservableClient
+from twin.observable import EvidenceUnavailable, ObservableClient
 from twin.clients import CmmsClient, ImpactWebClient
 from twin.clusters import compute_clusters_and_duplicates, evaluate_cut_line
 from twin.matcher import ALLOWED_WORK_TYPE_LABELS, AiClientConfig, MatchingPipeline, ai_cache_stats
@@ -61,7 +61,9 @@ class SyncEngine:
         self.impactweb_client = impactweb_client
         self.cmms_client = cmms_client
         self.ai_config = ai_config or AiClientConfig.from_env()
-        self.recorded_ai_responses = recorded_ai_responses or self._load_recorded_ai_fixtures()
+        self.recorded_ai_responses = (
+            self._load_recorded_ai_fixtures() if recorded_ai_responses is None else recorded_ai_responses
+        )
         self.match_rate_gate = match_rate_gate
 
         self._locks: dict[str, threading.Lock] = defaultdict(threading.Lock)
@@ -348,7 +350,11 @@ class SyncEngine:
             is_planning = state.exercise_meta.get("mode") == "planning"
             allow_ai = bool(state.exercise_meta.get("allow_external_ai", not is_planning))
             effective_use_ai = bool(use_ai and allow_ai)
-            effective_live_ai = bool(live_ai and allow_ai)
+            live_allowed = (
+                effective_use_ai and self.impactweb_client is not None
+                and state.exercise_meta.get("allow_external_ai") is True
+            )
+            effective_live_ai = bool(live_allowed and live_ai)
 
             # Upsert scope items + preserve human review decisions while equipment_text is unchanged
             new_scope: dict[str, dict[str, Any]] = {}
@@ -363,7 +369,11 @@ class SyncEngine:
                     and existing["status"] == wr["status"]
                     and existing["estimate_hours"] == wr["estimate_hours"]
                     and existing.get("matched_with_ai") == effective_use_ai
-                    and (not effective_live_ai or existing.get("matched_with_live_ai"))
+                    and existing["title"] == wr["title"]
+                    and existing["description"] == wr["description"]
+                    and existing["area"] == wr["area"]
+                    # A regular refresh keeps live proposals until consent or input changes.
+                    and (live_allowed if existing.get("matched_with_live_ai") else not effective_live_ai)
                 ):
                     self._stamp_classification(existing)
                     new_scope[rid] = existing
@@ -1688,7 +1698,11 @@ class SyncEngine:
         ]
 
         # Enhancement #5: 2025 Phase 7 Lookback temporary repairs coverage
-        open_lookback_trs = [tr for tr in self.repair_obligations() if not tr["closed"]]
+        try:
+            obligations = self.repair_obligations()
+        except EvidenceUnavailable:
+            obligations = None
+        open_lookback_trs = [tr for tr in (obligations or []) if not tr["closed"]]
         active_request_ids = {it["request_id"] for it in active_items}
         lookback_uncovered = [tr["repair_id"] for tr in open_lookback_trs if tr["request_id"] not in active_request_ids]
 
@@ -1725,13 +1739,16 @@ class SyncEngine:
             },
             {
                 "id": "lookback_repairs_locked",
-                "label": "100% 2025 Phase 7 Lookback repairs locked",
-                "passed": len(lookback_uncovered) == 0,
-                "actual": f"{len(open_lookback_trs) - len(lookback_uncovered)}/{len(open_lookback_trs)} temporary repairs covered",
+                "label": "Open 2025 repairs have designated work in scope",
+                "passed": obligations is not None and not lookback_uncovered,
+                "actual": (
+                    "Register unavailable" if obligations is None
+                    else f"{len(open_lookback_trs) - len(lookback_uncovered)}/{len(open_lookback_trs)} temporary repairs covered"
+                ),
                 "detail": (
-                    "All open 2025 Lookback temporary repairs (including 510-P-0412 clamp and C-5101 tray clip) are locked in scope."
-                    if not lookback_uncovered
-                    else f"Uncovered temporary repairs: {', '.join(lookback_uncovered)}"
+                    "Check access to the repair register before review." if obligations is None
+                    else "Missing designated work for " + ", ".join(lookback_uncovered) if lookback_uncovered
+                    else "All open repairs have designated requests. Closure still needs inspection evidence."
                 ),
             },
             {

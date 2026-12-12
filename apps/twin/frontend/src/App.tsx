@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { ACT_AS_OPTIONS, getSavedActAs, setSavedActAs, twinApi } from "./api";
+import { TOKEN_KEY, ACT_AS_OPTIONS, getSavedActAs, setSavedActAs, twinApi } from "./api";
 import { BaselineKpisView } from "./components/BaselineKpisView";
 import { ClustersCutLineView } from "./components/ClustersCutLineView";
 import { DebriefView } from "./components/DebriefView";
@@ -52,7 +52,6 @@ import type {
 } from "./types";
 
 const DEFAULT_EXERCISE_ID = "EX-DEMO";
-const TOKEN_KEY = "tar_twin_local_token";
 
 const DEMO_ACCOUNTS = [
   { email: "j.planner@demo.local", label: "J. Planner (Planner)" },
@@ -184,7 +183,7 @@ export default function App() {
         twinApi.matchingSummary(targetExerciseId),
         twinApi.reviewQueue(targetExerciseId),
         twinApi.clusters(targetExerciseId),
-        twinApi.evaluateCutLine(targetBudget, targetExerciseId),
+        twinApi.evaluateCutLine(targetBudget, targetExerciseId).catch(() => null),
         twinApi.cutLineRuns(targetExerciseId),
         twinApi.baseline(targetExerciseId),
         twinApi.kpis(targetExerciseId),
@@ -305,7 +304,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [exerciseId, authMode, demoOpenAccess, refreshScopeData]);
+  }, [exerciseId, authMode, demoOpenAccess, refreshScopeData, token]);
 
   const evaluateCutLineWithOpts = async (opts: {
     nextBudgetUsd?: number;
@@ -333,7 +332,7 @@ export default function App() {
       });
       setCutLine(res);
     } catch {
-      // ignore transient eval error
+      setCutLine(null);
     }
   };
 
@@ -393,6 +392,7 @@ export default function App() {
     window.sessionStorage.removeItem(TOKEN_KEY);
     setToken(null);
     setAuthMember(null);
+    window.location.reload();
   };
 
   const handleExploreSubmit = async (q: string) => {
@@ -801,8 +801,12 @@ export default function App() {
           </div>
         )}
 
+        {view === "clusters" && !cutLine && (
+          <div className="notice warn" role="status">Cut line unavailable. Check the repair register and sign-in.</div>
+        )}
         {view === "plot" && (
           <PlotPlanView
+            key={authMember?.user_id ?? "guest"}
             exerciseId={exerciseId}
             plotPlan={plotPlan}
             equipment={equipment}
