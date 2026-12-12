@@ -74,7 +74,10 @@ def _pin_sources(brief: Brief, references: set[str]) -> bool:
 
 _MONTH = (r"(?:JAN(?:UARY)?|FEB(?:RUARY)?|MAR(?:CH)?|APR(?:IL)?|MAY|JUN(?:E)?|JUL(?:Y)?|"
           r"AUG(?:UST)?|SEP(?:T(?:EMBER)?)?|OCT(?:OBER)?|NOV(?:EMBER)?|DEC(?:EMBER)?)")
-SHIFT_SERIES = re.compile(r"\b\d{1,2}(?:/\d{1,2}){2,}\s+(?:night|day|shift)s?\b", re.I)
+SHIFT_SERIES = re.compile(
+    r"\b(?:shifts?\s*#?\s*)?\d{1,2}(?:\s*(?:/|,|and|or|&)\s*\d{1,2})+\s+(?:night|day|shift)s?\b"
+    r"|\bshifts?\s*#?\s*\d{1,2}\s*(?:/|,|and|or|&|to|-)\s*#?\d{1,2}\b", re.I
+)
 _OTHER_DATE = re.compile(
     rf"\b(?:\d{{1,2}}(?:ST|ND|RD|TH)?[\s-]+(?:OF\s+)?{_MONTH}|{_MONTH}\.?[\s-]+\d{{1,4}}(?:ST|ND|RD|TH)?)\b"
     r"|(?<![\w-])\d{1,4}[./-]\d{1,2}[./-]\d{1,4}(?!\d)"

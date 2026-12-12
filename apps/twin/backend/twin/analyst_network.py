@@ -296,7 +296,7 @@ def delay_activity(schedule, out: Result, key: str, hours: int, text: str):
     out.follow = [f"Show dependencies for {key}", f"Who is assigned to {key}?"]
 
 
-def crew_loss(schedule, out: Result, trade, crews, text, tag):
+def crew_loss(schedule, out: Result, trade, crews, text, tag, pattern):
     network, ref = _issue(schedule)
     candidates = [t for t in network["tasks"] if t.get("reduced_coverage")
                   and t["assignments"][0]["trade"] == trade]
@@ -308,12 +308,10 @@ def crew_loss(schedule, out: Result, trade, crews, text, tag):
     if _activity(text, {}) not in (None, key):
         raise EvidenceUnavailable("The named task has no issued productivity assumption for this trade.")
     _check_target(schedule, key, re.sub(r"\bwithout (?=\d+ )", "", text), tag)
-    one = re.findall(r"\b(day|night)(?:time|s)?\b", text)
-    pattern = one[0] if len(set(one)) == 1 else "both"
     base = solve(network, schedule)
     trial = {}
     try:
-        for rotation_name in (("day", "night", "both") if not one else (pattern,)):
+        for rotation_name in (("day", "night", "both") if pattern == "both" else (pattern,)):
             trial[rotation_name] = simulate(network, schedule, loss=(key, crews, rotation_name))
     except ValueError as exc:
         raise EvidenceUnavailable(str(exc)) from exc

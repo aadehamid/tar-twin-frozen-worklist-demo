@@ -4,9 +4,11 @@ from __future__ import annotations
 from datetime import timedelta
 from decimal import Decimal
 import re
+from unicodedata import category
 
 from twin import analyst_network as network
 from twin.analyst_query import Result
+from twin.analyst_selection import separate_selection
 from twin.analyst_sources import Evidence, SCOPE_NOTE
 from twin.clusters import prepare_cut_line
 from twin.observable import EvidenceUnavailable, _parse_aware_utc
@@ -84,11 +86,15 @@ def _budget(text):
             or re.search(r"\b(by|increase|reduce|lower|decrease|less|more|billions?|trillions?|thousand)\b|"
                          r"%|-\s*(?:\$|\d)|[$]\s*-", text)):
         raise EvidenceUnavailable("Give one absolute budget in USD. For example, try $20 million.")
-    # Only USD is issued. Verify the words immediately around a bare amount
-    # so an unrecognized currency code cannot be skipped by the number search.
+    # An explicit dollar amount stands on its own, independent of the
+    # surrounding verb. A bare scale such as "19 million" needs a USD context.
     before = text[:amount.start()].strip()
     after = text[amount.end():].lstrip()
-    if ((before and not re.search(r"\b(?:budget|cap|is|of|to|at|for|usd|a|have|spend|investment)$", before))
+    explicit = "$" in amount[0] or before.endswith("usd") or amount[2] in {"usd", "dollar", "dollars"}
+    if (re.search(r"[\w$]\$|\b(?:eur|gbp|cad|aud|jpy|inr|chf|ngn|euros?|pounds?|yen|rupees?|naira)\b", text)
+            or any(category(c) == "Sc" and c != "$" for c in text)
+            or (not explicit and before and not re.search(
+                r"\b(?:budget|cap|is|was|were|only|of|to|at|for|a|have|spend|investment)$", before))
             or not re.match(r"(?:(?:dollars?|usd)\b\s*)?(?:$|[.,?!]|\b(?:for|on|and|in|instead|would|what|where|how|budget|cap)\b)", after)):
         raise EvidenceUnavailable("Give one target budget in USD.")
     if re.search(r"\$|\d", text[amount.end():]) or re.search(r"\$|\d", text[:amount.start()].replace("5a", "")):
@@ -150,12 +156,27 @@ def reprice(e: Evidence, out: Result):
     _scope_warning(e, out)
 
 
+def _loss_rotation(text):
+    """Accept a complete sustained-loss request. Never guess the duration from an unmatched phrase."""
+    _, text = separate_selection(text)
+    # Scope qualifiers are checked against the named task before any trial.
+    text = re.sub(r"\b(?:in |for |on )?(?:area )?(?:act-5a-\d+|[a-z]{1,2}-\d{4}[a-z]?)\b", " ", text)
+    text = re.sub(r"\b(?:in|for|on)\s+(?:area\s+)?(?=\s|[.?!,]|$)", "", text)
+    text = " ".join(text.strip(" .?!,").split())
+    request = re.fullmatch(
+        r"(?:(?:what(?: happens)?|which (?:planned )?handoff changes|what would happen) if |if )?"
+        r"(?:we |i )?(?:(?:lose|lost|losing|remove|without|are short|have) )?"
+        r"(?:\d+ (?:fewer )?)?(?:(?:scaffold(?:ing|ers?)? )?crews?(?: of scaffolders)?|scaffolders?)"
+        r"(?: (?:on |for |during )?(?:(?:every|each) (day|night)(?: shift)?|"
+        r"(day|night)s(?: only)?|(?:the )?(day|night) rotation|both rotations|every shift|all shifts))?"
+        r"(?: (?:until|through) completion)?", text)
+    if not request:
+        raise EvidenceUnavailable("The PPC trial assumes a reduction until completion. Specify all shifts or a recurring rotation.")
+    return next((part for part in request.groups() if part), "both")
+
+
 def staffing(e: Evidence, out: Result, previous, tag):
     text = normalized(e.q.question)
-    if re.search(r"\b(?:shift|day)\s*#?\s*\d+|\b(?:tonight|today|tomorrow|yesterday|"
-                 r"(?:mon|tues|wednes|thurs|fri|satur|sun)day|"
-                 r"1 (?:night|day)|(?:this|next|first|last|single|current|a|an) (?:day |night )?(?:shift|day|night|morning|evening))\b", text):
-        raise EvidenceUnavailable("A single dated absence needs a shift-specific rule. The PPC crew-loss trial runs until completion.")
     supplied = [k for k, v in TRADE.items() if re.search(rf"\b(?:{v})\b", text)]
     if len(supplied) > 1:
         raise EvidenceUnavailable("Test one trade at a time.")
@@ -172,12 +193,19 @@ def staffing(e: Evidence, out: Result, previous, tag):
     add = bool(re.search(r"\b(add|gain|extra|additional|hire|bring in|more|adding)\b", text))
     if previous and not re.search(r"\b(lose|lost|losing|remove|fewer|cut|without)\b", text):
         add = add or previous.get("add", False)
-    out.assumptions = {"crews": crews, "size": size, "shifts": shifts, "trade": trade, "add": add}
-    if trade and crews and not add and not shifts and not size:
-        if network.crew_loss(e.schedule, out, trade, crews, text, tag):
+    assumptions = {"crews": crews, "size": size, "shifts": shifts, "trade": trade, "add": add}
+    if crews and not add and not shifts and not size:
+        # Parse duration before saving even an incomplete question. Naming a
+        # trade later cannot turn "tonight" into a loss through completion.
+        trade_only = trade and re.fullmatch(rf"(?:{TRADE[trade]})(?: crews?)?[.!?]?", text)
+        pattern = previous.get("rotation") if trade_only else _loss_rotation(text)
+        assumptions["rotation"] = pattern
+        if trade and pattern and network.crew_loss(e.schedule, out, trade, crews, text, tag, pattern):
+            out.assumptions = assumptions
             return
     if tag or re.search(r"\b(?:510-[a-z]|act-5a-\d+|critical)\b", text):
         raise EvidenceUnavailable("Trade capacity is issued for the event. It cannot price a change to this selection.")
+    out.assumptions = assumptions
     if not all([trade, crews, size, shifts]):
         out.warn("I need the trade, crew count, people per crew and number of affected shifts. "
                  "Use the same crew size on each shift. No delay can be inferred from crew count alone.")

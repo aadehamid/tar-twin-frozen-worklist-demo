@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import re
+from unicodedata import category
 
 from twin.analyst_query import ADDITIVE, InvalidRead, Plan, Read, condition
 from twin.analyst_scenarios import TRADE, normalized
@@ -83,9 +84,6 @@ def _special(text, last):
         return "unsupported"
     if re.search(r"what (?:is|does) (?:a |the )?pssr\b|what is (?:a |the )?pre.start|(?:need to clear|requirements? for) start.?up", text):
         return "safety_review"
-    if re.search(r"\b(?:takes?|runs?) .*(?:longer|less time)\b", text) and re.search(r"\b(?:act-5a-\d+|what if|if we)\b", text):
-        # Extra work changes the duration. A start-delay trial keeps duration fixed.
-        return "unsupported"
     if re.search(r"share.*crane|(?:no|without|missing) (?:assigned |planned )?crews?", text):
         return "resources"
     if "rework" in text and re.search(r"cause|reason|last|past|earlier", text):
@@ -113,6 +111,12 @@ def _special(text, last):
     if re.search(r"\b(delayed|delay|late|slip\w*|arriv\w*)\b", text) and re.search(
             r"(bundle|deliver|spare|supplier|po-|purchase|material)", text) and re.search(r"\d+ days?", text):
         return "supplier"
+    if re.search(r"\b(?:takes?|runs?) .*(?:longer|less time)\b", text) and "last opening" not in text:
+        # The event supports a change in elapsed time. A task supports only a change in start.
+        if (re.search(r"\b(?:outage|shutdown|turnaround)\b", text) and "longer" in text
+                and not re.search(r"\b(?:act-5a-|jobs?\b|tasks?\b|activit(?:y|ies)\b)", text)):
+            return "delay"
+        return "unsupported"
     if (re.search(r"\bact-5a-\d+", text) and re.search(r"slip|late|defer|delay|push|move", text)
             or re.search(r"\b(?:slips?|slipped|slippage|late|delays?|delayed|push|postpone)\b", text)
             and re.search(r"\b(?:\d+|an?) (?:shifts?|days?|hours?)\b", text)
@@ -124,8 +128,12 @@ def _special(text, last):
         return "timing"
     if "critical path" in text and re.search(r"\b(?:late|behind|slipped|slipping)\b", text):
         return None
-    if re.search(r"\b(?:predecessors?|successors?|dependenc(?:y|ies)|depends? on|driving path|drives? handback|critical path)\b", text
-                 ) or ("float" in text and "act-5a-" in text):
+    # A dependency needs a scheduled task. Scope requests can depend on
+    # downtime or a shared setup without identifying any task in the network.
+    if (re.search(r"\b(?:driving path|drives? handback|critical path)\b", text)
+            or ("float" in text and "act-5a-" in text)
+            or re.search(r"\b(?:predecessors?|successors?|dependenc(?:y|ies)|depends? on)\b", text)
+            and re.search(r"\b(?:act-5a-\d+|tasks?|activit(?:y|ies)|it|its)\b", text)):
         return "path"
     if re.search(r"\b(?:hours?|people|workers?|headcount|staff)\b", text) and re.search(
             r"\b(?:shift\s*#?\s*\d+|this shift)\b", text):
@@ -178,6 +186,9 @@ _TABLES = {
 }
 
 
+_RANK = re.compile(r"\b(?:top|bottom|first|largest|biggest|highest|lowest) (\d+)\b|\b(\d+) (?:biggest|largest|highest|lowest|most)\b")
+
+
 def _aggregation(text, source, prev):
     by = ""
     for word, key in (("area|zone", "area"), ("trade|craft", "trade"), ("type|class|kind", "kind"),
@@ -209,7 +220,7 @@ def _aggregation(text, source, prev):
         measure = "weeks"
     elif source == "work" and ("score" in text or "ript" in text):
         measure = "score"
-    rank = re.search(r"\b(?:top|bottom|first|largest|biggest|highest|lowest) (\d+)\b|\b(\d+) (?:biggest|largest|highest|lowest|most)\b", text)
+    rank = _RANK.search(text)
     limit = max(1, min(30, int(rank[1] or rank[2]))) if rank else 8
     order = "asc" if re.search(r"\b(lowest|smallest|fewest|least|bottom|shortest|minimum|earliest)\b", text) else "desc"
     if source == "coverage" and re.search(r"\b(?:how many|total|sum|how much)\b", text):
@@ -234,16 +245,19 @@ _OPERATORS = {"more than": ">", "over": ">", "above": ">", "exceeding": ">", "ex
               "less than": "<", "fewer than": "<", "under": "<", "below": "<",
               "at least": ">=", "at most": "<=", "no more than": "<=", "no less than": ">="}
 _COMPARE = re.compile(r"(?:\b(" + "|".join(sorted(_OPERATORS, key=len, reverse=True))
-                      + r")\b|(>=|<=|>|<))")
+                      + r")\b|(>=|<=|>|<|≥|≤))")
 _AMOUNT = re.compile(r"\s*(\$|usd)?\s*(\d[\d,]*(?:\.\d+)?)\s*(%|[a-z]+|[^\w\s.,?!])?")
 
 
-def _thresholds(text, fields):
+def _thresholds(text, fields, source):
     clauses = []
+    remainder = text
     for match in _COMPARE.finditer(text):
         phrase, symbol = match.groups()
         amount = _AMOUNT.match(text, match.end())
         if not amount:
+            if source == "trades" and phrase in {"over", "exceed", "exceeding"}:
+                continue
             # A missing number or an unsupported prefix cannot erase a filter.
             if phrase in {"exceed", "exceeding", "over"} and re.match(
                     r"\s+(?:the )?(?:capacity|limits?|cap|budget)\b", text[match.end():]):
@@ -273,13 +287,22 @@ def _thresholds(text, fields):
             raise InvalidRead
         if key not in fields:
             raise InvalidRead
+        symbol = {"≥": ">=", "≤": "<="}.get(symbol, symbol)
         clauses.append(f"{key}{symbol or _OPERATORS[phrase]}{n.replace(',', '')}")
+        remainder = remainder[:match.start()] + " " * (amount.end() - match.start()) + remainder[amount.end():]
+    if source in {"work", "labor"}:
+        # Consume every number. Unrecognized amounts must not disappear just
+        # because the question lacks a comparator, e.g. "cost EUR100".
+        other = re.sub(r"\b(?:wr-5a-\d+|510-[a-z]|[a-z]{1,2}-\d{4}[a-z]?|5a|t-\d+|\d{4}-\d{2}-\d{2})\b",
+                       "", _RANK.sub("", remainder))
+        if any(c.isdigit() or category(c) == "Sc" for c in other):
+            raise InvalidRead
     return clauses
 
 
 def _filters(text, source, tag, q):
     fields = FIELDS[source].split()
-    where = _thresholds(text, fields)
+    where = _thresholds(text, fields, source)
     if source in {"work", "labor"}:
         where.extend(intake_filters(text, fields))
     else:
@@ -403,7 +426,10 @@ def propose_local(q, last: Context, tag: str | None):
                 location = separate_selection(parts[0])[0].location + " "
             if combined and location.strip() and not re.search(r"\b510-[a-z]\b", part):
                 part = location + part
-            plan = propose_local(q.model_copy(update={"question": part}), last, tag)
+            # "Of those" refers to the preceding clause in this question.
+            # Nested reads cannot silently attach to an earlier conversation.
+            context = Context(plan=Plan(reads=combined)) if combined else last
+            plan = propose_local(q.model_copy(update={"question": part}), context, tag)
             if not plan or len(combined) + len(plan.reads) > 5:
                 raise InvalidRead
             combined.extend(plan.reads)

@@ -1306,3 +1306,79 @@ def test_trade_qualifiers_cannot_fall_through_to_all_crafts(site):
                      "Show daily overload for E&I", "Which instrument technicians are assigned to shift 26?",
                      "Who among the electricians works on shift 8?"):
         assert not ask(site, question)["tables"], question
+
+
+def test_dependency_word_keeps_the_object_being_requested(site):
+    jobs = ask(site, "Which jobs depend on shared scaffolding?")
+    assert "Route to handback" not in said(jobs)
+    assert len({k for row in jobs["tables"][0]["rows"] for k in row[-1].split(", ")}) == 74
+    linked = ask(site, "How many jobs depend on shared scaffolding?")
+    assert len(linked["tables"][-1]["records"]) == 74
+    for text in ("How many requests depend on downtime?", "How many work requests require shutdown?"):
+        assert "Downtime = yes" in said(ask(site, text))
+    assert "Direct dependencies" in said(ask(site, "Which tasks depend on ACT-5A-140?"))
+
+
+def test_sustained_loss_requires_a_recognized_duration_and_rotation(site):
+    for phrase in ("overnight", "for the night", "for the day", "on the next shift",
+                   "until noon", "until shift 12", "over the weekend", "for 2 nights", "only on Tuesday"):
+        answer = ask(site, f"What if we lose two scaffolding crews {phrase}?")
+        assert not answer["facts"], phrase
+    for phrase in ("on nights only", "every night", "on every night shift", "on the night rotation"):
+        answer = ask(site, f"What if we lose two scaffolding crews {phrase}?")
+        assert "57" in said(answer) and "night rotation" in said(answer), phrase
+
+
+def test_work_numbers_must_be_part_of_an_identified_filter_or_operation(site):
+    for phrase in ("EUR100", "≥ €100", "€100", "100 CAD", "GBP 1,000", "about 350",
+                   "under $250,000 but at least £10", "100 US dollars", "exactly 20", "USD 100 to 200"):
+        answer = ask(site, f"How many jobs cost {phrase}?")
+        assert not answer["facts"], phrase
+    for sign in ("at least", ">=", "≥"):
+        assert "Cost (USD) >= 100000" in said(ask(site, f"How many jobs cost {sign} $100,000?"))
+    assert len(ask(site, "Show the top 3 jobs by hours in 510-C")["tables"][0]["rows"]) == 3
+
+
+def test_multiple_shift_questions_do_not_answer_for_the_displayed_shift(site):
+    for text in ("Who works the 24/26 nights?", "Which crews work the 24/26 nights?",
+                 "Who works the 24/26/28 nights?",
+                 "Which crews cover shifts 24 and 26?", "Who is assigned to shift 24 or 26?"):
+        result = ask(site, text, shift=25)
+        assert not result["facts"], text
+
+
+def test_event_duration_keeps_the_outage_basis(site):
+    answer = ask(site, "What if the outage runs 2 days longer?")
+    assert "3,958,118.80" in said(answer) and "Conditional" in said(answer)
+    assert not ask(site, "What if ACT-5A-140 runs 2 days longer?")["facts"]
+
+
+def test_same_question_reference_has_priority_over_an_earlier_turn(site):
+    previous = ask(site, "How many jobs are in 510-A?")
+    rows = site.app.state.sync_engine.list_scope_items("EX-DEMO")
+    expected = {r["request_id"] for r in rows if r["area"] == "510-C" and r["rbi_tier"] == "High"}
+    intersection = {r["request_id"] for r in rows if r["request_id"] in expected and r["mandatory"]}
+    for reference in ("of those", "of them", "of these"):
+        for turn in ("", previous["turn"]):
+            text = f"How many tickets in 510-C are high risk and how many {reference} are mandatory?"
+            risks, mandatory = ask(site, text, turn=turn)["tables"]
+            assert set(risks["records"]) == expected and set(mandatory["records"]) == intersection
+
+
+def test_budget_words_do_not_define_a_currency_and_trade_gaps_need_no_threshold(site):
+    for phrase in ("was $19 million", "were only $19M", "is USD 19 million", "is capped at 19 million USD"):
+        assert "19,000,000" in said(ask(site, f"What if the budget {phrase}?")), phrase
+    baseline = ask(site, "Which trades exceed capacity?")
+    trades = ask(site, "Which trades are over?")
+    assert trades["tables"] and trades["tables"] == baseline["tables"]
+
+
+def test_partial_staffing_question_carries_only_a_supported_rotation(site):
+    nights = ask(site, "What if we lose two crews on nights only?")
+    result = ask(site, "Scaffolding", turn=nights["turn"])
+    assert "night rotation" in said(result) and "57" in said(result)
+    for phrase in ("tonight", "overnight", "in 510-D"):
+        first = ask(site, f"What if we lose two crews {phrase}?")
+        assert not first["facts"]
+        follow = ask(site, "Scaffolding", turn=first["turn"])
+        assert not follow["facts"]
