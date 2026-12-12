@@ -85,7 +85,7 @@ uv run --no-project --with httpx python jobs/simulate_late_scope.py \
 - **Edge (`deploy/caddy/Caddyfile`).** Runs in host network mode on `127.0.0.1:8000`, serves the landing page, routes `/impactweb/` and `/twin/`, strips forged headers, and injects `X-Edge-Auth` only for loopback proxy traffic.
 - **IMPACT Web (`apps/impactweb/`).** FastAPI, SQLModel, PostgreSQL 16, and a plain enterprise React UI. Includes the CMMS/TLM equipment master module.
 - **Digital Twin (`apps/twin/`).** FastAPI, Neo4j 5.26 with neosemantics (n10s) SHACL validation and APOC triggers, pyDEXPI, and a React UI with 2D SVG plot plan (`d3-zoom`), DEXPI SVG P&ID viewer, Neo4j NVL (`@neo4j-nvl/react`) with touch pinch-zoom, zoom controls, and double-click/double-tap 1-hop node expansion, and `@relate/relate-wasm` running in a dedicated Web Worker.
-- **AI matcher.** Uses a configured external AI decision endpoint (`DECIDER_API_KEY`, `DECIDER_URL`, `DECIDER_MODEL`) for bounded candidate scoring plus an explanation endpoint (`DECIDER_CHAT_URL`, `REASON_MODEL`) for one-sentence fact summaries. Runs offline on recorded fixtures or deterministic rules when those settings are unset.
+- **AI matcher.** Code accepts exact matches. An optional decision endpoint scores the remaining candidates. Every suggestion goes to a planner. Explanations use separate settings. The workshop also runs offline with rules and recorded fixtures.
 
 ## Repository layout
 
@@ -121,13 +121,23 @@ See [docs/hosting.md](docs/hosting.md) for the 4 GB exe.dev VM layout, security 
 | `EDGE_AUTH_SECRET` | Shared secret between Caddy edge and backend services | local dev value |
 | `TWIN_SYNC_TOKEN` | Read-only machine token for twin sync and CMMS reads | local dev value |
 | `TWIN_RAISE_TOKEN` | Delegated machine token restricted to `POST /api/v1/twin/change-requests` | local dev value |
-| `DECIDER_API_KEY` | External AI API key; leave empty for rules plus recorded fixtures | empty |
-| `DECIDER_URL` | External AI decisions endpoint URL (required for live decision calls) | empty |
+| `DECISION_KEY_HEADER` | Pinned HTTP header for the decision key | empty |
+| `DECISION_ENDPOINT` | Pinned native HTTPS decision endpoint | empty |
+| `DECISION_KEY_FIELD` | Name of the API key variable inside the private file | `DECISION_API_KEY` |
+| `DECISION_ENV_FILE` | Absolute path to a private native decision settings file on the host | empty |
+| `DECIDER_API_KEY` | Key for chat and the legacy decision endpoint | empty |
+| `DECIDER_URL` | Legacy decision endpoint URL | empty |
 | `DECIDER_CHAT_URL` | External AI chat completions endpoint URL (required for live explanations and ad-hoc Cypher) | empty |
-| `DECIDER_MODEL` | Decision model ID (required for live decision calls) | empty |
+| `DECIDER_MODEL` | Legacy decision model ID | empty |
 | `REASON_MODEL` | Explanation model ID for planner-facing fact sentences (required for live explanations) | empty |
 | `NEO4J_URI` | Twin graph store | `bolt://neo4j:7687` |
 | `DATABASE_URL` | IMPACT Web PostgreSQL connection string | Compose Postgres URL |
+
+### Optional native decisions
+
+Set `DECISION_ENV_FILE` in the active Compose environment file to the absolute path of a readable private file outside this checkout. It must contain one literal setting each for `DECISION_API_KEY` and `DECISION_MODEL`. Restrict the file to its owner. Compose mounts it read-only in the Twin service. The Twin reads only those two settings. For a native Python process, set the path in the environment or supply both variables directly. Set `DECISION_KEY_FIELD` if the private file uses a different variable ending in `_API_KEY`. Set `DECISION_ENDPOINT` and `DECISION_KEY_HEADER` to the approved HTTPS URL and API key header from your account settings. The client checks both SHA-256 pins in `decision_transport.py` before sending credentials. An incomplete pair disables live decisions even if legacy credentials are present.
+
+Leave `DECIDER_URL` and `DECIDER_MODEL` blank for this setup. Chat, explanations and optional graph queries keep their own key and endpoint. Restart Twin after changing settings. A live request still needs explicit exercise permission. The recorded workshop and rules remain available. See [evaluation details](docs/matching-showcase.md).
 
 ## Ground rules
 

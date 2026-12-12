@@ -41,7 +41,7 @@ FORBIDDEN_MODEL_AND_VENDOR: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("Inkling / Thinking Machines", re.compile(r"\binkling\b|thinkingmachines", re.IGNORECASE)),
     ("Anthropic / Claude", re.compile(r"\banthropic\b|\bclaude\b", re.IGNORECASE)),
     ("OpenAI / ChatGPT / GPT", re.compile(r"\bopenai\b|\bchatgpt\b|\bgpt-[0-9a-z]", re.IGNORECASE)),
-    ("Google Gemini", re.compile(r"\bgemini\b", re.IGNORECASE)),
+    ("Google Gemini", re.compile(r"gemini|x-goog|generativelanguage\.googleapis\.com", re.IGNORECASE)),
     ("Codex / Ollama / other model brands", re.compile(r"\bcodex\b|\bollama\b|\bdeepseek\b|\bqwen\b|\bllama\b|\bmistral\b", re.IGNORECASE)),
 )
 
@@ -221,6 +221,8 @@ def test_evaluate_matcher_fails_closed_on_incomplete_live_config(monkeypatch) ->
     spec.loader.exec_module(mod)
 
     monkeypatch.setattr(mod, "_load_dotenv_if_needed", lambda _root: None)
+    for name in ("DECISION_API_KEY", "DECISION_MODEL", "DECISION_ENV_FILE", "DECISION_ENDPOINT", "DECISION_KEY_HEADER", "DECISION_KEY_FIELD"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("DECIDER_API_KEY", "test-key-only")
     monkeypatch.setenv("DECIDER_URL", "")
     monkeypatch.setenv("DECIDER_MODEL", "")
