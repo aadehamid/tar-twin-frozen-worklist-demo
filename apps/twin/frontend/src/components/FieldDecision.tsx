@@ -138,15 +138,17 @@ export function PackSummary({ reads, tag }: { reads: DecisionData; tag: string }
   const basis = pack?.planning_basis;
   if (!reads.packs.data) return <div className="plan-strip"><Loading name="issued work packs" read={reads.packs} /></div>;
   if (!rev) return <div className="plan-strip action-line">No issued work pack for {tag} at this date.</div>;
+  const outside = basis?.request_status === "outside_active_scope";
   return <section className="plan-strip" aria-label="Work pack revision">
     <div className="strip-head">
       <strong>Revision {rev.revision_number}</strong><span>{day(rev.issued_at_utc, true)}</span>
-      <span className={rev.stale ? "attention" : "mono"}>{rev.stale ? "Review changes" : rev.revision_id}</span>
+      <span className={rev.stale ? "attention" : "mono"}>{outside ? "Outside active scope" : rev.stale ? "Review changes" : rev.revision_id}</span>
     </div>
     <p className="pack-title">{pack.title}</p>
-    {basis && !basis.approval_applies_to_current_revision && <p className="attention">
+    {outside ? <p>Original plan for reference. Check the board decision in IMPACT Web.</p>
+      : basis && !basis.approval_applies_to_current_revision && <p className="attention">
       Reference steps from {basis.order.revision_id} · reconcile with current scope</p>}
-    {basis && <div className="step-list">
+    {basis && !outside && <div className="step-list">
       {basis.order.steps.map((step) => <div key={step.step_id}>
         <strong>{step.step_id} {step.hold && "· Hold"}</strong>
         <span>{step.title}</span>
@@ -225,7 +227,13 @@ export function PackBrief(props: DecisionProps) {
     p.current_revision && p.planning_basis && p.equipment_tag !== loc.tag);
   return <>
     {!revision && <p>No issued work pack for this equipment at the selected date.</p>}
-    {revision && <>
+    {revision && basis?.request_status === "outside_active_scope" ?
+      <div className="case-note">
+        <strong>Request link · Outside active scope</strong>
+        <p>{basis.order.revision_id} is for reference. Check the decision on {basis.order.request_ids.join(", ")} in IMPACT Web.</p>
+        <OrderSources basis={basis} schedule={reads.schedule.data} onOpenPid={(sheet) => navigate({ view: "pid", sheet })} />
+      </div>
+      : revision && <>
       {revision.stale && <div className="question">The scope changed after issue. Check the revision with {revision.issued_by}.</div>}
       {basis && !basis.approval_applies_to_current_revision && <p className="attention">The planning approval covers {basis.order.revision_id} only. Reconcile this revision before use.</p>}
       {basis && !linked && <div className="case-note">
@@ -236,14 +244,14 @@ export function PackBrief(props: DecisionProps) {
       {basis && linked && <div className="request-match">
         {basis.request_status === "confirmation_required" ? <button type="button" className="next-owner"
           onClick={() => navigate({ view: "review" })}>Planner to confirm proposed tag <span aria-hidden="true">→</span></button>
-          : <p>Request link · {basis.request_status === "outside_active_scope" ? "Outside active scope" : label(basis.request_status)}</p>}
+          : <p>Request link · {label(basis.request_status)}</p>}
       </div>}
       {basis ? <PackOrder {...props} basis={basis} /> : <p>{revision.revision_note} No linked planning order is available here.</p>}
     </>}
     {related && !basis && <button type="button" className="text-link" onClick={() => onSelectTag(related.equipment_tag)}>
       Review issued order · {related.equipment_tag} →
     </button>}
-    {pack && revision && <details>
+    {pack && revision && basis?.request_status !== "outside_active_scope" && <details>
       <summary>Readiness by owner</summary>
       {pack.cold_eyes_gates.map((gate) => <div key={gate.gate_id} className="entry">
         <strong>{gate.owner_role} · {label(gate.status)}</strong>

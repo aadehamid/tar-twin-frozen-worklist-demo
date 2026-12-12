@@ -328,27 +328,34 @@ class JobPackRegistry:
                 raise EvidenceUnavailable("No authorized work package calendar")
         return snap
 
-    @staticmethod
-    def _planning_basis(pkg: dict, rev: dict | None, snap: dict, scope: list[dict]) -> dict | None:
-        records = {r["kind"]: r for r in snap["review_records"]}
-        order = records.get("work_order")
-        if not order or order["equipment_tag"] != pkg["equipment_tag"] or not rev:
+    def _order_link(self, pkg: dict, snap: dict, scope: list[dict]) -> tuple[dict | None, str]:
+        order = self._orders(snap["review_records"]).get(pkg["equipment_tag"])
+        if not order:
+            return None, "no_order"
+        requests = [i for i in scope if i["request_id"] in order["request_ids"]]
+        if any(not in_scope(r) for r in requests):
+            return order, "outside_active_scope"
+        if len(requests) == len(order["request_ids"]) and all(
+                r.get("resolved_tag") == pkg["equipment_tag"] for r in requests):
+            return order, "confirmed"
+        return order, "confirmation_required"
+
+    def _require_active_order(self, pkg: dict, snap: dict, scope: list[dict]) -> None:
+        if self._order_link(pkg, snap, scope)[1] == "outside_active_scope":
+            raise RevisionConflictError("Request outside active scope. Check the decision in IMPACT Web.")
+
+    def _planning_basis(self, pkg: dict, rev: dict | None, snap: dict, scope: list[dict]) -> dict | None:
+        order, request_status = self._order_link(pkg, snap, scope)
+        if not order or not rev:
             return None
+        records = {r["kind"]: r for r in snap["review_records"]}
+
         def linked(kind: str):
             row = records.get(kind)
             if row and row["order_id"] == order["record_id"] and row["revision_id"] == order["revision_id"]:
                 return row
             return None
 
-        requests = [i for i in scope if i["request_id"] in order["request_ids"]]
-        outside_scope = any(not in_scope(r) for r in requests)
-        if outside_scope:
-            request_status = "outside_active_scope"
-        elif len(requests) == len(order["request_ids"]) and all(
-                r.get("resolved_tag") == pkg["equipment_tag"] for r in requests):
-            request_status = "confirmed"
-        else:
-            request_status = "confirmation_required"
         materials = linked("materials")
         required = [row for row in materials["lines"] if row["required"]] if materials else []
         unmet = sum(max(0, line["quantity"] - line["staged_qty"]) for line in required) if required else None
@@ -356,7 +363,7 @@ class JobPackRegistry:
             "order": order, "assignments": linked("assignments"), "materials": materials, "unmet_quantity": unmet,
             "request_status": request_status,
             "approval_applies_to_current_revision": (
-                not outside_scope and not rev["stale"] and order["status"] == "approved_for_planning"
+                request_status != "outside_active_scope" and not rev["stale"] and order["status"] == "approved_for_planning"
                 and rev["revision_id"] == order["revision_id"] and bool(order["approved_by"])
             ),
         }
@@ -554,6 +561,9 @@ class JobPackRegistry:
         if current_rev is None:
             eng_status = "pending_package_issue"
             eng_reason = f"Initial engineering job pack has not yet been issued as of {as_of_month}."
+        elif basis and basis["request_status"] == "outside_active_scope":
+            eng_status = "outside_active_scope"
+            eng_reason = "Request outside active scope. Check the decision in IMPACT Web."
         elif is_stale:
             eng_status = "blocked"
             eng_reason = "Work package revision is stale after scope change; issue a new immutable revision."
@@ -751,6 +761,7 @@ class JobPackRegistry:
             pkgs = self._ensure_exercise_packages(exercise_id, exercise_epoch, items)
             if package_id not in pkgs:
                 raise KeyError(f"Unknown work package: {package_id}")
+            self._require_active_order(pkgs[package_id], erp_snap, items)
             candidate_pkgs = copy.deepcopy(pkgs)
             pkg = candidate_pkgs[package_id]
             pkg["scope_edit_seq"] += 1
@@ -802,6 +813,7 @@ class JobPackRegistry:
             pkgs = self._ensure_exercise_packages(exercise_id, exercise_epoch, items)
             if package_id not in pkgs:
                 raise KeyError(f"Unknown work package: {package_id}")
+            self._require_active_order(pkgs[package_id], erp_snap, items)
             candidate_pkgs = copy.deepcopy(pkgs)
             pkg = candidate_pkgs[package_id]
             for prev in pkg["revisions"]:
@@ -886,6 +898,8 @@ class JobPackRegistry:
                 raise PermissionError(
                     f"Action {payload.action!r} is not permitted for contractor role {contractor.get('review_lane_role')}"
                 )
+            if payload.action == "acknowledge_revision":
+                self._require_active_order(pkg, erp_snap, items)
             current_rev = pkg["revisions"][-1]
             if payload.expected_revision_id != current_rev["revision_id"]:
                 raise RevisionConflictError(

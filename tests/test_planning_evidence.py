@@ -189,7 +189,10 @@ def test_work_pack_depends_on_scope_and_on_the_issued_drawing(monkeypatch):
     item = engine._get_state("EX-DEMO").scope_items["WR-5A-0147"]
     for status in ("deferred", "screened_out", "rejected", "deleted"):
         monkeypatch.setitem(item, "status", status)
-        retired = packages()["E-5101B"]["planning_basis"]
+        pack = packages()["E-5101B"]
+        gate = next(g for g in pack["cold_eyes_gates"] if g["gate_id"] == "engineering_basis")
+        assert gate["status"] == "outside_active_scope" and "IMPACT Web" in gate["reason"]
+        retired = pack["planning_basis"]
         assert retired["request_status"] == "outside_active_scope"
         assert not retired["approval_applies_to_current_revision"]
 

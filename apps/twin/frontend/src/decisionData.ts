@@ -61,7 +61,7 @@ export type ShiftReview = Issue & {
 };
 
 export type PlanningBasis = {
-  request_status: string;
+  request_status: "outside_active_scope" | "confirmation_required" | "confirmed";
   approval_applies_to_current_revision: boolean;
   order: Issue & {
     equipment_tag: string; request_ids: string[]; revision_id: string; approval_role: string;

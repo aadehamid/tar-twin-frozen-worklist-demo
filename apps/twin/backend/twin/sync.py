@@ -470,6 +470,11 @@ class SyncEngine:
                     "estimate_hours_by_craft": wr.get("estimate_hours_by_craft", {}),
                     "estimate_cost_usd": wr["estimate_cost_usd"],
                     "status": wr["status"],
+                    # A later change-control deletion also says "deleted", but has its own version.
+                    "merged_duplicate": wr["status"] == "deleted" and any(
+                        d["kind"] == "final" and d["decision"] == "merge_duplicate"
+                        and d["request_version"] == wr["version"] for d in wr.get("decisions", [])
+                    ),
                     "match_status": matched["match_status"],
                     "resolved_tag": matched["resolved_tag"],
                     "match_method": matched["match_method"],

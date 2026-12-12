@@ -741,8 +741,8 @@ def test_deferred_work_on_the_map_retains_its_obligation(tmp_path, monkeypatch):
                 "email": "ta.manager@demo.local", "password": "demo-pass-2028",
             }).raise_for_status().json()["access_token"]
             source.post("/api/v1/work-requests/bulk-decisions", headers={"Authorization": f"Bearer {token}"},
-                        json={"exercise_id": "EX-DEMO", "request_ids": ["WR-5A-0147", "WR-5A-0171"],
-                              "stage": "drb", "decision": "defer", "reason": "Revisit the two open decisions"}
+                        json={"exercise_id": "EX-DEMO", "request_ids": ["WR-5A-0147", "WR-5A-0171", "WR-5A-0199"],
+                              "stage": "drb", "decision": "defer", "reason": "Review the open inspection decisions"}
                         ).raise_for_status()
         httpx.post(twin + "/api/v1/sync?exercise_id=EX-DEMO&use_ai=true", timeout=30).raise_for_status()
         with sync_playwright() as pw:
@@ -757,11 +757,24 @@ def test_deferred_work_on_the_map_retains_its_obligation(tmp_path, monkeypatch):
             expect(current.get_by_text("Planner to confirm proposed tag", exact=False)).to_have_count(0)
             notice = page.get_by_role("region", name="Scope comparison")
             expect(notice).to_contain_text("Mandatory work outside active scope")
-            notice.get_by_role("button", name="WR-5A-0147", exact=False).click()
+            retired = notice.get_by_role("button", name="WR-5A-0147", exact=False)
+            expect(retired).not_to_be_visible()
+            notice.get_by_text("Mandatory work outside active scope", exact=False).click()
+            retired.click()
             expect(current).to_contain_text("E-5101B")
             expect(current).to_contain_text("Deferred in IMPACT Web")
             page.get_by_role("tab", name="Work pack", exact=True).click()
             expect(current).to_contain_text("Request link · Outside active scope")
+            expect(current).not_to_contain_text("Reconcile this revision")
+            expect(current).not_to_contain_text("issue a new immutable revision")
+            expect(current).not_to_contain_text("Confirm the inspection method")
+            expect(page.get_by_role("region", name="Work pack revision")).not_to_contain_text("Review changes")
+            current.get_by_role("button", name="Open Job Packs & Risk").click()
+            expect(page.get_by_role("button", name="Issue new revision")).to_be_disabled()
+            expect(page.get_by_role("button", name="Record scope edit")).to_be_disabled()
+            expect(page.get_by_label("Contractor review action").locator('option[value="acknowledge_revision"]')).to_be_disabled()
+            expect(page.locator("body")).not_to_contain_text("Issue a fresh immutable revision")
+            page.go_back(wait_until="networkidle")
             expect(current.get_by_text("Planner to confirm proposed tag", exact=False)).to_have_count(0)
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
@@ -775,7 +788,9 @@ def test_deferred_work_on_the_map_retains_its_obligation(tmp_path, monkeypatch):
             page.get_by_role("tab", name="Scope", exact=True).click()
             page.reload(wait_until="networkidle")
             expect(notice).to_contain_text("No active requests")
-            expect(notice).to_contain_text("Mandatory work outside active scope")
+            notice.get_by_text("Mandatory work outside active scope · 2").click()
+            notice.get_by_role("button", name="WR-5A-0199").click()
+            expect(page.get_by_label("Select work request", exact=True)).to_have_value("WR-5A-0199")
             browser.close()
     finally:
         for s in servers:

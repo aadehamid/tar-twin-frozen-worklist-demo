@@ -653,3 +653,63 @@ def test_final_deferral_changes_current_planning_but_keeps_the_trace(tmp_path: P
     assert engine.matching_summary("EX-DEMO")["total_active"] == 200
     assert not restored["inactive_mandatory"]
     assert set(ids) <= set(restored["cases"]["protect"]["included_ids"])
+
+
+def test_merged_duplicate_is_retained_in_trace_without_an_omission_warning(tmp_path: Path):
+    iw, twin = _make_pair(tmp_path)
+    manager = _login(iw, "ta.manager@demo.local")
+    survivor, merged = "WR-5A-0034", "WR-5A-0035"
+    res = iw.post(f"/api/v1/work-requests/{merged}/decisions?exercise_id=EX-DEMO", headers=manager,
+                  json={"stage": "drb", "kind": "final", "decision": "merge_duplicate",
+                        "reason": f"Record DUP-01 against {survivor}"})
+    assert res.status_code == 201
+    twin.post("/api/v1/sync?exercise_id=EX-DEMO&use_ai=true").raise_for_status()
+    doc = twin.post("/api/v1/cut-line/compare", json={}, headers=manager).json()
+    assert not doc["inactive_mandatory"]
+    floor = doc["cases"]["mandatory"]["included_ids"]
+    assert survivor in floor and merged not in floor
+    engine = twin.app.state.sync_engine
+    assert engine.get_scope_item("EX-DEMO", merged)["status"] == "deleted"
+    assert all(merged not in w for w in engine.evaluate_cut_line("EX-DEMO", 22_000_000)["mandatory_override_warnings"])
+    # A deletion through change control is a distinct decision even though it uses the same status.
+    from twin.clusters import inactive_mandatory
+    assert inactive_mandatory([{"request_id": survivor, "mandatory": True, "status": "deleted"}]) == [
+        {"request_id": survivor, "status": "deleted"}
+    ]
+
+
+def test_deferred_order_cannot_be_reissued_until_the_board_restores_the_request(tmp_path: Path):
+    iw, twin = _make_pair(tmp_path)
+    manager = _login(iw, "ta.manager@demo.local")
+
+    def decide(decision):
+        iw.post("/api/v1/work-requests/WR-5A-0147/decisions?exercise_id=EX-DEMO", headers=manager,
+                json={"stage": "drb", "kind": "final", "decision": decision,
+                      "reason": "Review the linked inspection request"}).raise_for_status()
+        twin.post("/api/v1/sync?exercise_id=EX-DEMO&use_ai=true").raise_for_status()
+        data = twin.get("/api/v1/job-packs", headers=manager).raise_for_status().json()
+        return next(p for p in data["packages"] if p["equipment_tag"] == "E-5101B")
+
+    held = decide("defer")
+    base = f"/api/v1/job-packs/{held['package_id']}/"
+    revision = held["current_revision"]["revision_id"]
+    revision_note = {"revision_note": "Review the inspection basis"}
+    for route, data in (
+        ("revisions", revision_note),
+        ("scope-edit", {"change_summary": "Change the planned inspection"}),
+        ("contractor-review", {"action": "acknowledge_revision", "note": "I reviewed this work",
+                               "expected_revision_id": revision, "contractor_id": "CONT-5A-MECH"}),
+    ):
+        response = twin.post(base + route, json=data, headers=manager)
+        assert response.status_code == 409 and "outside active scope" in response.json()["detail"]
+    # History and field observations still have value. They cannot approve an order.
+    note = twin.post(base + "contractor-review", headers=manager,
+                     json={"action": "comment", "note": "Ask the board to review the deferral",
+                           "expected_revision_id": revision, "contractor_id": "CONT-5A-MECH"})
+    note.raise_for_status()
+    restored = decide("accept")
+    assert restored["revision_history"] == held["revision_history"]
+    assert not restored["scope_edits"]
+    assert [r["action"] for r in restored["contractor_reviews"]] == ["comment"]
+    issued = twin.post(base + "revisions", json=revision_note, headers=manager)
+    assert issued.status_code == 200 and issued.json()["current_revision"]["revision_number"] == 2

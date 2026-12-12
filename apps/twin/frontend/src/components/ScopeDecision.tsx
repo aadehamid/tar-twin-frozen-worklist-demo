@@ -31,11 +31,15 @@ export function ScopeChoices({ location: loc, navigate, reads, scopeItems, onSel
     {read.error && loc.cuts && <button type="button" onClick={() => navigate({ cuts: null })}>Reset cuts</button>}
   </div>;
   const omitted = data.inactive_mandatory;
-  const warning = omitted.length > 0 && <div className="strip-extra attention">
-    <strong>Mandatory work outside active scope · {omitted.length}</strong>
-    <div>Check these decisions with the board. The estimates exclude this work.</div>
-    <Requests ids={omitted.map((row) => row.request_id)} onPick={onSelectRequest} />
-  </div>;
+  const warning = omitted.length > 0 && <details className="strip-extra attention">
+    <summary>Mandatory work outside active scope · {omitted.length}</summary>
+    <div>Check these decisions with the board. The estimates exclude these requests.</div>
+    <Requests ids={omitted.map((row) => row.request_id)} onPick={(request) => {
+      const item = scopeItems.find((r) => r.request_id === request);
+      if (item && scopeTag(item)) onSelectRequest(request);
+      else navigate({ view: "trace", request });
+    }} />
+  </details>;
   if (!hasOptions(data)) return <section className="plan-strip action-line" aria-label="Scope comparison">
     {unavailable(data)}{warning}
   </section>;

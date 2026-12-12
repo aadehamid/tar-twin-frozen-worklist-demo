@@ -105,6 +105,8 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
     return syncedJobPacks.packages.find((p) => p.equipment_tag === selectedTag) ?? null;
   }, [syncedJobPacks, selectedTag]);
 
+  const outside = selectedPkg?.planning_basis?.request_status === "outside_active_scope";
+  const revisionLocked = outside || isHistoricalReadOnly;
   const permitPlan = useRead(selectedPkg?.planning_basis?.assignments ? reqKey : null,
     (signal) => twinApi.scheduleSimops(asOfMonth, exerciseId, token, signal));
 
@@ -156,7 +158,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
   }
 
   async function handleSimulateScopeEdit() {
-    if (!selectedPkg || !syncedJobPacks || isHistoricalReadOnly) return;
+    if (!selectedPkg || !syncedJobPacks || revisionLocked) return;
     const targetKey = reqKey;
     const gen = ++requestGenRef.current;
     setNotice(null);
@@ -185,7 +187,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
   }
 
   async function handleIssueRevision() {
-    if (!selectedPkg || !syncedJobPacks || isHistoricalReadOnly) return;
+    if (!selectedPkg || !syncedJobPacks || revisionLocked) return;
     const targetKey = reqKey;
     const gen = ++requestGenRef.current;
     setNotice(null);
@@ -217,6 +219,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
   async function handleSubmitContractorReview(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedPkg || !selectedPkg.current_revision || !syncedJobPacks || isHistoricalReadOnly) return;
+    if (outside && contractorAction === "acknowledge_revision") return;
     if (!contractorId || contractorNote.trim().length < 3) return;
     const targetKey = reqKey;
     const gen = ++requestGenRef.current;
@@ -601,7 +604,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
                     <button
                       type="button"
                       className="btn-subtle"
-                      disabled={isHistoricalReadOnly}
+                      disabled={revisionLocked}
                       onClick={handleSimulateScopeEdit}
                     >
                       Record scope edit
@@ -609,7 +612,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
                     <button
                       type="button"
                       className="btn-subtle"
-                      disabled={isHistoricalReadOnly}
+                      disabled={revisionLocked}
                       onClick={handleIssueRevision}
                     >
                       Issue new revision
@@ -624,7 +627,9 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
                     : ""}
                   .
                 </p>
-                {selectedPkg.current_revision?.stale && (
+                {outside ? <p className="wave-a-advisory-box">
+                  Request outside active scope. Check the decision in IMPACT Web.
+                </p> : selectedPkg.current_revision?.stale && (
                   <p className="wave-a-advisory-box">
                     Underlying scope changed since {selectedPkg.current_revision.revision_id} was issued. Issue a fresh immutable revision before Cold Eyes engineering sign-off.
                   </p>
@@ -658,7 +663,8 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
               <div className="wave-a-panel">
                 <h3>EPG contractor review lane ({selectedPkg.package_id})</h3>
                 <p className="wave-a-footnote">
-                  Contractors assigned to area {selectedPkg.area} may comment, acknowledge an active revision, or flag field constraints. Scope and safety approvals remain restricted to site authorities.
+                  Contractors assigned to area {selectedPkg.area} may comment or flag field constraints.
+                  {!outside && " They can also acknowledge an active revision."} Scope and safety approvals remain restricted to site authorities.
                 </p>
                 {selectedPkg.planning_basis && <OrderSources basis={selectedPkg.planning_basis}
                   schedule={permitPlan.data} onOpenPid={onOpenPid} />}
@@ -688,7 +694,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
                         onChange={(e) => editReview({ contractorAction: e.target.value as ReviewAction })}
                       >
                         <option value="flag_field_constraint">Flag field constraint</option>
-                        <option value="acknowledge_revision">Acknowledge revision</option>
+                        <option value="acknowledge_revision" disabled={revisionLocked}>Acknowledge revision</option>
                         <option value="comment">Comment</option>
                       </select>
                     </label>
@@ -708,7 +714,8 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
                   <button
                     type="submit"
                     className="btn-subtle"
-                    disabled={isHistoricalReadOnly || !selectedPkg.current_revision || !contractorId || contractorNote.trim().length < 3}
+                    disabled={isHistoricalReadOnly || (outside && contractorAction === "acknowledge_revision") ||
+                      !selectedPkg.current_revision || !contractorId || contractorNote.trim().length < 3}
                   >
                     Submit contractor entry
                   </button>

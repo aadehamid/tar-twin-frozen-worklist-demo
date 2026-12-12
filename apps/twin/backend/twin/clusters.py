@@ -61,7 +61,7 @@ def inactive_mandatory(items: list[dict]) -> list[dict]:
     """Keep obligations outside the price visible for board reconciliation."""
     return [
         {"request_id": item["request_id"], "status": item.get("status") or "unknown"}
-        for item in items if item.get("mandatory") and not in_scope(item)
+        for item in items if item.get("mandatory") and not in_scope(item) and not item.get("merged_duplicate")
     ]
 
 

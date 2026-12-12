@@ -111,6 +111,8 @@ Reset puts one exercise back to its starting fixture in both stores. It raises t
 
 The Twin uses the same active list for the match rate, planner review queue, shared work, cost preview and current equipment links. A recommendation leaves that list alone. After a final deferral and sync, the request stays in Trace. Its hours leave the current estimate. The next cycle shows a separate carryover assumption. The board can still see excluded mandatory work, unresolved inspection questions and open repairs. A new decision can restore the request. Neither decision changes a frozen copy or closes a repair.
 
+The warning for mandatory work distinguishes a final duplicate merge from an ordinary deletion. A merged row stays in Trace. The surviving request keeps its own decision. A later deletion through change control can still require review. Where the issued order names a request outside active scope, the pack stays available for reference. The Twin blocks scope edits, new revisions and contractor acknowledgments for that order until the request returns to active scope. Contractors can still flag constraints and add comments.
+
 When the facilitator closes the exercise, the system builds a debrief:
 
 - **Match rate over time.** Matched active items divided by active items, sampled at each clock step and at close. Active means candidate or accepted, so not screened out, rejected, deferred or deleted. With no active items the rate shows as n/a, not zero.
