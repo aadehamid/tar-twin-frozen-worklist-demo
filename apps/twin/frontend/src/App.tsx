@@ -171,7 +171,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
 
   function setSelectedTag(tag: string) {
     if (tag === selectedTag) return;
-    const matches = scopeItems.filter((r) => scopeTag(r) === tag);
+    const matches = scopeItems.filter((r) => r.active && scopeTag(r) === tag);
     const focus = matches.find((r) => r.request_id === "WR-5A-0147" || r.request_id === "WR-5A-0171");
     navigate({ tag, request: (focus ?? matches[0])?.request_id ?? "" });
   }

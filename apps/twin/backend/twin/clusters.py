@@ -53,8 +53,16 @@ _ACCESS_DEFAULT_RIGGING_HRS: int = 200
 
 
 def in_scope(item: dict[str, Any]) -> bool:
-    """Deferred requests still count toward a preview until the planner takes them out."""
-    return item.get("status") not in {"deleted", "rejected", "screened_out"}
+    """Use the current IMPACT Web disposition, independent of tag confidence."""
+    return item.get("status") in {"candidate", "accepted"}
+
+
+def inactive_mandatory(items: list[dict]) -> list[dict]:
+    """Keep obligations outside the price visible for board reconciliation."""
+    return [
+        {"request_id": item["request_id"], "status": item.get("status") or "unknown"}
+        for item in items if item.get("mandatory") and not in_scope(item) and not item.get("merged_duplicate")
+    ]
 
 
 def scaffold_shared_hours(
@@ -426,6 +434,8 @@ def prepare_cut_line(
     eff_hours_target = int(hours_target) if hours_target is not None else 45000
 
     active = [it for it in scope_items if in_scope(it)]
+    omitted = [f"{row['request_id']} is {row['status']}. Check this mandatory item with the board."
+               for row in inactive_mandatory(scope_items)]
     by_id = {it["request_id"]: it for it in active}
 
     all_clusters = (
@@ -844,7 +854,7 @@ def prepare_cut_line(
             "knock_on_warnings": knock_on_warnings,
             "critical_path_warnings": critical_path_warnings,
             "lookback_expiry_warnings": lookback_expiry_warnings,
-            "mandatory_override_warnings": mandatory_override_warnings,
+            "mandatory_override_warnings": omitted + mandatory_override_warnings,
             "item_breakdowns": item_breakdowns,
             "below_ids": below_ids,
         }

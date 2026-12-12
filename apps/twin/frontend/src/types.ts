@@ -246,6 +246,7 @@ export interface MappingTrace {
 }
 
 export interface ScopeItem {
+  active: boolean;
   request_id: string;
   exercise_id: string;
   event_id: string;

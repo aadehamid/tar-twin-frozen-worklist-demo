@@ -18,7 +18,7 @@ export function OrderSources({ basis, schedule, onOpenPid }: {
     <p>{order.revision_id} · {order.procedure.title}</p>
     <button type="button" className="text-link" onClick={() => onOpenPid(order.drawing.sheet)}>
       {source.drawing} →</button>
-    {!basis.approval_applies_to_current_revision && <p className="attention">
+    {basis.request_status !== "outside_active_scope" && !basis.approval_applies_to_current_revision && <p className="attention">
       Check these references against the current revision. The order covers the original plan only.</p>}
     {order.steps.map((step) => <div className="entry" key={step.step_id}>
       <strong>{step.step_id} · {step.owner_role}</strong>

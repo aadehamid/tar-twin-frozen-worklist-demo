@@ -296,3 +296,25 @@ def test_every_affected_below_line_job_appears_in_the_impact_list(client):
     assert set(ranked["above_ids"]) == set(fixed["above_ids"])
     assert len(fixed["knock_on_warnings"]) > 15
     assert ranked["knock_on_warnings"] == fixed["knock_on_warnings"]
+
+
+def test_no_live_requests_has_no_budget_or_readiness_verdict(client, monkeypatch):
+    engine = client.app.state.sync_engine
+    state = engine._get_state("EX-DEMO")
+    for row in state.scope_items.values():
+        monkeypatch.setitem(row, "status", "deferred")
+    doc = compare(client)
+    assert doc["snapshot_status"] == "no_active_scope" and doc["cases"] == {}
+    assert len(doc["inactive_mandatory"]) == 87
+    assert all(r["covered"] is False for r in doc["repairs"])
+    assert engine.matching_summary("EX-DEMO")["match_rate"] is None
+    assert engine.review_queue("EX-DEMO") == []
+    ledger = client.get("/api/v1/ledgers/lifecycle?as_of_month=T-0").json()
+    current, future = ledger["bow_wave_cycles"][1:]
+    assert current["planned_hours"] == current["planned_cost_usd"] == 0
+    assert "0 active requests" in current["notes"]
+    assert "200 explicitly deferred" in future["notes"]
+    assert not engine.kpis_summary("EX-DEMO")["cold_eyes_checklist"]["ready_for_cold_eyes"]
+    historical = compare(client, as_of_month="T-3")
+    assert not historical["inactive_mandatory"]
+    assert all(r["covered"] is None for r in historical["repairs"])

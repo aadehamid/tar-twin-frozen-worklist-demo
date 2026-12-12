@@ -727,3 +727,73 @@ def test_job_pack_drafts_follow_the_revision_and_equipment(tmp_path, monkeypatch
             server.should_exit = True
         for thread in threads:
             thread.join(timeout=5)
+
+
+@pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Built Twin frontend not present")
+def test_deferred_work_on_the_map_retains_its_obligation(tmp_path, monkeypatch):
+    from playwright.sync_api import expect, sync_playwright
+
+    monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
+    servers, threads, iw, twin = _start_servers(tmp_path)
+    try:
+        with httpx.Client(base_url=iw, timeout=30) as source:
+            token = source.post("/api/v1/auth/login", json={
+                "email": "ta.manager@demo.local", "password": "demo-pass-2028",
+            }).raise_for_status().json()["access_token"]
+            source.post("/api/v1/work-requests/bulk-decisions", headers={"Authorization": f"Bearer {token}"},
+                        json={"exercise_id": "EX-DEMO", "request_ids": ["WR-5A-0147", "WR-5A-0171", "WR-5A-0199"],
+                              "stage": "drb", "decision": "defer", "reason": "Review the open inspection decisions"}
+                        ).raise_for_status()
+        httpx.post(twin + "/api/v1/sync?exercise_id=EX-DEMO&use_ai=true", timeout=30).raise_for_status()
+        with sync_playwright() as pw:
+            browser = _launch_chromium(pw)
+            page = browser.new_page(viewport={"width": 390, "height": 844})
+            page.goto(twin, wait_until="networkidle")
+            current = page.get_by_role("region", name="Equipment decision")
+            expect(current).to_contain_text("Explicit decision")
+            expect(current).to_contain_text("Deferred in IMPACT Web")
+            expect(current.get_by_text("Review proposed tag", exact=True)).to_have_count(0)
+            expect(current.get_by_role("button", name="Trace 0171")).to_be_visible()
+            expect(current.get_by_text("Planner to confirm proposed tag", exact=False)).to_have_count(0)
+            notice = page.get_by_role("region", name="Scope comparison")
+            expect(notice).to_contain_text("Mandatory work outside active scope")
+            retired = notice.get_by_role("button", name="WR-5A-0147", exact=False)
+            expect(retired).not_to_be_visible()
+            notice.get_by_text("Mandatory work outside active scope", exact=False).click()
+            retired.click()
+            expect(current).to_contain_text("E-5101B")
+            expect(current).to_contain_text("Deferred in IMPACT Web")
+            page.get_by_role("tab", name="Work pack", exact=True).click()
+            expect(current).to_contain_text("Request link · Outside active scope")
+            expect(current).not_to_contain_text("Reconcile this revision")
+            expect(current).not_to_contain_text("issue a new immutable revision")
+            expect(current).not_to_contain_text("Confirm the inspection method")
+            expect(page.get_by_role("region", name="Work pack revision")).not_to_contain_text("Review changes")
+            current.get_by_role("button", name="Open Job Packs & Risk").click()
+            expect(page.get_by_role("button", name="Issue new revision")).to_be_disabled()
+            expect(page.get_by_role("button", name="Record scope edit")).to_be_disabled()
+            expect(page.get_by_label("Contractor review action").locator('option[value="acknowledge_revision"]')).to_be_disabled()
+            expect(page.locator("body")).not_to_contain_text("Issue a fresh immutable revision")
+            page.go_back(wait_until="networkidle")
+            expect(current.get_by_text("Planner to confirm proposed tag", exact=False)).to_have_count(0)
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+            def unavailable(route):
+                response = route.fetch()
+                payload = response.json()
+                payload.update(snapshot_status="no_active_scope", cases={})
+                route.fulfill(response=response, json=payload)
+
+            page.route("**/api/v1/cut-line/compare", unavailable)
+            page.get_by_role("tab", name="Scope", exact=True).click()
+            page.reload(wait_until="networkidle")
+            expect(notice).to_contain_text("No active requests")
+            notice.get_by_text("Mandatory work outside active scope · 2").click()
+            notice.get_by_role("button", name="WR-5A-0199").click()
+            expect(page.get_by_label("Select work request", exact=True)).to_have_value("WR-5A-0199")
+            browser.close()
+    finally:
+        for s in servers:
+            s.should_exit = True
+        for th in threads:
+            th.join(timeout=5)

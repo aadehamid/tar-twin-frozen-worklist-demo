@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from twin.clusters import in_scope
 from twin.matcher import (
     AiClientConfig,
     call_live_decider,
@@ -186,7 +187,7 @@ def run_explore_query(
             intent = ai_intent
             routed_by = "decider"
 
-    active_items = [it for it in items if it.get("status") not in {"deleted", "rejected", "screened_out"}]
+    active_items = [it for it in items if in_scope(it)]
 
     if intent == "envelope_scope":
         if env_id is None and tag and tag in eq_by_tag and eq_by_tag[tag]["envelopes"]:
@@ -1496,7 +1497,7 @@ def explain_graph_view(
 
     if mode == "equipment_neighborhood":
         eq = plant_store.get_equipment(target_id)
-        eq_jobs = [it for it in items if it.get("resolved_tag") == target_id and it.get("status") not in {"deleted", "rejected", "screened_out"}]
+        eq_jobs = [it for it in items if it.get("resolved_tag") == target_id and in_scope(it)]
         if eq:
             env_list = eq.get("envelopes", [])
             facts.append(f"Equipment {target_id}: {eq.get('description', '')} in area {eq.get('area', '')}, P&ID {eq.get('sheet', '')}")
@@ -1513,7 +1514,8 @@ def explain_graph_view(
         env = envelopes.get(target_id)
         if env:
             tags = env.get("equipment_tags", [])
-            env_jobs = [it for it in items if it.get("resolved_tag") in set(tags) and it.get("status") not in {"deleted", "rejected", "screened_out"}]
+            tag_set = set(tags)
+            env_jobs = [it for it in items if it.get("resolved_tag") in tag_set and in_scope(it)]
             facts.append(f"Envelope {target_id}: {env.get('name', '')}, {len(tags)} equipment tags, {len(env.get('boundary_valves', []))} boundary valves")
             facts.append(f"Active jobs sharing this blinding boundary: {len(env_jobs)}")
             det = (
@@ -1543,7 +1545,7 @@ def explain_graph_view(
         sheet_jobs = [
             it
             for it in items
-            if it.get("resolved_tag") in sheet_tags and it.get("status") not in {"deleted", "rejected", "screened_out"}
+            if it.get("resolved_tag") in sheet_tags and in_scope(it)
         ]
         if sheet:
             facts.append(f"P&ID sheet {target_id}: {sheet.get('title', '')}")

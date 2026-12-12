@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from twin.clusters import in_scope
 from twin.discovery_risk import DiscoveryRiskEngine
 from twin.telemetry_iow import OtHistorianClient, VALID_MONTH_LABELS
 
@@ -131,17 +132,14 @@ def build_lifecycle_ledgers(
 
     # 2) Multi-cycle bow-wave ledger grounded in active exercise scope (when synced) + eligible NII assumptions
     mc = risk_report["monte_carlo"]
-    active_items = [
-        it
-        for it in (active_scope_items or [])
-        if str(it.get("status", "")).lower() not in {"deleted", "rejected", "screened_out", "deferred"}
-    ]
+    active_items = [it for it in (active_scope_items or []) if in_scope(it)]
     deferred_items = [
         it
         for it in (active_scope_items or [])
         if str(it.get("status", "")).lower() == "deferred"
     ]
-    if active_items:
+    if active_scope_items:
+        # If every request left the plan, the baseline is zero. Do not borrow last cycle's hours.
         base_2028_h = sum(float(it.get("estimate_hours") or 0.0) for it in active_items)
         base_2028_usd = sum(float(it.get("estimate_cost_usd") or 0.0) for it in active_items)
         basis_2028 = f"Active exercise {exercise_id} worklist ({len(active_items)} active requests)"

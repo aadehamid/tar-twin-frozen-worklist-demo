@@ -186,6 +186,15 @@ def test_work_pack_depends_on_scope_and_on_the_issued_drawing(monkeypatch):
     assert after["E-5101B"]["planning_basis"]["request_status"] == "confirmed"
     assert not after["E-5101B"]["planning_basis"]["approval_applies_to_current_revision"]
     assert packages("T-2")["E-5101B"]["planning_basis"]["request_status"] == "confirmation_required"
+    item = engine._get_state("EX-DEMO").scope_items["WR-5A-0147"]
+    for status in ("deferred", "screened_out", "rejected", "deleted"):
+        monkeypatch.setitem(item, "status", status)
+        pack = packages()["E-5101B"]
+        gate = next(g for g in pack["cold_eyes_gates"] if g["gate_id"] == "engineering_basis")
+        assert gate["status"] == "outside_active_scope" and "IMPACT Web" in gate["reason"]
+        retired = pack["planning_basis"]
+        assert retired["request_status"] == "outside_active_scope"
+        assert not retired["approval_applies_to_current_revision"]
 
 
 def test_contractor_does_not_get_internal_work_packages(monkeypatch):

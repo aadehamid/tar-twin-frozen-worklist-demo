@@ -10,7 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from twin.asset_context import list_temporary_repairs
-from twin.clusters import compute_clusters_and_duplicates, in_scope, prepare_cut_line
+from twin.clusters import compute_clusters_and_duplicates, in_scope, inactive_mandatory, prepare_cut_line
 from twin.observable import EvidenceUnavailable, MONTH_PATTERN
 
 BAY_TAGS = {"E-5101A", "E-5101C"}
@@ -129,6 +129,7 @@ def compare_scope(payload: ComparisonRequest, *, scenario_dir: Path, records: li
         "exercise_id": payload.exercise_id, "as_of_month": payload.as_of_month,
         "basis": basis, "calendar": by_kind.get("calendar"), "budget_usd": basis["budget_usd"] if basis else None,
         "challenge": challenge, "repairs": repairs, "drills": by_kind.get("drills"),
+        "inactive_mandatory": [],
         "register": _register(board), "cases": {}, "selected_ids": [], "candidate_ids": [], "candidate_count": 0,
     }
     if not basis:
@@ -138,6 +139,13 @@ def compare_scope(payload: ComparisonRequest, *, scenario_dir: Path, records: li
     if not items:
         return {**doc, "snapshot_status": "awaiting_sync"}
 
+    doc["inactive_mandatory"] = inactive_mandatory(items)
+    active = [i for i in items if in_scope(i)]
+    if not active:
+        if payload.remove_ids:
+            raise InvalidSelection("The selected requests have changed. Reopen the current preview.")
+        return {**doc, "snapshot_status": "no_active_scope"}
+
     # PPC issued an open question only. The Twin cannot interpret a new board
     # decision as an instruction to edit or re-rank the IMPACT Web intake.
     if challenge and challenge.get("decision") is not None:
@@ -145,7 +153,6 @@ def compare_scope(payload: ComparisonRequest, *, scenario_dir: Path, records: li
             raise InvalidSelection("Reconcile the board decision with IMPACT Web before comparing cuts.")
         return {**doc, "snapshot_status": "reconcile_decision"}
 
-    active = [i for i in items if in_scope(i)]
     clusters = compute_clusters_and_duplicates(scope_items=active, scenario_dir=scenario_dir)
     groups = clusters["scaffold_clusters"] + clusters["isolation_clusters"] + clusters["access_clusters"]
     register = _register(board, clusters["duplicate_pairs"], groups)

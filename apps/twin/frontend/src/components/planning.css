@@ -181,6 +181,8 @@
 .planning .case-note p { margin-bottom: .12rem; }
 .case-note > span,.entry > span { float: right; font-size: .82rem; color: var(--ink-secondary); }
 .decision-body details { border-top: var(--line); }
+.plan-strip .strip-extra summary { cursor: pointer; padding-block: .4rem; }
+.plan-strip .strip-extra > .request-links { max-height: 12rem; overflow-y: auto; padding-inline: .2rem; }
 .decision-body summary { padding-block: .78rem; font-weight: 600; cursor: pointer; color: var(--ink-primary); }
 .decision-body summary::marker { color: var(--ink-muted); font-size: .8em; }
 .decision-body summary > span { float: right; color: var(--ink-muted); font-size: .84rem; font-weight: 500; }
