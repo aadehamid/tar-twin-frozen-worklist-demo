@@ -142,6 +142,22 @@ jobs:
           else:
               raise TimeoutError("Local laptop stack did not become healthy on 127.0.0.1:8000")
 
+          # Exercise the installed policy inside Twin with no provider credentials.
+          subprocess.run(
+              ["docker", "compose", "-f", "compose.yml", "-f", "compose.local.yml",
+               "--env-file", ".env.local", "exec", "-T", "twin", "python", "-"],
+              check=True, text=True, input="""
+          from twin.synthetic_input import UnsafeModelInput, require_synthetic_input
+          require_synthetic_input("E-5101B and ACT-2025-04")
+          try:
+              require_synthetic_input("cdu-1234")
+          except UnsafeModelInput:
+              pass
+          else:
+              raise AssertionError("Expected the synthetic text check to block this tag")
+          """,
+          )
+
           # 1. Landing page + guide companions + SPAs through Caddyfile.laptop
           assert req("http://127.0.0.1:8000/")[0] == 200
           assert req("http://127.0.0.1:8000/walkthrough.html")[0] == 200

@@ -26,17 +26,22 @@ BLOCKED_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 ]
 
 # Non-synthetic plant equipment / unit / piping tag shapes (real refinery tags outside synthetic Unit 5A)
+# Match known plant prefixes in either case. Generic capitalized tags stay
+# case-sensitive so ordinary phrases such as "mid-2028" do not become tags.
+_EQUIPMENT = r"(?:FL|D|P|R|E|H|A|C|K|KT|G|W|S)"
+_INSTRUMENT = r"(?:PSV|HV|XV|FV|LV|PV|PT|TT|FT|LT|AT|AI|AIC|BV|CV|TV|PI|TI|FI|LI|AIT|PDT)"
 NON_SYNTHETIC_TAG_PATTERN = re.compile(
-    r"\b(?:(?:CDU|FCC|FCCU|VDU|HCU|CCR|SRU|ALK|NHT|DCU|HDS)-\d{2,5}[A-Z]?|"
+    r"\b(?:(?i:(?:CDU|FCC|FCCU|VDU|HCU|CCR|SRU|ALK|NHT|DCU|HDS)-\d{2,5}[A-Z]?)|"
+    rf"(?i:(?:{_EQUIPMENT}|{_INSTRUMENT}|ACT|WO)-\d{{4,6}}[A-Z]?)|"
     r"(?:[A-Z]{1,3})-\d{4,6}[A-Z]?|"
-    r"\d{3,4}-[A-Z]{1,3}-\d{4,6})\b"
+    r"\d{3,4}-[A-Za-z]{1,3}-\d{4,6})\b"
 )
 
 # Synthetic Pearland Refinery A Unit 5A (510-series) allowlist shapes plus planted neighbor traps (4A/4B/5C)
 SYNTHETIC_TAG_ALLOWLIST = re.compile(
     r"^(?:"
-    r"(?:FL|D|P|R|E|H|A|C|K|KT|G|W|S)-51\d{2}[A-Z]?|"
-    r"(?:PSV|HV|XV|FV|LV|PV|PT|TT|FT|LT|AT|AI|AIC|BV|CV|TV|PI|TI|FI|LI|AIT|PDT)-5[1-5]\d{2}[A-Z]?|"
+    rf"{_EQUIPMENT}-51\d{{2}}[A-Z]?|"
+    rf"{_INSTRUMENT}-5[1-5]\d{{2}}[A-Z]?|"
     r"510-[A-Z]{1,3}-5[1-5]\d{2}[A-Z]?|"
     r"E-4101B|P-5301A|PSV-5099|E-5099|K-201|"
     r"510-P-\d{4}|510-PID-\d{3}|TAR-5A-202[58]|TAR-5A-2032|ENV-510-\d{2}|"
@@ -75,7 +80,8 @@ UNIT5A_SIZED_PIPING_LINE_RE = re.compile(
         re.escape(line).replace('"', r'(?:\\"|&quot;|")')
         for line in sorted(UNIT5A_SIZED_PIPING_LINES, key=len, reverse=True)
     )
-    + r")(?!\w)"
+    + r")(?!\w)",
+    re.IGNORECASE,
 )
 
 
@@ -93,7 +99,8 @@ UNIT5A_V2_RECORD_IDS: frozenset[str] = frozenset(
 UNIT5A_V2_RECORD_ID_RE = re.compile(
     r"(?<!\w)(?:"
     + "|".join(re.escape(rid) for rid in sorted(UNIT5A_V2_RECORD_IDS, key=len, reverse=True))
-    + r")(?!\w)"
+    + r")(?!\w)",
+    re.IGNORECASE,
 )
 
 
@@ -114,7 +121,7 @@ def assert_synthetic_text(*texts: str | None) -> None:
             allowed_spans = piping_spans + record_spans
             for match in NON_SYNTHETIC_TAG_PATTERN.finditer(raw):
                 token = match.group(0)
-                if SYNTHETIC_TAG_ALLOWLIST.match(token):
+                if SYNTHETIC_TAG_ALLOWLIST.match(token.upper()):
                     continue
                 if any(start <= match.start() and match.end() <= end for start, end in allowed_spans):
                     continue

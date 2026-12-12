@@ -19,7 +19,7 @@ import httpx
 from rapidfuzz import fuzz
 
 from twin.decision_transport import AiClientConfig
-from twin.synthetic_input import require_synthetic_input
+from twin.synthetic_input import can_send_to_model
 
 ALIAS_TABLE_VERSION = "v1.0"
 AUTO_ACCEPT_ALIAS_THRESHOLD = 0.90
@@ -991,8 +991,6 @@ class MatchingPipeline:
                     facts_map[f["id"]] = (t, f["text"])
 
             request_text = decision_request_text(wr)
-            if live_ai:
-                require_synthetic_input(request_text)
             decider_req = build_decider_request(
                 model=self.ai_config.decider_model,
                 request_text=request_text,
@@ -1004,7 +1002,10 @@ class MatchingPipeline:
             model_served = ""
             latency_ms = 0.0
             replay = rid in self.recorded_ai_responses and not (live_ai and self.ai_config.native)
-            if replay:
+            if live_ai and not can_send_to_model(request_text):
+                # Keep the local review path for this row. Other rows can still sync.
+                ai_error = "Skipped live AI because the request failed the synthetic text check"
+            elif replay:
                 rec = self.recorded_ai_responses[rid]
                 raw_resp = rec.get("response")
                 model_served = str(rec.get("model_served") or model_served)

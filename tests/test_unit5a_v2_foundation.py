@@ -139,6 +139,7 @@ def test_synthetic_filter_allows_full_ppc_v2_ids_but_blocks_standalone_tags():
     from impactweb.filter import assert_synthetic_text
 
     assert_synthetic_text("PO-REF-A-2027-0101 MFG-WO-2028-5101 ACT-2025-01 TAR-5A-2032")
+    assert_synthetic_text("po-ref-a-2027-0101 mfg-wo-2028-5101 act-2025-01 e-5101b mid-2028 pre-2025")
     for blocked in (
         "A-2027",
         "WO-2028",
@@ -149,6 +150,11 @@ def test_synthetic_filter_allows_full_ppc_v2_ids_but_blocks_standalone_tags():
         "ACT-2025-00",
         "ACT-2025-21",
         "ACT-2025-99",
+        "act-2025-99",
+        "po-ref-a-2027-9999",
+        "cdu-101",
+        "d-4105",
+        "510-p-99999",
     ):
         with pytest.raises(ValueError):
             assert_synthetic_text(f"Unexpected non-bundle token {blocked}")

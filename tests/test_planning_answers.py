@@ -514,7 +514,7 @@ def live_questions(client, monkeypatch):
 def test_blocked_question_never_reaches_either_model(live_questions, route, field, options):
     http, calls = live_questions
     url = "/api/v1/" + route
-    for token in ("Ex" + "xon", "123-45-6789", "CDU-1234", "cdu-1234"):
+    for token in ("Ex" + "xon", "123-45-6789", "CDU-1234", "cdu-1234", "d-4105"):
         r = http.post(url, json={**options, field: f"What about {token}?"})
         assert not calls
         assert r.status_code == 422 and "no-store" in r.headers["cache-control"]
@@ -564,3 +564,29 @@ def test_chat_only_planning_checks_input_before_reading_evidence():
     with pytest.raises(UnsafeModelInput):
         answer(q, at="2028-04-01", cfg=cfg, access=lambda: "available", equipment={q.tag},
                read=lambda _: pytest.fail("read evidence before verifying input"))
+
+
+def test_only_exact_blocked_workshop_examples_can_replay_locally(live_questions):
+    http, calls = live_questions
+    path = "/api/v1/matching/side-questions/evaluate"
+    examples = http.get("/api/v1/matching/side-questions").json()["tasks"]["match_gate"]["test_examples"]
+    for key in ("MG-067", "MG-068"):
+        example = next(r for r in examples if r["id"] == key)
+        body = {"task_id": "match_gate", "state": example["state"], "example_id": key, "use_live_ai": True}
+        result = http.post(path, json=body)
+        assert result.status_code == 200 and result.json()["source"] == "recorded_test_trace"
+        assert result.json()["state"] == example["state"]
+        changed = http.post(path, json={**body, "state": example["state"] + " amended"})
+        assert changed.status_code == 422
+        assert not calls
+    # A client-supplied ID alone must never score a different state with a recorded result.
+    changed = http.post(path, json={**body, "state": "Check the new job", "use_live_ai": False})
+    assert changed.json()["source"] == "offline_heuristic_preview"
+
+
+def test_ordinary_year_references_are_not_equipment(live_questions):
+    http, calls = live_questions
+    for date in ("mid-2028", "pre-2025"):
+        calls.clear()
+        ask(http, PACK, question=f"What changed since {date}?", use_live_ai=True)
+        assert calls == ["decision"]

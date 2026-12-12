@@ -25,11 +25,16 @@ def load_synthetic_filter(repo_root: Path = REPO_ROOT):
     return policy.assert_synthetic_text
 
 
-def require_synthetic_input(*texts: str) -> None:
-    """Check typed fields before a model lookup. Do not return rejected text or filter errors."""
+def can_send_to_model(*texts: str) -> bool:
+    """Any filter failure must stop transmission without exposing the rejected input."""
     try:
         check = load_synthetic_filter()
-        # The canonical equipment tag patterns use uppercase, while people can type either case.
-        check(*texts, *(normalize("NFKC", text).upper() for text in texts))
-    except Exception:  # noqa: BLE001 - Any filter failure must block transmission without echoing input.
-        raise UnsafeModelInput from None
+        check(*texts, *(normalize("NFKC", text) for text in texts))
+    except Exception:  # noqa: BLE001 - Includes missing or unreadable policy files.
+        return False
+    return True
+
+
+def require_synthetic_input(*texts: str) -> None:
+    if not can_send_to_model(*texts):
+        raise UnsafeModelInput

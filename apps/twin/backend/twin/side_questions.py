@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from .matcher import AiClientConfig, call_live_decider, evict_decider_cache
-from twin.synthetic_input import require_synthetic_input
+from .synthetic_input import UnsafeModelInput, can_send_to_model
 
 EPS_PROB = 1e-4
 
@@ -293,9 +293,17 @@ class SideQuestionsEngine:
         pos_label = task_cfg["positive_label"]
         neg_label = task_cfg["negative_label"]
 
+        # Planted wrong-unit examples can be replayed locally, never sent on the strength of an ID.
+        trace = next((row for row in task_cfg.get("test_examples", [])
+                      if example_id and row["id"] == example_id and row["state"] == state), None)
+        live = allow_external_ai and ai_config is not None and self.can_score_live(ai_config)
+        if live and not can_send_to_model(state):
+            if trace is None:
+                raise UnsafeModelInput
+            live = False
+
         # 1. Live batched AI decision-model call when enabled and configured
-        if allow_external_ai and ai_config and self.can_score_live(ai_config):
-            require_synthetic_input(state)
+        if live:
             payload = build_side_questions_payload(
                 model=ai_config.decider_model,
                 state=state,
@@ -331,24 +339,22 @@ class SideQuestionsEngine:
 
                 evict_decider_cache(ai_config, payload)
 
-        # 2. Exact replay from recorded held-out test trace when example_id matches
-        if example_id:
-            for trace in task_cfg.get("test_examples", []):
-                if trace.get("id") == example_id:
-                    return {
-                        "task_id": task_id,
-                        "source": "recorded_test_trace",
-                        "latency_ms": 0.0,
-                        "state": trace["state"],
-                        "direct_prob": trace["direct_prob"],
-                        "direct_label": pos_label if trace["direct_prob"] >= 0.5 else neg_label,
-                        "side_questions_prob": trace["side_questions_prob"],
-                        "side_questions_label": pos_label if trace["side_questions_prob"] >= threshold else neg_label,
-                        "threshold": threshold,
-                        "flipped": (trace["direct_prob"] >= 0.5) != (trace["side_questions_prob"] >= threshold),
-                        "ground_truth": pos_label if trace["label"] == 1 else neg_label,
-                        "breakdown": trace["breakdown"],
-                    }
+        # 2. Replay only the unchanged held-out state
+        if trace is not None:
+            return {
+                "task_id": task_id,
+                "source": "recorded_test_trace",
+                "latency_ms": 0.0,
+                "state": trace["state"],
+                "direct_prob": trace["direct_prob"],
+                "direct_label": pos_label if trace["direct_prob"] >= 0.5 else neg_label,
+                "side_questions_prob": trace["side_questions_prob"],
+                "side_questions_label": pos_label if trace["side_questions_prob"] >= threshold else neg_label,
+                "threshold": threshold,
+                "flipped": (trace["direct_prob"] >= 0.5) != (trace["side_questions_prob"] >= threshold),
+                "ground_truth": pos_label if trace["label"] == 1 else neg_label,
+                "breakdown": trace["breakdown"],
+            }
 
         # 3. Deterministic offline signal estimator so custom inputs still demonstrate the breakdown when AI is off
         heur_probs = _offline_signal_probs(task_id=task_id, state=state, feature_ids=feature_ids)
