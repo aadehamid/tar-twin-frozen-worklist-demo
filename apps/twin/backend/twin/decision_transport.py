@@ -14,6 +14,9 @@ from typing import Any
 INPUT_ENDPOINT_SHA256 = "dc4c282bb5bce4d1199e37e512c52cff0c06201a8d9b6737d6938b86644c822d"
 
 
+INPUT_HEADER_SHA256 = "92d0f52683f3d9fee9944d9a1712ad1f78909bb88ae10ec702a7149c8d75edd9"
+
+
 def _pinned(url: str) -> bool:
     return hashlib.sha256(url.encode("utf-8")).hexdigest() == INPUT_ENDPOINT_SHA256
 
@@ -56,6 +59,7 @@ class AiClientConfig:
     chat_url: str = ""
     decision_key: str = field(default="", repr=False)
     native: bool = False
+    decision_header: str = ""
 
     @classmethod
     def from_env(cls) -> "AiClientConfig":
@@ -71,6 +75,7 @@ class AiClientConfig:
             chat_url=os.environ.get("DECIDER_CHAT_URL", "").strip(),
             decision_key=key,
             native=native,
+            decision_header=os.environ.get("DECISION_KEY_HEADER", "").strip().lower(),
         )
 
     @property
@@ -80,7 +85,8 @@ class AiClientConfig:
     @property
     def decision_ready(self) -> bool:
         if self.native:
-            return bool(_pinned(self.decider_url) and self.decision_key and self.decider_model)
+            valid_header = hashlib.sha256(self.decision_header.encode()).hexdigest() == INPUT_HEADER_SHA256
+            return bool(valid_header and _pinned(self.decider_url) and self.decision_key and self.decider_model)
         return bool(self.api_key and self.decider_url and self.decider_model and not _pinned(self.decider_url))
 
     def request(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -97,6 +103,6 @@ class AiClientConfig:
             if not 2 <= len(criteria) <= 255:
                 raise ValueError("A bounded choice requires 2 to 255 options")
             questions[name] = {**question, "criteria": {k: v or k for k, v in criteria.items()}}
-        headers["x-goog-api-key"] = self.decision_key
+        headers[self.decision_header] = self.decision_key
         body = {"model": self.decider_model, "input": payload["state"], "questions": questions}
         return {"url": self.decider_url, "headers": headers, "json": body}

@@ -1033,7 +1033,7 @@ ssh exe.dev share add tar-frozen-work-list colleague@example.com</code></pre>
           <div class="env-block" data-env-panel="macos">
             <h3>macOS: start locally and run offline</h3>
             <ol>
-              <li>Copy <code>.env.local.example</code> to <code>.env.local</code>. Replace all seven <code>change-me-*</code> passwords and tokens, especially <code>FACILITATOR_PASSWORD</code>, before sharing externally. For offline use leave <code>DECISION_ENV_FILE</code> and the AI settings empty. For live decisions set <code>DECISION_ENV_FILE</code> to the private file described in the README. Explanations use their own <code>DECIDER_API_KEY</code>, <code>DECIDER_CHAT_URL</code> and <code>REASON_MODEL</code>.</li>
+              <li>Copy <code>.env.local.example</code> to <code>.env.local</code>. Replace all seven <code>change-me-*</code> passwords and tokens, especially <code>FACILITATOR_PASSWORD</code>, before sharing externally. For offline use leave <code>DECISION_ENV_FILE</code> and the AI settings empty. For live decisions set <code>DECISION_ENV_FILE</code>, <code>DECISION_ENDPOINT</code> and <code>DECISION_KEY_HEADER</code>. The private file must contain <code>DECISION_MODEL</code> and <code>DECISION_API_KEY</code>. If your key has another name, set <code>DECISION_KEY_FIELD</code> to that name. Explanations use their own <code>DECIDER_API_KEY</code>, <code>DECIDER_CHAT_URL</code> and <code>REASON_MODEL</code>.</li>
             </ol>
             <div class="code-wrap">
               <div class="code-head">

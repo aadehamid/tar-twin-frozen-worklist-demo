@@ -209,6 +209,7 @@ def main() -> int:
                 "DECISION_ENV_FILE": "",
                 "DECISION_API_KEY": "",
                 "DECISION_ENDPOINT": "",
+                "DECISION_KEY_HEADER": "",
                 "DECISION_KEY_FIELD": "",
                 "DECISION_MODEL": "",
             }

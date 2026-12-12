@@ -26,7 +26,7 @@ def test_compose_file_satisfies_hosting_section_6_isolation_and_memory_rules():
     text = compose_path.read_text(encoding="utf-8")
 
     # Parse top-level service blocks cleanly without requiring PyYAML
-    services_section = re.split(r"\n\S", text.split("\nservices:\n", 1)[1], maxsplit=1)[0]
+    services_section = re.split(r"\n[a-zA-Z_][\w.-]*:", text.split("\nservices:\n", 1)[1], maxsplit=1)[0]
     blocks: dict[str, str] = {}
     current_name: str | None = None
     buf: list[str] = []

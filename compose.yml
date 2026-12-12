@@ -97,6 +97,7 @@ services:
       EDGE_AUTH_SECRET: ${EDGE_AUTH_SECRET:-local-dev-edge-secret-change-me}
       TWIN_SYNC_TOKEN: ${TWIN_SYNC_TOKEN:-local-dev-twin-sync-token}
       TWIN_RAISE_TOKEN: ${TWIN_RAISE_TOKEN:-local-dev-twin-raise-token}
+      DECISION_KEY_HEADER: ${DECISION_KEY_HEADER:-}
       DECISION_ENDPOINT: ${DECISION_ENDPOINT:-}
       DECISION_KEY_FIELD: ${DECISION_KEY_FIELD:-}
       DECISION_ENV_FILE: ${DECISION_ENV_FILE:+/run/secrets/decision_env}

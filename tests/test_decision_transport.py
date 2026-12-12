@@ -20,7 +20,12 @@ INPUT_ENDPOINT = "https://native.invalid/v1beta/decisions"
 
 @pytest.fixture(autouse=True)
 def env(monkeypatch, tmp_path):
+    from jobs import evaluate_matcher
     from twin import decision_transport
+    monkeypatch.setattr(evaluate_matcher, "_load_dotenv_if_needed", lambda _: None)
+    header = "x-native-test-key"
+    monkeypatch.setenv("DECISION_KEY_HEADER", header)
+    monkeypatch.setattr(decision_transport, "INPUT_HEADER_SHA256", hashlib.sha256(header.encode()).hexdigest())
     monkeypatch.setattr(decision_transport, "INPUT_ENDPOINT_SHA256", hashlib.sha256(INPUT_ENDPOINT.encode()).hexdigest())
     for name in ("DECISION_ENV_FILE", "DECISION_API_KEY", "DECISION_MODEL", "DECISION_KEY_FIELD", "DECISION_ENDPOINT"):
         monkeypatch.delenv(name, raising=False)
@@ -70,7 +75,7 @@ def test_native_transport_and_chat_use_only_their_own_credentials(monkeypatch, e
     assert result and json.dumps(payload) == before
     url, headers, body = calls[0]
     assert url == INPUT_ENDPOINT
-    assert headers["x-goog-api-key"] == "decision-only" and "Authorization" not in headers
+    assert headers["x-native-test-key"] == "decision-only" and "Authorization" not in headers
     assert set(body) == {"model", "input", "questions"} and body["input"] == payload["state"]
     assert all(2 <= len(q["criteria"]) <= 255 and all(q["criteria"].values()) for q in body["questions"].values())
     verdict = m.check_decider_response(result, candidates=["E-5101B"], facts={"F1": ("E-5101B", "Middle shell")},
@@ -110,7 +115,7 @@ def test_no_chat_key_required_for_intent_or_side_questions(monkeypatch):
     calls = []
     def post(url, *, headers, json, timeout):
         calls.append(url)
-        assert headers["x-goog-api-key"] == "native-key"
+        assert headers["x-native-test-key"] == "native-key"
         assert "input" in json
         if len(calls) == 1:
             return httpx.Response(429)
@@ -303,12 +308,13 @@ def test_native_compose_uses_only_a_twin_secret_and_offline_smoke_clears_it():
     assert "DECISION_API_KEY" not in compose
     assert ".env.local" in (root / ".dockerignore").read_text().splitlines()
     smoke = (root / "scripts/windows_native_smoke.py").read_text()
-    for name in ("DECISION_API_KEY", "DECISION_ENV_FILE", "DECISION_MODEL", "DECISION_ENDPOINT", "DECISION_KEY_FIELD"):
+    for name in ("DECISION_API_KEY", "DECISION_ENV_FILE", "DECISION_MODEL", "DECISION_ENDPOINT", "DECISION_KEY_FIELD", "DECISION_KEY_HEADER"):
         assert f'"{name}": ""' in smoke
 
 
 def test_invalid_native_intent_is_not_sticky(monkeypatch):
-    cfg = m.AiClientConfig(decision_key="abc", decider_url=INPUT_ENDPOINT, decider_model="test", native=True)
+    cfg = m.AiClientConfig(decision_key="abc", decider_url=INPUT_ENDPOINT, decision_header="x-native-test-key",
+                           decider_model="test", native=True)
     intents = iter([[], {"choice": ["malformed"]}, answer("area_scope", "equipment_search")])
     monkeypatch.setattr(m.httpx, "post", lambda **kw: httpx.Response(
         200, json={"answers": {"intent": next(intents)}}))
@@ -318,7 +324,8 @@ def test_invalid_native_intent_is_not_sticky(monkeypatch):
 
 
 def test_native_model_mismatch_is_not_served_or_cached(monkeypatch):
-    cfg = m.AiClientConfig(decision_key="abc", decider_url=INPUT_ENDPOINT, decider_model="test", native=True)
+    cfg = m.AiClientConfig(decision_key="abc", decider_url=INPUT_ENDPOINT, decision_header="x-native-test-key",
+                           decider_model="test", native=True)
     payload = tag_question("test")
     echoes = iter(["wrong-model", "test"])
     monkeypatch.setattr(m.httpx, "post", lambda **kw: httpx.Response(
@@ -329,7 +336,8 @@ def test_native_model_mismatch_is_not_served_or_cached(monkeypatch):
 
 def test_matching_native_calibration_is_usable_without_a_chat_key(tmp_path, monkeypatch):
     from twin import side_questions as sq
-    cfg = m.AiClientConfig(decision_key="abc", decider_url=INPUT_ENDPOINT, decider_model="test", native=True)
+    cfg = m.AiClientConfig(decision_key="abc", decider_url=INPUT_ENDPOINT, decision_header="x-native-test-key",
+                           decider_model="test", native=True)
     source = Path(__file__).resolve().parents[1] / "data/scenario" / sq.calibration_file(True)
     doc = json.loads(source.read_text())
     doc["provenance"]["requested_model_sha256"] = cfg.model_fingerprint
@@ -353,6 +361,9 @@ def test_pinned_native_endpoint_and_key_alias(monkeypatch, env):
     monkeypatch.setenv("DECISION_ENV_FILE", str(env))
     monkeypatch.setenv("DECISION_KEY_FIELD", "CUSTOM_API_KEY")
     assert m.AiClientConfig.from_env().decision_ready
+    monkeypatch.setenv("DECISION_KEY_HEADER", "Authorization")
+    assert not m.AiClientConfig.from_env().decision_ready
+    monkeypatch.setenv("DECISION_KEY_HEADER", "x-native-test-key")
     monkeypatch.setenv("DECISION_ENDPOINT", "https://other.invalid/decisions")
     assert not m.AiClientConfig.from_env().decision_ready
 
@@ -396,3 +407,10 @@ def test_native_trainer_serializes_and_counts_wait_time(monkeypatch):
             question_ids=["base"], pace=pace)
         assert dt_ms == wait
     assert calls == pytest.approx([1000.0, 1002.55])
+    class Limited:
+        def post(self, **kwargs):
+            return httpx.Response(429)
+    pace.post(Limited(), {})
+    pace.post(Client(), {})
+    assert calls[-1] == pytest.approx(1000 + 3 * 2.55 + 18)
+    assert json.loads(trainer.artifact_path(cfg).read_bytes())["provenance"]["pacing"] == trainer.TRAINING_PACING

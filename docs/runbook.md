@@ -108,7 +108,7 @@ ssh exe.dev share add tar-frozen-work-list colleague@example.com
 cp .env.local.example .env.local
 ```
 
-2. Open `.env.local` and replace all seven placeholder `change-me-*` passwords and tokens, especially `FACILITATOR_PASSWORD`, with fresh random strings before sharing your laptop over any tunnel. For offline use leave `DECISION_ENV_FILE` and all AI settings empty. For live decisions set `DECISION_ENV_FILE` to the private file described in the [runtime settings](../README.md#configuration). Optional explanations use their own `DECIDER_API_KEY`, `DECIDER_CHAT_URL` and `REASON_MODEL`.
+2. Open `.env.local` and replace all seven placeholder `change-me-*` passwords and tokens, especially `FACILITATOR_PASSWORD`, with fresh random strings before sharing your laptop over any tunnel. For offline use leave `DECISION_ENV_FILE` and all AI settings empty. For live decisions set `DECISION_ENV_FILE`, `DECISION_ENDPOINT` and `DECISION_KEY_HEADER`. The private file must contain `DECISION_MODEL` and `DECISION_API_KEY`. If your key has another name, set `DECISION_KEY_FIELD` to that name. See [native decision settings](../README.md#optional-native-decisions). Optional explanations use their own `DECIDER_API_KEY`, `DECIDER_CHAT_URL` and `REASON_MODEL`.
 3. Build and start all five containers (`postgres`, `neo4j`, `impactweb`, `twin`, `edge`). Passing `--build` on the first run builds locally from source and needs no GitHub Container Registry sign-in:
 
 ```bash
@@ -150,7 +150,7 @@ docker compose -f compose.yml -f compose.local.yml --env-file .env.local down
 Copy-Item .env.local.example .env.local
 ```
 
-2. Edit `.env.local` in Notepad or VS Code and replace all seven `change-me-*` passwords and tokens (including `FACILITATOR_PASSWORD`) before sharing externally. For offline use leave `DECISION_ENV_FILE` and all AI settings empty. For live decisions set `DECISION_ENV_FILE` to the private file described in the [runtime settings](../README.md#configuration). Optional explanations use their own `DECIDER_API_KEY`, `DECIDER_CHAT_URL` and `REASON_MODEL`.
+2. Edit `.env.local` in Notepad or VS Code and replace all seven `change-me-*` passwords and tokens (including `FACILITATOR_PASSWORD`) before sharing externally. For offline use leave `DECISION_ENV_FILE` and all AI settings empty. For live decisions set `DECISION_ENV_FILE`, `DECISION_ENDPOINT` and `DECISION_KEY_HEADER`. The private file must contain `DECISION_MODEL` and `DECISION_API_KEY`. If your key has another name, set `DECISION_KEY_FIELD` to that name. See [native decision settings](../README.md#optional-native-decisions). Optional explanations use their own `DECIDER_API_KEY`, `DECIDER_CHAT_URL` and `REASON_MODEL`.
 3. Build and boot all five containers:
 
 ```powershell
