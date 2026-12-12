@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from twin.clusters import in_scope
+from twin.observable import EvidenceUnavailable
 from twin.plant_loader import parse_dexpi_sheets
 from twin.upstream_paths import resolve_dexpi_svg_dir, resolve_dexpi_xml_dir
 
@@ -261,26 +262,27 @@ def list_temporary_repairs(
     scope_items: list[dict[str, Any]], q: str = "", *, records: list[dict], equipment: list[dict] | None = None,
 ) -> list[dict]:
     """Keep each obligation on its designated request. A match is never evidence of closure."""
+    registers = [row for row in records if row["kind"] == "repairs"]
+    if len(registers) != 1 or not registers[0].get("entries"):
+        raise EvidenceUnavailable("Repair register unavailable for this role and date")
     needle = q.strip().lower()
     areas = {a["tag"]: a["area"] for a in (equipment or [])}
     active = {r["request_id"] for r in scope_items if in_scope(r)}
     out = []
-    for issue in records:
-        if issue["kind"] != "repairs":
+    issue = registers[0]
+    for row in issue["entries"]:
+        if needle and not any(needle in str(v).lower() for v in row.values() if v):
             continue
-        for row in issue["entries"]:
-            if needle and not any(needle in str(v).lower() for v in row.values() if v):
-                continue
-            linked = row["request_id"] in active
-            closed = bool(row["closed_by"] and row["disposition_id"])
-            out.append({
-                **row, "tag": row["affected_item"], "parent_equipment": row["equipment_tag"],
-                "area": areas.get(row["equipment_tag"]), "repair_type": row["condition"],
-                "expiry_target": issue["event_id"], "summary": row["closure_requirement"],
-                "status": "closed" if closed else "open_temp_repair", "closed": closed,
-                "source_document": issue["source_id"], "provenance": issue["provenance"],
-                "covered_by_request_ids": [row["request_id"]] if linked else [], "covered": linked,
-            })
+        linked = row["request_id"] in active
+        closed = bool(row["closed_by"] and row["disposition_id"])
+        out.append({
+            **row, "tag": row["affected_item"], "parent_equipment": row["equipment_tag"],
+            "area": areas.get(row["equipment_tag"]), "repair_type": row["condition"],
+            "expiry_target": issue["event_id"], "summary": row["closure_requirement"],
+            "status": "closed" if closed else "open_temp_repair", "closed": closed,
+            "source_document": issue["source_id"], "provenance": issue["provenance"],
+            "covered_by_request_ids": [row["request_id"]] if linked else [], "covered": linked,
+        })
     return out
 
 
@@ -317,7 +319,7 @@ def build_asset_context(
         epcc_cost_history = {
             "provenance": "SYNTHETIC", "prior_tar": row["cycle_id"], "cost_code": row["actual_id"],
             "estimated_cost_usd": estimate, "actual_cost_usd": cost, "actual_hours": actual,
-            "variance_pct": round((cost - estimate) * 100 / estimate, 1) if estimate else None, "variance_cause": cause,
+            "variance_pct": round((cost - estimate) * 100 / estimate, 1) if estimate else None, "variance_driver": cause,
         }
 
     api571 = API571_BY_TAG.get(tag)

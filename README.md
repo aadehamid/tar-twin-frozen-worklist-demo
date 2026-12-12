@@ -44,6 +44,17 @@ to a local file. The application withholds local model predictions and
 offline schedule graph links in live mode. It uses the local item dictionary
 only to describe items on visible purchase orders with matching equipment.
 
+PPC grants purchase order access to the TAR Manager role. The supporting
+documents have a narrower grant. A manager principal can also request the
+Planner role where authorized. If a role cannot read the register, repair
+coverage remains unverified and the review gate stays closed. Without the
+calendar, purchase order timing is unknown.
+
+To check the four views against the parent reader offline, run
+`python scripts/check_planning_parity.py --ppc-root /path/to/pearland-petroleum-corporation`
+with the Twin backend dependencies and the matching PPC checkout. The check
+generates temporary test credentials in memory and sends no network traffic.
+
 ## Running the demo with one command
 
 For complete step-by-step instructions across macOS, Windows PowerShell (WSL2), Cloudflare tunnels, access control, pre-demo checks, backups, and troubleshooting, open the [operator runbook (Markdown)](docs/runbook.md) or the standalone [interactive HTML runbook](docs/runbook.html) (also served at `/runbook.html`).

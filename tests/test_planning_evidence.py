@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 
 import pytest
+from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
@@ -198,7 +199,6 @@ def test_contractor_does_not_get_internal_work_packages(monkeypatch):
 
 
 def test_graph_respects_the_issue_and_earlier_work_packs_hide_future_part_numbers(monkeypatch):
-    from fastapi.testclient import TestClient
     from twin.app import create_app
     monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
     with TestClient(create_app(scenario_dir=DATA / "scenario", auth_mode="local")) as client:
@@ -214,7 +214,6 @@ def test_graph_respects_the_issue_and_earlier_work_packs_hide_future_part_number
 
 
 def test_a_live_server_session_is_not_a_guest_credential(monkeypatch):
-    from fastapi.testclient import TestClient
     from twin.app import create_app
     monkeypatch.setenv("PPC_OBSERVABLE_API_URL", "https://ppc.invalid")
     monkeypatch.delenv("PPC_SESSION_TOKEN", raising=False)
@@ -251,3 +250,37 @@ def test_ledger_reads_each_dataset_once_from_the_same_reader(monkeypatch):
     monkeypatch.setattr(ObservableClient, "_project", count)
     build_lifecycle_ledgers(data_dir=DATA, ot_client=state.ot_client, discovery_engine=state.discovery_engine)
     assert sorted(calls) == ["erp", "ot", "people", "schedule"]
+
+
+@pytest.mark.parametrize("role", ["TAR Manager", "Contractor Reviewer"])
+def test_an_unavailable_register_never_satisfies_a_gate(role, monkeypatch):
+    from twin.app import create_app
+    monkeypatch.setenv("PPC_ROLE", role)
+    monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
+    with TestClient(create_app(scenario_dir=DATA / "scenario", auth_mode="local")) as http:
+        http.app.state.sync_engine.sync_exercise()
+        checklist = http.get("/api/v1/kpis").json()["cold_eyes_checklist"]
+        gate, = (g for g in checklist["gates"] if g["id"] == "lookback_repairs_locked")
+        assert not gate["passed"] and "unavailable" in gate["actual"].lower()
+        assert not checklist["ready_for_cold_eyes"]
+        for path, payload in [("cut-line/evaluate", {"budget_usd": 22000000}),
+                              ("engineering/assess", {"equipment_tag": "E-5101B"})]:
+            assert http.post(f"/api/v1/{path}", json=payload).status_code == 503
+        assert http.get("/api/v1/plant/temporary-repairs").status_code == 503
+
+
+def test_unreleased_calendar_cannot_show_a_green_order():
+    from twin.job_packs_erp import ErpClient
+    result = ErpClient(data_dir=DATA, ppc_role="TAR Manager").get_materials_readiness()
+    assert result["tar_start_utc"] is None
+    assert result["purchase_orders"]
+    assert result["summary"]["at_risk_slip_count"] is None
+    assert all(p["slips_past_tar_start"] is None and p["feasibility_status"] == "timing_unverified"
+               for p in result["purchase_orders"])
+
+
+def test_cost_history_retains_the_variance_label():
+    from twin.app import create_app
+    with TestClient(create_app(scenario_dir=DATA / "scenario", auth_mode="local")) as http:
+        history = http.get("/api/v1/plant/equipment/E-5101B/context").json()["epcc_cost_history"]
+        assert history["variance_driver"] and history["estimated_cost_usd"] == 88000
