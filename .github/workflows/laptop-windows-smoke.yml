@@ -207,8 +207,9 @@ jobs:
           assert kpi["confirmed_shared_hours_saved"] == int(first["shared_hours"])
 
           s_ctx, ctx_txt = req("http://127.0.0.1:8000/twin/api/v1/plant/equipment/E-5101B/context?exercise_id=EX-DEMO")
-          ctx = json.loads(ctx_txt)
-          assert s_ctx == 200 and ctx["p6_schedule_history"]["provenance"] == "SYNTHETIC"
+          from scripts.windows_native_smoke import check_exchanger_history
+          assert s_ctx == 200
+          check_exchanger_history(json.loads(ctx_txt))
           s_docs, docs_txt = req("http://127.0.0.1:8000/twin/api/v1/documents")
           assert s_docs == 200 and len(json.loads(docs_txt)) >= 10
           s_svg, svg_txt = req("http://127.0.0.1:8000/twin/api/v1/plant/sheets/510-PID-002.svg")

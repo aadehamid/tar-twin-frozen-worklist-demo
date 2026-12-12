@@ -150,6 +150,13 @@ def test_asset_context_reports_only_issued_2025_cost_and_effort(
     assert r_ctx.status_code == 200, r_ctx.text
     ctx = r_ctx.json()
 
+    from scripts.windows_native_smoke import check_exchanger_history
+
+    check_exchanger_history(ctx)
+    with pytest.raises(AssertionError):
+        check_exchanger_history({**ctx, "p6_schedule_history": {"provenance": "SYNTHETIC"}})
+    with pytest.raises(AssertionError):
+        check_exchanger_history({**ctx, "epcc_cost_history": {**ctx["epcc_cost_history"], "actual_hours": 0}})
     assert ctx["p6_schedule_history"] is None
     assert ctx["prior_tar_history"][0]["actual_id"] == "ACT-2025-04"
     assert ctx["prior_tar_history"][0]["estimated_hours"] == 320
