@@ -99,7 +99,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
   }, [syncedJobPacks, selectedTag]);
 
   const permitPlan = useRead(selectedPkg?.planning_basis?.assignments ? reqKey : null,
-    () => twinApi.scheduleSimops(asOfMonth, exerciseId, token));
+    (signal) => twinApi.scheduleSimops(asOfMonth, exerciseId, token, signal));
 
   useEffect(() => {
     if (selectedPkg && selectedPkg.eligible_contractors.length > 0) {

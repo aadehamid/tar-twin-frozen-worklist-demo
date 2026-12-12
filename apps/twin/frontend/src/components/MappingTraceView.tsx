@@ -51,10 +51,11 @@ export const MappingTraceView: React.FC<MappingTraceViewProps> = ({
   }, [scopeItems, search, originFilter]);
 
   const item = useMemo(
-    () => filtered.find((s) => s.request_id === selectedRequestId) ?? filtered[0] ?? null,
+    () => selectedRequestId ? filtered.find((s) => s.request_id === selectedRequestId) : filtered[0],
     [filtered, selectedRequestId]
   );
 
+  const missing = selectedRequestId && !scopeItems.some((s) => s.request_id === selectedRequestId);
   const resolvedEq = useMemo(
     () => (item?.resolved_tag ? equipment.find((e) => e.tag === item.resolved_tag) ?? null : null),
     [equipment, item]
@@ -94,6 +95,7 @@ export const MappingTraceView: React.FC<MappingTraceViewProps> = ({
             onChange={(e) => onSelectRequestId(e.target.value)}
             style={{ maxWidth: "340px" }}
           >
+            {!item && filtered.length > 0 && <option value="">Choose a work request</option>}
             {filtered.length === 0 ? (
               <option value="">No matching work requests</option>
             ) : (
@@ -145,13 +147,7 @@ export const MappingTraceView: React.FC<MappingTraceViewProps> = ({
             key={f.id}
             type="button"
             className={`origin-filter-btn ${originFilter === f.id ? "active" : ""}`}
-            onClick={() => {
-              setOriginFilter(f.id);
-              const nextPool = f.id === "all" ? scopeItems : scopeItems.filter((s) => getScopeOrigin(s) === f.id);
-              if (nextPool.length > 0 && !nextPool.some((s) => s.request_id === selectedRequestId)) {
-                onSelectRequestId(nextPool[0].request_id);
-              }
-            }}
+            onClick={() => setOriginFilter(f.id)}
           >
             {f.label}
           </button>
@@ -165,7 +161,10 @@ export const MappingTraceView: React.FC<MappingTraceViewProps> = ({
 
       {!item || !trace ? (
         <div className="surface-panel">
-          No work requests match the current search and classification filter. Clear the filter to view all items.
+          {missing ? `${selectedRequestId} is not in this exercise. Choose another request.`
+            : !filtered.length ? "No requests match these filters. Clear a filter to see more work."
+            : !item ? "The selected request is outside these filters. Choose a request to see its trace."
+            : "No mapping trace was recorded for this request."}
         </div>
       ) : (
         <>

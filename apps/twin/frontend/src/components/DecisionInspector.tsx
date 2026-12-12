@@ -70,7 +70,9 @@ function DecisionTabs({ panel, navigate }: { panel: Panel; navigate: Navigate })
       aria-selected={panel === id} tabIndex={panel === id ? 0 : -1}
       onClick={() => navigate({ panel: id })}
       onKeyDown={(event) => {
-        const next = { ArrowLeft: (index + 2) % 3, ArrowRight: (index + 1) % 3, Home: 0, End: 2 }[event.key];
+        const count = tabs.length;
+        const next = { ArrowLeft: (index + count - 1) % count, ArrowRight: (index + 1) % count,
+          Home: 0, End: count - 1 }[event.key];
         if (next === undefined) return;
         event.preventDefault();
         navigate({ panel: tabs[next].id });

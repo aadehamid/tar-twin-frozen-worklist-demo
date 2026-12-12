@@ -438,7 +438,12 @@ def test_map_decisions_and_url_restore_the_same_work(tmp_path, monkeypatch):
             browser = _launch_chromium(pw)
             page = browser.new_page(viewport={"width": 1440, "height": 900})
             page.on("pageerror", lambda err: errors.append(str(err)))
+            reads = []
+            page.on("request", lambda req: reads.append(urlsplit(req.url).path))
             page.goto(twin, wait_until="networkidle")
+            assert reads.count("/api/v1/plant/plot-plan") == 1
+            assert reads.count("/api/v1/cut-line/compare") == 1
+            assert reads.count("/api/v1/sync") <= 1
 
             def tab(name):
                 page.get_by_role("tab", name=name, exact=True).click()
@@ -542,6 +547,10 @@ def test_map_decisions_and_url_restore_the_same_work(tmp_path, monkeypatch):
             expect(page.get_by_role("heading", name="Mapping trace")).to_be_visible()
             page.get_by_role("tab", name="Review").click()
             expect(page.get_by_role("heading", name="WR-5A-0147", exact=False)).to_be_visible()
+            page.goto(twin + "/?request=WR-5A-0999", wait_until="networkidle")
+            expect(page.get_by_text("WR-5A-0999 is not in this exercise.", exact=False)).to_be_visible()
+            expect(page.get_by_label("Select work request", exact=True)).to_have_value("")
+            assert query()["request"] == "WR-5A-0999"
             assert not errors
             browser.close()
     finally:

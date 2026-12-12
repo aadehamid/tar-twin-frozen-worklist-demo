@@ -1,3 +1,4 @@
+import { useRead } from "./decisionData";
 import { scopeTag, usePlannerLocation } from "./plannerLocation";
 import React, { useCallback, useEffect, useState } from "react";
 import { TOKEN_KEY, ACT_AS_OPTIONS, getSavedActAs, setSavedActAs, twinApi } from "./api";
@@ -29,24 +30,18 @@ const ExecutionLedgersView = React.lazy(() =>
 );
 import type { NamedQueryId } from "./relateQueries";
 import type {
-  ActiveTagOption,
   AuthMember,
   BaselineSummary,
   ClustersPayload,
   CutLineResult,
   CutLineRunRecord,
   DebriefReport,
-  EquipmentDetail,
   ExerciseSummary,
   ExploreFollowUp,
   ExploreResponse,
-  ExploreSuggestion,
-  IsolationEnvelope,
   KpisSummary,
   MatchingSummary,
-  PidSheet,
   PlotLayer,
-  PlotPlanData,
   ScopeItem,
   TwinView,
   ValuePanelData,
@@ -74,12 +69,31 @@ const VIEW_TIPS: Record<TwinView, string> = {
   debrief: "Review exercise outcomes: match rate over time, bundled vs missed shared costs, saved cut lines, and post-freeze growth.",
 };
 
-export default function App() {
-  const routing = usePlannerLocation();
-  return <Workspace key={routing.location.exercise} {...routing} />;
+// Shared plant geometry and labels are independent of the exercise and role.
+async function loadPlant() {
+  const [mode, plotPlan, equipment, activeTags, sheets, envelopes, exploreSuggestions] = await Promise.all([
+    twinApi.authMode(), twinApi.plotPlan(), twinApi.equipment(), twinApi.activeTags(),
+    twinApi.sheets(), twinApi.envelopes(), twinApi.exploreSuggestions(),
+  ]);
+  return { mode, plotPlan, equipment, activeTags, sheets, envelopes, exploreSuggestions };
 }
 
-function Workspace({ location, navigate }: ReturnType<typeof usePlannerLocation>) {
+export default function App() {
+  const routing = usePlannerLocation();
+  const plant = useRead("unit5a", loadPlant);
+  if (plant.error) return <main className="notice err" role="alert">
+    {plant.error} <button className="btn-subtle" onClick={plant.retry}>Try again</button>
+  </main>;
+  if (!plant.data) return <main className="plan-loading" role="status">Loading Unit 5A…</main>;
+  return <Workspace key={routing.location.exercise} {...routing} plant={plant.data} />;
+}
+
+type WorkspaceProps = ReturnType<typeof usePlannerLocation> & { plant: Awaited<ReturnType<typeof loadPlant>> };
+
+function Workspace({ location, navigate, plant }: WorkspaceProps) {
+  const { mode, plotPlan, equipment, activeTags, sheets, envelopes, exploreSuggestions } = plant;
+  const authMode = mode.auth_mode;
+  const [ready, setReady] = useState(false);
   const [theme, toggleTheme] = useSuiteTheme();
   const [exercises, setExercises] = useState<ExerciseSummary[]>([]);
   const { exercise: exerciseId, tag: selectedTag, request: selectedRequestId, sheet: activeSheet,
@@ -91,11 +105,6 @@ function Workspace({ location, navigate }: ReturnType<typeof usePlannerLocation>
   const setPlotLayer = (layer: PlotLayer) => navigate({ layer });
   const setAsOfMonth = (month: string) => navigate({ month });
   const setActiveSheet = (sheet: string) => navigate({ sheet });
-  const [plotPlan, setPlotPlan] = useState<PlotPlanData | null>(null);
-  const [equipment, setEquipment] = useState<EquipmentDetail[]>([]);
-  const [activeTags, setActiveTags] = useState<ActiveTagOption[]>([]);
-  const [sheets, setSheets] = useState<PidSheet[]>([]);
-  const [envelopes, setEnvelopes] = useState<IsolationEnvelope[]>([]);
   const [scopeItems, setScopeItems] = useState<ScopeItem[]>([]);
   const [matchingSummary, setMatchingSummary] = useState<MatchingSummary | null>(null);
   const [reviewQueue, setReviewQueue] = useState<ScopeItem[]>([]);
@@ -134,7 +143,6 @@ function Workspace({ location, navigate }: ReturnType<typeof usePlannerLocation>
 
   // Native natural-language Explore bar state
   const [exploreQuery, setExploreQuery] = useState<string>("");
-  const [exploreSuggestions, setExploreSuggestions] = useState<ExploreSuggestion[]>([]);
   const [exploreResult, setExploreResult] = useState<ExploreResponse | null>(null);
   const [exploreCollapsed, setExploreCollapsed] = useState<boolean>(false);
   const [exploreStartersOpen, setExploreStartersOpen] = useState<boolean>(false);
@@ -142,8 +150,6 @@ function Workspace({ location, navigate }: ReturnType<typeof usePlannerLocation>
   const [exploreError, setExploreError] = useState<string | null>(null);
 
   // Auth & sync state
-  const [authMode, setAuthMode] = useState<string>("local");
-  const [demoOpenAccess, setDemoOpenAccess] = useState<boolean>(false);
   const [token, setToken] = useState<string | null>(() => window.sessionStorage.getItem(TOKEN_KEY));
   const [authMember, setAuthMember] = useState<AuthMember | null>(null);
   const [actAsValue, setActAsValue] = useState<string>(() => getSavedActAs());
@@ -178,9 +184,9 @@ function Workspace({ location, navigate }: ReturnType<typeof usePlannerLocation>
   }, [scopeItems, selectedRequestId, selectedTag, navigate]);
 
   const refreshScopeData = useCallback(
-    async (targetBudget: number, targetExerciseId: string) => {
+    async (targetBudget: number, targetExerciseId: string, existingItems?: ScopeItem[]) => {
       const [items, summary, queue, cl, clEval, runs, bl, kp, vp, deb] = await Promise.all([
-        twinApi.scopeItems(targetExerciseId),
+        existingItems ?? twinApi.scopeItems(targetExerciseId),
         twinApi.matchingSummary(targetExerciseId),
         twinApi.reviewQueue(targetExerciseId),
         twinApi.clusters(targetExerciseId),
@@ -205,97 +211,49 @@ function Workspace({ location, navigate }: ReturnType<typeof usePlannerLocation>
     []
   );
 
-  // Initial load of shared read-only plant graph + exercise list + handle deep-link ?request=WR-5A-0147
+  // Wait for the real access mode and current snapshot before asking for evidence.
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const [modeInfo, exList, pp, eq, tags, sh, envs, sug] = await Promise.all([
-          twinApi.authMode(),
+        const [member, list] = await Promise.all([
+          authMode === "exe" || mode.demo_open_access || token
+            ? twinApi.authMe(authMode === "exe" ? null : token, exerciseId).catch(() => null)
+            : null,
           twinApi.exercises().catch(() => [] as ExerciseSummary[]),
-          twinApi.plotPlan(),
-          twinApi.equipment(),
-          twinApi.activeTags(),
-          twinApi.sheets(),
-          twinApi.envelopes(),
-          twinApi.exploreSuggestions(),
         ]);
         if (cancelled) return;
-        setAuthMode(modeInfo.auth_mode);
-        setDemoOpenAccess(Boolean(modeInfo.demo_open_access));
-        setExercises(exList);
-        if (exList.length > 0 && !exList.some((e) => e.id === exerciseId)) {
-          setExerciseId(exList[0].id, true);
+        const exercise = list.find((e) => e.id === exerciseId);
+        if (list.length && !exercise) {
+          setExerciseId(list[0].id, true);
+          return;
         }
-        setPlotPlan(pp);
-        setEquipment(eq);
-        setActiveTags(tags);
-        setSheets(sh);
-        setEnvelopes(envs);
-        setExploreSuggestions(sug);
-      } catch (err) {
-        if (!cancelled) setBootError(err instanceof Error ? err.message : String(err));
-      }
-    })();
+        setExercises(list);
+        setAuthMember(member);
 
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  // Reload exercise-scoped data and membership cleanly whenever exerciseId changes
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const savedToken = window.sessionStorage.getItem(TOKEN_KEY);
-        if (authMode === "exe" || (demoOpenAccess && !savedToken)) {
-          twinApi
-            .authMe(null, exerciseId)
-            .then((m) => {
-              if (!cancelled) setAuthMember(m);
-            })
-            .catch(() => {
-              if (!cancelled) setAuthMember(null);
-            });
-        } else if (savedToken) {
-          twinApi
-            .authMe(savedToken, exerciseId)
-            .then((m) => {
-              if (!cancelled) setAuthMember(m);
-            })
-            .catch(() => {
-              if (!cancelled) setAuthMember(null);
-            });
-        }
-
-        const [items, exMetaList] = await Promise.all([
-          twinApi.scopeItems(exerciseId),
-          exercises.length > 0 ? Promise.resolve(exercises) : twinApi.exercises().catch(() => [] as ExerciseSummary[]),
-        ]);
-        const activeExMeta = exMetaList.find((e) => e.id === exerciseId);
-        const needsAiUpgrade =
-          items.length > 0 &&
-          activeExMeta?.allow_external_ai === true &&
-          items.some((it) => it.match_status === "needs_review" && !it.matched_with_ai);
-        if (items.length === 0 || needsAiUpgrade) {
+        const items = await twinApi.scopeItems(exerciseId);
+        if (cancelled) return;
+        const needsSync = !items.length || (exercise?.allow_external_ai &&
+          items.some((it) => it.match_status === "needs_review" && !it.matched_with_ai));
+        if (needsSync) {
           try {
-            await twinApi.sync(exerciseId, true, savedToken);
+            await twinApi.sync(exerciseId, true, token, exercise?.epoch);
           } catch {
-            // Planning exercises require facilitator/TA/planner sign-in before triggering Sync now
+            // Read-only visitors cannot trigger sync on a planning exercise.
           }
         }
-        if (cancelled) return;
-        await refreshScopeData(budgetUsd, exerciseId);
+        if (!cancelled) await refreshScopeData(budgetUsd, exerciseId, needsSync ? undefined : items);
       } catch (err) {
         if (!cancelled) setBootError(err instanceof Error ? err.message : String(err));
+      } finally {
+        if (!cancelled) setReady(true);
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [exerciseId, authMode, demoOpenAccess, refreshScopeData, token]);
+  }, [exerciseId, authMode, mode.demo_open_access, refreshScopeData, token, actAsValue]);
 
   const evaluateCutLineWithOpts = async (opts: {
     nextBudgetUsd?: number;
@@ -708,11 +666,9 @@ function Workspace({ location, navigate }: ReturnType<typeof usePlannerLocation>
                 onChange={(e) => {
                   const next = e.target.value;
                   setSavedActAs(next);
+                  setReady(false);
+                  setAuthMember(null);
                   setActAsValue(next);
-                  twinApi
-                    .authMe(token, exerciseId)
-                    .then((m) => setAuthMember(m))
-                    .catch(() => undefined);
                 }}
                 title="TAR Lead (Admin) can perform all actions or preview any turnaround role"
               >
@@ -794,12 +750,13 @@ function Workspace({ location, navigate }: ReturnType<typeof usePlannerLocation>
         {view === "clusters" && !cutLine && (
           <div className="notice warn" role="status">Cut line unavailable. Check the repair register and sign-in.</div>
         )}
-        {view === "plot" && (
+        {view === "plot" && !ready && <div className="plan-loading" role="status">Checking the work list…</div>}
+        {view === "plot" && ready && (
           <PlotPlanView
             key={`${authMember?.user_id ?? "guest"}:${actAsValue}`}
             location={location}
             navigate={navigate}
-            signedIn={Boolean(authMember || demoOpenAccess)}
+            signedIn={Boolean(authMember)}
             onSignIn={() => setLoginModalOpen(true)}
             onSelectRequest={setSelectedRequestId}
             exerciseId={exerciseId}
@@ -810,7 +767,6 @@ function Workspace({ location, navigate }: ReturnType<typeof usePlannerLocation>
             cutLine={cutLine}
             layer={plotLayer}
             onLayerChange={setPlotLayer}
-            selectedTag={selectedTag}
             highlightedTags={highlightedTags}
             onSelectTag={(tag) => setSelectedTag(tag)}
             onOpenPid={(sheetNo, tag) => {

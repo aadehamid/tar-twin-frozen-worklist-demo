@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { PlotLayer, ScopeItem, TwinView } from "./types";
+import { SHEET_VALUE_RE, TWIN_VIEWS, type PlotLayer, type ScopeItem, type TwinView } from "./types";
 
 export type Panel = "scope" | "shift" | "pack";
 export type Scenario = "hold" | "refill" | "protect" | "mandatory";
@@ -20,7 +20,6 @@ export interface PlannerLocation {
 }
 export type Navigate = (patch: Partial<PlannerLocation>, replace?: boolean) => void;
 
-const views: TwinView[] = ["plot","pid","graph","telemetry","jobpacks","execution","review","trace","lab","clusters","kpis","debrief"];
 const storageKey = "tar5a_active_exercise_id";
 const validId = /^[A-Za-z0-9_.-]{1,80}$/;
 const requestId = /^WR-[A-Za-z0-9-]{1,60}$/;
@@ -31,7 +30,7 @@ function fromLocation(): PlannerLocation {
     const raw = p.get(key);
     return raw && pattern.test(raw) ? raw : fallback;
   }
-  function pick<T extends string>(key: string, options: T[], fallback: T): T {
+  function pick<T extends string>(key: string, options: readonly T[], fallback: T): T {
     return options.find((v) => v === p.get(key)) ?? fallback;
   }
   let stored = "";
@@ -44,12 +43,12 @@ function fromLocation(): PlannerLocation {
   const request = take("request", requestId, "");
   return {
     exercise, tag,
-    view: pick("view", views, request ? "trace" : "plot"),
+    view: pick("view", TWIN_VIEWS, request ? "trace" : "plot"),
     panel: pick("panel", ["scope","shift","pack"], "scope"),
     request: request || (exercise === "EX-DEMO" && !p.has("tag") ? "WR-5A-0171" : ""),
     month: take("month", /^T-([0-9]|1[0-2])$/, "T-0"),
     shift: Number.isInteger(shift) && shift >= 1 && shift <= 56 ? shift : 24,
-    sheet: take("sheet", /^510-PID-00[1-5]$/, "510-PID-002"),
+    sheet: take("sheet", SHEET_VALUE_RE, "510-PID-002"),
     layer: pick("layer", ["match_status","clusters","cut_line","changes"], "match_status"),
     scenario: pick("scenario", ["hold","refill","protect","mandatory"], "hold"),
     preset: pick("preset", ["bay","last_five"], "bay"),

@@ -31,7 +31,6 @@ interface PlotPlanViewProps {
   cutLine: CutLineResult | null;
   layer: PlotLayer;
   onLayerChange: (layer: PlotLayer) => void;
-  selectedTag: string | null;
   highlightedTags: string[];
   onSelectTag: (tag: string) => void;
   onOpenPid: (sheetNo: string, tag: string) => void;
@@ -52,7 +51,6 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
   cutLine,
   layer,
   onLayerChange,
-  selectedTag,
   highlightedTags,
   onSelectTag,
   onOpenPid,
@@ -66,14 +64,15 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
   const svgRef = useRef<SVGSVGElement>(null);
   const gRef = useRef<SVGGElement>(null);
   const zoomBehaviorRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null);
-  const { month, panel, shift } = location;
+  const { month, panel, shift, tag: selectedTag } = location;
   const reads = useDecisionData(location, signedIn, scopeItems);
   const assetCtx = reads.context.data;
   const impact = useRead(month === "T-0" && selectedTag ? selectedTag : null,
-    () => twinApi.equipmentImpact(location.tag, exerciseId)).data;
+    (signal) => twinApi.equipmentImpact(selectedTag, exerciseId, signal), scopeItems).data;
   const [tempSearch, setTempSearch] = useState("");
-  const repairRows = useRead(month, () => twinApi.temporaryRepairs(exerciseId, "", month));
-  const tempRepairs = repairRows.error ? null : repairRows.data?.filter((r) =>
+  const repairRows = useRead(signedIn ? month : null,
+    (signal) => twinApi.temporaryRepairs(exerciseId, "", month, signal), scopeItems);
+  const tempRepairs = !signedIn || repairRows.error ? null : repairRows.data?.filter((r) =>
     [r.tag, r.repair_id, r.repair_type, r.summary, r.parent_equipment].join(" ").toLowerCase().includes(tempSearch.trim().toLowerCase()));
   const review = panel === "shift" && reads.schedule.data?.schedule_available
     ? shiftWindow(reads.schedule.data, shift) : null;
@@ -187,6 +186,8 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
   const layers = month === "T-0" && panel !== "shift";
   const visibleAreas = review?.open ? review.review.affected_areas : [];
   const selectedOption = reads.comparison.data?.cases[location.scenario];
+  const inOption = new Set(selectedOption?.included_ids);
+  const cut = (item: ScopeItem) => inOption.has(item.request_id);
 
   return (
     <div className="planning">
@@ -304,7 +305,6 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
                 const tag = eq.tag;
                 const overlap = review?.activeTags.has(tag);
                 const jobs = jobsByTag.get(tag) ?? [];
-                const cut = (item: ScopeItem) => selectedOption?.included_ids.includes(item.request_id);
                 let color = layers ? colorForTag(tag) : overlap ? "#ffb339" : "#90a1b4";
                 if (layers && layer === "cut_line" && selectedOption && jobs.length) {
                   color = jobs.every(cut) ? "#34d399" : jobs.some(cut) ? "#f59e0b" : "#f87171";

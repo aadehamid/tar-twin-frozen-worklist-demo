@@ -1,16 +1,9 @@
-export type TwinView =
-  | "plot"
-  | "pid"
-  | "graph"
-  | "telemetry"
-  | "jobpacks"
-  | "execution"
-  | "trace"
-  | "review"
-  | "lab"
-  | "clusters"
-  | "kpis"
-  | "debrief";
+export const TWIN_VIEWS = [
+  "plot", "pid", "graph", "telemetry", "jobpacks", "execution",
+  "trace", "review", "lab", "clusters", "kpis", "debrief",
+] as const;
+export type TwinView = typeof TWIN_VIEWS[number];
+export const SHEET_VALUE_RE = /^510-PID-00[1-5]$/;
 
 export interface ExerciseSummary {
   id: string;

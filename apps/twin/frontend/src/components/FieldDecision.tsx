@@ -88,7 +88,7 @@ export function ShiftBrief({ reads, location: { shift, tag }, navigate, onSelect
           </div>;
         })}
       </div>
-      {shift < schedule.total_shifts && <Handover schedule={schedule} shift={shift} />}
+      {shift < schedule.total_shifts && <Handover schedule={schedule} shift={shift} overlaps={overlaps} />}
       <details>
         <summary>Review limits and expiry</summary>
         <p>{review.resource_id} · {review.record_id} rev {review.revision} · {label(review.status)}</p>
@@ -110,11 +110,12 @@ export function ShiftBrief({ reads, location: { shift, tag }, navigate, onSelect
   </>;
 }
 
-function Handover({ schedule, shift }: { schedule: ScheduleSimopsResponse; shift: number }) {
-  const now = shiftWindow(schedule, shift);
+function Handover({ schedule, shift, overlaps }: {
+  schedule: ScheduleSimopsResponse; shift: number; overlaps: ReturnType<typeof shiftWindow>["overlaps"];
+}) {
   const next = shiftWindow(schedule, shift + 1);
   const remaining = new Set(next.overlaps.map((r) => r.activity_id));
-  const leaving = now.overlaps.filter((r) => !remaining.has(r.activity_id));
+  const leaving = overlaps.filter((r) => !remaining.has(r.activity_id));
   return <details>
     <summary>Handover to shift {shift + 1}</summary>
     <p>{shiftTime(schedule, shift + 1)} · {next.overlaps.length} listed overlaps. No field report available.</p>

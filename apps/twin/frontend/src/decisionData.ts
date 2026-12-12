@@ -100,39 +100,41 @@ export function hasOptions(data?: Comparison): data is Comparison & { cases: Opt
 
 // A key names the exact view allowed to consume this response. Never display
 // the previous exercise, month or tag while a different request is in flight.
-type Read<T> = { key: string; data?: T; error?: string };
-export function useRead<T>(key: string | null, fetcher: () => Promise<T>) {
+type Read<T> = { key: string; scope?: ScopeItem[]; data?: T; error?: string };
+export function useRead<T>(key: string | null, fetcher: (signal: AbortSignal) => Promise<T>, scope?: ScopeItem[]) {
   const [state, setState] = useState<Read<T>>();
   const [attempt, retry] = useState(0);
   useEffect(() => {
-    if (!key) return;
-    let active = true;
-    fetcher().then(
-      (data) => { if (active) setState({ key, data }); },
-      (e) => { if (active) setState({ key, error: e instanceof Error ? e.message : "Evidence unavailable" }); }
+    if (!key) { setState(undefined); return; }
+    const controller = new AbortController();
+    const { signal } = controller;
+    fetcher(signal).then(
+      (data) => { if (!signal.aborted) setState({ key, scope, data }); },
+      (e) => { if (!signal.aborted) setState({ key, scope, error: e instanceof Error ? e.message : "Evidence unavailable" }); }
     );
-    return () => { active = false; };
-  }, [key, attempt]);
-  const current = state?.key === key ? state : undefined;
+    return () => controller.abort();
+  }, [key, attempt, scope]);
+  const current = state?.key === key && state.scope === scope ? state : undefined;
   return { data: current?.data, error: current?.error, loading: Boolean(key && !current),
     retry: () => { setState(undefined); retry((n) => n + 1); } };
 }
 
 export function useDecisionData(loc: PlannerLocation, signedIn: boolean, items: ScopeItem[]) {
   const { exercise, tag, panel, month, preset, cuts } = loc;
-  const [generation, refresh] = useState(0);
-  useEffect(() => { refresh((n) => n + 1); }, [items]);
   const when = JSON.stringify([exercise, month]);
-  const dates = useRead("dates", () => apiFetch<Observation[]>("/api/v1/plant/observations"));
+  const dates = useRead("dates", (signal) => apiFetch<Observation[]>("/api/v1/plant/observations", { signal }));
   const at = dates.data?.find((d) => d.label === month)?.at;
-  const documents = useRead("sources", () => twinApi.documents({ docType: "pdf" }));
-  const comparison = useRead(signedIn ? JSON.stringify([when, generation, preset, cuts]) : null,
-    () => apiFetch<Comparison>("/api/v1/cut-line/compare", {
-      method: "POST", body: { exercise_id: exercise, as_of_month: month, preset, remove_ids: month === "T-0" ? cuts : null },
-    }));
-  const schedule = useRead(signedIn && panel !== "scope" ? when : null, () => twinApi.scheduleSimops(month, exercise));
-  const packs = useRead(signedIn && panel === "pack" ? when + generation : null, () => twinApi.jobPacks(month, exercise));
-  const context = useRead(signedIn && tag ? when + tag + generation : null, () => twinApi.equipmentContext(tag, exercise, month));
+  const documents = useRead(signedIn ? "sources" : null, (signal) => twinApi.documents({ docType: "pdf" }, signal));
+  const comparison = useRead(signedIn ? JSON.stringify([when, preset, cuts]) : null,
+    (signal) => apiFetch<Comparison>("/api/v1/cut-line/compare", {
+      signal, method: "POST", body: { exercise_id: exercise, as_of_month: month, preset, remove_ids: month === "T-0" ? cuts : null },
+    }), items);
+  const schedule = useRead(signedIn && panel !== "scope" ? when : null,
+    (signal) => twinApi.scheduleSimops(month, exercise, undefined, signal));
+  const packs = useRead(signedIn && panel === "pack" ? when : null,
+    (signal) => twinApi.jobPacks(month, exercise, undefined, signal), items);
+  const context = useRead(signedIn && tag ? when + tag : null,
+    (signal) => twinApi.equipmentContext(tag, exercise, month, signal), items);
   return { dates, at, documents: documents.data?.filter((d) => at && d.delivered_at && Date.parse(d.delivered_at) <= Date.parse(at)) ?? [],
     comparison, schedule, packs, context };
 }
