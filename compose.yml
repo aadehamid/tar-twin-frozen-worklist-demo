@@ -97,6 +97,10 @@ services:
       EDGE_AUTH_SECRET: ${EDGE_AUTH_SECRET:-local-dev-edge-secret-change-me}
       TWIN_SYNC_TOKEN: ${TWIN_SYNC_TOKEN:-local-dev-twin-sync-token}
       TWIN_RAISE_TOKEN: ${TWIN_RAISE_TOKEN:-local-dev-twin-raise-token}
+      DECISION_KEY_HEADER: ${DECISION_KEY_HEADER:-}
+      DECISION_ENDPOINT: ${DECISION_ENDPOINT:-}
+      DECISION_KEY_FIELD: ${DECISION_KEY_FIELD:-}
+      DECISION_ENV_FILE: ${DECISION_ENV_FILE:+/run/secrets/decision_env}
       DECIDER_API_KEY: ${DECIDER_API_KEY:-}
       DECIDER_URL: ${DECIDER_URL:-}
       DECIDER_CHAT_URL: ${DECIDER_CHAT_URL:-}
@@ -106,6 +110,8 @@ services:
       PPC_OBSERVABLE_API_URL: ${PPC_OBSERVABLE_API_URL:-}
       PPC_SESSION_TOKEN: ${PPC_SESSION_TOKEN:-}
       PPC_ROLE: ${PPC_ROLE:-Planner}
+    secrets:
+      - decision_env
     volumes:
       - twin_state:/var/lib/twin
     healthcheck:
@@ -135,6 +141,10 @@ services:
       - ./docs/workbook.html:/srv/landing/workbook.html:ro
       - ./docs/runbook.html:/srv/landing/runbook.html:ro
     mem_limit: 128m
+
+secrets:
+  decision_env:
+    file: ${DECISION_ENV_FILE:-./.env.example}
 
 volumes:
   pg_data:

@@ -16,7 +16,7 @@ import math
 from pathlib import Path
 from typing import Any
 
-from .matcher import AiClientConfig, call_live_decider
+from .matcher import AiClientConfig, call_live_decider, evict_decider_cache
 
 EPS_PROB = 1e-4
 
@@ -228,12 +228,16 @@ def compute_binary_metrics(probs: list[float], labels: list[int], threshold: flo
     }
 
 
+def calibration_file(native: bool) -> str:
+    return "side-questions-native.json" if native else "side-questions-artifact.json"
+
+
 class SideQuestionsEngine:
     """Loads the compiled Unit 5A SideQuestions artifact and evaluates offline or live cases."""
 
-    def __init__(self, scenario_dir: Path):
+    def __init__(self, scenario_dir: Path, *, native: bool = False):
         self.scenario_dir = scenario_dir
-        self.artifact_path = scenario_dir / "side-questions-artifact.json"
+        self.artifact_path = scenario_dir / calibration_file(native)
         self._artifact: dict[str, Any] | None = None
         self._load()
 
@@ -244,6 +248,12 @@ class SideQuestionsEngine:
     @property
     def available(self) -> bool:
         return self._artifact is not None
+
+    def can_score_live(self, cfg: AiClientConfig) -> bool:
+        if not self._artifact or not cfg.decision_ready or self.artifact_path.name != calibration_file(cfg.native):
+            return False
+        field = "requested_model_sha256" if cfg.native else "served_model_sha256"
+        return self._artifact.get("provenance", {}).get(field) == cfg.model_fingerprint
 
     def get_summary(self) -> dict[str, Any]:
         if not self._artifact:
@@ -283,7 +293,7 @@ class SideQuestionsEngine:
         neg_label = task_cfg["negative_label"]
 
         # 1. Live batched AI decision-model call when enabled and configured
-        if allow_external_ai and ai_config and ai_config.api_key and ai_config.decider_url and ai_config.decider_model:
+        if allow_external_ai and ai_config and self.can_score_live(ai_config):
             payload = build_side_questions_payload(
                 model=ai_config.decider_model,
                 state=state,
@@ -316,6 +326,8 @@ class SideQuestionsEngine:
                         side_questions=selected_sqs,
                         base_question=base_q,
                     )
+
+                evict_decider_cache(ai_config, payload)
 
         # 2. Exact replay from recorded held-out test trace when example_id matches
         if example_id:

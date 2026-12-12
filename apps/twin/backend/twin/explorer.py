@@ -13,6 +13,7 @@ from typing import Any
 from twin.matcher import (
     AiClientConfig,
     call_live_decider,
+    evict_decider_cache,
     call_live_ai_chat,
     store_validated_ai_cache,
 )
@@ -95,7 +96,7 @@ def _classify_intent_deterministic(query: str, *, env_id: str | None, tag: str |
 
 
 def _classify_intent_with_decider(query: str, ai_cfg: AiClientConfig) -> str | None:
-    if not ai_cfg.api_key:
+    if not ai_cfg.decision_ready:
         return None
     payload = {
         "model": ai_cfg.decider_model,
@@ -121,8 +122,12 @@ def _classify_intent_with_decider(query: str, ai_cfg: AiClientConfig) -> str | N
     resp, _model, _lat = call_live_decider(ai_cfg, payload, timeout=10.0)
     if not isinstance(resp, dict):
         return None
-    choice = ((resp.get("answers") or {}).get("intent") or {}).get("choice")
-    return choice if choice in EXPLORE_INTENTS else None
+    intent = resp["answers"].get("intent")
+    choice = intent.get("choice") if isinstance(intent, dict) else None
+    if isinstance(choice, str) and choice in EXPLORE_INTENTS:
+        return choice
+    evict_decider_cache(ai_cfg, payload)
+    return None
 
 
 def run_explore_query(

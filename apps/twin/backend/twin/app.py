@@ -271,7 +271,7 @@ def create_app(
     app.state.store = store
     app.state.sync_engine = sync_engine
     app.state.scenario_dir = scen_dir
-    sq_engine = SideQuestionsEngine(scen_dir)
+    sq_engine = SideQuestionsEngine(scen_dir, native=sync_engine.ai_config.native)
     app.state.side_questions_engine = sq_engine
 
     candidate_data_dir = scen_dir.parent
@@ -342,13 +342,12 @@ def create_app(
 
     @api.get("/api/v1/auth/mode")
     def auth_mode_info() -> dict:
-        ai_cfg = AiClientConfig.from_env()
+        ai_cfg = sync_engine.ai_config
         return {
             "auth_mode": mode,
             "impactweb_connected": iw_cli is not None,
             "ai_configured": bool(
-                ai_cfg.api_key
-                and ((ai_cfg.decider_url and ai_cfg.decider_model) or (ai_cfg.chat_url and ai_cfg.reason_model))
+                ai_cfg.decision_ready or (ai_cfg.api_key and ai_cfg.chat_url and ai_cfg.reason_model)
             ),
             "demo_open_access": effective_open_access,
         }
@@ -735,7 +734,9 @@ def create_app(
         exercise_id: str = Query(default="EX-DEMO"),
         live_ai: bool = Query(default=False),
     ) -> dict:
-        return sync_engine.matching_lab_compare(exercise_id, live_ai=live_ai)
+        return sync_engine.matching_lab_compare(
+            exercise_id, live_ai=_resolve_external_ai_allowed(exercise_id, live_ai),
+        )
 
     def _resolve_external_ai_allowed(exercise_id: str, requested: bool) -> bool:
         """Fail closed: allow external AI only when exercise policy is successfully read and explicitly permits it."""
@@ -751,9 +752,9 @@ def create_app(
     def matching_side_questions(
         exercise_id: str = Query(default="EX-DEMO"),
     ) -> dict:
-        ai_cfg = AiClientConfig.from_env()
+        ai_cfg = sync_engine.ai_config
         data = sq_engine.get_summary()
-        data["live_ai_configured"] = bool(ai_cfg.api_key and ai_cfg.decider_url and ai_cfg.decider_model)
+        data["live_ai_configured"] = sq_engine.can_score_live(ai_cfg)
         data["exercise_allow_external_ai"] = _resolve_external_ai_allowed(exercise_id, True)
         return data
 
@@ -761,7 +762,7 @@ def create_app(
     def matching_side_questions_evaluate(
         body: SideQuestionsEvalPayload,
     ) -> dict:
-        ai_cfg = AiClientConfig.from_env()
+        ai_cfg = sync_engine.ai_config
         try:
             return sq_engine.evaluate(
                 task_id=body.task_id,
