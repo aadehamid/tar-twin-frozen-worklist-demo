@@ -1,10 +1,10 @@
 """Train and evaluate SideQuestions combiners on the synthetic Unit 5A triage benchmark.
 
-Calls the configured AI decision endpoint (DECIDER_URL, DECIDER_MODEL, DECIDER_API_KEY)
+Calls the configured decision endpoint
 with one batched multi-question request per benchmark example, fits an L2-regularized
 logistic combiner on the train split, selects the best side-question subset and
 decision threshold on the validation split, and evaluates once on the held-out test
-split. Writes data/scenario/side-questions-artifact.json for offline replay and live
+split. Writes the matching calibration under data/scenario for offline replay and live
 scoring in the Digital Twin Matching lab.
 """
 
@@ -27,8 +27,10 @@ TWIN_BACKEND = REPO_ROOT / "apps" / "twin" / "backend"
 if str(TWIN_BACKEND) not in sys.path:
     sys.path.insert(0, str(TWIN_BACKEND))
 
+from twin.decision_transport import AiClientConfig  # noqa: E402
 from twin.side_questions import (  # noqa: E402
     build_side_questions_payload,
+    calibration_file,
     compute_binary_metrics,
     extract_yes_probabilities,
     feature_vector,
@@ -38,7 +40,25 @@ from twin.side_questions import (  # noqa: E402
 
 SCENARIO_DIR = REPO_ROOT / "data" / "scenario"
 BENCHMARK_PATH = SCENARIO_DIR / "side-questions-benchmark.json"
-ARTIFACT_PATH = SCENARIO_DIR / "side-questions-artifact.json"
+
+
+def artifact_path(cfg: AiClientConfig) -> Path:
+    return SCENARIO_DIR / calibration_file(cfg.native)
+
+
+def model_provenance(cfg: AiClientConfig, echoes: set[str]) -> dict[str, str | None]:
+    """Distinguish the requested model from a version actually echoed by the endpoint."""
+    if not echoes or len(echoes) != 1 or (not cfg.native and "" in echoes):
+        raise RuntimeError("Missing or inconsistent served model in training responses")
+    echoed = next(iter(echoes))
+    if cfg.native and echoed and echoed != cfg.decider_model:
+        raise RuntimeError("The decision endpoint returned a different model")
+    return {
+        "protocol": "input" if cfg.native else "state",
+        "requested_model_sha256": cfg.model_fingerprint,
+        "served_model_sha256": hashlib.sha256(echoed.encode()).hexdigest() if echoed else None,
+    }
+
 
 TASK_QUESTION_BANK: dict[str, dict[str, Any]] = {
     "match_gate": {
@@ -215,8 +235,7 @@ def _load_dotenv_if_needed(repo_root: Path) -> None:
 def _call_batch_with_retry(
     *,
     client: httpx.Client,
-    url: str,
-    api_key: str,
+    cfg: AiClientConfig,
     payload: dict[str, Any],
     question_ids: list[str],
     max_retries: int = 3,
@@ -225,12 +244,7 @@ def _call_batch_with_retry(
     for attempt in range(max_retries):
         t0 = time.monotonic()
         try:
-            r = client.post(
-                url,
-                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-                json=payload,
-                timeout=30.0,
-            )
+            r = client.post(**cfg.request(payload), timeout=30.0)
             dt_ms = round((time.monotonic() - t0) * 1000.0, 1)
             if r.status_code == 200:
                 body = r.json()
@@ -241,18 +255,16 @@ def _call_batch_with_retry(
                     return probs, dt_ms, served
                 last_err = err or "validation failed"
             else:
-                last_err = f"HTTP {r.status_code}: {r.text[:160]}"
+                last_err = f"HTTP {r.status_code}"
         except Exception as exc:
-            last_err = str(exc)
+            last_err = type(exc).__name__
         time.sleep(0.8 * (attempt + 1))
     raise RuntimeError(f"Decision endpoint failed after {max_retries} attempts: {last_err}")
 
 
 def _score_examples(
     *,
-    url: str,
-    api_key: str,
-    model: str,
+    cfg: AiClientConfig,
     base_q: dict[str, str],
     side_qs: list[dict[str, str]],
     examples: list[dict[str, Any]],
@@ -267,19 +279,18 @@ def _score_examples(
             fut_map = {}
             for ex in examples:
                 payload = build_side_questions_payload(
-                    model=model,
+                    model=cfg.decider_model,
                     state=ex["state"],
                     base_question=base_q,
                     side_questions=side_qs,
                 )
-                fut_map[pool.submit(_call_batch_with_retry, client=client, url=url, api_key=api_key, payload=payload, question_ids=qids)] = ex["id"]
+                fut_map[pool.submit(_call_batch_with_retry, client=client, cfg=cfg, payload=payload, question_ids=qids)] = ex["id"]
             for fut in as_completed(fut_map):
                 ex_id = fut_map[fut]
                 probs, dt_ms, served = fut.result()
                 results[ex_id] = probs
                 latencies.append(dt_ms)
-                if served:
-                    served_models.add(served)
+                served_models.add(served)
     return results, latencies, served_models
 
 
@@ -349,11 +360,9 @@ def _select_best_subset(
 
 def main() -> int:
     _load_dotenv_if_needed(REPO_ROOT)
-    api_key = os.environ.get("DECIDER_API_KEY", "").strip()
-    url = os.environ.get("DECIDER_URL", "").strip()
-    model = os.environ.get("DECIDER_MODEL", "").strip()
-    if not (api_key and url and model):
-        sys.stderr.write("ERROR: DECIDER_API_KEY, DECIDER_URL, and DECIDER_MODEL must be set to train SideQuestions.\n")
+    cfg = AiClientConfig.from_env()
+    if not cfg.decision_ready:
+        sys.stderr.write("ERROR: Configure the decision credentials and model before training.\n")
         return 1
 
     bench_bytes = BENCHMARK_PATH.read_bytes()
@@ -363,6 +372,7 @@ def main() -> int:
     counts: dict[str, dict[str, int]] = {}
     all_served_models: set[str] = set()
     total_endpoint_responses = 0
+    score_digest = hashlib.sha256()
 
     for task_id, task_data in bench["tasks"].items():
         qbank = TASK_QUESTION_BANK[task_id]
@@ -378,14 +388,14 @@ def main() -> int:
 
         print(f"==> Scoring {len(all_exs)} examples for task '{task_id}' ({1 + len(cand_sqs)} batched questions/call)...")
         probs_by_id, latencies, served_models = _score_examples(
-            url=url,
-            api_key=api_key,
-            model=model,
+            cfg=cfg,
             base_q=base_q,
             side_qs=cand_sqs,
             examples=all_exs,
         )
         all_served_models.update(served_models)
+        model_provenance(cfg, all_served_models)
+        score_digest.update(json.dumps(probs_by_id, sort_keys=True).encode())
         total_endpoint_responses += len(probs_by_id)
         avg_ms = round(sum(latencies) / max(1, len(latencies)), 1)
 
@@ -503,10 +513,6 @@ def main() -> int:
             "test_examples": test_traces,
         }
 
-    if not all_served_models:
-        raise RuntimeError("Decision endpoint did not echo a served model identifier; refusing to write vacuous provenance.")
-    # Hash served model identifiers rather than committing vendor/model names (enforced by tests/test_hygiene_scrub.py).
-    served_fingerprint = hashlib.sha256("|".join(sorted(all_served_models)).encode("utf-8")).hexdigest()
     persisted_traces = sum(len(t["test_examples"]) for t in artifact_tasks.values())
     artifact = {
         "version": "v1.0",
@@ -517,14 +523,16 @@ def main() -> int:
             "benchmark_sha256": benchmark_sha256,
             "endpoint_calls_executed": total_endpoint_responses,
             "test_traces_persisted": persisted_traces,
-            "served_model_sha256": served_fingerprint,
+            **model_provenance(cfg, all_served_models),
+            "scores_sha256": score_digest.hexdigest(),
             "trainer_script": "jobs/train_side_questions.py",
         },
         "benchmark_counts": counts,
         "tasks": artifact_tasks,
     }
-    ARTIFACT_PATH.write_text(json.dumps(artifact, indent=2) + "\n", encoding="utf-8")
-    print(f"Wrote trained SideQuestions artifact to {ARTIFACT_PATH}")
+    path = artifact_path(cfg)
+    path.write_text(json.dumps(artifact, indent=2) + "\n", encoding="utf-8")
+    print(f"Wrote trained SideQuestions artifact to {path}")
     return 0
 
 

@@ -58,7 +58,9 @@ class SyncEngine:
         self.impactweb_client = impactweb_client
         self.cmms_client = cmms_client
         self.ai_config = ai_config or AiClientConfig.from_env()
-        self.recorded_ai_responses = recorded_ai_responses or self._load_recorded_ai_fixtures()
+        self.recorded_ai_responses = (
+            self._load_recorded_ai_fixtures() if recorded_ai_responses is None else recorded_ai_responses
+        )
         self.match_rate_gate = match_rate_gate
 
         self._locks: dict[str, threading.Lock] = defaultdict(threading.Lock)
@@ -345,7 +347,10 @@ class SyncEngine:
             is_planning = state.exercise_meta.get("mode") == "planning"
             allow_ai = bool(state.exercise_meta.get("allow_external_ai", not is_planning))
             effective_use_ai = bool(use_ai and allow_ai)
-            effective_live_ai = bool(live_ai and allow_ai)
+            effective_live_ai = bool(
+                effective_use_ai and live_ai and self.impactweb_client is not None
+                and state.exercise_meta.get("allow_external_ai") is True
+            )
 
             # Upsert scope items + preserve human review decisions while equipment_text is unchanged
             new_scope: dict[str, dict[str, Any]] = {}
@@ -360,7 +365,7 @@ class SyncEngine:
                     and existing["status"] == wr["status"]
                     and existing["estimate_hours"] == wr["estimate_hours"]
                     and existing.get("matched_with_ai") == effective_use_ai
-                    and (not effective_live_ai or existing.get("matched_with_live_ai"))
+                    and existing.get("matched_with_live_ai") == effective_live_ai
                 ):
                     self._stamp_classification(existing)
                     new_scope[rid] = existing

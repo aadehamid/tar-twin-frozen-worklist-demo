@@ -10,6 +10,7 @@ import re
 import sys
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -158,18 +159,25 @@ def test_benchmark_byte_determinism_and_canonical_tag_consistency(tmp_path: Path
                     )
 
 
-def test_artifact_provenance_and_exact_metric_reconciliation() -> None:
+@pytest.mark.parametrize("artifact", ["side-questions-artifact.json", "side-questions-native.json"])
+def test_artifact_provenance_and_exact_metric_reconciliation(artifact: str) -> None:
     bench_bytes = (SCENARIO_DIR / "side-questions-benchmark.json").read_bytes()
     bench = json.loads(bench_bytes.decode("utf-8"))
-    art = json.loads((SCENARIO_DIR / "side-questions-artifact.json").read_text(encoding="utf-8"))
+    art = json.loads((SCENARIO_DIR / artifact).read_text(encoding="utf-8"))
 
     prov = art["provenance"]
     assert prov["benchmark_sha256"] == hashlib.sha256(bench_bytes).hexdigest()
     assert prov["endpoint_calls_executed"] == 360
     assert prov["test_traces_persisted"] == 120
     assert prov["test_traces_persisted"] == sum(len(t["test_examples"]) for t in art["tasks"].values())
-    assert len(prov["served_model_sha256"]) == 64
-    assert prov["served_model_sha256"] != hashlib.sha256(b"").hexdigest()
+    if artifact == "side-questions-native.json":
+        assert prov["protocol"] == "input"
+        assert prov["served_model_sha256"] is None
+        assert prov["requested_model_sha256"] == "477abdda3321cbd461ea651a4be62a7657eabe6430b17824a4d4be56635b5396"
+        assert prov["scores_sha256"] == "3a8ff9cf1f4ab6d88499c17c79781698fd0d86db0f1d367825cdf4494bdd021c"
+    else:
+        assert len(prov["served_model_sha256"]) == 64
+        assert prov["served_model_sha256"] != hashlib.sha256(b"").hexdigest()
 
     def _independent_metrics(probs: list[float], labels: list[int], thresh: float) -> dict[str, float | int]:
         tp = sum(1 for p, y in zip(probs, labels) if p >= thresh and y == 1)
@@ -207,6 +215,9 @@ def test_artifact_provenance_and_exact_metric_reconciliation() -> None:
         task_art = art["tasks"][task_id]
         traces = task_art["test_examples"]
         assert len(traces) == 40
+        assert {t["id"]: (t["state"], t["label"]) for t in traces} == {
+            x["id"]: (x["state"], x["label"]) for x in splits["test"]
+        }
         comb = task_art["combiner"]
         bias = float(comb["bias"])
         thresh = float(comb["threshold"])

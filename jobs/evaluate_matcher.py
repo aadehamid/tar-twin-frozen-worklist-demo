@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Evaluate the Unit 5A matcher against the configured live decision and explanation models.
 
-Reads DECIDER_API_KEY / DECIDER_URL / DECIDER_MODEL / REASON_MODEL from environment or repo .env
+Reads native decision settings or a legacy endpoint plus optional chat settings from environment or repo .env
 (never logs secrets), evaluates the 54 unresolved work requests (plus optional full-200 run),
 saves recorded fixtures for offline/CI replay to data/scenario/matcher-ai-fixtures.json, and
 writes a per-difficulty-class evaluation report to data/scenario/matcher-eval-report.json.
@@ -25,11 +25,13 @@ from twin.matcher import (  # noqa: E402
     AiClientConfig,
     MatchingPipeline,
     build_decider_request,
+    DECIDER_QUESTION_VERSION,
     call_live_decider,
     call_live_ai_reason,
     check_compatibility,
     check_decider_response,
     filter_ai_reason,
+    decision_request_text,
 )
 from twin.plant_loader import build_plant_graph  # noqa: E402
 from twin.sync import SyncEngine  # noqa: E402
@@ -61,17 +63,9 @@ def main(argv: list[str] | None = None) -> int:
 
     _load_dotenv_if_needed(REPO_ROOT)
     cfg = AiClientConfig.from_env()
-    missing = [
-        name
-        for name, val in (
-            ("DECIDER_API_KEY", cfg.api_key),
-            ("DECIDER_URL", cfg.decider_url),
-            ("DECIDER_MODEL", cfg.decider_model),
-        )
-        if not val
-    ]
+    missing = [] if cfg.decision_ready else ["decision credentials and model"]
     if args.with_reasons:
-        for name, val in (("DECIDER_CHAT_URL", cfg.chat_url), ("REASON_MODEL", cfg.reason_model)):
+        for name, val in (("DECIDER_API_KEY", cfg.api_key), ("DECIDER_CHAT_URL", cfg.chat_url), ("REASON_MODEL", cfg.reason_model)):
             if not val:
                 missing.append(name)
     if missing:
@@ -113,24 +107,29 @@ def main(argv: list[str] | None = None) -> int:
             for f in c["facts"]:
                 facts_map[f["id"]] = (t, f["text"])
 
+        request_text = decision_request_text(wr)
         decider_req = build_decider_request(
             model=cfg.decider_model,
-            request_text=f"{wr['equipment_text']} | {wr['title']} | area {wr['area']}",
+            request_text=request_text,
             candidates=cand_tags,
             facts=facts_map,
         )
         raw_resp, model_served, latency_ms = call_live_decider(cfg, decider_req)
         if raw_resp is None:
-            print(f"WARN: no live response for {wr['request_id']}", file=sys.stderr)
-            continue
-        served_models.add(model_served)
+            print(f"ERROR: no live response for {wr['request_id']}. No results written.", file=sys.stderr)
+            return 1
+        if model_served:
+            served_models.add(model_served)
         verdict = check_decider_response(raw_resp, candidates=cand_tags, facts=facts_map, compatible_by_tag=compat_map)
+        if verdict["kind"] == "malformed":
+            print(f"ERROR: invalid live answer for {wr['request_id']}. No results written.", file=sys.stderr)
+            return 1
         reason_raw = None
         if args.with_reasons and verdict["outcome"] == "proposal":
             picked = verdict["tag"]
             reason_raw = call_live_ai_reason(
                 cfg,
-                request_text=f"{wr['equipment_text']} ({wr['title']})",
+                request_text=request_text,
                 picked_tag=picked,
                 tag_facts=pipeline.facts_by_tag.get(picked, []),
             )
@@ -138,6 +137,7 @@ def main(argv: list[str] | None = None) -> int:
 
         recorded[wr["request_id"]] = {
             "model_served": model_served,
+            "question_version": DECIDER_QUESTION_VERSION,
             "latency_ms": latency_ms,
             "response": raw_resp,
             "ai_reason": reason_raw,

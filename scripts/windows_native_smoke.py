@@ -206,6 +206,9 @@ def main() -> int:
                 "SCENARIO_DIR": str(REPO_ROOT / "data" / "scenario"),
                 "SHAPES_PATH": str(REPO_ROOT / "specs" / "shapes.ttl"),
                 "DECIDER_API_KEY": "",  # Strictly offline / rules-only
+                "DECISION_ENV_FILE": "",
+                "GEMINI_API_KEY": "",
+                "DECISION_MODEL": "",
             }
         )
 

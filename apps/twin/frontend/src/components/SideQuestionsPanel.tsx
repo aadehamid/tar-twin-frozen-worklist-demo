@@ -215,7 +215,7 @@ export const SideQuestionsPanel: React.FC<SideQuestionsPanelProps> = ({ exercise
         </div>
 
         <div className="sq-kpi-card">
-          <div className="sq-kpi-label">Batched inference cost</div>
+          <div className="sq-kpi-label">Training batch time including throttling</div>
           <div className="sq-kpi-value mono">
             <span className="tone-ai">{task.avg_batched_latency_ms} ms</span>
             <span className="sq-kpi-vs">1 call · {task.questions_per_single_call} Qs</span>

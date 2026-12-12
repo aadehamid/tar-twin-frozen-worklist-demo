@@ -221,6 +221,8 @@ def test_evaluate_matcher_fails_closed_on_incomplete_live_config(monkeypatch) ->
     spec.loader.exec_module(mod)
 
     monkeypatch.setattr(mod, "_load_dotenv_if_needed", lambda _root: None)
+    for name in ("GEMINI_API_KEY", "DECISION_MODEL", "DECISION_ENV_FILE"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("DECIDER_API_KEY", "test-key-only")
     monkeypatch.setenv("DECIDER_URL", "")
     monkeypatch.setenv("DECIDER_MODEL", "")
