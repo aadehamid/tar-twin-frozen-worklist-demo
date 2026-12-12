@@ -151,3 +151,38 @@ def test_projection_without_restricted_task_does_not_need_its_calendar(client):
     assert header and not note
     task, = visible["activities"]
     assert task["scheduled_shifts"] == [1, 2, 3, 4]
+
+
+@pytest.mark.parametrize("baseline", ["OTHER", None])
+def test_new_or_compact_issue_cannot_guess_the_restricted_tasks_hours(client, baseline):
+    rows = client.sections("schedule", "T-0")
+    rows["permits"] = []
+    rows["shift_reviews"] = []
+    if baseline:
+        rows["header"][0]["baseline_id"] = baseline
+    else:
+        header = rows["header"].pop()
+        rows["metadata"] = [{k: header[k] for k in ("total_shifts", "data_date_utc")}]
+    header, visible, note = client._check_calendar(rows, "T-0")
+    assert not header and not visible["activities"] and "calendar is missing" in note
+
+
+def test_complete_visible_calendar_does_not_take_assignments_from_a_second_issue(client):
+    rows = client.sections("schedule", "T-0")
+    client._v2_loader.schedule["shift_reviews"].clear()
+    header, visible, note = client._check_calendar(rows, "T-0")
+    assert header and not note
+    review, = visible["shift_reviews"]
+    task, = [a for a in visible["activities"] if a["activity_id"] == review["activity_id"]]
+    assert task["scheduled_shifts"] == review["active_shifts"]
+
+
+def test_required_review_set_matches_both_issued_pearland_sources(client):
+    import json
+    from twin.schedule_simops import REQUIRES_SHIFT_REVIEW
+
+    source = client._v2_loader.schedule
+    network = json.loads((ROOT / "data/upstream/unit5a-network.json").read_text())
+    expected = {r["activity_id"] for r in source["shift_reviews"]}
+    restricted = {t["activity_id"] for t in network["tasks"] if t["calendar_id"] != source["calendar_id"]}
+    assert expected and expected == restricted == REQUIRES_SHIFT_REVIEW

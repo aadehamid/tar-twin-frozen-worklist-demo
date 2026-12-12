@@ -239,6 +239,8 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         out.warn("Choose one equipment tag or request for a lookup. Name several requests only for a scope trial.")
     elif _blocked(q, at, tags) or missing_job or not areas <= {r["area"] for r in e.equipment}:
         out.warn("Ask a read-only question about one issued Unit 5A record at the selected date. No change was made.")
+    elif simple.SHIFT_SERIES.search(q.question):
+        out.warn("Choose one shift number at a time to check the issued crew roster.")
     elif len(areas) > 1:
         out.warn("To compare locations, group the result by area or ask about one area at a time.")
         out.follow = ["Count work requests by area", "Count mandatory work requests by area"]

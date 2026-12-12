@@ -73,13 +73,16 @@ _SCHEDULE_TRADES = {
 
 def schedule_trade(text):
     trades = [name for name, pattern in _SCHEDULE_TRADES.items() if re.search(rf"\b(?:{pattern})\b", text)]
-    if len(trades) > 1 or re.search(r"\b(?:electricians?|electrical|instrument(?:ation)?|riggers?|crane|catalyst) crews?\b", text):
+    if len(trades) > 1 or re.search(
+        r"\b(?:electricians?|electrical|e\s*(?:&|and)\s*i|instrument(?:ation)?|riggers?|rigging|crane crews?|catalyst crews?)\b", text
+    ):
         raise InvalidRead
     return trades[0] if trades else None
 
 
 def schedule_rotation(text):
     requested = set(re.findall(r"\b(day|night)[ -]shifts?\b", text))
+    requested.update(re.findall(r"\b(?:at|on|during) (?:the )?(day|night)s?\b(?!\s*#?\s*\d)", text))
     if len(requested) > 1:
         raise InvalidRead
     return next(iter(requested), None)

@@ -84,6 +84,13 @@ def _budget(text):
             or re.search(r"\b(by|increase|reduce|lower|decrease|less|more|billions?|trillions?|thousand)\b|"
                          r"%|-\s*(?:\$|\d)|[$]\s*-", text)):
         raise EvidenceUnavailable("Give one absolute budget in USD. For example, try $20 million.")
+    # Only USD is issued. Verify the words immediately around a bare amount
+    # so an unrecognized currency code cannot be skipped by the number search.
+    before = text[:amount.start()].strip()
+    after = text[amount.end():].lstrip()
+    if ((before and not re.search(r"\b(?:budget|cap|is|of|to|at|for|usd|a|have|spend|investment)$", before))
+            or not re.match(r"(?:(?:dollars?|usd)\b\s*)?(?:$|[.,?!]|\b(?:for|on|and|in|instead|would|what|where|how|budget|cap)\b)", after)):
+        raise EvidenceUnavailable("Give one target budget in USD.")
     if re.search(r"\$|\d", text[amount.end():]) or re.search(r"\$|\d", text[:amount.start()].replace("5a", "")):
         raise EvidenceUnavailable("Give one target budget at a time.")
     multiplier = {"m": 10**6, "million": 10**6, "k": 1000}.get(amount[2], 1)
@@ -145,7 +152,9 @@ def reprice(e: Evidence, out: Result):
 
 def staffing(e: Evidence, out: Result, previous, tag):
     text = normalized(e.q.question)
-    if re.search(r"\b(?:shift|day)\s*#?\s*\d+|\bthis shift\b", text):
+    if re.search(r"\b(?:shift|day)\s*#?\s*\d+|\b(?:tonight|today|tomorrow|yesterday|"
+                 r"(?:mon|tues|wednes|thurs|fri|satur|sun)day|"
+                 r"1 (?:night|day)|(?:this|next|first|last|single|current|a|an) (?:day |night )?(?:shift|day|night|morning|evening))\b", text):
         raise EvidenceUnavailable("A single dated absence needs a shift-specific rule. The PPC crew-loss trial runs until completion.")
     supplied = [k for k, v in TRADE.items() if re.search(rf"\b(?:{v})\b", text)]
     if len(supplied) > 1:

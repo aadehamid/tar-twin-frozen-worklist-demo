@@ -74,10 +74,13 @@ def _pin_sources(brief: Brief, references: set[str]) -> bool:
 
 _MONTH = (r"(?:JAN(?:UARY)?|FEB(?:RUARY)?|MAR(?:CH)?|APR(?:IL)?|MAY|JUN(?:E)?|JUL(?:Y)?|"
           r"AUG(?:UST)?|SEP(?:T(?:EMBER)?)?|OCT(?:OBER)?|NOV(?:EMBER)?|DEC(?:EMBER)?)")
+SHIFT_SERIES = re.compile(r"\b\d{1,2}(?:/\d{1,2}){2,}\s+(?:night|day|shift)s?\b", re.I)
 _OTHER_DATE = re.compile(
     rf"\b(?:\d{{1,2}}(?:ST|ND|RD|TH)?[\s-]+(?:OF\s+)?{_MONTH}|{_MONTH}\.?[\s-]+\d{{1,4}}(?:ST|ND|RD|TH)?)\b"
     r"|(?<![\w-])\d{1,4}[./-]\d{1,2}[./-]\d{1,4}(?!\d)"
     r"|(?<![\w-])(?:\d{4}[-/]\d{1,2}|\d{1,2}[-/]\d{4})\b"
+    rf"|\b(?:AS OF|IN|ON|BY|SINCE|BEFORE|AFTER|DURING|MONTH OF) {_MONTH}\b"
+    r"|\b(?:YESTERDAY|TOMORROW|(?:LAST|NEXT|PREVIOUS) (?:WEEK|MONTH|YEAR))\b"
 )
 
 
@@ -89,7 +92,7 @@ def outside_date(text: str, month: str, at: str) -> bool:
     # Remove only the matching day. Reject a second date, a partial named date
     # or an ambiguous numeric spelling before either answer path calls a model.
     rest = re.sub(rf"\b{re.escape(at[:10])}\b", "", text)
-    return bool(_OTHER_DATE.search(rest))
+    return bool(_OTHER_DATE.search(SHIFT_SERIES.sub("", rest)))
 
 
 def _outside_selection(q: PlanningQuestion, at: str, references: set[str], equipment: set[str]) -> bool:

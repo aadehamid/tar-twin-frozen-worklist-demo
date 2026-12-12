@@ -1218,3 +1218,91 @@ def test_path_membership_cannot_drop_the_requested_craft_or_working_shift(site):
     assert "Direct dependencies" in said(ask(site, "Show dependencies for ACT-5A-210 on shift 26"))
     for question in ("Which crews work on day 12?", "Which activities are planned for day 12?"):
         assert not ask(site, question)["facts"], question
+
+
+def test_job_list_and_count_share_the_same_followup_population(site):
+    first = ask(site, "Which jobs use shared scaffolding?")
+    source = {key for row in first["tables"][0]["rows"] for key in row[-1].split(", ")}
+    assert len(source) == 74
+    for hours in (ask(site, "How many direct hours for those jobs?", turn=first["turn"]),
+                  ask(site, "How many direct hours for jobs using shared scaffolding?")):
+        answer = hours["tables"][-1]
+        assert set(answer["records"]) == source
+        assert "69,676" in str(answer["rows"])
+    fresh = ask(site, "How many jobs are there?", turn=first["turn"])
+    assert len(fresh["tables"][0]["records"]) == 200
+
+
+def test_headcount_question_cannot_return_the_crew_count(site):
+    for phrase in ("assigned to", "working on"):
+        answer = ask(site, f"How many people are {phrase} shift 26 in 510-C?")
+        assert answer["tables"][0]["rows"][0][1] == "20"
+    crews = ask(site, "Which crews cover shift 26 in 510-C?")
+    assert len(crews["tables"][0]["records"]) == 2
+    night = ask(site, "Who is assigned to ACT-5A-140 at night?")
+    assert night["tables"][0]["records"] == ["U5A-140-N1"]
+
+
+def test_ambiguous_date_requests_never_fall_through_to_current_snapshot(online):
+    client, calls, _ = online
+    for when in ("as of February", "in March", "as of last month", "as of yesterday", "in the month of March"):
+        result = ask(client, f"How many permits were issued {when}?", use_live_ai=True)
+        assert not result["facts"] and not calls
+
+
+def test_longer_work_is_not_a_start_delay_and_dependencies_are_not_an_activity_lookup(site):
+    unsupported = ask(site, "What happens if ACT-5A-140 takes two shifts longer?")
+    assert not unsupported["facts"] and not unsupported["tables"]
+    downstream = ask(site, "Which tasks depend on ACT-5A-140?")
+    assert "Direct dependencies" in said(downstream)
+    assert "ACT-5A-160" in said(downstream) and "ACT-5A-210" in said(downstream)
+
+
+def test_currency_and_unit_must_be_consumed_in_full(site):
+    for currency in ("EUR100", "C$100", "US$100", "100 €", "100¥", "€ 100", "£100", "100 CAD"):
+        answer = ask(site, "How many jobs cost more than " + currency + "?")
+        assert not answer["facts"], currency
+    for amount in ("€19 million", "EUR 19 million", "19 million EUR", "C$19 million"):
+        assert not ask(site, f"What if the budget is {amount}?")["facts"], amount
+    for amount in ("$19 million", "USD 19 million", "19 million dollars"):
+        assert "19,000,000" in said(ask(site, f"What if the budget is {amount}?"))
+
+
+def test_summary_tool_cannot_reinterpret_a_ranked_request(online):
+    client, _, cfg = online
+    cfg["proposal"] = {"reads": [{"source": "scope"}]}
+    for wording in ("Show the top 5 submissions by cost", "Rank submissions by score"):
+        result = ask(client, wording, use_live_ai=True)
+        assert result["explanation"] == "fallback" and not result["facts"]
+
+
+def test_multiple_rotations_are_not_an_observation_date(site):
+    from twin.planning_answers import outside_date
+
+    wording = "Who works the 24/26/28 nights?"
+    assert not outside_date(wording, "T-0", "2028-04-01T00:00:00Z")
+    answer = ask(site, wording)
+    assert not answer["facts"] and "one shift" in answer["limit"].lower()
+    assert outside_date("How many jobs on 12/03/28?", "T-0", "2028-04-01T00:00:00Z")
+
+
+def test_temporary_absence_cannot_invoke_a_sustained_crew_loss(site):
+    for phrase in ("tonight", "for tonight only", "next shift", "on the next night shift",
+                   "this evening", "for one night", "for the first shift", "on Monday", "for 12 hours"):
+        result = ask(site, f"What if we lose two scaffolding crews {phrase}?")
+        assert not result["tables"] and not result["facts"], phrase
+    persistent = ask(site, "What if we lose two scaffolding crews on nights only?")
+    assert "57" in said(persistent) and "night rotation" in said(persistent)
+
+
+def test_elliptical_question_keeps_location_with_the_repeated_noun(site):
+    for p, expected in (("in 510-C", [22, 16]), ("outside area 510-C", [81, 71])):
+        answer = ask(site, f"How many tickets {p} are high risk and how many are mandatory?")
+        assert [len(t["records"]) for t in answer["tables"]] == expected
+
+
+def test_trade_qualifiers_cannot_fall_through_to_all_crafts(site):
+    for question in ("Which activities need electricians?", "Which activities need riggers?",
+                     "Show daily overload for E&I", "Which instrument technicians are assigned to shift 26?",
+                     "Who among the electricians works on shift 8?"):
+        assert not ask(site, question)["tables"], question
