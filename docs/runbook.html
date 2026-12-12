@@ -866,7 +866,7 @@
 
         <div class="sidebar-note">
           <strong>Offline standalone file</strong>
-          Open <code>docs/runbook.html</code> directly in any browser with zero internet access, or sign in at <code>/operator</code> while the stack runs. The owner can grant or revoke reader access under <strong>Manage access</strong>.
+          Open <code>docs/runbook.html</code> directly in any browser with zero internet access, or sign in at <code>http://127.0.0.1:8000/operator</code> while the laptop stack runs. The owner can grant or revoke reader access under <strong>Manage access</strong>.
         </div>
       </aside>
 
@@ -1122,6 +1122,12 @@ scripts/deploy.sh main</code></pre>
 
         <section id="access">
           <h2>3. Access control and sharing modes</h2>
+          <p>
+            On macOS and Windows, set <code>RUNBOOK_OWNER_EMAIL=facilitator@demo.local</code> in <code>.env.local</code>.
+            Choose your own <code>FACILITATOR_PASSWORD</code> and a <code>JWT_SECRET</code> of at least 32 random characters
+            before startup. Sign in at <code>http://127.0.0.1:8000/operator</code> and use <strong>Manage access</strong>
+            to add or remove individual readers. A shared demo link does not grant access.
+          </p>
           <p>
             On a laptop, Caddy listens only on <code>127.0.0.1:8000</code> and strips any spoofed <code>X-ExeDev-*</code> or <code>X-Edge-Auth</code> headers. Choose how you share the link and whether visitors sign in.
           </p>

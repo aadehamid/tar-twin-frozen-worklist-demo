@@ -127,6 +127,11 @@ def test_runbook_wired_into_readme_landing_and_compose() -> None:
     assert "docs/runbook.md" in readme, "README.md must link to docs/runbook.md"
     assert "docs/runbook.html" in readme, "README.md must link to docs/runbook.html"
 
+    for guide in (RUNBOOK_MD, RUNBOOK_HTML):
+        text = _read_lf_text(guide)
+        assert "http://127.0.0.1:8000/operator" in text
+        assert not re.search(r"https?://[^/\s]+/runbook\.html", text)
+        assert "RUNBOOK_OWNER_EMAIL" in text
     landing = _read_lf_text(LANDING_HTML)
     assert 'href="/operator"' in landing
     assert "/runbook.html" not in landing and "Operator Runbook" not in landing
