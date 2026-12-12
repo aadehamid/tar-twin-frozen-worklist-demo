@@ -306,7 +306,8 @@ def test_docs_record_hybrid_split_and_d18():
     assert "## D21." in decisions
     assert "## D22." in decisions
     assert "## D23." in decisions
-    assert "D1 to D23" in agents
+    assert "## D24." in decisions
+    assert "D1 to D24" in agents
     assert "docs/beyond-workshop-value.md" in readme
     assert "v1.0-workshop-baseline" in beyond
     assert_synthetic_text(beyond)

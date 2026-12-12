@@ -59,10 +59,12 @@ def delivered(history: dict, principal: str, role: str, dataset: str, cutoff: da
         )
     except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
         valid = False
-    if not valid:
+    deliveries = history.get("deliveries") if valid else None
+    batches = deliveries.get(dataset) if isinstance(deliveries, dict) else None
+    if not isinstance(batches, dict):
         raise PermissionError("Unit 5A access unavailable")
     issued = set()
-    for published, batch in history["deliveries"][dataset].items():
+    for published, batch in batches.items():
         try:
             receipt = batch["receipts"][role]
             if (receipt["receipt_id"] == receipt_id(dataset, published, role)

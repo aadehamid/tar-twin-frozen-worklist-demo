@@ -82,6 +82,13 @@ class Caller:
     token_id: str | None = None
 
 
+def has_site_access(session: Session, user: UserAccount, auth_mode: str) -> bool:
+    if is_global_facilitator(user, auth_mode=auth_mode):
+        return True
+    rows = session.exec(select(ExerciseMembership).where(ExerciseMembership.user_id == user.id))
+    return any(is_active_persisted_membership(user, row, auth_mode=auth_mode) for row in rows)
+
+
 def resolve_caller(
     request: Request,
     session: Session,
@@ -124,10 +131,8 @@ def resolve_caller(
         user = session.exec(select(UserAccount).where(UserAccount.email == email)).first()
         if user is None or not is_user_account_active(user):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No membership for this exe.dev account")
-        if not is_global_facilitator(user, auth_mode="exe"):
-            mems = session.exec(select(ExerciseMembership).where(ExerciseMembership.user_id == user.id)).all()
-            if not any(is_active_persisted_membership(user, m, auth_mode="exe") for m in mems):
-                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No membership for this exe.dev account")
+        if not has_site_access(session, user, auth_mode):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No membership for this exe.dev account")
         return Caller(kind="user", user=user)
 
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
