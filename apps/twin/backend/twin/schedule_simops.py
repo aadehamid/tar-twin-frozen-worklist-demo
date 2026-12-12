@@ -1,6 +1,7 @@
 """Slice C1: Primavera P6 schedule client, 4D shift-level SIMOPS clash detector, craft loading, and LPO cut-line optimizer."""
 from __future__ import annotations
 
+from collections import Counter
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -28,7 +29,9 @@ def _affected_areas_for_logistics(lo: dict[str, Any]) -> set[str]:
 
 def _work_calendars(header: dict, rows: dict, reviews: list[dict]) -> dict[str, list[int]]:
     """Bind each non-continuous activity to its issued shifts, never to a hazard label."""
-    calendars = {c["calendar_id"] for c in header.get("calendars", [])}
+    calendars = {c["calendar_id"]: c["shifts_per_day"] for c in header.get("calendars", [])}
+    if len(calendars) != len(header.get("calendars", [])) or calendars.get(header.get("calendar_id")) != 2:
+        raise EvidenceUnavailable("Expected the issued two-shift planning calendar")
     activities = {a["activity_id"]: a for a in rows["activities"]}
     resources = {z["object_id"]: z for z in rows["logistics_objects"]}
     permits = {p["permit_id"]: p for p in rows["permits"]}
@@ -50,6 +53,10 @@ def _work_calendars(header: dict, rows: dict, reviews: list[dict]) -> dict[str, 
                 or shifts[0] < max(review["start_shift"], permit["start_shift"], activity["current_start_shift"])
                 or shifts[-1] > min(review["end_shift"], permit["end_shift"], activity["current_finish_shift"])):
             raise EvidenceUnavailable("Inconsistent PPC shift calendar or review")
+        limit = calendars[review["activity_calendar_id"]]
+        daily_load = Counter((s - 1) // 2 for s in shifts)
+        if type(limit) is not int or not 1 <= limit <= 2 or max(daily_load.values()) > limit:
+            raise EvidenceUnavailable("Inconsistent daily shifts on the activity calendar")
         by_activity[aid] = shifts
     return by_activity
 

@@ -60,6 +60,7 @@ def test_budget_and_caps_use_worked_shifts_not_the_window(client):
 
 
 @pytest.mark.parametrize("field, value", [
+    ("active_shifts", [24, 25, 26, 27, 28]), ("active_shifts", [24, 25, 26]),
     ("active_shifts", [24, 24]), ("active_shifts", [23, 28]), ("active_shifts", [24, 29]),
     ("active_shifts", []), ("active_shifts", [24, "26", 28]), ("activity_calendar_id", "absent"),
     ("resource_id", "unknown"), ("activity_id", "ACT-5A-180"), ("permit_id", "PTW-5A-001"),
@@ -69,6 +70,27 @@ def test_invalid_review_cannot_silently_change_the_work_week(client, field, valu
     review[field] = value
     with pytest.raises(EvidenceUnavailable):
         client.get_schedule_and_simops()
+
+
+@pytest.mark.parametrize("shifts_per_day", [True, None, 0, 3, "1"])
+def test_unusable_calendar_cannot_support_a_crew_forecast(client, shifts_per_day):
+    data = client._v2_loader.schedule
+    calendar = data["shift_reviews"][0]["activity_calendar_id"]
+    next(c for c in data["calendars"] if c["calendar_id"] == calendar)["shifts_per_day"] = shifts_per_day
+    with pytest.raises(EvidenceUnavailable):
+        client.get_schedule_and_simops()
+
+
+def test_compact_live_header_without_activity_calendar_cannot_justify_the_sweep(client):
+    rows = client.sections("schedule", "T-0")
+    header, = rows.pop("header")
+    rows["metadata"] = [{k: header[k] for k in ("baseline_id", "data_date_utc", "total_shifts")}]
+    rows["header"] = []
+    with pytest.raises(EvidenceUnavailable):
+        client._check_calendar(rows, "T-0")
+    rows["shift_reviews"] = []
+    header, result, note = client._check_calendar(rows, "T-0")
+    assert "calendar is missing" in note and not header and not result["activities"]
 
 
 def test_missing_calendar_assignment_withholds_dependent_forecast(client):
