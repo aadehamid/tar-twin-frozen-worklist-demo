@@ -93,7 +93,7 @@ def _start_servers(tmp_path: Path):
 )
 def test_planning_mode_end_to_end_facilitator_switch_debrief_and_reset(tmp_path: Path):
     """Full browser rehearsal: create planning exercise, membership, inject, clock, freeze, twin switch + Relate reload, debrief, reset."""
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import expect, sync_playwright
 
     shot_env = os.environ.get("SCREENSHOT_DIR", "")
     shot_dir = Path(shot_env) if shot_env else tmp_path / "shots"
@@ -183,12 +183,30 @@ def test_planning_mode_end_to_end_facilitator_switch_debrief_and_reset(tmp_path:
             page.get_by_text("Applied inject INJ-UT-THINNING", exact=False).wait_for(timeout=10_000)
 
             # 2. Digital Twin: sign in as planner, switch exercise selector -> verify isolation, Relate WASM reload, and Debrief view
-            page.goto(twin_url, wait_until="networkidle")
-            page.get_by_role("heading", name="Unit 5A plot plan").wait_for(timeout=12_000)
-            page.get_by_role("button", name="Sign in", exact=True).click()
-            page.get_by_role("dialog").get_by_role("button", name="Sign in", exact=True).click()
-            page.get_by_role("button", name="J. Planner", exact=True).wait_for(timeout=10_000)
-            page.get_by_label("Active TAR event").select_option(new_ex_id)
+            def open_as_planner(view, *, via_link=False):
+                url = f"{twin_url}/?exercise={new_ex_id}" if via_link else twin_url
+                view.goto(url, wait_until="domcontentloaded")
+                view.get_by_role("heading", name="Unit 5A plot plan").wait_for(timeout=12_000)
+                tools = view.get_by_role("button", name="Tools +", exact=True)
+                if tools.is_visible():
+                    tools.click()
+                toolbar = view.locator("#twin-tools")
+                toolbar.get_by_role("button", name="Sign in", exact=True).click()
+                login = view.get_by_role("dialog", name="Sign in to Twin")
+                login.get_by_label("Account").select_option("j.planner@demo.local")
+                login.get_by_role("button", name="Sign in", exact=True).click()
+                expect(toolbar.get_by_role("button", name="J. Planner", exact=True)).to_be_visible(timeout=10_000)
+                event = view.get_by_label("Active TAR event")
+                if not via_link:
+                    event.select_option(new_ex_id)
+                expect(event).to_have_value(new_ex_id)
+
+            def open_debrief(view):
+                view.get_by_role("tab", name="Freeze audit").click()
+                view.get_by_role("heading", name="Exercise debrief").wait_for(timeout=10_000)
+                expect(view.get_by_text(f"Exercise {new_ex_id} (planning mode", exact=False)).to_be_visible(timeout=10_000)
+
+            open_as_planner(page)
             page.get_by_role("button", name="Sync now").click()
             page.locator(".sync-stamp").wait_for(timeout=15_000)
 
@@ -197,8 +215,7 @@ def test_planning_mode_end_to_end_facilitator_switch_debrief_and_reset(tmp_path:
             page.get_by_text("Relate WASM ready", exact=False).wait_for(timeout=20_000)
 
             # Open Freeze audit (Debrief) tab and verify exact sections + unvalidated value notice
-            page.get_by_role("tab", name="Freeze audit").click()
-            page.get_by_role("heading", name="Exercise debrief").wait_for(timeout=10_000)
+            open_debrief(page)
             assert page.get_by_text("Match rate over time").is_visible()
             assert page.get_by_text("Shared costs bundled vs missed").is_visible()
             assert page.get_by_text("Facilitator talking points").is_visible()
@@ -210,9 +227,8 @@ def test_planning_mode_end_to_end_facilitator_switch_debrief_and_reset(tmp_path:
             m_page = mobile_ctx.new_page()
             m_page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
             m_page.on("pageerror", lambda err: page_errors.append(str(err)))
-            m_page.goto(f"{twin_url}/?exercise={new_ex_id}", wait_until="networkidle")
-            m_page.get_by_role("tab", name="Freeze audit").click()
-            m_page.get_by_role("heading", name="Exercise debrief").wait_for(timeout=10_000)
+            open_as_planner(m_page, via_link=True)
+            open_debrief(m_page)
             overflow = m_page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
             assert overflow <= 1, f"Mobile Debrief overflow: {overflow}px"
             m_page.screenshot(path=str(shot_dir / "phase8-twin-debrief-mobile.png"))
