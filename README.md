@@ -20,6 +20,30 @@ Synthetic data is split cleanly by ownership (see [D18](docs/decisions.md) and [
 - **Deterministic TAR scenario (`jobs/scenario/` -> `data/scenario/`):** Owns TAR-specific turnaround scenario JSONs (`seed=20280510`, verified in `data/scenario/manifest.json`): `scenario-config.json`, 2D plot plan, 6 isolation envelopes (112 boundary valves), 200 work requests, answer key, clusters and duplicates, 29 late-scope items, and exercise fixtures.
 - **Interactive visual assets (`data/scenario/unstructured-manifest.json`):** Tracks the 5 interactive ISA 5.1 / ISO 10628-2 P&ID SVGs (`510-PID-001.svg` to `005.svg`) preserving exact `32/32` equipment and `112/112` boundary-valve `<g id="...">` highlight wrappers plus `documents/index.json` preview metadata. Every authored artifact is validated automatically for XML validity, 100% `<g id>` parity, `filter.py` privacy compliance, and zero conflicting numbers or tags.
 
+### What the team could see on each date
+
+The [Unit 5A planning evidence](data/upstream/unit5a-v2/bundle_manifest.json)
+comes from Pearland Petroleum Corporation (PPC). Revision `U5A-REVIEW-01`
+adds a calendar, review records, a planning order and a shift review to
+the existing four files. The manifest pins the delivery. The plant and the
+200 workshop requests keep their original identities.
+
+January 1 has no published schedule. The February order for E-5101B names
+its drawing, procedure and earlier finding. On April 1 the planner can compare
+the inspection methods and the promised arrival with the need date. The May
+outage is a plan. The freeze target is separate from the actual freeze in
+IMPACT Web. A request match, a review window or a planning approval gives
+no field clearance.
+
+The default reader uses the verified files. For a live reader, set
+`PPC_OBSERVABLE_API_URL`, `PPC_SESSION_TOKEN` and `PPC_ROLE` on the Twin
+server. Use a role whose access suits everyone in this instance. The server
+requests that role from PPC for every signed-in member. Guest access turns
+off when a live URL is set. A rejected or unavailable query never falls back
+to a local file. The application withholds local model predictions and
+offline schedule graph links in live mode. It uses the local item dictionary
+only to describe items on visible purchase orders with matching equipment.
+
 ## Running the demo with one command
 
 For complete step-by-step instructions across macOS, Windows PowerShell (WSL2), Cloudflare tunnels, access control, pre-demo checks, backups, and troubleshooting, open the [operator runbook (Markdown)](docs/runbook.md) or the standalone [interactive HTML runbook](docs/runbook.html) (also served at `/runbook.html`).

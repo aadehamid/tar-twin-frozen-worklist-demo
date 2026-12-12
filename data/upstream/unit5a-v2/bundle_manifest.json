@@ -1,11 +1,12 @@
 {
   "bundle_contract_adr": "ADR-0083",
   "bundle_id": "unit5a-v2",
+  "evidence_revision": "U5A-REVIEW-01",
   "files": [
     {
-      "byte_size": 34727,
+      "byte_size": 59589,
       "path": "erp/unit5a-erpnext-projection.json",
-      "sha256": "c6e8a4d6986e710068f137b73d739376c1fb06b0470283168e631ac330fcb683"
+      "sha256": "115885464601acc60048d9bdd964bb4b6b183fb5c5219e56b184ca512f680801"
     },
     {
       "byte_size": 59868,
@@ -13,14 +14,14 @@
       "sha256": "d1eca9aeefd6d2d95aede670907840cc0217a9b00ad14a0eae07b198cbaae887"
     },
     {
-      "byte_size": 3346,
+      "byte_size": 3416,
       "path": "people/unit5a-epg-roles.json",
-      "sha256": "183a0b11ba6e4a2b5761480502c368989d0d0cfbb8bfc821da16c438d471050e"
+      "sha256": "b04df3860b3657117a0daded37426bd6d0eee07f330bd36f94acb4e75388337c"
     },
     {
-      "byte_size": 29174,
+      "byte_size": 33049,
       "path": "schedule/unit5a-p6-baseline.json",
-      "sha256": "1ca31474f549dd66a313c5acbbe6d65158ede40b4b9883f0c006958c191e4f1a"
+      "sha256": "59b8c56d13595c2c756e2f62a278cc94f45687fb3662753352104b8387540d88"
     }
   ],
   "provenance": "SYNTHETIC",

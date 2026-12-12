@@ -311,5 +311,5 @@
   "snapshot_as_of_month": "T-0",
   "target_definition": "Discovery scope bucket risk prior (API 571/581 & TAR-5A-2025 31-n6 actuals)",
   "unit_id": "5A",
-  "upstream_bundle_manifest_sha256": "a58b63c9e0a8b6cc836d9f5032b16379c1ea04129691c5bb748c4b239d48df4c"
+  "upstream_bundle_manifest_sha256": "a9fe9a803065dc7ef7077e604c10db3e5a76a89162508518ccf2217c95b918d7"
 }

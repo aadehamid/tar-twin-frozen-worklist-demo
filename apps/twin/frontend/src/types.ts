@@ -1295,7 +1295,7 @@ export interface ErpPurchaseOrder {
   item_code: string;
   item_name: string;
   item_group: string;
-  unit_cost_usd: number;
+  unit_cost_usd: number | null;
   equipment_tag: string;
   supplier: string;
   warehouse: string;

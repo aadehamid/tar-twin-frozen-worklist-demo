@@ -1,16 +1,11 @@
 """Slice C1: Primavera P6 schedule client, 4D shift-level SIMOPS clash detector, craft loading, and LPO cut-line optimizer."""
 from __future__ import annotations
 
-import copy
-from pathlib import Path
-import re
 from typing import Any
 
-import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
-from twin.contracts import ConnectorEnvelope, DataMode, UpstreamV2BundleLoader
-from twin.telemetry_iow import VALID_MONTH_LABELS, _parse_aware_utc
+from twin.observable import EvidenceUnavailable, ObservableClient, _parse_aware_utc
 
 SIMOPS_ADVISORY_LABEL = "potential SIMOPS conflict"
 
@@ -24,169 +19,40 @@ class CutLineOptimizeRequest(BaseModel):
 
 
 def _affected_areas_for_logistics(lo: dict[str, Any]) -> set[str]:
-    """Derive all affected Unit 5A area codes from primary area + explicit perimeter labels (e.g. '510-C/D' -> {'510-C', '510-D'})."""
-    areas: set[str] = {str(lo.get("area", ""))}
-    name = str(lo.get("name", ""))
-    # Parse patterns like "510-C/D" or "510-B/C"
-    for m in re.finditer(r"(510)-([A-Z])(?:/([A-Z]))+", name):
-        prefix = m.group(1)
-        tail = m.group(0).split("-", 1)[1]
-        for letter in tail.split("/"):
-            if letter:
-                areas.add(f"{prefix}-{letter}")
-    return {a for a in areas if a}
+    return set(lo.get("affected_areas") or [lo["area"]])
 
 
-class P6ScheduleClient:
-    """Dual-mode P6 schedule reader supporting authenticated PPC observable `evidence/schedule` or verified `unit5a-v2/schedule/`."""
-
-    def __init__(
-        self,
-        *,
-        data_dir: Path,
-        live_ppc_url: str | None = None,
-        ppc_session_token: str | None = None,
-        ppc_role: str = "Planner",
-        observable_reader: Any | None = None,
-        http_timeout: float = 2.0,
-    ) -> None:
-        self.data_dir = Path(data_dir)
-        self.live_ppc_url = live_ppc_url.rstrip("/") if live_ppc_url else None
-        self.ppc_session_token = (ppc_session_token or "").strip() or None
-        self.ppc_role = (ppc_role or "Planner").strip()
-        self._observable_reader = observable_reader
-        self._http_timeout = http_timeout
-        self._v2_loader = UpstreamV2BundleLoader(self.data_dir / "upstream" / "unit5a-v2")
-
-    def _try_fetch_live_schedule(self, cutoff_ts: str) -> tuple[list[dict[str, Any]] | None, str | None, str | None]:
-        if self._observable_reader is not None:
-            if not self.ppc_session_token:
-                return None, None, "Missing PPC_SESSION_TOKEN for schedule observable reader; using unit5a-v2."
-            try:
-                raw = self._observable_reader.query(
-                    session_token=self.ppc_session_token,
-                    requested_role=self.ppc_role,
-                    schema="evidence",
-                    unit_id="5A",
-                    dataset="schedule",
-                    as_of_utc=cutoff_ts,
-                )
-                if not isinstance(raw, list) or not all(isinstance(r, dict) and "_section" in r for r in raw):
-                    return None, None, "Schedule observable reader returned malformed records."
-                return raw, "ppc_p6_observable_reader", None
-            except Exception as exc:
-                return None, None, f"Schedule observable reader rejected/failed ({type(exc).__name__}); using unit5a-v2."
-
-        if not self.live_ppc_url or not self.ppc_session_token:
-            return None, None, None
-        try:
-            resp = httpx.get(
-                f"{self.live_ppc_url}/api/v1/observable/query",
-                headers={"Authorization": f"Bearer {self.ppc_session_token}"},
-                params={
-                    "schema": "evidence",
-                    "unit_id": "5A",
-                    "dataset": "schedule",
-                    "requested_role": self.ppc_role,
-                    "as_of_utc": cutoff_ts,
-                },
-                timeout=self._http_timeout,
-            )
-            resp.raise_for_status()
-            data = resp.json()
-            records = data if isinstance(data, list) else (data.get("records") if isinstance(data, dict) else None)
-            if not isinstance(records, list) or not all(isinstance(r, dict) and "_section" in r for r in records):
-                return None, None, "Live PPC schedule endpoint returned malformed records."
-            return records, "ppc_p6_live", None
-        except Exception as exc:
-            return None, None, f"Live PPC schedule endpoint unavailable ({type(exc).__name__}); using unit5a-v2."
-
+class P6ScheduleClient(ObservableClient):
     def get_schedule_and_simops(self, *, as_of_month: str = "T-0") -> dict[str, Any]:
-        """Return cutoff-accurate P6 baseline vs current activities, 56-shift craft loading, and 4D SIMOPS clashes."""
-        if as_of_month not in VALID_MONTH_LABELS:
-            raise ValueError(f"Invalid as_of_month {as_of_month!r}")
-
-        timeline = self._v2_loader.ot["timeline_months"]
-        cutoff_ts = timeline[VALID_MONTH_LABELS.index(as_of_month)]["timestamp_utc"]
-        cutoff_dt = _parse_aware_utc(cutoff_ts)
-        if cutoff_dt is None:
-            raise ValueError(f"Corrupt cutoff timestamp {cutoff_ts!r}")
-
-        sched_doc = self._v2_loader.schedule
-        people_doc = self._v2_loader.people
-        craft_caps: dict[str, int] = {k: int(v) for k, v in people_doc.get("craft_daily_caps", {}).items()}
-
-        live_configured = bool(self.live_ppc_url or self._observable_reader is not None)
-        live_records, live_source, live_err = self._try_fetch_live_schedule(cutoff_ts)
-        if live_records is not None:
-            raw_activities = [r for r in live_records if r.get("_section") == "activities"]
-            raw_logistics = [r for r in live_records if r.get("_section") == "logistics_objects"]
-            raw_permits = [r for r in live_records if r.get("_section") == "permits"]
-            econ_rows = [r for r in live_records if r.get("_section") == "economics"]
-            raw_econ = econ_rows[0] if econ_rows else sched_doc.get("economics", {})
-            actual_mode: DataMode = "ppc_live"
-            source_system = live_source or "ppc_p6_live"
-            live_status = "connected"
-        else:
-            raw_activities = sched_doc.get("activities", [])
-            raw_logistics = sched_doc.get("logistics_objects", [])
-            raw_permits = sched_doc.get("permits", [])
-            raw_econ = sched_doc.get("economics", {})
-            actual_mode = "ppc_projection_v2"
-            source_system = "ppc_unit5a_v2_p6_projection"
-            live_status = "fallback_to_projection" if live_configured else "projection_configured"
-
-        def _visible(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-            out = []
-            for row in rows:
-                pub_dt = _parse_aware_utc(row.get("published_at_utc"))
-                if pub_dt is not None and pub_dt <= cutoff_dt:
-                    cleaned = copy.deepcopy(row)
-                    cleaned.pop("_section", None)
-                    out.append(cleaned)
-            return out
-
-        activities = _visible(raw_activities)
+        """Require the schedule's own dated header before publishing any of its children."""
+        cutoff_ts, cutoff_dt = self.cutoff(as_of_month)
+        rows = self.sections("schedule", as_of_month)
+        headers = rows["header"] + rows["metadata"]
+        if len(headers) > 1 or len(rows["economics"]) > 1:
+            raise EvidenceUnavailable("Ambiguous PPC schedule issue")
+        header = headers[0] if headers else {}
+        data_date = _parse_aware_utc(header.get("data_date_utc"))
+        schedule_available = bool(data_date and data_date <= cutoff_dt and rows["activities"])
+        if not schedule_available:
+            header = {}
+        # Older live readers returned a compact metadata row without a roster.
+        people = self.people(as_of_month) if not rows["metadata"] else {}
+        craft_caps = {k: int(v) for k, v in people.get("craft_daily_caps", {}).items()}
+        activities = rows["activities"] if schedule_available else []
+        logistics = rows["logistics_objects"] if schedule_available else []
+        permits = rows["permits"] if schedule_available else []
+        economics = next(iter(rows["economics"]), {})
+        total_shifts = header.get("total_shifts")
+        shift_hours = header.get("shift_hours")
+        if schedule_available and (type(total_shifts) is not int or not 1 <= total_shifts <= 366):
+            raise EvidenceUnavailable("Invalid PPC schedule horizon")
         for act in activities:
             act["slip_shifts"] = int(act["current_finish_shift"]) - int(act["baseline_finish_shift"])
             act["duration_shifts"] = int(act["current_finish_shift"]) - int(act["current_start_shift"]) + 1
-            act["estimated_manhours"] = act["duration_shifts"] * int(act["headcount_per_shift"]) * 12
+            act["estimated_manhours"] = (
+                act["duration_shifts"] * int(act["headcount_per_shift"]) * shift_hours if shift_hours else None
+            )
 
-        logistics = _visible(raw_logistics)
-        permits = _visible(raw_permits)
-        econ_pub = _parse_aware_utc(raw_econ.get("published_at_utc"))
-        economics = copy.deepcopy(raw_econ) if (econ_pub is not None and econ_pub <= cutoff_dt) else {}
-        economics.pop("_section", None)
-
-        # Derive schedule_available and data_date_utc strictly from the selected source (never gate live data on offline date)
-        if live_records is not None:
-            meta_rows = [r for r in live_records if r.get("_section") == "metadata"]
-            live_meta = meta_rows[0] if meta_rows else {}
-            live_pub_dates = [
-                str(r.get("published_at_utc"))
-                for r in (*activities, *permits, *logistics)
-                if r.get("published_at_utc")
-            ]
-            candidate_date = live_meta.get("data_date_utc") or (max(live_pub_dates) if live_pub_dates else None)
-            candidate_dt = _parse_aware_utc(candidate_date) if candidate_date else None
-            if candidate_dt is not None and candidate_dt > cutoff_dt:
-                data_date_str = None
-                schedule_available = False
-            else:
-                data_date_str = str(candidate_date) if candidate_date else None
-                schedule_available = bool(activities)
-            baseline_id = str(live_meta.get("baseline_id", "LIVE-PPC-P6"))
-            window_start_utc = live_meta.get("window_start_utc")
-            window_end_utc = live_meta.get("window_end_utc")
-            total_shifts = int(live_meta.get("total_shifts", sched_doc.get("total_shifts", 56)))
-        else:
-            data_date_str = sched_doc.get("data_date_utc")
-            data_date_dt = _parse_aware_utc(data_date_str)
-            schedule_available = bool(activities) and (data_date_dt is None or data_date_dt <= cutoff_dt)
-            baseline_id = str(sched_doc.get("baseline_id", "BL-TAR-5A-2028-REV1"))
-            window_start_utc = sched_doc.get("window_start_utc")
-            window_end_utc = sched_doc.get("window_end_utc")
-            total_shifts = int(sched_doc.get("total_shifts", 56))
         shift_loading: list[dict[str, Any]] = []
         cap_exceedances: list[dict[str, Any]] = []
         if schedule_available:
@@ -222,28 +88,22 @@ class P6ScheduleClient:
             else []
         )
 
-        envelope: ConnectorEnvelope = self._v2_loader.make_envelope(
-            source_system=source_system,
-            source_record_id=f"unit5a-p6-schedule:{as_of_month}",
-            source_updated_at=cutoff_ts,
-            data_mode=actual_mode,
-        )
-
         return {
             "unit_id": "5A",
             "site_code": "SITE-REF-A",
             "as_of_month": as_of_month,
             "as_of_timestamp_utc": cutoff_ts,
             "schedule_available": schedule_available,
-            "baseline_id": baseline_id if schedule_available else None,
-            "data_date_utc": data_date_str if schedule_available else None,
-            "window_start_utc": window_start_utc if schedule_available else None,
-            "window_end_utc": window_end_utc if schedule_available else None,
+            "baseline_id": header.get("baseline_id"),
+            "data_date_utc": header.get("data_date_utc"),
+            "window_start_utc": header.get("window_start_utc"),
+            "window_end_utc": header.get("window_end_utc"),
             "total_shifts": total_shifts,
-            "shift_hours": int(sched_doc.get("shift_hours", 12)),
-            "live_source_status": live_status,
-            "live_source_error": live_err,
-            "envelope": envelope.model_dump(),
+            "shift_hours": shift_hours,
+            "calendars": header.get("calendars", []),
+            "shift_reviews": [r for r in rows["shift_reviews"]
+                              if schedule_available and r["baseline_id"] == header.get("baseline_id")],
+            **self.provenance("schedule", as_of_month),
             "economics": economics,
             "craft_daily_caps": craft_caps,
             "summary": {
@@ -445,10 +305,12 @@ def optimize_schedule_cutline(
     sched = schedule_client.get_schedule_and_simops(as_of_month=as_of_month)
     activities = sched["activities"]
     econ = sched["economics"]
-    lp_daily = float(econ.get("lp_daily_outage_margin_usd", 1_979_059.40))
+    lp_daily = econ.get("lp_daily_outage_margin_usd")
     craft_caps = sched["craft_daily_caps"]
 
-    if not sched.get("schedule_available") or not activities:
+    if not sched.get("schedule_available") or not activities or lp_daily is None or not craft_caps:
+        reason = ("Missing authorized economics or craft limits." if activities else
+                  f"P6 schedule snapshot is not yet published as of {as_of_month}.")
         return {
             "unit_id": "5A",
             "as_of_month": as_of_month,
@@ -466,7 +328,7 @@ def optimize_schedule_cutline(
             "lpo_delta_vs_baseline_usd": None,
             "selected_total_direct_cost_usd": 0.0,
             "critical_path_protected": False,
-            "constraint_violations": [f"P6 schedule snapshot is not yet published as of {as_of_month}."],
+            "constraint_violations": [reason],
             "objective_score": 0.0,
             "selected_count": 0,
             "deferred_count": 0,

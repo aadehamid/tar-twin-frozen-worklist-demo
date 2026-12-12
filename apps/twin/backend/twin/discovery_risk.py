@@ -13,7 +13,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from twin.contracts import UpstreamV2BundleLoader
 from twin.job_packs_erp import ErpClient, RevisionConflictError, TAR_START_DT
 from twin.telemetry_iow import OtHistorianClient, VALID_MONTH_LABELS, _parse_aware_utc
 
@@ -152,7 +151,6 @@ class DiscoveryRiskEngine:
         self.ot_client = ot_client
         self.erp_client = erp_client
         self._state_db_path = Path(state_db_path) if state_db_path else None
-        self._v2_loader = UpstreamV2BundleLoader(self.data_dir / "upstream" / "unit5a-v2")
         self._lock = threading.Lock()
         self._cases_by_key: dict[tuple[str, int], list[dict[str, Any]]] = {}
         if self._state_db_path is not None:
@@ -241,22 +239,21 @@ class DiscoveryRiskEngine:
         as_of_month: str = "T-0",
         seed: int = MONTE_CARLO_SEED,
         trials: int = MONTE_CARLO_TRIALS,
+        erp_doc: dict[str, list[dict]] | None = None,
+        iow_report: dict | None = None,
     ) -> dict[str, Any]:
         """Run deterministic Monte Carlo discovery simulation (AACE RP 112R-20 / 41R-08) with uncontaminated Base vs Growth."""
         if as_of_month not in VALID_MONTH_LABELS:
             raise ValueError(f"Invalid as_of_month {as_of_month!r}; expected one of {VALID_MONTH_LABELS}")
 
-        timeline = self._v2_loader.ot["timeline_months"]
-        cutoff_ts = timeline[VALID_MONTH_LABELS.index(as_of_month)]["timestamp_utc"]
-        cutoff_dt = _parse_aware_utc(cutoff_ts)
-        if cutoff_dt is None:
-            raise ValueError(f"Invalid timeline cutoff timestamp {cutoff_ts!r}")
-
-        erp_doc = self._v2_loader.erp
-        actuals = erp_doc.get("historical_actuals_2025", [])
-        iow_report = self.ot_client.get_iow_drift(as_of_month=as_of_month)
+        cutoff_ts, cutoff_dt = self.erp_client.cutoff(as_of_month)
+        if erp_doc is None:
+            erp_doc = self.erp_client.sections("erp", as_of_month)
+        actuals = erp_doc["historical_actuals_2025"]
+        if iow_report is None:
+            iow_report = self.ot_client.get_iow_drift(as_of_month=as_of_month)
         iow_by_eq = {s["equipment_tag"]: s for s in iow_report["streams"]}
-        erp_snap = self.erp_client.get_materials_readiness(as_of_month=as_of_month)
+        erp_snap = self.erp_client.materials_from(erp_doc, as_of_month)
         po_by_item = {p["item_code"]: p for p in erp_snap["purchase_orders"]}
 
         # Separate Base scope strictly from Emergent and Discovery historical buckets
@@ -353,17 +350,23 @@ class DiscoveryRiskEngine:
         kits_out = []
         for spec in _IF_FOUND_KIT_SPECS:
             po = po_by_item.get(spec["item_code"])
+            if not po:
+                continue
             kits_out.append(
                 {
                     **spec,
-                    "po_number": po["po_number"] if po else None,
-                    "erp_status": po["status"] if po else "Catalog Standby",
-                    "kitting_status": po["kitting_status"] if po else "Not Kitted",
-                    "warehouse": po["warehouse"] if po else "Stores - REF-A",
+                    "po_number": po["po_number"],
+                    "erp_status": po["status"],
+                    "kitting_status": po["kitting_status"],
+                    "warehouse": po["warehouse"],
                 }
             )
 
-        preds = self._load_model_predictions(as_of_month=as_of_month)
+        if not actuals or self.erp_client.live or self.ot_client.live:
+            preds = {"snapshot_as_of_month": "T-0", "cutoff_status": "projection_unavailable",
+                     "model_backend": "withheld", "asset_predictions": []}
+        else:
+            preds = self._load_model_predictions(as_of_month=as_of_month)
         # Filter execution-shift discovery cases strictly by published_at_utc <= cutoff_dt (INFO-001)
         with self._lock:
             all_cases = copy.deepcopy(self._load_cases(exercise_id, exercise_epoch))

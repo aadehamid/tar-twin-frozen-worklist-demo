@@ -11,9 +11,9 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from twin.contracts import UpstreamV2BundleLoader
+from twin.observable import ObservableClient
 from twin.job_packs_erp import RevisionConflictError
-from twin.telemetry_iow import VALID_MONTH_LABELS, _parse_aware_utc
+from twin.observable import VALID_MONTH_LABELS
 
 _APPROVED_FROZEN_STATUSES: frozenset[str] = frozenset({"approved", "frozen", "included"})
 
@@ -59,6 +59,7 @@ class HandbackRevokePayload(BaseModel):
 def detect_shadow_scope(
     *,
     data_dir: Path,
+    source: ObservableClient | None = None,
     as_of_month: str = "T-0",
     frozen_scope_items: list[dict[str, Any]] | None = None,
     authoritative_approved_ids: set[str] | None = None,
@@ -68,12 +69,8 @@ def detect_shadow_scope(
     if as_of_month not in VALID_MONTH_LABELS:
         raise ValueError(f"Invalid as_of_month {as_of_month!r}")
 
-    loader = UpstreamV2BundleLoader(Path(data_dir) / "upstream" / "unit5a-v2")
-    timeline = loader.ot["timeline_months"]
-    cutoff_ts = timeline[VALID_MONTH_LABELS.index(as_of_month)]["timestamp_utc"]
-    cutoff_dt = _parse_aware_utc(cutoff_ts)
-    if cutoff_dt is None:
-        raise ValueError(f"Corrupt cutoff timestamp {cutoff_ts!r}")
+    source = source or ObservableClient(data_dir=data_dir)
+    cutoff_ts, _ = source.cutoff(as_of_month)
 
     # Strictly reconcile ONLY against authoritative freeze membership / approved late changes when at T-0.
     # NEVER suppress alerts using pre-DRB `accepted`/`candidate`/`deferred` rows or today's worklist at historical cutoffs!
@@ -99,10 +96,7 @@ def detect_shadow_scope(
                     approved_erp_wo_ids.add(str(it["erp_wo_id"]))
 
     shadow_wos: list[dict[str, Any]] = []
-    for wo in loader.erp.get("shadow_work_orders", []):
-        pub_dt = _parse_aware_utc(wo.get("published_at_utc"))
-        if pub_dt is None or pub_dt > cutoff_dt:
-            continue
+    for wo in source.sections("erp", as_of_month)["shadow_work_orders"]:
         linked_iw = wo.get("impactweb_request_id")
         if reconcile_live_worklist and (
             (linked_iw and str(linked_iw) in approved_req_ids)
@@ -170,12 +164,13 @@ class ControlOfWorkClient:
         *,
         data_dir: Path,
         plant_store: Any,
+        source: ObservableClient | None = None,
         state_db_path: Path | None = None,
     ) -> None:
         self.data_dir = Path(data_dir)
         self.plant_store = plant_store
         self._state_db_path = Path(state_db_path) if state_db_path else None
-        self._v2_loader = UpstreamV2BundleLoader(self.data_dir / "upstream" / "unit5a-v2")
+        self._source = source or ObservableClient(data_dir=data_dir)
         self._lock = threading.Lock()
         self._records_by_key: dict[tuple[str, int], dict[str, dict[str, Any]]] = {}
         if self._state_db_path is not None:
@@ -212,7 +207,7 @@ class ControlOfWorkClient:
                 self._records_by_key[key] = loaded
                 return loaded
 
-        auths = {a["role"]: a["display_name"] for a in self._v2_loader.people.get("authorities", [])}
+        auths = {a["role"]: a["display_name"] for a in self._source.people("T-0").get("authorities", [])}
         ops_auth = auths.get("Area Operations Authority", "Area Operations Authority")
         envelopes = self.plant_store.list_envelopes()
         recs: dict[str, dict[str, Any]] = {}

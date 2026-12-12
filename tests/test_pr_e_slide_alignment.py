@@ -139,10 +139,10 @@ def test_planner_bundle_validation_enforces_roles_and_feeds_pilot_measures(
     assert twin.get("/api/v1/kpis?exercise_id=EX-DEMO").json()["confirmed_shared_hours_saved"] == 0
 
 
-def test_asset_context_includes_synthetic_p6_schedule_and_epcc_cost_history(
+def test_asset_context_reports_only_issued_2025_cost_and_effort(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """Asset context card includes synthetic prior-TAR P6 schedule history and EPCC cost history."""
+    """PPC issued historical effort and cost. A prior P6 duration cannot be inferred from hours."""
     _, twin = _make_stack(tmp_path, monkeypatch, name="p6_epcc.db")
     assert twin.post("/api/v1/sync?exercise_id=EX-DEMO").status_code == 200
 
@@ -150,19 +150,16 @@ def test_asset_context_includes_synthetic_p6_schedule_and_epcc_cost_history(
     assert r_ctx.status_code == 200, r_ctx.text
     ctx = r_ctx.json()
 
-    p6 = ctx["p6_schedule_history"]
-    assert p6["provenance"] == "SYNTHETIC"
-    assert p6["prior_tar"] == "TAR-5A-2025"
-    assert p6["activity_id"].startswith("P6-5A-")
-    assert p6["planned_duration_days"] > 0
-    assert p6["actual_duration_days"] > 0
+    assert ctx["p6_schedule_history"] is None
+    assert ctx["prior_tar_history"][0]["actual_id"] == "ACT-2025-04"
+    assert ctx["prior_tar_history"][0]["estimated_hours"] == 320
 
     epcc = ctx["epcc_cost_history"]
     assert epcc["provenance"] == "SYNTHETIC"
     assert epcc["prior_tar"] == "TAR-5A-2025"
-    assert epcc["estimated_cost_usd"] > 0
-    assert epcc["actual_cost_usd"] > 0
-    assert epcc["actual_hours"] > 0
+    assert epcc["estimated_cost_usd"] == 88000
+    assert epcc["actual_cost_usd"] == 196000
+    assert epcc["actual_hours"] == 590
     assert isinstance(epcc["variance_pct"], float)
 
 

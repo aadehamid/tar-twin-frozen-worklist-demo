@@ -8,116 +8,9 @@ from collections import defaultdict, deque
 from pathlib import Path
 from typing import Any
 
+from twin.clusters import in_scope
 from twin.plant_loader import parse_dexpi_sheets
 from twin.upstream_paths import resolve_dexpi_svg_dir, resolve_dexpi_xml_dir
-
-# 100% synthetic Unit 5A Phase 7 lookback temporary repairs installed between TAR-5A-2025 and TAR-5A-2028.
-SYNTHETIC_TEMPORARY_REPAIRS: list[dict[str, Any]] = [
-    {
-        "repair_id": "TR-510-01",
-        "tag": "510-P-0412",
-        "parent_equipment": "E-5101C",
-        "area": "510-C",
-        "installed_date": "2026-07-18",
-        "repair_type": "Engineered leak clamp (ASME PCC-2)",
-        "expiry_target": "TAR-5A-2028 (mandatory permanent fix)",
-        "summary": "Temporary engineered leak clamp on high-temperature transfer line 510-P-0412 near E-5101C; requires permanent 10-inch alloy spool replacement in 2028 TAR.",
-        "status": "open_temp_repair",
-        "source_document": "lookback-2025-unit5a-phase7.pdf",
-        "provenance": "SYNTHETIC",
-    },
-    {
-        "repair_id": "TR-510-02",
-        "tag": "E-5101B",
-        "parent_equipment": "E-5101B",
-        "area": "510-C",
-        "installed_date": "2026-08-14",
-        "repair_type": "Engineered flange leak clamp",
-        "expiry_target": "TAR-5A-2028 (mandatory permanent fix)",
-        "summary": "Bolted injection clamp on E-5101B shell-side inlet flange weep; requires permanent gasket face machining and stud replacement during 2028 TAR.",
-        "status": "open_temp_repair",
-        "source_document": "lookback-2025-unit5a-phase7.pdf",
-        "provenance": "SYNTHETIC",
-    },
-    {
-        "repair_id": "TR-510-03",
-        "tag": "E-5104",
-        "parent_equipment": "E-5104",
-        "area": "510-C",
-        "installed_date": "2026-11-03",
-        "repair_type": "Tube plug cluster (temporary)",
-        "expiry_target": "TAR-5A-2028",
-        "summary": "Sixteen leaking tubes plugged during short pit-stop; bundle heat-transfer duty down 7% and scheduled for full retube/bundle pull in TAR.",
-        "status": "open_temp_repair",
-        "source_document": "lookback-2025-unit5a-phase7.pdf",
-        "provenance": "SYNTHETIC",
-    },
-    {
-        "repair_id": "TR-510-04",
-        "tag": "H-5101",
-        "parent_equipment": "H-5101",
-        "area": "510-D",
-        "installed_date": "2027-02-19",
-        "repair_type": "Refractory patch & skin thermocouple band",
-        "expiry_target": "TAR-5A-2028",
-        "summary": "Temporary refractory hot-spot patch on convection wall north panel with external IR monitoring until TAR decoke and refractory rebuild.",
-        "status": "open_temp_repair",
-        "source_document": "lookback-2025-unit5a-phase7.pdf",
-        "provenance": "SYNTHETIC",
-    },
-    {
-        "repair_id": "TR-510-05",
-        "tag": "C-5101",
-        "parent_equipment": "C-5101",
-        "area": "510-G",
-        "installed_date": "2027-01-11",
-        "repair_type": "Deferred tray clip & engineered weld box clamp",
-        "expiry_target": "TAR-5A-2028 (mandatory permanent fix)",
-        "summary": "Deferred tray hold-down clip from 2025 lookback plus temporary enclosure clamp on stripper overhead reflux nozzle thermowell weld; permanent replacement required in 2028 TAR.",
-        "status": "open_temp_repair",
-        "source_document": "lookback-2025-unit5a-phase7.pdf",
-        "provenance": "SYNTHETIC",
-    },
-    {
-        "repair_id": "TR-510-06",
-        "tag": "D-5102",
-        "parent_equipment": "D-5102",
-        "area": "510-E",
-        "installed_date": "2026-05-22",
-        "repair_type": "Composite wrap (ASME PCC-2)",
-        "expiry_target": "TAR-5A-2028",
-        "summary": "Carbon-fiber composite wrap on cold high-pressure separator boot drain piping due to localized NH4HS sour-water thinning; replace spool in TAR.",
-        "status": "open_temp_repair",
-        "source_document": "lookback-2025-unit5a-phase7.pdf",
-        "provenance": "SYNTHETIC",
-    },
-    {
-        "repair_id": "TR-510-07",
-        "tag": "K-5101",
-        "parent_equipment": "K-5101",
-        "area": "510-F",
-        "installed_date": "2027-03-09",
-        "repair_type": "Temporary interstage drain clamp",
-        "expiry_target": "TAR-5A-2028",
-        "summary": "Low-pressure saddle clamp on recycle compressor suction knock-out drain valve body; permanent valve body replacement queued for TAR.",
-        "status": "open_temp_repair",
-        "source_document": "lookback-2025-unit5a-phase7.pdf",
-        "provenance": "SYNTHETIC",
-    },
-    {
-        "repair_id": "TR-510-08",
-        "tag": "A-5101",
-        "parent_equipment": "A-5101",
-        "area": "510-E",
-        "installed_date": "2026-10-17",
-        "repair_type": "Header box temporary gasket seal injection",
-        "expiry_target": "TAR-5A-2028",
-        "summary": "Compound injection on effluent air cooler Bay 2 plug-sheet leak; permanent plug re-tapping and hydrotest required during 2028 TAR.",
-        "status": "open_temp_repair",
-        "source_document": "lookback-2025-unit5a-phase7.pdf",
-        "provenance": "SYNTHETIC",
-    },
-]
 
 API571_BY_TAG: dict[str, dict[str, Any]] = {
     "R-5101": {"mechanism": "API 571 HTHA (Nelson curve) & catalyst crusting", "rbi_tier": "High", "nii_candidate": False},
@@ -239,7 +132,7 @@ def build_equipment_adjacency(scenario_dir: Path) -> dict[str, dict[str, list[di
 def _requests_for_tag(scope_items: list[dict[str, Any]], tag: str) -> list[dict[str, Any]]:
     hits = []
     for it in scope_items:
-        if it.get("status") in {"deleted", "rejected", "screened_out"}:
+        if not in_scope(it):
             continue
         resolved = it.get("resolved_tag")
         prop_tag = (it.get("proposal") or {}).get("tag")
@@ -364,28 +257,30 @@ def compute_equipment_knock_on_impact(
     }
 
 
-def list_temporary_repairs(scope_items: list[dict[str, Any]], q: str = "") -> list[dict[str, Any]]:
-    """Return searchable 2025 Phase 7 lookback temporary-repair register enriched with covering work requests."""
+def list_temporary_repairs(
+    scope_items: list[dict[str, Any]], q: str = "", *, records: list[dict], equipment: list[dict] | None = None,
+) -> list[dict]:
+    """Keep each obligation on its designated request. A match is never evidence of closure."""
     needle = q.strip().lower()
+    areas = {a["tag"]: a["area"] for a in (equipment or [])}
+    active = {r["request_id"] for r in scope_items if in_scope(r)}
     out = []
-    for tr in SYNTHETIC_TEMPORARY_REPAIRS:
-        haystack = f"{tr['repair_id']} {tr['tag']} {tr.get('parent_equipment', '')} {tr['area']} {tr['repair_type']} {tr['summary']} {tr['status']}".lower()
-        if needle and needle not in haystack:
+    for issue in records:
+        if issue["kind"] != "repairs":
             continue
-        reqs = _requests_for_tag(scope_items, tr["tag"])
-        if not reqs:
-            reqs = [
-                it for it in scope_items
-                if it.get("status") not in {"deleted", "rejected", "screened_out"}
-                and it.get("lookback_temp_repair_id") == tr["repair_id"]
-            ]
-        out.append(
-            {
-                **tr,
-                "covered_by_request_ids": [r["request_id"] for r in reqs],
-                "covered": len(reqs) > 0,
-            }
-        )
+        for row in issue["entries"]:
+            if needle and not any(needle in str(v).lower() for v in row.values() if v):
+                continue
+            linked = row["request_id"] in active
+            closed = bool(row["closed_by"] and row["disposition_id"])
+            out.append({
+                **row, "tag": row["affected_item"], "parent_equipment": row["equipment_tag"],
+                "area": areas.get(row["equipment_tag"]), "repair_type": row["condition"],
+                "expiry_target": issue["event_id"], "summary": row["closure_requirement"],
+                "status": "closed" if closed else "open_temp_repair", "closed": closed,
+                "source_document": issue["source_id"], "provenance": issue["provenance"],
+                "covered_by_request_ids": [row["request_id"]] if linked else [], "covered": linked,
+            })
     return out
 
 
@@ -394,38 +289,39 @@ def build_asset_context(
     tag: str,
     equipment_detail: dict[str, Any],
     scope_items: list[dict[str, Any]],
+    erp: dict[str, list[dict]],
 ) -> dict[str, Any]:
     """Return synthetic prior 2025 TAR history, Norms man-hour benchmarks, API 571 RBSR, and Phase 7 temp repairs."""
     eq_class = str(equipment_detail.get("equipment_class", "vessel")).lower()
     norms = NORMS_BY_CLASS.get(eq_class, NORMS_BY_CLASS["vessel"])
     temp_repairs = [
-        t for t in list_temporary_repairs(scope_items)
+        t for t in list_temporary_repairs(scope_items, records=erp["review_records"], equipment=[equipment_detail])
         if t["tag"] == tag or t.get("parent_equipment") == tag
     ]
     active_reqs = _requests_for_tag(scope_items, tag)
 
-    base_norm = norms[0]["norm_hours"] if norms else 200
-    est_2025 = int(round(base_norm * 0.92))
-    actual_2025 = int(round(base_norm * (1.14 if temp_repairs else 1.04)))
-    variance_pct = round(((actual_2025 - est_2025) / max(1, est_2025)) * 100.0, 1)
-
-    prior_tar_history = [
-        {
-            "tar_event": "TAR-5A-2025",
-            "work_summary": f"2025 scheduled turnaround execution on {tag} ({equipment_detail.get('description', eq_class)})",
-            "estimated_hours": est_2025,
-            "actual_hours": actual_2025,
-            "variance_pct": variance_pct,
-            "lesson_learned": (
-                f"Flange stud galling and corrosion findings added {actual_2025 - est_2025} hours; pre-stage replacement bolting and bundle/scaffold access early."
-                if temp_repairs
-                else f"Executed within {variance_pct}% of estimate when blinding and scaffold were shared across area {equipment_detail.get('area', '510')}."
-            ),
+    prior_tar_history = []
+    epcc_cost_history = None
+    for row in erp["historical_actuals_2025"]:
+        if row["equipment_tag"] != tag:
+            continue
+        planned, actual = row["planned_hours"], row["actual_hours"]
+        estimate, cost = row["planned_cost_usd"], row["actual_cost_usd"]
+        cause = row["variance_cause"].replace("_", " ")
+        prior_tar_history.append({
+            "tar_event": row["cycle_id"], "actual_id": row["actual_id"],
+            "work_summary": f"{row['scope_bucket']} · {cause}", "estimated_hours": planned,
+            "actual_hours": actual, "variance_pct": round((actual - planned) * 100 / planned, 1) if planned else None,
+            "lesson_learned": cause,
+        })
+        epcc_cost_history = {
+            "provenance": "SYNTHETIC", "prior_tar": row["cycle_id"], "cost_code": row["actual_id"],
+            "estimated_cost_usd": estimate, "actual_cost_usd": cost, "actual_hours": actual,
+            "variance_pct": round((cost - estimate) * 100 / estimate, 1) if estimate else None, "variance_cause": cause,
         }
-    ]
 
     api571 = API571_BY_TAG.get(tag)
-    condition_grade = "C - Watch (open temporary repair)" if temp_repairs else "B - Normal turnaround maintenance"
+    condition_grade = "Open temporary repair" if temp_repairs else "Condition unverified"
     inspection_summary = {
         "condition_grade": condition_grade,
         "rbi_risk_tier": (
@@ -433,7 +329,7 @@ def build_asset_context(
             if api571
             else ("High" if temp_repairs or eq_class in {"reactor", "heater", "exchanger"} else "Medium")
         ),
-        "last_inspection_date": "2027-04-12" if temp_repairs else "2026-10-08",
+        "last_inspection_date": None,
         "corrosion_mechanism": (
             api571["mechanism"]
             if api571
@@ -444,48 +340,11 @@ def build_asset_context(
             )
         ),
         "nii_candidate": bool(api571["nii_candidate"]) if api571 else False,
-        "remaining_life_years": 3.5 if temp_repairs else 9.0,
-        "statutory_window_due": "2028-Q4 TAR-5A-2028 window",
+        "remaining_life_years": None,
+        "statutory_window_due": None,
     }
 
-    planned_days = max(2.0, round(est_2025 / 96.0, 1))
-    actual_days = round(planned_days * (1.2 if temp_repairs else 1.05), 1)
-    critical_float = 0.0 if eq_class in {"reactor", "heater", "column"} or temp_repairs else 1.5
-    p6_schedule_history = {
-        "provenance": "SYNTHETIC",
-        "prior_tar": "TAR-5A-2025",
-        "activity_id": f"P6-5A-{tag.replace('-', '')}",
-        "wbs_phase": "Mechanical Execution & Inspection",
-        "planned_duration_days": planned_days,
-        "actual_duration_days": actual_days,
-        "total_float_days": critical_float,
-        "critical_path": critical_float <= 0.5,
-        "note": (
-            f"Ran {round(actual_days - planned_days, 1)}d over P6 baseline in 2025 due to discovery findings; float was {critical_float}d."
-            if actual_days > planned_days
-            else f"Finished on P6 baseline ({actual_days}d) with {critical_float}d float."
-        ),
-    }
-
-    blended_rate = 235
-    epcc_est_usd = int(est_2025 * blended_rate)
-    epcc_act_usd = int(actual_2025 * blended_rate)
-    epcc_var_pct = round(((epcc_act_usd - epcc_est_usd) / max(1, epcc_est_usd)) * 100.0, 1)
-    epcc_cost_history = {
-        "provenance": "SYNTHETIC",
-        "prior_tar": "TAR-5A-2025",
-        "cost_code": f"EPCC-5A-{str(equipment_detail.get('area', '510')).replace('-', '')}",
-        "estimated_cost_usd": epcc_est_usd,
-        "actual_cost_usd": epcc_act_usd,
-        "actual_hours": actual_2025,
-        "variance_pct": epcc_var_pct,
-        "variance_driver": (
-            "Unplanned bolting/corrosion repair plus extra scaffold hold days"
-            if temp_repairs
-            else "Minor craft overtime offset by shared area setup"
-        ),
-    }
-
+    # PPC has issued effort and cost actuals, but no prior P6 durations or float.
     return {
         "tag": tag,
         "description": equipment_detail.get("description", ""),
@@ -496,7 +355,7 @@ def build_asset_context(
         "operating_temp_c": equipment_detail.get("operating_temp_c"),
         "provenance": "SYNTHETIC",
         "prior_tar_history": prior_tar_history,
-        "p6_schedule_history": p6_schedule_history,
+        "p6_schedule_history": None,
         "epcc_cost_history": epcc_cost_history,
         "norms_benchmarks": norms,
         "inspection_summary": inspection_summary,

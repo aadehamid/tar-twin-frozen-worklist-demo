@@ -375,7 +375,8 @@ def evaluate_engineering_assessment(
     # Cross-check the live temporary-repair register on this asset (e.g., D-5102 open 2028 repair)
     active_temp_repairs = [
         r
-        for r in list_temporary_repairs(scope_items or [])
+        for r in list_temporary_repairs(scope_items or [], equipment=plant_store.list_equipment(),
+                                          records=ot_client.sections("erp", payload.as_of_month)["review_records"])
         if payload.equipment_tag in {r.get("tag"), r.get("parent_equipment")}
     ]
     has_registered_temp_repair = bool(active_temp_repairs)

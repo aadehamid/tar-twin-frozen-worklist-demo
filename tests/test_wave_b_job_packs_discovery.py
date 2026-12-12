@@ -12,12 +12,14 @@ import time
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TWIN_BACKEND = REPO_ROOT / "apps" / "twin" / "backend"
 if str(TWIN_BACKEND) not in sys.path:
     sys.path.insert(0, str(TWIN_BACKEND))
 
+from twin.observable import EvidenceUnavailable
 from twin.app import create_app as create_twin_app  # noqa: E402
 from twin.graph_store import ALLOWED_NODE_LABELS, ALLOWED_REL_TYPES  # noqa: E402
 from twin.job_packs_erp import ErpClient  # noqa: E402
@@ -164,9 +166,8 @@ def test_slice_b1_erp_client_cutoff_invariance_unrounded_slip_and_authenticated_
         ppc_role="Planner",
         observable_reader=_FakeErpReader(allow=False),
     )
-    denied_snap = denied_cli.get_materials_readiness(as_of_month="T-0")
-    assert denied_snap["envelope"]["data_mode"] == "ppc_projection_v2"
-    assert denied_snap["live_source_status"] == "fallback_to_projection"
+    with pytest.raises(EvidenceUnavailable):
+        denied_cli.get_materials_readiness(as_of_month="T-0")
 
 
 def test_slice_b1_job_packs_real_sync_staling_bom_gates_durability_epoch_and_contractor_conflicts(tmp_path):
