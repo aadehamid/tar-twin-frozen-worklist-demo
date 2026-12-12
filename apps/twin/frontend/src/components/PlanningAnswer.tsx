@@ -9,7 +9,11 @@ type Fact = {
   document?: string; pages?: number[]; sheet?: string;
 };
 type Method = "local" | "live" | "cached" | "fallback";
+type Table = {
+  title: string; columns: string[]; rows: string[][]; basis: string; source: string; records: string[];
+};
 type Answer = {
+  turn?: string; tables?: Table[]; follow_ups?: string[];
   topic: keyof typeof headings;
   as_of_utc: string;
   decision: Method;
@@ -19,7 +23,7 @@ type Answer = {
 };
 
 const headings = {
-  brief: "Manager brief", setups: "Shared setups",
+  analysis: "Plan analysis", brief: "Manager brief", setups: "Shared setups",
   scope: "Scope challenge", capacity: "Crew capacity", value: "Cost and savings",
   shift: "Area review", handover: "Next shift", pack: "Work pack review",
   materials: "Material readiness", lesson: "Previous finding", unknown: "Check the selection",
@@ -43,16 +47,47 @@ function Evidence({ row, reads, navigate }: Pick<DecisionProps, "reads" | "navig
   </li>;
 }
 
+function AnswerTable({ table, secondary }: { table: Table; secondary: boolean }) {
+  const [expanded, setExpanded] = useState(false);
+  const limit = table.columns.length > 3 ? 4 : 8;
+  const shown = expanded ? table.rows : table.rows.slice(0, limit);
+  const content = <div className="answer-table">
+    <table role="table" aria-label={table.title} className={table.columns.length > 3 ? "answer-wide" : ""}>
+      {!secondary && <caption>{table.title}</caption>}
+      <thead role="rowgroup"><tr role="row">
+        {table.columns.map((c, i) => <th role="columnheader" scope="col" key={i}>{c}</th>)}
+      </tr></thead>
+      <tbody role="rowgroup">{shown.map((row, i) => <tr key={i} role="row">
+        {row.map((cell, j) => <td key={j} role="cell" data-field={table.columns[j]}>{cell}</td>)}
+      </tr>)}</tbody>
+    </table>
+    {table.rows.length > limit && <button type="button" className="text-link"
+      aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      {expanded ? "Show fewer" : `Show all ${table.rows.length} rows`}
+    </button>}
+    <small>{table.basis}</small>
+  </div>;
+  return secondary ? <details className="answer-detail">
+    <summary><strong>{table.title}</strong> <span>{table.rows.length} {table.rows.length === 1 ? "row" : "rows"}</span></summary>
+    {content}
+  </details> : content;
+}
+
 function Question({ location: loc, reads, navigate, onSignIn, scopeItems }: DecisionProps) {
   const [draft, setDraft] = useState("");
   const [showSources, setShowSources] = useState(false);
-  const [submission, setSubmission] = useState<{ question: string; id: number; liveFor?: typeof reads.comparison.revision }>({
-    question: "", id: 0,
-  });
+  const input = useRef<HTMLTextAreaElement>(null);
+  type Version = typeof reads.comparison.revision;
+  type Prior = { question: string; summary: string };
+  const [submission, setSubmission] = useState<{
+    question: string; id: number; liveFor?: Version; revision?: Version; turn: string; earlier: Prior[];
+  }>({ question: "", id: 0, turn: "", earlier: [] });
   // The user's explicit request applies to this preview only, even if the
   // refreshed work list happens to contain the same request versions.
   const { data: preview, revision, loading, error: previewError } = reads.comparison;
   const live = Boolean(revision && submission.liveFor === revision);
+  const samePlan = submission.revision === revision;
+  const earlier = samePlan ? submission.earlier : [];
   // A stale shared cut list must not hide an independent shift or pack review.
   const defaultScope = loc.panel === "scope" && !submission.question;
   const key = (defaultScope && !preview) || (loading && submission.question) ? null : String(submission.id);
@@ -60,6 +95,7 @@ function Question({ location: loc, reads, navigate, onSignIn, scopeItems }: Deci
     method: "POST", signal, body: {
       ...comparisonBody(loc), tag: loc.tag, request_id: loc.request || null,
       scenario: loc.scenario, panel: loc.panel, shift: loc.shift,
+      turn: submission.question ? (samePlan ? submission.turn : "") : undefined,
       expected_snapshot: preview?.snapshot, question: submission.question, use_live_ai: live,
     },
   }), scopeItems);
@@ -69,40 +105,67 @@ function Question({ location: loc, reads, navigate, onSignIn, scopeItems }: Deci
   const askingAI = live && read.loading;
   const canAskLive = askingAI || data?.live_access === "available";
   const error = (defaultScope && previewError) || read.error;
-  function submit(question: string, live = false) {
+  const examples = [...questions[loc.panel], "Brief the turnaround manager"];
+  if (reads.schedule.data?.network && loc.panel !== "pack") {
+    examples.push(loc.panel === "shift" ? "What if ACT-5A-140 slips by 2 shifts?" : "What if we lose two scaffolding crews?");
+  }
+  function submit(raw: string, withAI = false, reset = false) {
+    const question = raw.trim();
+    const again = !reset && samePlan && question === submission.question;
+    const previous = submission.question && data?.turn && question && !reset && !again
+      ? { question: submission.question, summary: data.facts[0]?.text ?? data.limit } : null;
     setShowSources(false);
     setDraft(question);
-    setSubmission({ question: question.trim(), liveFor: live ? revision : undefined, id: submission.id + 1 });
+    setSubmission({
+      question, revision, liveFor: withAI ? revision : undefined, id: submission.id + 1,
+      turn: again ? submission.turn : previous ? data?.turn ?? "" : "",
+      earlier: previous ? [...earlier, previous].slice(-4) : again ? earlier : [],
+    });
   }
 
   return <section className="answer-body" aria-label="Planning answer">
     <form onSubmit={(e) => { e.preventDefault(); submit(draft); }}>
-      <input type="text" aria-label="Planning question" maxLength={400} placeholder="Ask about this plan"
-        autoComplete="off" value={draft} onChange={(e) => setDraft(e.target.value)} />
+      <textarea ref={input} rows={2} aria-label="Planning question" maxLength={400}
+        placeholder="Ask about scope, shifts or a change…" autoComplete="off" value={draft}
+        onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            if (!askingAI) submit(draft);
+          }
+        }} />
       <button type="submit" disabled={askingAI}>Ask</button>
     </form>
     {(data || askingAI) && <div className="answer-method">
       {!data ? <small>Waiting for AI</small>
         : data.decision === "local" && data.explanation === "local" ? <small>Local evidence · No model call</small>
-        : <small>Question · {mode[data.decision]}<br />Brief · {mode[data.explanation]}</small>}
+        : <small>Question · {mode[data.decision]}<br />{data.topic === "analysis" ? "Read plan" : "Brief"} · {mode[data.explanation]}</small>}
       {data?.live_access === "sign_in" && <button type="button" className="bare" onClick={onSignIn}>Admin sign-in for AI</button>}
       {canAskLive && <button type="button" className="answer-live" disabled={loading || askingAI}
         onClick={() => submit(draft, true)}>Ask with AI</button>}
     </div>}
     {canAskLive && <small className="answer-consent">
-      Ask with AI sends your question and planning facts to external models. Use synthetic data only.
+      Ask with AI sends your question and planning context to external models. Use synthetic data only.
     </small>}
-    <div className="answer-questions">
-      {[...questions[loc.panel], "Brief the turnaround manager"].map((q) => <button className="bare" key={q}
-        type="button" disabled={askingAI} onClick={() => submit(q)}>{q}</button>)}
-    </div>
+    {submission.question && <div className="answer-thread">
+      <button type="button" className="bare" onClick={() => {
+        submit("", false, true);
+        input.current?.focus();
+      }}>Start over</button>
+      {earlier.length > 0 && <details><summary>Earlier {earlier.length === 1 ? "question" : "questions"}</summary>
+        {earlier.map((row, i) => <div key={i}><strong>{row.question}</strong><p>{row.summary}</p></div>)}
+      </details>}
+    </div>}
+    {(!submission.question || questions[loc.panel].includes(submission.question)) && <div className="answer-questions">
+      {examples.map(q => <button className="bare" key={q} type="button"
+        disabled={askingAI} onClick={() => submit(q, false, true)}>{q}</button>)}
+    </div>}
     {previewError && loc.cuts && <p role="alert">
       Scope preview unavailable. <button type="button" className="bare" onClick={() => navigate({ cuts: null })}>Use preset cuts</button>
     </p>}
     {((loading && !key) || read.loading) && <p role="status">{live ? "Checking the evidence with AI…" : "Checking the evidence…"}</p>}
     {error && <p role="alert">{error} <button type="button" className="bare" onClick={() => {
       reads.comparison.retry();
-      submit(draft);
+      submit(draft, false, true);
     }}>Refresh plan</button></p>}
     {data && <>
       <div role="status" aria-atomic="true">
@@ -111,15 +174,28 @@ function Question({ location: loc, reads, navigate, onSignIn, scopeItems }: Deci
         {data.facts.slice(0, data.visible).map((row, index) => <p key={row.key} className="answer-fact">
           <span aria-hidden="true">{index + 1}</span>{row.text}
         </p>)}
-        <p className="answer-limit">{data.limit}</p>
       </div>
+      {data.tables?.map((table, i) => <AnswerTable key={`${submission.id}-${i}`} table={table} secondary={i > 0} />)}
+      <p className="answer-limit">{data.limit}</p>
+      {!!data.follow_ups?.length && <div className="answer-next">
+        {data.follow_ups.map((q) => <button type="button" key={q} className="text-link" onClick={() => submit(q)}>
+          {q}
+        </button>)}
+      </div>}
       {data.facts.length > 0 && <>
         <button type="button" className="text-link" aria-expanded={showSources} onClick={() => setShowSources(!showSources)}>
           {showSources ? "Hide sources" : "Show sources"} <span aria-hidden="true">({data.facts.length})</span>
         </button>
-        {showSources && <ol className="answer-evidence">
-          {data.facts.map((row) => <Evidence key={row.key} row={row} reads={reads} navigate={navigate} />)}
-        </ol>}
+        {showSources && <>
+          <ol className="answer-evidence">
+            {data.facts.map((row) => <Evidence key={row.key} row={row} reads={reads} navigate={navigate} />)}
+          </ol>
+          {data.tables?.map((table, i) => <details key={i} className="answer-records">
+            <summary>{table.title} · {table.source}</summary>
+            <p>{table.basis}</p>
+            <span className="mono">{table.records.join(", ")}</span>
+          </details>)}
+        </>}
       </>}
     </>}
   </section>;

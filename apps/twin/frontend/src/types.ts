@@ -1490,7 +1490,19 @@ export interface DiscoveryRiskResponse {
   logged_discovery_cases: DiscoveryCaseRecord[];
 }
 
+export interface ShiftNetwork {
+  id: string;
+  tasks: {
+    activity_id: string;
+    assignments: { crew_id: string; rotation: "day" | "night"; trade: string; people: number }[];
+  }[];
+  links: { predecessor: string; successor: string; kind: "FS" | "SS"; lag: number; reason: string; required_person_shifts?: number }[];
+  source_holds: { activity_id: string; prerequisite: string; reason: string }[];
+  coverage_gaps: { day: number; trade: string; demand: number; cap: number; unfilled: number }[];
+}
+
 export interface ScheduleSimopsResponse {
+  network?: ShiftNetwork | null;
   envelope: { data_mode: string };
   shift_reviews: import("./decisionData").ShiftReview[];
   window_start_utc: string | null;

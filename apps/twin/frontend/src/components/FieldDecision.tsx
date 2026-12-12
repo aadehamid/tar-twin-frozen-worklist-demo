@@ -64,6 +64,7 @@ export function ShiftBrief({ reads, location: { shift, tag }, navigate, onSelect
       </select>
       <button type="button" disabled={shift >= schedule.total_shifts} aria-label="Next shift" onClick={() => navigate({ shift: shift + 1 })}>→</button>
     </div>
+    <ShiftCrews schedule={schedule} shift={shift} />
     {!review ? <p>No area review is available for this baseline. Check with Operations.</p> : <>
       <div className={open ? "question" : "question plain"}>
         <span className="eyebrow">{review.affected_areas.join(" / ")} · Shift {shift}</span>
@@ -106,6 +107,43 @@ export function ShiftBrief({ reads, location: { shift, tag }, navigate, onSelect
     </>}
     <p className="subtle">{schedule.baseline_id} · The scope options leave the schedule unchanged.</p>
   </>;
+}
+
+function ShiftCrews({ schedule, shift }: { schedule: ScheduleSimopsResponse; shift: number }) {
+  const net = schedule.network;
+  if (!net) return <p className="subtle">Crew assignments and dependencies are unavailable for this plan.</p>;
+  const rotation = shift % 2 ? "day" : "night";
+  const work = schedule.activities.filter(a => a.scheduled_shifts.includes(shift));
+  const dayNumber = Math.ceil(shift / 2);
+  const gaps = net.coverage_gaps.filter(g => g.day === dayNumber);
+  const holds = net.source_holds.filter(h => work.some(a => a.activity_id === h.activity_id));
+  return <details className="shift-crews">
+    <summary><strong>Crews and dependencies</strong> <span className="subtle">{rotation === "day" ? "Day" : "Night"} · {work.length} {work.length === 1 ? "task" : "tasks"}</span></summary>
+    {holds.length > 0 && <p className="attention">Operations hold · {holds.map(h => h.activity_id).join(", ")}. {holds[0].reason}</p>}
+    {gaps.map(g => <p className="attention" key={g.trade}>
+      Day {dayNumber} · {label(g.trade)} short by {g.unfilled} person-shifts. Both rotations need {g.demand} against a limit of {g.cap}.
+    </p>)}
+    <p className="subtle">{net.id} · Planned crews only. The Lead Scheduler must confirm coverage.</p>
+    {work.map(a => {
+      const id = a.activity_id;
+      const crews = net.tasks.find(t => t.activity_id === id)?.assignments.filter(c => c.rotation === rotation) ?? [];
+      const links = net.links.filter(l => l.successor === id);
+      return <section className="shift-task" key={id}>
+        <strong>{id}{a.is_critical && " · Critical"}</strong>
+        <p>{a.name}</p>
+        <p>{label(a.primary_craft)} · {crews.reduce((n, c) => n + c.people, 0)} planned</p>
+        <span className="mono">{crews.map(c => c.crew_id).join(", ")}</span>
+        {links.length > 0 && <details>
+          <summary>Depends on {links.length} {links.length === 1 ? "activity" : "activities"}</summary>
+          {links.map(l => <p key={l.predecessor}>
+            <strong>{l.predecessor}</strong> · {l.kind === "FS" ? "After finish" : "From start"}
+            {l.lag > 0 && ` + ${l.lag} ${l.lag === 1 ? "shift" : "shifts"}`}
+            {l.required_person_shifts && ` · ${l.required_person_shifts} person-shifts required`}. {l.reason}
+          </p>)}
+        </details>}
+      </section>;
+    })}
+  </details>;
 }
 
 function Handover({ schedule, shift, overlaps }: {

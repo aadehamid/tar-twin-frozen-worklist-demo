@@ -330,3 +330,15 @@
 .wave-a-panel .order-sources summary { font-weight: 600; cursor: pointer; }
 .wave-a-panel .order-sources .entry { padding-block: .6rem; border-bottom: 1px solid var(--border-subtle); }
 .wave-a-panel .order-sources p { margin: .3rem 0; }
+
+.planning .shift-crews { margin-bottom: .85rem; }
+.shift-crews > summary .subtle { margin-left: .4rem; font-weight: 400; }
+.shift-crews > summary strong { font: inherit; }
+@container (width < 19rem) {
+  .decision-body .shift-crews > summary .subtle { float: none; display: block; margin: .18rem 0 0 1rem; }
+}
+.shift-task { border-top: var(--line); padding-block: .72rem .48rem; overflow-wrap: anywhere; }
+.planning .shift-task p { margin: .22rem 0; }
+.shift-task .mono { font-size: .79rem; color: var(--ink-secondary); }
+.planning .shift-task details { margin-top: .26rem; border-top: none; }
+.planning .shift-task summary { color: var(--accent-brand-text); font-weight: 500; font-size: .86rem; }
