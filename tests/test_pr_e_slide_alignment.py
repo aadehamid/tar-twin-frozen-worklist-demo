@@ -1,4 +1,4 @@
-"""Validation-first tests for slide alignment: planner bundle validation + Pilot Measures, P6/EPCC history, and read-only default."""
+"""Validation-first tests for slide alignment: planner bundle validation + Pilot Measures, effort and cost history, and read-only default."""
 
 from __future__ import annotations
 
@@ -9,9 +9,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "apps" / "impactweb" / "backend"))
 sys.path.insert(0, str(REPO_ROOT / "apps" / "twin" / "backend"))
 
+from scripts.windows_native_smoke import check_exchanger_history  # noqa: E402
 from impactweb.app import create_app as create_impactweb_app  # noqa: E402
 from twin.app import create_app as create_twin_app  # noqa: E402
 from twin.clients import CmmsClient, ImpactWebClient  # noqa: E402
@@ -150,6 +152,11 @@ def test_asset_context_reports_only_issued_2025_cost_and_effort(
     assert r_ctx.status_code == 200, r_ctx.text
     ctx = r_ctx.json()
 
+    check_exchanger_history(ctx)
+    with pytest.raises(AssertionError):
+        check_exchanger_history({**ctx, "p6_schedule_history": {"provenance": "SYNTHETIC"}})
+    with pytest.raises(AssertionError):
+        check_exchanger_history({**ctx, "epcc_cost_history": {**ctx["epcc_cost_history"], "actual_hours": 0}})
     assert ctx["p6_schedule_history"] is None
     assert ctx["prior_tar_history"][0]["actual_id"] == "ACT-2025-04"
     assert ctx["prior_tar_history"][0]["estimated_hours"] == 320
