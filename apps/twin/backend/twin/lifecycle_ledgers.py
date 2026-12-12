@@ -168,7 +168,7 @@ def build_lifecycle_ledgers(
             "actual_or_forecast_hours": round(total_2025_actual_h, 1),
             "planned_cost_usd": round(total_2025_planned_usd, 2),
             "actual_or_forecast_cost_usd": round(total_2025_actual_usd, 2),
-            "notes": "Completed 2025 Unit 5A turnaround actuals from PPC ERPNext 31-n6 history (20 asset records).",
+             "notes": f"Unit 5A ERP history covers {len(actuals)} asset records. It is a sample of the 2025 event.",
         },
         {
             "cycle_id": "TAR-5A-2028",
@@ -199,67 +199,45 @@ def build_lifecycle_ledgers(
     # 3) EPM-aligned ValueClaim ledger with INDEPENDENT `valuation_basis` and `review_status` fields
     auths = {a["role"]: a["display_name"] for a in people_doc.get("authorities", [])}
     finance_owner = auths.get("Finance Controller", "Finance Controller")
-    lp_daily = float(economics[0]["lp_daily_outage_margin_usd"]) if economics else 0.0
-
+    lp_daily = float(economics[0]["lp_daily_outage_margin_usd"]) if economics else None
+    # There is no comparable follow-up or approval in the issued records.
+    # Report opportunities, even when the former site-wide multipliers are unavailable.
+    common = {"stage": "identified", "estimated_value_usd": None, "approved_usd": None, "realized_usd": None,
+              "finance_controller": finance_owner, "provenance": "SYNTHETIC"}
     value_claims = [
         {
-            "claim_id": "VC-5A-BENCH-01",
-            "valuation_basis": "published_industry_benchmark",
-            "review_status": "reference_only_not_bookable",
-            "provenance": "PUBLISHED_REFERENCE",
-            "title": "IPA / Solomon scope-freeze & RBWS industry benchmark range",
-            "basis_description": (
-                "Published refining turnaround benchmarks report 8% to 15% scope reduction from Risk-Based Work "
-                "Selection (RBWS) and early freeze governance. Cited as external reference only; NOT claimed as realized Pearland savings."
-            ),
-            "estimated_value_usd": None,
-            "finance_controller": finance_owner,
+            **common, "claim_id": "VC-5A-BENCH-01", "source_id": "scenario-config.json#ap_networks_benchmarks",
+            "valuation_basis": "published_industry_benchmark", "review_status": "reference_only_not_bookable",
+            "title": "Find a comparable peer group",
+            "basis_description": "Workshop reference only. The source and peer group have not been verified.",
         },
         {
-            "claim_id": "VC-5A-LP-01",
-            "valuation_basis": "synthetic_lp_outage_margin",
-            "review_status": "pending_finance_controller_review",
-            "provenance": "SYNTHETIC",
-            "title": "1-day Unit 5A critical-path protection via 4D SIMOPS & long-lead de-risking",
-            "basis_description": (
-                f"Grounded in PPC ADR-0079 Pyomo LP Unit 5A outage opportunity margin (${lp_daily:,.2f}/day) from "
-                "ART-U5A-03-XLSX. Synthetic scenario valuation contingent on avoiding critical-path delay on R-5102 / E-5101B."
-            ),
-            "estimated_value_usd": round(lp_daily, 2),
-            "finance_controller": finance_owner,
+            **common, "claim_id": "VC-5A-DIRECT-01", "source_id": "TAR-5A-2025",
+            "valuation_basis": "modeled_direct_cost_avoidance", "review_status": "pending_finance_controller_review",
+            "title": f"Review {len(eligible_nii_candidates)} inspection candidates",
+            "basis_description": "Prior work cost does not establish the cost of an alternative inspection.",
         },
-        {
-            "claim_id": "VC-5A-DIRECT-01",
-            "valuation_basis": "modeled_direct_cost_avoidance",
-            "review_status": "pending_finance_controller_review",
-            "provenance": "SYNTHETIC",
-            "title": f"HOIS-RP-103 NII substitution on {len(eligible_nii_candidates)} verified clean vessels",
-            "basis_description": (
-                "Modeled direct mechanical/scaffolding/confined-space cost avoidance calibrated strictly from "
-                "verified NII-eligible assets (excluding adverse-IOW or unverified assets)."
-            ),
-            "estimated_value_usd": round(eligible_nii_usd * 0.65, 2),
-            "finance_controller": finance_owner,
-        },
-        {
-            "claim_id": "VC-5A-DIRECT-02",
-            "valuation_basis": "modeled_direct_cost_avoidance",
-            "review_status": "pending_finance_controller_review",
-            "provenance": "SYNTHETIC",
-            "title": "Shared scaffold, blind, and crane bundle direct cost avoidance (Area 510-B/C)",
-            "basis_description": (
-                "Modeled direct contractor cost avoidance from confirmed DEXPI envelope & scaffold bundling, "
-                "tracked separately from LP opportunity margin and pending Finance Controller review."
-            ),
-            "estimated_value_usd": 142500.0,
-            "finance_controller": finance_owner,
-        },
-    ]
+    ] if actuals else []
+    if lp_daily is not None:
+        value_claims.append({
+            **common, "claim_id": "VC-5A-LP-01", "source_id": "ART-U5A-03-XLSX",
+            "valuation_basis": "synthetic_lp_outage_margin", "review_status": "reference_only_not_bookable",
+            "title": "Check whether the outage finish changes",
+            "basis_description": "The model gives daily exposure. No change in the finish date has been established.",
+        })
+    basis = next((r for r in erp_doc["review_records"] if r["kind"] == "estimate_basis"), None)
+    if basis:
+        value_claims.append({
+            **common, "claim_id": "VC-5A-DIRECT-02", "source_id": basis["record_id"],
+            "valuation_basis": "modeled_direct_cost_avoidance", "review_status": "pending_finance_controller_review",
+            "title": "Compare the setups still needed",
+            "basis_description": "A charge disappears only when the last user of a setup leaves. Compare one option at a time.",
+        })
 
     return {
         "unit_id": "5A",
         "as_of_month": as_of_month,
-        "bow_wave_cycles": bow_wave_cycles,
+        "bow_wave_cycles": bow_wave_cycles if actuals else [],
         "iso14224_calibration": {
             "requirement_ref": "31-n6",
             "source_cycle": "TAR-5A-2025",
@@ -269,9 +247,11 @@ def build_lifecycle_ledgers(
             "by_variance_cause": by_variance_cause,
         },
         "rbws_repeat_no_defect_candidates": rbws_candidates,
-        "value_claims": value_claims if economics and actuals else [],
+        "value_claims": value_claims,
+        "margin_usd_per_day": lp_daily,
         "epm_governance_note": (
-            "Value claims store valuation basis (published benchmark, synthetic LP outage margin, modeled direct "
-            "cost avoidance) independently from Finance Controller review status. No claim is booked until approved."
+            "Identified opportunities need a source. Estimate one alternative against the same base. "
+            "Approval requires a Finance Controller decision on that estimate. A realized benefit also needs "
+            "a comparable outcome. No approval or outcome is recorded."
         ),
     }

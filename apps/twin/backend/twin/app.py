@@ -13,7 +13,7 @@ import httpx
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
-from twin.observable import EvidenceUnavailable
+from twin.observable import EvidenceUnavailable, MONTH_PATTERN
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -24,6 +24,7 @@ from twin.asset_context import (
     list_temporary_repairs,
 )
 from twin.auth import resolve_authenticated_member
+from twin.scope_comparison import ComparisonRequest, InvalidSelection
 from twin.clients import CmmsClient, ImpactWebClient
 from twin.discovery_risk import DiscoveryCasePayload, DiscoveryRiskEngine
 from twin.execution_handback import (
@@ -326,7 +327,6 @@ def create_app(
     sync_engine.attach_handback_client(cow_client)
 
     api = APIRouter()
-    month_pattern = r"^T-(?:[0-9]|1[012])$"
 
     def require_live_member(request: Request, exercise_id: str = "EX-DEMO"):
         if live_url:
@@ -508,11 +508,11 @@ def create_app(
 
     @api.get("/api/v1/plant/equipment/{tag}/context", dependencies=live_check)
     def get_equipment_context(tag: str, exercise_id: str = Query(default="EX-DEMO"),
-                              as_of_month: str = Query("T-0", pattern=month_pattern)) -> dict:
+                              as_of_month: str = Query("T-0", pattern=MONTH_PATTERN)) -> dict:
         eq = store.get_equipment(tag)
         if eq is None:
             raise HTTPException(status_code=404, detail=f"Equipment {tag} not found")
-        scope_items = sync_engine.list_scope_items(exercise_id)
+        scope_items = sync_engine.list_scope_items(exercise_id) if as_of_month == "T-0" else None
         return build_asset_context(
             erp=erp_client.sections("erp", as_of_month),
             tag=tag,
@@ -522,8 +522,8 @@ def create_app(
 
     @api.get("/api/v1/plant/temporary-repairs", dependencies=live_check)
     def get_temporary_repairs(exercise_id: str = Query(default="EX-DEMO"), q: str = Query(default=""),
-                              as_of_month: str = Query("T-0", pattern=month_pattern)) -> list[dict]:
-        scope_items = sync_engine.list_scope_items(exercise_id)
+                              as_of_month: str = Query("T-0", pattern=MONTH_PATTERN)) -> list[dict]:
+        scope_items = sync_engine.list_scope_items(exercise_id) if as_of_month == "T-0" else None
         return list_temporary_repairs(scope_items, q=q, records=erp_client.sections("erp", as_of_month)["review_records"],
                                       equipment=store.list_equipment())
 
@@ -827,6 +827,15 @@ def create_app(
     @api.get("/api/v1/cut-line/runs", dependencies=live_check)
     def list_cut_line_runs(exercise_id: str = Query(default="EX-DEMO")) -> list[dict]:
         return sync_engine.list_cut_line_runs(exercise_id)
+
+    @api.post("/api/v1/cut-line/compare")
+    def compare_cut_line(body: ComparisonRequest, request: Request) -> dict:
+        _resolve_wave_b_member(request, body.exercise_id)
+        records = erp_client.sections("erp", body.as_of_month)["review_records"]
+        try:
+            return sync_engine.compare_scope(body, records)
+        except InvalidSelection as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @api.post("/api/v1/cut-line/evaluate")
     def post_cut_line(body: CutLineEvaluatePayload, request: Request) -> dict:
@@ -1360,7 +1369,7 @@ def create_app(
         equipment_tag: str,
         request: Request,
         exercise_id: str = Query(default="EX-DEMO"),
-        as_of_month: str = Query("T-0", pattern=month_pattern),
+        as_of_month: str = Query("T-0", pattern=MONTH_PATTERN),
     ) -> dict:
         _resolve_wave_b_member(request, exercise_id, require_write=False)
         if schedule_client.live:

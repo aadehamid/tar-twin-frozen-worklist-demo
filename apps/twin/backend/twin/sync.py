@@ -17,6 +17,7 @@ from twin.clients import CmmsClient, ImpactWebClient
 from twin.clusters import compute_clusters_and_duplicates, evaluate_cut_line
 from twin.matcher import ALLOWED_WORK_TYPE_LABELS, AiClientConfig, MatchingPipeline, ai_cache_stats
 from twin.upstream_paths import resolve_equipment_master_path, resolve_process_basis_path
+from twin.scope_comparison import ComparisonRequest, compare_scope
 
 
 class ExerciseSyncState:
@@ -1063,6 +1064,17 @@ class SyncEngine:
             all_updated = updated["isolation_clusters"] + updated["scaffold_clusters"] + updated["access_clusters"]
             return next(c for c in all_updated if c["id"] == cluster_id)
 
+    def compare_scope(self, payload: ComparisonRequest, records: list[dict]) -> dict:
+        # All options refer to the same set of versions, even if a review arrives meanwhile.
+        exercise_id = payload.exercise_id
+        with self._locks[exercise_id]:
+            state = self._get_state(exercise_id)
+            epoch = state.epoch
+            frozen = state.baseline_freeze_id is not None
+            items = self.list_scope_items(exercise_id) if payload.as_of_month == "T-0" else []
+        return compare_scope(payload, scenario_dir=self.scenario_dir, records=records,
+                             items=items, epoch=epoch, frozen=frozen)
+
     def evaluate_cut_line(
         self,
         exercise_id: str,
@@ -1549,7 +1561,8 @@ class SyncEngine:
         rejected_count = sum(1 for c in all_crs if c.get("status") == "rejected")
 
         baseline_hours = baseline["baseline_hours"]
-        growth_pct = round((growth_hours / baseline_hours) * 100.0, 2) if baseline_hours > 0 else 0.0
+        growth_pct = (round((growth_hours / baseline_hours) * 100.0, 2)
+                      if baseline["frozen"] and baseline_hours > 0 else None)
 
         all_cl = clusters["isolation_clusters"] + clusters["scaffold_clusters"] + clusters["access_clusters"]
         hours_bundled = sum(int(c["shared_hours"]) for c in all_cl)
@@ -1566,17 +1579,13 @@ class SyncEngine:
         ap_bench = self._scenario_config.get("ap_networks_benchmarks") or {}
         ap_avg = float(ap_bench.get("industry_avg_scope_growth_pct", 19.0))
         ap_top = float(ap_bench.get("top_quartile_scope_growth_pct", 7.0))
-        if growth_pct <= ap_top:
-            q_band = "top_quartile"
-        elif growth_pct <= ap_avg:
-            q_band = "within_industry_avg"
-        else:
-            q_band = "above_industry_avg"
+        # The workshop references have no comparable peer population or observation window.
         scope_growth_benchmark = {
             "growth_pct": growth_pct,
             "ap_networks_avg_pct": ap_avg,
             "top_quartile_pct": ap_top,
-            "quartile_band": q_band,
+            "quartile_band": None,
+            "comparison_status": "requires_freeze" if growth_pct is None else "no_comparable_period",
             "ppc_lp_lpo_usd_per_day": ppc_lp_lpo,
             "workshop_default_lpo_usd_per_day": workshop_lpo,
             "planned_duration_days": int(lpo_econ.get("planned_duration_days", 28)),

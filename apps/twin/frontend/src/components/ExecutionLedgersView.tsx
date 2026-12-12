@@ -649,27 +649,33 @@ export function ExecutionLedgersView({ exerciseId, token, theme }: ExecutionLedg
             </div>
 
             <div className="wave-a-panel">
-              <h3>EPM-aligned ValueClaim ledger & RBWS repeat no-defect flags</h3>
+              <h3>Value evidence and inspection history</h3>
               <p className="wave-a-footnote">{syncedLedger.epm_governance_note}</p>
+              {syncedLedger.margin_usd_per_day != null && (
+                <p>Modeled exposure is {fmtUsd(syncedLedger.margin_usd_per_day)} per outage day. The finish date impact is unknown.</p>
+              )}
               <div className="wave-a-table-wrap">
                 <table className="wave-a-table">
                   <thead>
                     <tr>
                       <th>Claim</th>
-                      <th>Valuation basis</th>
-                      <th>Amount</th>
-                      <th>Review status</th>
+                      <th>Identified</th>
+                      <th>Estimated</th>
+                      <th>Approved</th>
+                      <th>Realized</th>
                     </tr>
                   </thead>
                   <tbody>
                     {syncedLedger.value_claims.map((c) => (
                       <tr key={c.claim_id}>
                         <td>
-                          <strong>{c.claim_id}</strong>: {c.title}
+                          <strong>{c.title}</strong>
+                          <div>{c.source_id} · {c.valuation_basis.replaceAll("_", " ")}</div>
                         </td>
-                        <td>{c.valuation_basis.replaceAll("_", " ")}</td>
-                        <td className="tabular-nums">{c.estimated_value_usd !== null ? fmtUsd(c.estimated_value_usd) : "Ref. only"}</td>
-                        <td>{c.review_status.replaceAll("_", " ")}</td>
+                        <td>{c.basis_description}</td>
+                        {[c.estimated_value_usd, c.approved_usd, c.realized_usd].map((amount, i) => (
+                          <td key={i} className="tabular-nums">{amount == null ? "No evidence" : fmtUsd(amount)}</td>
+                        ))}
                       </tr>
                     ))}
                   </tbody>

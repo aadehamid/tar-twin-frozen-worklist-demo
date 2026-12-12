@@ -536,7 +536,7 @@ class JobPackRegistry:
 
         active_trs = [
             r
-            for r in list_temporary_repairs(effective_scope_items, records=erp_snap["review_records"],
+            for r in list_temporary_repairs(scope_items if as_of_month == "T-0" else None, records=erp_snap["review_records"],
                                                 equipment=[{"tag": eq_tag, "area": pkg["area"]}])
             if eq_tag in {r.get("tag"), r.get("parent_equipment")}
         ]

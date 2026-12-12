@@ -74,12 +74,14 @@ export const BaselineKpisView: React.FC<BaselineKpisViewProps> = ({
         <div>
           <div className="metric-label">Post-freeze net growth</div>
           <div className="metric-value" data-testid="growth-hours-value">
-            {kpis ? `${kpis.growth_hours >= 0 ? "+" : ""}${kpis.growth_hours.toLocaleString()} hrs` : "0 hrs"}
+            {kpis?.growth_pct_of_baseline != null
+              ? `${kpis.growth_hours >= 0 ? "+" : ""}${kpis.growth_hours.toLocaleString()} hrs`
+              : "Awaiting baseline"}
           </div>
           <div className="metric-note">
-            {kpis
+            {kpis?.growth_pct_of_baseline != null
               ? `${kpis.growth_pct_of_baseline.toFixed(1)}% of baseline · Mandatory ${kpis.mandatory_growth_hours >= 0 ? "+" : ""}${kpis.mandatory_growth_hours.toLocaleString()} / Disc. ${kpis.discretionary_growth_hours >= 0 ? "+" : ""}${kpis.discretionary_growth_hours.toLocaleString()}`
-              : "Approved changes only"}
+              : "Growth available after freeze"}
           </div>
         </div>
 
@@ -99,9 +101,9 @@ export const BaselineKpisView: React.FC<BaselineKpisViewProps> = ({
       {/* 3.1 Pilot Measures Panel */}
       <section className="surface-panel" style={{ marginBottom: "1rem" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "0.75rem", flexWrap: "wrap", marginBottom: "0.65rem" }}>
-          <h2 className="panel-heading" style={{ margin: 0 }}>3.1 Pilot measures &amp; AP-Networks scope-growth benchmark</h2>
+          <h2 className="panel-heading" style={{ margin: 0 }}>3.1 Pilot measures</h2>
           <span style={{ fontSize: "var(--text-xs)", color: "var(--ink-muted)" }}>
-            Measured directly from synced IMPACT Web scope, review queue, and planner-confirmed bundles
+            Latest synchronized intake and planner reviews
           </span>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "0.75rem" }}>
@@ -118,53 +120,40 @@ export const BaselineKpisView: React.FC<BaselineKpisViewProps> = ({
               +{kpis?.adds_approved ?? 0} adds / -{kpis?.deletes_approved ?? 0} removals
             </div>
             <div className="metric-note">
-              {kpis ? `${kpis.growth_hours >= 0 ? "+" : ""}${kpis.growth_hours.toLocaleString()} net hrs (${kpis.growth_pct_of_baseline.toFixed(1)}% of baseline)` : "0 net hrs"}
+              {kpis?.growth_pct_of_baseline != null ? `${kpis.growth_hours >= 0 ? "+" : ""}${kpis.growth_hours.toLocaleString()} net hrs (${kpis.growth_pct_of_baseline.toFixed(1)}% of baseline)` : "No frozen hours to compare"}
             </div>
           </div>
           <div style={{ padding: "0.75rem 0.85rem", borderRadius: 4, background: "var(--bg-inset)", border: "1px solid var(--border-subtle)" }}>
-            <div className="metric-label">3. Planner-confirmed shared-setup reduction</div>
+            <div className="metric-label">3. Shared work confirmed by planners</div>
             <div className="metric-value tone-code">
               {(kpis?.confirmed_shared_hours_saved ?? 0).toLocaleString()} hrs
             </div>
             <div className="metric-note">
-              {kpis?.confirmed_bundle_count ?? 0} / {kpis?.total_bundle_count ?? 0} bundles confirmed · ${(kpis?.confirmed_shared_cost_saved_usd ?? 0).toLocaleString()} confirmed (of {(kpis?.hours_bundled ?? 0).toLocaleString()} candidate hrs)
+              {kpis?.confirmed_bundle_count ?? 0} / {kpis?.total_bundle_count ?? 0} bundles confirmed · ${(kpis?.confirmed_shared_cost_saved_usd ?? 0).toLocaleString()} in setup estimates
             </div>
           </div>
           {kpis?.prior_tar_2025_comparison && (
             <div style={{ padding: "0.75rem 0.85rem", borderRadius: 4, background: "var(--bg-inset)", border: "1px solid var(--border-subtle)" }}>
-              <div className="metric-label">4. Prior {kpis.prior_tar_2025_comparison.prior_event_id} comparison</div>
+              <div className="metric-label">4. Workshop estimates by request</div>
               <div className="metric-value mono">
                 {kpis.prior_tar_2025_comparison.delta_hours >= 0 ? "+" : ""}
                 {kpis.prior_tar_2025_comparison.delta_pct.toFixed(1)}%
               </div>
               <div className="metric-note">
-                2028: {kpis.prior_tar_2025_comparison.current_2028_hours.toLocaleString()} h vs 2025: {kpis.prior_tar_2025_comparison.prior_2025_hours.toLocaleString()} h
+                2028 plan of {kpis.prior_tar_2025_comparison.current_2028_hours.toLocaleString()} h vs a 2025 reference of {kpis.prior_tar_2025_comparison.prior_2025_hours.toLocaleString()} h
               </div>
             </div>
           )}
         </div>
 
         {kpis?.scope_growth_benchmark && (
-          <div style={{ marginTop: "0.85rem", paddingTop: "0.75rem", borderTop: "1px solid var(--border-subtle)" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "0.5rem", flexWrap: "wrap", fontSize: "var(--text-sm)" }}>
-              <span>
-                <strong>AP-Networks quartile band:</strong>{" "}
-                <span className={kpis.scope_growth_benchmark.quartile_band === "top_quartile" ? "tone-ok" : kpis.scope_growth_benchmark.quartile_band === "within_industry_avg" ? "tone-ai" : "tone-danger"}>
-                  {kpis.scope_growth_benchmark.quartile_band.replace(/_/g, " ")} ({kpis.scope_growth_benchmark.growth_pct.toFixed(1)}% net growth)
-                </span>
-              </span>
-              <span className="mono" style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)" }}>
-                Top quartile &le; {kpis.scope_growth_benchmark.top_quartile_pct}% · Industry avg ~{kpis.scope_growth_benchmark.ap_networks_avg_pct}% · PPC LP LPO ${kpis.scope_growth_benchmark.ppc_lp_lpo_usd_per_day.toLocaleString()}/day (vs workshop ${(kpis.scope_growth_benchmark.workshop_default_lpo_usd_per_day / 1_000_000).toFixed(1)}M/day)
-              </span>
-            </div>
-            <div className="bench-scale" aria-label="Scope growth vs AP-Networks benchmark">
-              <div
-                className="bench-marker"
-                style={{ left: `${Math.min(98, Math.max(1, (Math.max(0, kpis.scope_growth_benchmark.growth_pct) / 25) * 100))}%` }}
-                title={`Current net scope growth: ${kpis.scope_growth_benchmark.growth_pct.toFixed(1)}%`}
-              />
-            </div>
-          </div>
+          <p className="metric-note">
+            {kpis.scope_growth_benchmark.comparison_status === "requires_freeze"
+              ? "Ranking needs a frozen list with positive hours and a comparable observation period."
+              : "No comparable peer period is available for ranking."}
+            {" "}The planning model uses ${kpis.scope_growth_benchmark.ppc_lp_lpo_usd_per_day.toLocaleString()} per outage day.
+            A change in labor hours alone cannot establish a change in outage duration.
+          </p>
         )}
       </section>
 
