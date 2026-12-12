@@ -106,6 +106,7 @@ function Premise({ reads, navigate, onSelectTag }: DecisionProps) {
   if (!brief && !memo) return null;
   return <details>
     <summary>Why this outage?</summary>
+    <p>Daily margin is an unvalidated planning estimate. The work list alone cannot show a change in outage length.</p>
     {brief && <div className="entry">
       <strong>{day(brief.delivered_at, true)} · Readiness</strong>
       <p>{brief.summary || brief.preview_text}</p>
@@ -115,7 +116,6 @@ function Premise({ reads, navigate, onSelectTag }: DecisionProps) {
       <strong>{day(memo.delivered_at, true)} · Reload planning</strong>
       <p>{memo.summary}</p>
       <Source reads={reads} id={memo.id} page={1} name="Catalyst memo" />
-      <p>Daily margin is an unvalidated planning estimate. The work list alone cannot show a change in outage length.</p>
       {issued.register && <Source reads={reads} id={issued.register.source_id} page={3} name="Board minutes" />}
     </div>}
     {memo && <button type="button" className="text-link" onClick={() => {
