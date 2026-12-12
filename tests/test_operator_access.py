@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "apps" / "impactweb" / "backend"))
 
 from impactweb.app import create_app
@@ -201,7 +202,45 @@ def test_issued_accounts_cannot_claim_the_private_owner_identity(stack, monkeypa
 
 def test_smoke_guide_contract_includes_public_laptop_and_tunnel():
     workflow = (ROOT / ".github/workflows/laptop-windows-smoke.yml").read_text()
+    native = (ROOT / "scripts/windows_native_smoke.py").read_text()
     assert 'runbook.html")[0] == 200' not in workflow
-    assert workflow.count('assert_private_guide(') == 3
-    assert 'status in (401, 403)' in workflow
-    assert '"/operator"' in workflow
+    assert 'check_guest_access("http://127.0.0.1:8000", edge=True' in workflow
+    assert "check_guest_access(tunnel_url, edge=True)" in workflow
+    assert "check_guest_access(iw_base)" in native
+    assert "check_guest_access(tunnel_url)" in native
+
+
+@pytest.mark.parametrize("edge", [False, True])
+def test_sharing_checks_reject_an_exposed_guide_and_missing_login(stack, monkeypatch, edge):
+    from scripts import windows_native_smoke as smoke
+
+    with stack[0]() as client:
+        responses = {}
+        headers = {"X-ExeDev-Email": OWNER, "X-Edge-Auth": "untrusted"} if edge else None
+
+        def record(url, **kwargs):
+            if url.endswith("/auth/me"):
+                assert kwargs.get("headers") == headers
+            response = client.get(url, **kwargs)
+            responses[url] = response.status_code, response.text
+            return responses[url]
+
+        monkeypatch.setattr(smoke, "request", record)
+        origin = "http://testserver"
+        smoke.check_guest_access(origin, edge=edge, headers=headers)
+        for route, code, body in [
+            (BOOK, 200, "welcome"), (BOOK, 401, PRIVATE_MARKER), (BOOK, 404, ""),
+            ("/operator", 200, "<title>Operator access</title>" + PRIVATE_MARKER),
+            ("/operator", 200, "home"), ("/operator", 404, ""),
+            ("/api/v1/auth/mode", 200, '{"auth_mode":"local","demo_open_access":false}'),
+            ("/api/v1/auth/mode", 200, '{"auth_mode":"sso","demo_open_access":true}'),
+            ("/api/v1/auth/me", 200, '{"email":"j.planner@demo.local","is_admin":true}'),
+            ("/api/v1/auth/me", 200, '{"email":"viewer@example.test","is_admin":false}'),
+            ("/api/v1/admin/activity", 200, "{}"),
+        ]:
+            def changed(url, **kwargs):
+                return (code, body) if url.endswith(route) else responses[url]
+
+            monkeypatch.setattr(smoke, "request", changed)
+            with pytest.raises(AssertionError):
+                smoke.check_guest_access(origin, edge=edge)
