@@ -1154,12 +1154,13 @@ export interface ChangeRequestPrefill {
   sheet: string;
   frozen: boolean;
   twin_write_through: boolean;
-  already_open_job_count: number;
-  already_open_jobs: { request_id: string; title: string }[];
+  matched_request_count: number;
+  matched_requests: { request_id: string; title: string }[];
   shared_envelopes: string[];
   shared_scaffolds: string[];
   shared_access: string[];
-  shared_setup_hours_saved: number;
+  shared_setup_hours_saved: null;
+  setup_hours_assumption: number | null;
   is_critical_path?: boolean;
   ppc_lp_lpo_usd_per_day?: number;
   one_in_one_out_offsets?: {
@@ -1175,8 +1176,8 @@ export interface ChangeRequestPrefill {
   prefilled_title: string;
   prefilled_equipment_text: string;
   prefilled_reason: string;
-  default_hours_delta: number;
-  default_cost_delta_usd: number;
+  default_hours_delta: number | null;
+  default_cost_delta_usd: number | null;
   default_source_group: string;
   default_driver: string;
 }

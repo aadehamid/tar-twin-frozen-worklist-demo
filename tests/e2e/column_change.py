@@ -7,6 +7,8 @@ import httpx
 
 def verify_column_change(page, iw_url: str, screenshot_dir: Path, *, open_demo: bool = False) -> None:
     """Submit as planner and check the separate TA manager approval and resulting growth."""
+    from playwright.sync_api import expect
+
     # Walkthrough step 7: Click C-5101 on Plot Plan -> Raise change request -> submit N3 from Twin
     page.get_by_role("tab", name="Plot plan").click()
     page.locator("svg[aria-label='Unit 5A 2D plot plan'] g[data-tag='C-5101']").click()
@@ -14,9 +16,19 @@ def verify_column_change(page, iw_url: str, screenshot_dir: Path, *, open_demo: 
     dlg = page.get_by_role("dialog", name="Raise change request for C-5101")
     dlg.wait_for(timeout=10_000)
     dlg.get_by_text("ENV-510-06", exact=False).first.wait_for(timeout=10_000)
+    assert "420 h" in dlg.inner_text() and "assumption" in dlg.inner_text().lower()
+    assert dlg.get_by_label("Incremental hours").input_value() == "140"
+    assert dlg.get_by_label("Incremental cost").input_value() == "32900"
     # The open laptop exercise already has J. Planner. The normal local stack requires sign-in.
     if not open_demo:
         dlg.get_by_role("button", name="Sign in as J. Planner").click()
+    submit = dlg.get_by_role("button", name="Submit to IMPACT Web")
+    expect(submit).to_be_enabled()
+    estimates = dlg.get_by_label("Incremental hours")
+    estimates.fill("")
+    expect(submit).to_be_disabled()
+    estimates.fill("140")
+    expect(submit).to_be_enabled()
     page.screenshot(path=str(screenshot_dir / "twin-raise-cr-modal.png"))
     dlg.get_by_role("button", name="Submit to IMPACT Web").click()
     dlg.get_by_text("raised_via = twin", exact=False).wait_for(timeout=10_000)

@@ -26,19 +26,21 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
   const [prefill, setPrefill] = useState<ChangeRequestPrefill | null>(null);
   const [title, setTitle] = useState("");
   const [equipmentText, setEquipmentText] = useState("");
-  const [hoursDelta, setHoursDelta] = useState(140);
-  const [costDeltaUsd, setCostDeltaUsd] = useState(32900);
+  const [hoursDelta, setHoursDelta] = useState("");
+  const [costDeltaUsd, setCostDeltaUsd] = useState("");
+  const [impactDays, setImpactDays] = useState("");
   const [mandatory, setMandatory] = useState(false);
   const [reason, setReason] = useState("");
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [createdId, setCreatedId] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<boolean | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setPrefill(null);
     setError(null);
     twinApi
       .changeRequestPrefill(tag, exerciseId)
@@ -47,8 +49,9 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
         setPrefill(res);
         setTitle(res.prefilled_title);
         setEquipmentText(res.prefilled_equipment_text);
-        setHoursDelta(res.default_hours_delta);
-        setCostDeltaUsd(res.default_cost_delta_usd);
+        setHoursDelta(String(res.default_hours_delta ?? ""));
+        setCostDeltaUsd(String(res.default_cost_delta_usd ?? ""));
+        setImpactDays(res.setup_hours_assumption == null ? "" : "0");
         setReason(res.prefilled_reason);
         setLoading(false);
       })
@@ -67,11 +70,17 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
   const isPlanner = effRole === "planner" || effRole === "admin_all";
   const writeThroughOn = prefill?.twin_write_through ?? false;
 
+  const canSubmit = isPlanner && prefill?.frozen && writeThroughOn && !submitting
+    && [hoursDelta, costDeltaUsd].every((s) => /^\d+$/.test(s) && Number.isSafeInteger(Number(s)))
+    && impactDays !== "" && Number.isFinite(Number(impactDays)) && Number(impactDays) >= 0
+    && title.trim().length >= 3 && equipmentText.trim().length > 0 && reason.trim().length >= 3;
   const copyableBlock = [
     `Title: ${title}`,
     `Equipment (free text): ${equipmentText}`,
-    `Hours delta: +${hoursDelta} hrs ($${costDeltaUsd.toLocaleString()})`,
-    `Reason and twin evidence: ${reason}`,
+    hoursDelta && costDeltaUsd
+      ? `Estimate · ${hoursDelta} h · $${Number(costDeltaUsd).toLocaleString()} · ${impactDays} days`
+      : "Enter labor, cost and schedule estimates in IMPACT Web.",
+    reason || "Explain the reason and attach the supporting evidence.",
   ].join("\n");
 
   const handleCopy = async () => {
@@ -79,13 +88,13 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
       await navigator.clipboard.writeText(copyableBlock);
       setCopied(true);
     } catch {
-      setCopied(true);
+      setCopied(false);
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!prefill) return;
+    if (!prefill || !canSubmit) return;
     setSubmitting(true);
     setError(null);
     try {
@@ -95,8 +104,8 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
           request_id: null,
           change_type: "add",
           mandatory,
-          schedule_impact_days: 0.0,
-          risk_if_not_done: "Misses shared equipment outage window.",
+          schedule_impact_days: Number(impactDays),
+          risk_if_not_done: "Requires review by the decision board.",
           hours_delta: Number(hoursDelta),
           cost_delta_usd: Number(costDeltaUsd),
           title: title.trim(),
@@ -105,7 +114,7 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
           driver: prefill.default_driver,
           source_group: prefill.default_source_group,
           area: prefill.area,
-          evidence: `Twin shared context: envelopes ${prefill.shared_envelopes.join(", ") || "none"}, scaffolds ${prefill.shared_scaffolds.join(", ") || "none"}.`,
+          evidence: `Planning links for ${tag} only. Confirm the setup and schedule. Envelopes ${prefill.shared_envelopes.join(", ") || "none"}, scaffolds ${prefill.shared_scaffolds.join(", ") || "none"}.`,
           reason: reason.trim(),
         },
         token
@@ -133,30 +142,27 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
 
         {loading && <p className="tone-muted">Loading plant context for {tag}...</p>}
 
+        {!loading && !prefill && error && <div role="alert" className="notice err">{error}</div>}
         {prefill && !loading && (
           <>
             <div className="notice" style={{ marginBottom: "0.85rem" }}>
               <div>
-                <strong>{prefill.equipment_tag}</strong> ({prefill.equipment_description}, area {prefill.area}) has{" "}
-                <strong>{prefill.already_open_job_count}</strong> existing job(s) sharing isolation{" "}
-                <span className="mono tone-code">{prefill.shared_envelopes.join(", ") || "none"}</span>
-                {prefill.shared_scaffolds.length > 0 ? (
-                  <>
-                    {" "}
-                    and scaffold <span className="mono tone-code">{prefill.shared_scaffolds.join(", ")}</span>
-                  </>
-                ) : null}
-                .
+                <strong>{prefill.equipment_tag}</strong> · {prefill.equipment_description} · {prefill.area}
+                <br />{prefill.matched_request_count} matched requests. Confirm which jobs share setup.
               </div>
-              {prefill.shared_setup_hours_saved > 0 && (
-                <div style={{ marginTop: "0.25rem", color: "var(--accent-ok)" }}>
-                  Shared entry, scaffold, and isolation avoid ~{prefill.shared_setup_hours_saved} duplicate setup hours; only direct work hours are incremental.
-                </div>
+              <div>Isolation · {prefill.shared_envelopes.join(", ") || "No link"}</div>
+              {prefill.shared_scaffolds.length > 0 && <div>Scaffold · {prefill.shared_scaffolds.join(", ")}</div>}
+              {prefill.setup_hours_assumption != null && (
+                <p className="tone-ai">
+                  Workshop assumption · {prefill.setup_hours_assumption} h of setup could overlap.
+                  The example assumes no extra outage days. The scheduler must verify both estimates.
+                </p>
               )}
               {prefill.is_critical_path && (
-                <div style={{ marginTop: "0.3rem", color: "var(--accent-danger)" }}>
-                  <strong>Critical-path alert:</strong> {prefill.equipment_tag} sits on the R-5101/R-5102 catalyst reload critical path (PPC LP LPO exposure ${(prefill.ppc_lp_lpo_usd_per_day ?? 1_979_059).toLocaleString()}/day).
-                </div>
+                <p className="tone-ai">
+                  Check the critical path. The unvalidated margin estimate is
+                  {prefill.ppc_lp_lpo_usd_per_day != null ? ` $${prefill.ppc_lp_lpo_usd_per_day.toLocaleString()}/day` : " unavailable"}.
+                </p>
               )}
             </div>
 
@@ -203,6 +209,7 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
                   />
                 </label>
                 <div style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end", marginTop: "0.8rem" }}>
+                  {copied === false && <span role="alert">Select and copy the text above.</span>}
                   <button type="button" className="btn-primary" onClick={handleCopy}>
                     {copied ? "Copied text" : "Copy prefilled text"}
                   </button>
@@ -269,7 +276,8 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
                       type="text"
                       inputMode="numeric"
                       value={hoursDelta}
-                      onChange={(e) => setHoursDelta(Number(e.target.value) || 0)}
+                      required pattern="[0-9]+"
+                      onChange={(e) => setHoursDelta(e.target.value)}
                     />
                   </label>
                   <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem", fontSize: "var(--text-sm)" }}>
@@ -278,11 +286,17 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
                       type="text"
                       inputMode="numeric"
                       value={costDeltaUsd}
-                      onChange={(e) => setCostDeltaUsd(Number(e.target.value) || 0)}
+                      required pattern="[0-9]+"
+                      onChange={(e) => setCostDeltaUsd(e.target.value)}
                     />
                   </label>
                 </div>
 
+                <label style={{ display: "grid", gap: "0.25rem", fontSize: "var(--text-sm)" }}>
+                  Schedule impact in days
+                  <input type="number" min="0" step="any" required value={impactDays}
+                    onChange={(e) => setImpactDays(e.target.value)} />
+                </label>
                 <label style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem", fontSize: "var(--text-sm)" }}>
                   <input type="checkbox" checked={mandatory} onChange={(e) => setMandatory(e.target.checked)} />
                   Mandatory driver
@@ -309,7 +323,7 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
                   <button type="button" className="btn-subtle" onClick={onClose}>
                     Cancel
                   </button>
-                  <button type="submit" className="btn-primary" disabled={submitting || !isPlanner}>
+                  <button type="submit" className="btn-primary" disabled={!canSubmit}>
                     {submitting ? "Submitting..." : "Submit to IMPACT Web"}
                   </button>
                 </div>

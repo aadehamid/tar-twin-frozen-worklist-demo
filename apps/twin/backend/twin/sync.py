@@ -1923,26 +1923,16 @@ class SyncEngine:
         shared_access = [c["id"] for c in clusters["access_clusters"] if tag in c["equipment_tags"]]
         shared_envelopes = list(eq.get("envelopes", []))
 
-        # Special walkthrough step 7 case: C-5101 nozzle N3 while column is already open
+        # The original workshop provides exactly one illustrative change. A match
+        # to equipment does not show that a job is scheduled or a setup is open.
         late_path = self.scenario_dir / "late-scope.json"
-        live_demo = json.loads(late_path.read_text(encoding="utf-8")).get("live_walkthrough_add", {}) if late_path.is_file() else {}
-        if tag == "C-5101" and live_demo:
-            prefilled_title = live_demo["title"]
-            prefilled_reason = live_demo["reason"]
-            default_hours = int(live_demo["hours_delta"])
-            default_cost = int(live_demo["cost_delta_usd"])
-            shared_saved_hours = int(live_demo.get("shared_setup_hours_saved", 420))
-        else:
-            env_str = ", ".join(shared_envelopes) or "its active isolation boundary"
-            scaf_str = f" and scaffold cluster {', '.join(shared_scaffolds)}" if shared_scaffolds else ""
-            prefilled_title = f"Post-freeze scope addition on {tag} ({eq['description']})"
-            prefilled_reason = (
-                f"Add work on {tag}; {len(matching_jobs)} job(s) are already scheduled on this asset sharing "
-                f"isolation {env_str}{scaf_str}. Only direct craft execution hours are incremental."
-            )
-            default_hours = 140
-            default_cost = 32900
-            shared_saved_hours = 240 if (shared_envelopes or shared_scaffolds) else 0
+        example = {}
+        if exercise_id == "EX-DEMO" and tag == "C-5101" and late_path.is_file():
+            row = json.loads(late_path.read_text(encoding="utf-8")).get("live_walkthrough_add") or {}
+            if row.get("equipment_tag") == tag:
+                example = row
+        prefilled_title = example.get("title", f"Post-freeze scope addition on {tag} ({eq['description']})")
+        prefilled_reason = f"Workshop assumption only. {example['reason']}" if example else ""
 
         # Enhancement #3: One-In, One-Out offset suggestions + critical-path LPO check
         kpis = self.kpis_summary(exercise_id)
@@ -1957,20 +1947,21 @@ class SyncEngine:
             "sheet": eq["sheet"],
             "frozen": bool(ex_meta.get("frozen", state.baseline_freeze_id is not None)),
             "twin_write_through": bool(ex_meta.get("twin_write_through", False)),
-            "already_open_job_count": len(matching_jobs),
-            "already_open_jobs": [{"request_id": j["request_id"], "title": j["title"]} for j in matching_jobs[:8]],
+            "matched_request_count": len(matching_jobs),
+            "matched_requests": [{"request_id": j["request_id"], "title": j["title"]} for j in matching_jobs[:8]],
             "shared_envelopes": shared_envelopes,
             "shared_scaffolds": shared_scaffolds,
             "shared_access": shared_access,
-            "shared_setup_hours_saved": shared_saved_hours,
+            "shared_setup_hours_saved": None,
+            "setup_hours_assumption": example.get("shared_setup_hours_saved"),
             "is_critical_path": is_critical_path,
             "ppc_lp_lpo_usd_per_day": ppc_lp_lpo,
             "one_in_one_out_offsets": kpis.get("one_in_one_out_offsets", [])[:5],
             "prefilled_title": prefilled_title,
             "prefilled_equipment_text": f"{tag} {eq['description']}",
             "prefilled_reason": prefilled_reason,
-            "default_hours_delta": default_hours,
-            "default_cost_delta_usd": default_cost,
+            "default_hours_delta": example.get("hours_delta"),
+            "default_cost_delta_usd": example.get("cost_delta_usd"),
             "default_source_group": "operations",
             "default_driver": "operations",
         }

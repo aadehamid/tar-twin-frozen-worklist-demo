@@ -234,6 +234,10 @@ def test_twin_all_frontend_interactions(tmp_path: Path):
 
             assert page.get_by_text("Awaiting baseline", exact=True).count() == 2
             assert page.get_by_text("Possible duplicates", exact=True).is_visible()
+            page.get_by_role("button", name="Raise change request (C-5101 N3)").click()
+            dlg = page.get_by_role("dialog", name="Raise change request for C-5101")
+            assert dlg.get_by_role("button", name="Submit to IMPACT Web").is_disabled()
+            dlg.get_by_role("button", name="Close").click()
             assert page.get_by_text("schema_slot_only", exact=False).count() == 0
             page.get_by_role("button", name="4.1 Work packages").click(timeout=4500)
             page.get_by_label("Wave B cutoff month").wait_for()
@@ -348,7 +352,37 @@ def test_twin_phase6_baseline_kpis_and_writethrough_step7(tmp_path: Path):
             assert page.get_by_text("4.2 Execution plan and logistics").is_visible()
             page.screenshot(path=str(screenshot_dir / "twin-baseline-kpis.png"))
 
+            # A different job must not borrow the N3 estimate or receive default setup savings.
+            page.get_by_role("tab", name="Plot plan").click()
+            page.locator(".plot-svg [data-tag='E-5101B']").click()
+            page.get_by_role("button", name="Raise change request", exact=True).click()
+            generic = page.get_by_role("dialog", name="Raise change request for E-5101B")
+            hours = generic.get_by_label("Incremental hours")
+            cost = generic.get_by_label("Incremental cost")
+            assert hours.input_value() == "" and cost.input_value() == ""
+            assert "duplicate setup hours" not in generic.inner_text()
+            assert generic.get_by_label("Schedule impact in days").input_value() == ""
+            assert generic.get_by_label("Reason and twin evidence", exact=False).input_value() == ""
+            assert generic.get_by_role("button", name="Submit to IMPACT Web").is_disabled()
+            generic.get_by_role("button", name="Close").click()
+            page.get_by_role("tab", name="Baseline & KPIs").click()
             verify_column_change(page, iw_url, screenshot_dir)
+
+            # Signed-in planner after freeze. Explicit estimates enable submission, including zero cost.
+            page.get_by_role("tab", name="Plot plan").click()
+            page.locator(".plot-svg [data-tag='E-5101B']").click()
+            page.get_by_role("button", name="Raise change request", exact=True).click()
+            hours.fill("14")
+            cost.fill("0")
+            generic.get_by_label("Reason and twin evidence", exact=False).fill("Check shared access before approval")
+            submit = generic.get_by_role("button", name="Submit to IMPACT Web")
+            assert submit.is_disabled()
+            generic.get_by_label("Schedule impact in days").fill("0.5")
+            assert submit.is_enabled()
+            hours.fill("2.3")
+            assert submit.is_disabled()
+            generic.get_by_role("button", name="Close").click()
+            page.get_by_role("tab", name="Baseline & KPIs").click()
 
             # Turn write-through OFF and verify read-only copyable fallback in Twin modal
             with httpx.Client(base_url=iw_url, timeout=20.0) as iw_cli:
@@ -368,6 +402,10 @@ def test_twin_phase6_baseline_kpis_and_writethrough_step7(tmp_path: Path):
             dlg_off = page.get_by_role("dialog", name="Raise change request for C-5101")
             dlg_off.get_by_text("Write-through is off for this exercise", exact=False).wait_for(timeout=10_000)
             assert dlg_off.get_by_role("button", name="Copy prefilled text").is_visible()
+            page.evaluate("Object.defineProperty(navigator, 'clipboard', {value: null})")
+            dlg_off.get_by_role("button", name="Copy prefilled text").click()
+            assert "Select and copy" in dlg_off.get_by_role("alert").inner_text()
+            assert "Copied text" not in dlg_off.inner_text()
             dlg_off.get_by_role("button", name="Close").click()
 
             browser.close()

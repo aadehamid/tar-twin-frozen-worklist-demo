@@ -262,6 +262,42 @@ def test_late_scope_simulation_and_kpis_and_unvalidated_value_panel(tmp_path: Pa
     assert val["measured_in_demo"]["post_freeze_growth_hours"] == expected_net_hours
 
 
+def test_change_prefill_limits_the_example_to_its_column(tmp_path: Path):
+    _, twin = _make_pair(tmp_path)
+    assert twin.post("/api/v1/sync?exercise_id=EX-DEMO&use_ai=true").status_code == 200
+    for tag in ("E-5101B", "R-5101", "C-5101"):
+        response = twin.get("/api/v1/change-requests/prefill", params={"tag": tag, "exercise_id": "EX-DEMO"})
+        assert response.status_code == 200
+        data = response.json()
+        assert "already_open_job_count" not in data
+        assert data["matched_request_count"] >= len(data["matched_requests"])
+        assert data["shared_setup_hours_saved"] is None
+        if tag == "C-5101":
+            assert data["setup_hours_assumption"] == 420
+            assert (data["default_hours_delta"], data["default_cost_delta_usd"]) == (140, 32900)
+            assert "assumption" in data["prefilled_reason"].lower()
+        else:
+            assert data["setup_hours_assumption"] is None
+            assert data["default_hours_delta"] is None and data["default_cost_delta_usd"] is None
+            assert not data["prefilled_reason"]
+
+
+def test_column_in_another_exercise_does_not_borrow_the_n3_change(tmp_path: Path):
+    iw, twin = _make_pair(tmp_path)
+    fac = _login(iw, "facilitator@demo.local")
+    start = iw.post("/api/v1/exercises", headers=fac,
+                    json={"name": "Column rehearsal", "mode": "planning", "starting_fixture": "blank"})
+    assert start.status_code == 201
+    eid = start.json()["id"]
+    assert twin.post("/api/v1/sync", params={"exercise_id": eid}, headers=fac).status_code == 200
+    response = twin.get("/api/v1/change-requests/prefill", params={"tag": "C-5101", "exercise_id": eid}, headers=fac)
+    assert response.status_code == 200
+    d = response.json()
+    assert d["matched_request_count"] == 0
+    assert d["default_hours_delta"] is None and d["default_cost_delta_usd"] is None
+    assert d["setup_hours_assumption"] is None and "N3" not in d["prefilled_title"]
+
+
 def test_twin_delegated_write_through_full_contract_and_walkthrough_step7(tmp_path: Path):
     """Covers docs/design.md section 5.8, section 9 contract checks, and walkthrough step 7 (C-5101 N3)."""
     iw, twin = _make_pair(tmp_path)
