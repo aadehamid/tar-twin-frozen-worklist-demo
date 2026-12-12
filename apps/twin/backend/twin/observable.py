@@ -82,7 +82,13 @@ class ObservableClient:
     def cutoff(self, month: str) -> tuple[str, datetime]:
         if month not in VALID_MONTH_LABELS:
             raise ValueError(f"Invalid as_of_month {month!r}")
-        raw = self._v2_loader.ot["timeline_months"][VALID_MONTH_LABELS.index(month)]["timestamp_utc"]
+        timeline = self._v2_loader.ot.get("timeline_months")
+        if not isinstance(timeline, list) or len(timeline) != len(VALID_MONTH_LABELS):
+            raise EvidenceUnavailable("Incomplete observation calendar")
+        row = timeline[VALID_MONTH_LABELS.index(month)]
+        if not isinstance(row, dict) or row.get("label") != month:
+            raise EvidenceUnavailable("Unrecognized observation date")
+        raw = row.get("timestamp_utc")
         instant = _parse_aware_utc(raw)
         if instant is None:
             raise EvidenceUnavailable("Missing observation date")

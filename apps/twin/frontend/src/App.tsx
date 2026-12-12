@@ -847,7 +847,6 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
         {view === "jobpacks" && (
           <React.Suspense fallback={<div className="surface-panel">Loading job packs, ERP readiness, and discovery risk...</div>}>
             <JobPacksRiskView
-              key={selectedTag}
               onOpenPid={(sheet) => navigate({ view: "pid", sheet })}
               asOfMonth={asOfMonth}
               setAsOfMonth={setAsOfMonth}

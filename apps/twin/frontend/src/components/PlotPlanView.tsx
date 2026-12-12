@@ -63,12 +63,15 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
   const [focusArea, setFocusArea] = useState(() => window.matchMedia("(max-width: 620px)").matches);
   useEffect(() => {
     const layout = window.matchMedia("(max-width: 850px)");
-    function resize() {
-      setStacked(layout.matches);
-      setFocusArea(window.matchMedia("(max-width: 620px)").matches);
-    }
+    const phone = window.matchMedia("(max-width: 620px)");
+    const resize = () => setStacked(layout.matches);
+    const resetFocus = () => setFocusArea(phone.matches);
     layout.addEventListener("change", resize);
-    return () => layout.removeEventListener("change", resize);
+    phone.addEventListener("change", resetFocus);
+    return () => {
+      layout.removeEventListener("change", resize);
+      phone.removeEventListener("change", resetFocus);
+    };
   }, []);
   const focus = focusArea ? equipment.find((eq) => eq.tag === location.tag)?.area : undefined;
   const svgRef = useRef<SVGSVGElement>(null);

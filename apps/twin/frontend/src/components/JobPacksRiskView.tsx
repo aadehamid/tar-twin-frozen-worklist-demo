@@ -25,6 +25,27 @@ function fmtUsd(val: number): string {
   return `$${Math.round(val).toLocaleString("en-US")}`;
 }
 
+type ReviewAction = "comment" | "acknowledge_revision" | "flag_field_constraint";
+
+// Keep drafts in this view only. A response for an older save cannot clear
+// edits made while it was in flight or attach them to a different revision.
+function useDraft<T extends object>(key: string, initial: T) {
+  const [all, setAll] = useState<Record<string, T>>({});
+  const value = all[key] ?? initial;
+  function edit(patch: Partial<T>) {
+    setAll((prev) => ({ ...prev, [key]: { ...(prev[key] ?? initial), ...patch } }));
+  }
+  function saved() {
+    setAll((prev) => {
+      if (prev[key] !== value) return prev;
+      const copy = { ...prev };
+      delete copy[key];
+      return copy;
+    });
+  }
+  return [value, edit, saved] as const;
+}
+
 export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedTag, shift, exerciseId, token, theme, onSelectTag }: JobPacksRiskViewProps) {
   const [jobPacksState, setJobPacksState] = useState<{ key: string; data: JobPacksResponse } | null>(null);
   const [riskState, setRiskState] = useState<{ key: string; data: DiscoveryRiskResponse } | null>(null);
@@ -32,20 +53,6 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
-
-  const [contractorId, setContractorId] = useState<string>("");
-  const [contractorAction, setContractorAction] = useState<"comment" | "acknowledge_revision" | "flag_field_constraint">(
-    "flag_field_constraint",
-  );
-  const [contractorNote, setContractorNote] = useState<string>("");
-
-  const [caseTag, setCaseTag] = useState<string>(selectedTag);
-  const [caseShift, setCaseShift] = useState<number>(shift);
-  const [caseApiPart, setCaseApiPart] = useState<string>("API 579-1 Part 5 (Local Metal Loss)");
-  const [caseKitCode, setCaseKitCode] = useState<string>("REFA-U5A-MAT-012");
-  const [caseHours, setCaseHours] = useState<number>(140);
-  const [caseCost, setCaseCost] = useState<number>(68000);
-  const [caseSummary, setCaseSummary] = useState<string>("");
 
   const reqKey = `${exerciseId}:${asOfMonth}`;
   const reqKeyRef = useRef<string>(reqKey);
@@ -101,16 +108,20 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
   const permitPlan = useRead(selectedPkg?.planning_basis?.assignments ? reqKey : null,
     (signal) => twinApi.scheduleSimops(asOfMonth, exerciseId, token, signal));
 
-  useEffect(() => {
-    if (selectedPkg && selectedPkg.eligible_contractors.length > 0) {
-      const stillValid = selectedPkg.eligible_contractors.some((c) => c.contractor_id === contractorId);
-      if (!stillValid) {
-        setContractorId(selectedPkg.eligible_contractors[0].contractor_id);
-      }
-    } else {
-      setContractorId("");
-    }
-  }, [selectedPkg, contractorId]);
+  const revision = JSON.stringify([reqKey, syncedJobPacks?.exercise_epoch, selectedTag, selectedPkg?.package_id,
+    selectedPkg?.current_revision?.revision_id]);
+  const contractors = selectedPkg?.eligible_contractors ?? [];
+  const [choice, choose] = useDraft(revision, { id: "" });
+  const contractorId = contractors.find((item) => item.contractor_id === choice.id)?.contractor_id
+    ?? contractors[0]?.contractor_id ?? "";
+  const [{ contractorAction, contractorNote }, editReview, savedReview] = useDraft(`${revision}:${contractorId}`, {
+    contractorAction: "flag_field_constraint" as ReviewAction, contractorNote: "",
+  });
+  const [draft, editCase, savedCase] = useDraft(revision, {
+    caseTag: selectedTag, caseShift: shift, caseApiPart: "",
+    kitCode: "", caseHours: "", caseCost: "", caseSummary: "",
+  });
+  const { caseTag, caseShift, caseApiPart, caseHours, caseCost, caseSummary } = draft;
 
   // Filter If-Found kits strictly to kits matching the chosen discovery equipment tag and API 579 part
   const matchingKitsForCase = useMemo(() => {
@@ -122,11 +133,9 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
     );
   }, [syncedRisk, caseTag, caseApiPart]);
 
-  useEffect(() => {
-    if (caseKitCode && !matchingKitsForCase.some((k) => k.item_code === caseKitCode)) {
-      setCaseKitCode(matchingKitsForCase[0]?.item_code || "");
-    }
-  }, [matchingKitsForCase, caseKitCode]);
+  const caseKitCode = matchingKitsForCase.find((k) => k.item_code === draft.kitCode)?.item_code ?? "";
+  const canLogCase = !isHistoricalReadOnly && caseSummary.trim().length >= 5 && caseTag.trim() !== ""
+    && caseHours !== "" && caseCost !== "" && syncedRisk?.valid_api_579_parts.includes(caseApiPart);
 
   function replacePackageIfCurrent(targetKey: string, gen: number, updated: WorkPackageRecord) {
     if (reqKeyRef.current !== targetKey || requestGenRef.current !== gen) return;
@@ -227,7 +236,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
       );
       replacePackageIfCurrent(targetKey, gen, updated);
       if (reqKeyRef.current === targetKey && requestGenRef.current === gen) {
-        setContractorNote("");
+        savedReview();
         setActionMsg(`Logged ${contractorAction.replaceAll("_", " ")} from ${contractorId} on ${selectedPkg.package_id}.`);
       }
     } catch (err: unknown) {
@@ -239,7 +248,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
 
   async function handleLogDiscoveryCase(e: React.FormEvent) {
     e.preventDefault();
-    if (!syncedRisk || isHistoricalReadOnly || caseSummary.trim().length < 5) return;
+    if (!syncedRisk || !canLogCase) return;
     const targetKey = reqKey;
     const gen = ++requestGenRef.current;
     setActionMsg(null);
@@ -252,15 +261,15 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
           finding_summary: caseSummary.trim(),
           api_579_part: caseApiPart,
           if_found_kit_code: caseKitCode || null,
-          estimated_additional_hours: caseHours,
-          estimated_additional_cost_usd: caseCost,
+          estimated_additional_hours: Number(caseHours),
+          estimated_additional_cost_usd: Number(caseCost),
           expected_epoch: syncedRisk.exercise_epoch,
         },
         exerciseId,
         token,
       );
       if (reqKeyRef.current !== targetKey || requestGenRef.current !== gen) return;
-      setCaseSummary("");
+      savedCase();
       const freshCases = await twinApi.discoveryCases(exerciseId, token);
       if (reqKeyRef.current !== targetKey || requestGenRef.current !== gen) return;
       setExecCasesState({ key: targetKey, cases: freshCases.cases });
@@ -660,7 +669,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
                         aria-label="Assigned contractor"
                         disabled={isHistoricalReadOnly}
                         value={contractorId}
-                        onChange={(e) => setContractorId(e.target.value)}
+                        onChange={(e) => choose({ id: e.target.value })}
                       >
                         {selectedPkg.eligible_contractors.map((c) => (
                           <option key={c.contractor_id} value={c.contractor_id}>
@@ -675,11 +684,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
                         aria-label="Contractor review action"
                         disabled={isHistoricalReadOnly}
                         value={contractorAction}
-                        onChange={(e) =>
-                          setContractorAction(
-                            e.target.value as "comment" | "acknowledge_revision" | "flag_field_constraint",
-                          )
-                        }
+                        onChange={(e) => editReview({ contractorAction: e.target.value as ReviewAction })}
                       >
                         <option value="flag_field_constraint">Flag field constraint</option>
                         <option value="acknowledge_revision">Acknowledge revision</option>
@@ -696,7 +701,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
                       disabled={isHistoricalReadOnly}
                       placeholder="Describe rigging access, crane mat, or constructability constraint..."
                       value={contractorNote}
-                      onChange={(e) => setContractorNote(e.target.value)}
+                      onChange={(e) => editReview({ contractorNote: e.target.value })}
                     />
                   </label>
                   <button
@@ -806,7 +811,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
                       aria-label="Discovery equipment tag"
                       disabled={isHistoricalReadOnly}
                       value={caseTag}
-                      onChange={(e) => setCaseTag(e.target.value)}
+                      onChange={(e) => editCase({ caseTag: e.target.value, kitCode: "" })}
                     />
                   </label>
                   <label className="wave-a-field">
@@ -819,7 +824,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
                       min={1}
                       max={56}
                       value={caseShift}
-                      onChange={(e) => setCaseShift(Number(e.target.value))}
+                      onChange={(e) => editCase({ caseShift: Number(e.target.value) })}
                     />
                   </label>
                   <label className="wave-a-field">
@@ -828,8 +833,9 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
                       aria-label="API 579 part"
                       disabled={isHistoricalReadOnly}
                       value={caseApiPart}
-                      onChange={(e) => setCaseApiPart(e.target.value)}
+                      onChange={(e) => editCase({ caseApiPart: e.target.value, kitCode: "" })}
                     >
+                      <option value="">Select assessment part</option>
                       {syncedRisk.valid_api_579_parts.map((part) => (
                         <option key={part} value={part}>
                           {part}
@@ -843,7 +849,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
                       aria-label="If-found kit code"
                       disabled={isHistoricalReadOnly}
                       value={caseKitCode}
-                      onChange={(e) => setCaseKitCode(e.target.value)}
+                      onChange={(e) => editCase({ kitCode: e.target.value })}
                     >
                       <option value="">None</option>
                       {matchingKitsForCase.map((k) => (
@@ -861,8 +867,11 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
                       aria-label="Discovery added hours"
                       disabled={isHistoricalReadOnly}
                       min={0}
+                      max={5000}
+                      step="0.1"
+                      required
                       value={caseHours}
-                      onChange={(e) => setCaseHours(Number(e.target.value))}
+                      onChange={(e) => editCase({ caseHours: e.target.value })}
                     />
                   </label>
                   <label className="wave-a-field">
@@ -873,8 +882,11 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
                       aria-label="Discovery added cost"
                       disabled={isHistoricalReadOnly}
                       min={0}
+                      max={5000000}
+                      step="0.01"
+                      required
                       value={caseCost}
-                      onChange={(e) => setCaseCost(Number(e.target.value))}
+                      onChange={(e) => editCase({ caseCost: e.target.value })}
                     />
                   </label>
                 </div>
@@ -887,10 +899,10 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
                     disabled={isHistoricalReadOnly}
                     placeholder="Describe wall loss, pitting, or metallurgical finding..."
                     value={caseSummary}
-                    onChange={(e) => setCaseSummary(e.target.value)}
+                    onChange={(e) => editCase({ caseSummary: e.target.value })}
                   />
                 </label>
-                <button type="submit" className="btn-subtle" disabled={isHistoricalReadOnly || caseSummary.trim().length < 5}>
+                <button type="submit" className="btn-subtle" disabled={!canLogCase}>
                   Log discovery case
                 </button>
               </form>

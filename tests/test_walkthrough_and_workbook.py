@@ -654,3 +654,11 @@ def test_landing_page_examples_and_cutline_curve_match_backend(tmp_path: Path) -
             )
 
 
+
+
+def test_guide_names_the_visible_query_button_and_its_accessible_label():
+    for file in (WALKTHROUGH_MD, WORKBOOK_MD, WALKTHROUGH_HTML, WORKBOOK_HTML):
+        body = _read_lf_text(file)
+        text = re.sub(r"<[^>]+>|[`*]", "", html_lib.unescape(body))
+        assert "Ask AI (Ad-Hoc Cypher)" in text
+        assert "Click Ask AI " in text and "Click Ask AI (Ad-Hoc Cypher)" not in text

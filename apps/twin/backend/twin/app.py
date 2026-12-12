@@ -522,7 +522,7 @@ def create_app(
 
     @api.get("/api/v1/plant/observations")
     def planning_dates() -> list[dict]:
-        """The public exercise clock uses the same PPC dates as evidence filters."""
+        """Publish the exercise clock even before login. It includes no evidence or role data."""
         return [{"label": month, "at": ot_client.cutoff(month)[0]} for month in VALID_MONTH_LABELS]
 
     @api.get("/api/v1/plant/temporary-repairs", dependencies=live_check)
