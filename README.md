@@ -44,6 +44,26 @@ to a local file. The application withholds local model predictions and
 offline schedule graph links in live mode. It uses the local item dictionary
 only to describe items on visible purchase orders with matching equipment.
 
+### What happens if the team removes five jobs
+
+After the recorded sync, `POST /api/v1/cut-line/compare` with an empty
+JSON object compares the same $22 million preview three ways. Removing five
+discretionary exchanger requests frees 4,932 labor hours if the team holds
+the other jobs fixed. Refilling from the queue brings back 5,112 hours in
+11 other requests. The refilled plan costs $5,700 more and needs 180 more
+hours than the original. All three plans exceed six craft limits.
+
+The comparison also shows the mandatory floor and a choice that keeps
+0171 and brings 0016 into scope for review. It leaves all eight temporary
+repairs open. Check the actual request pairs against the board minutes.
+The board allocation and the planning estimate use different amounts.
+Neither their difference nor the daily margin counts as savings.
+
+These previews leave the exercise unchanged. A different intake, match
+or estimate can change the result. Only the current observation can use
+today's list. A financial approval and a comparable outcome would each
+need separate evidence.
+
 ## Running the demo with one command
 
 For complete step-by-step instructions across macOS, Windows PowerShell (WSL2), Cloudflare tunnels, access control, pre-demo checks, backups, and troubleshooting, open the [operator runbook (Markdown)](docs/runbook.md) or the standalone [interactive HTML runbook](docs/runbook.html) (also served at `/runbook.html`).

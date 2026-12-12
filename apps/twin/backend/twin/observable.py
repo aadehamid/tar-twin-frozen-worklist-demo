@@ -10,6 +10,7 @@ import httpx
 
 from twin.contracts import ConnectorEnvelope, UpstreamV2BundleLoader
 
+MONTH_PATTERN = r"^T-(?:[0-9]|1[012])$"
 VALID_MONTH_LABELS = tuple(f"T-{m}" for m in range(12, -1, -1))
 INTERNAL = {"Planner", "Operator", "Shift Supervisor", "Risk Analyst", "Auditor", "TAR Manager"}
 ROLES = INTERNAL | {"Contractor Reviewer"}

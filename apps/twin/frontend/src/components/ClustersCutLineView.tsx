@@ -1,3 +1,4 @@
+import { targetLabel } from "../cutLineTarget";
 import React, { useMemo, useState } from "react";
 import type { ClustersPayload, CutLineResult, CutLineRunRecord, ScopeItem } from "../types";
 
@@ -83,6 +84,10 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
     return [];
   }, [clusters, tab]);
 
+  const overloaded = cutLine?.craft_bottlenecks?.filter((craft) => craft.excess_hours > 0).length ?? 0;
+  const remainingSetups = [...new Map(
+    (cutLine?.broken_bundle_warnings ?? []).map((warning) => [warning.cluster_id, warning])
+  ).values()];
   const belowItems = useMemo(() => {
     if (!cutLine) return [];
     return cutLine.below_ids
@@ -106,9 +111,8 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
 
       {clusters && clusters.duplicate_pairs.length > 0 && (
         <div className="notice ok" style={{ marginBottom: "1rem" }}>
-          <strong>Recommended planning action:</strong> Found {clusters.duplicate_pairs.length} duplicate scope pairs representing{" "}
-          {clusters.duplicate_pairs.reduce((s, p) => s + p.overlap_hours, 0).toLocaleString()} overlapping hours ($
-          {clusters.duplicate_pairs.reduce((s, p) => s + p.overlap_cost_usd, 0).toLocaleString()}) across separate discipline teams. Review the <strong>Duplicates</strong> tab below with the submitting discipline leads and merge or screen out duplicates in IMPACT Web before DRB freeze to reclaim those hours.
+          <strong>Review {clusters.duplicate_pairs.length} possible overlaps.</strong>{" "}
+          Check each pair with the submitting teams. Keep the required work and its owner visible before combining requests in IMPACT Web.
         </div>
       )}
 
@@ -203,9 +207,12 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
             <div>
               <div className="metric-label">Cut line status</div>
               <div className={`metric-value ${cutLine.feasible ? "tone-ok" : "tone-danger"}`}>
-                {cutLine.feasible ? "Feasible" : "Infeasible"}
+                {budgetMode === "hours"
+                  ? cutLine.feasible ? "Within hours" : "Over hours"
+                  : cutLine.feasible ? "Within budget" : "Over budget"}
               </div>
               <div className="metric-note">
+                {overloaded > 0 && <strong className="tone-warn">{overloaded} crafts over capacity. </strong>}
                 {budgetMode === "hours"
                   ? cutLine.feasible
                     ? `${(cutLine.above_total_hours ?? cutLine.above_hours).toLocaleString()} total h (direct + bundled setup) vs ${hoursTarget.toLocaleString()} h cap`
@@ -221,7 +228,7 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
                 {cutLine.above_count} jobs
               </div>
               <div className="metric-note">
-                ${cutLine.above_cost_usd.toLocaleString()} · {cutLine.above_hours.toLocaleString()} hrs
+                ${cutLine.above_cost_usd.toLocaleString()} · {(cutLine.above_total_hours ?? cutLine.above_hours).toLocaleString()} total h
               </div>
             </div>
             <div>
@@ -234,12 +241,12 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
               </div>
             </div>
             <div>
-              <div className="metric-label">Shared setup saved</div>
-              <div className="metric-value tone-ok">
-                ${(cutLine.setup_cost_saved_usd ?? cutLine.shared_cost_saved_usd).toLocaleString()}
+              <div className="metric-label">Shared setup estimate</div>
+              <div className="metric-value">
+                ${(cutLine.shared_setup_cost_clustered_usd ?? 0).toLocaleString()}
               </div>
               <div className="metric-note">
-                {(cutLine.setup_hours_saved ?? 0).toLocaleString()} setup hrs reclaimed by bundling
+                {(cutLine.shared_setup_hours_clustered ?? 0).toLocaleString()} h counted once
               </div>
             </div>
           </div>
@@ -268,8 +275,8 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
                 <div className="mono tone-ok"><strong>{(cutLine.shared_setup_hours_clustered ?? 0).toLocaleString()} h</strong> · ${(cutLine.shared_setup_cost_clustered_usd ?? 0).toLocaleString()}</div>
               </div>
               <div>
-                <div style={{ color: "var(--ink-muted)", fontSize: "var(--text-xs)" }}>Double-counted setup removed</div>
-                <div className="mono tone-ok"><strong>-{(cutLine.setup_hours_saved ?? 0).toLocaleString()} h</strong> · -${(cutLine.setup_cost_saved_usd ?? 0).toLocaleString()}</div>
+                <div style={{ color: "var(--ink-muted)", fontSize: "var(--text-xs)" }}>Overstatement if charged per job</div>
+                <div className="mono"><strong>{(cutLine.setup_hours_saved ?? 0).toLocaleString()} h</strong> · ${(cutLine.setup_cost_saved_usd ?? 0).toLocaleString()}</div>
               </div>
             </div>
           </div>
@@ -388,11 +395,7 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
                         : `$${run.budget_usd.toLocaleString()}`}
                     </td>
                     <td className={run.feasible ? "tone-ok" : "tone-danger"}>
-                      {run.feasible
-                        ? "Feasible"
-                        : run.budget_mode === "hours"
-                          ? `Shortfall ${(run.shortfall_hours ?? 0).toLocaleString()} h`
-                          : `Shortfall $${run.shortfall_usd.toLocaleString()}`}
+                      {targetLabel(run)}
                     </td>
                     <td className="mono">
                       {run.above_count} / {run.below_count}
@@ -454,15 +457,15 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
             </div>
           )}
 
-          {(cutLine.broken_bundle_warnings?.length ?? 0) > 0 && (
-            <div className="notice warn" style={{ marginBottom: "0.65rem", fontSize: "var(--text-xs)" }}>
-              <strong>Broken-bundle savings loss ({cutLine.broken_bundle_warnings!.length}):</strong>
-              <ul style={{ margin: "0.3rem 0 0", paddingLeft: "1.1rem" }}>
-                {cutLine.broken_bundle_warnings!.slice(0, 5).map((w, i) => (
-                  <li key={`${w.request_id}-${w.cluster_id}-${i}`}>{w.message}</li>
+          {remainingSetups.length > 0 && (
+            <details className="notice warn" style={{ marginBottom: "0.65rem" }}>
+              <summary>{remainingSetups.length} shared setups still needed after exclusions</summary>
+              <ul>
+                {remainingSetups.map((w) => (
+                  <li key={w.cluster_id}>{w.cluster_name} · {w.remaining_above_count} remaining · {w.unrecovered_shared_hours.toLocaleString()} h</li>
                 ))}
               </ul>
-            </div>
+            </details>
           )}
 
           {(cutLine.critical_path_warnings?.length ?? 0) > 0 && (
@@ -687,7 +690,7 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
                 {(clusters?.confirmed_shared_cost_saved_usd ?? 0).toLocaleString()}) planner-confirmed.
               </span>
               <span style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)" }}>
-                Confirm or reject candidate shared setups below; confirmed savings roll up to 3.1 Pilot Measures.
+                A confirmation records which jobs share a setup. The planner still needs to estimate the effect of a change.
               </span>
             </div>
             <table className="data-table">

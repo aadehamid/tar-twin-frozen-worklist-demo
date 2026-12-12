@@ -11,7 +11,7 @@ import math
 import re
 from collections import defaultdict
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 # Craft billing rates ($/hr) matching data/scenario/work-requests.json craft_rates_usd_per_hr
 _DEFAULT_CRAFT_RATES: dict[str, int] = {
@@ -401,10 +401,29 @@ def evaluate_cut_line(
     lpo_usd_per_day: int = 1_979_059,
 ) -> dict[str, Any]:
     """Rank active scope by USD or man-hours with craft bottlenecks, set-based what-if toggles, and direct vs shared setup breakdown."""
+    rank = prepare_cut_line(
+        scope_items=scope_items, clusters_payload=clusters_payload, budget_usd=budget_usd, budget_mode=budget_mode,
+        hours_target=hours_target, equipment_adjacency=equipment_adjacency, envelopes=envelopes,
+        temporary_repairs=temporary_repairs, lpo_usd_per_day=lpo_usd_per_day,
+    )
+    return rank(force_include_ids, force_exclude_ids)
+
+
+def prepare_cut_line(
+    *,
+    scope_items: list[dict[str, Any]],
+    clusters_payload: dict[str, Any],
+    budget_usd: int,
+    budget_mode: str = "usd",
+    hours_target: int | None = None,
+    equipment_adjacency: dict[str, dict[str, list[dict[str, str]]]] | None = None,
+    envelopes: list[dict[str, Any]] | None = None,
+    temporary_repairs: list[dict[str, Any]] | None = None,
+    lpo_usd_per_day: int = 1_979_059,
+) -> Callable[..., dict[str, Any]]:
+    """Prepare a single ranking and its unmodified reference for one request."""
     mode = "hours" if budget_mode == "hours" else "usd"
     eff_hours_target = int(hours_target) if hours_target is not None else 45000
-    f_inc = set(force_include_ids or [])
-    f_exc = set(force_exclude_ids or [])
 
     active = [it for it in scope_items if in_scope(it)]
     by_id = {it["request_id"]: it for it in active}
@@ -446,6 +465,8 @@ def evaluate_cut_line(
         )
 
     ordered = sorted(active, key=_rank_key)
+    mandatory_items = [it for it in ordered if it.get("mandatory")]
+    discretionary_items = [it for it in ordered if not it.get("mandatory")]
 
     def _run_selection(inc_set: set[str], exc_set: set[str]) -> tuple[list[str], list[str], set[str], int, int, int, int, int, int, bool, int, list[str]]:
         above_ids: list[str] = []
@@ -458,9 +479,6 @@ def evaluate_cut_line(
         below_hours = 0
         above_unclustered = 0
         mand_warnings: list[str] = []
-
-        mandatory_items = [it for it in ordered if it.get("mandatory")]
-        discretionary_items = [it for it in ordered if not it.get("mandatory")]
 
         def _add_above(it: dict[str, Any]) -> None:
             nonlocal running_cost, running_direct_hours, running_total_hours, above_unclustered
@@ -547,277 +565,289 @@ def evaluate_cut_line(
         )
 
     base_res = _run_selection(set(), set())
-    if f_inc or f_exc:
-        sel = _run_selection(f_inc, f_exc)
-    else:
-        sel = base_res
 
-    (
-        above_ids,
-        below_ids,
-        paid_clusters,
-        running_cost,
-        mandatory_cost,
-        above_hours,
-        above_total_hours,
-        below_hours,
-        above_unclustered,
-        feasible,
-        shortfall,
-        mandatory_override_warnings,
-    ) = sel
-
-    above_set = set(above_ids)
-    below_cost = sum(direct_cost[rid] for rid in below_ids)
-    shared_saved = above_unclustered - running_cost
-    assert shared_saved >= 0
-
-    # Separable direct vs shared setup (scaffold, blinding, access) hours & cost
-    direct_hours_above = sum(direct_hours[rid] for rid in above_ids)
-    direct_cost_above_usd = sum(direct_cost[rid] for rid in above_ids)
-    shared_setup_hours_unclustered = sum(
-        sum(cluster_hours[cid] for cid in clusters_of_req.get(rid, []))
-        for rid in above_ids
-    )
-    shared_setup_hours_clustered = sum(cluster_hours[cid] for cid in paid_clusters)
-    setup_hours_saved = max(0, shared_setup_hours_unclustered - shared_setup_hours_clustered)
-
-    shared_setup_cost_unclustered_usd = sum(
-        sum(cluster_cost[cid] for cid in clusters_of_req.get(rid, []))
-        for rid in above_ids
-    )
-    shared_setup_cost_clustered_usd = sum(cluster_cost[cid] for cid in paid_clusters)
-    setup_cost_saved_usd = max(0, shared_setup_cost_unclustered_usd - shared_setup_cost_clustered_usd)
-
-    # Active count per cluster (for pro-rata bundled setup display)
-    active_in_cluster: dict[str, int] = defaultdict(int)
-    for rid in above_ids:
-        for cid in clusters_of_req.get(rid, []):
-            active_in_cluster[cid] += 1
-
-    # Craft bottleneck rollup across above-the-line direct work + active clustered shared setup (charged once per cluster)
-    craft_hours_above: dict[str, int] = defaultdict(int)
-    for rid in above_ids:
-        it = by_id[rid]
-        by_craft = it.get("estimate_hours_by_craft") or {}
-        if isinstance(by_craft, dict) and by_craft:
-            for craft, hrs in by_craft.items():
-                craft_hours_above[str(craft)] += int(hrs)
+    def evaluate(include=None, exclude=None, *, compact: bool = False) -> dict:
+        f_inc = set(include or ())
+        f_exc = set(exclude or ())
+        if f_inc or f_exc:
+            sel = _run_selection(f_inc, f_exc)
         else:
-            craft_hours_above["boilermaker"] += direct_hours[rid]
-    cluster_craft_map = {"scaffold": "scaffolder", "isolation": "pipefitter", "access": "crane_rigging"}
-    for cid in paid_clusters:
-        cl = cluster_by_id[cid]
-        craft_key = cluster_craft_map.get(str(cl.get("type", "")), "scaffolder")
-        craft_hours_above[craft_key] += int(cl["shared_hours"])
+            sel = base_res
 
-    craft_bottlenecks: list[dict[str, Any]] = []
-    for craft, hrs in sorted(craft_hours_above.items(), key=lambda kv: kv[1], reverse=True):
-        cap = CRAFT_CAPACITY_HOURS.get(craft, 5000)
-        util_pct = round((hrs / max(1, cap)) * 100.0, 1)
-        if util_pct >= 85.0:
-            craft_bottlenecks.append(
+        (
+            above_ids,
+            below_ids,
+            paid_clusters,
+            running_cost,
+            mandatory_cost,
+            above_hours,
+            above_total_hours,
+            below_hours,
+            above_unclustered,
+            feasible,
+            shortfall,
+            mandatory_override_warnings,
+        ) = sel
+
+        above_set = set(above_ids)
+        below_cost = sum(direct_cost[rid] for rid in below_ids)
+        shared_saved = above_unclustered - running_cost
+        assert shared_saved >= 0
+
+        # Separable direct vs shared setup (scaffold, blinding, access) hours & cost
+        direct_hours_above = sum(direct_hours[rid] for rid in above_ids)
+        direct_cost_above_usd = sum(direct_cost[rid] for rid in above_ids)
+        shared_setup_hours_unclustered = sum(
+            sum(cluster_hours[cid] for cid in clusters_of_req.get(rid, []))
+            for rid in above_ids
+        )
+        shared_setup_hours_clustered = sum(cluster_hours[cid] for cid in paid_clusters)
+        setup_hours_saved = max(0, shared_setup_hours_unclustered - shared_setup_hours_clustered)
+
+        shared_setup_cost_unclustered_usd = sum(
+            sum(cluster_cost[cid] for cid in clusters_of_req.get(rid, []))
+            for rid in above_ids
+        )
+        shared_setup_cost_clustered_usd = sum(cluster_cost[cid] for cid in paid_clusters)
+        setup_cost_saved_usd = max(0, shared_setup_cost_unclustered_usd - shared_setup_cost_clustered_usd)
+
+        # Active count per cluster (for pro-rata bundled setup display)
+        active_in_cluster: dict[str, int] = defaultdict(int)
+        for rid in above_ids:
+            for cid in clusters_of_req.get(rid, []):
+                active_in_cluster[cid] += 1
+
+        # Craft bottleneck rollup across above-the-line direct work + active clustered shared setup (charged once per cluster)
+        craft_hours_above: dict[str, int] = defaultdict(int)
+        for rid in above_ids:
+            it = by_id[rid]
+            by_craft = it.get("estimate_hours_by_craft") or {}
+            if isinstance(by_craft, dict) and by_craft:
+                for craft, hrs in by_craft.items():
+                    craft_hours_above[str(craft)] += int(hrs)
+            else:
+                craft_hours_above["boilermaker"] += direct_hours[rid]
+        cluster_craft_map = {"scaffold": "scaffolder", "isolation": "pipefitter", "access": "crane_rigging"}
+        for cid in paid_clusters:
+            cl = cluster_by_id[cid]
+            craft_key = cluster_craft_map.get(str(cl.get("type", "")), "scaffolder")
+            craft_hours_above[craft_key] += int(cl["shared_hours"])
+
+        summary = {
+            "feasible": feasible,
+            "above_count": len(above_ids),
+            "above_cost_usd": int(running_cost),
+            "above_total_hours": int(above_total_hours),
+            "direct_hours_above": int(direct_hours_above),
+            "shared_setup_hours_clustered": int(shared_setup_hours_clustered),
+            "shared_setup_cost_clustered_usd": int(shared_setup_cost_clustered_usd),
+            "craft_hours_above": dict(craft_hours_above),
+            "set_delta_hours": int(above_total_hours - base_res[6]),
+            "set_delta_cost_usd": int(running_cost - base_res[3]),
+            "active_clusters": sorted(paid_clusters),
+            "above_ids": above_ids,
+        }
+        if compact:
+            return summary
+
+        craft_bottlenecks: list[dict[str, Any]] = []
+        for craft, hrs in sorted(craft_hours_above.items(), key=lambda kv: kv[1], reverse=True):
+            cap = CRAFT_CAPACITY_HOURS.get(craft, 5000)
+            util_pct = round((hrs / max(1, cap)) * 100.0, 1)
+            if util_pct >= 85.0:
+                craft_bottlenecks.append(
+                    {
+                        "craft": craft,
+                        "hours_required": int(hrs),
+                        "capacity_hours": int(cap),
+                        "utilization_pct": util_pct,
+                        "excess_hours": max(0, int(hrs) - int(cap)),
+                        "severity": "over_capacity" if hrs > cap else "near_capacity",
+                    }
+                )
+        craft_bottlenecks.sort(key=lambda x: (-x["utilization_pct"], x["craft"]))
+
+        # Broken-bundle warnings for any excluded job whose cluster still remains active above the line
+        broken_bundle_warnings: list[dict[str, Any]] = []
+        for rid in below_ids:
+            if f_exc and rid not in f_exc:
+                continue
+            for cid in clusters_of_req.get(rid, []):
+                rem = active_in_cluster.get(cid, 0)
+                if rem > 0:
+                    cl = cluster_by_id[cid]
+                    broken_bundle_warnings.append(
+                        {
+                            "request_id": rid,
+                            "cluster_id": cid,
+                            "cluster_name": cl["name"],
+                            "cluster_type": cl["type"],
+                            "remaining_above_count": rem,
+                            "unrecovered_shared_hours": int(cl["shared_hours"]),
+                            "unrecovered_shared_cost_usd": int(cl["shared_cost_usd"]),
+                            "message": (
+                                f"Dropping {rid} does not save {cl['shared_hours']}h (${cl['shared_cost_usd']:,}) on {cid} ({cl['name']}) "
+                                f"because {rem} peer job(s) in that bundle stay above the cut line."
+                            ),
+                        }
+                    )
+            if not f_exc and len(broken_bundle_warnings) >= 12:
+                break
+
+        # Knock-on warnings when an excluded job sits on equipment connected to active above-line equipment or shared envelopes
+        knock_on_warnings: list[dict[str, Any]] = []
+        above_tags: set[str] = set()
+        for rid in above_ids:
+            it = by_id[rid]
+            t = it.get("resolved_tag") or (it.get("proposal") or {}).get("tag")
+            if t:
+                above_tags.add(str(t))
+
+        envs_by_tag: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for env in envelopes or []:
+            for t in env.get("equipment_tags", []):
+                envs_by_tag[str(t)].append(env)
+
+        check_below = [rid for rid in below_ids if (rid in f_exc if f_exc else True)][:15]
+        for rid in check_below:
+            it = by_id[rid]
+            tag = it.get("resolved_tag") or (it.get("proposal") or {}).get("tag")
+            if not tag:
+                continue
+            topo = (equipment_adjacency or {}).get(str(tag), {"upstream": [], "downstream": []})
+            neighbor_tags = sorted(
+                {nb["tag"] for nb in topo.get("upstream", []) + topo.get("downstream", []) if nb["tag"] in above_tags and nb["tag"] != tag}
+            )
+            shared_env_ids = sorted(
                 {
-                    "craft": craft,
-                    "hours_required": int(hrs),
-                    "capacity_hours": int(cap),
-                    "utilization_pct": util_pct,
-                    "excess_hours": max(0, int(hrs) - int(cap)),
-                    "severity": "over_capacity" if hrs > cap else "near_capacity",
+                    env["id"]
+                    for env in envs_by_tag.get(str(tag), [])
+                    if any(pt in above_tags and pt != tag for pt in env.get("equipment_tags", []))
                 }
             )
-    craft_bottlenecks.sort(key=lambda x: (-x["utilization_pct"], x["craft"]))
-
-    # Broken-bundle warnings for any excluded job whose cluster still remains active above the line
-    broken_bundle_warnings: list[dict[str, Any]] = []
-    for rid in below_ids:
-        if f_exc and rid not in f_exc:
-            continue
-        for cid in clusters_of_req.get(rid, []):
-            rem = active_in_cluster.get(cid, 0)
-            if rem > 0:
-                cl = cluster_by_id[cid]
-                broken_bundle_warnings.append(
+            if neighbor_tags or shared_env_ids:
+                parts = []
+                if neighbor_tags:
+                    parts.append(f"connected DEXPI equipment ({', '.join(neighbor_tags[:4])}) still has active TAR work")
+                if shared_env_ids:
+                    parts.append(f"shared isolation envelope {', '.join(shared_env_ids)} still requires full blinding")
+                knock_on_warnings.append(
                     {
                         "request_id": rid,
-                        "cluster_id": cid,
-                        "cluster_name": cl["name"],
-                        "cluster_type": cl["type"],
-                        "remaining_above_count": rem,
-                        "unrecovered_shared_hours": int(cl["shared_hours"]),
-                        "unrecovered_shared_cost_usd": int(cl["shared_cost_usd"]),
+                        "tag": str(tag),
+                        "connected_above_tags": neighbor_tags,
+                        "shared_envelope_ids": shared_env_ids,
+                        "message": f"Cutting {rid} on {tag}: " + "; ".join(parts) + ".",
+                    }
+                )
+
+        # Critical-path protection warnings (Enhancement #3: R-5101/R-5102 catalyst reload path + PPC LP LPO/day)
+        critical_path_warnings: list[dict[str, Any]] = []
+        for rid in below_ids:
+            it = by_id[rid]
+            if it.get("critical_path"):
+                tag = it.get("resolved_tag") or (it.get("proposal") or {}).get("tag") or "Unit 5A"
+                critical_path_warnings.append(
+                    {
+                        "request_id": rid,
+                        "tag": str(tag),
+                        "title": it.get("title", ""),
+                        "lpo_usd_per_day": int(lpo_usd_per_day),
                         "message": (
-                            f"Dropping {rid} does not save {cl['shared_hours']}h (${cl['shared_cost_usd']:,}) on {cid} ({cl['name']}) "
-                            f"because {rem} peer job(s) in that bundle stay above the cut line."
+                            f"Deferring critical-path scope {rid} ({it.get('title', '')}) on {tag} threatens the "
+                            f"R-5101/R-5102 catalyst reload window; each day of slip exposes ${int(lpo_usd_per_day):,}/day "
+                            "in PPC LP lost profit opportunity."
                         ),
                     }
                 )
-        if not f_exc and len(broken_bundle_warnings) >= 12:
-            break
 
-    # Knock-on warnings when an excluded job sits on equipment connected to active above-line equipment or shared envelopes
-    knock_on_warnings: list[dict[str, Any]] = []
-    above_tags: set[str] = set()
-    for rid in above_ids:
-        it = by_id[rid]
-        t = it.get("resolved_tag") or (it.get("proposal") or {}).get("tag")
-        if t:
-            above_tags.add(str(t))
+        # 2025 Phase 7 Lookback temporary repair expiry lock warnings (Enhancement #5)
+        lookback_expiry_warnings: list[dict[str, Any]] = []
+        for tr in temporary_repairs or []:
+            rid = tr.get("request_id")
+            if tr.get("status", "").startswith("open") and rid not in above_ids:
+                lookback_expiry_warnings.append({
+                    "request_id": rid, "tag": tr["tag"], "temp_repair_id": tr["repair_id"],
+                    "repair_type": tr["repair_type"], "expiry": tr["expiry_target"],
+                    "message": f"{rid} is outside this selection. Confirm which request will carry {tr['repair_id']}.",
+                })
 
-    envs_by_tag: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for env in envelopes or []:
-        for t in env.get("equipment_tags", []):
-            envs_by_tag[str(t)].append(env)
-
-    check_below = [rid for rid in below_ids if (rid in f_exc if f_exc else True)][:15]
-    for rid in check_below:
-        it = by_id[rid]
-        tag = it.get("resolved_tag") or (it.get("proposal") or {}).get("tag")
-        if not tag:
-            continue
-        topo = (equipment_adjacency or {}).get(str(tag), {"upstream": [], "downstream": []})
-        neighbor_tags = sorted(
-            {nb["tag"] for nb in topo.get("upstream", []) + topo.get("downstream", []) if nb["tag"] in above_tags and nb["tag"] != tag}
-        )
-        shared_env_ids = sorted(
-            {
-                env["id"]
-                for env in envs_by_tag.get(str(tag), [])
-                if any(pt in above_tags and pt != tag for pt in env.get("equipment_tags", []))
-            }
-        )
-        if neighbor_tags or shared_env_ids:
-            parts = []
-            if neighbor_tags:
-                parts.append(f"connected DEXPI equipment ({', '.join(neighbor_tags[:4])}) still has active TAR work")
-            if shared_env_ids:
-                parts.append(f"shared isolation envelope {', '.join(shared_env_ids)} still requires full blinding")
-            knock_on_warnings.append(
-                {
-                    "request_id": rid,
-                    "tag": str(tag),
-                    "connected_above_tags": neighbor_tags,
-                    "shared_envelope_ids": shared_env_ids,
-                    "message": f"Cutting {rid} on {tag}: " + "; ".join(parts) + ".",
-                }
+        # Per-item direct vs shared setup breakdown (ordered by cut-line rank)
+        item_breakdowns: list[dict[str, Any]] = []
+        for it in ordered:
+            rid = it["request_id"]
+            cids = clusters_of_req.get(rid, [])
+            is_above = rid in above_set
+            setup_uncl_h = sum(cluster_hours[cid] for cid in cids)
+            setup_uncl_c = sum(cluster_cost[cid] for cid in cids)
+            setup_bund_h = (
+                round(sum(cluster_hours[cid] / max(1, active_in_cluster[cid]) for cid in cids), 1)
+                if is_above and cids
+                else 0.0
             )
-
-    # Critical-path protection warnings (Enhancement #3: R-5101/R-5102 catalyst reload path + PPC LP LPO/day)
-    critical_path_warnings: list[dict[str, Any]] = []
-    for rid in below_ids:
-        it = by_id[rid]
-        if it.get("critical_path"):
-            tag = it.get("resolved_tag") or (it.get("proposal") or {}).get("tag") or "Unit 5A"
-            critical_path_warnings.append(
+            setup_bund_c = (
+                int(round(sum(cluster_cost[cid] / max(1, active_in_cluster[cid]) for cid in cids)))
+                if is_above and cids
+                else 0
+            )
+            item_breakdowns.append(
                 {
                     "request_id": rid,
-                    "tag": str(tag),
                     "title": it.get("title", ""),
-                    "lpo_usd_per_day": int(lpo_usd_per_day),
-                    "message": (
-                        f"Deferring critical-path scope {rid} ({it.get('title', '')}) on {tag} threatens the "
-                        f"R-5101/R-5102 catalyst reload window; each day of slip exposes ${int(lpo_usd_per_day):,}/day "
-                        "in PPC LP lost profit opportunity."
-                    ),
+                    "resolved_tag": it.get("resolved_tag") or (it.get("proposal") or {}).get("tag"),
+                    "source_group": it.get("source_group", ""),
+                    "mandatory": bool(it.get("mandatory")),
+                    "requires_downtime": bool(it.get("requires_downtime", True)),
+                    "ript_score": int(it.get("ript_score", 0)),
+                    "damage_mechanism": it.get("damage_mechanism", ""),
+                    "rbi_tier": it.get("rbi_tier", "medium"),
+                    "nii_candidate": bool(it.get("nii_candidate", False)),
+                    "critical_path": bool(it.get("critical_path", False)),
+                    "ifc_gate_status": it.get("ifc_gate_status", "n/a"),
+                    "lookback_temp_repair_id": it.get("lookback_temp_repair_id"),
+                    "prior_tar_2025_hours": int(it.get("prior_tar_2025_hours") or 0),
+                    "direct_hours": direct_hours[rid],
+                    "shared_setup_hours_unclustered": setup_uncl_h,
+                    "shared_setup_hours_bundled": setup_bund_h,
+                    "direct_cost_usd": direct_cost[rid],
+                    "shared_setup_cost_unclustered_usd": setup_uncl_c,
+                    "shared_setup_cost_bundled_usd": setup_bund_c,
+                    "cluster_ids": cids,
+                    "above_line": is_above,
+                    "forced": "exclude" if rid in f_exc else ("include" if rid in f_inc else None),
                 }
             )
 
-    # 2025 Phase 7 Lookback temporary repair expiry lock warnings (Enhancement #5)
-    lookback_expiry_warnings: list[dict[str, Any]] = []
-    for tr in temporary_repairs or []:
-        rid = tr.get("request_id")
-        if tr.get("status", "").startswith("open") and rid not in above_ids:
-            lookback_expiry_warnings.append({
-                "request_id": rid, "tag": tr["tag"], "temp_repair_id": tr["repair_id"],
-                "repair_type": tr["repair_type"], "expiry": tr["expiry_target"],
-                "message": f"{rid} is outside this selection. Confirm which request will carry {tr['repair_id']}.",
-            })
+        return {
+            **summary,
+            "budget_usd": int(budget_usd),
+            "budget_mode": mode,
+            "hours_target": eff_hours_target,
+            "shortfall_usd": int(shortfall) if mode == "usd" else 0,
+            "shortfall_hours": int(shortfall) if mode == "hours" else 0,
+            "mandatory_cost_usd": int(mandatory_cost),
+            "below_count": len(below_ids),
+            "above_unclustered_cost_usd": int(above_unclustered),
+            "shared_cost_saved_usd": int(shared_saved),
+            "below_cost_usd": int(below_cost),
+            "above_hours": int(above_hours),
+            "below_hours": int(below_hours),
+            "shared_setup_hours_unclustered": int(shared_setup_hours_unclustered),
+            "setup_hours_saved": int(setup_hours_saved),
+            "direct_cost_above_usd": int(direct_cost_above_usd),
+            "shared_setup_cost_unclustered_usd": int(shared_setup_cost_unclustered_usd),
+            "setup_cost_saved_usd": int(setup_cost_saved_usd),
+            "craft_caps_hours": dict(CRAFT_CAPACITY_HOURS),
+            "craft_bottlenecks": craft_bottlenecks,
+            "force_include_ids": sorted(f_inc),
+            "force_exclude_ids": sorted(f_exc),
+            "broken_bundle_warnings": broken_bundle_warnings,
+            "knock_on_warnings": knock_on_warnings,
+            "critical_path_warnings": critical_path_warnings,
+            "lookback_expiry_warnings": lookback_expiry_warnings,
+            "mandatory_override_warnings": mandatory_override_warnings,
+            "item_breakdowns": item_breakdowns,
+            "below_ids": below_ids,
+        }
 
-    # Per-item direct vs shared setup breakdown (ordered by cut-line rank)
-    item_breakdowns: list[dict[str, Any]] = []
-    for it in ordered:
-        rid = it["request_id"]
-        cids = clusters_of_req.get(rid, [])
-        is_above = rid in above_set
-        setup_uncl_h = sum(cluster_hours[cid] for cid in cids)
-        setup_uncl_c = sum(cluster_cost[cid] for cid in cids)
-        setup_bund_h = (
-            round(sum(cluster_hours[cid] / max(1, active_in_cluster[cid]) for cid in cids), 1)
-            if is_above and cids
-            else 0.0
-        )
-        setup_bund_c = (
-            int(round(sum(cluster_cost[cid] / max(1, active_in_cluster[cid]) for cid in cids)))
-            if is_above and cids
-            else 0
-        )
-        item_breakdowns.append(
-            {
-                "request_id": rid,
-                "title": it.get("title", ""),
-                "resolved_tag": it.get("resolved_tag") or (it.get("proposal") or {}).get("tag"),
-                "source_group": it.get("source_group", ""),
-                "mandatory": bool(it.get("mandatory")),
-                "requires_downtime": bool(it.get("requires_downtime", True)),
-                "ript_score": int(it.get("ript_score", 0)),
-                "damage_mechanism": it.get("damage_mechanism", ""),
-                "rbi_tier": it.get("rbi_tier", "medium"),
-                "nii_candidate": bool(it.get("nii_candidate", False)),
-                "critical_path": bool(it.get("critical_path", False)),
-                "ifc_gate_status": it.get("ifc_gate_status", "n/a"),
-                "lookback_temp_repair_id": it.get("lookback_temp_repair_id"),
-                "prior_tar_2025_hours": int(it.get("prior_tar_2025_hours") or 0),
-                "direct_hours": direct_hours[rid],
-                "shared_setup_hours_unclustered": setup_uncl_h,
-                "shared_setup_hours_bundled": setup_bund_h,
-                "direct_cost_usd": direct_cost[rid],
-                "shared_setup_cost_unclustered_usd": setup_uncl_c,
-                "shared_setup_cost_bundled_usd": setup_bund_c,
-                "cluster_ids": cids,
-                "above_line": is_above,
-                "forced": "exclude" if rid in f_exc else ("include" if rid in f_inc else None),
-            }
-        )
-
-    return {
-        "budget_usd": int(budget_usd),
-        "budget_mode": mode,
-        "hours_target": eff_hours_target,
-        "feasible": feasible,
-        "shortfall_usd": int(shortfall) if mode == "usd" else 0,
-        "shortfall_hours": int(shortfall) if mode == "hours" else 0,
-        "mandatory_cost_usd": int(mandatory_cost),
-        "above_count": len(above_ids),
-        "below_count": len(below_ids),
-        "above_cost_usd": int(running_cost),
-        "above_unclustered_cost_usd": int(above_unclustered),
-        "shared_cost_saved_usd": int(shared_saved),
-        "below_cost_usd": int(below_cost),
-        "above_hours": int(above_hours),
-        "above_total_hours": int(above_total_hours),
-        "below_hours": int(below_hours),
-        "direct_hours_above": int(direct_hours_above),
-        "shared_setup_hours_unclustered": int(shared_setup_hours_unclustered),
-        "shared_setup_hours_clustered": int(shared_setup_hours_clustered),
-        "setup_hours_saved": int(setup_hours_saved),
-        "direct_cost_above_usd": int(direct_cost_above_usd),
-        "shared_setup_cost_unclustered_usd": int(shared_setup_cost_unclustered_usd),
-        "shared_setup_cost_clustered_usd": int(shared_setup_cost_clustered_usd),
-        "setup_cost_saved_usd": int(setup_cost_saved_usd),
-        "craft_hours_above": dict(craft_hours_above),
-        "craft_caps_hours": dict(CRAFT_CAPACITY_HOURS),
-        "craft_bottlenecks": craft_bottlenecks,
-        "force_include_ids": sorted(f_inc),
-        "force_exclude_ids": sorted(f_exc),
-        "set_delta_hours": int(above_total_hours - base_res[6]),
-        "set_delta_cost_usd": int(running_cost - base_res[3]),
-        "broken_bundle_warnings": broken_bundle_warnings,
-        "knock_on_warnings": knock_on_warnings,
-        "critical_path_warnings": critical_path_warnings,
-        "lookback_expiry_warnings": lookback_expiry_warnings,
-        "mandatory_override_warnings": mandatory_override_warnings,
-        "item_breakdowns": item_breakdowns,
-        "active_clusters": sorted(paid_clusters),
-        "above_ids": above_ids,
-        "below_ids": below_ids,
-    }
+    return evaluate

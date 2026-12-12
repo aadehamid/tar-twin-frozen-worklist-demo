@@ -1,3 +1,4 @@
+import { targetLabel } from "../cutLineTarget";
 import React from "react";
 import type { DebriefReport } from "../types";
 
@@ -182,7 +183,7 @@ export const DebriefView: React.FC<DebriefViewProps> = ({ debrief, onRefresh }) 
                 <tr>
                   <th>Option name</th>
                   <th>Budget</th>
-                  <th>Feasible</th>
+                  <th>Target check</th>
                   <th>Above line</th>
                   <th>DRB accepted</th>
                   <th>Accepted from below</th>
@@ -198,11 +199,7 @@ export const DebriefView: React.FC<DebriefViewProps> = ({ debrief, onRefresh }) 
                         : fmtUsd(run.budget_usd)}
                     </td>
                     <td className={run.feasible ? "tone-ok" : "tone-danger"}>
-                      {run.feasible
-                        ? "Feasible"
-                        : run.budget_mode === "hours"
-                          ? `Shortfall ${(run.shortfall_hours ?? 0).toLocaleString()} h`
-                          : `Shortfall ${fmtUsd(run.shortfall_usd)}`}
+                      {targetLabel(run, fmtUsd)}
                     </td>
                     <td className="mono">{run.above_count}</td>
                     <td className="mono">{run.drb_accepted_total}</td>

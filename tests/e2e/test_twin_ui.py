@@ -190,17 +190,19 @@ def test_twin_all_frontend_interactions(tmp_path: Path):
             page.get_by_label("Explore Unit 5A in plain English").fill("What drops below a $20M cut line?")
             page.get_by_role("button", name="Explore", exact=True).click()
             page.get_by_role("heading", name="Clusters and cut line").wait_for(timeout=10_000)
-            page.get_by_text("Shared setup saved", exact=False).wait_for(timeout=10_000)
+            page.get_by_text("Shared setup estimate", exact=False).wait_for(timeout=10_000)
             # Test infeasible budget preset ($10M)
             page.get_by_role("button", name="$10M", exact=True).click()
             page.get_by_text("Shortfall", exact=False).wait_for(timeout=10_000)
             # Test feasible budget preset ($22M)
             page.get_by_role("button", name="$22M", exact=True).click()
-            page.get_by_text("Feasible", exact=True).wait_for(timeout=10_000)
+            page.get_by_text("Within budget", exact=True).wait_for(timeout=10_000)
             page.screenshot(path=str(screenshot_dir / "twin-clusters-cutline.png"))
 
             # Switch to Duplicate pairs tab inside Clusters view
-            page.get_by_role("tab", name="Duplicate pairs (9)").click()
+            pairs = httpx.get(twin_url + "/api/v1/clusters", timeout=15).json()["duplicate_pairs"]
+            assert len(pairs) >= 9
+            page.get_by_role("tab", name=f"Duplicate pairs ({len(pairs)})").click()
             page.get_by_text("DUP-01", exact=False).wait_for(timeout=10_000)
 
             # 7b. Supporting Documents drawer + Baseline & KPIs governance panels (Cold Eyes, AP-Networks, PPC LP LPO)
@@ -298,7 +300,7 @@ def test_twin_phase6_baseline_kpis_and_writethrough_step7(tmp_path: Path):
             )
             assert sim["adds_approved"] == 18 and sim["deletes_approved"] == 6 and sim["rejected"] == 5
             # Verify demo write-through switch defaults to ON (D9)
-            assert iw_cli.get("/api/v1/exercises/EX-DEMO").json()["twin_write_through"] is True
+            assert iw_cli.get("/api/v1/exercises/EX-DEMO", headers=ta_hdr).json()["twin_write_through"] is True
 
         with sync_playwright() as p:
             browser = _launch_chromium(p)

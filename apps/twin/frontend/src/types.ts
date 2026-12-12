@@ -849,7 +849,7 @@ export interface KpisSummary {
   baseline_item_count: number;
   growth_hours: number;
   growth_cost_usd: number;
-  growth_pct_of_baseline: number;
+  growth_pct_of_baseline: number | null;
   mandatory_growth_hours: number;
   discretionary_growth_hours: number;
   adds_approved: number;
@@ -872,10 +872,11 @@ export interface KpisSummary {
   duplicate_hours_flagged: number;
   duplicate_pair_count: number;
   scope_growth_benchmark?: {
-    growth_pct: number;
+    growth_pct: number | null;
     ap_networks_avg_pct: number;
     top_quartile_pct: number;
-    quartile_band: "top_quartile" | "within_industry_avg" | "above_industry_avg" | string;
+    quartile_band: string | null;
+    comparison_status: "requires_freeze" | "no_comparable_period";
     ppc_lp_lpo_usd_per_day: number;
     workshop_default_lpo_usd_per_day: number;
     planned_duration_days: number;
@@ -1663,8 +1664,13 @@ export interface LifecycleLedgersResponse {
     nii_eligible_as_of: boolean;
     rbws_recommendation: string;
   }[];
+  margin_usd_per_day: number | null;
   value_claims: {
     claim_id: string;
+    stage: string;
+    source_id: string;
+    approved_usd: number | null;
+    realized_usd: number | null;
     valuation_basis: string;
     review_status: string;
     provenance: string;

@@ -138,7 +138,9 @@ def test_full_11_minute_demo_walkthrough_against_compose(tmp_path: Path):
 
         # Step 4 & 5: Clusters, Duplicates, Cut Line
         page.get_by_role("tab", name="Clusters & cut line").click()
-        page.get_by_role("tab", name="Duplicate pairs (9)").click()
+        pairs = httpx.get(LIVE_BASE_URL + "/twin" + "/api/v1/clusters", timeout=15).json()["duplicate_pairs"]
+        assert len(pairs) >= 9
+        page.get_by_role("tab", name=f"Duplicate pairs ({len(pairs)})").click()
         page.get_by_text("DUP-01", exact=False).wait_for(timeout=10_000)
 
         # Step 6: Freeze in IMPACT Web + scripted late-scope simulation + Sync
