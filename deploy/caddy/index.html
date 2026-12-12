@@ -23,1580 +23,435 @@
         font-display: swap;
       }
 
+      @font-face {
+        font-family: "JetBrains Mono";
+        src: url("/assets/fonts/jetbrains-mono-var.woff2") format("woff2");
+        font-display: swap;
+      }
       :root {
+        color-scheme: dark;
         --bg: #18191b;
         --surface: #222427;
-        --surface-hi: #2b2e33;
-        --surface-deep: #121316;
-        --surface-card: #141518;
-        --surface-hover: #272a2f;
-        --stage-f1: #1e2024;
-        --stage-f2: #292c32;
-        --stage-card-bg: #141518;
-        --border-line: #d5d8dd;
         --ink: #eff0f1;
         --muted: #b4b7be;
+        --rule: #393d42;
         --accent: #ff4a1f;
-        --accent-hover: #e33e16;
         --accent-ink: #18191b;
-        --field-1: #eff0f1;
-        --field-1-ink: #18191b;
-        --field-1-muted: #43474f;
-        --field-2: #d8dce0;
-        --ui-code: #38bdf8;
-        --ui-amber: #f59e0b;
-        --ui-ok: #34d399;
-        --ui-danger: #f87171;
-
-        --font-sans: "Hanken Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-
-        /* Strict 6-step scale across the entire page */
-        --sz-small: 14px;
-        --sz-body: 17px;
-        --sz-lead: 23px;
-        --sz-head: 48px;
-        --sz-hero: 66px;
-        --sz-stat: 136px;
-
-        --radius: 4px;
-        --gutter: 48px;
-        --maxw: 1344px;
-        --ease: cubic-bezier(0.22, 1, 0.36, 1);
+        --spot: #ff734e;
+        --warning: #ffb441;
+        --mono: "JetBrains Mono", monospace;
       }
-
       :root[data-theme="light"] {
-        --bg: #eff0f1;
+        color-scheme: light;
+        --bg: #f4f5f6;
         --surface: #ffffff;
-        --surface-hi: #e5e8ee;
-        --surface-deep: #dfe3ea;
-        --surface-card: #f7f8fa;
-        --surface-hover: #eef1f6;
-        --stage-f1: #e4e8ee;
-        --stage-f2: #ebeef3;
-        --stage-card-bg: #ffffff;
-        --border-line: #cfd4dd;
         --ink: #18191b;
         --muted: #454a54;
+        --rule: #c5cbd1;
         --accent: #c22e0c;
-        --accent-hover: #a62508;
         --accent-ink: #ffffff;
-        --field-1: #ffffff;
-        --field-1-ink: #18191b;
-        --field-1-muted: #454a54;
-        --field-2: #f4f6f9;
-        --ui-code: #0369a1;
-        --ui-amber: #b45309;
-        --ui-ok: #047857;
-        --ui-danger: #b91c1c;
+        --spot: #b83010;
+        --warning: #914508;
       }
-
-      :root[data-theme="light"] .site-header {
-        background: rgba(255, 255, 255, 0.94);
-        border-bottom: 1px solid #d4d8e0;
-      }
-
-      :root[data-theme="light"] .hero-fragment,
-      :root[data-theme="light"] .stage-card,
-      :root[data-theme="light"] .shot-stage,
-      :root[data-theme="light"] .slider-control,
-      :root[data-theme="light"] .btn-ghost {
-        border: 1px solid #d4d8e0;
-      }
-
-      :root[data-theme="light"] .end-row {
-        border-color: #d4d8e0;
-      }
-
-      .theme-toggle {
-        background: transparent;
-        color: var(--ink);
-        border: 1px solid rgba(128, 134, 146, 0.45);
-        border-radius: var(--radius);
-        padding: 7px 12px;
-        font-size: var(--sz-small);
-        font-weight: 500;
-        line-height: 1.2;
-      }
-
-      .theme-toggle:hover {
-        border-color: var(--accent);
-      }
-
-      *, *::before, *::after {
-        box-sizing: border-box;
-      }
-
-      html {
-        background: var(--bg);
-        color: var(--ink);
-        font-family: var(--font-sans);
-        -webkit-font-smoothing: antialiased;
-        scroll-behavior: smooth;
-      }
-
+      * { box-sizing: border-box; min-width: 0; }
+      body, h1, h2, p, dl, dd, figure { margin: 0; }
       body {
-        margin: 0;
+        border-top: 3px solid var(--accent);
+        font: 17px/1.5 "Hanken Grotesk", system-ui, sans-serif;
+        color: var(--ink);
         background: var(--bg);
-        color: var(--ink);
-        font-size: var(--sz-body);
-        line-height: 1.5;
-        overflow-x: hidden;
+        overflow-wrap: anywhere;
       }
-
-      a {
-        color: inherit;
-      }
-
-      button {
-        font-family: inherit;
-        cursor: pointer;
-      }
-
-      :focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: 2px;
-      }
-
-      .wrap {
-        width: 100%;
-        max-width: var(--maxw);
-        margin: 0 auto;
-        padding-inline: var(--gutter);
-      }
-
-      /* Top safety-orange bar and quiet navigation */
-      .site-header {
-        background: var(--bg);
-        border-top: 5px solid var(--accent);
-      }
-
-      .nav-bar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 1.25rem;
-        padding-block: 1.15rem;
-        flex-wrap: wrap;
-      }
-
-      .brand {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.6rem;
-        text-decoration: none;
-        font-size: var(--sz-body);
-        font-weight: 600;
-        letter-spacing: -0.02em;
-        color: var(--ink);
-      }
-
-      .nav-links {
-        display: flex;
-        align-items: center;
-        gap: 1.5rem;
-        flex-wrap: wrap;
-        font-size: var(--sz-small);
-      }
-
-      .nav-links a {
-        text-decoration: none;
-        color: var(--muted);
-        font-weight: 500;
-        transition: color 160ms var(--ease);
-      }
-
-      .nav-links a:hover {
-        color: var(--ink);
-      }
-
-      .nav-links a.nav-cta {
-        color: var(--accent-ink);
-        background: var(--accent);
-        padding: 0.45rem 0.9rem;
-        border-radius: var(--radius);
-        font-weight: 600;
-        transition: background-color 160ms var(--ease), transform 160ms var(--ease);
-      }
-
-      .nav-links a.nav-cta:hover {
-        background: var(--accent-hover);
-      }
-
-      /* Shared primary & secondary action controls */
-      .btn-primary {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 0.5rem;
-        padding: 0.85rem 1.4rem;
-        background: var(--accent);
-        color: var(--accent-ink);
-        font-size: var(--sz-body);
-        font-weight: 600;
-        border: none;
-        border-radius: var(--radius);
-        text-decoration: none;
-        transition: background-color 160ms var(--ease), transform 160ms var(--ease);
-      }
-
-      .btn-primary:hover {
-        background: var(--accent-hover);
-        transform: translateY(-1px);
-      }
-
-      .btn-ghost {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 0.45rem;
-        padding: 0.85rem 1.25rem;
-        background: var(--surface);
-        color: var(--ink);
-        font-size: var(--sz-body);
-        font-weight: 500;
-        border: none;
-        border-radius: var(--radius);
-        text-decoration: none;
-        transition: background-color 160ms var(--ease), transform 160ms var(--ease);
-      }
-
-      .btn-ghost:hover {
-        background: var(--surface-hi);
-        transform: translateY(-1px);
-      }
-
-      /* HERO: The product performs */
-      .hero {
-        padding-block: clamp(2.5rem, 6vw, 4.75rem) clamp(3.25rem, 7vw, 5.5rem);
-      }
-
-      .hero-grid {
-        display: grid;
-        grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-        gap: clamp(2rem, 4.5vw, 4.5rem);
-        align-items: start;
-      }
-
-      .hero h1 {
-        margin: 0 0 1.25rem;
-        font-size: var(--sz-hero);
-        font-weight: 500;
-        line-height: 0.96;
-        letter-spacing: -0.045em;
-        max-width: 12ch;
-      }
-
-      .hero-lead {
-        margin: 0 0 1.85rem;
-        font-size: var(--sz-body);
-        line-height: 1.5;
-        color: var(--ink);
-        max-width: 44ch;
-      }
-
-      .hero-actions {
-        display: flex;
-        align-items: center;
-        gap: 0.85rem;
-        flex-wrap: wrap;
-        margin-bottom: 1.6rem;
-      }
-
-      .hero-meta {
-        margin: 0;
-        font-size: var(--sz-small);
-        color: var(--muted);
-        max-width: 44ch;
-      }
-
-      /* Live cropped Twin fragment in Hero (marked data-ui) */
-      .hero-fragment {
-        background: var(--surface);
-        border-radius: var(--radius);
-        overflow: hidden;
-      }
-
-      .frag-bar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 0.75rem;
-        padding: 0.85rem 1.05rem;
-        background: var(--surface-deep);
-        flex-wrap: wrap;
-      }
-
-      .frag-title {
-        font-size: var(--sz-body);
-        font-weight: 600;
-        color: var(--ink);
-      }
-
-      .frag-switch {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.45rem;
-        background: var(--surface);
-        border: none;
-        color: var(--ink);
-        border-radius: var(--radius);
-        padding: 0.35rem 0.75rem;
-        font-size: var(--sz-small);
-        font-weight: 500;
-        transition: background-color 150ms var(--ease);
-      }
-
-      .frag-switch:hover {
-        background: var(--surface-hi);
-      }
-
-      .frag-dot {
-        width: 8px;
-        height: 8px;
-        border-radius: 999px;
-        background: var(--ui-ok);
-        flex-shrink: 0;
-      }
-
-      .frag-switch[aria-pressed="false"] .frag-dot {
-        background: var(--ui-amber);
-      }
-
-      .frag-list {
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-        background: var(--surface-deep);
-        padding: 2px 0;
-      }
-
-      .frag-row {
-        display: grid;
-        grid-template-columns: minmax(0, 1.25fr) auto minmax(0, 1fr);
-        align-items: center;
-        gap: 0.75rem;
-        width: 100%;
-        text-align: left;
-        padding: 0.85rem 1.05rem;
-        background: var(--surface);
-        color: var(--ink);
-        border: none;
-        transition: background-color 140ms var(--ease);
-      }
-
-      .frag-row:hover {
-        background: var(--surface-hover);
-      }
-
-      .frag-row[aria-selected="true"] {
-        background: var(--surface-hi);
-      }
-
-      .frag-raw {
-        font-size: var(--sz-body);
-        color: var(--ink);
-        display: block;
-      }
-
-      .frag-req {
-        font-size: var(--sz-small);
-        font-variant-numeric: tabular-nums;
-        color: var(--muted);
-        display: block;
-        margin-bottom: 0.15rem;
-      }
-
-      .frag-arrow {
-        color: var(--muted);
-        font-size: var(--sz-small);
-      }
-
-      .frag-res {
-        font-size: var(--sz-small);
-        font-variant-numeric: tabular-nums;
-        font-weight: 600;
-        justify-self: end;
-      }
-
-      .frag-res.ok { color: var(--ui-ok); }
-      .frag-res.warn { color: var(--ui-amber); }
-      .frag-res.code { color: var(--ui-code); }
-
-      .frag-detail {
-        padding: 1.05rem;
-        background: var(--surface-card);
-        font-size: var(--sz-body);
-        line-height: 1.5;
-        color: var(--ink);
-      }
-
-      .frag-detail-head {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 0.75rem;
-        margin-bottom: 0.45rem;
-        flex-wrap: wrap;
-      }
-
-      .frag-tag {
-        font-size: var(--sz-body);
-        font-variant-numeric: tabular-nums;
-        font-weight: 600;
-        color: var(--accent);
-      }
-
-      .frag-badge {
-        font-size: var(--sz-small);
-        font-variant-numeric: tabular-nums;
+      p { color: var(--muted); max-width: 62ch; }
+      p + p { margin-top: .85em; }
+      strong { color: var(--ink); }
+      button, a { color: inherit; text-decoration: none; }
+      button, input { font: inherit; cursor: pointer; }
+      button { border: 0; padding: 0; background: transparent; }
+      a:hover, button:hover, .text-link { color: var(--spot); }
+      :focus-visible { outline: 3px solid var(--spot); outline-offset: 4px; }
+      .skip { position: absolute; top: -6em; padding: 10px; background: var(--surface); }
+      .skip:focus { top: 8px; left: 10px; }
+      .wrap { margin-inline: auto; width: min(1320px, 91%); }
+      .row, nav, .brand, .actions, .tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
+      .row { justify-content: space-between; }
+      .brand, nav, .actions, .tabs { font-weight: 600; }
+      header { border-bottom: 1px solid var(--rule); }
+      .brand { letter-spacing: -.025em; gap: .5rem; }
+      nav, footer, .tabs { font-size: 15px; }
+      nav { color: var(--muted); gap: 1.6rem; }
+      nav a, nav button, .brand, .tabs button, footer a { display: inline-flex; align-items: center; min-height: 44px; }
+      header .row, footer .row { padding-block: 12px; }
+      .theme-toggle { border-left: 1px solid var(--rule); padding-left: 1.5rem; }
+      .pair { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 5vw; }
+      .opening { align-items: center; padding-block: clamp(42px, 4.5vw, 80px); }
+      .eyebrow, .frag-req, .map-id, dt, .route-label, .endpoints {
+        font: 500 13px/1.5 var(--mono);
         color: var(--muted);
       }
-
-      .frag-note {
-        margin: 0.75rem 0 0;
-        padding: 0.65rem 0.8rem;
-        background: var(--surface);
-        border-radius: var(--radius);
-        font-size: var(--sz-small);
-        color: var(--ink);
-      }
-
-      /* SECTION 1: Intro (Cool Light Grey alternating field) */
-      .sec-light {
-        background: var(--field-1);
-        color: var(--field-1-ink);
-        padding-block: clamp(4.5rem, 9vw, 7.5rem);
-      }
-
-      .sec-dark {
-        background: var(--bg);
-        color: var(--ink);
-        padding-block: clamp(4.5rem, 9vw, 7.5rem);
-      }
-
-      .intro-grid {
-        display: grid;
-        grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-        gap: clamp(2.5rem, 6vw, 5.5rem);
-        align-items: start;
-      }
-
-      .sec-heading {
-        margin: 0 0 1.4rem;
-        font-size: var(--sz-head);
-        font-weight: 500;
-        line-height: 0.98;
-        letter-spacing: -0.04em;
-        max-width: 18ch;
-      }
-
-      .intro-copy p {
-        margin: 0 0 1.15rem;
-        font-size: var(--sz-body);
-        line-height: 1.55;
-        max-width: 54ch;
-        color: var(--field-1-ink);
-      }
-
-      .intro-copy p.intro-lead {
-        font-weight: 500;
-        font-size: var(--sz-lead);
-        line-height: 1.35;
-        letter-spacing: -0.02em;
-        margin-bottom: 1.35rem;
-      }
-
-      .intro-link {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.35rem;
-        margin-top: 0.5rem;
-        font-size: var(--sz-body);
-        font-weight: 600;
-        color: var(--field-1-ink);
-        text-decoration: underline;
-        text-underline-offset: 4px;
-        text-decoration-color: var(--accent);
-        text-decoration-thickness: 2px;
-      }
-
-      .ledger-list {
-        margin: 0;
-        padding: 0;
-        list-style: none;
-        display: flex;
-        flex-direction: column;
-        gap: 1.05rem;
-      }
-
-      .ledger-list li {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 1rem;
-        padding-bottom: 0.85rem;
-        border-bottom: 2px solid #d5d8dd;
-      }
-
-      .ledger-k {
-        font-size: var(--sz-body);
-        color: var(--field-1-muted);
-      }
-
-      .ledger-v {
-        font-size: var(--sz-lead);
-        font-weight: 600;
-        font-variant-numeric: tabular-nums;
-        color: var(--field-1-ink);
-        text-align: right;
-      }
-
-      /* SECTION 2: Output index, live sheet (real Unit 5A Twin screenshots) */
-      .showcase-head {
-        display: flex;
-        align-items: flex-end;
-        justify-content: space-between;
-        gap: 1.5rem;
-        margin-bottom: 2.5rem;
-        flex-wrap: wrap;
-      }
-
-      .showcase-head p {
-        margin: 0;
-        color: var(--ink);
-        max-width: 44ch;
-        font-size: var(--sz-body);
-      }
-
-      .showcase-grid {
-        display: grid;
-        grid-template-columns: minmax(0, 4.5fr) minmax(0, 7.5fr);
-        gap: clamp(1.75rem, 4vw, 3.5rem);
-        align-items: start;
-      }
-
-      .view-index {
-        display: flex;
-        flex-direction: column;
-        gap: 0.45rem;
-      }
-
-      .view-btn {
-        display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 0.3rem;
-        width: 100%;
-        padding: 0.85rem 0;
-        background: transparent;
-        border: none;
-        text-align: left;
-        color: var(--muted);
-        transition: color 180ms var(--ease), transform 180ms var(--ease);
-      }
-
-      .view-btn:hover {
-        color: var(--ink);
-        transform: translateX(4px);
-      }
-
-      .view-btn[aria-selected="true"] {
-        color: var(--ink);
-      }
-
-      .view-btn-label {
-        font-size: var(--sz-lead);
-        font-weight: 600;
-        line-height: 1.15;
-        letter-spacing: -0.025em;
-      }
-
-      .view-btn[aria-selected="true"] .view-btn-label {
-        color: var(--ink);
-      }
-
-      .view-btn-sub {
-        font-size: var(--sz-small);
-        color: var(--muted);
-        max-width: 38ch;
-      }
-
-      .view-btn[aria-selected="true"] .view-btn-sub {
-        color: var(--accent);
-      }
-
-      .shot-stage {
-        position: relative;
-        background: var(--surface);
-        padding: clamp(0.85rem, 2vw, 1.4rem);
-        border-radius: var(--radius);
-      }
-
-      .shot-frame {
-        position: relative;
-        width: 100%;
-        aspect-ratio: 16 / 10;
-        overflow: hidden;
-        border-radius: var(--radius);
-        background: #141518;
-      }
-
-      .shot-img {
-        position: absolute;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-        object-position: top left;
-        opacity: 0;
-        transition: opacity 900ms var(--ease);
-        pointer-events: none;
-      }
-
-      .shot-img.active {
-        opacity: 1;
-        pointer-events: auto;
-      }
-
-      .shot-caption {
-        margin: 0.9rem 0 0;
-        font-size: var(--sz-small);
-        color: var(--ink);
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 1rem;
-        flex-wrap: wrap;
-      }
-
-      .shot-caption a {
-        color: var(--accent);
-        font-weight: 600;
-        text-decoration: none;
-      }
-
-      .shot-caption a:hover {
-        text-decoration: underline;
-      }
-
-      /* SECTION 3: One work request, four flat colour fields */
-      .workflow-sec {
-        padding-top: clamp(4.5rem, 8vw, 6.5rem);
-        background: var(--bg);
-      }
-
-      .workflow-head {
-        margin-bottom: 2.25rem;
-      }
-
-      .four-fields {
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        width: 100%;
-        border-radius: var(--radius);
-        overflow: hidden;
-      }
-
-      .stage-field {
-        padding: 2.25rem 1.5rem;
-        min-height: 25rem;
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-        gap: 2rem;
-      }
-
-      .stage-field.f1 { background: var(--stage-f1); color: var(--ink); }
-      .stage-field.f2 { background: var(--stage-f2); color: var(--ink); }
-      .stage-field.f3 { background: var(--field-2); color: var(--field-1-ink); }
-      .stage-field.f4 { background: var(--field-1); color: var(--field-1-ink); }
-
-      .stage-card {
-        background: var(--stage-card-bg);
-        color: var(--ink);
-        border-radius: var(--radius);
-        padding: 1.1rem 1.15rem;
-        font-size: var(--sz-small);
-        transition: transform 160ms var(--ease);
-      }
-
-      .stage-field:hover .stage-card {
-        transform: translateY(-6px);
-      }
-
-      .stage-card-id {
-        font-size: var(--sz-small);
-        font-weight: 600;
-        font-variant-numeric: tabular-nums;
-        color: var(--accent);
-        margin-bottom: 0.35rem;
-        display: block;
-      }
-
-      .stage-card-title {
-        font-weight: 600;
-        margin: 0 0 0.55rem;
-        font-size: var(--sz-body);
-        line-height: 1.3;
-      }
-
-      .stage-card-meta {
-        font-size: var(--sz-small);
-        font-variant-numeric: tabular-nums;
-        color: var(--muted);
-        display: flex;
-        flex-direction: column;
-        gap: 0.25rem;
-      }
-
-      .stage-card-meta strong {
-        color: var(--ui-ok);
-        font-weight: 600;
-      }
-
-      .stage-clause {
-        margin: 0;
-        font-size: var(--sz-lead);
-        font-weight: 500;
-        line-height: 1.18;
-        letter-spacing: -0.025em;
-        max-width: 19ch;
-      }
-
-      /* SECTION 4: Figure set by a slider (live Unit 5A cut line) */
-      .slider-sec {
-        background: var(--bg);
-        color: var(--ink);
-        padding-block: clamp(4.5rem, 9vw, 7.5rem);
-      }
-
-      .slider-top {
-        display: grid;
-        grid-template-columns: minmax(0, 6fr) minmax(0, 6fr);
-        gap: 2rem;
-        align-items: end;
-        margin-bottom: clamp(2.5rem, 6vw, 4.5rem);
-      }
-
-      .slider-control {
-        background: var(--surface);
-        border-radius: var(--radius);
-        padding: 1.25rem 1.35rem;
-      }
-
-      .slider-label-row {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 1rem;
-        margin-bottom: 0.75rem;
-        font-size: var(--sz-body);
-      }
-
-      .slider-val {
-        font-size: var(--sz-lead);
-        font-variant-numeric: tabular-nums;
-        font-weight: 600;
-        color: var(--accent);
-      }
-
-      .slider-range {
-        width: 100%;
-        height: 36px;
-        accent-color: var(--accent);
-        cursor: pointer;
-      }
-
-      .slider-ticks {
-        display: flex;
-        justify-content: space-between;
-        font-size: var(--sz-small);
-        font-variant-numeric: tabular-nums;
-        color: var(--muted);
-        margin-top: 0.25rem;
-      }
-
-      .slider-bottom {
-        display: grid;
-        grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-        gap: 2rem;
-        align-items: end;
-      }
-
-      .big-figure {
-        margin: 0;
-        font-size: var(--sz-stat);
-        font-weight: 500;
-        line-height: 0.85;
-        letter-spacing: -0.05em;
-        font-variant-numeric: tabular-nums;
-      }
-
-      .big-unit {
-        font-size: var(--sz-lead);
-        letter-spacing: -0.02em;
-        color: var(--muted);
-        margin-left: 0.35rem;
-      }
-
-      .big-status {
-        margin: 1rem 0 0;
-        font-size: var(--sz-body);
-        font-weight: 500;
-        color: var(--ui-ok);
-      }
-
-      .big-status.infeasible {
-        color: var(--accent);
-      }
-
-      .slider-explain {
-        margin: 0;
-        font-size: var(--sz-body);
-        line-height: 1.55;
-        color: var(--ink);
-        max-width: 38ch;
-      }
-
-      /* SECTION 5: Two-ended rows (Applications and Companion Guides) */
-      .launch-grid {
-        display: grid;
-        grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-        gap: clamp(2rem, 5vw, 5rem);
-        align-items: start;
-      }
-
-      .launch-intro p {
-        margin: 0 0 1.4rem;
-        font-size: var(--sz-body);
-        color: var(--field-1-ink);
-        max-width: 40ch;
-      }
-
-      .row-group {
-        margin-bottom: 2.5rem;
-      }
-
-      .row-group:last-child {
-        margin-bottom: 0;
-      }
-
-      .row-group-name {
-        margin: 0 0 0.75rem;
-        font-size: var(--sz-small);
-        font-weight: 600;
-        color: var(--field-1-muted);
-      }
-
-      .end-row {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 1.25rem;
-        padding: 1rem 0;
-        text-decoration: none;
-        color: var(--field-1-ink);
-        border-top: 2px solid #d5d8dd;
-        transition: transform 150ms var(--ease), color 150ms var(--ease);
-      }
-
-      .end-row:last-child {
-        border-bottom: 2px solid #d5d8dd;
-      }
-
-      .end-row:hover {
-        transform: translateX(4px);
-      }
-
-      .end-row-left {
-        display: flex;
-        align-items: flex-start;
-        gap: 0.75rem;
-        min-width: 0;
-      }
-
-      .row-dot {
-        width: 12px;
-        height: 12px;
-        border-radius: 999px;
-        background: var(--field-1-ink);
-        margin-top: 0.42rem;
-        flex-shrink: 0;
-      }
-
-      .row-dot.accent {
-        background: var(--accent);
-      }
-
-      .end-row-title {
-        display: block;
-        font-size: var(--sz-body);
-        font-weight: 600;
-        color: var(--field-1-ink);
-      }
-
-      .end-row-desc {
-        display: block;
-        font-size: var(--sz-small);
-        color: var(--field-1-muted);
-        margin-top: 0.15rem;
-      }
-
-      .end-row-right {
-        font-size: var(--sz-small);
-        font-weight: 600;
-        color: #c93814;
-        white-space: nowrap;
-        flex-shrink: 0;
-      }
-
-      /* FOOTER: Single quiet line */
-      .site-footer {
-        background: var(--bg);
-        color: var(--muted);
-        padding-block: 3.5rem 2.25rem;
-        font-size: var(--sz-small);
-      }
-
-      .footer-line {
-        display: grid;
-        grid-template-columns: 1fr auto 1fr;
-        align-items: center;
-        gap: 1.25rem;
-      }
-
-      .footer-center {
-        display: flex;
-        align-items: center;
-        gap: 1.5rem;
-        flex-wrap: wrap;
-        justify-content: center;
-      }
-
-      .footer-center a {
-        color: var(--ink);
-        text-decoration: none;
-        font-weight: 500;
-      }
-
-      .footer-center a:hover {
-        color: var(--accent);
-      }
-
-      .footer-right {
-        text-align: right;
-      }
-
-      /* Motion layer: graceful staggered entrance (always visible if JS disabled or reduced-motion) */
-      .js-ready [data-reveal] {
-        opacity: 0;
-        transform: translateY(20px);
-        transition: opacity 520ms var(--ease), transform 520ms var(--ease);
-      }
-
-      .js-ready [data-reveal].is-visible {
-        opacity: 1;
-        transform: translateY(0);
-      }
-
-      @media (max-width: 1020px) {
-        :root {
-          --gutter: 32px;
-          --sz-head: 38px;
-          --sz-hero: 52px;
-          --sz-stat: 104px;
-        }
-        .hero-grid,
-        .intro-grid,
-        .showcase-grid,
-        .slider-top,
-        .slider-bottom,
-        .launch-grid {
-          grid-template-columns: minmax(0, 1fr);
-        }
-        .four-fields {
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-      }
-
-      @media (max-width: 640px) {
-        :root {
-          --gutter: 20px;
-          --sz-head: 32px;
-          --sz-hero: 42px;
-          --sz-stat: 84px;
-        }
-        .four-fields {
-          grid-template-columns: minmax(0, 1fr);
-        }
-        .stage-field {
-          min-height: auto;
-        }
-        .frag-row {
-          grid-template-columns: minmax(0, 1fr);
-          gap: 0.35rem;
-        }
-        .frag-arrow {
-          display: none;
-        }
-        .frag-res {
-          justify-self: start;
-        }
-        .end-row {
-          flex-direction: column;
-          gap: 0.45rem;
-        }
-        .footer-line {
-          grid-template-columns: minmax(0, 1fr);
-          text-align: left;
-        }
-        .footer-center {
-          justify-content: flex-start;
-        }
-        .footer-right {
-          text-align: left;
-        }
-      }
-
-      @media (prefers-reduced-motion: reduce) {
-        html { scroll-behavior: auto; }
-        .js-ready [data-reveal] {
-          opacity: 1 !important;
-          transform: none !important;
-          transition: none !important;
-        }
-        .shot-img,
-        .stage-card,
-        .btn-primary,
-        .btn-ghost,
-        .end-row,
-        .view-btn {
-          transition: none !important;
-        }
+      .eyebrow, .route-label { text-transform: uppercase; letter-spacing: .065em; }
+      h1, h2 { text-wrap: balance; }
+      h1 { font-size: clamp(54px, 5.5vw, 82px); font-weight: 650; line-height: .99; letter-spacing: -.057em; margin: .28em 0; }
+      h2 { font-size: clamp(34px, 3.1vw, 48px); line-height: 1.07; letter-spacing: -.04em; margin: .3em 0 .5em; }
+      .lead { max-width: 42ch; font-size: clamp(18px, 1.55vw, 22px); line-height: 1.4; }
+      .actions { margin-top: 1.65rem; gap: 10px; }
+      .action {
+        display: inline-flex; min-height: 48px; align-items: center; justify-content: center; gap: 16px;
+        padding: .75rem 1.15rem; border: 1px solid var(--rule); border-radius: 5px; font-size: 16px;
+      }
+      .action:hover { border-color: currentColor; }
+      .primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+      .primary:hover { color: var(--accent-ink); border-color: transparent; filter: brightness(1.06); }
+      .map, .gallery { overflow: hidden; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); }
+      .map .row, .gallery .row { padding: 12px 18px; font-size: 14px; gap: .5rem; }
+      .map img, .gallery img { width: 100%; height: auto; display: block; }
+      .map a { display: block; }
+      .map a:focus-visible { outline-offset: -3px; }
+      h1 span { display: block; }
+      .warning { color: var(--warning); }
+      .routes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-block: 1px solid var(--rule); }
+      .route { display: grid; align-content: start; gap: 9px; padding: 30px 2vw 34px; }
+      .route:first-child { padding-left: 0; }
+      .route + .route { border-left: 1px solid var(--rule); }
+      .route:last-child { padding-right: 0; }
+      .route-label { display: flex; justify-content: space-between; align-items: center; }
+      .route-label b, .eyebrow b { color: var(--spot); font-weight: 500; }
+      .route strong { font-size: clamp(20px, 1.6vw, 25px); letter-spacing: -.022em; line-height: 1.2; }
+      .route:hover strong, .example:hover .frag-raw { color: var(--spot); }
+      .hint { color: var(--muted); font-size: 16px; }
+      .section { padding-block: clamp(3rem, 6vw, 6rem); border-bottom: 1px solid var(--rule); }
+      .estimate { padding: clamp(18px, 2.5vw, 36px); background: var(--surface); border-radius: 6px; }
+      .estimate label { display: flex; align-items: center; justify-content: space-between; font-weight: 600; gap: 1rem; }
+      .estimate output { font: 600 26px/1.1 var(--mono); }
+      .estimate input { width: 100%; accent-color: var(--accent); margin: 0; height: 44px; }
+      .estimate dl { display: grid; grid-template-columns: auto auto auto; gap: .75rem; padding: 1.25rem 0; }
+      dd { font-size: clamp(21px, 2vw, 30px); font-weight: 600; font-variant-numeric: tabular-nums; }
+      #cutline-status { border-top: 1px solid var(--rule); padding-top: 1rem; }
+      .text-link { display: inline-flex; align-items: center; min-height: 44px; font-size: 16px; font-weight: 600; }
+      .text-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+      .example { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 18px; padding: 18px 0; border-top: 1px solid var(--rule); }
+      .example:last-child { border-bottom: 1px solid var(--rule); }
+      .frag-raw, .frag-req { display: block; }
+      .frag-raw { font-size: 20px; line-height: 1.2; font-weight: 600; margin-top: .3rem; }
+      .tabs { margin: 20px 0; gap: 1.25rem; }
+      .tabs button { border-bottom: 2px solid transparent; color: var(--muted); }
+      .tabs button[aria-pressed="true"] { border-color: var(--accent); color: var(--ink); }
+      .tabs button:hover { color: var(--spot); }
+      .gallery img { border-bottom: 1px solid var(--rule); }
+      .gallery .row { padding-block: 4px; }
+      .gallery .hint { font-size: 14px; }
+      .gallery a { display: block; }
+      .gallery a:focus-visible { outline-offset: -4px; }
+      .footnote { margin-top: 1rem; font-size: 15px; }
+      footer { padding-bottom: 2rem; }
+      footer a { color: var(--muted); }
+      @media (max-width: 1060px) {
+        .pair { gap: 3vw; grid-template-columns: minmax(0, 44fr) minmax(0, 56fr); }
+        .action { padding-inline: .85rem; }
+        .route { padding-inline: 16px; }
+        .map-id { font-size: 12px; }
+      }
+      @media (min-width: 851px) and (max-width: 960px) {
+        .actions { gap: 8px; }
+        .action { padding-inline: .7rem; font-size: 15px; gap: 8px; }
+      }
+      @media (max-width: 850px) {
+        .pair { grid-template-columns: 1fr; gap: 1.7rem; }
+        .opening, .section { padding-block: 2.5rem; }
+        h1 { font-size: clamp(40px, 12vw, 62px); }
+        .lead { max-width: 46ch; }
+        .routes { grid-template-columns: 1fr; }
+        .route { padding: 20px 0; gap: .4rem; }
+        .route + .route { border: 0; border-top: 1px solid var(--rule); }
+        nav { gap: 1rem; }
+        .theme-toggle { padding-left: 1rem; }
+      }
+      @media (max-width: 728px) {
+        header .wrap { position: relative; }
+        header .theme-toggle { position: absolute; right: 0; top: 3px; }
+        .wrap { width: calc(100% - 36px); }
+        header .row { padding-block: 3px; gap: 0; }
+        nav { width: 100%; justify-content: space-between; gap: 0; font-size: 14px; }
+        .theme-toggle { border-left: 0; padding-left: 0; }
+        .opening { padding-block: 1.75rem; gap: 1.3rem; }
+        .actions { margin-top: 1.25rem; gap: .5rem; }
+        .action { font-size: 15px; gap: 8px; padding: .65rem .8rem; flex-grow: 1; }
+        .map .row { padding: .65rem .8rem; }
+        .example { grid-template-columns: 1fr; gap: .5rem; }
+        .estimate dl { grid-template-columns: 1fr 1fr; }
+        .estimate dl div:last-child { grid-column: 1 / -1; }
+        .tabs { gap: 4px 1rem; margin: 12px 0; }
+      }
+      @media (max-width: 390px) {
+        nav { font-size: 14px; gap: .4rem; }
+        h1 { font-size: 12vw; }
+        .brand { font-size: 15px; }
+        .brand-name { display: none; }
+        .map-id { font-size: 11px; }
+        .action { padding-inline: .6rem; }
+        .eyebrow, .route-label, .frag-req { font-size: 12px; }
       }
     </style>
   </head>
   <body>
-    <header class="site-header">
-      <div class="wrap nav-bar">
+    <a class="skip" href="#main">Skip to the exercise</a>
+    <header>
+      <div class="wrap row">
         <a class="brand" href="/">
           <svg width="22" height="22" viewBox="0 0 20 20" fill="none" aria-hidden="true">
             <rect x="2.5" y="4" width="5.5" height="12" rx="2.75" stroke="#ff4a1f" stroke-width="1.7" />
             <rect x="12" y="2.5" width="5.5" height="15" rx="2.75" stroke="#ff4a1f" stroke-width="1.7" />
             <line x1="8" y1="10" x2="12" y2="10" stroke="currentColor" stroke-width="1.5" />
           </svg>
-          <span>Pearland Refinery A · Unit 5A</span>
+          <span>Pearland Refinery A<span class="brand-name"> · Unit 5A</span></span>
         </a>
-        <nav class="nav-links" aria-label="Primary links">
+        <nav aria-label="Primary links">
           <a href="/impactweb/">IMPACT Web</a>
           <a href="/walkthrough.html">Walkthrough</a>
           <a href="/workbook.html">Workbook</a>
-          <button type="button" class="theme-toggle" id="suite-theme-toggle" aria-label="Toggle light and dark theme">Light mode</button>
-          <a class="nav-cta" href="/twin/">Open Digital Twin</a>
+          <button type="button" class="theme-toggle" id="suite-theme-toggle" aria-label="Switch to light mode">Light mode</button>
         </nav>
       </div>
     </header>
+    <main id="main" class="wrap">
+      <section class="pair opening" aria-labelledby="title">
+        <div>
+          <p class="eyebrow"><b>TA 2028</b> / Synthetic exercise</p>
+          <h1 id="title">Unit 5A <span>frozen work list</span></h1>
+          <p class="lead">Cut five jobs from a $22M turnaround. Will you free <strong>4,932 hours</strong> or add <strong>180</strong>? Compare the plans before you freeze the list.</p>
+          <div class="actions">
+            <a class="action primary" href="/twin/?exercise=EX-DEMO">Open Digital Twin <span aria-hidden="true">→</span></a>
+            <a class="action" href="/impactweb/">Open IMPACT Web</a>
+          </div>
+        </div>
+        <figure class="map">
+          <figcaption class="row">
+            <strong>Worked example · Apr 1, 2028</strong>
+            <span class="map-id">E-5101C / 510-C</span>
+          </figcaption>
+          <a href="/twin/?exercise=EX-DEMO" aria-label="Inspect E-5101C on the plot plan">
+            <picture>
+              <source media="(max-width: 620px)" srcset="/assets/shots/unit5a-map-bay.png" width="1116" height="696" />
+              <img src="/assets/shots/unit5a-map.png" width="1652" height="836" alt="Unit 5A plot plan with E-5101C selected in the exchanger bay" />
+            </picture>
+          </a>
+          <div class="row">
+            <span class="map-id">120 jobs · 93,284 h · $21,965,120</span>
+            <strong class="warning">6 crafts over capacity</strong>
+          </div>
+        </figure>
+      </section>
 
-    <main>
-      <section class="hero">
-        <div class="wrap hero-grid">
+      <section class="routes" id="workflow" aria-label="Three decisions in the Unit 5A exercise">
+        <a class="route" href="/twin/?exercise=EX-DEMO&amp;view=plot&amp;tag=E-5101C&amp;request=WR-5A-0171&amp;month=T-0&amp;shift=24&amp;panel=scope">
+          <span class="route-label"><span><b>01</b> / Scope</span><b aria-hidden="true">↗</b></span>
+          <strong>Which jobs can wait?</strong>
+          <span class="hint">Check the inspection on E-5101C before you change the five cuts.</span>
+        </a>
+        <a class="route" href="/twin/?exercise=EX-DEMO&amp;view=plot&amp;tag=E-5101C&amp;request=WR-5A-0171&amp;month=T-0&amp;shift=24&amp;panel=shift">
+          <span class="route-label"><span><b>02</b> / Shift</span><b aria-hidden="true">↗</b></span>
+          <strong>What changes on shift 25?</strong>
+          <span class="hint">Move from shift 24 to 25. The planned sweep pauses. The area review stays open.</span>
+        </a>
+        <a class="route" href="/twin/?exercise=EX-DEMO&amp;view=plot&amp;tag=E-5101B&amp;request=WR-5A-0147&amp;month=T-0&amp;shift=25&amp;panel=pack">
+          <span class="route-label"><span><b>03</b> / Work pack</span><b aria-hidden="true">↗</b></span>
+          <strong>Can the engineer sign off?</strong>
+          <span class="hint">Compare the requested inspection with the issued pack and check when the part is due.</span>
+        </a>
+      </section>
+
+      <section class="section pair" id="cutline" aria-labelledby="cutline-title">
+        <div>
+          <p class="eyebrow">Budget / Original intake</p>
+          <h2 id="cutline-title">What fits in the outage?</h2>
+          <p>The 87 mandatory jobs need <strong>$15,932,660</strong>. Move the budget to see how many jobs fit. The estimate counts each shared setup once.</p>
+          <p>These estimates use the original 200 work requests. Moving the slider leaves your exercise unchanged. The planner still needs to check crew availability.</p>
+          <a class="text-link" href="/twin/?exercise=EX-DEMO&amp;view=clusters">Inspect the ranking in the Twin →</a>
+        </div>
+        <div class="estimate">
+          <label for="budget-slider">Budget target <output id="budget-val" for="budget-slider">$22M</output></label>
+          <input id="budget-slider" type="range" min="10" max="24" step="1" value="22" aria-label="Budget target in millions of US dollars" aria-valuetext="$22 million" />
+          <div class="row endpoints" aria-hidden="true"><span>$10M</span><span>$24M</span></div>
+          <dl>
+            <div><dt>Jobs in plan</dt><dd id="cutline-jobs">120</dd></div>
+            <div><dt>Labor</dt><dd id="cutline-hours">93,284 h</dd></div>
+            <div><dt>Estimate</dt><dd id="cutline-cost">$21,965,120</dd></div>
+          </dl>
+          <p role="status" id="cutline-status">$34,880 under budget · 80 below the cut · <strong class="warning">6 crafts over capacity</strong></p>
+          <button class="text-link" type="button" id="reset">Reset to $22M</button>
+        </div>
+      </section>
+
+      <section class="section pair" id="story" aria-labelledby="request-title">
+        <div>
+          <p class="eyebrow">Equipment / Matching</p>
+          <h2 id="request-title">Which exchanger did they mean?</h2>
+          <p>Each team entered equipment in its own words. Open a request to see the original text, the drawing and the match. A planner decides whether to accept a proposed tag.</p>
+          <p class="footnote">The examples describe the starting exercise. The Twin shows your latest decisions.</p>
+        </div>
+        <div>
+          <a class="example" href="/twin/?exercise=EX-DEMO&amp;request=WR-5A-0147">
+            <span>
+              <span class="frag-req">WR-5A-0147 · Fixed Equipment</span>
+              <span class="frag-raw">"feed eff exchanger middle shell"</span>
+            </span>
+            <span class="hint">Check the proposal for E-5101B.<br />Estimate · 1,128 h · $278,420</span>
+          </a>
+          <a class="example" href="/twin/?exercise=EX-DEMO&amp;request=WR-5A-0015">
+            <span>
+              <span class="frag-req">WR-5A-0015 · Inspection</span>
+              <span class="frag-raw">"E-4101B"</span>
+            </span>
+            <span class="hint">The tag points outside Unit 5A. Check the source before choosing a shell.</span>
+          </a>
+          <a class="example" href="/twin/?exercise=EX-DEMO&amp;request=WR-5A-0053">
+            <span>
+              <span class="frag-req">WR-5A-0053 · Fixed Equipment</span>
+              <span class="frag-raw">"C-5101"</span>
+            </span>
+            <span class="hint">An exact equipment tag. Trace it to the column and its drawing.</span>
+          </a>
+        </div>
+      </section>
+
+      <section class="section" id="workspace" aria-labelledby="workspace-title">
+        <div class="pair">
           <div>
-            <h1 data-reveal>Unit 5A frozen work list</h1>
-            <p class="hero-lead" data-reveal>
-              Prepare, review, and freeze a Unit 5A turnaround work list. IMPACT Web holds the official work requests, while Digital Twin maps them onto the plot plan, P&amp;ID sheets, and plant graph.
-            </p>
-            <div class="hero-actions" data-reveal>
-              <a class="btn-primary" href="/twin/">Open Digital Twin</a>
-              <a class="btn-ghost" href="/impactweb/">Open IMPACT Web</a>
-            </div>
-            <p class="hero-meta" data-reveal>
-              TAR-5A-2028 synthetic scenario: 28-day outage, $22M target, $1.98M/day LP lost profit opportunity, 200 free-text candidate requests.
-            </p>
+            <p class="eyebrow">Pearland Petroleum Corporation (PPC)</p>
+            <h2 id="workspace-title">Unit 5A Diesel Hydrotreater Turnaround</h2>
           </div>
-
-          <div class="hero-fragment" data-ui data-reveal aria-label="Interactive Unit 5A tag resolution preview">
-            <div class="frag-bar">
-              <span class="frag-title">Live Twin resolution preview</span>
-              <button type="button" class="frag-switch" id="wt-preview-btn" aria-pressed="true">
-                <span class="frag-dot" aria-hidden="true"></span>
-                <span id="wt-preview-label">Write-through: On</span>
-              </button>
-            </div>
-            <div class="frag-list" role="listbox" aria-label="Sample Unit 5A free-text entries">
-              <button type="button" class="frag-row" role="option" aria-selected="true" data-sample="0">
-                <span>
-                  <span class="frag-req">WR-5A-0147 · Fixed Equipment</span>
-                  <span class="frag-raw">"feed eff exchanger middle shell"</span>
-                </span>
-                <span class="frag-arrow" aria-hidden="true">-&gt;</span>
-                <span class="frag-res code">E-5101B · AI + DEXPI</span>
-              </button>
-              <button type="button" class="frag-row" role="option" aria-selected="false" data-sample="1">
-                <span>
-                  <span class="frag-req">WR-5A-0015 · Inspection</span>
-                  <span class="frag-raw">"E-4101B"</span>
-                </span>
-                <span class="frag-arrow" aria-hidden="true">-&gt;</span>
-                <span class="frag-res warn">Wrong unit 4A · Review</span>
-              </button>
-              <button type="button" class="frag-row" role="option" aria-selected="false" data-sample="2">
-                <span>
-                  <span class="frag-req">WR-5A-0053 · Fixed Equipment</span>
-                  <span class="frag-raw">"C-5101"</span>
-                </span>
-                <span class="frag-arrow" aria-hidden="true">-&gt;</span>
-                <span class="frag-res ok">C-5101 · Exact rule</span>
-              </button>
-            </div>
-            <div class="frag-detail" id="frag-detail" aria-live="polite">
-              <div class="frag-detail-head">
-                <span class="frag-tag" id="frag-tag">E-5101B · Feed/effluent shell 2 of 3</span>
-                <span class="frag-badge" id="frag-badge">510-PID-002 · ENV-510-02</span>
-              </div>
-              <div id="frag-body">
-                Deterministic rules narrow candidates to E-5101A/B/C in area 510-C. The bounded decision model cites DEXPI neighbors (downstream of E-5101A, upstream of E-5101C) to propose E-5101B for planner review, joining scaffold CL-SCAF-510-C-E-5101A and crane bay CL-ACC-510-C.
-              </div>
-              <p class="frag-note" id="wt-preview-note">
-                Write-through starts ON so you can see the full post-freeze change-request loop through IMPACT Web's own workflow. Toggle it OFF in IMPACT Web anytime to demonstrate Release One read-only copy fallback.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section class="sec-light" id="story">
-        <div class="wrap intro-grid">
-          <div class="intro-copy">
-            <h2 class="sec-heading" data-reveal>Built on a closed refinery world model</h2>
-            <p class="intro-lead" data-reveal>
-              Pearland Petroleum Corporation (PPC) Refinery A Unit 5A Diesel Hydrotreater Turnaround is a synthetic refinery world model. Drawings, blind lists, emails, and work requests stay consistent under layered verification.
-            </p>
-            <p data-reveal>
-              Unit 5A now runs at 42,000 BPSD against its 60,000 BPSD nameplate, and reactor WABT nears its 385.0 C end-of-run limit. Refinery A is preparing a 28-day, $22M turnaround. Its 6 discipline teams entered 200 work requests in free text inside IMPACT Web, complete with nicknames, cross-discipline duplicates, shared setups, and wrong-unit traps from Units 4A, 4B, and 5C.
-            </p>
-            <p data-reveal>
-              IMPACT Web stays the system of record for intake, challenge, DRB decisions, and freeze lock. The Digital Twin maps each job onto the 2D plot plan, five ISA 5.1 P&amp;IDs, and an in-browser Relate WASM graph. Planners see shared isolation and scaffold setups before they freeze the baseline.
-            </p>
-            <a class="intro-link" href="/walkthrough.html" data-reveal>Read the full system walkthrough -&gt;</a>
-          </div>
-
-          <ul class="ledger-list" aria-label="Unit 5A turnaround key numbers">
-            <li data-reveal>
-              <span class="ledger-k">Outage window and budget target</span>
-              <span class="ledger-v">28 days · $22.0M</span>
-            </li>
-            <li data-reveal>
-              <span class="ledger-k">Site LP lost profit opportunity</span>
-              <span class="ledger-v">$1,979,059 / day</span>
-            </li>
-            <li data-reveal>
-              <span class="ledger-k">Candidate work requests</span>
-              <span class="ledger-v">200 across 6 teams</span>
-            </li>
-            <li data-reveal>
-              <span class="ledger-k">Plant digital model</span>
-              <span class="ledger-v">32 major assets · 5 P&amp;IDs</span>
-            </li>
-            <li data-reveal>
-              <span class="ledger-k">DEXPI isolation boundaries</span>
-              <span class="ledger-v">6 envelopes · 112 blinds</span>
-            </li>
-            <li data-reveal>
-              <span class="ledger-k">Dynamic bundles and duplicates</span>
-              <span class="ledger-v">16 clusters · 12 pairs</span>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <section class="sec-dark" id="workspace">
-        <div class="wrap">
-          <div class="showcase-head">
-            <h2 class="sec-heading" data-reveal>See every scope decision on the plant</h2>
-            <p data-reveal>
-              Select a view to inspect real captures of the Unit 5A Digital Twin, or launch the live workspace directly.
-            </p>
-          </div>
-
-          <div class="showcase-grid">
-            <div class="view-index" role="tablist" aria-label="Unit 5A Digital Twin views">
-              <button type="button" class="view-btn" role="tab" aria-selected="true" data-shot="0" data-reveal>
-                <span class="view-btn-label">Plot plan</span>
-                <span class="view-btn-sub">32 assets across 7 areas with match, cluster, and cut-line layers</span>
-              </button>
-              <button type="button" class="view-btn" role="tab" aria-selected="false" data-shot="1" data-reveal>
-                <span class="view-btn-label">ISA 5.1 P&amp;IDs</span>
-                <span class="view-btn-sub">Five interactive DEXPI sheets highlighting cyan assets and amber blinds</span>
-              </button>
-              <button type="button" class="view-btn" role="tab" aria-selected="false" data-shot="2" data-reveal>
-                <span class="view-btn-label">Plant graph</span>
-                <span class="view-btn-sub">In-browser Relate WASM graph with pan, pinch zoom, and 1-hop expand</span>
-              </button>
-              <button type="button" class="view-btn" role="tab" aria-selected="false" data-shot="3" data-reveal>
-                <span class="view-btn-label">Clusters and cut line</span>
-                <span class="view-btn-sub">Dynamic physical setup clusters counted once with live budget ranking</span>
-              </button>
-            </div>
-
-            <div class="shot-stage" id="shot-stage" data-reveal>
-              <div class="shot-frame">
-                <img class="shot-img active" data-shot-img="0" src="/assets/shots/unit5a-plot-plan.png" width="1280" height="800" alt="Unit 5A Digital Twin 2D plot plan showing E-5101B selected and job markers across seven process areas" />
-                <img class="shot-img" data-shot-img="1" src="/assets/shots/unit5a-pid-envelope.png" width="1280" height="800" alt="Unit 5A ISA 5.1 P&amp;ID sheet 510-PID-002 with E-5101B and ENV-510-02 boundary valves highlighted" loading="lazy" />
-                <img class="shot-img" data-shot-img="2" src="/assets/shots/unit5a-relate-graph.png" width="1280" height="800" alt="Unit 5A interactive Relate WASM plant graph displaying equipment neighborhood around E-5101B" loading="lazy" />
-                <img class="shot-img" data-shot-img="3" src="/assets/shots/unit5a-clusters-cutline.png" width="1280" height="800" alt="Unit 5A Clusters and cut line screen showing dynamic shared-setup bundles and budget target slider" loading="lazy" />
-              </div>
-
-              <div class="shot-caption">
-                <span id="shot-caption-text">2D plot plan: inspect equipment scope, knock-on adjacency, and jump to P&amp;ID or Relate graph.</span>
-                <a href="/twin/">Launch live view -&gt;</a>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section class="workflow-sec" id="workflow">
-        <div class="wrap">
-          <div class="workflow-head">
-            <h2 class="sec-heading" data-reveal>One request, intake to freeze</h2>
-          </div>
-
-          <div class="four-fields">
-          <article class="stage-field f1" data-reveal>
-            <div class="stage-card" data-ui>
-              <span class="stage-card-id">WR-5A-0147 · Candidate</span>
-              <p class="stage-card-title">E-5101B feed/eff exch: blind, pull bundle, hydroblast</p>
-              <div class="stage-card-meta">
-                <span>Text: "feed eff exchanger middle shell"</span>
-                <span>Estimate: 1,128 h · $278,420</span>
-                <span>System: IMPACT Web</span>
-              </div>
-            </div>
-            <p class="stage-clause">First, messy scope lands in IMPACT Web.</p>
-          </article>
-
-          <article class="stage-field f2" data-reveal>
-            <div class="stage-card" data-ui>
-              <span class="stage-card-id">WR-5A-0147 · Matched</span>
-              <p class="stage-card-title">Resolved to E-5101B with 7-step mapping trace</p>
-              <div class="stage-card-meta">
-                <span>Neighbors: E-5101A -&gt; E-5101B -&gt; E-5101C</span>
-                <span>Sheet: 510-PID-002 · Area 510-C</span>
-                <span>Status: <strong>Confirmed by J. Planner</strong></span>
-              </div>
-            </div>
-            <p class="stage-clause">Next, code and bounded AI resolve its asset.</p>
-          </article>
-
-          <article class="stage-field f3" data-reveal>
-            <div class="stage-card" data-ui>
-              <span class="stage-card-id">WR-5A-0147 · Bundled</span>
-              <p class="stage-card-title">Shared isolation, scaffold, and crane bay counted once</p>
-              <div class="stage-card-meta">
-                <span>Isolation: ENV-510-02 (1,548 h)</span>
-                <span>Scaffold: CL-SCAF-510-C-E-5101A (1,270 h)</span>
-                <span>Crane: <strong>CL-ACC-510-C (1,620 h)</strong></span>
-              </div>
-            </div>
-            <p class="stage-clause">Then nearby setups bundle without double counting.</p>
-          </article>
-
-          <article class="stage-field f4" data-reveal>
-            <div class="stage-card" data-ui>
-              <span class="stage-card-id">FRZ-EX-DEMO-V1 · Frozen</span>
-              <p class="stage-card-title">Cold Eyes 5/5 passed and baseline locked in IMPACT Web</p>
-              <div class="stage-card-meta">
-                <span>Match gate: &gt;= 95% verified</span>
-                <span>Late adds: CR-5A-* tracked vs baseline</span>
-                <span>Benchmark: <strong>&lt;= 7% top quartile</strong></span>
-              </div>
-            </div>
-            <p class="stage-clause">Finally, DRB freezes and tracks post-freeze growth.</p>
-          </article>
-        </div>
-        </div>
-      </section>
-
-      <section class="slider-sec" id="cutline">
-        <div class="wrap">
-          <div class="slider-top">
-            <h2 class="sec-heading" data-reveal>Where does the budget line fall?</h2>
-            <div class="slider-control" data-ui data-reveal>
-              <div class="slider-label-row">
-                <label for="budget-slider">DRB budget target (USD)</label>
-                <span class="slider-val" id="budget-val">$22.0M</span>
-              </div>
-              <input
-                type="range"
-                id="budget-slider"
-                class="slider-range"
-                min="10"
-                max="24"
-                step="1"
-                value="22"
-                aria-label="DRB budget target in millions of US dollars"
-              />
-              <div class="slider-ticks" aria-hidden="true">
-                <span>$10M</span>
-                <span>$14M</span>
-                <span>$18M</span>
-                <span>$22M</span>
-                <span>$24M</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="slider-bottom">
-            <div data-reveal>
-              <p class="big-figure" aria-live="polite">
-                <span id="cutline-jobs">120</span><span class="big-unit">of 200 jobs</span>
-              </p>
-              <p class="big-status" id="cutline-status">
-                Feasible above $15.93M mandatory floor · $21.97M clustered scope funded (80 jobs deferred)
-              </p>
-            </div>
-            <p class="slider-explain" data-reveal>
-              Mandatory safety, regulatory, integrity, and 2025 Lookback expiry items stay above the line first, followed by highest RIPT risk score and efficiency. Each active isolation, scaffold, and crane setup is counted once across its cluster without re-estimating individual job Norms.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      <section class="sec-light" id="launch">
-        <div class="wrap launch-grid">
-          <div class="launch-intro">
-            <h2 class="sec-heading" data-reveal>Launch apps and workshop guides</h2>
-            <p data-reveal>
-              Open both applications side by side, or follow the self-paced walkthrough and eight hands-on role labs.
-            </p>
-            <a class="btn-primary" href="/twin/" data-reveal>Open Unit 5A Digital Twin</a>
-          </div>
-
           <div>
-            <div class="row-group" data-reveal>
-              <p class="row-group-name">Launch Applications</p>
-              <a class="end-row" href="/twin/">
-                <span class="end-row-left">
-                  <span class="row-dot accent" aria-hidden="true"></span>
-                  <span>
-                    <span class="end-row-title">Unit 5A Digital Twin</span>
-                    <span class="end-row-desc">2D plot plan, five ISA 5.1 P&amp;IDs, Relate WASM graph, Explore bar, matching lab, dynamic clusters, cut line, and baseline KPIs.</span>
-                  </span>
-                </span>
-                <span class="end-row-right">Open /twin/ -&gt;</span>
-              </a>
-              <a class="end-row" href="/impactweb/">
-                <span class="end-row-left">
-                  <span class="row-dot" aria-hidden="true"></span>
-                  <span>
-                    <span class="end-row-title">IMPACT Web (system of record)</span>
-                    <span class="end-row-desc">Enterprise work list, free-text equipment intake, supporting documents, DRB review queue, freeze lock, write-through switch, and TAR Controls.</span>
-                  </span>
-                </span>
-                <span class="end-row-right">Open /impactweb/ -&gt;</span>
-              </a>
-            </div>
+            <p>Refinery A runs at 42,000 BPSD against a design capacity of 60,000 BPSD. The catalyst approaches its 385.0 C end-of-run limit. For a 28-day outage with a $22M target, 6 discipline teams have submitted 200 work requests.</p>
+            <p>Explore 32 major assets, 5 P&amp;IDs and 6 envelopes for isolation. PPC uses layered verification to check the links between these synthetic records. The drawings support the exercise only.</p>
+          </div>
+        </div>
+        <div class="tabs" role="group" aria-label="Screenshots">
+          <button type="button" aria-pressed="true" aria-controls="plot">Plot plan</button>
+          <button type="button" aria-pressed="false" aria-controls="pid">P&amp;ID</button>
+          <button type="button" aria-pressed="false" aria-controls="graph">Plant graph</button>
+          <button type="button" aria-pressed="false" aria-controls="clusters">Clusters and cut line</button>
+        </div>
+        <div class="gallery">
+          <figure id="plot">
+            <a href="/assets/shots/unit5a-plot-plan.png" aria-label="Enlarge the plot plan screenshot">
+              <img loading="lazy" src="/assets/shots/unit5a-plot-plan.png" width="1440" height="900" alt="Unit 5A plot plan. Compare the original list with five jobs held out." />
+            </a>
+            <figcaption class="row">
+              <span class="hint">Screenshot · Compare the original list with five jobs held out</span>
+              <a class="text-link" href="/twin/?exercise=EX-DEMO&amp;view=plot">Open plot plan <span aria-hidden="true">→</span></a>
+            </figcaption>
+          </figure>
+          <figure id="pid" hidden>
+            <a href="/assets/shots/unit5a-pid-envelope.png" aria-label="Enlarge the P&amp;ID screenshot">
+              <img loading="lazy" src="/assets/shots/unit5a-pid-envelope.png" width="1440" height="900" alt="Unit 5A P&amp;ID. Trace E-5101B and the proposed boundary on sheet 510-PID-002." />
+            </a>
+            <figcaption class="row">
+              <span class="hint">Screenshot · Trace E-5101B and the proposed boundary on sheet 510-PID-002</span>
+              <a class="text-link" href="/twin/?exercise=EX-DEMO&amp;view=pid&amp;tag=E-5101B&amp;sheet=510-PID-002">Open P&amp;ID <span aria-hidden="true">→</span></a>
+            </figcaption>
+          </figure>
+          <figure id="graph" hidden>
+            <a href="/assets/shots/unit5a-relate-graph.png" aria-label="Enlarge the plant graph screenshot">
+              <img loading="lazy" src="/assets/shots/unit5a-relate-graph.png" width="1440" height="900" alt="Unit 5A plant graph. Follow the equipment links for E-5101B." />
+            </a>
+            <figcaption class="row">
+              <span class="hint">Screenshot · Follow the equipment links for E-5101B</span>
+              <a class="text-link" href="/twin/?exercise=EX-DEMO&amp;view=graph&amp;tag=E-5101B">Open plant graph <span aria-hidden="true">→</span></a>
+            </figcaption>
+          </figure>
+          <figure id="clusters" hidden>
+            <a href="/assets/shots/unit5a-clusters-cutline.png" aria-label="Enlarge the clusters and cut line screenshot">
+              <img loading="lazy" src="/assets/shots/unit5a-clusters-cutline.png" width="1440" height="900" alt="Unit 5A clusters and cut line. Find the jobs that share setup costs at $22M." />
+            </a>
+            <figcaption class="row">
+              <span class="hint">Screenshot · Find the jobs that share setup costs at $22M</span>
+              <a class="text-link" href="/twin/?exercise=EX-DEMO&amp;view=clusters">Open clusters and cut line <span aria-hidden="true">→</span></a>
+            </figcaption>
+          </figure>
+        </div>
+      </section>
 
-            <div class="row-group" data-reveal>
-              <p class="row-group-name">Companion guides</p>
-              <a class="end-row" href="/walkthrough.html">
-                <span class="end-row-left">
-                  <span class="row-dot" aria-hidden="true"></span>
-                  <span>
-                    <span class="end-row-title">System Walkthrough Guide</span>
-                    <span class="end-row-desc">Screen-by-screen tour mapped to Workshop 3.1 gaps, Release 1 vs preview vs Wave 2 boundaries, and 3-tier tag resolution.</span>
-                  </span>
-                </span>
-                <span class="end-row-right">Open guide -&gt;</span>
-              </a>
-              <a class="end-row" href="/workbook.html">
-                <span class="end-row-left">
-                  <span class="row-dot" aria-hidden="true"></span>
-                  <span>
-                    <span class="end-row-title">Day-in-the-Life Workbook</span>
-                    <span class="end-row-desc">Eight hands-on role labs with copyable AI prompts and ready-to-paste Unit 5A work requests and change requests.</span>
-                  </span>
-                </span>
-                <span class="end-row-right">Open workbook -&gt;</span>
-              </a>
-            </div>
+      <section class="section pair" id="launch" aria-label="Launch Applications">
+        <div>
+          <p class="eyebrow">Planning exercise</p>
+          <h2>Run a scope review</h2>
+        </div>
+        <div>
+          <p>Use the Digital Twin to examine the estimate and flag open questions. Record scope decisions and freeze the work list in IMPACT Web. Only a recorded freeze sets the baseline.</p>
+          <div class="actions">
+            <a class="action primary" href="/twin/?exercise=EX-DEMO">Open Digital Twin →</a>
+            <a class="action" href="/impactweb/">Open IMPACT Web</a>
           </div>
         </div>
       </section>
     </main>
-
-    <footer class="site-footer">
-      <div class="wrap footer-line">
-        <span>Pearland Refinery A · Unit 5A synthetic demo</span>
-        <nav class="footer-center" aria-label="Footer links">
-          <a href="/impactweb/">IMPACT Web</a>
-          <a href="/twin/">Digital Twin</a>
+    <footer>
+      <div class="wrap row">
+        <span class="map-id">PPC / Synthetic planning data</span>
+        <div class="row">
           <a href="/walkthrough.html">Walkthrough</a>
           <a href="/workbook.html">Workbook</a>
           <a href="/operator">Sign in</a>
-        </nav>
-        <span class="footer-right">TAR-5A-2028 · 3.1 Frozen Work List</span>
+        </div>
       </div>
     </footer>
-
+    <script type="application/json" id="budget-points">
+      {
+        "10": {"jobs": 87, "cost": 15932660, "hours": 68196, "over": 4},
+        "11": {"jobs": 87, "cost": 15932660, "hours": 68196, "over": 4},
+        "12": {"jobs": 87, "cost": 15932660, "hours": 68196, "over": 4},
+        "13": {"jobs": 87, "cost": 15932660, "hours": 68196, "over": 4},
+        "14": {"jobs": 87, "cost": 15932660, "hours": 68196, "over": 4},
+        "15": {"jobs": 87, "cost": 15932660, "hours": 68196, "over": 4},
+        "16": {"jobs": 88, "cost": 15980900, "hours": 68428, "over": 4},
+        "17": {"jobs": 95, "cost": 16994960, "hours": 72720, "over": 5},
+        "18": {"jobs": 101, "cost": 17979420, "hours": 76820, "over": 5},
+        "19": {"jobs": 107, "cost": 18980360, "hours": 81116, "over": 5},
+        "20": {"jobs": 111, "cost": 19984440, "hours": 85196, "over": 6},
+        "21": {"jobs": 119, "cost": 20999900, "hours": 89456, "over": 6},
+        "22": {"jobs": 120, "cost": 21965120, "hours": 93284, "over": 6},
+        "23": {"jobs": 128, "cost": 22960860, "hours": 97524, "over": 6},
+        "24": {"jobs": 137, "cost": 23996280, "hours": 101980, "over": 6}
+      }
+    </script>
     <script>
       (function () {
-        document.documentElement.classList.add("js-ready");
-
-        /* 1. Hero interactive fragment: sample tag resolution + write-through preview toggle */
-        var samples = [
-          {
-            tag: "E-5101B · Feed/effluent shell 2 of 3",
-            badge: "510-PID-002 · ENV-510-02",
-            body: "Deterministic rules narrow candidates to E-5101A/B/C in area 510-C. The bounded decision model cites DEXPI neighbors (downstream of E-5101A, upstream of E-5101C) to propose E-5101B for planner review, joining scaffold CL-SCAF-510-C-E-5101A and crane bay CL-ACC-510-C."
-          },
-          {
-            tag: "E-4101B · Wrong-unit trap blocked",
-            badge: "Unit 4A FCC · Finding logged",
-            body: "Code immediately rejects E-4101B as an out-of-unit tag from neighboring Pearland Unit 4A FCC instead of silently auto-matching. The request stays in the planner Review queue until confirmed onto Unit 5A shell E-5101B."
-          },
-          {
-            tag: "C-5101 · Product stripper column",
-            badge: "510-PID-005 · ENV-510-06",
-            body: "Exact deterministic tag matching resolves C-5101 with zero external AI calls. It joins isolation ENV-510-06 (936 h) and the linked C-5101/E-5103/D-5105 scaffold zone CL-SCAF-510-G-C-5101 (1,380 h)."
+        const buttons = document.querySelectorAll(".tabs button");
+        buttons.forEach(button => button.addEventListener("click", () => {
+          for (const item of buttons) {
+            const active = button === item;
+            item.setAttribute("aria-pressed", String(active));
+            document.getElementById(item.getAttribute("aria-controls")).hidden = !active;
           }
-        ];
+        }));
 
-        var fragRows = document.querySelectorAll(".frag-row");
-        var fragTag = document.getElementById("frag-tag");
-        var fragBadge = document.getElementById("frag-badge");
-        var fragBody = document.getElementById("frag-body");
-
-        fragRows.forEach(function (btn) {
-          btn.addEventListener("click", function () {
-            var idx = Number(btn.getAttribute("data-sample") || 0);
-            fragRows.forEach(function (r) {
-              r.setAttribute("aria-selected", r === btn ? "true" : "false");
-            });
-            var s = samples[idx] || samples[0];
-            fragTag.textContent = s.tag;
-            fragBadge.textContent = s.badge;
-            fragBody.textContent = s.body;
-          });
+        // Worked examples from EX-DEMO cut-line/evaluate, checked against the backend at every step.
+        const curve = JSON.parse(document.getElementById("budget-points").textContent);
+        const slider = document.getElementById("budget-slider");
+        const number = new Intl.NumberFormat("en-US");
+        function estimate() {
+          const limit = Number(slider.value);
+          const point = curve[limit];
+          const delta = limit * 1000000 - point.cost;
+          const over = document.createElement("strong");
+          over.className = "warning";
+          over.textContent = point.over + " crafts over capacity";
+          slider.setAttribute("aria-valuetext", "$" + limit + " million");
+          document.getElementById("budget-val").textContent = "$" + limit + "M";
+          document.getElementById("cutline-jobs").textContent = point.jobs;
+          document.getElementById("cutline-hours").textContent = number.format(point.hours) + " h";
+          document.getElementById("cutline-cost").textContent = "$" + number.format(point.cost);
+          document.getElementById("cutline-status").replaceChildren(
+            "$" + number.format(Math.abs(delta)) + (delta < 0 ? " short of mandatory work" : " under budget"),
+            " · " + (200 - point.jobs) + " below the cut · ", over
+          );
+        }
+        slider.addEventListener("input", estimate);
+        document.getElementById("reset").addEventListener("click", () => {
+          slider.value = slider.defaultValue;
+          estimate();
         });
-
-        var wtBtn = document.getElementById("wt-preview-btn");
-        var wtLabel = document.getElementById("wt-preview-label");
-        var wtNote = document.getElementById("wt-preview-note");
-        if (wtBtn) {
-          wtBtn.addEventListener("click", function () {
-            var nextOn = wtBtn.getAttribute("aria-pressed") !== "true";
-            wtBtn.setAttribute("aria-pressed", nextOn ? "true" : "false");
-            wtLabel.textContent = nextOn ? "Write-through: On" : "Write-through: Off";
-            wtNote.textContent = nextOn
-              ? "Write-through starts ON so you can see the full post-freeze change-request loop through IMPACT Web's own workflow. Toggle it OFF in IMPACT Web anytime to demonstrate Release One read-only copy fallback."
-              : "With write-through OFF, IMPACT Web refuses delegated raises (HTTP 403) and the Twin displays copyable prefilled text for manual entry in IMPACT Web, matching strict Release One read-only isolation.";
-          });
-        }
-
-        /* 2. Showcase: interactive view switcher + slow crossfade (paused on hover, focus, hidden tab, reduced motion) */
-        var captions = [
-          "2D plot plan: inspect equipment scope, knock-on adjacency, and jump to P&ID or Relate graph.",
-          "ISA 5.1 P&IDs: highlight cyan equipment and amber boundary valves across all five DEXPI sheets.",
-          "Plant graph: explore equipment neighborhoods in Relate WASM with pinch zoom, pan, and 1-hop expand.",
-          "Clusters and cut line: dynamic physical clusters counted once with live budget and craft ranking preview."
-        ];
-        var shotButtons = document.querySelectorAll("[data-shot]");
-        var shotImgs = document.querySelectorAll("[data-shot-img]");
-        var shotCaption = document.getElementById("shot-caption-text");
-        var stageEl = document.getElementById("shot-stage");
-        var currentShot = 0;
-        var paused = false;
-
-        function selectShot(idx) {
-          currentShot = idx;
-          shotButtons.forEach(function (b) {
-            b.setAttribute("aria-selected", Number(b.getAttribute("data-shot")) === idx ? "true" : "false");
-          });
-          shotImgs.forEach(function (img) {
-            img.classList.toggle("active", Number(img.getAttribute("data-shot-img")) === idx);
-          });
-          if (shotCaption) shotCaption.textContent = captions[idx] || captions[0];
-        }
-
-        shotButtons.forEach(function (btn) {
-          btn.addEventListener("click", function () {
-            paused = true;
-            selectShot(Number(btn.getAttribute("data-shot") || 0));
-          });
-        });
-
-        var prefersReduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        if (!prefersReduced) {
-          if (stageEl) {
-            stageEl.addEventListener("mouseenter", function () { paused = true; });
-            stageEl.addEventListener("mouseleave", function () { paused = false; });
-          }
-          setInterval(function () {
-            if (!paused && !document.hidden) {
-              selectShot((currentShot + 1) % shotImgs.length);
-            }
-          }, 5500);
-        }
-
-        /* 3. Live cut-line slider matched directly to twin.clusters.evaluate_cut_line ($15.93M mandatory floor, 87 mandatory jobs) */
-        var curve = {
-          10: { jobs: 87, cost: 15.93, feasible: false, note: "Infeasible: mandatory safety, regulatory, and 2025 Lookback floor requires $15.93M ($5.93M shortfall)" },
-          11: { jobs: 87, cost: 15.93, feasible: false, note: "Infeasible: mandatory floor requires $15.93M ($4.93M shortfall)" },
-          12: { jobs: 87, cost: 15.93, feasible: false, note: "Infeasible: mandatory floor requires $15.93M ($3.93M shortfall)" },
-          13: { jobs: 87, cost: 15.93, feasible: false, note: "Infeasible: mandatory floor requires $15.93M ($2.93M shortfall)" },
-          14: { jobs: 87, cost: 15.93, feasible: false, note: "Infeasible: mandatory floor requires $15.93M ($1.93M shortfall)" },
-          15: { jobs: 87, cost: 15.93, feasible: false, note: "Infeasible: mandatory floor requires $15.93M ($0.93M shortfall)" },
-          16: { jobs: 88, cost: 15.98, feasible: true, note: "Feasible above $15.93M mandatory floor · $15.98M clustered scope funded (112 jobs deferred)" },
-          17: { jobs: 95, cost: 16.99, feasible: true, note: "Feasible above $15.93M mandatory floor · $16.99M clustered scope funded (105 jobs deferred)" },
-          18: { jobs: 101, cost: 17.98, feasible: true, note: "Feasible above $15.93M mandatory floor · $17.98M clustered scope funded (99 jobs deferred)" },
-          19: { jobs: 107, cost: 18.98, feasible: true, note: "Feasible above $15.93M mandatory floor · $18.98M clustered scope funded (93 jobs deferred)" },
-          20: { jobs: 111, cost: 19.98, feasible: true, note: "Feasible above $15.93M mandatory floor · $19.98M clustered scope funded (89 jobs deferred)" },
-          21: { jobs: 119, cost: 21.00, feasible: true, note: "Feasible above $15.93M mandatory floor · $21.00M clustered scope funded (81 jobs deferred)" },
-          22: { jobs: 120, cost: 21.97, feasible: true, note: "Feasible above $15.93M mandatory floor · $21.97M clustered scope funded (80 jobs deferred)" },
-          23: { jobs: 128, cost: 22.96, feasible: true, note: "Feasible above $15.93M mandatory floor · $22.96M clustered scope funded (72 jobs deferred)" },
-          24: { jobs: 137, cost: 24.00, feasible: true, note: "Feasible above $15.93M mandatory floor · $24.00M clustered scope funded (63 jobs deferred)" }
-        };
-
-        var slider = document.getElementById("budget-slider");
-        var budgetVal = document.getElementById("budget-val");
-        var jobsEl = document.getElementById("cutline-jobs");
-        var statusEl = document.getElementById("cutline-status");
-
-        function updateCutline(v) {
-          var pt = curve[v] || curve[22];
-          budgetVal.textContent = "$" + v + ".0M";
-          jobsEl.textContent = String(pt.jobs);
-          statusEl.textContent = pt.note;
-          statusEl.classList.toggle("infeasible", !pt.feasible);
-        }
-
-        if (slider) {
-          slider.addEventListener("input", function () {
-            updateCutline(Number(slider.value));
-          });
-          updateCutline(Number(slider.value));
-        }
-
-        /* 4. Staggered reveal on scroll (IntersectionObserver + immediate hero reveal) */
-        var revealEls = document.querySelectorAll("[data-reveal]");
-        if (prefersReduced || !("IntersectionObserver" in window)) {
-          revealEls.forEach(function (el) { el.classList.add("is-visible"); });
-        } else {
-          var io = new IntersectionObserver(function (entries) {
-            var visibleBatch = 0;
-            entries.forEach(function (entry) {
-              if (entry.isIntersecting) {
-                var delay = Math.min(visibleBatch * 65, 260);
-                visibleBatch += 1;
-                entry.target.style.transitionDelay = delay + "ms";
-                entry.target.classList.add("is-visible");
-                io.unobserve(entry.target);
-              }
-            });
-          }, { threshold: 0.08 });
-          revealEls.forEach(function (el) { io.observe(el); });
-        }
+        estimate();
         var btn = document.getElementById("suite-theme-toggle");
         function syncThemeBtn() {
           var cur = document.documentElement.dataset.theme === "light" ? "light" : "dark";
