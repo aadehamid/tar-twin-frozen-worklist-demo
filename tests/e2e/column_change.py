@@ -5,7 +5,7 @@ from pathlib import Path
 import httpx
 
 
-def verify_column_change(page, iw_url: str, screenshot_dir: Path) -> None:
+def verify_column_change(page, iw_url: str, screenshot_dir: Path, *, open_demo: bool = False) -> None:
     """Submit as planner and check the separate TA manager approval and resulting growth."""
     # Walkthrough step 7: Click C-5101 on Plot Plan -> Raise change request -> submit N3 from Twin
     page.get_by_role("tab", name="Plot plan").click()
@@ -15,9 +15,8 @@ def verify_column_change(page, iw_url: str, screenshot_dir: Path) -> None:
     dlg.wait_for(timeout=10_000)
     dlg.get_by_text("ENV-510-06", exact=False).first.wait_for(timeout=10_000)
     # The open laptop exercise already has J. Planner. The normal local stack requires sign-in.
-    login = dlg.get_by_role("button", name="Sign in as J. Planner")
-    if login.is_visible():
-        login.click()
+    if not open_demo:
+        dlg.get_by_role("button", name="Sign in as J. Planner").click()
     page.screenshot(path=str(screenshot_dir / "twin-raise-cr-modal.png"))
     dlg.get_by_role("button", name="Submit to IMPACT Web").click()
     dlg.get_by_text("raised_via = twin", exact=False).wait_for(timeout=10_000)
