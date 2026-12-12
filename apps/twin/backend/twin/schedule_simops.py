@@ -5,8 +5,10 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from twin.unit5a_bay_access import read_bay
 from twin.observable import EvidenceUnavailable, ObservableClient, _parse_aware_utc
 
+BAY_MANIFEST = "8a070c69ea220936a63f35cbae2caf218bc0a19e4062bd6b9667ee2186e1e3e6"
 SIMOPS_ADVISORY_LABEL = "potential SIMOPS conflict"
 
 
@@ -23,6 +25,33 @@ def _affected_areas_for_logistics(lo: dict[str, Any]) -> set[str]:
 
 
 class P6ScheduleClient(ObservableClient):
+    def bay_asset(self, asset: str, month: str) -> tuple[dict, bytes] | None:
+        """The optional illustration has separate receipts for the pinned offline issue."""
+        if self.live:
+            raise EvidenceUnavailable("No bay illustration is pinned to the live schedule")
+        plan = self.get_schedule_and_simops(as_of_month=month)
+        if not plan["schedule_available"] or not plan["shift_reviews"]:
+            return None
+        base = self.data_dir / "upstream"
+        try:
+            principal = self._v2_loader.manifest["access_history"]["offline_principals"][self.ppc_role]
+            study, raw = read_bay(
+                base / "unit5a-bay", asset, expected_sha256=BAY_MANIFEST, source=base / "unit5a-v2",
+                master=base / "unit5a-v1/plant/equipment-master.json", principal=principal,
+                role=self.ppc_role, cutoff=self.cutoff(month)[1],
+            )
+        except PermissionError:
+            return None
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise EvidenceUnavailable("Unable to verify the PPC bay issue") from exc
+        if (plan["baseline_id"] != study["baseline_id"]
+                or not any(row["record_id"] == study["shift_review_id"]
+                           and row["event_id"] == study["event_id"]
+                           and row["published_at_utc"] == study["published_at_utc"]
+                           for row in plan["shift_reviews"])):
+            return None
+        return study, raw
+
     def get_schedule_and_simops(self, *, as_of_month: str = "T-0") -> dict[str, Any]:
         """Require the schedule's own dated header before publishing any of its children."""
         cutoff_ts, cutoff_dt = self.cutoff(as_of_month)
