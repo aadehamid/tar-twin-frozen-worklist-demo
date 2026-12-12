@@ -236,7 +236,7 @@ export function PackBrief(props: DecisionProps) {
       {basis && linked && <div className="request-match">
         {basis.request_status === "confirmation_required" ? <button type="button" className="next-owner"
           onClick={() => navigate({ view: "review" })}>Planner to confirm proposed tag <span aria-hidden="true">→</span></button>
-          : <p>Request link · {label(basis.request_status)}</p>}
+          : <p>Request link · {basis.request_status === "outside_active_scope" ? "Outside active scope" : label(basis.request_status)}</p>}
       </div>}
       {basis ? <PackOrder {...props} basis={basis} /> : <p>{revision.revision_note} No linked planning order is available here.</p>}
     </>}

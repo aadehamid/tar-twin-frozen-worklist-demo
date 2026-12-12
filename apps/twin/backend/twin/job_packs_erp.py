@@ -341,17 +341,22 @@ class JobPackRegistry:
             return None
 
         requests = [i for i in scope if i["request_id"] in order["request_ids"]]
-        confirmed = (len(requests) == len(order["request_ids"]) and all(
-            r.get("resolved_tag") == pkg["equipment_tag"] and in_scope(r)
-            for r in requests))
+        outside_scope = any(not in_scope(r) for r in requests)
+        if outside_scope:
+            request_status = "outside_active_scope"
+        elif len(requests) == len(order["request_ids"]) and all(
+                r.get("resolved_tag") == pkg["equipment_tag"] for r in requests):
+            request_status = "confirmed"
+        else:
+            request_status = "confirmation_required"
         materials = linked("materials")
         required = [row for row in materials["lines"] if row["required"]] if materials else []
         unmet = sum(max(0, line["quantity"] - line["staged_qty"]) for line in required) if required else None
         return {
             "order": order, "assignments": linked("assignments"), "materials": materials, "unmet_quantity": unmet,
-            "request_status": "confirmed" if confirmed else "confirmation_required",
+            "request_status": request_status,
             "approval_applies_to_current_revision": (
-                not rev["stale"] and order["status"] == "approved_for_planning"
+                not outside_scope and not rev["stale"] and order["status"] == "approved_for_planning"
                 and rev["revision_id"] == order["revision_id"] and bool(order["approved_by"])
             ),
         }

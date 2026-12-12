@@ -126,6 +126,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
   const jobsByTag = useMemo(() => {
     const m = new Map<string, ScopeItem[]>();
     for (const it of scopeItems) {
+      if (!it.active) continue;
       const targetTag = scopeTag(it);
       if (targetTag) {
         const list = m.get(targetTag) ?? [];

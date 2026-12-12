@@ -109,6 +109,8 @@ Reset puts one exercise back to its starting fixture in both stores. It raises t
 
 ### 3.8 Debrief
 
+The Twin uses the same active list for the match rate, planner review queue, shared work, cost preview and current equipment links. A recommendation leaves that list alone. After a final deferral and sync, the request stays in Trace. Its hours leave the current estimate. The next cycle shows a separate carryover assumption. The board can still see excluded mandatory work, unresolved inspection questions and open repairs. A new decision can restore the request. Neither decision changes a frozen copy or closes a repair.
+
 When the facilitator closes the exercise, the system builds a debrief:
 
 - **Match rate over time.** Matched active items divided by active items, sampled at each clock step and at close. Active means candidate or accepted, so not screened out, rejected, deferred or deleted. With no active items the rate shows as n/a, not zero.

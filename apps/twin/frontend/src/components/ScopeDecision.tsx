@@ -15,13 +15,14 @@ const titles: Record<Scenario, string> = {
 function unavailable(data: Comparison) {
   switch (data.snapshot_status) {
     case "historical": return "Earlier evidence only. Use the latest date to compare the current intake.";
+    case "no_active_scope": return "No active requests. Review the decisions in IMPACT Web.";
     case "awaiting_sync": return "Sync the requests from IMPACT Web to compare the scope.";
     case "reconcile_decision": return "Check the board decision against IMPACT Web before comparing cuts.";
     default: return "The estimate basis is unavailable for this date or role.";
   }
 }
 
-export function ScopeChoices({ location: loc, navigate, reads, scopeItems }: DecisionProps) {
+export function ScopeChoices({ location: loc, navigate, reads, scopeItems, onSelectRequest }: DecisionProps) {
   const read = reads.comparison;
   const data = read.data;
   const [editing, setEditing] = useState(false);
@@ -29,7 +30,15 @@ export function ScopeChoices({ location: loc, navigate, reads, scopeItems }: Dec
     <Loading name="scope comparison" read={read} />
     {read.error && loc.cuts && <button type="button" onClick={() => navigate({ cuts: null })}>Reset cuts</button>}
   </div>;
-  if (!hasOptions(data)) return <div className="plan-strip action-line">{unavailable(data)}</div>;
+  const omitted = data.inactive_mandatory;
+  const warning = omitted.length > 0 && <div className="strip-extra attention">
+    <strong>Mandatory work outside active scope · {omitted.length}</strong>
+    <div>Check these decisions with the board. The estimates exclude this work.</div>
+    <Requests ids={omitted.map((row) => row.request_id)} onPick={onSelectRequest} />
+  </div>;
+  if (!hasOptions(data)) return <section className="plan-strip action-line" aria-label="Scope comparison">
+    {unavailable(data)}{warning}
+  </section>;
   const { cases, basis, candidate_ids: candidates, selected_ids: selected } = data;
   const start = cases.original;
   const option = cases[loc.scenario];
@@ -42,6 +51,7 @@ export function ScopeChoices({ location: loc, navigate, reads, scopeItems }: Dec
         Choose cuts <span>({selected.length})</span> {editing ? "−" : "+"}
       </button>
     </div>
+    {warning}
     {editing && <div className="cut-edit">
       <div className="choice-tools">
         <select aria-label="Cut candidates" value={loc.preset} onChange={(e) =>
@@ -85,7 +95,7 @@ export function ScopeChoices({ location: loc, navigate, reads, scopeItems }: Dec
     {loc.scenario === "refill" && <div className="strip-extra">
       {option.added_ids.length} jobs add {number(option.added_direct_hours)} direct hours after the cuts.
     </div>}
-    {loc.scenario === "protect" && <div className="strip-extra">Keep linked repairs and board questions in the ranked set. Each still needs review.</div>}
+    {loc.scenario === "protect" && <div className="strip-extra">Keep active work linked to repairs and board questions. Inactive requests stay out.</div>}
     {loc.scenario === "mandatory" && <div className="strip-extra">The minimum scope keeps {option.setup_count} shared setups. Cuts have no effect on this option.</div>}
     <div className="other-options">
       {(["protect", "mandatory"] as const).map((v) =>
@@ -237,7 +247,7 @@ export function ScopeBrief(props: DecisionProps & { item?: ScopeItem }) {
       <h3>{item.title}</h3>
       <p>{number(item.estimate_hours)} direct hours · {usd(item.estimate_cost_usd)}</p>
     </div> : <p>{option ? "Choose a linked request to review it." : unavailable(data)}</p>}
-    {item?.match_status === "needs_review" && <button className="next-owner" type="button"
+    {item?.active && item.match_status === "needs_review" && <button className="next-owner" type="button"
       onClick={() => navigate({ view: "review" })}>Planner to confirm proposed tag <span aria-hidden="true">→</span></button>}
     {option && basis && <>
       <div className="case-note">

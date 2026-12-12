@@ -14,7 +14,7 @@ from typing import Any
 from twin.asset_context import list_temporary_repairs
 from twin.observable import EvidenceUnavailable, ObservableClient
 from twin.clients import CmmsClient, ImpactWebClient
-from twin.clusters import compute_clusters_and_duplicates, evaluate_cut_line
+from twin.clusters import compute_clusters_and_duplicates, evaluate_cut_line, in_scope
 from twin.matcher import ALLOWED_WORK_TYPE_LABELS, AiClientConfig, MatchingPipeline, ai_cache_stats
 from twin.upstream_paths import resolve_equipment_master_path, resolve_process_basis_path
 from twin.scope_comparison import ComparisonRequest, compare_scope
@@ -41,10 +41,28 @@ class ExerciseSyncState:
         self.last_synced_at: str | None = None
 
     def active_planning_items(self) -> list[dict[str, Any]]:
-        return [
-            it for it in self.scope_items.values()
-            if it.get("status") not in {"deleted", "rejected", "screened_out", "deferred"}
-        ]
+        return [it for it in self.scope_items.values() if in_scope(it)]
+
+
+def _item_view(item: dict[str, Any]) -> dict[str, Any]:
+    """Expose disposition separately from tag confidence without persisting a second status."""
+    view = copy.deepcopy(item)
+    view["active"] = in_scope(item)
+    return view
+
+
+def _record_match_rate(series: list[dict], active: list[dict], step: str, at: str) -> None:
+    total = len(active)
+    accepted = sum(it["match_status"] == "accepted" for it in active)
+    rate = round(accepted / total, 4) if total else None
+    sample = {
+        "clock_step": step, "at": at, "total_active": total, "accepted_count": accepted,
+        "match_rate": rate, "display": f"{round(rate * 100, 1)}%" if rate is not None else "n/a",
+    }
+    if series and series[-1]["clock_step"] == step:
+        series[-1] = sample
+    else:
+        series.append(sample)
 
 
 def _offset_candidates(active_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -529,25 +547,8 @@ class SyncEngine:
             state.last_synced_at = datetime.now(timezone.utc).isoformat()
 
             # Sample match rate at the current clock step (display "n/a" when 0 active items)
-            active_now = [
-                it for it in state.scope_items.values() if it["status"] not in {"deleted", "rejected", "screened_out", "deferred"}
-            ]
-            tot_now = len(active_now)
-            acc_now = sum(1 for it in active_now if it["match_status"] == "accepted")
-            rate_now = round(acc_now / tot_now, 4) if tot_now > 0 else None
-            step_now = str(state.exercise_meta.get("clock_step", "candidate_list"))
-            sample = {
-                "clock_step": step_now,
-                "at": state.last_synced_at,
-                "total_active": tot_now,
-                "accepted_count": acc_now,
-                "match_rate": rate_now,
-                "display": f"{round(rate_now * 100, 1)}%" if rate_now is not None else "n/a",
-            }
-            if state.match_rate_history and state.match_rate_history[-1]["clock_step"] == step_now:
-                state.match_rate_history[-1] = sample
-            else:
-                state.match_rate_history.append(sample)
+            _record_match_rate(state.match_rate_history, state.active_planning_items(),
+                               str(state.exercise_meta.get("clock_step", "candidate_list")), state.last_synced_at)
 
             self._push_scope_to_graph_store(state)
 
@@ -698,6 +699,8 @@ class SyncEngine:
             item = state.scope_items.get(request_id)
             if item is None:
                 raise KeyError(f"ScopeItem {request_id} not found in {exercise_id}")
+            if not in_scope(item):
+                raise RuntimeError("Request outside active scope. Check its current decision in IMPACT Web.")
             chosen_tag = tag
             if action == "accept":
                 if chosen_tag is None and item.get("proposal"):
@@ -723,7 +726,7 @@ class SyncEngine:
             self._apply_manual_decision_to_item(item, manual)
             state.match_by_version[f"{request_id}@v{item['version']}"] = self._match_snapshot(item)
             self._push_scope_to_graph_store(state)
-            return copy.deepcopy(item)
+            return _item_view(item)
 
     def _match_snapshot(self, item: dict[str, Any]) -> dict[str, Any]:
         return {
@@ -735,7 +738,7 @@ class SyncEngine:
 
     def list_scope_items(self, exercise_id: str) -> list[dict[str, Any]]:
         state = self._get_state(exercise_id)
-        return [copy.deepcopy(v) for _, v in sorted(state.scope_items.items())]
+        return [_item_view(v) for _, v in sorted(state.scope_items.items())]
 
     def repair_obligations(self, month: str = "T-0") -> list[dict]:
         if self.ppc is None:
@@ -754,11 +757,11 @@ class SyncEngine:
     def get_scope_item(self, exercise_id: str, request_id: str) -> dict[str, Any] | None:
         state = self._get_state(exercise_id)
         it = state.scope_items.get(request_id)
-        return copy.deepcopy(it) if it else None
+        return _item_view(it) if it else None
 
     def matching_summary(self, exercise_id: str) -> dict[str, Any]:
         state = self._get_state(exercise_id)
-        active = [it for it in state.scope_items.values() if it["status"] not in {"deleted", "rejected", "screened_out"}]
+        active = state.active_planning_items()
         total = len(active)
         accepted = sum(1 for it in active if it["match_status"] == "accepted")
         proposed = sum(1 for it in active if it["match_status"] == "needs_review" and it.get("proposal") is not None)
@@ -900,11 +903,8 @@ class SyncEngine:
 
     def review_queue(self, exercise_id: str) -> list[dict[str, Any]]:
         state = self._get_state(exercise_id)
-        return [
-            copy.deepcopy(it)
-            for _, it in sorted(state.scope_items.items())
-            if it["match_status"] == "needs_review"
-        ]
+        pending = (it for it in state.active_planning_items() if it["match_status"] == "needs_review")
+        return [_item_view(it) for it in sorted(pending, key=lambda row: row["request_id"])]
 
     def matching_lab_step(self, exercise_id: str, request_id: str) -> dict[str, Any]:
         it = self.get_scope_item(exercise_id, request_id)
@@ -1201,35 +1201,13 @@ class SyncEngine:
         # 1. Match rate over time (ensure current snapshot is represented; 0 active items -> "n/a")
         rate_series = copy.deepcopy(state.match_rate_history)
         cur_step = str(history.get("clock_step") or state.exercise_meta.get("clock_step") or "candidate_list")
-        active_now = [
-            it for it in state.scope_items.values() if it["status"] not in {"deleted", "rejected", "screened_out", "deferred"}
-        ]
-        tot_now = len(active_now)
-        acc_now = sum(1 for it in active_now if it["match_status"] == "accepted")
-        rate_now = round(acc_now / tot_now, 4) if tot_now > 0 else None
-        cur_point = {
-            "clock_step": cur_step,
-            "at": state.last_synced_at or datetime.now(timezone.utc).isoformat(),
-            "total_active": tot_now,
-            "accepted_count": acc_now,
-            "match_rate": rate_now,
-            "display": f"{round(rate_now * 100, 1)}%" if rate_now is not None else "n/a",
-        }
-        if not rate_series:
-            rate_series.append(cur_point)
-        elif rate_series[-1]["clock_step"] == cur_step:
-            rate_series[-1] = cur_point
-        else:
-            rate_series.append(cur_point)
+        active_now = state.active_planning_items()
+        _record_match_rate(rate_series, active_now, cur_step, state.last_synced_at or datetime.now(timezone.utc).isoformat())
 
         # 2. Shared costs: bundled vs missed against planted key (seeded/partial) or final-list reference (blank)
         starting_fixture = str(history.get("starting_fixture") or state.exercise_meta.get("starting_fixture") or "seeded")
         all_detected = clusters["isolation_clusters"] + clusters["scaffold_clusters"] + clusters["access_clusters"]
-        active_accepted_ids = {
-            it["request_id"]
-            for it in state.scope_items.values()
-            if it["status"] in {"candidate", "accepted"}
-        }
+        active_accepted_ids = {it["request_id"] for it in active_now}
         bundled_clusters: list[dict[str, Any]] = []
         missed_clusters: list[dict[str, Any]] = []
         if starting_fixture in {"seeded", "partial"}:
@@ -1728,7 +1706,8 @@ class SyncEngine:
                 "id": "tag_match_95",
                 "label": "Equipment tag match rate >= 95%",
                 "passed": bool(matching["gate_passed"]),
-                "actual": f"{round((matching['match_rate'] or 0.0) * 100, 1)}% ({matching['accepted_count']}/{matching['total_active']})",
+                "actual": (f"{matching['match_rate']:.1%} ({matching['accepted_count']}/{matching['total_active']})"
+                           if matching["match_rate"] is not None else "No active requests"),
                 "detail": "At least 95% of active work requests must resolve to an active Unit 5A CMMS/DEXPI tag before freeze.",
             },
             {

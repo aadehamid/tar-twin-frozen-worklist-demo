@@ -596,3 +596,60 @@ def test_property_baseline_growth_equals_approved_deltas_only():
 
     _check()
 
+
+
+def test_final_deferral_changes_current_planning_but_keeps_the_trace(tmp_path: Path):
+    iw, twin = _make_pair(tmp_path)
+    manager = _login(iw, "ta.manager@demo.local")
+    engine = twin.app.state.sync_engine
+    ids = ["WR-5A-0016", "WR-5A-0171", "WR-5A-0147"]
+    path = "/api/v1/cut-line/compare"
+
+    def refresh():
+        assert twin.post("/api/v1/sync?exercise_id=EX-DEMO&use_ai=true").is_success
+        res = twin.post(path, json={}, headers=manager)
+        assert res.status_code == 200
+        return res.json()
+
+    def decide(decision):
+        res = iw.post("/api/v1/work-requests/bulk-decisions", headers=manager,
+                      json={"exercise_id": "EX-DEMO", "stage": "drb", "request_ids": ids,
+                            "decision": decision, "reason": "Board review of shared work"})
+        assert res.status_code == 201 and res.json()["applied_count"] == 3
+        return refresh()
+
+    original = refresh()
+    assert len(original["selected_ids"]) == 5
+    rec = iw.post(f"/api/v1/work-requests/{ids[1]}/decisions?exercise_id=EX-DEMO",
+                  headers=_login(iw, "drb.member@demo.local"),
+                  json={"stage": "drb", "kind": "recommendation", "decision": "defer",
+                        "reason": "Await a decision on the exchanger inspection"})
+    assert rec.status_code == 201
+    assert refresh()["selected_ids"] == original["selected_ids"]
+    deferred = decide("defer")
+    assert all(engine.get_scope_item("EX-DEMO", rid)["status"] == "deferred" for rid in ids)
+    assert len(engine.list_scope_items("EX-DEMO")) == 200
+    kpis = engine.kpis_summary("EX-DEMO")
+    assert kpis["total_active_items"] == 197
+    assert engine.matching_summary("EX-DEMO")["accepted_count"] == 146
+    queue = twin.get("/api/v1/matching/review-queue").json()
+    assert len(queue) == 51 and all(row["active"] for row in queue)
+    assert not twin.get("/api/v1/scope-items/" + ids[-1]).json()["active"]
+    assert twin.post("/api/v1/matching/review/" + ids[-1], headers=_login(iw, "j.planner@demo.local"),
+                     json={"action": "accept", "reason": "This draft is no longer current"}).status_code == 409
+    assert not set(ids).intersection(deferred["candidate_ids"])
+    assert deferred["inactive_mandatory"] == [{"request_id": ids[2], "status": "deferred"}]
+    assert twin.post(path, json={"remove_ids": [ids[1]]}, headers=manager).status_code == 422
+    for option in deferred["cases"].values():
+        assert not set(ids).intersection(option["included_ids"])
+        assert "TR-510-03" in option["outside_repairs"]
+    repair = next(r for r in deferred["repairs"] if r["repair_id"] == "TR-510-03")
+    assert not repair["covered"] and not repair["closed"]
+    assert deferred["challenge"]["request_id"] == ids[1]
+    preview = engine.evaluate_cut_line("EX-DEMO", 22_000_000)
+    assert set(ids).isdisjoint(preview["above_ids"] + preview["below_ids"])
+    assert any(ids[2] in w for w in preview["mandatory_override_warnings"])
+    restored = decide("accept")
+    assert engine.matching_summary("EX-DEMO")["total_active"] == 200
+    assert not restored["inactive_mandatory"]
+    assert set(ids) <= set(restored["cases"]["protect"]["included_ids"])

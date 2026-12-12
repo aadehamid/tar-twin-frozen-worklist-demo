@@ -28,7 +28,8 @@ export type Option = {
 };
 export type Options = Record<Scenario | "original", Option>;
 export interface Comparison {
-  snapshot_status: "no_basis" | "historical" | "awaiting_sync" | "preview" | "frozen_preview" | "reconcile_decision";
+  inactive_mandatory: { request_id: string; status: string }[];
+  snapshot_status: "no_active_scope" | "no_basis" | "historical" | "awaiting_sync" | "preview" | "frozen_preview" | "reconcile_decision";
   exercise_id: string; epoch?: number; as_of_month: string; selected_ids: string[]; candidate_ids: string[];
   challenge: null | (Issue & { source_id: string; page: number; request_id: string; equipment_tag: string;
     reason: string; required_review: string; decision: unknown; valid_until_utc: string });

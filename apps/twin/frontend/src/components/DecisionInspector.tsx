@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { DecisionData } from "../decisionData";
-import type { Navigate, Panel } from "../plannerLocation";
+import { scopeTag, type Navigate, type Panel } from "../plannerLocation";
 import type { EquipmentDetail, ScopeItem } from "../types";
 import { RepairRegister, ScopeBrief, ScopeChoices } from "./ScopeDecision";
 import { PackBrief, PackSummary, ShiftBrief, ShiftSummary } from "./FieldDecision";
@@ -140,8 +140,9 @@ export function DecisionInspector(props: InspectorProps) {
   const { asset, location: loc, navigate, reads, jobs, signedIn, onSelectRequest, children } = props;
   const panelRef = useRef<HTMLElement>(null);
   useEffect(() => { panelRef.current?.scrollTo({ top: 0 }); }, [loc.tag, loc.panel, loc.month, loc.request]);
-  const selected = jobs.find((r) => r.request_id === loc.request);
   const current = loc.month === "T-0";
+  const selected = current ? props.scopeItems.find((r) =>
+    r.request_id === loc.request && scopeTag(r) === loc.tag) : undefined;
   const confirmed = jobs.filter((r) => r.match_status === "accepted").length;
   const proposed = jobs.filter((r) => r.match_status === "needs_review" && r.proposal?.tag).length;
   return <section ref={panelRef} className="equipment-decision" aria-label="Equipment decision">
@@ -157,11 +158,15 @@ export function DecisionInspector(props: InspectorProps) {
           <div className="request-context">
             {current && jobs.length > 0 ? <select value={selected?.request_id ?? ""} aria-label="Work request" onChange={(e) => onSelectRequest(e.target.value)}>
               {!selected && <option value="">Choose a request</option>}
+              {selected && !selected.active && <option value={selected.request_id}>{selected.request_id}</option>}
               {jobs.map((it) => <option key={it.request_id} value={it.request_id}>{it.request_id}</option>)}
             </select> : <span className="mono">{loc.request || "No request selected"}</span>}
             <span>{current ? `${confirmed} confirmed · ${proposed} proposed` : "Earlier evidence"}</span>
           </div>
         </div>
+        {selected && !selected.active && <div className="attention">
+          {selected.status[0].toUpperCase() + selected.status.slice(1).replaceAll("_", " ")} in IMPACT Web · Outside active scope
+        </div>}
         {!signedIn ? <p>The map remains available. Dated records require a signed-in member.</p>
           : loc.panel === "scope" ? <ScopeBrief {...props} item={selected} />
           : loc.panel === "shift" ? <ShiftBrief {...props} />
@@ -178,7 +183,7 @@ export function DecisionInspector(props: InspectorProps) {
           <p className="mono">{selected.request_id} · {selected.mandatory ? "Mandatory" : "Discretionary"} · {number(selected.estimate_hours)} h</p>
           <p>{selected.title}</p>
           <p>{selected.proposal?.evidence_text || selected.equipment_text}</p>
-          {selected.match_status === "needs_review" && <button type="button" onClick={() => navigate({ view: "review" })}>Review proposed tag</button>}
+          {selected.active && selected.match_status === "needs_review" && <button type="button" onClick={() => navigate({ view: "review" })}>Review proposed tag</button>}
         </details>}
         {signedIn && <><Calendar reads={reads} /><Premise {...props} /></>}
         {children}
