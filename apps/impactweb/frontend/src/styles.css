@@ -500,6 +500,12 @@ select {
   gap: 12px;
 }
 
+.drawer .feedback-bar {
+  margin: 0;
+  border-radius: 0;
+  overflow-wrap: anywhere;
+}
+
 .feedback-bar.error {
   background: var(--bg-danger);
   border-color: var(--border-danger);

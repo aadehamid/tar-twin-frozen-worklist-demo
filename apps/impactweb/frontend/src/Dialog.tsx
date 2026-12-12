@@ -21,7 +21,21 @@ export function Dialog({ label, className, onClose, children }: Props) {
       ref={ref}
       className={className}
       aria-label={label}
-      onCancel={(event) => { event.preventDefault(); onClose(); }}
+      onCancel={(event) => {
+        if (event.cancelable) {
+          event.preventDefault();
+          onClose();
+        }
+      }}
+      onClose={(event) => {
+        // A repeated Escape can close the native dialog without a cancelable event.
+        // Keep the draft and let the same close handler decide whether to unmount.
+        const dialog = event.currentTarget;
+        if (dialog.isConnected && !dialog.open) {
+          dialog.showModal();
+          onClose();
+        }
+      }}
       onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
     >
       {children}

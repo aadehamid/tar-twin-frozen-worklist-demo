@@ -96,6 +96,45 @@ def test_open_request_and_return_by_keyboard(tmp_path):
             expect(docs).to_be_focused()
             page.keyboard.press("Escape")
             expect(work).to_be_focused()
+
+            guide = page.get_by_role("button", name="? Guide", exact=True)
+            guide.press("Enter")
+            close = page.get_by_role("dialog").get_by_role("button", name="Close", exact=True)
+            expect(close).to_be_in_viewport()
+            close.press("Enter")
+            expect(guide).to_be_focused()
+
+            # An accidental Escape (including a second one) must not discard typed work.
+            def keep_draft(prompt):
+                assert prompt.type == "confirm" and "Discard" in prompt.message
+                prompt.dismiss()
+
+            work.press("Enter")
+            title = drawer.get_by_label("Title", exact=True)
+            title.fill("Inspect E-5101B")
+            for _ in range(2):
+                page.once("dialog", keep_draft)
+                page.keyboard.press("Escape")
+                expect(title).to_have_value("Inspect E-5101B")
+            page.once("dialog", lambda prompt: prompt.accept())
+            drawer.get_by_role("button", name="Close", exact=True).click()
+            expect(work).to_be_focused()
+
+            create = page.get_by_role("button", name="New work request")
+            create.press("Enter")
+            new = page.get_by_role("dialog", name="New work request")
+            expect(new.get_by_role("button", name="Close", exact=True)).to_be_in_viewport()
+            submit = new.get_by_role("button", name="Create work request")
+            submit.scroll_into_view_if_needed()
+            expect(submit).to_be_in_viewport(ratio=1)
+            description = new.get_by_label("Scope description")
+            description.fill("Inspect E-5101B")
+            page.once("dialog", keep_draft)
+            page.keyboard.press("Escape")
+            expect(description).to_have_value("Inspect E-5101B")
+            page.once("dialog", lambda prompt: prompt.accept())
+            new.get_by_role("button", name="Cancel").press("Enter")
+            expect(create).to_be_focused()
             browser.close()
     finally:
         server.should_exit = True
@@ -104,7 +143,7 @@ def test_open_request_and_return_by_keyboard(tmp_path):
 
 @pytest.mark.skipif(not (FRONTEND_DIST / "index.html").exists(), reason="Built IMPACT Web frontend not present")
 def test_impactweb_all_frontend_interactions(tmp_path: Path):
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import expect, sync_playwright
 
     screenshot_dir_env = os.environ.get("SCREENSHOT_DIR", "")
     screenshot_dir = Path(screenshot_dir_env) if screenshot_dir_env else tmp_path / "shots"
@@ -157,7 +196,9 @@ def test_impactweb_all_frontend_interactions(tmp_path: Path):
                 "feed effluent exchanger middle shell revised"
             )
             drawer.get_by_role("button", name="Save changes").click()
-            page.get_by_text("Saved WR-5A-0147 (now v2).").wait_for()
+            expect(drawer.get_by_role("status")).to_contain_text("Saved WR-5A-0147 (now v2).")
+            drawer.get_by_role("button", name="Dismiss").press("Enter")
+            expect(drawer.get_by_role("status")).to_be_empty()
             drawer.get_by_role("button", name="Close").click()
 
             # 4. New work request -> test synthetic-data filter block, then create valid synthetic request
@@ -168,14 +209,16 @@ def test_impactweb_all_frontend_interactions(tmp_path: Path):
             new_dlg.get_by_label("Equipment text (free text)").fill("HV-5101")
             new_dlg.get_by_label("Scope description").fill("Blocked real company test")
             new_dlg.get_by_role("button", name="Create work request").click()
-            page.get_by_text("Synthetic-data filter blocked").wait_for()
+            expect(new_dlg.get_by_role("status")).to_contain_text("Synthetic-data filter blocked")
+            expect(new_dlg.get_by_role("status")).to_be_in_viewport()
 
             new_dlg.get_by_label("Title").fill("Inspect E-5101B channel head stud bolts")
             new_dlg.get_by_label("Equipment text (free text)").fill("E-5101B channel head")
             new_dlg.get_by_label("Scope description").fill("Ultrasonic check on channel stud bolts during turnaround")
             new_dlg.get_by_role("button", name="Create work request").click()
-            page.get_by_text("Created work request WR-5A-0201.").wait_for()
-            page.get_by_role("dialog", name="Work request WR-5A-0201").get_by_role("button", name="Close").click()
+            created = page.get_by_role("dialog", name="Work request WR-5A-0201")
+            expect(created.get_by_role("status")).to_contain_text("Created work request WR-5A-0201.")
+            created.get_by_role("button", name="Close").click()
             page.get_by_label("Search work requests").fill("")
 
             # 5. Switch persona to DRB Member -> recommend accept on WR-5A-0147
@@ -199,7 +242,7 @@ def test_impactweb_all_frontend_interactions(tmp_path: Path):
             d2 = page.get_by_role("dialog", name="Work request WR-5A-0147")
             d2.get_by_label("Title").fill("Pull E-5101B middle bundle and hydrotest revised")
             d2.get_by_role("button", name="Save changes").click()
-            page.get_by_text("Saved WR-5A-0147 (now v3).").wait_for()
+            expect(d2.get_by_role("status")).to_contain_text("Saved WR-5A-0147 (now v3).")
             assert d2.get_by_text("Prior review decision is stale").is_visible()
             d2.get_by_role("button", name="Close").click()
 

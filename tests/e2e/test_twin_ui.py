@@ -486,6 +486,7 @@ def test_map_decisions_and_url_restore_the_same_work(tmp_path, monkeypatch):
             expect(page.locator(".copy-link")).to_have_accessible_name("Copy link")
             marks = page.locator(".asset-mark")
             expect(marks).to_have_count(32)
+            expect(marks.locator("circle + text").first).to_be_visible()
             for tag, label, text, count in marks.evaluate_all("""els => els.map(el => [
                 el.dataset.tag, el.getAttribute('aria-label'), el.textContent.trim(),
                 el.querySelector('circle + text')?.textContent
