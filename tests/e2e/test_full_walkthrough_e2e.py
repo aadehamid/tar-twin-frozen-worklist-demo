@@ -1,8 +1,9 @@
-"""Full 11-minute demo walkthrough E2E test against a live URL (Docker Compose at http://127.0.0.1:8000).
+r"""Full 11-minute demo walkthrough E2E test against a live URL (Docker Compose at http://127.0.0.1:8000).
 
 This test resets EX-DEMO and approves test changes. Use only a disposable exercise.
 Set LIVE_FACILITATOR_PASSWORD to the password for that stack before running.
-    LIVE_BASE_URL=http://127.0.0.1:8000 uv run --no-project --with httpx --with playwright --with pytest \
+    LIVE_FACILITATOR_PASSWORD="${LIVE_FACILITATOR_PASSWORD:?Use the disposable stack password}" \
+      LIVE_BASE_URL=http://127.0.0.1:8000 uv run --no-project --with httpx --with playwright --with pytest \
       python -m pytest tests/e2e/test_full_walkthrough_e2e.py -v
 """
 
@@ -142,9 +143,11 @@ def test_full_11_minute_demo_walkthrough_against_compose(tmp_path: Path):
 
         # Step 4 & 5: Clusters, Duplicates, Cut Line
         page.get_by_role("tab", name="Clusters & cut line").click()
-        pairs = httpx.get(LIVE_BASE_URL + "/twin" + "/api/v1/clusters", timeout=15).json()["duplicate_pairs"]
+        proposals = page.get_by_role("tab", name="Duplicate pairs (13)", exact=True)
+        proposals.wait_for(timeout=15_000)
+        pairs = httpx.get(LIVE_BASE_URL + "/twin/api/v1/clusters", timeout=15).raise_for_status().json()["duplicate_pairs"]
         assert len(pairs) == 13  # Opening the Twin applies recorded proposals to the rules-only sync.
-        page.get_by_role("tab", name=f"Duplicate pairs ({len(pairs)})").click()
+        proposals.click()
         page.get_by_text("DUP-01", exact=False).wait_for(timeout=10_000)
 
         # Step 6: Freeze in IMPACT Web + scripted late-scope simulation + Sync
@@ -156,31 +159,31 @@ def test_full_11_minute_demo_walkthrough_against_compose(tmp_path: Path):
             ).json()["access_token"]
             ta_hdr = {"Authorization": f"Bearer {ta_tok}"}
             ex = iw_cli.get("/api/v1/exercises/EX-DEMO", headers=ta_hdr).json()
-            if not ex.get("frozen"):
-                wrs = iw_cli.get("/api/v1/work-requests?exercise_id=EX-DEMO", headers=ta_hdr).json()
-                assert (
-                    iw_cli.post(
-                        "/api/v1/work-requests/bulk-decisions",
-                        json={
-                            "exercise_id": "EX-DEMO",
-                            "request_ids": [w["id"] for w in wrs],
-                            "stage": "drb",
-                            "decision": "accept",
-                            "reason": "Compose E2E freeze batch",
-                        },
-                        headers=ta_hdr,
-                    ).status_code
-                    == 201
-                )
-                assert (
-                    iw_cli.post(
-                        "/api/v1/freezes",
-                        json={"exercise_id": "EX-DEMO", "event_id": "TAR-5A-2028"},
-                        headers=ta_hdr,
-                    ).status_code
-                    == 201
-                )
-                assert twin_cli.post("/api/v1/sync?exercise_id=EX-DEMO&use_ai=true").status_code == 200
+            assert ex["frozen"] is False, "The walkthrough needs a reset exercise"
+            wrs = iw_cli.get("/api/v1/work-requests?exercise_id=EX-DEMO", headers=ta_hdr).json()
+            assert (
+                iw_cli.post(
+                    "/api/v1/work-requests/bulk-decisions",
+                    json={
+                        "exercise_id": "EX-DEMO",
+                        "request_ids": [w["id"] for w in wrs],
+                        "stage": "drb",
+                        "decision": "accept",
+                        "reason": "Compose E2E freeze batch",
+                    },
+                    headers=ta_hdr,
+                ).status_code
+                == 201
+            )
+            assert (
+                iw_cli.post(
+                    "/api/v1/freezes",
+                    json={"exercise_id": "EX-DEMO", "event_id": "TAR-5A-2028"},
+                    headers=ta_hdr,
+                ).status_code
+                == 201
+            )
+            assert twin_cli.post("/api/v1/sync?exercise_id=EX-DEMO&use_ai=true").status_code == 200
 
             sim = run_late_scope_simulation(
                 impactweb_client=iw_cli,
@@ -199,7 +202,8 @@ def test_full_11_minute_demo_walkthrough_against_compose(tmp_path: Path):
         assert page.get_by_text("$1.13M").is_visible()
         page.screenshot(path=str(shot_dir / "compose-twin-kpis.png"))
 
-        verify_column_change(page, f"{LIVE_BASE_URL}/impactweb", shot_dir)
+        mode = httpx.get(LIVE_BASE_URL + "/twin/api/v1/auth/mode").raise_for_status().json()
+        verify_column_change(page, f"{LIVE_BASE_URL}/impactweb", shot_dir, open_demo=mode["demo_open_access"])
         page.screenshot(path=str(shot_dir / "compose-column-approved.png"))
         browser.close()
 
