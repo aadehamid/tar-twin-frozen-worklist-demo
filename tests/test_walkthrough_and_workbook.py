@@ -335,7 +335,8 @@ def test_html_companions_are_standalone_accessible_and_interactive() -> None:
         assert "transition: all" not in html, f"{path.name}: avoid transition: all"
         assert "prefers-reduced-motion" in html, f"{path.name}: honor prefers-reduced-motion"
         assert "@media print" in html, f"{path.name}: provide print styles"
-        for nav_href in ('href="/"', 'href="/impactweb/"', 'href="/twin/"', 'href="/walkthrough.html"', 'href="/workbook.html"', 'href="/runbook.html"'):
+        assert "/runbook.html" not in html
+        for nav_href in ('href="/"', 'href="/impactweb/"', 'href="/twin/"', 'href="/walkthrough.html"', 'href="/workbook.html"'):
             assert nav_href in html, f"{path.name} top nav must link {nav_href}"
 
     wt = _read_lf_text(WALKTHROUGH_HTML)
@@ -417,17 +418,18 @@ def test_companions_served_on_direct_fastapi_origins_and_wired_into_compose(tmp_
     )
     for app_name, app_obj in (("impactweb", iw_app), ("twin", tw_app)):
         with TestClient(app_obj) as client:
+            denied = client.get("/runbook.html")
+            assert denied.status_code in (401, 403, 404) and "Operator runbook" not in denied.text
             for route, marker in (
                 ("/walkthrough.html", "System Walkthrough Guide"),
                 ("/workbook.html", "Day-in-the-Life Interactive Workbook"),
-                ("/runbook.html", "Operator runbook"),
             ):
                 resp = client.get(route)
                 assert resp.status_code == 200, f"{app_name} direct origin failed on {route}: {resp.status_code}"
                 assert marker in resp.text, f"{app_name} {route} missing expected heading {marker!r}"
 
     landing = _read_lf_text(LANDING_HTML)
-    for href in ("/impactweb/", "/twin/", "/walkthrough.html", "/workbook.html", "/runbook.html"):
+    for href in ("/impactweb/", "/twin/", "/walkthrough.html", "/workbook.html", "/operator"):
         assert href in landing, f"deploy/caddy/index.html must link to {href}"
 
     for compose_file in (COMPOSE_YML, COMPOSE_LOCAL_YML):

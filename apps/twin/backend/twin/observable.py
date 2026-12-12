@@ -46,7 +46,9 @@ def _delivered_row(row: dict, dataset: str, issues: frozenset[str]) -> dict | No
         # rejected points and cannot infer an inspection alternative from them.
         points = [p for p in row["points"] if not isinstance(p, dict)
                   or _parse_aware_utc(p.get("published_at_utc")) is None or p["published_at_utc"] in issues]
-        if not points and row["published_at_utc"] not in issues:
+        if row.get("published_at_utc") not in issues and not any(
+            isinstance(p, dict) and p.get("published_at_utc") in issues for p in points
+        ):
             return None
         row = {**row, "points": points}
         if row.get("assessment_published_at_utc") not in issues:

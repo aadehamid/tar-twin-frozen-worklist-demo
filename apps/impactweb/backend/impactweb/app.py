@@ -31,6 +31,7 @@ from impactweb.auth import (
     resolve_caller,
     verify_password,
 )
+from impactweb.operator_access import PRIVATE_OPERATOR_HEADERS, install_operator_access
 from impactweb.upstream_paths import (
     load_supporting_documents_index,
     resolve_supporting_document_path,
@@ -578,6 +579,7 @@ def create_app(
     db_url = database_url or os.environ.get("DATABASE_URL") or f"sqlite:///{repo_root / 'impactweb-local.db'}"
     scen_dir = scenario_dir or Path(os.environ.get("SCENARIO_DIR", str(repo_root / "data" / "scenario")))
     mode = auth_mode or os.environ.get("AUTH_MODE", "local")
+    runbook_owner = os.getenv("RUNBOOK_OWNER_EMAIL", "").strip().lower()
     j_secret = jwt_secret or os.environ.get("JWT_SECRET", "tar-twin-local-dev-jwt-secret")
     e_secret = edge_auth_secret or os.environ.get("EDGE_AUTH_SECRET", "")
     sync_tok = twin_sync_token or os.environ.get("TWIN_SYNC_TOKEN", "demo-twin-sync-token")
@@ -619,6 +621,13 @@ def create_app(
 
     @app.middleware("http")
     async def maintenance_mode_guard(request: Request, call_next):
+        response = await handle_maintenance(request, call_next)
+        path = request.url.path
+        if path in ("/operator", "/runbook.html") or "/api/v1/operator" in path:
+            response.headers.update(PRIVATE_OPERATOR_HEADERS)
+        return response
+
+    async def handle_maintenance(request: Request, call_next):
         is_guarded_write = request.method in {"POST", "PUT", "PATCH", "DELETE"} and not (
             request.url.path.endswith("/api/v1/admin/maintenance")
             or request.url.path.endswith("/api/v1/auth/login")
@@ -1000,8 +1009,8 @@ def create_app(
 
         with locks[body.exercise_id]:
             existing = session.exec(select(UserAccount).where(UserAccount.email == norm_email)).first()
-            if existing is not None:
-                raise HTTPException(status_code=409, detail="An account with that email already exists")
+            if existing is not None or (runbook_owner and norm_email == runbook_owner):
+                raise HTTPException(status_code=409, detail="This address is unavailable")
 
             user = UserAccount(
                 id=f"usr-{uuid.uuid4().hex[:8]}",
@@ -3337,6 +3346,10 @@ def create_app(
             headers["Content-Security-Policy"] = "sandbox"
         return FileResponse(fpath, media_type=media, headers=headers)
 
+    install_operator_access(
+        app, api, owner=runbook_owner, mode=mode, jwt_secret=j_secret, edge_secret=e_secret,
+        get_session=get_session, get_caller=get_caller, log_activity=_log_activity, docs_dir=repo_root / "docs",
+    )
     app.include_router(api)
     app.include_router(api, prefix="/impactweb")
 
@@ -3359,10 +3372,6 @@ def create_app(
     @app.get("/workbook.html")
     def serve_workbook_html():
         return _serve_companion_html("workbook.html")
-
-    @app.get("/runbook.html")
-    def serve_runbook_html():
-        return _serve_companion_html("runbook.html")
 
     # Serve built React frontend if present (both at / and /impactweb/)
     if (dist_dir / "index.html").exists():

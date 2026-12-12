@@ -1511,10 +1511,6 @@ def create_app(
     def serve_workbook_html():
         return _serve_companion_html("workbook.html")
 
-    @app.get("/runbook.html")
-    def serve_runbook_html():
-        return _serve_companion_html("runbook.html")
-
     if (dist_dir / "index.html").exists():
         assets_dir = dist_dir / "assets"
         if assets_dir.exists():

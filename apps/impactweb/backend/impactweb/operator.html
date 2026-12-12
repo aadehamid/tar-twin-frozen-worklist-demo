@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Operator access · Unit 5A</title>
+  <style>
+    @font-face{font-family:Hanken;src:url(/assets/fonts/hanken-grotesk-var.woff2) format("woff2");font-weight:400 700;font-display:swap}
+    *{box-sizing:border-box}
+    [hidden]{display:none!important}
+    body{margin:0;background:#18191b;color:#eff0f1;font:17px/1.45 Hanken,system-ui,sans-serif;color-scheme:dark}
+    header,li{display:flex;align-items:center;gap:16px;justify-content:space-between;flex-wrap:wrap}
+    header{padding:10px clamp(16px,3vw,48px);border-bottom:1px solid #383b42}
+    a,button,input{font:inherit;color:inherit}
+    a{text-decoration:none;font-weight:650}
+    header a span{color:#ff663e;margin-right:10px}
+    a:hover{text-decoration:underline}
+    button,input{border-radius:4px;min-height:44px;padding:9px 15px;border:1px solid #777c85;background:#222427}
+    input{display:block;width:100%;margin-top:5px}
+    button{cursor:pointer;font-weight:650}
+    button:hover{border-color:#fff}
+    button[type=submit]{background:#ff663e;border-color:transparent;color:#151619}
+    button[type=submit]:hover{background:#ff805f}
+    :focus-visible{outline:3px solid #9bd4fc;outline-offset:3px}
+    main{display:flex;flex-direction:column;min-height:100dvh}
+    .narrow{margin:clamp(48px,12vh,138px) auto;width:min(390px,100% - 44px)}
+    h1{margin:0;font-size:clamp(32px,5vw,44px);letter-spacing:-.035em;line-height:1.06}
+    h2{font-size:23px;margin:0 0 6px}
+    p{color:#b4b7be;margin:12px 0 0}
+    label{display:block;font-weight:650;font-size:16px}
+    #login label{margin-top:22px}
+    #login button{margin-top:26px;width:100%}
+    #account{margin-left:auto;overflow-wrap:anywhere;color:#cdd0d4;font-size:15px}
+    #grants{width:min(680px,100% - 40px);margin:24px auto}
+    #share{display:flex;gap:10px;align-items:end;margin:20px 0}
+    #share label{flex:1;min-width:0}
+    ul{padding:0;margin:0}
+    li{padding:10px 0;border-top:1px solid #373a40;overflow-wrap:anywhere}
+    #error{color:#ffb59c;max-width:48ch;margin:18px auto;text-align:center;padding:0 18px}
+    iframe{width:100%;border:none;flex:1;min-height:76dvh;background:#18191b}
+    @media(max-width:600px){#account{order:4;flex-basis:100%;margin:0}header{gap:7px}header a{margin-right:auto;font-size:15px}header button{font-size:15px;padding-inline:10px}#share{align-items:stretch;flex-direction:column}}
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <a href="/"><span aria-hidden="true">←</span>Unit 5A</a>
+    <span id="account"></span>
+    <button id="manage" type="button" aria-expanded="false" aria-controls="grants" hidden>Manage access</button>
+    <button id="exit" type="button" hidden>Close guide</button>
+  </header>
+  <section class="narrow" id="entry">
+    <h1>Operator access</h1>
+    <p id="intro">Checking your account…</p>
+    <form id="login" method="post" hidden>
+      <label>Email<input type="email" autocomplete="username" required></label>
+      <label>Password<input type="password" autocomplete="current-password" required></label>
+      <button type="submit">Sign in</button>
+    </form>
+  </section>
+  <section id="grants" hidden>
+    <h2>Who can read the runbook</h2>
+    <p>Use an individual account that already has site access. Readers can open the guide. Only you can change this list.</p>
+    <form id="share" method="post">
+      <label>Account email<input type="email" autocomplete="off" required></label>
+      <button type="submit">Grant access</button>
+    </form>
+    <ul id="readers" aria-live="polite"></ul>
+  </section>
+  <p id="error" role="alert" hidden></p>
+  <iframe id="book" title="Operator guide" hidden></iframe>
+</main>
+<script>
+  const byId = id => document.getElementById(id);
+  const login = byId("login"), entry = byId("entry"), book = byId("book"), manage = byId("manage");
+  const grants = byId("grants"), share = byId("share"), readers = byId("readers"), exit = byId("exit");
+  const base = "/impactweb/api/v1/";
+  let token = "", local = false, timer, generation = 0, pending, previousList;
+  function message(text) {
+    byId("error").hidden = !text;
+    byId("error").textContent = text;
+  }
+  function clearGuide() {
+    generation++;
+    pending?.abort();
+    previousList = undefined;
+    clearTimeout(timer);
+    token = "";
+    book.hidden = grants.hidden = manage.hidden = exit.hidden = true;
+    book.removeAttribute("srcdoc");
+    manage.setAttribute("aria-expanded", "false");
+    readers.replaceChildren();
+    byId("account").textContent = "";
+    entry.hidden = false;
+    login.hidden = !local;
+    login.reset();
+    share.reset();
+  }
+  async function request(path, options = {}) {
+    const headers = new Headers();
+    if (token) headers.set("Authorization", "Bearer " + token);
+    if (options.body) headers.set("Content-Type", "application/json");
+    const response = await fetch(path, {cache:"no-store", redirect:"error", ...options, headers});
+    if (!response.ok) throw new Error(String(response.status));
+    return response;
+  }
+  function renderReaders(list) {
+    readers.replaceChildren();
+    for (const {id,email} of list) {
+      const row = document.createElement("li"), button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Revoke";
+      button.setAttribute("aria-label", "Revoke access for " + email);
+      button.onclick = () => changeAccess("/" + encodeURIComponent(id), {method:"DELETE"});
+      row.append(email, button);
+      readers.append(row);
+    }
+    if (!list.length) readers.textContent = "Only you have access.";
+  }
+  async function load(first = false) {
+    const turn = ++generation;
+    clearTimeout(timer);
+    pending?.abort();
+    pending = new AbortController();
+    try {
+      const path = base + "operator" + (grants.hidden ? "" : "?readers=1");
+      const status = await (await request(path, {signal:pending.signal})).json();
+      if (turn !== generation) return;
+      if (first) {
+        const html = await (await request("/runbook.html")).text();
+        if (turn !== generation) return;
+        book.srcdoc = html;
+      }
+      entry.hidden = true;
+      book.hidden = exit.hidden = false;
+      byId("account").textContent = status.email;
+      manage.hidden = !status.owner;
+      if (!status.owner) grants.hidden = true;
+      if (status.readers && previousList !== JSON.stringify(status.readers)) {
+        previousList = JSON.stringify(status.readers);
+        renderReaders(status.readers);
+      }
+      timer = setTimeout(() => load(), 30000);
+    } catch (error) {
+      if (turn !== generation) return;
+      clearGuide();
+      if (error.message === "403" || !local) message("This account does not have access. Contact the site owner.");
+      else if (error.message !== "401") message("Could not check access. Try again.");
+    }
+  }
+  async function changeAccess(suffix, options) {
+    message("");
+    try {
+      await request(base + "operator/grants" + suffix, options);
+      share.reset();
+    } catch {
+      message("Could not change access. Check the individual account and try again.");
+    }
+    if (!book.hidden) await load();
+  }
+  manage.onclick = () => {
+    grants.hidden = !grants.hidden;
+    manage.setAttribute("aria-expanded", String(!grants.hidden));
+    if (!grants.hidden) {
+      share.elements[0].focus();
+      load();
+    }
+  };
+  share.onsubmit = event => {
+    event.preventDefault();
+    changeAccess("", {method:"POST", body:JSON.stringify({email:share.elements[0].value})});
+  };
+  login.onsubmit = async event => {
+    event.preventDefault();
+    message("");
+    const turn = ++generation;
+    const credentials = {email:login.elements[0].value, password:login.elements[1].value};
+    login.elements[1].value = "";
+    try {
+      const result = await (await request(base + "auth/login", {
+        method:"POST", body:JSON.stringify(credentials)
+      })).json();
+      if (turn !== generation) return;
+      token = result.access_token;
+      await load(true);
+    } catch (error) {
+      message(error.message === "429" ? "Wait before trying again." : "Sign-in failed. Check your account details.");
+    }
+  };
+  exit.onclick = () => {clearGuide(); location.replace("/");};
+  addEventListener("pagehide", clearGuide);
+  addEventListener("pageshow", event => {if (event.persisted) location.reload();});
+  addEventListener("focus", () => {if (!book.hidden) load();});
+  addEventListener("storage", event => {if (!event.key || event.key === "impactweb_token") clearGuide();});
+  async function start() {
+    try {
+      const mode = await (await request(base + "auth/mode")).json();
+      local = mode.auth_mode === "local";
+      if (local) {
+        if (!window.isSecureContext) {
+          byId("intro").textContent = "Open the secure site or use the laptop’s loopback address to sign in.";
+          return;
+        }
+        byId("intro").textContent = "Use your individual operator account. A shared demo link gives access to the workshop only.";
+        try { token = localStorage.getItem("impactweb_token") || ""; } catch {}
+        if (!token) {login.hidden = false; return;}
+      }
+      await load(true);
+    } catch {
+      byId("intro").textContent = "Could not reach the account service. Reload to try again.";
+    }
+  }
+  start();
+</script>
+</body>
+</html>
