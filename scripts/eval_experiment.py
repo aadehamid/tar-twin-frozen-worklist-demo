@@ -216,14 +216,15 @@ def evaluate_cutline(repo_root: Path) -> dict[str, Any]:
     max_finish_shift = 0
     mandatory_daily: dict[tuple[int, str], int] = {}
     selected_daily: dict[tuple[int, str], int] = {}
+    calendars = {r["activity_id"]: r["active_shifts"] for r in sched_doc["shift_reviews"]}
     for aid in selected_ids:
         raw = acts_by_id[aid]
-        shifts = int(raw["current_finish_shift"]) - int(raw["current_start_shift"]) + 1
-        hc = int(raw.get("headcount_per_shift", 4))
-        recomputed_cost += float(shifts * 12 * hc * rate_usd_hr)
+        shifts = calendars.get(aid, range(raw["current_start_shift"], raw["current_finish_shift"] + 1))
+        hc = raw["headcount_per_shift"]
+        recomputed_cost += float(len(shifts) * sched_doc["shift_hours"] * hc * rate_usd_hr)
         max_finish_shift = max(max_finish_shift, int(raw["current_finish_shift"]))
         craft = str(raw.get("primary_craft", "boilermaker"))
-        for sh in range(int(raw["current_start_shift"]), int(raw["current_finish_shift"]) + 1):
+        for sh in shifts:
             day = (sh - 1) // 2 + 1
             selected_daily[(day, craft)] = selected_daily.get((day, craft), 0) + hc
             if aid in mandatory_ids:
@@ -236,12 +237,12 @@ def evaluate_cutline(repo_root: Path) -> dict[str, Any]:
     optional_craft_breaches = sum(
         1
         for (day, craft), total_hc in selected_daily.items()
-        if total_hc > craft_caps.get(craft, 999) and total_hc > mandatory_daily.get((day, craft), 0)
+        if total_hc > craft_caps[craft] and total_hc > mandatory_daily.get((day, craft), 0)
     )
     total_craft_breaches = sum(
         1
         for (day, craft), total_hc in selected_daily.items()
-        if total_hc > craft_caps.get(craft, 999)
+        if total_hc > craft_caps[craft]
     )
     infeasible_probe_ok = (not probe_infeasible.get("duration_feasible")) and float(probe_infeasible.get("objective_score", -1)) == 0.0
     unpublished_probe_ok = (not probe_unpublished.get("schedule_available")) and float(probe_unpublished.get("objective_score", -1)) == 0.0

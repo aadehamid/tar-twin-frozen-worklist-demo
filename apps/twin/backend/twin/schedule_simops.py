@@ -10,6 +10,8 @@ from twin.observable import EvidenceUnavailable, ObservableClient, _parse_aware_
 
 BAY_MANIFEST = "8a070c69ea220936a63f35cbae2caf218bc0a19e4062bd6b9667ee2186e1e3e6"
 SIMOPS_ADVISORY_LABEL = "potential SIMOPS conflict"
+# Existing schedule sensitivity only. The scope estimate has its own issued craft rates.
+SCHEDULE_RATE_USD_PER_HOUR = 145.0
 
 
 class CutLineOptimizeRequest(BaseModel):
@@ -24,13 +26,41 @@ def _affected_areas_for_logistics(lo: dict[str, Any]) -> set[str]:
     return set(lo.get("affected_areas") or [lo["area"]])
 
 
+def _work_calendars(header: dict, rows: dict, reviews: list[dict]) -> dict[str, list[int]]:
+    """Bind each non-continuous activity to its issued shifts, never to a hazard label."""
+    calendars = {c["calendar_id"] for c in header.get("calendars", [])}
+    activities = {a["activity_id"]: a for a in rows["activities"]}
+    resources = {z["object_id"]: z for z in rows["logistics_objects"]}
+    permits = {p["permit_id"]: p for p in rows["permits"]}
+    by_activity: dict[str, list[int]] = {}
+    for review in reviews:
+        aid = review.get("activity_id")
+        activity = activities.get(aid)
+        zone = resources.get(review.get("resource_id"))
+        permit = permits.get(review.get("permit_id"))
+        shifts = review.get("active_shifts")
+        if (not zone or not permit or not activity or aid in by_activity
+                or review.get("event_id") != header.get("event_id")
+                or review.get("calendar_id") != header.get("calendar_id")
+                or review.get("activity_calendar_id") not in calendars
+                or permit["activity_id"] != aid or permit["permit_type"] != zone["hazard_type"]
+                or (review["start_shift"], review["end_shift"]) != (zone["active_start_shift"], zone["active_end_shift"])
+                or not isinstance(shifts, list) or not shifts
+                or any(type(s) is not int for s in shifts) or sorted(set(shifts)) != shifts
+                or shifts[0] < max(review["start_shift"], permit["start_shift"], activity["current_start_shift"])
+                or shifts[-1] > min(review["end_shift"], permit["end_shift"], activity["current_finish_shift"])):
+            raise EvidenceUnavailable("Inconsistent PPC shift calendar or review")
+        by_activity[aid] = shifts
+    return by_activity
+
+
 class P6ScheduleClient(ObservableClient):
     def bay_asset(self, asset: str, month: str) -> tuple[dict, bytes] | None:
         """The optional illustration has separate receipts for the pinned offline issue."""
         if self.live:
             raise EvidenceUnavailable("No bay illustration is pinned to the live schedule")
-        plan = self.get_schedule_and_simops(as_of_month=month)
-        if not plan["schedule_available"] or not plan["shift_reviews"]:
+        header, rows, _ = self._issued_schedule(month)
+        if not header or not rows["shift_reviews"]:
             return None
         base = self.data_dir / "upstream"
         try:
@@ -44,55 +74,87 @@ class P6ScheduleClient(ObservableClient):
             return None
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise EvidenceUnavailable("Unable to verify the PPC bay issue") from exc
-        if (plan["baseline_id"] != study["baseline_id"]
+        if (header["baseline_id"] != study["baseline_id"]
                 or not any(row["record_id"] == study["shift_review_id"]
                            and row["event_id"] == study["event_id"]
                            and row["published_at_utc"] == study["published_at_utc"]
-                           for row in plan["shift_reviews"])):
+                           for row in rows["shift_reviews"])):
             return None
         return study, raw
 
-    def get_schedule_and_simops(self, *, as_of_month: str = "T-0") -> dict[str, Any]:
-        """Require the schedule's own dated header before publishing any of its children."""
-        cutoff_ts, cutoff_dt = self.cutoff(as_of_month)
-        rows = self.sections("schedule", as_of_month)
+    def _issued_schedule(self, month: str) -> tuple[dict, dict[str, list[dict]], str | None]:
+        """Verify a dated schedule before using its rows for a drawing or a forecast."""
+        rows = self.sections("schedule", month)
+        try:
+            return self._check_calendar(rows, month)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise EvidenceUnavailable("Invalid PPC activity or review data") from exc
+
+    def _check_calendar(self, rows: dict[str, list[dict]], month: str) -> tuple[dict, dict[str, list[dict]], str | None]:
+        _, cutoff_dt = self.cutoff(month)
         headers = rows["header"] + rows["metadata"]
         if len(headers) > 1 or len(rows["economics"]) > 1:
             raise EvidenceUnavailable("Ambiguous PPC schedule issue")
         header = headers[0] if headers else {}
         data_date = _parse_aware_utc(header.get("data_date_utc"))
         schedule_available = bool(data_date and data_date <= cutoff_dt and rows["activities"])
-        if not schedule_available:
-            header = {}
-        # Older live readers returned a compact metadata row without a roster.
-        people = self.people(as_of_month) if not rows["metadata"] else {}
-        craft_caps = {k: int(v) for k, v in people.get("craft_daily_caps", {}).items()}
-        activities = rows["activities"] if schedule_available else []
-        logistics = rows["logistics_objects"] if schedule_available else []
-        permits = rows["permits"] if schedule_available else []
-        economics = next(iter(rows["economics"]), {})
+        reviews = [r for r in rows["shift_reviews"]
+                   if schedule_available and r.get("baseline_id") == header.get("baseline_id")]
+        shifts_by_activity = _work_calendars(header, rows, reviews) if reviews else {}
+        # Without the linked calendar this permit supplies a review window only.
+        missing_calendar = schedule_available and any(
+            p["permit_type"] == "radiography" and p["activity_id"] not in shifts_by_activity
+            for p in rows["permits"]
+        )
+        if not schedule_available or missing_calendar:
+            for section in ("activities", "permits", "logistics_objects", "shift_reviews"):
+                rows[section] = []
+            note = "An activity calendar is missing. Check the issued schedule." if missing_calendar else None
+            return {}, rows, note
+        rows["shift_reviews"] = reviews
         total_shifts = header.get("total_shifts")
         shift_hours = header.get("shift_hours")
-        if schedule_available and (type(total_shifts) is not int or not 1 <= total_shifts <= 366):
+        if type(total_shifts) is not int or not 1 <= total_shifts <= 366:
             raise EvidenceUnavailable("Invalid PPC schedule horizon")
-        for act in activities:
+        if shift_hours is not None and (type(shift_hours) is not int or not 0 < shift_hours <= 24):
+            raise EvidenceUnavailable("Invalid PPC shift length")
+        for act in rows["activities"]:
             act["slip_shifts"] = int(act["current_finish_shift"]) - int(act["baseline_finish_shift"])
-            act["duration_shifts"] = int(act["current_finish_shift"]) - int(act["current_start_shift"]) + 1
+            start, finish = act["current_start_shift"], act["current_finish_shift"]
+            if type(start) is not int or type(finish) is not int or not 1 <= start <= finish <= total_shifts:
+                raise EvidenceUnavailable("Activity falls outside the PPC schedule")
+            act["scheduled_shifts"] = shifts_by_activity.get(act["activity_id"]) or list(range(start, finish + 1))
+            act["duration_shifts"] = len(act["scheduled_shifts"])
             act["estimated_manhours"] = (
                 act["duration_shifts"] * int(act["headcount_per_shift"]) * shift_hours if shift_hours else None
             )
 
+        return header, rows, None
+
+    def get_schedule_and_simops(self, *, as_of_month: str = "T-0") -> dict[str, Any]:
+        header, rows, note = self._issued_schedule(as_of_month)
+        schedule_available = bool(header)
+        # Older live readers returned a compact metadata row without a roster.
+        people = self.people(as_of_month) if not rows["metadata"] else {}
+        craft_caps = {k: int(v) for k, v in people.get("craft_daily_caps", {}).items()}
+        activities = rows["activities"]
+        logistics = rows["logistics_objects"]
+        permits = rows["permits"]
+        reviews = rows["shift_reviews"]
+        economics = next(iter(rows["economics"]), {})
+        total_shifts = header.get("total_shifts")
+
         shift_loading: list[dict[str, Any]] = []
         cap_exceedances: list[dict[str, Any]] = []
         if schedule_available:
-            for shift in range(1, total_shifts + 1):
-                by_craft: dict[str, int] = {}
-                for act in activities:
-                    if int(act["current_start_shift"]) <= shift <= int(act["current_finish_shift"]):
-                        craft = str(act["primary_craft"])
-                        by_craft[craft] = by_craft.get(craft, 0) + int(act["headcount_per_shift"])
-                total_hc = sum(by_craft.values())
-                shift_loading.append({"shift": shift, "total_headcount": total_hc, "by_craft": by_craft})
+            crews: list[dict[str, int]] = [{} for _ in range(total_shifts)]
+            for act in activities:
+                craft = act["primary_craft"]
+                for shift in act["scheduled_shifts"]:
+                    crew = crews[shift - 1]
+                    crew[craft] = crew.get(craft, 0) + int(act["headcount_per_shift"])
+            shift_loading = [{"shift": i, "total_headcount": sum(crew.values()), "by_craft": crew}
+                             for i, crew in enumerate(crews, start=1)]
 
             for day in range(1, (total_shifts // 2) + 1):
                 s1 = shift_loading[(day - 1) * 2]["by_craft"]
@@ -112,7 +174,7 @@ class P6ScheduleClient(ObservableClient):
                         )
 
         simops_clashes = (
-            detect_simops_clashes(permits=permits, activities=activities, logistics=logistics)
+            detect_simops_clashes(permits=permits, activities=activities, logistics=logistics, reviews=reviews)
             if schedule_available
             else []
         )
@@ -121,17 +183,17 @@ class P6ScheduleClient(ObservableClient):
             "unit_id": "5A",
             "site_code": "SITE-REF-A",
             "as_of_month": as_of_month,
-            "as_of_timestamp_utc": cutoff_ts,
+            "as_of_timestamp_utc": self.cutoff(as_of_month)[0],
             "schedule_available": schedule_available,
             "baseline_id": header.get("baseline_id"),
             "data_date_utc": header.get("data_date_utc"),
             "window_start_utc": header.get("window_start_utc"),
             "window_end_utc": header.get("window_end_utc"),
             "total_shifts": total_shifts,
-            "shift_hours": shift_hours,
+            "shift_hours": header.get("shift_hours"),
             "calendars": header.get("calendars", []),
-            "shift_reviews": [r for r in rows["shift_reviews"]
-                              if schedule_available and r["baseline_id"] == header.get("baseline_id")],
+            "shift_reviews": reviews,
+            "availability_note": note,
             **self.provenance("schedule", as_of_month),
             "economics": economics,
             "craft_daily_caps": craft_caps,
@@ -158,6 +220,7 @@ def detect_simops_clashes(
     permits: list[dict[str, Any]],
     activities: list[dict[str, Any]],
     logistics: list[dict[str, Any]],
+    reviews: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     """Detect 4D shift-level SIMOPS, crane heavy-lift, and cross-area radiography clashes across planned permits & activities."""
     clashes: list[dict[str, Any]] = []
@@ -217,7 +280,9 @@ def detect_simops_clashes(
                 )
 
     # 2) Logistics zones (radiography AND heavy_lift crane swing radii) vs overlapping permits & activities across affected areas
+    sources = {review["resource_id"]: review for review in reviews}
     for lo in logistics:
+        source = sources.get(lo["object_id"], {})
         hazard = str(lo.get("hazard_type", ""))
         if hazard not in {"radiography", "heavy_lift"}:
             continue
@@ -231,7 +296,7 @@ def detect_simops_clashes(
             if ptw["area"] not in affected_areas:
                 continue
             ptype = str(ptw["permit_type"])
-            if hazard == "radiography" and ptype == "radiography":
+            if ptw["permit_id"] == source.get("permit_id"):
                 continue
             if hazard == "heavy_lift" and ptype not in {"confined_space", "hot_work"}:
                 continue
@@ -269,7 +334,7 @@ def detect_simops_clashes(
             if act["area"] not in affected_areas:
                 continue
             act_hazards = set(act.get("hazard_flags", []))
-            if hazard == "radiography" and "radiography" in act_hazards:
+            if act["activity_id"] == source.get("activity_id"):
                 continue
             if hazard == "heavy_lift":
                 # Skip the crane's own heavy-lift activity; flag exposed work (confined space, hot work, work at height, loto)
@@ -337,9 +402,13 @@ def optimize_schedule_cutline(
     lp_daily = econ.get("lp_daily_outage_margin_usd")
     craft_caps = sched["craft_daily_caps"]
 
-    if not sched.get("schedule_available") or not activities or lp_daily is None or not craft_caps:
-        reason = ("Missing authorized economics or craft limits." if activities else
-                  f"P6 schedule snapshot is not yet published as of {as_of_month}.")
+    if (not sched["schedule_available"] or not sched["shift_hours"] or lp_daily is None
+            or not econ.get("planned_duration_days")
+            or any(act["primary_craft"] not in craft_caps for act in activities)):
+        reason = sched.get("availability_note") or (
+            "Missing authorized economics, calendar or craft limits." if activities else
+            f"P6 schedule snapshot is not yet published as of {as_of_month}."
+        )
         return {
             "unit_id": "5A",
             "as_of_month": as_of_month,
@@ -368,7 +437,7 @@ def optimize_schedule_cutline(
     scored_acts: list[dict[str, Any]] = []
     for act in activities:
         mh = float(act["estimated_manhours"])
-        direct_cost = round(mh * 145.0, 2)
+        direct_cost = round(mh * SCHEDULE_RATE_USD_PER_HOUR, 2)
         is_crit = bool(act.get("is_critical"))
         float_h = float(act.get("total_float_hours", 0))
         priority = (10_000.0 if is_crit else 0.0) + max(0.0, 48.0 - float_h) * 20.0 + (mh / max(direct_cost, 1.0)) * 1000.0
@@ -383,17 +452,18 @@ def optimize_schedule_cutline(
                 "current_start_shift": int(act["current_start_shift"]),
                 "current_finish_shift": int(act["current_finish_shift"]),
                 "headcount_per_shift": int(act["headcount_per_shift"]),
+                "scheduled_shifts": act["scheduled_shifts"],
                 "direct_cost_usd": direct_cost,
                 "priority_score": round(priority, 3),
             }
         )
 
     def _activity_daily_demand(act: dict[str, Any]) -> dict[tuple[int, str], int]:
-        """Aggregate BOTH shifts on every day spanned by `act` before checking against daily craft caps."""
+        """Aggregate assigned shifts on each day before checking the daily cap."""
         dem: dict[tuple[int, str], int] = {}
         craft = str(act["primary_craft"])
         hc = int(act["headcount_per_shift"])
-        for sh in range(int(act["current_start_shift"]), int(act["current_finish_shift"]) + 1):
+        for sh in act["scheduled_shifts"]:
             day = (sh - 1) // 2 + 1
             dem[(day, craft)] = dem.get((day, craft), 0) + hc
         return dem
@@ -424,7 +494,7 @@ def optimize_schedule_cutline(
 
         craft_ok = True
         for (day, craft), add_hc in act_dem.items():
-            cap = craft_caps.get(craft, 999)
+            cap = craft_caps[craft]
             if daily_craft.get((day, craft), 0) + add_hc > cap:
                 craft_ok = False
                 break
@@ -441,7 +511,7 @@ def optimize_schedule_cutline(
     # Independently audit ALL constraints (budget, duration, and every day/craft cap including mandatory critical path!)
     projected_finish_shift = max((a["current_finish_shift"] for a in selected), default=0)
     projected_days = round(projected_finish_shift / 2.0, 1)
-    planned_days = int(econ.get("planned_duration_days", 28))
+    planned_days = int(econ["planned_duration_days"])
     lpo_total_usd = round(projected_days * lp_daily, 2)
     lpo_delta_usd = round((projected_days - planned_days) * lp_daily, 2)
 
@@ -461,7 +531,7 @@ def optimize_schedule_cutline(
 
     craft_violation_days: list[dict[str, Any]] = []
     for (day, craft), total_hc in sorted(daily_craft.items()):
-        cap = craft_caps.get(craft, 999)
+        cap = craft_caps[craft]
         if total_hc > cap:
             craft_violation_days.append(
                 {"day": day, "craft": craft, "scheduled_headcount": total_hc, "epg_daily_cap": cap}
@@ -504,6 +574,7 @@ def optimize_schedule_cutline(
         "projected_duration_days": projected_days,
         "projected_lpo_usd": lpo_total_usd,
         "lpo_delta_vs_baseline_usd": lpo_delta_usd,
+        "labor_rate_usd_per_hour": SCHEDULE_RATE_USD_PER_HOUR,
         "selected_total_direct_cost_usd": round(spent, 2),
         "critical_path_protected": critical_protected,
         "objective_score": objective_score,

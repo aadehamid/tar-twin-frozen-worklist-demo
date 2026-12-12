@@ -113,3 +113,18 @@ def test_reject_changed_files_and_preserve_elevation_without_glb(client, tmp_pat
     shutil.copyfile(BAY / "bay.svg", copy / BAY.name / "bay.svg")
     (copy / BAY.name / "manifest.json").write_bytes(b"{}")
     assert client.get(API + "study").status_code == 503
+
+
+def test_no_roster_or_clash_replay_for_asset_reads(client, monkeypatch):
+    from twin import schedule_simops
+
+    def unused(*args, **kwargs):
+        raise AssertionError("The issued asset should not recompute staffing or conflicts")
+
+    schedule = client.app.state.schedule_client
+    monkeypatch.setattr(schedule, "people", unused)
+    monkeypatch.setattr(schedule_simops, "detect_simops_clashes", unused)
+    for asset in ("study", "model"):
+        assert client.get(API + asset).status_code == 200
+    schedule._v2_loader.schedule["activities"][0]["current_start_shift"] = 0
+    assert client.get(API + "study").status_code == 503
