@@ -553,7 +553,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
           )}
         </div>
 
-        <button type="button" className="tool-switch" aria-expanded={toolsOpen} aria-controls="auxiliary explore-head"
+        <button type="button" className="tool-switch" aria-expanded={toolsOpen} aria-controls="auxiliary twin-tools"
           onClick={() => setToolsOpen(!toolsOpen)}>Tools {toolsOpen ? "−" : "+"}</button>
 
         <nav className="rail-nav" role="tablist" aria-label="Digital twin views">
@@ -614,7 +614,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
       </aside>
 
       <div className="twin-stage">
-        <header className="twin-topbar">
+        <header className="twin-topbar" id="twin-tools">
           <div className="twin-topbar-left" id="explore-head">
             <ExploreBar
               query={exploreQuery}
