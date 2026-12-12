@@ -2,7 +2,15 @@
 
 Prepared 2026-12-05 for Pearland Petroleum Corporation Refinery A Unit 5A (`TAR-5A-2028`) planning and stakeholder presentations.
 
-This document records the planned value and roadmap for evolving the 3.1 Frozen Work List digital twin beyond the workshop's Release One tool constraints while grounding every cross-domain data feed in `pearland-petroleum-corporation` (PPC) as the root world model (`D22`; parallel PPC `ADR-0082`, merged in PPC). Only the Release One 3.1 MVP and `unit5a-v1/` bundle are shipped at the current baseline; Waves A, B, and C below are planned post-workshop capabilities. Every value statement separates published industry benchmarks and standards from synthetic Unit 5A LP outage economics (`$1,979,059/day`, `$55.4M` over 28 days) and unvalidated business-case assumptions.
+## Reading this roadmap after the workshop
+
+This December 5 document describes the `v1.0-workshop-baseline` tag. It preserves the original value hypotheses and does not describe the current release. The [walkthrough](walkthrough.md) covers the working prototype. The project uses PPC as the sole source of new plant evidence under D22 and D23. Site owners still control approvals.
+
+The prototype now links dated evidence, engineering checks, pack revisions, parts, a shift schedule and prior findings to the Unit 5A map. PPC also supplies a synthetic exchanger study. These records support planning. They cannot establish field progress, permit effectiveness, cost savings or a shorter outage. For example, the five cuts leave all shared setups in place. Refilling the budget increases the estimate by 180 hours.
+
+Use the historical vendor and workshop figures below only to frame questions. Count identified work, estimated impact, approved value and comparable realized outcomes separately. The current comparison records no finance approval and no comparable actual cost outcome.
+
+## Original proposal, December 5, 2026
 
 ## Core message for colleagues
 

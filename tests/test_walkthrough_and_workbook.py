@@ -320,6 +320,7 @@ def test_workbook_covers_all_eight_labs_valid_samples_and_tar_controls() -> None
     assert s3["Incremental hours"] == "140"
     assert s3["Incremental cost (USD)"] == "32900"
     assert s3["Mandatory driver"] == "false"
+    assert s3["Schedule impact in days"] == "0"
 
     s4 = _parse_kv_block(by_id["s-4"])
     assert s4["Effect"] == "Log note"
@@ -650,6 +651,28 @@ def test_home_opens_the_same_equipment_and_decision_without_claiming_a_result():
                 "shift": shift, "view": "plot", "exercise": "EX-DEMO", "month": "T-0"} in links
     for wr in ("0147", "0015", "0053"):
         assert {"exercise": "EX-DEMO", "request": "WR-5A-" + wr} in links
+
+
+def test_presenter_guides_keep_the_three_planning_decisions_and_their_limits():
+    for path in USER_GUIDE_FILES:
+        text = _read_lf_text(path)
+        for token in ("E-5101C", "WR-5A-0171", "TR-510-03", "WR-5A-0016", "April 1, 2028",
+                      "Leave space open", "Refill to budget", "4,932", "93,284", "93,464", "$21,965,120",
+                      "$1,187,600", "six crafts", "12 candidates", "13 candidates", "9 pairs", "6 plus 3",
+                      "24, 26 and 28", "25 and 27", "3D bay", "510-D", "May 14", "May 17", "T-3",
+                      "ACT-2025-04", "320", "590", "IRIS", "WR-5A-0147", "146", "147", "420",
+                      "Identified", "Estimated", "Approved", "Realized"):
+            assert token in text, f"{path.name} lacks {token!r}"
+        for obsolete in ("top quartile", "top-quartile", "schema-slot-only",
+                         "hours avoided", "credited savings", "Duplicate pairs (12)",
+                         "confirmed_shared_hours_saved", "Infeasible", "Feasible", "Wave 2 slots"):
+            assert obsolete.casefold() not in text.casefold(), (path.name, obsolete)
+        if path.suffix == ".html":
+            for panel in ("scope", "shift", "pack"):
+                assert f"&amp;panel={panel}" in text
+    readme = _read_lf_text(REPO_ROOT / "README.md")
+    assert "reserved as null schema slots only" not in readme and "quartile bands" not in readme
+    assert "93,284" in readme and "T-3" in readme and "3D bay" in readme
 
 
 def test_guide_names_the_visible_query_button_and_its_accessible_label():

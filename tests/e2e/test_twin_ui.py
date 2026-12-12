@@ -117,6 +117,12 @@ def test_twin_all_frontend_interactions(tmp_path: Path):
             assert page.get_by_label("Explore Unit 5A in plain English").is_visible()
             assert page.locator("svg[aria-label='Unit 5A 2D plot plan'] g[data-tag='E-5101B']").is_visible()
             page.screenshot(path=str(screenshot_dir / "twin-desktop-open.png"))
+            page.get_by_role("button", name="Guide", exact=True).click()
+            help_panel = page.get_by_role("dialog", name="Digital Twin 3.1 workflow guide")
+            assert "Scope, Shift and Work pack" in help_panel.inner_text()
+            assert "all 200 IMPACT Web work requests placed" not in help_panel.inner_text()
+            help_panel.get_by_role("button", name="Open Plot plan").click()
+            help_panel.wait_for(state="hidden")
 
             # Switch plot plan layers and click equipment E-5101B
             page.get_by_role("radio", name="Clusters").click()
