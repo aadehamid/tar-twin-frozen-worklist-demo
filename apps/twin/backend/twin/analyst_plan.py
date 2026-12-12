@@ -6,7 +6,7 @@ import re
 from unicodedata import category
 
 from twin.analyst_query import ADDITIVE, InvalidRead, Plan, Read, condition
-from twin.analyst_scenarios import TRADE, normalized
+from twin.analyst_scenarios import EVENT_DURATION, TRADE, normalized
 from twin.analyst_sources import FIELDS
 from twin.unit5a_cpm import rotation
 from twin.analyst_selection import (
@@ -111,12 +111,9 @@ def _special(text, last):
     if re.search(r"\b(delayed|delay|late|slip\w*|arriv\w*)\b", text) and re.search(
             r"(bundle|deliver|spare|supplier|po-|purchase|material)", text) and re.search(r"\d+ days?", text):
         return "supplier"
-    if re.search(r"\b(?:takes?|runs?) .*(?:longer|less time)\b", text) and "last opening" not in text:
-        # The event supports a change in elapsed time. A task supports only a change in start.
-        if (re.search(r"\b(?:outage|shutdown|turnaround)\b", text) and "longer" in text
-                and not re.search(r"\b(?:act-5a-|jobs?\b|tasks?\b|activit(?:y|ies)\b)", text)):
-            return "delay"
-        return "unsupported"
+    if re.search(r"\b(?:takes?|runs?) .*\b(?:longer|less time|extra|additional)\b", text) and "last opening" not in text:
+        # A task taking longer during the outage does not imply a later start or restart.
+        return "delay" if EVENT_DURATION.search(text) else "unsupported"
     if (re.search(r"\bact-5a-\d+", text) and re.search(r"slip|late|defer|delay|push|move", text)
             or re.search(r"\b(?:slips?|slipped|slippage|late|delays?|delayed|push|postpone)\b", text)
             and re.search(r"\b(?:\d+|an?) (?:shifts?|days?|hours?)\b", text)
@@ -257,7 +254,11 @@ def _thresholds(text, fields, source):
         amount = _AMOUNT.match(text, match.end())
         if not amount:
             if source == "trades" and phrase in {"over", "exceed", "exceeding"}:
-                continue
+                # Only an unqualified overrun means gap > 0. A threshold
+                # on the overrun cannot be applied to total trade hours.
+                if re.fullmatch(r"\s*(?:(?:the )?(?:capacity|limits?|cap))?[.?!]?", text[match.end():]):
+                    continue
+                raise InvalidRead
             # A missing number or an unsupported prefix cannot erase a filter.
             if phrase in {"exceed", "exceeding", "over"} and re.match(
                     r"\s+(?:the )?(?:capacity|limits?|cap|budget)\b", text[match.end():]):
@@ -290,7 +291,7 @@ def _thresholds(text, fields, source):
         symbol = {"≥": ">=", "≤": "<="}.get(symbol, symbol)
         clauses.append(f"{key}{symbol or _OPERATORS[phrase]}{n.replace(',', '')}")
         remainder = remainder[:match.start()] + " " * (amount.end() - match.start()) + remainder[amount.end():]
-    if source in {"work", "labor"}:
+    if source in {"work", "labor", "trades"}:
         # Consume every number. Unrecognized amounts must not disappear just
         # because the question lacks a comparator, e.g. "cost EUR100".
         other = re.sub(r"\b(?:wr-5a-\d+|510-[a-z]|[a-z]{1,2}-\d{4}[a-z]?|5a|t-\d+|\d{4}-\d{2}-\d{2})\b",

@@ -86,15 +86,14 @@ def _budget(text):
             or re.search(r"\b(by|increase|reduce|lower|decrease|less|more|billions?|trillions?|thousand)\b|"
                          r"%|-\s*(?:\$|\d)|[$]\s*-", text)):
         raise EvidenceUnavailable("Give one absolute budget in USD. For example, try $20 million.")
-    # An explicit dollar amount stands on its own, independent of the
-    # surrounding verb. A bare scale such as "19 million" needs a USD context.
-    before = text[:amount.start()].strip()
+    # Currency identifies the unit. The words before the amount establish
+    # whether the amount is a target, as opposed to the size of a change.
+    before = re.sub(r"\b(?:only\s+)?(?:usd|only)$", "", text[:amount.start()].strip()).rstrip()
     after = text[amount.end():].lstrip()
-    explicit = "$" in amount[0] or before.endswith("usd") or amount[2] in {"usd", "dollar", "dollars"}
     if (re.search(r"[\w$]\$|\b(?:eur|gbp|cad|aud|jpy|inr|chf|ngn|euros?|pounds?|yen|rupees?|naira)\b", text)
             or any(category(c) == "Sc" and c != "$" for c in text)
-            or (not explicit and before and not re.search(
-                r"\b(?:budget|cap|is|was|were|only|of|to|at|for|a|have|spend|investment)$", before))
+            or (before and not re.search(
+                r"\b(?:budget|cap|is|was|were|of|to|at|for|a|have|spend|investment)$", before))
             or not re.match(r"(?:(?:dollars?|usd)\b\s*)?(?:$|[.,?!]|\b(?:for|on|and|in|instead|would|what|where|how|budget|cap)\b)", after)):
         raise EvidenceUnavailable("Give one target budget in USD.")
     if re.search(r"\$|\d", text[amount.end():]) or re.search(r"\$|\d", text[:amount.start()].replace("5a", "")):
@@ -194,13 +193,14 @@ def staffing(e: Evidence, out: Result, previous, tag):
     if previous and not re.search(r"\b(lose|lost|losing|remove|fewer|cut|without)\b", text):
         add = add or previous.get("add", False)
     assumptions = {"crews": crews, "size": size, "shifts": shifts, "trade": trade, "add": add}
-    if crews and not add and not shifts and not size:
-        # Parse duration before saving even an incomplete question. Naming a
-        # trade later cannot turn "tonight" into a loss through completion.
+    if not add and not shifts and not size:
+        # Only a validated rotation can survive a partial question, whether
+        # the user supplies the trade or the crew count on the next turn.
         trade_only = trade and re.fullmatch(rf"(?:{TRADE[trade]})(?: crews?)?[.!?]?", text)
-        pattern = previous.get("rotation") if trade_only else _loss_rotation(text)
+        count_only = re.fullmatch(r"\d+ crews?[.!?]?", text)
+        pattern = previous.get("rotation") if trade_only or count_only else _loss_rotation(text)
         assumptions["rotation"] = pattern
-        if trade and pattern and network.crew_loss(e.schedule, out, trade, crews, text, tag, pattern):
+        if crews and trade and pattern and network.crew_loss(e.schedule, out, trade, crews, text, tag, pattern):
             out.assumptions = assumptions
             return
     if tag or re.search(r"\b(?:510-[a-z]|act-5a-\d+|critical)\b", text):
@@ -239,12 +239,18 @@ def staffing(e: Evidence, out: Result, previous, tag):
     out.warn("The assumed crew mix changes event capacity. It gives no specific activity delay or lost margin.")
 
 
+EVENT_DURATION = re.compile(
+    r"\b(?:outage|turnaround|shutdown) (?:runs?|takes?) (?:an?|\d+) "
+    r"(?:(?:days?|shifts?|hours?) longer|(?:extra|additional) (?:days?|shifts?|hours?))[.!?]?$"
+)
+
+
 def delay(e: Evidence, out: Result, previous, tag=None):
     text = normalized(e.q.question)
     schedule = e.schedule
     if not schedule["schedule_available"]:
         raise EvidenceUnavailable("No schedule is available at this date and access.")
-    aid = network.delayed_task(schedule, text, previous, tag)
+    aid = None if EVENT_DURATION.search(text) else network.delayed_task(schedule, text, previous, tag)
     text = re.sub(r"\ban? (?:extra |additional )?(day|hour|shift)\b", r"1 \1", text)
     units = re.findall(r"([\d.]+)\s*(?:(?:extra|additional)\s+)?(shift|hour|day)s?\b", text)
     if len(units) != 1 or not units[0][0].isdigit() or not 0 < int(units[0][0]) <= 672:

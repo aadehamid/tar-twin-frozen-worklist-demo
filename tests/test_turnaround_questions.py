@@ -1382,3 +1382,45 @@ def test_partial_staffing_question_carries_only_a_supported_rotation(site):
         assert not first["facts"]
         follow = ask(site, "Scaffolding", turn=first["turn"])
         assert not follow["facts"]
+
+
+def test_crew_count_follow_up_respects_prior_duration(site):
+    for loss in ("scaffolding crews overnight", "a scaffolding crew tonight"):
+        first = ask(site, f"What if we lose {loss}?")
+        count = ask(site, "2 crews", turn=first["turn"])
+        assert not count["tables"] and not count["facts"], loss
+    nights = ask(site, "What if we lose scaffolding crews on nights?")
+    trial = ask(site, "2 crews", turn=nights["turn"])
+    assert "night rotation" in said(trial) and "57" in said(trial)
+
+
+def test_task_duration_during_outage_cannot_move_start_or_price_the_event(site):
+    for text in ("What if the heater decoke runs 2 days longer during the outage?",
+                 "What if the outage heater decoke takes 2 shifts longer?",
+                 "What if the heater decoke takes an extra day during the turnaround?"):
+        result = ask(site, text)
+        assert not result["facts"] and not result["tables"], text
+    assert "3,958,118.80" in said(ask(site, "What if the turnaround takes two days longer?"))
+
+
+def test_relative_budget_changes_cannot_set_an_absolute_budget(site):
+    for text in ("What if the budget drops $2 million?", "What if we save $500k on the budget?",
+                 "What if our budget falls USD 2 million?", "What if we cut only $1 million from the budget?"):
+        result = ask(site, text)
+        assert not result["facts"] and not result["tables"], text
+    assert "19,000,000" in said(ask(site, "What if the budget drops to $19 million?"))
+
+
+def test_trade_gap_limits_cannot_filter_total_hours_or_disappear(site):
+    for phrase in ("over by 500 hours", "over by more than 500 hours", "over capacity by 500 hours",
+                   "over capacity by more than 500 hours"):
+        result = ask(site, f"Which trades are {phrase}?")
+        assert not result["facts"] and not result["tables"], phrase
+
+
+def test_unparsed_roster_numbers_cannot_default_to_the_displayed_shift(site):
+    for phrase in ("the 24th and 26th shifts", "shifts 24 through 26", "the 24th to 26th shifts",
+                   "the 24th shift", "shift 24 and also 26"):
+        result = ask(site, f"Who works {phrase}?", shift=25)
+        assert not result["facts"] and not result["tables"], phrase
+    assert "Shift 24" in said(ask(site, "Who works shift 24?", shift=25))

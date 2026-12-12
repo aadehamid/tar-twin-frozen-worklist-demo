@@ -145,7 +145,13 @@ def roster(e, out: Result, previous, tag):
     network, ref = _issue(schedule)
     text = e.q.question.lower()
     key = _activity(text, previous if not tag else {})
-    shift = re.search(r"\bshift\s*#?\s*(\d+)", text)
+    shift = re.search(r"\bshift\s*#?\s*(\d+)\b", text)
+    # A number left after resolving the named identifiers could be another
+    # shift. Never substitute the displayed shift for an unrecognized one.
+    remainder = text[:shift.start()] + " " + text[shift.end():] if shift else text
+    remainder = re.sub(r"\b(?:act-5a-\d+|510-[a-z]|[a-z]{1,2}-\d{4}[a-z]?|5a|t-\d+|\d{4}-\d{2}-\d{2})\b", "", remainder)
+    if re.search(r"\d", remainder):
+        raise EvidenceUnavailable("Name one shift using its number, for example shift 24.")
     number = int(shift[1]) if shift else e.q.shift if "this shift" in text or (not key and not tag) else None
     requested = schedule_rotation(text)
     trade = schedule_trade(text)
