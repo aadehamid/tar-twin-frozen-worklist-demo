@@ -204,8 +204,10 @@ in `.env.local` and choose your own `FACILITATOR_PASSWORD` and `JWT_SECRET`
 before starting the stack. Use at least 32 random characters for the secret.
 Sign in at `http://127.0.0.1:8000/operator`. Only the owner can use
 **Manage access** to add or remove individual readers. A shared demo link
-does not grant access. See [operator access](hosting.md#operator-access)
-for hosted identity settings.
+does not grant access. For a named reader, issue an individual login.
+The shared demo password cannot open this guide. Readers on a shared
+HTTPS site can append `/operator` to its address. See
+[operator access](hosting.md#operator-access) for laptop and hosted settings.
 
 ### Sharing a laptop demo over a tunnel
 

@@ -122,15 +122,33 @@ def test_runbook_html_is_offline_standalone_and_interactive() -> None:
     assert "copy-btn" in html, "Provide copy buttons on command blocks"
 
 
+def _direct_guide_link(text: str) -> bool:
+    # Standalone copies in the repository are separate from the server route.
+    local = re.sub(r"(?<![\w./-])docs/runbook\.html\b", "", text)
+    return "/runbook.html" in local
+
+
+def test_operator_login_links_distinguish_site_from_repository_copies() -> None:
+    assert not _direct_guide_link("[docs/runbook.html](runbook.html)")
+    for link in ("http://127.0.0.1:8000/runbook.html", "127.0.0.1:8000/runbook.html",
+                 'href="/runbook.html"', "`/runbook.html`", "https://docs/runbook.html"):
+        assert _direct_guide_link(link)
+
+
 def test_runbook_wired_into_readme_landing_and_compose() -> None:
     readme = _read_lf_text(README_MD)
     assert "docs/runbook.md" in readme, "README.md must link to docs/runbook.md"
     assert "docs/runbook.html" in readme, "README.md must link to docs/runbook.html"
 
-    for guide in (RUNBOOK_MD, RUNBOOK_HTML):
-        text = _read_lf_text(guide)
-        assert "http://127.0.0.1:8000/operator" in text
-        assert not re.search(r"https?://[^/\s]+/runbook\.html", text)
+    md = _read_lf_text(RUNBOOK_MD)
+    web = _read_lf_text(RUNBOOK_HTML)
+    mac = md.split("### macOS: local and offline laptop startup", 1)[1].split("### Windows PowerShell", 1)[0]
+    section = web.split('<section id="startup">', 1)[1].split('</section>', 1)[0]
+    mac_panel = section.split('data-env-panel="macos"', 1)[1].split('data-env-panel="windows"', 1)[0]
+    for startup in (mac, mac_panel):
+        assert "http://127.0.0.1:8000/operator" in startup
+    for text in (md, web):
+        assert not _direct_guide_link(text)
         assert "RUNBOOK_OWNER_EMAIL" in text
     landing = _read_lf_text(LANDING_HTML)
     assert 'href="/operator"' in landing

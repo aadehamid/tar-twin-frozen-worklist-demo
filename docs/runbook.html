@@ -1056,7 +1056,7 @@ curl -fsS http://127.0.0.1:8000/impactweb/api/v1/utils/health-check/
 curl -fsS http://127.0.0.1:8000/twin/api/v1/utils/health-check/</code></pre>
             </div>
             <ol start="3">
-              <li>Open <code>http://127.0.0.1:8000/</code> in your browser (IMPACT Web is at <code>/impactweb/</code>, Digital Twin at <code>/twin/</code>, Neo4j Browser at <code>http://127.0.0.1:7474</code>).</li>
+              <li>Open <code>http://127.0.0.1:8000/</code> in your browser. For the runbook, sign in at <code>http://127.0.0.1:8000/operator</code> (IMPACT Web is at <code>/impactweb/</code>, Digital Twin at <code>/twin/</code>, Neo4j Browser at <code>http://127.0.0.1:7474</code>).</li>
               <li>On subsequent offline starts (images already cached in Docker Desktop), omit <code>--build</code>. Use <code>down</code> to stop containers while keeping volumes:</li>
             </ol>
             <div class="code-wrap">
@@ -1127,6 +1127,8 @@ scripts/deploy.sh main</code></pre>
             Choose your own <code>FACILITATOR_PASSWORD</code> and a <code>JWT_SECRET</code> of at least 32 random characters
             before startup. Sign in at <code>http://127.0.0.1:8000/operator</code> and use <strong>Manage access</strong>
             to add or remove individual readers. A shared demo link does not grant access.
+            For a named reader, issue an individual login. The shared demo password cannot open this guide.
+            Readers on a shared HTTPS site can append <code>/operator</code> to its address.
           </p>
           <p>
             On a laptop, Caddy listens only on <code>127.0.0.1:8000</code> and strips any spoofed <code>X-ExeDev-*</code> or <code>X-Edge-Auth</code> headers. Choose how you share the link and whether visitors sign in.
