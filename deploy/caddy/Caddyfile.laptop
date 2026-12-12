@@ -14,7 +14,8 @@
 		redir /impactweb /impactweb/ 308
 		redir /twin /twin/ 308
 
-		handle /impactweb/* {
+		@impact path /operator /runbook.html /impactweb/*
+		handle @impact {
 			reverse_proxy impactweb:8000
 		}
 
