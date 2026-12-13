@@ -247,3 +247,104 @@ def test_permit_checks_follow_criticality_and_link_direction(site):
         rows = ask(site, query)["tables"][0]["rows"]
         assert {tuple(row[:2]) for row in rows} == {
             (r["predecessor"], r["successor"]) for r in network["links"] if r[column] == "ACT-5A-140"}
+
+
+@pytest.mark.parametrize("noun,other,qualifier", [
+    ("permits", "tasks", "510-C"), ("tasks", "permits", "510-C"),
+    ("permits", "tasks", "E-5101B"), ("tasks", "permits", "E-5101B"),
+])
+def test_preceding_modifier_belongs_to_the_next_record(site, noun, other, qualifier):
+    verb = "cover" if noun == "permits" else "need"
+    link = "in" if qualifier.startswith("510-") else "for"
+    reference = ask(site, f"Which {noun} {verb} {other} {link} {qualifier}?")
+    assert reference["tables"]
+    prefixed = ask(site, f"Which {noun} {verb} {qualifier} {other}?")
+    assert [set(t["records"]) for t in prefixed["tables"]] == [set(t["records"]) for t in reference["tables"]]
+
+
+@pytest.mark.parametrize("wording", [
+    "How many trade hours are over capacity?",
+    "How many hours are the trades over capacity?",
+    "What are the total hours for trades above capacity?",
+])
+def test_bare_hours_do_not_resolve_capacity_basis(site, wording):
+    answer = ask(site, wording)
+    withheld(answer)
+    assert "required" in answer["limit"].lower() and "shortfall" in answer["limit"].lower()
+    withheld(ask(site, wording, turn=None))
+
+
+def test_available_capacity_means_unused_hours(site):
+    for text in ("Which trades have available capacity?", "Which trades have capacity available?",
+                 "Which trades have capacity left?", "Which trades have unused capacity?"):
+        assert records(ask(site, text)) == {"instrument_tech", "millwright"}
+
+
+def test_only_supported_link_filters_can_select_neighbors(site):
+    for text in ("Which successors of ACT-5A-010 need permits?", "Which successors of ACT-5A-010 have permits?",
+                 "Show the delayed successors of ACT-5A-010", "List predecessors of ACT-5A-260 with permits"):
+        withheld(ask(site, text))
+
+
+def test_record_lists_and_implicit_group_names_do_not_become_filters(site):
+    assert len(records(ask(site, "Show every job in 510-C"))) == 46
+    for name, expected in (("originator group", "100"), ("discipline", "100"), ("risk tier", "103")):
+        answer = ask(site, f"Which {name} has the most requests?")
+        assert len(records(answer)) == 200
+        assert answer["tables"][0]["rows"][0][1] == expected
+
+
+def test_activity_reference_can_identify_a_review_or_prior_actuals(site):
+    pending = ask(site, "Which shift reviews for ACT-5A-210 are pending?")
+    assert records(pending) == {"SIMOPS-5A-01"}
+    other = ask(site, "Which shift reviews for ACT-5A-140 are pending?")
+    assert "No matching" in said(other)
+    actual = ask(site, "What were the total actual hours for tasks in 2025?")
+    assert len(records(actual)) == 20 and "2025" in said(actual)
+    for text in ("How many activities are pending?", "How many tasks are complete in 2025?",
+                 "Which activities in the schedule are complete?", "List actual hours for ACT-5A-140"):
+        withheld(ask(site, text))
+
+
+def test_growth_phrasing_does_not_add_a_filter(site, monkeypatch):
+    items = site.app.state.sync_engine.list_scope_items("EX-DEMO")
+    monkeypatch.setattr(site.app.state.sync_engine, "baseline_summary", lambda key: {
+        "frozen": True, "items": items, "baseline_item_count": len(items), "freeze_id": "EX-DEMO",
+        "baseline_hours": sum(r["estimate_hours"] for r in items)})
+    for query in ("Show scope growth since freeze", "What's the scope growth since the freeze?"):
+        assert "0 new IDs" in said(ask(site, query))
+    withheld(ask(site, "What's the mandatory scope growth since freeze?"))
+
+
+def test_destination_needs_a_choice_of_documented_groups(site):
+    prompt = ask(site, "Which ticket destination has the most incoming work by zone?")
+    withheld(prompt)
+    assert "no receiving team" in prompt["limit"]
+    area, source = [ask(site, q, turn=prompt["turn"]) for q in prompt["follow_ups"]]
+    assert area["tables"][0]["rows"][0] == ["510-C", "46"]
+    assert source["tables"][0]["rows"][0] == ["fixed equipment", "100"]
+
+
+def test_capacity_order_cannot_fall_back_to_a_brief(site):
+    spare = ask(site, "Which trades have available capacity?")
+    total = sum(int(row[-1].replace(",", "")) for row in spare["tables"][0]["rows"])
+    assert total > 0
+    for phrase in ("How much capacity is left by trade?", "How much spare capacity by trade?"):
+        reply = ask(site, phrase)
+        assert f"{total:,}" in said(reply) and "headroom" in said(reply).lower()
+        withheld(ask(site, phrase, turn=None))
+
+
+def test_missing_anchor_or_unknown_qualifier_cannot_show_unfiltered_path(site):
+    for question in ("Show critical path tasks with permits", "Which tasks depend on it?",
+                     "Show dependencies of ACT-5A-140 that need permits", "What about by risk tier?"):
+        withheld(ask(site, question))
+    answered = ask(site, "Show the predecessors of ACT-5A-140")
+    query = ask(site, "Which tasks depend on it?", turn=answered["turn"])
+    assert query["tables"][0]["rows"] == ask(site, "Show successors of ACT-5A-140")["tables"][0]["rows"]
+
+
+def test_request_match_question_uses_match_status(site):
+    waiting = ask(site, "Which jobs still need an equipment match?")
+    assert len(records(waiting)) == 54
+    assert records(waiting) == records(ask(site, "List unmatched work requests"))

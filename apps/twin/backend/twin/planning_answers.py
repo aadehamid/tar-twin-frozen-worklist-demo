@@ -253,7 +253,7 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
     # route from substituting a topical summary for a different request.
     if (_outside_selection(q, at, references, equipment) or re.search(
             r"\b(?:how many|count(?=\s+\w)|what if we (?!refill)|(?:trade|craft)s?\b.*\b(?:capacity|headroom)|"
-            r"(?:under|below|over|above|within|spare|unused|at) (?:the )?capacity|"
+            r"(?:under|below|over|above|within|spare|unused|at) (?:the )?capacity|(?:capacity|headroom)\b.*\b(?:trades?|crafts?)|"
             r"shortfalls?|gap hours?|actual (?:start|finish)|activit(?:y|ies)|tasks?|act-5a-\d+)\b", question, re.I)):
         topic = "unknown"
     elif live and cfg.decision_ready:

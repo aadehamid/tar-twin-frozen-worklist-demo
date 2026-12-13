@@ -95,14 +95,26 @@ _PLAN_WORDS = frozenset("""
 """.split())
 
 
-def planned_activity(text, tag):
+_LINK_WORDS = frozenset("""
+    a an the what which where when how who is are do does show list give me us tell get find please all any
+    just only tasks task activity activities direct directly depend depends on before after dependency dependencies
+    predecessors successors successor predecessor and with for of it its that this to in area zone equipment
+    tags tag at from by within works working work shift shifts day night days nights non planned scheduled
+""".split())
+
+
+def planned_activity(text, tag, *, link=False):
     """Once filters are parsed, the remaining words must describe a planning record."""
     if tag:
         text = text.replace(tag.lower(), "")
     text = re.sub(r"\b(?:act-5a-\d+|5a|t-\d+)\b", " ", text)
     if trade := schedule_trade(text):
         text = re.sub(rf"\b(?:{_SCHEDULE_TRADES[trade]})\b", " ", text)
-    if set(re.findall(r"[a-z_]+", text)) - _PLAN_WORDS:
+    if link:
+        text = re.sub(r"\bshift\s*#?\s*\d+\b", " ", text)
+        if re.search(r"\d", text):
+            raise InvalidRead
+    if set(re.findall(r"[a-z_]+", text)) - (_LINK_WORDS if link else _PLAN_WORDS):
         raise InvalidRead
 
 
@@ -137,7 +149,7 @@ _INTAKE_WORDS = frozenset("""
     effort cost costs costing dollar dollars value price spend expensive hour hours h hrs labor labour usd score
     scores ript most fewest largest least smallest first top bottom biggest lowest highest rank
     group split break down more less than under over above below exceed exceeding across shared
-    scaffolds scaffold scaffolding depend depends consume every match waiting review
+    scaffolds scaffold scaffolding depend depends consume every
 """.split())
 
 
@@ -178,7 +190,9 @@ def intake_filters(text, fields):
     text = apply("discretionary|optional", "mandatory", "no", "yes")
     text = apply("downtime|shutdown", "downtime", "yes", "no")
     text = apply("proposed match(?:es)?|(?:pending )?proposals?", "proposed", "yes", "no")
-    text = apply("unresolved|needs? review|pending review|unconfirmed|unmatched", "match", "needs_review", "accepted")
+    text = apply("unresolved|needs? review|pending review|unconfirmed|unmatched|"
+                 "(?:needs?|awaiting|waiting for) (?:an? )?(?:equipment |tag )?match|(?:awaiting|waiting for) review",
+                 "match", "needs_review", "accepted")
     text = apply("confirmed (?:equipment|tags?|match(?:es)?)|matched", "match", "accepted", "needs_review")
 
     def risk(match):
@@ -201,7 +215,4 @@ def intake_filters(text, fields):
     rest = re.sub(r"\bhours? to complete\b", "hours", rest)
     if set(re.findall(r"[a-z_]+", rest)) - _INTAKE_WORDS:
         raise InvalidRead
-    if re.search(r"\bwhich (?:equipment|tags?|assets?) (?:has|have) the (?:most|largest|biggest)\b", text):
-        if "match" in fields:
-            clauses.append("match=accepted")
     return clauses

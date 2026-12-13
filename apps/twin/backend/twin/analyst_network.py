@@ -5,7 +5,7 @@ from decimal import Decimal
 import re
 
 from twin.analyst_query import Result
-from twin.analyst_selection import schedule_rotation, schedule_selection, schedule_trade
+from twin.analyst_selection import planned_activity, schedule_rotation, schedule_selection, schedule_trade, separate_selection
 from twin.observable import EvidenceUnavailable
 from twin.unit5a_cpm import rotation, simulate, solve
 
@@ -24,7 +24,7 @@ def _activity(text, prior):
     ids = set(re.findall(r"\bACT-5A-\d+\b", text.upper()))
     if len(ids) > 1:
         raise EvidenceUnavailable("Choose one scheduled activity to trace.")
-    follow = re.search(r"\b(its|it (?:slip|start|finish|move|run|get|is delayed)|(?:delay|push|move|for|to) it\b|"
+    follow = re.search(r"\b(its|it (?:slip|start|finish|move|run|get|is delayed)|(?:delay|push|move|for|to|on) it\b|it depends?\b|"
                        r"that (?:job|task|activity)|same (?:one|job|task|activity))", text.lower())
     return next(iter(ids), prior.get("activity") if follow else None)
 
@@ -119,13 +119,14 @@ def path(e, out: Result, previous, tag):
     key = _activity(text, previous if not tag else {})
     before = bool(re.search(r"\bpredecessors?\b", text))
     after = bool(re.search(r"\bsuccessors?\b", text))
-    if key and not (before or after) and (relation := re.search(r"\bdepends? on\b", text)):
-        if key.lower() in text:
-            before = text.find(key.lower()) < relation.start()
-            after = not before
+    relation = re.search(r"\bdepends? on\b", text)
+    if relation and not (before or after) and (anchor := re.search(r"\b(?:act-5a-\d+|it)\b", text)):
+        before = anchor.start() < relation.start()
+        after = not before
     if re.fullmatch(r"(?:show |list )?(?:the )?(?:predecessors?|successors?|dependencies)[.!?]?", text):
         key = previous.get("activity")
-    if (before or after) and not key:
+    dependency = re.search(r"\bdependenc(?:y|ies)\b", text)
+    if (before or after or relation or dependency) and not key:
         raise EvidenceUnavailable("Name an activity ID to trace the requested links.")
     plan = solve(network, schedule)
     step = schedule["shift_hours"]
@@ -153,6 +154,10 @@ def path(e, out: Result, previous, tag):
         out.follow = ["What if ACT-5A-100 slips by 2 shifts?", "What if we lose two scaffolding crews?"]
     else:
         subject, target_tag, neighbors, peer_tag = _link_subjects(text, key, tag)
+        if neighbors or dependency:
+            for phrase, equipment in ((subject, target_tag), (neighbors, peer_tag)):
+                _, rest = separate_selection(phrase)
+                planned_activity(rest, equipment, link=True)
         task = _check_target(schedule, key, subject, target_tag, e.q.shift)
         slot = plan[key]
         out.assumptions = {"activity": key}

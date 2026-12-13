@@ -240,7 +240,7 @@ def online(online_app, site, monkeypatch, request):
         yield http, calls, response
 
 
-def test_live_queries_are_validated_local_reads_with_no_history_disclosure(online):
+def test_live_queries_are_validated_local_reads_with_no_history_disclosure(online, request):
     client, calls, config = online
     last = ask(client, "How many discretionary tickets by area?")
     assert not calls and "by area" in last["tables"][0]["basis"].lower()
@@ -248,7 +248,9 @@ def test_live_queries_are_validated_local_reads_with_no_history_disclosure(onlin
     question = "Group mandatory hours by area and count permits by status"
     result = ask(client, question, use_live_ai=True, turn=last["turn"])
     assert [k for k, _ in calls] == ["decision", "plan"]
-    assert all(x not in str(calls) for x in ("owner@example.test", "discretionary tickets", "mandatory=no", "equipment_text", "CTRL", "PREVIOUS_ID"))
+    private = (request.node.nodeid, "owner@example.test", "discretionary tickets", "mandatory=no",
+               "equipment_text", "CTRL", "PREVIOUS_ID")
+    assert all(x not in str(calls) for x in private)
     assert result["decision"] == result["explanation"] == "live"
     assert len(result["tables"]) == 2 and "draft" in said(result)
     assert "mandatory" in result["tables"][0]["basis"].lower()

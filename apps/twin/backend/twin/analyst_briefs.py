@@ -61,11 +61,12 @@ def freeze(e: Evidence, out: Result):
         raise EvidenceUnavailable("No baseline is frozen. Growth needs an actual freeze and a later list.")
     # A frozen summary carries totals and IDs. It has no comparable
     # per-record attributes for a filtered before-and-after calculation.
-    words = set(re.findall(r"[\w-]+", e.q.question.lower()))
+    text = re.sub(r"\bwhat['’]s\b", "what is", e.q.question.lower())
+    words = set(re.findall(r"[\w-]+", text))
     neutral = set("""a all are baseline been change changed changes compare count creep current did do does
         event freeze frozen full growth has have hours how ids in is job jobs list many much new of original
         our overall request requests scope see seen since status the to total we were what whole work added
-        after from now this any was""".split())
+        after from now this any was show please me""".split())
     if words - neutral:
         raise EvidenceUnavailable("The freeze comparison covers the full work list. "
                                   "Check changes for a subset or an approval separately.")

@@ -134,6 +134,8 @@ def _special(text, last):
         return "delay"
     if re.search(r"\b(?:lpo|lost profit opportunity|daily margin)\b", text):
         return "timing"
+    if "critical path" in text and _PERMIT.search(text):
+        return "unsupported"
     if "critical path" in text and re.search(r"\b(?:late|behind|slipped|slipping)\b", text):
         return None
     # A dependency needs a scheduled task. Scope requests can depend on
@@ -263,6 +265,7 @@ def _dimension(text, source):
                 # One row per trade. Keep capacity and demand visible together.
                 continue
             by = field.lastgroup
+            rest = text[:start] + " " + text[field.end():]
             break
         if source == "risk" and re.search(r"where .*likelihood", text):
             by = "tag"
@@ -301,6 +304,8 @@ def _aggregation(text, source, prev, by):
             if measures:
                 measure = measures[0]
             elif "hour" in output:
+                if re.search(r"\b(?:over|above|under|below|within|exceed\w*)\b", text):
+                    raise InvalidRead
                 measure = "hours"
             else:
                 measure = "headroom" if re.search(r"\b(?:under|within|below)\b", text) else "gap"
@@ -318,8 +323,8 @@ def _aggregation(text, source, prev, by):
     hours_requested = re.search(
         r"\b(?:how many|number of) (?:(?:estimated|direct|labor|labour|trade|craft|planned|actual|crew|gap|shortfall|required|available|shortage) )*hours\b", text)
     per_record = source == "work" and re.search(rf"\b(?:each|every|per) (?:{_RECORD_NOUN['work']})\b", text)
-    if per_record and not re.search(r"\b(?:average|mean|avg|sum|total .+ (?:for|of) every)\b", text):
-        if not measure or by:
+    if per_record and measure and not re.search(r"\b(?:average|mean|avg|sum|total .+ (?:for|of) every)\b", text):
+        if by:
             raise InvalidRead
         op = "list"
     elif hours_requested or (source == "coverage" and re.search(r"\b(?:how many|total|sum|how much)\b", text)):
@@ -616,7 +621,8 @@ def _filters(text, source, tag, q):
     return where
 
 
-_SPARE = re.compile(r"\b(?:(?:spare|unused|remaining) (?:trade )?capacity|capacity to spare|headroom)\b")
+_SPARE = re.compile(
+    r"\b(?:(?:spare|unused|remaining|available) (?:trade )?capacity|capacity (?:(?:is|are) )?(?:to spare|available|left|remaining)|headroom)\b")
 
 
 def _event_trade_filters(text):
@@ -647,7 +653,7 @@ def _event_trade_filters(text):
         lowest highest largest smallest need needs exceeding exceeds exceed over under above below at
         trades trade crafts craft capacity limits limit cap staffing gap gaps shortfall shortfalls deficit
         shortage shortages demand workload required planned available excess headroom spare unused overload
-        loaded loading within remaining to bottleneck bottlenecks rank top bottom average more less than and those these them
+        loaded loading within remaining left to bottleneck bottlenecks rank top bottom average more less than and those these them
         their only about instead ones still event case selected current across should we""".split())
     if set(re.findall(r"[a-z_]+", text)) - neutral:
         raise InvalidRead
@@ -681,6 +687,9 @@ def _selection(q, text, source, tag, last):
                       r"\1 temporary repairs", text)
     by, qualifiers = _dimension(text, source)
     filters = _filters(qualifiers, source, tag, q)
+    if by == "tag" and source == "work" and re.search(
+            r"\bwhich (?:equipment|tags?|assets?) (?:has|have) the (?:most|largest|biggest)\b", text):
+        filters.append("match=accepted")
     if previous:
         # A subset intersects every existing condition, even on the same field.
         # Only an explicit replacement can switch an earlier condition.
@@ -718,21 +727,36 @@ def _permit_links(q, text, tag, last):
     nouns = sorted([(m.start(), "activities") for m in _ACTIVITY.finditer(text)]
                    + [(m.start(), "permits") for m in _PERMIT.finditer(text)])
 
-    def owner(position):
-        return next((key for start, key in reversed(nouns) if start < position), nouns[0][1])
+    def owner(modifier):
+        """'Permits for 510-C tasks' and 'permits in 510-C' have different owners."""
+        if not modifier:
+            return nouns[0][1]  # A selected tag with no literal ID.
+        left = [(start, key) for start, key in nouns if start < modifier.start()]
+        right = [(start, key) for start, key in nouns if start >= modifier.end()]
+        if not left:
+            return nouns[0][1]
+        if not right:
+            return left[-1][1]
+        leading = text[left[-1][0]:modifier.start()]
+        trailing = text[modifier.end():right[0][0]]
+        if not re.search(r"\s\w", leading.strip()):
+            raise InvalidRead
+        if re.fullmatch(r"\s*(?:(?:scheduled|planned|draft|critical|non-critical) )*", trailing):
+            return right[0][1]
+        if re.search(r"\b(?:in|on|at|outside|from|for|of|within|with|using|use|area|tag|zone|this)\s+$", leading):
+            return left[-1][1]
+        raise InvalidRead
 
     if last.plan and _follow_up(text)[0]:
         # Changing the side of a linked result needs an explicit new question.
         raise InvalidRead
-    location = re.search(r"\b510-[a-z]\b", text)
-    shift = re.search(r"\bshift\b", text)
     fields = {}
-    if location:
-        fields["area"] = owner(location.start())
+    if location := re.search(r"\b510-[a-z]\b", text):
+        fields["area"] = owner(location)
     if tag:
-        fields["tag"] = owner(text.find(tag.lower()))
-    if shift:
-        fields["shift"] = owner(shift.start())
+        fields["tag"] = owner(re.search(re.escape(tag.lower()), text))
+    if shift := re.search(r"\bshift(?:\s*#?\s*\d+)?\b", text):
+        fields["shift"] = owner(shift)
     # Only a task can be critical. Remove that adjective from the permit
     # read only when it explicitly modifies the activity.
     permit_text = re.sub(rf"\b(?:non[- ]?|not )?critical (?={_ACTIVITY.pattern})", "", text)
@@ -790,9 +814,12 @@ def propose_local(q, last: Context, tag: str | None):
         raise InvalidRead
     previous = last.plan.reads[-1] if last.plan else None
     follow = previous and previous.source in FIELDS and _follow_up(text)[0]
-    if not follow and re.search(r"\b(?:those|these|them|their)\b", text):
+    if not follow and re.search(r"\b(?:those|these|them|their)\b|^(?:what|how) about by\b", text):
         raise InvalidRead
     sources = [s for s, pattern in _TABLES.items() if re.search(rf"\b(?:{pattern})\b", text)]
+    if not sources and re.search(r"\b(?:capacity|headroom)\b", text) and re.search(
+            r"\b(?:trades?|crafts?|hours?)\b", text):
+        sources = ["trades"]
     if re.search(r"\bday\s*#?\s*\d+\b", text) and re.search(r"overload|shortage|trade|excess|cap", text):
         sources = ["overload"]
     if (re.search(r"\b(?:shift|day)\s*#?\s*\d+|\bthis shift", text)
@@ -858,7 +885,9 @@ def propose_local(q, last: Context, tag: str | None):
         raise InvalidRead
     # An activity ID in a permit question qualifies the permits. It does not
     # request an independent activity list. A named review has its own issue ID.
-    if "reviews" in sources and re.search(r"\bsimops-5a-\d+\b", text):
+    if "reviews" in sources and set(sources) <= {"reviews", "activities"}:
+        if re.search(r"\b(?:tasks?|activit(?:y|ies))\b", text):
+            raise InvalidRead
         sources = ["reviews"]
     if "permits" in sources and set(sources) <= {"activities", "permits"} and _ACTIVITY.search(text):
         return _permit_links(q, text, tag, last)

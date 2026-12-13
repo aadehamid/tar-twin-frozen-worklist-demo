@@ -105,6 +105,15 @@ def _tool(e, out, key, tag, shift, last):
         else:
             out.warn("The draft register cannot establish field requirements or approval. "
                      "Check with Operations. Ask “Which activities have permit checks?” for the published links.")
+    elif key == "unsupported" and re.search(r"\bcapacity\b", e.q.question, re.I):
+        out.warn("The work list reports required hours and shortfall hours separately for each trade. "
+                 "Choose one measure for the selected event.")
+        out.follow = ["What are the total required hours for trades over capacity?",
+                      "What are the total shortfall hours for trades over capacity?"]
+    elif key == "unsupported" and re.search(r"\bdestinations?\b", e.q.question, re.I):
+        out.warn("The intake identifies the work area and the group that submitted the request. "
+                 "It has no receiving team.")
+        out.follow = ["Count work requests by area", "Count work requests by originator group"]
     elif key == "unsupported":
         out.warn("I could not verify this from the issued records. Name a measure, job, area or scenario.")
     elif key == "timing":
@@ -222,6 +231,20 @@ def _scope(e, member):
             q.remove_ids is None, e.snapshot["epoch"], e.snapshot["frozen"], revision)
 
 
+def _field_status(question):
+    """A review has its own status. Only the previous event supplies actual hours and costs."""
+    text = question.lower()
+    if not re.search(r"\b(?:activit(?:y|ies)|tasks?|act-5a-\d+)\b", text):
+        return False
+    if re.search(r"\bshift reviews?\b", text):
+        text = re.sub(r"\bpending\b", "", text)
+    if re.search(r"\b2025\b", text) and not re.search(r"\bact-5a-\d+\b", text):
+        text = re.sub(r"\bactual (?=(?:labor )?(?:hours?|costs?)\b)", "", text)
+    return bool(re.search(
+        r"\b(?:actuals?|completed?|finished|started|in progress|underway|done|cancelled|canceled|"
+        r"paused|stopped|signed off|awaiting|pending|waiting for approval)\b", text))
+
+
 def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     q = e.q
     live_access = access()
@@ -263,9 +286,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
                    r"can (?:we|i) (?:start work|restart)|can work (?:begin|start))\b", q.question.lower()):
         out.warn("Operations must confirm release. Planning records cannot establish safe field conditions. "
                  "Ask about planned permits or the pre-startup safety review.")
-    elif (re.search(r"\b(?:activit(?:y|ies)|tasks?|act-5a-\d+)\b", q.question, re.I)
-          and re.search(r"\b(?:actuals?|complete[d]?|finished|started|in progress|underway|done|cancelled|canceled|"
-                        r"paused|stopped|signed off|awaiting|pending|waiting for approval)\b", q.question, re.I)):
+    elif _field_status(q.question):
         out.warn("The schedule describes planned work. It cannot confirm field progress or approval. "
                  "Ask “Which shift reviews are pending?” for the issued review records.")
     elif re.search(r"\b(median|standard deviation|correlation|covariance)\b", q.question.lower()):
