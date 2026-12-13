@@ -17,8 +17,9 @@ from twin.matcher import (
 from twin.planning_evidence import Brief, PlanningQuestion
 from twin.planning_materials import supply_limit
 from twin.planning_subject import (
-    CURRENT_RECORD, SELECTED_TAG, actual_spend, implicit_budget, outside_unit, past_event, pointer_limit, prior_price,
-    request_lookup, scope_cost_case, scope_cut_case, targeted_repairs, unresolved_asset, unresolved_cost, work_added,
+    CURRENT_RECORD, SELECTED_TAG, actual_spend, asset_mismatch, implicit_budget, outside_unit, past_event, observation_limit,
+    prior_price, request_lookup, scope_cost_case, scope_cut_case, targeted_repairs, unresolved_asset, unresolved_cost,
+    work_added,
 )
 from twin.planning_quantities import SHIFT_POINT, quantity_starts
 from twin.synthetic_input import require_synthetic_input
@@ -736,7 +737,7 @@ def _compose(question: str, topic: str, brief: Brief, cfg: AiClientConfig) -> st
     return "cached" if cached else "live"
 
 
-def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipment: set[str],
+def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipment: dict[str, dict],
            cfg: AiClientConfig, access: Callable[[], str]) -> dict:
     q, pack_limit, bound_pack = pack_observation(q)
     question = q.question or DEFAULTS[q.panel]
@@ -764,12 +765,14 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
         pack_limit = "This view can show a brief. Start a conversation to read or filter a register."
     if request_lookup(question):
         pack_limit = "Start a conversation to look up the selected work request."
-    pack_limit = pointer_limit(question) or pack_limit
+    if asset_mismatch(question, equipment.get(q.tag)):
+        pack_limit = "The selected equipment does not match that description. Name one equipment tag."
+    pack_limit = observation_limit(question) or pack_limit
     if (pack_limit or requested not in (None, "selected", "this", q.scenario) or targeted_repairs(question)
             or scope_cut_case(question) or other_history or historical_budget(question) or budget_approval(question)
             or historical_elapsed_time(question) or needs_progress(question)
             or asks_for_forecast(question) or unnamed_hour_gap(question)
-            or _outside_selection(q, at, references, equipment) or re.search(
+            or _outside_selection(q, at, references, set(equipment)) or re.search(
             r"\b(?:how many|how much\b.*\b(?:headroom|capacity)|count(?=\s+\w)|what if (?!we refill)|(?:trade|craft)s?\b.*\b(?:capacity|headroom)|"
             r"capacity (?:is |are )?(?:unused|to spare|left|remaining|available)|(?:work|works|working) (?:days|nights)|"
             r"(?:under|below|over|above|within|spare|unused|at) (?:the )?capacity|(?:capacity|headroom)\b.*\b(?:trades?|crafts?)|"

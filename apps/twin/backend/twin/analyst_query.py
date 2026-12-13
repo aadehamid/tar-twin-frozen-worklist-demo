@@ -299,6 +299,11 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
             selected = [dict(row, activity=[value]) for row in selected]
         context.append(f"{name(key)} {op} {show(value)}")
     count = len(selected)
+    if read.source == "signals" and (read.by == "status" or any(
+            condition(clause)[0] == "status" for clause in read.where)):
+        result.warn("This selection uses the latest status. Cumulative hours cover all severities.")
+        if signal_hours:
+            return []
     if signal_hours and count > 1:
         result.warn("Excursion hours on different signals can overlap. Name one instrument or list the hours by signal.")
         return []

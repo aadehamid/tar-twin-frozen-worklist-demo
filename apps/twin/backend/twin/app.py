@@ -872,7 +872,7 @@ def create_app(
         member = _resolve_wave_b_member(request, body.exercise_id)
         response.headers["Cache-Control"] = "no-store"
         plant = store.list_equipment()
-        equipment = {eq["tag"] for eq in plant}
+        equipment = {eq["tag"]: eq for eq in plant}
         if body.tag not in equipment:
             raise HTTPException(status_code=422, detail="Select an equipment tag on the map.")
         at, _ = erp_client.cutoff(body.as_of_month)

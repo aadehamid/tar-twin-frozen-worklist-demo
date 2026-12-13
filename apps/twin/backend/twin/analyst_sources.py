@@ -316,8 +316,11 @@ class Evidence:
                          units=r["unit"], value=r["latest_value_as_of"], status=r["latest_iow_status_as_of"],
                          excursion_hours=r["cumulative_excursion_hours_as_of"], tier=r["iow_tier"],
                          limits=_signal_limits(r)) for r in self.ot["streams"]]
-            thresholds = re.search(r"\b(?:operating|iow) limits?\b", self.q.question, re.I)
-            display = "instrument tag limits units" if thresholds else "instrument value units status"
+            display = "instrument value units status"
+            if re.search(r"\b(?:operating|iow) (?:limits?|windows?)\b", self.q.question, re.I):
+                display = "instrument tag limits units"
+                if re.search(r"\b(?:readings?|values?|conditions?|status)\b", self.q.question, re.I):
+                    display += " value status"
             return _rows("Operating signals", "PPC historian · IOW", rows, display, REVIEW_NOTE, "excursion_hours")
         if source == "risk":
             rows = [dict(id=r["equipment_tag"], tag=r["equipment_tag"], kind=r["equipment_class"],

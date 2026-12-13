@@ -448,3 +448,104 @@ def test_a_single_request_property_cannot_expand_to_all_200(site, question):
 ])
 def test_dangling_descriptions_cannot_use_the_unfiltered_register(site, text):
     withheld(ask(site, text, **PACK))
+
+
+@pytest.mark.parametrize("question", [
+    "Which pumps have IOW excursions?", "Show IOW excursions for the exchangers",
+    "Which drums have the highest discovery risk?", "Show discovery risk for the valves",
+    "Which pipes have IOW excursions?", "Show IOW excursions for the compressors",
+])
+def test_a_class_qualifier_cannot_be_lost_in_a_whole_unit_read(online, question):
+    client, _, model = online
+    model["topic"] = "analysis"
+    model["proposal"] = {"reads": [{"source": "signals"}]}
+    for turn in (None, ""):
+        for live in (False, True):
+            withheld(ask(client, question, turn=turn, **PACK, use_live_ai=live))
+
+
+@pytest.mark.parametrize("question", [
+    "How many hours of critical IOW excursions does E-5101B have?",
+    "How many hours of standard IOW excursions did E-5101B have?",
+    "Show critical IOW excursion hours for this equipment",
+    "How many hours was E-5101B above its critical operating limit?",
+    "What was the longest IOW excursion?", "What was the shortest excursion on PT-5109?",
+    "What is the average duration of an IOW excursion?",
+])
+def test_cumulative_hours_cannot_time_one_event_or_severity(online, question):
+    client, calls, model = online
+    model["topic"] = "analysis"
+    model["proposal"] = {"reads": [{"source": "signals", "op": "sum", "measure": "excursion_hours"}]}
+    for turn in (None, ""):
+        for live in (False, True):
+            calls.clear()
+            out = ask(client, question, **PACK, turn=turn, use_live_ai=live)
+            withheld(out)
+            assert "cumulative" in out["limit"].lower()
+            assert not calls
+
+
+@pytest.mark.parametrize("noun", ["pump", "drum", "vessel", "heater"])
+def test_a_wrong_asset_cannot_authorize_a_brief_about_another_tag(online, noun):
+    client, calls, model = online
+    model["topic"] = "scope"
+    for turn in (None, ""):
+        calls.clear()
+        out = ask(client, f"Is there mandatory work on this {noun}?", **PACK, turn=turn, use_live_ai=True)
+        withheld(out)
+        assert not calls
+
+
+@pytest.mark.parametrize("tag", ["E-5102", "E-5104", "A-5101"])
+def test_cooler_name_is_checked_against_the_issued_description(site, tag):
+    params = dict(tag=tag, request_id=None)
+    for prefix in ("Show IOW excursions for", "Show the profile of", "Show discovery risk for"):
+        expected = ask(site, f"{prefix} {tag}", **params)
+        actual = ask(site, f"{prefix} this cooler", **params)
+        assert evidence(actual) == evidence(expected)
+        assert actual["limit"] == expected["limit"]
+
+
+@pytest.mark.parametrize("prompt", [
+    "What is the current problem with E-5101B?", "Show the current profile of E-5101B",
+    "What are the current concerns about E-5101B?", "Give me the current summary for the heat exchanger shown here",
+])
+def test_current_can_describe_the_measure_instead_of_the_tag(site, prompt):
+    expected = ask(site, "Show the profile of E-5101B", **PACK)
+    actual = ask(site, prompt, **PACK)
+    assert "ACT-5A-140" in said(actual)
+    assert evidence(actual) == evidence(expected)
+
+
+@pytest.mark.parametrize(("question", "follow", "key"), [
+    ("Show this request", "Break those down by area", "WR-5A-0147"),
+    ("Show the status of PO-REF-A-2027-0101", "What about by status?", "PO-REF-A-2027-0101"),
+    ("Show IOW excursions for the selected exchanger", "How many of those?", "E-5101B"),
+])
+def test_an_inherited_record_id_stays_local_across_another_follow_up(online, question, follow, key):
+    client, calls, model = online
+    model["topic"] = "analysis"
+    model["proposal"] = {"reads": [{"source": "candidate"}]}
+    first = ask(client, question, **PACK)
+    expected = ask(client, follow, **PACK, turn=first["turn"])
+    assert key in said(expected)
+    actual = ask(client, follow, **PACK, turn=first["turn"], use_live_ai=True)
+    assert evidence(actual) == evidence(expected)
+    assert any(kind == "plan" for kind, _ in calls)
+    assert all(key.lower() not in text.lower() for _, text in calls)
+
+
+def test_critical_is_the_latest_reading_and_not_the_period_of_all_hours(site):
+    out = ask(site, "Which equipment has critical IOW excursions?")
+    assert "latest status" in out["limit"].lower() and "all severities" in out["limit"].lower()
+    assert set(row[0] for row in out["tables"][0]["rows"]) == {"C-5101", "E-5101B", "H-5101"}
+
+
+def test_readings_and_limits_both_include_the_instrument_unit(site):
+    answer = ask(site, "What are the latest IOW readings and operating limits for E-5101B?")
+    table = answer["tables"][0]
+    assert table["records"] == ["IOW-5A-E5101B-PRESS"]
+    row = dict(zip(table["columns"], table["rows"][0], strict=True))
+    assert row["Limits"] == "Informational 98, standard 103, critical 107"
+    assert row["Value"] == "109.4" and row["Units"] == "bar"
+    assert row["Status"] == "critical exceedance"

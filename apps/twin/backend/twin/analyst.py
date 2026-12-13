@@ -18,13 +18,13 @@ from twin.analyst_plan import (
     Context, INSTRUCTIONS, INSTRUMENT, TOOLS, equipment_charge, propose_local, proposes_trial, validate_plan,
     without_groupings,
 )
-from twin.analyst_query import MAX_CONDITIONS, InvalidRead, Plan, Read, Result, matching_rows, query
+from twin.analyst_query import MAX_CONDITIONS, InvalidRead, Plan, Read, Result, condition, matching_rows, query
 from twin.analyst_sources import Evidence, FIELDS
 from twin.observable import EvidenceUnavailable
 from twin.planning_evidence import pack_brief, scope_brief
 from twin.planning_materials import ORDERS, order_reference
 from twin.planning_subject import (
-    CURRENT_RECORD, SELECTED_REQUEST, SELECTED_TAG, asset_mismatch, outside_unit, pointer_limit, request_lookup,
+    CURRENT_RECORD, SELECTED_REQUEST, SELECTED_TAG, asset_mismatch, outside_unit, observation_limit, request_lookup,
     roster_subject,
 )
 from twin.synthetic_input import require_synthetic_input
@@ -82,12 +82,9 @@ def _plan(q, last, local, choice, cfg, tag):
         if read.source in TOOLS:
             return dict(source=read.source)
         description = read.model_dump()
-        # The server binds a prior activity locally. Never send the earlier
-        # record ID as part of a new question or its candidate.
-        activity = last.activity()
-        if activity and activity not in q.question.upper():
-            description["where"] = [f.replace(activity, "prior activity").replace(activity.lower(), "prior activity")
-                                    for f in read.where]
+        # The model sees the shape of a filter. Its value may identify a
+        # record from an earlier answer or a selection the user never typed.
+        description["where"] = [field + op + "?" for field, op, _ in map(condition, read.where)]
         return description
 
     request = {
@@ -95,16 +92,16 @@ def _plan(q, last, local, choice, cfg, tag):
         "intent": "analysis" if local else choice,
         "prior": [{"source": r.source, "op": r.op, "measure": r.measure, "by": r.by}
                   for r in last.plan.reads] if last.plan else last.topic,
-        "leading_group": last.focus,
+        "leading_group": last.focus.partition("=")[0] if "=" in last.focus else "",
         "candidate": {"reads": [candidate(r) for r in local.reads]} if local else None,
     }
     if SELECTED_TAG.search(q.question.lower()):
-        request["selected_tag"] = q.tag
+        request["selected_tag"] = True
     if "this shift" in q.question.lower():
         request["selected_shift"] = q.shift
     prompt = json.dumps(request, ensure_ascii=False)
     require_synthetic_input(q.question)
-    kind = "turnaround-reads-v6"
+    kind = "turnaround-reads-v7"
     raw, cached = simple.call_live_ai_chat(
         cfg, cache_kind=kind, cache_payload=request, system_prompt=INSTRUCTIONS, user_prompt=prompt,
         max_tokens=720, timeout=14.0, cache_result=False, plan_schema=_SCHEMA,
@@ -356,7 +353,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     ids = set(re.findall(r"\bWR-5A-\d+\b", q.question.upper()))
     missing_job = ids and not ids <= {r["request_id"] for r in e.snapshot["items"]}
     areas = set(re.findall(r"\b\d{3}-[A-Z]\b", q.question.upper()))
-    if message := pointer_limit(q.question):
+    if message := observation_limit(q.question):
         out.warn(message)
     elif len(selected) > 1 or len(ids) > 1 and not re.search(r"\b(defer|cut|drop|remove|exclude)\b", q.question.lower()):
         out.warn("Choose one equipment tag or request for a lookup. Name several requests only for a scope trial.")

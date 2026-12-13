@@ -11,14 +11,14 @@ PAST_JOB = re.compile(r"\bact-2025-\d+\b", re.I)
 _ASSET_KINDS = {
     "exchanger": r"(?:heat[ -])?exchanger|hx",
     "vessel": r"(?:pressure[ -])?vessel",
-    "air_cooler": r"(?:air[ -])?cooler|fin[ -]fan",
+    "air_cooler": r"air[ -]cooler|fin[ -]fan",
     "heater": r"(?:(?:charge|fired)[ -])?heater",
     "pump": r"pump", "reactor": r"reactor", "compressor": r"compressor",
     "column": r"column", "filter": r"filter", "turbine": r"turbine",
 }
 # Several vessels share a class. Their descriptions distinguish a drum
 # from a separator. Check these words against the issued row as well.
-_DESCRIPTION = r"(?:(?:knockout|surge|overhead) )?drum|separator|scrubber|stripper|condenser"
+_DESCRIPTION = r"(?:(?:knockout|surge|overhead) )?drum|separator|scrubber|stripper|condenser|cooler"
 _CLASS_NAMES = "|".join(_ASSET_KINDS.values())
 _ASSET = rf"(?:(?:piece of )?equipment|asset|unit tag|tag|{_CLASS_NAMES}|{_DESCRIPTION})"
 SELECTED_TAG = re.compile(
@@ -29,8 +29,23 @@ TABLE_LIMIT = "Name the table field or repeat the condition to apply. For equipm
 EQUIPMENT_LIMIT = "A planning record cannot confirm equipment readiness. Ask about the work pack or its blockers."
 
 
-def pointer_limit(text: str) -> str:
-    """Disambiguate table controls before a pointer can supply a tag."""
+def observation_limit(text: str) -> str:
+    """Check what the issued observations can establish before either answer route."""
+    if re.search(r"\b(?:iow|excursions?|operating (?:limits?|windows?))\b", text, re.I):
+        # The status is the latest sample. The hours cover the full period.
+        tier = re.search(r"\b(?:critical|standard|informational|severity|tier)\b", text, re.I)
+        time = re.search(r"\b(?:hours?|hrs?|duration|time|long|longest|shortest)\b", text, re.I)
+        event = re.search(r"\b(?:longest|shortest|average|single|individual|duration of (?:an?|the)) "
+                          r"(?:(?:iow|recorded|continuous|single) )*(?:excursions?|events?)\b"
+                          r"(?! (?:hours?|hrs?)\b)", text, re.I)
+        if tier and time or event:
+            return ("PPC gives cumulative hours per signal and its latest status. "
+                    "It cannot establish a single excursion duration or hours at one severity.")
+
+    if (re.search(rf"\b(?:{_CLASS_NAMES}|{_DESCRIPTION})s\b", text, re.I)
+            and re.search(r"\b(?:iow|excursions?|discovery|signals?|operating (?:conditions?|limits?|windows?))\b",
+                          text, re.I)):
+        return "Name one equipment tag to check its records. This view cannot filter the unit by equipment class."
     if re.search(r"\bactive (?:filter|column)\b", text, re.I):
         return TABLE_LIMIT
     for ref in SELECTED_TAG.finditer(text):
@@ -86,10 +101,11 @@ def asset_mismatch(text: str, selected: dict | None) -> bool:
 def unresolved_asset(text: str) -> bool:
     """Only asset readers require an equipment pointer to be resolved."""
     rest = SELECTED_TAG.sub(" ", text)
-    if re.search(rf"\b(?:{_DESCRIPTION}|{_CLASS_NAMES})\b", rest, re.I):
+    if re.search(rf"\b(?:{_DESCRIPTION}|{_CLASS_NAMES})s?\b", rest, re.I):
         return True
     return bool(re.search(
-        r"\bcurrent (?!(?:operating|signals?|discovery|risk|iow|readings?|conditions?|status|value|shift|unit|year)\b)\w+"
+        r"\b(?:for|of|on|about|with|at|in|and) (?:the )?current "
+        r"(?!(?:operating|signals?|discovery|risk|iow|readings?|conditions?|status|value|shift|unit|year)\b)\w+"
         r"|\b(?:this|selected|displayed|on[ -]screen) "
         r"(?!(?:shift|turnaround|event|year|month|week|cycle|outage|plan|option|unit)\b)\w+"
         r"|\b(?:shown here|in view|on (?:the )?screen|i selected|selected|displayed)\b", rest, re.I))
