@@ -327,10 +327,12 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         raise HTTPException(409, "The work list changed. Refresh the preview before asking again.")
     tags = {row["tag"] for row in e.equipment}
     refs = simple._references(q.question)
-    selected = sorted(refs & tags)
-    tag = selected[0] if selected else None
-    if not tag and SELECTED_TAG.search(q.question.lower()):
-        tag = q.tag
+    # The panel supplies another reference, never a fallback for an
+    # explicit one. Resolve the whole set before any reader or model runs.
+    selected = refs & tags
+    if SELECTED_TAG.search(q.question.lower()):
+        selected.add(q.tag)
+    tag = next(iter(selected)) if len(selected) == 1 else None
     match = re.search(r"\bshift\s*#?\s*(\d+)", q.question.lower())
     shift = int(match[1]) if match else q.shift
     decision = explanation = "local"

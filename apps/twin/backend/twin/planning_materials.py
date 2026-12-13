@@ -59,6 +59,8 @@ def supply_limit(text: str, *, brief_only: bool) -> str:
             r"\b(?:which|list|show|what|all|how many|count|are|ready)\b", text):
         return "The selected pack shows required parts and staged quantities. It is not a site inventory."
     if not brief_only and re.search(rf"\b(?:{ORDERS})\b", text):
+        if re.fullmatch(r"(?:how many|which|what) supplier items do we have", text):
+            return "Do you mean items on hand or all purchase orders? Choose a stock status or ask for the register."
         if "ready" in text.split() and not re.search(rf"\b{ORDER_ID}\b", text):
             return "Choose a purchase order status or kitting state. Neither confirms readiness for field use."
         return ""
@@ -79,7 +81,7 @@ _PREDICATES = (
     (r"on[ -]hand", "status=On Hand"),
     (r"in[ -]transit", "status=In Transit"),
     (r"long[ -]lead", "long_lead=yes"),
-    (r"late|(?:after|past) (?:the )?(?:tar|turnaround|outage) start", "late=yes"),
+    (r"late|(?:(?:due|promised) )?(?:after|past) (?:the )?(?:tar|turnaround|outage) start", "late=yes"),
 )
 _REQUEST = frozenset("""
     which how many what are there is the a an our any of all please show give me us tell

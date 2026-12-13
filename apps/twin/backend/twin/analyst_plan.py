@@ -769,7 +769,9 @@ def _filters(text, source, tag, q):
     elif source == "orders":
         # Check only the words still unaccounted for. The cutoff, ranking
         # and selected asset are each validated independently.
-        if tag:
+        if SELECTED_TAG.search(remainder):
+            if tag != q.tag:
+                raise InvalidRead
             remainder = SELECTED_TAG.sub(" ", remainder)
         where.extend(order_filters(_RANK.sub(" ", remainder), tag))
     return where

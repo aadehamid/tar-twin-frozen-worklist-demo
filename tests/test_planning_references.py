@@ -1,4 +1,5 @@
 """Keep a planner's record, issue date, selection and units across readers."""
+from datetime import datetime
 import json
 
 import pytest
@@ -305,3 +306,59 @@ def test_unverified_receipts_offer_a_stock_lookup_instead_of_a_guess(site):
 
 def test_order_rank_needs_an_explicit_quantity(site):
     withheld(ask(site, "Show the top 3 purchase orders"))
+
+
+@pytest.mark.parametrize("text", [
+    "Which orders are due after the outage start?",
+    "Which POs are promised after the TAR start?",
+    "Which purchase orders are due past the turnaround start?",
+])
+def test_promise_compares_to_the_calendar_even_when_the_same_orders_are_backordered(online, text):
+    client, _, model = online
+    model["proposal"] = {"reads": [{"source": "orders", "where": ["kitting=Backordered"]}]}
+    start = next(r["window_start_utc"] for r in ERP["review_records"] if r["kind"] == "calendar")
+    late = {row["po_number"] for row in ORDERS if datetime.fromisoformat(row["promised_eta_utc"]) > datetime.fromisoformat(start)}
+    assert late == {"PO-REF-A-2027-0104", "PO-REF-A-2027-0115"}
+    for live in (False, True):
+        answer = ask(client, text, **PACK, use_live_ai=live)
+        assert len(answer["tables"]) == 1, said(answer)[:206]
+        table = answer["tables"][0]
+        assert set(table["records"]) == late
+        assert "late = yes" in table["basis"].lower() and "backordered" not in table["basis"].lower()
+        if live:
+            assert answer["explanation"] == "fallback"
+
+
+@pytest.mark.parametrize("text", [
+    "Show the purchase orders for R-5102 and this equipment",
+    "Show the purchase orders for R-5102 and the selected equipment",
+    "Show the purchase orders for the selected asset and R-5102",
+    "Show the purchase orders for selected equipment R-5102",
+    "Which activities use R-5102 and this equipment?",
+    "Which permits cover tasks on R-5102 and this equipment?",
+    "What is the discovery risk for R-5102 and this equipment?",
+])
+def test_a_named_and_a_selected_asset_are_both_references(online, text):
+    client, calls, _ = online
+    for live in (False, True):
+        reply = ask(client, text, **PACK, use_live_ai=live)
+        withheld(reply)
+        assert "one equipment tag" in reply["limit"]
+    assert not calls
+
+
+def test_one_asset_identified_in_two_ways_is_a_single_scope(site):
+    here = ask(site, "Show the purchase orders for this equipment", **PACK)
+    there = ask(site, "Show the purchase orders for R-5102", **PACK)
+    both = ask(site, "Show the purchase orders for E-5101B and this equipment", **PACK)
+    assert evidence(here) == evidence(both)
+    assert set(here["tables"][0]["records"]) == {p["po_number"] for p in ORDERS if p["equipment_tag"] == "E-5101B"}
+    assert set(there["tables"][0]["records"]) == {p["po_number"] for p in ORDERS if p["equipment_tag"] == "R-5102"}
+
+
+def test_stock_and_orders_have_different_populations(site):
+    withheld(ask(site, "How many supplier items do we have?"))
+    issued = ask(site, "How many supplier items do we have on hand?")
+    assert "count 6" in said(issued) and "On Hand" in said(issued)
+    register = ask(site, "How many purchase orders do we have?")
+    assert "count 10" in said(register)
