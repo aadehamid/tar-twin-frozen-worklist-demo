@@ -105,22 +105,50 @@ _POINT_SUFFIX = re.compile(
     r"and (?:have|are|finish(?:es)?|ends?))\b)", re.I
 )
 DELIVERY_DATE = r"(?P<when>(?:step )?need date|promised date|(?:supplier )?promise)"
-# The selector is a dated issue. No reader supports a separate observation time.
-_CLOCK = re.compile(
-    r"\b(?:T-\d+|\d{4}-\d{2}-\d{2}),?\s+(?:AT\s+)?\d{1,4}(?!\w|[,-]\d)"
-    r"|\b(?:TONIGHT|MORNING|AFTERNOON|EVENING|O['’ ]?CLOCK)\b"
-    r"|\b\d{1,2}[:H]\d{2}|(?<![\w.-])0\d\.?[0-5]\d(?:HRS?|H|Z)?(?!\w)"
-    r"|\b(?:\d{1,2}\s*[AP]\.?M\.?|NOON|MIDNIGHT|MIDDAY|"
-    r"\d{1,4}\s*(?:UTC|GMT|[CEPM][SD]T)|\d{4}Z)(?=\W|$)"
-)
+# Clock markers and elapsed measures share numbers. Separate a duration
+# or a threshold from a clock before comparing the request to the issue.
 ISSUE_YEARS = {"2025", "2028"}
-_CLOCK_OR_YEAR = re.compile(
-    r"\b(AT|AROUND|BY|UNTIL|TILL|BEFORE|AFTER|SINCE|FROM|FOR|ON|NEAR)\s+"
-    r"(?:(?:ABOUT|AROUND|APPROX(?:IMATELY)?\.?|ROUGHLY)\s+)?"
-    r"((?:[01]?\d|2[0-3])[0-5]\d|(?:[01]?\d|2[0-3])\.[0-5]\d|"
-    r"(?:[01]?\d|2[0-3])(?=[.?!]*$|\s+(?:LOCAL|UTC|GMT|SHARP)\b))"
-    r"(\s*(?:HOURS|HRS|H))?(?![\w-]|[.,]\d)"
+_CLOCK = re.compile(
+    r"\b(?:TONIGHT|MORNING|AFTERNOON|EVENING|O['’ ]?CLOCK)\b"
+    r"|\b\d{1,2}[:H]\d{2}|\b(?:\d{1,2}\s*[AP]\.?M\.?|NOON|MIDNIGHT|MIDDAY|"
+    r"\d{1,4}\s*(?:UTC|GMT|[CEPM][SD]T)|\d{4}Z)(?=\W|$)"
+    r"|\b(?:T-\d+|\d{4}-\d{2}-\d{2}),?\s+(?:AT\s+)?\d{1,4}(?:H(?:RS?)?)?(?!\w|[,-]\d)"
 )
+_COMPACT_TIME = re.compile(
+    r"(?<![\w$.,-])((?:[01]?\d|2[0-3])\.?[0-5]\d)(\s*(?:HOURS?|HRS?|H))?(?![\w-]|[,.]\d)")
+_TIME_PREFIX = re.compile(
+    r"\b(AT|AROUND|BY|UNTIL|TILL|BEFORE|AFTER|SINCE|FROM|FOR|ON|NEAR|PRIOR TO|AHEAD OF)"
+    r"(?: (?:ABOUT|AROUND|APPROX(?:IMATELY)?\.?|ROUGHLY))?\s*$")
+_SHORT_HOUR = re.compile(
+    r"\b(?:[01]?\d|2[0-3]|ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN|ELEVEN|TWELVE)"
+    r"\b(?=[.?!]*$|\s+(?:LOCAL|SHARP|PLEASE|[AP]\.?M|ON|IN|THIRTY|FIFTEEN|FORTY|TWENTY|FIFTY|TEN|FIVE)\b)")
+
+
+def _requests_time(text: str) -> bool:
+    if _CLOCK.search(text):
+        return True
+    if any(_TIME_PREFIX.search(text[:m.start()]) for m in _SHORT_HOUR.finditer(text)):
+        return True
+    for m in _COMPACT_TIME.finditer(text):
+        before, after = text[:m.start()].rstrip(), text[m.end():].lstrip()
+        prefix = _TIME_PREFIX.search(before)
+        if not m[2] and m[1] in ISSUE_YEARS:
+            if prefix and (prefix[1] in {"AT", "AROUND", "NEAR"} or
+                           prefix[1] == "FOR" and re.search(r"\b(?:PACK|BLOCK|HUDDLE|BRIEF)\b", text)):
+                return True
+            continue
+        # Only a stated amount may take precedence over clock spelling.
+        if re.search(r"(?:\b(?:OVER|UNDER|ABOVE|BELOW|THAN|EXCEEDING|AT LEAST|AT MOST)|[<>]=?)$", before):
+            continue
+        if m[2] and (re.search(r"\b(?:DELAYS?|DELAYED|SLIPS?|SLIPPED|LATE|LONGER)(?: BY| FOR| OF)?$", before)
+                     or re.match(r"(?:LATE|LATER|LONGER|SHORTER)\b", after)):
+            continue
+        if prefix or m[1].startswith("0") or m[2] or re.match(r"(?:LOCAL|SHARP)\b", after) or (
+                len(m[1]) == 4 and not after.strip("?!.")):
+            return True
+    return False
+
+
 _OTHER_DATE = re.compile(
     rf"\b(?:\d{{1,2}}(?:ST|ND|RD|TH)?[\s-]+(?:OF\s+)?{_MONTH}|{_MONTH}\.?[\s-]+\d{{1,4}}(?:ST|ND|RD|TH)?)\b"
     r"|(?<![\w-])\d{1,4}[./-]\d{1,2}[./-]\d{1,4}(?!\d)"
@@ -160,14 +188,8 @@ def _may_is_month(text: str) -> bool:
 def outside_date(text: str, month: str, at: str) -> bool:
     """Only an exact ISO day or a T-label identifies the selected evidence cutoff."""
     text = text.upper()
-    if _CLOCK.search(text):
+    if _requests_time(text):
         return True
-    # An issued year can follow "from" or "since". "At 2025" refers
-    # to a clock, just like "at 0600". Keep the year for the history reader.
-    # The marker also distinguishes "at 1000h" from "over 1000h".
-    for marker, value, suffix in _CLOCK_OR_YEAR.findall(text):
-        if suffix or marker in {"AT", "AROUND"} or value not in ISSUE_YEARS:
-            return True
     # A planning label must be literal. A partial or spoken label is still
     # a selection, never a reason to use the open panel's evidence instead.
     if re.search(r"\bT\s*(?:MINUS\b|[−–]\s*|-\s+(?=\w)|-(?=[A-Z])| (?=\d))", text):
@@ -299,8 +321,18 @@ def asks_for_forecast(text: str) -> bool:
 
 def unnamed_hour_gap(text: str, *, delivery=False) -> bool:
     """A unit of time cannot identify the source of a difference."""
-    if (not re.search(r"\b(?:hours?|hrs?)\b", text, re.I)
-            or re.search(r"\b(?:trades?|crafts?|capacity|headroom|staffing)\b", text, re.I)):
+    if re.search(r"\b(?:trades?|crafts?|capacity|headroom|staffing|2025|actuals?|last opening|prior event|"
+                 r"previous turnaround)\b", text, re.I):
+        return False
+    hours = re.search(r"\b(?:hours?|hrs?)\b", text, re.I)
+    if delivery and (hours or re.search(r"\b(?:delays?|lateness|slack|buffer)\b", text, re.I)):
+        # A bare time measure can refer to either milestone. Require a
+        # named subject for a new read or an amount for a new trial.
+        if not re.search(r"\b(?:jobs?|work|requests?|tickets?|activities|tasks?|act-5a-\d+|crews?|shifts?|"
+                         r"outage|turnaround|scope|discovery|equipment|setups?|what if|suppose|assume|days?)\b",
+                         text, re.I):
+            return True
+    if not hours:
         return False
     # The event total is defined on trade hours. After an arrival trial
     # there are two possible subjects, so require an explicit change.
@@ -312,6 +344,13 @@ def unnamed_hour_gap(text: str, *, delivery=False) -> bool:
     return bool(re.search(r"\b(?:delay\w*|slip\w*|late(?:ness)?|lags?|difference)\b", text, re.I)
                 and not re.search(r"\b(?:\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
                                   r" (?:extra |additional )?hours?\b", text, re.I))
+
+
+def historical_elapsed_time(text: str) -> bool:
+    """The past event reports labor, not elapsed duration or lateness."""
+    return bool(re.search(r"\b(?:2025|last opening|prior event|previous turnaround)\b", text, re.I)
+                and re.search(r"\b(?:how long|(?:how many|number of) (?:days?|shifts?|weeks?)|"
+                              r"(?:hours?|hrs?) (?:late|early|behind)|(?:delay|lateness) in hours?)\b", text, re.I))
 
 
 def needs_progress(text: str) -> bool:
@@ -437,7 +476,8 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
     references = _references(question) - {q.tag, q.request_id}
     # A brief cannot answer a filtered count or a trial. Keep the legacy
     # route from substituting a topical summary for a different request.
-    if (needs_progress(question) or asks_for_forecast(question) or unnamed_hour_gap(question)
+    if (historical_elapsed_time(question) or needs_progress(question) or asks_for_forecast(question)
+            or unnamed_hour_gap(question)
             or _outside_selection(q, at, references, equipment) or re.search(
             r"\b(?:how many|how much\b.*\b(?:headroom|capacity)|count(?=\s+\w)|what if (?!we refill)|(?:trade|craft)s?\b.*\b(?:capacity|headroom)|"
             r"capacity (?:is |are )?(?:unused|to spare|left|remaining|available)|(?:work|works|working) (?:days|nights)|"

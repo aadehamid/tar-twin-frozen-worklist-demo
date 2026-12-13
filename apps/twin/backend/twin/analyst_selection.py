@@ -128,7 +128,7 @@ def finish_comparison(text):
     # "Finish late on shift N" specifies both a finish date and slip.
     # "Work on shift N and finish late" binds the date to work instead.
     # Keep the governing verb only when its own complement is a shift.
-    point = r"(?:(?:on|in|at|during|by) )?(?:the )?(?:(?:day|night) )?(?:this shift|shift\s*#?\s*\d+)\b"
+    point = r"(?:(?:on|in|at|during|for) )?(?:the )?(?:(?:day|night) )?(?:this shift|shift\s*#?\s*\d+)\b"
 
     def comparison(m):
         if re.match(" " + point, text[m.end():]):

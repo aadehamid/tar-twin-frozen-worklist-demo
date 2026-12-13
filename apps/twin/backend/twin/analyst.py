@@ -13,7 +13,9 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from twin import analyst_briefs as briefs, analyst_network as network, analyst_scenarios as trials, planning_answers as simple
-from twin.analyst_plan import Context, INSTRUCTIONS, INSTRUMENT, SELECTED_TAG, TOOLS, propose_local, validate_plan
+from twin.analyst_plan import (
+    Context, INSTRUCTIONS, INSTRUMENT, SELECTED_TAG, TOOLS, propose_local, proposes_trial, validate_plan,
+)
 from twin.analyst_query import MAX_CONDITIONS, InvalidRead, Plan, Read, Result, matching_rows, query
 from twin.analyst_sources import Evidence, FIELDS
 from twin.observable import EvidenceUnavailable
@@ -261,6 +263,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     q = e.q = simple.resolve_relative_shift(q)
     scope = _scope(e, member)
     last = threads.load(q.turn, scope)
+    incomplete = last.missing_trial(q.question)
     prior_source = last.plan.subject.source if last.plan else None
     if q.expected_snapshot and q.expected_snapshot != e.comparison.get("snapshot"):
         raise HTTPException(409, "The work list changed. Refresh the preview before asking again.")
@@ -283,7 +286,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         out.warn("Choose one equipment tag or request for a lookup. Name several requests only for a scope trial.")
     elif _blocked(q, at, tags) or missing_job or not areas <= {r["area"] for r in e.equipment}:
         out.warn("Ask a read-only question about one issued Unit 5A record at the selected date. No change was made.")
-    elif last.missing_trial(q.question):
+    elif incomplete:
         out.warn("The previous question did not establish a trial. Restate the change, amount and duration together.")
     elif simple.unsupported_handover(q, at):
         out.warn("The handover compares the whole unit with the next shift. Ask about one numbered shift for a subset.")
@@ -308,6 +311,8 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
           and not trials.assumed_start_delay(q.question)):
         out.warn("The plan records scheduled slippage. It cannot forecast which tasks will slip.")
         out.follow = ["Which activities finish late?"]
+    elif simple.historical_elapsed_time(q.question):
+        out.warn("The 2025 records compare labor hours and cost. They cannot establish elapsed time or a late finish.")
     elif simple.unnamed_hour_gap(q.question, delivery=prior_source == "supplier") and not (
             prior_source == "trades"
             and re.search(r"\b(?:those|them|these|their|they)\b", q.question, re.I)):
@@ -369,7 +374,11 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         out.warn("I need a clearer question. Name a record or ask for a measure by area, trade or equipment.")
     if e.snapshot["epoch"] != e.state.sync_engine.get_exercise_epoch(q.exercise_id):
         raise HTTPException(409, "The exercise changed. Refresh the plan.")
-    context = Context(plan, out.focus, out.assumptions, topic)
+    # Store only the failed intent, never the rejected wording. A failed
+    # trial cannot lend its direction to the next question.
+    declined = (not out.assumptions and not out.brief.facts
+                and (proposes_trial(q.question) or incomplete))
+    context = Context(plan, out.focus, out.assumptions, topic, declined_trial=declined)
     return {"topic": topic, "turn": threads.save(scope, context), "as_of_utc": at,
             "live_access": live_access, "decision": decision, "explanation": explanation,
             "limit": out.brief.limit, "facts": out.brief.facts, "visible": out.brief.present(),

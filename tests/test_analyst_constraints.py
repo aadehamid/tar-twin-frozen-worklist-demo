@@ -1081,3 +1081,100 @@ def test_qualifier_only_changes_to_crew_and_delivery_still_need_a_subject(online
     withheld(total)
     fresh = ask(client, "How many total hours of shortfall are there?", **PACK)
     assert "43,156" in said(fresh)
+
+
+@pytest.mark.parametrize("clock", [
+    "prior to 1800", "ahead of 1800", "1800 hrs", "at six", "by six o'clock",
+    "as of T-0 1000h", "as of 2028-04-01 1400h", "for 2025", "today at six",
+])
+def test_a_clock_needs_a_dated_observation_not_an_hour_total(online, clock):
+    client, calls, _ = online
+    for turn in ("", None):
+        withheld(ask(client, f"What could block this work pack {clock}?", **PACK, turn=turn, use_live_ai=True))
+    assert not calls
+
+
+@pytest.mark.parametrize("prep", ["by", "for"])
+def test_delay_amount_survives_time_validation(site, prep):
+    straight = ask(site, f"What if ACT-5A-100 is delayed {prep} 120 hours?")
+    assert "move the start by 120 h" in said(straight)
+    assert straight["tables"] == ask(site, "What if ACT-5A-100 slips 10 shifts?")["tables"]
+    out = ask(site, f"What if ACT-5A-100 is delayed {prep} 1200 hours?")
+    withheld(out)
+    assert "positive delay" in out["limit"] or "28 days" in out["limit"]
+    for length in ("two shifts", "two hours", "24 hours"):
+        assert ask(site, f"What if the outage is delayed {prep} {length}?")["facts"]
+
+
+def test_trial_rejection_is_specific_to_the_missing_input(site):
+    refused = ask(site, "What if we lose a crew tonight?")
+    for beginning in ("What if we lose two scaffolding crews", "What if 2 scaffolding crews are lost"):
+        answer = ask(site, beginning + " on nights?", turn=refused["turn"])
+        assert "night rotation" in said(answer) and "57" in said(answer)
+    one = "What if 2 scaffolding crews are lost on shift 26?"
+    result = ask(site, one, turn=refused["turn"])
+    withheld(result)
+    assert "rotation" in result["limit"] and result["limit"] == ask(site, one)["limit"]
+    ambiguous = ask(site, "What is the gap in hours?")
+    answer = ask(site, "I mean the trade shortfall", turn=ambiguous["turn"])
+    assert "43,156" in said(answer)
+
+
+def test_issued_labor_difference_is_not_a_clock_delay(site):
+    report = ask(site, "What is the difference in hours between planned and actual for 2025?")
+    assert all(n in said(report) for n in ("6,625", "8,079", "1,454"))
+    for question in ("How many hours late was the 2025 E-5101B opening?",
+                     "How many days did the 2025 E-5101B opening take?"):
+        answer = ask(site, question)
+        withheld(answer)
+        assert "2025" in answer["limit"] and "labor" in answer["limit"].lower()
+
+
+def test_initial_supplier_offset_uses_the_issued_promise(site):
+    initial = ask(site, "What if the tube bundle arrives five days later?", **PACK)
+    assert "42 h late" in said(initial) and "supplier promise" in said(initial)
+    relative = ask(site, "What if it arrives three days later?", **PACK, turn=initial["turn"])
+    withheld(relative)
+    assert "previous trial" in relative["limit"]
+
+
+@pytest.mark.parametrize("when", ["at six thirty", "1800 local", "at six please", "at six am"])
+def test_clock_markers_with_a_qualifier(online, when):
+    client, calls, _ = online
+    for turn in ("", None):
+        withheld(ask(client, "What could block this work pack " + when + "?", **PACK, turn=turn, use_live_ai=True))
+    assert not calls
+
+
+def test_finish_verb_and_shortfall_condition_control_the_filter(site):
+    assert "No matching" in said(ask(site, "Which activities have late finishes for shift 26?"))
+    first = ask(site, "Which trades have headroom?")
+    for state in ("deficit", "shortfall"):
+        ans = ask(site, f"How many of them are in {state}?", turn=first["turn"])
+        assert "No matching" in said(ans)
+    withheld(ask(site, "What if ACT-5A-100 is two shifts late because the job is taking longer?"))
+
+
+def test_an_unnamed_follow_up_cannot_change_to_a_panel_brief(online):
+    client, calls, _ = online
+    change = ask(client, "What if the tube bundle arrives five days late?", **PACK)
+    for text in ("What does that mean in hours?", "Give me the hours", "What is the delivery delay?"):
+        withheld(ask(client, text, **PACK, turn=change["turn"], use_live_ai=True))
+    refused = ask(client, "What if we lose a crew tonight?")
+    for text in ("Scaffolding please", "The scaffolding crews"):
+        withheld(ask(client, text, turn=refused["turn"], use_live_ai=True))
+    assert not calls
+
+
+def test_a_new_subject_after_a_decline_keeps_its_own_quantities(site):
+    first = ask(site, "What if we lose a crew tonight?", **PACK)
+    withheld(first)
+    for text in ("What if ACT-5A-100 slips by two shifts?", "What if the tube bundle arrives five days late?",
+                 "What are the jobs over 100 hours?", "What if the outage is delayed by 2 days?"):
+        fresh = ask(site, text, **PACK)
+        same = ask(site, text, **PACK, turn=first["turn"])
+        assert fresh["facts"] and same["facts"] == fresh["facts"] and same["tables"] == fresh["tables"], text
+    correction = ask(site, "Two scaffolding crews", turn=first["turn"], **PACK)
+    again = ask(site, "Make that two crews", turn=correction["turn"], **PACK)
+    withheld(correction)
+    withheld(again)

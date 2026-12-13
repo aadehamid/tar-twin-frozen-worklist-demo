@@ -70,23 +70,32 @@ class Context:
     focus: str = ""
     assumptions: dict = field(default_factory=dict)
     topic: str = ""
+    declined_trial: bool = False
 
     def missing_trial(self, question):
-        """A reply to a rejected question cannot supply a missing trade or duration."""
-        if self.topic != "unknown" and not (self.plan and self.plan.subject.source == "unsupported"):
+        """Keep a partial correction from selecting an unrelated briefing."""
+        if not self.declined_trial:
             return False
         text = normalized(question).strip()
-        # A bare quantity can include a craft, crew size or rotation.
-        # None of these supplies the change the previous turn lacked.
-        if re.match(r"^(?:make (?:it|that|those)|i mean(?:t)?|change (?:it|that) to)\b", text):
-            return True
-        # Consume the trade and the introductory words in either order.
+        # Only a fragment can supply a missing qualification. A new job
+        # or a change verb makes a fresh request, even with a duration.
+        fragment = re.sub(r"\b(?:the|please|i mean|i meant|make that|make it|our|how about|what about|"
+                          r"what if|change that to|instead|and|then|just|only|on|for)\b", " ", text)
         for pattern in TRADE.values():
-            text = re.sub(rf"\b(?:{pattern})\b[,:]?", " ", text)
-        text = " ".join(text.split())
-        return bool(re.fullmatch(r"(?:crews?)?[.!?]*", text) or re.match(
-            r"^(?:(?:and|now|how about|what if|what about|instead) )?(?:\d+|an?) "
-            r"(?:[\w-]+ ){0,4}(?:shifts?|days?|hours?|people|persons?|crews?)\b", text))
+            fragment = re.sub(rf"\b(?:{pattern})\b", " ", fragment)
+        return all(re.fullmatch(r"\d+|an?|shifts?|days?|hours?|people|persons?|crews?|rigging|nights?|"
+                                r"rotation|specialists?|technicians?", token)
+                   for token in re.findall(r"\w+", fragment))
+
+
+def _trial_action(text):
+    return re.search(r"\b(?:lose|lost|losing|remove|short|extra|add|additional|gain|without|hire|fewer|more)\b", text)
+
+
+def proposes_trial(text):
+    text = normalized(text)
+    return bool(re.search(r"\b(?:what if|what happens if|suppose|assume)\b", text)
+                or _trial_action(text) and re.search(r"\bcrews?\b", text))
 
 
 def _trade_only(text):
@@ -132,8 +141,7 @@ def _special(text, last):
         return "decisions"
     if re.search(r"(since (?:the )?freeze|frozen (?:scope|list)|scope growth|scope creep|freeze status|are we frozen)", text):
         return "freeze"
-    if (re.search(r"\b(lose|lost|losing|remove|short|extra|add|additional|gain|without|hire|fewer|more)\b", text)
-            and re.search(r"\bcrews?\b", text)):
+    if _trial_action(text) and re.search(r"\bcrews?\b", text):
         return "staffing"
     if re.search(r"\b(delayed|delay|late|slip\w*|arriv\w*)\b", text) and re.search(
             r"(bundle|deliver|spare|supplier|po-|purchase|material|shipment|refa-u5a-mat-|arriv\w*)", text) and re.search(r"\d+ days?", text):
@@ -706,7 +714,7 @@ def _event_trade_filters(text):
     # with spare capacity" adds a condition, even alongside a shortfall.
     for pattern, condition in ((_SPARE, "headroom>0"), (_SHORTFALL, "gap>0")):
         for metric in pattern.finditer(text):
-            if re.search(r"\b(?:with|has|have|having|showing|and|trades|crafts|"
+            if re.search(r"\b(?:with|has|have|having|showing|and|trades|crafts|(?:are|is) (?:still )?in|"
                          r"(?:trades|crafts|them|these|those) (?:still )?show) (?:an? |any |positive )?$",
                          text[:metric.start()]):
                 clauses.append(condition)
@@ -874,6 +882,8 @@ def _permit_links(q, text, tag, last):
 
 def propose_local(q, last: Context, tag: str | None):
     text = normalized(q.question)
+    if re.fullmatch(r"(?:i mean(?:t)? )?(?:the )?(?:trade|craft) shortfall(?: hours?)?[.!?]*", text):
+        text = "what are the total shortfall hours for trades over capacity?"
     parts = re.split(r"\s+(?:and|then)\s+(?=(?:count|sum|list|rank|show|how many|how much|group)\b)", text)
     if len(parts) > 1:
         # Two counts are independent. A single count with both conditions is their intersection.
@@ -978,8 +988,11 @@ def propose_local(q, last: Context, tag: str | None):
         sources = ["history"]
         if re.search(r"planned (?:vs\.?|versus|and) actual", text):
             measure = "cost" if "cost" in text else "hours"
+            bases = ["planned", "actual"]
+            if re.search(r"\b(?:difference|variance)\b", text):
+                bases.append("variance")
             return Plan(reads=[Read(source="history", measure=f"{basis}_{measure}", op="sum",
-                                    where=_filters(text, "history", tag, q)) for basis in ("planned", "actual")])
+                                    where=_filters(text, "history", tag, q)) for basis in bases])
     if tag and (not sources or sources == ["equipment"]) and re.search(
             r"\b(tell me about|overview|profile|brief|summary|summarize|summarise|what do we know|status of|problem with|concerns? (?:about|with))\b", text):
         return _one("asset")

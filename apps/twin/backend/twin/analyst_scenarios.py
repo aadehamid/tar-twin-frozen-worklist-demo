@@ -199,6 +199,7 @@ def _loss_rotation(text):
         r"(?:(?:what(?: happens)?|which (?:planned )?handoff changes|what would happen) if |if )?"
         r"(?:we |i )?(?:(?:lose|lost|losing|remove|without|are short|have) )?"
         r"(?:\d+ (?:fewer )?)?(?:(?:scaffold(?:ing|ers?)? )?crews?(?: of scaffolders)?|scaffolders?)"
+        r"(?: (?:are|is) lost)?"
         r"(?: (?:on |for |during )?(?:(?:every|each) (day|night)(?: shift)?|"
         r"(day|night)s(?: only)?|(?:the )?(day|night) rotation|both rotations|every shift|all shifts))?"
         r"(?: (?:until|through) completion)?", text)
@@ -249,6 +250,9 @@ def _capacity_basis(text, previous, size, shifts, trade):
 
 def staffing(e: Evidence, out: Result, previous, tag):
     text = normalized(e.q.question)
+    if re.search(r"\b(?:this shift|shift\s*#?\s*\d+)\b", text):
+        raise EvidenceUnavailable("A single shift needs its own productivity evidence. The PPC trial covers "
+                                  "a recurring rotation or both rotations until completion.")
     supplied = [k for k, v in TRADE.items() if re.search(rf"\b(?:{v})\b", text)]
     if len(supplied) > 1:
         raise EvidenceUnavailable("Test one trade at a time.")
@@ -351,7 +355,7 @@ def assumed_start_delay(question):
 def changes_finish(text):
     """The delay model moves starts. Extending the task requires a duration assumption."""
     return (re.search(r"\b(?:finish(?:es|ed|ing)?|end(?:s|ed|ing)?|complet(?:e[ds]?|ing|ion)|duration|"
-                      r"done|clos(?:es?|ed|ing) out|wrap(?:s|ping|ped)? up)\b", text)
+                      r"done|clos(?:es?|ed|ing) out|wrap(?:s|ping|ped)? up|tak(?:es?|ing) longer)\b", text)
             and re.search(r"\b(?:late[rs]?|behind|slip\w*|delay\w*|move\w*|push\w*|extended|extra|more|longer)\b", text)
             and re.search(r"\b(?:if|suppose|assume|act-5a-\d+|\d+ (?:shifts?|days?|hours?) (?:late|later|longer)|"
                           r"\d+ (?:extra|more|additional) (?:shifts?|days?|hours?))\b", text))
@@ -395,7 +399,7 @@ def _supply_basis(text, item, tag, previous):
     matches = list(anchor.finditer(text))
     if len(matches) > 1:
         raise EvidenceUnavailable("Use one reference date, either the supplier promise or the step need date.")
-    if not matches and re.search(r"\b(?:later|more|another|additional|extra|further)\b", text):
+    if previous and not matches and re.search(r"\b(?:later|more|another|additional|extra|further)\b", text):
         raise EvidenceUnavailable("Give the total delay from the supplier promise or the step need date. "
                                   "A further delay could start from the previous trial arrival.")
     # A correction to the same order retains its milestone. A new,
