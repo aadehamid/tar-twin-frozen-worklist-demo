@@ -13,7 +13,7 @@ from twin.analyst_sources import FIELDS
 from twin.planning_answers import PRIOR_EVENT, opening_lesson
 from twin.planning_materials import BUNDLE_ITEM, ORDERS, has_order_condition, order_filters, selected_material
 from twin.planning_subject import (
-    ACTIVITY_SUBJECT, INSTRUMENT, PAST_JOB, SCAFFOLD_USE, SELECTED_REQUEST, SELECTED_TAG, activity_argument, prior_price, scope_cost_case,
+    ACTIVITY_SUBJECT, INSTRUMENT, PAST_JOB, SCAFFOLD_USE, SCOPE_START, SELECTED_REQUEST, SELECTED_TAG, activity_argument, prior_price, scope_cost_case,
     event_subject, excursion_presence, question_boundaries, repeats_signal_count, scaffold_job_cost, scope_cut_case,
     scope_repair_case, targeted_repairs, unknown_margin, unresolved_asset, work_added,
 )
@@ -1643,6 +1643,35 @@ def _assignment_change(q, text, last, tag):
     return _shift_demand(q, fragment, tag, prior)
 
 
+def _crew_selection(prior, where, by, words):
+    """Resolve an edit on the time, location and craft axes independently."""
+    stated = {condition(c)[0] for c in where}
+    # “Total hours?” changes the measure. “The total for shift
+    # 26?” asks about a whole shift. Only a named scope can expand it.
+    whole = (re.search(r"\ball (?:the )?(?:activities|tasks|people|workers|personnel|hours)\b", words)
+             or "total" in words.split() and "shift" in stated)
+    total = whole or re.search(r"\btotal\b", words)
+    if not by and not total and prior.by not in stated:
+        by = prior.by
+    # A task, area or equipment identifier changes the physical scope.
+    # Only a change of craft, a trade breakdown or an explicit reset
+    # should remove a trade qualification.
+    location = {"area", "activity", "tag"}
+    replace = stated | {by}
+    if "shift" in stated:
+        replace.update(("rotation", "day"))
+    if whole or stated & location:
+        replace.update(location)
+    if whole:
+        replace.add("trade")
+    where.extend(c for c in prior.where if condition(c)[0] not in replace)
+    # Use the same order as a direct read, including the basis line.
+    order = ("area", "critical", "tag", "activity", "shift", "day", "trade", "rotation")
+    if any(condition(c)[0] not in order for c in where):
+        raise InvalidRead
+    return sorted(where, key=lambda c: order.index(condition(c)[0])), by
+
+
 def _shift_demand(q, text, tag, prior=None):
     """Compile a fresh or revised request for staffing from the same assignment fields."""
     if (not prior and not SHIFT_POINT.search(text)) or _PERMIT.search(text):
@@ -1653,9 +1682,9 @@ def _shift_demand(q, text, tag, prior=None):
     hours = re.search(r"\bhours?\b", words)
     people = shift_staff(words)
     words = re.sub(r"\bacross (?=all (?:the )?(?:activities|tasks)\b)", "for ", words)
-    all_rows = bool(re.search(r"\b(?:total|all (?:the )?(?:activities|tasks|people|workers|personnel|hours))\b", words))
     if not (hours or people):
-        if not prior or not (SHIFT_POINT.search(words) or _ACTIVITY.search(words) or re.search(r"\b510-[a-z]\b", words)):
+        if not prior or not (SHIFT_POINT.search(words) or _ACTIVITY.search(words)
+                             or re.search(r"\b510-[a-z]\b", words) or schedule_trade(words)):
             return None
     if (people and hours) or (prior and (prior.link or prior._within)):
         raise InvalidRead
@@ -1687,21 +1716,7 @@ def _shift_demand(q, text, tag, prior=None):
     order = "asc" if _LOW.search(words) else "desc"
     measure = "hours" if hours else "people"
     if prior:
-        changed = {condition(c)[0] for c in where}
-        if not by and not all_rows and prior.by not in changed:
-            by = prior.by
-        if "shift" in changed:
-            changed.update(("rotation", "day"))
-        # A new population replaces the old one. A breakdown alone
-        # releases only its own axis, so “by activity” within an
-        # area still counts only the people in that area.
-        population = {"activity", "trade", "area", "tag"}
-        if all_rows or changed & population:
-            changed.update(population)
-        elif by:
-            changed.add(by)
-        where.extend(c for c in prior.where if condition(c)[0] not in changed)
-        where.sort(key=lambda c: c.startswith("shift="))
+        where, by = _crew_selection(prior, where, by, words)
         if not hours and not people:
             measure = prior.measure
         if not _EXTREME.search(words):
@@ -1710,7 +1725,7 @@ def _shift_demand(q, text, tag, prior=None):
         raise InvalidRead
     read = Read(source="coverage", op="sum", measure=measure, where=where, by=by, order=order)
     _rank_groups(read, words)
-    if prior and by and not all_rows and (prior._leading_groups or _EXTREME.search(words)):
+    if prior and by and (prior._leading_groups or _EXTREME.search(words)):
         read._leading_groups = True
     return Plan(reads=[read])
 
@@ -1756,8 +1771,7 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
     # A leading qualifier is the default for each clause. It can include both
     # a location and a reference to a list from the previous turn.
     parts[0] = _numbered_members(parts[0], last) or parts[0]
-    scope = re.match(rf"^(?:in|for|on|within|outside|during|among|from|of|at) "
-                     rf"[^,?!.]+?,?\s+(?=(?:{commands})\b)", parts[0])
+    scope = re.match(rf"^{SCOPE_START}[^,?!.]+?,?\s+(?=(?:{commands})\b)", parts[0])
     shared = re.sub(r"^among ", "for ", scope[0]) if scope else ""
     if scope:
         parts[0] = parts[0][scope.end():]
@@ -1772,15 +1786,26 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
     # never change what an earlier question was counting.
     combined = []
     subject = ""
+    selection = None
     for part in parts:
         inherited = ""
-        if not prior and (counted := _COUNT_SUBJECT.match(part)):
-            subject = counted["subject"]
         location = shared
         context = last if prior or not combined else Context(plan=Plan(reads=combined))
         source = context.plan.subject.source if context.plan and (prior or combined) else ""
+        omitted_count = _OMITTED_SUBJECT.match(part)
+        if not prior and (counted := _COUNT_SUBJECT.match(part)) and not _follow_up(part)[0]:
+            subject, selection = counted["subject"], None
         if combined:
-            if source == "work" and _OMITTED_SUBJECT.match(part):
+            # A list supplies actual rows, including any ranking. A
+            # parallel count supplies a noun phrase, not the result of
+            # its predicate. Bind sibling counts to that same base.
+            if selection and (omitted_count or _follow_up(part)[0]):
+                if selection.has_distinct_lists():
+                    raise InvalidRead
+                context, location = Context(plan=selection), ""
+                if omitted_count:
+                    part = "how many of those " + part[omitted_count.end():]
+            elif source == "work" and omitted_count:
                 inherited = subject
                 part = "how many " + (subject or "work requests") + " " + part[len("how many "):]
                 if not shared and not re.search(r"\b510-[a-z]\b", part):
@@ -1810,6 +1835,11 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
                 # subject. Don't turn it into an empty intersection.
                 _resolve_default(plan.subject, inherited, "", q)
         combined.extend(plan.reads)
+        if not prior and plan.subject.source == "work" and plan.subject.op == "list":
+            selection = Plan(reads=combined)
+            subject = ""
+        elif plan.subject.source != "work":
+            subject, selection = "", None
     if comparison or repeated:
         # A filter or an earlier ranking on just one side can change
         # the winner. Compare the inputs before selecting each winner.

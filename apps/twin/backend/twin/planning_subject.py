@@ -91,13 +91,22 @@ _COMMAND = r"(?:how many|how much|what|which|count|sum|list|show|rank|group|give
 _NEXT_COMMAND = re.compile(rf"(?:[;:.!?；]+|\s+[–—/]\s+)\s*(?:(?:and(?: then)?|then)\s+)?(?={_COMMAND}\b)")
 
 
+SCOPE_START = r"(?:in|for|on|within|outside|during|among|from|of|at) "
+_LEADING_SCOPE = re.compile(SCOPE_START + r"[^,;:.!?；–—/]+")
+
+
 def question_boundaries(text: str) -> str:
-    # In “Shift 26: how many people?” the prefix is a scope.
-    # In “Which of those ...: count how many ...” it is a command.
-    first = re.search(rf"\b{_COMMAND}\b", text)
-    if not first:
+    """Separate a leading scope before looking for commands in the remaining text."""
+    boundary = _NEXT_COMMAND.search(text)
+    if not boundary:
         return text
-    return _NEXT_COMMAND.sub(lambda m: ", " if m.start() < first.start() else " then ", text)
+    # "Which" in a relative clause and "list" in "work list" do
+    # not turn a leading qualifier into an independent question.
+    prefix = text[:boundary.start()].strip()
+    clause = re.sub(r"\bwhich (?=(?:are|have|require|need|do)\b)|\bwork list\b", "", prefix)
+    if SHIFT_POINT.fullmatch(prefix) or (_LEADING_SCOPE.fullmatch(prefix) and not re.search(rf"\b{_COMMAND}\b", clause)):
+        return prefix + ", " + _NEXT_COMMAND.sub(" then ", text[boundary.end():])
+    return _NEXT_COMMAND.sub(" then ", text)
 
 
 def nested_rank_limit(text: str) -> str:

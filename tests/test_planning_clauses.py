@@ -406,3 +406,112 @@ def test_a_new_area_keeps_the_ranking_unless_a_total_is_requested(question, edit
     fresh = question(direct)
     assert result["tables"] == fresh["tables"] and fresh["tables"]
     assert result["facts"] == fresh["facts"]
+
+
+@pytest.mark.parametrize("scope,totals", [
+    ("For jobs which are high risk", [64, 39]),
+    ("For jobs which have over 500 hours", [43, 59]),
+    ("For jobs which are high risk and have over 800 hours", [20, 23]),
+    ("For the work list", [87, 113]),
+])
+@pytest.mark.parametrize("separator", [": ", ":", " — "])
+def test_a_relative_clause_does_not_start_a_command(question, scope, totals, separator):
+    command = "how many are mandatory and how many are optional?"
+    plain = question(scope + ", " + command)
+    actual = question(scope + separator + command)
+    assert [len(t["records"]) for t in actual["tables"]] == totals
+    assert actual["tables"] == plain["tables"] and actual["facts"] == plain["facts"]
+
+
+@pytest.mark.parametrize("intro", [
+    "Which jobs are high risk?", "Show high risk jobs.", "List high risk jobs, then",
+    "What are the high risk jobs?", "Show high risk jobs and", "Which jobs are high risk in 510-B?",
+])
+@pytest.mark.parametrize("tail", [
+    "How many are mandatory?", "How many are mandatory and how many are optional?",
+    "How many of those are mandatory and how many are optional?",
+])
+def test_a_list_is_the_subject_of_its_following_counts(question, site, intro, tail):
+    response = question(intro + " " + tail)
+    first, *rest = response["tables"]
+    population = {j["request_id"] for j in jobs(site) if j["rbi_tier"] == "High"
+                  and ("510-B" not in intro or j["area"] == "510-B")}
+    required = {j["request_id"] for j in jobs(site) if j["mandatory"]}
+    assert set(first["records"]) == population
+    expected = [population & required]
+    if "optional" in tail:
+        expected.append(population - required)
+    assert [set(t["records"]) for t in rest] == expected
+    if "510-B" not in intro:
+        assert len(expected[0]) == 64
+
+
+@pytest.mark.parametrize("command", [
+    "Show the top 3 jobs by cost. How many are optional?",
+    "Show the top 3 jobs by cost and how many are optional?",
+    "Show the top 3 jobs by cost. How many of those are optional?",
+])
+def test_an_omitted_subject_after_a_ranking_counts_only_the_ranked_jobs(question, command):
+    ranked, count = question(command)["tables"]
+    assert len(ranked["rows"]) == 3
+    assert count["records"] == ["WR-5A-0012"] and count["rows"][0][-1] == "1"
+
+
+@pytest.mark.parametrize("tail", ["How many are mandatory?", "How many of them are high risk?"])
+def test_a_second_list_makes_an_unqualified_count_ambiguous(question, tail):
+    response = question("Show mandatory jobs and list optional jobs. " + tail)
+    withheld(response)
+
+
+def test_a_new_noun_after_a_list_can_start_a_separate_population(question):
+    first, second = question("Which jobs are high risk? How many jobs are mandatory?")["tables"]
+    assert len(first["records"]) == 103 and len(second["records"]) == 87
+
+
+@pytest.mark.parametrize("area", ["510-B", "510-C"])
+@pytest.mark.parametrize("first,edit", [
+    ("How many pipefitters are working on shift 26?", "What about {area}?"),
+    ("How many pipefitters are working on shift 26?", "And {area} on shift 26?"),
+    ("How many people work in {area} on shift 26?", "What about pipefitters on shift 26?"),
+    ("How many people work in {area} on shift 26?", "What about pipefitters?"),
+    ("How many people work in {area} on shift 26?", "And the pipefitters?"),
+])
+def test_an_edited_crew_count_needs_both_the_location_and_the_craft(question, first, edit, area):
+    prior = question(first.format(area=area))
+    changed = question(edit.format(area=area), prior)
+    direct = question(f"How many pipefitters work in {area} on shift 26?")
+    if area == "510-B":
+        assert direct["tables"][0]["rows"] == [["Crew shifts", "10"]]
+    else:
+        assert "No matching records" in said(direct)
+    assert changed["tables"] == direct["tables"] and changed["facts"] == direct["facts"]
+
+
+def test_a_crew_total_can_change_units_without_losing_the_task(question):
+    initial = question("How many people are assigned to ACT-5A-210 on shift 26?")
+    hours = question("What about the total hours?", initial)
+    assert hours["tables"][0]["rows"] == [["Crew shifts", "72"]]
+    assert members(hours) == members(initial)
+    entire = question("What about the whole shift?", hours)
+    assert entire["tables"][0]["rows"] == [["Crew shifts", "1,152"]]
+
+
+def test_a_new_trade_does_not_widen_an_area_after_two_edits(question):
+    first = question("How many pipefitters are working on shift 26?")
+    here = question("What about 510-B?", first)
+    all_trades = question("What about all people in 510-B on shift 26?", here)
+    assert all_trades["tables"][0]["rows"] == [["Crew shifts", "24"]]
+    again = question("What about pipefitters?", all_trades)
+    assert again["tables"] == here["tables"]
+    assert again["tables"][0]["rows"] == [["Crew shifts", "10"]]
+
+
+@pytest.mark.parametrize("first", [
+    "In 510-B which jobs are high risk?", "In 510-B show high risk jobs.",
+    "In 510-B, which jobs are high risk?", "In 510-B: which jobs are high risk?",
+])
+def test_a_complete_scoped_command_keeps_its_own_result(question, first):
+    response = question(first + " How many are mandatory?")
+    selected, counted = response["tables"]
+    assert len(selected["records"]) == 18 and len(counted["records"]) == 11
+    assert set(counted["records"]) < set(selected["records"])
