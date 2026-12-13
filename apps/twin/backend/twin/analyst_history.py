@@ -80,7 +80,7 @@ def without_table_form(text: str) -> str:
 _GROUP_WORDS = frozenset("""
     and what how about can could would you please now instead just is are do look like
     group grouped grouping split show give me us break broken breaking down out breakdown
-    it them those that this these same the a for
+    it them their those that this these same the a for of
     records rows results comparison amounts total totals
     i see use return display provide present repeat previous prior original again
     numbers figures values data stats statistics result calculation calculations

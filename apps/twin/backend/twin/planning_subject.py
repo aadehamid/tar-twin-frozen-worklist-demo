@@ -31,36 +31,86 @@ EQUIPMENT_LIMIT = "A planning record cannot confirm equipment readiness. Ask abo
 
 INSTRUMENT = r"(?:TT|PT|FT|FI|AT|AI)-\d{4}[A-Z]?"
 _OBSERVATION = re.compile(
-    rf"\b(?:{INSTRUMENT}|iow|excursions?|telemetry|signals?|operating (?:conditions?|limits?|windows?))\b", re.I)
+    rf"\b(?:{INSTRUMENT}|iow|excursions?|telemetry|signals?|instruments?|streams?|operating (?:conditions?|limits?|windows?))\b", re.I)
 _EVENT = re.compile(r"\b(?:excursions?|events?|exceedances?|breaches?|violations?|incidents?)\b", re.I)
 _OBSERVATION_LIMIT = ("PPC gives cumulative hours per signal and its latest status. "
                       "It cannot count separate excursions, time one event or assign hours to a severity.")
 
 
 _SIZE = r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b"
-_DIRECTION = r"(?:top|bottom|first|highest|lowest|largest|smallest|most|fewest|least|biggest)"
-_ORDERED_SET = rf"(?:{_DIRECTION} {_SIZE}|{_SIZE} {_DIRECTION}\b)"
-_PART_OF = (
+_DIRECTION = r"(?:top|bottom|first|highest|lowest|largest|smallest|most|fewest|least|biggest|maximum|minimum)"
+_ORDERED_SET = re.compile(rf"(?<!at )\b(?:{_DIRECTION} {_SIZE}|{_SIZE} {_DIRECTION}\b)")
+_EXTREMA = re.compile(rf"(?<!at )\b{_DIRECTION}\b")
+_PART_OF = re.compile(
     r"(?:^|\b(?:which|what|how many|any|each|one|1) "
     r"(?:(?:(?:work )?requests?|jobs?|tasks?|activit(?:y|ies)|one|1) )?)"
-    r"(?:of|out of|among|from|in|within) (?:the |those |these )?")
-_MODIFIED_SET = (
-    rf"{_SIZE} (?:(?:work )?requests?|jobs?|tasks?|activit(?:y|ies)|tickets?|notifications?|submissions?) "
-    r"(?:(?:in|outside) (?:area )?510-[a-z] )?"
-    rf"(?:by |(?:with|that|having|ranked|needing|requiring) [^,?]*\b(?:{_DIRECTION}|by)\b)")
+    r"(?:of|out of|among|from|in|within) (?:the |those |these )?$")
+_MEMBERS = re.compile(
+    rf"\b{_SIZE} (?:(?:work )?requests?|jobs?|tasks?|activit(?:y|ies)|tickets?|notifications?|submissions?|areas?|zones?)\b")
+
+
+def _nested_order(clause: str) -> bool:
+    # A measure before an ordered list can be a display value, but an
+    # independent extreme on either side needs another selection.
+    if rank := _ORDERED_SET.search(clause):
+        before, after = clause[:rank.start()], clause[rank.end():]
+        if _PART_OF.search(before) or _EXTREMA.search(before):
+            return True
+        if other := _EXTREMA.search(after):
+            # A repeated direction can name the one sorting field in
+            # “top three most expensive jobs” or “top three jobs with
+            # the most hours”. Once a field is named it cannot change.
+            same = ((rank[0].startswith("top ") and other[0] in {"most", "highest", "largest", "biggest"})
+                    or (rank[0].startswith("bottom ") and other[0] in {"fewest", "lowest", "least", "smallest"}))
+            return not same or bool(re.search(
+                r"\b(?:by|hours?|costs?|prices?|float|effort|score|dollars?|expensive)\b", after[:other.start()])
+                or _EXTREMA.search(after, other.end()))
+        return False
+    ref = _MEMBERS.search(clause)
+    if not ref:
+        return False
+    before, after = clause[:ref.start()], clause[ref.end():].strip()
+    if len(_EXTREMA.findall(clause)) > 1:
+        return True
+    if not (_PART_OF.search(before) or re.search(r"\b(?:those|these) $", before)):
+        return False
+    # A previous result is the subject only when the predicate follows
+    # directly. A modifier can be separated from the noun by any number
+    # of words. Do not match the previous selection just by its size.
+    if not (_EXTREMA.search(after) or re.search(r"\bby\b", after)):
+        return False
+    return not re.match(r"^(?:,|(?:(?:in|outside) (?:area )?510-[a-z] )?"
+                        r"(?:costs?|needs?|requires?|have|has|are|is|do|does)\b)", after)
 
 
 def nested_rank_limit(text: str) -> str:
-    """A selection inside a new ranking needs a second read, even after a list of the same size."""
+    """Give the same help for a selection inside a ranking on both routes."""
     text = " ".join(text.lower().split())
-    # “Of the three jobs, which costs least?” uses the previous rows.
-    # “Of the three jobs with the most hours” names a new set.
-    if (re.search(_PART_OF + _ORDERED_SET, text)
-            or re.search(rf"(?:{_PART_OF}|\b(?:those|these) ){_MODIFIED_SET}", text)
-            or re.search(rf"\b{_DIRECTION}\b.*\b(?:of|among|in|within|from) (?:the )?{_ORDERED_SET}", text)):
-        noun = "activities" if re.search(r"\b(?:activit(?:y|ies)|tasks?)\b", text) else "jobs"
-        return (f"Ask for the ranked list first. Then use “those {noun}” to ask about that list. "
-                "This keeps the comparison within the rows you chose.")
+    for clause in re.split(r"\s+(?:and|then) (?=which |what |how many |show |list |rank )", text):
+        if _nested_order(clause):
+            noun = "activities" if re.search(r"\b(?:activit(?:y|ies)|tasks?)\b", clause) else "jobs"
+            return (f"Ask for the ranked list first. Then use “those {noun}” to ask about that list. "
+                    "This keeps the comparison within the rows you chose.")
+    return ""
+
+
+SCAFFOLD_USE = re.compile(
+    r"\b(?:use|uses|using|need|needs|require|requires|with) (?:a |the )?(?:shared )?"
+    r"scaffold(?:s|ing)?\b(?! (?:setup )?(?:costs?|prices?|charges?|hours?)\b)", re.I)
+
+
+def scaffold_price_limit(text: str) -> str:
+    """A shared setup charge has no allocation to a subset of the jobs."""
+    if not re.search(r"\b(?:costs?|prices?|dollars?|spend|how much|charges?|fees?)\b", text, re.I):
+        return ""
+    # A reference to jobs using a scaffold can qualify their direct
+    # estimates. Any remaining scaffold names the setup itself.
+    shared_charge = re.search(r"\bshared (?:setup )?(?:costs?|prices?|charges?|fees?)\b", text, re.I)
+    if (re.search(r"\bscaffold(?:s|ing)?\b", text, re.I)
+            and (shared_charge or re.search(r"\bscaffold(?:s|ing)?\b", SCAFFOLD_USE.sub(" ", text), re.I))
+            and re.search(r"\b(?:jobs?|requests?|tickets?|notifications?|submissions?|mandatory|optional)\b", text, re.I)):
+        return ("PPC prices each scaffold once. It gives no share of that charge for individual jobs. "
+                "Ask for scaffold cost by area or the direct cost of jobs that need scaffolding.")
     return ""
 
 
@@ -104,6 +154,9 @@ def observation_limit(text: str, *, follow=False, previous_events=False, previou
     """Check what the issued observations can establish before either answer route."""
     if _OBSERVATION.search(text) or follow:
         text = excursion_presence(text)
+        if (follow or re.search(r"\b(?:signals?|streams?|instruments?)\b", text, re.I)) and re.search(
+                r"\bevents?\b", text, re.I):
+            return (_OBSERVATION_LIMIT + " Ask how many signals recorded an excursion.")
         if previous_events and not repeats_signal_count(text):
             return _OBSERVATION_LIMIT
         tier = re.search(r"\b(?:critical|standard|informational|severity|tier)\b", text, re.I)

@@ -13,7 +13,7 @@ from twin.analyst_sources import FIELDS
 from twin.planning_answers import PRIOR_EVENT, opening_lesson
 from twin.planning_materials import BUNDLE_ITEM, ORDERS, has_order_condition, order_filters, selected_material
 from twin.planning_subject import (
-    ACTIVITY_SUBJECT, INSTRUMENT, PAST_JOB, SELECTED_REQUEST, SELECTED_TAG, activity_argument, prior_price, scope_cost_case,
+    ACTIVITY_SUBJECT, INSTRUMENT, PAST_JOB, SCAFFOLD_USE, SELECTED_REQUEST, SELECTED_TAG, activity_argument, prior_price, scope_cost_case,
     event_subject, excursion_presence, repeats_signal_count, scope_cut_case, scope_repair_case, targeted_repairs,
     unknown_margin, unresolved_asset, work_added,
 )
@@ -396,6 +396,9 @@ def _numbered_members(text, last):
     return before + "those" + (" " + noun if noun else "") + after
 
 
+_LOW = re.compile(r"(?<!at )\b(lowest|smallest|fewest|least|bottom|shortest|minimum|earliest)\b")
+
+
 def _numbered_rank(text, last):
     """Read a request for N new leaders only after resolving references."""
     members = _numbered_members(text, last)
@@ -408,7 +411,8 @@ def _numbered_rank(text, last):
             or not (_EXTREME.search(text) or re.search(r"\bby " + _SORT_FIELD.pattern, text))):
         raise InvalidRead
     start = match.start("size")
-    return text[:start] + "top " + text[start:]
+    direction = "bottom " if _LOW.search(text) else "top "
+    return text[:start] + direction + text[start:]
 
 
 def _group_question(text):
@@ -426,30 +430,43 @@ def _replace_groups(text):
         r"\b(?:that|those|these|them|it|same|previous|prior)\b", text))
 
 
+_GROUPING = re.compile(r"\b(?:by|per|across|each|every) " + _DIMENSION.pattern)
+_REFERRED_ROWS = re.compile(r"\b(?:those|these|same|previous|prior|them|their)\b")
+
+
 def _regroup(text, last):
-    """Changing a dimension replays the prior calculation before choosing a new register."""
+    """A grouping changes presentation until the question names a new calculation."""
     previous = last.plan.subject if last.plan else None
-    if previous and previous.source == "history":
-        return None  # The history reader also handles paired measures and job wording.
     words = history.without_table_form(text)
-    group = _GROUP_END.search(words)
+    group = _GROUPING.search(words)
+    same = re.search(r"\b(?:same|previous) (?:numbers|figures|results|values|totals?)\b", words)
     if not group:
-        if re.search(r"\b(?:same|previous) (?:numbers|figures|results|values|totals?)\b", words):
+        if same:
             raise InvalidRead
         return None
-    prefix = words[:group.start()]
-    # A noun may restate the selected records. It cannot change the
-    # measure or name a new population in a presentation-only instruction.
+    # The dimension can precede or follow the reference. Consume only
+    # that dimension and nouns that describe the earlier register.
+    rest = (words[:group.start()] + " " + words[group.end():]).strip(" .!?,")
     noun = _RECORD_NOUN.get(previous.source) if previous else None
-    if noun and re.search(r"\b(?:those|these|same|previous|prior|them|their)\b", prefix):
-        prefix = re.sub(rf"\b(?:{noun})\b", " ", prefix)
-    if history.group_instruction(prefix):
-        if not previous or previous.source not in FIELDS or len(last.plan.reads) != 1:
+    if previous and previous.source == "history":
+        noun = r"jobs?|tasks?|activit(?:y|ies)"
+    explicit = re.search(r"\b(?:break|breakdown|group|split|regroup)\b", rest)
+    if noun and (_REFERRED_ROWS.search(rest) or explicit):
+        # In “the jobs in those areas”, both nouns must agree with
+        # the earlier result. Never consume a different area or filter.
+        if previous.by and previous.by in _DIMENSIONS:
+            rest = re.sub(rf"\b(?:in|from|of|for) (?:these|those|the same) "
+                          rf"(?:{_DIMENSIONS[previous.by]})\b", " ", rest)
+        rest = re.sub(rf"\b(?:{noun})\b", " ", rest)
+        if re.search(rf"\b(?:{_RECORD_NOUN['work']}|{_RECORD_NOUN['activities']})\b", rest):
+            raise InvalidRead
+    if history.group_instruction(rest):
+        if not previous or previous.source not in FIELDS:
             raise InvalidRead
         if group.lastgroup not in FIELDS[previous.source].split():
             raise InvalidRead
         return last.plan.regroup(group.lastgroup, replace=_replace_groups(words))
-    if re.search(r"\b(?:same|previous) (?:numbers|figures|results|values|totals?)\b", words):
+    if same:
         raise InvalidRead
     return None
 
@@ -669,7 +686,9 @@ def _aggregation(text, source, prev, by, *, target=None, history_field=None):
     limit = int(rank[1] or rank[2]) if rank else 8
     if not 1 <= limit <= 30 or (rank and _RANK.search(text, rank.end())):
         raise InvalidRead
-    order = "asc" if re.search(r"(?<!at )\b(lowest|smallest|fewest|least|bottom|shortest|minimum|earliest)\b", text) else "desc"
+    # For a bounded list its own direction wins. A later adjective
+    # cannot reverse an explicit top/bottom selection.
+    order = "asc" if _LOW.search(rank[0] if rank else text) else "desc"
     if by and rank and source in _RECORD and not _DIMENSION.match(text, rank.end() + 1):
         # The number in "top three jobs by hours for each area" applies
         # to records in each group, not to the number of groups to show.
@@ -954,7 +973,7 @@ def _projection_scope(rest, tag):
 
 
 _EXCURSION_CONDITION = re.compile(
-    r"\b(?:(?P<negative>without|(?:have|has|had|did) not (?:recorded|record|had)|"
+    r"\b(?:(?P<negative>without|(?:have|has|had|did) not (?:recorded|record|had|have)|"
     r"(?:(?:have|has|had) )?never (?:had|recorded)|"
     r"(?:(?:have |has |had )?recorded|with|have|has|had) (?:no|0))|"
     r"(?:have |has |had )?(?:recorded|had)|with|having|have|has) "
@@ -963,12 +982,16 @@ _EXCURSION_CONDITION = re.compile(
 
 def _signal_filter(rest, where):
     rest = re.sub(r"\bwhere ((?:an? |any |no )?(?:iow )?excursions?) (?:was|were) recorded\b", r"with \1", rest)
+    # Only a verb whose subject is a signal states a condition.
+    # “Show excursions for PT-5111” can still display a zero reading.
+    rest = re.sub(r"\b((?:signals?|streams?|instruments?|those|these|them) )"
+                  r"(?:show|shows|showed|experienced|reported|saw)\b", r"\1recorded", rest)
     if match := _EXCURSION_CONDITION.search(rest):
         where.append("excursion_hours=0" if match["negative"] else "excursion_hours>0")
         rest = rest[:match.start()] + " " + rest[match.end():]
     # An unconsumed predicate cannot become an unfiltered signal count.
-    if re.search(r"\b(?:signals?|instruments?|streams?)\b", rest) and re.search(
-            r"\b(?:record(?:ed)?|(?:have|had|has|with|without) (?:an? |any |no )?(?:iow )?excursions?)\b", rest):
+    if (subject := re.search(r"\b(?:signals?|instruments?|streams?)\b", rest)) and re.search(
+            r"\b(?:record(?:ed)?|events?|excursions?(?! hours?\b))\b", rest[subject.end():]):
         raise InvalidRead
     return rest
 
@@ -1149,6 +1172,9 @@ def _follow_up(text):
     # "How many are there?" asks for a population. "How many hours there?" points at a group.
     reference = re.sub(r"\b(?:is|are|was|were|will|would|could|should) (?:not |still )?there\b", "", text)
     reference = re.sub(r"\b(?:if|when) there (?:is|are|was|were)\b", "", reference)
+    # “Break it down” refers to the calculation. Joining it to a
+    # following “for those jobs” must not turn it into a single job.
+    reference = re.sub(r"\b(break|split|group)( down| out)? it\b", r"\1\2 that", reference)
     group = bool(re.search(r"\b(there|that group)\b", reference) or _GROUP_REF.search(reference)
                  or _JOB_REF.search(_job_subject(reference)) and re.search(rf"\b(?:{_RECORD_NOUN['work']})\b", text))
     previous = group or bool(_PRIOR_JOB.search(text)) or bool(re.search(
@@ -1507,24 +1533,34 @@ def propose_local(q, last: Context, tag: str | None):
     if re.fullmatch(r"(?:i mean(?:t)? )?(?:the )?(?:trade|craft) shortfall(?: hours?)?[.!?]*", text):
         text = "what are the total shortfall hours for trades over capacity?"
     commands = r"count|sum|list|rank|show|how many|how much|group"
-    if len(_EXTREME.findall(text)) > 1:
-        commands += r"|(?:which|what) (?:(?:the )?\d+ )?(?:(?:work )?requests?|jobs?|tasks?|activit(?:y|ies))"
+    comparison = len(_EXTREME.findall(text)) > 1
+    if _EXTREME.search(text):
+        commands += r"|which|what"
     parts = re.split(rf",?\s+(?:and|then)\s+(?=(?:{commands})\b)", text)
     if len(parts) > 1:
-        # Two counts are independent. A single count with both conditions is their intersection.
+        # “For optional jobs, …” and “on shift 26, …” constrain every
+        # clause. Pass the entire qualifier to each reader so it validates
+        # the same filters against that register or declines the question.
         if len(parts) > 5:
             raise InvalidRead
-        # A topic at the start scopes all clauses. When the second clause
-        # omits its noun, repeat the first noun and its location together.
-        scope = re.match(r"^(?:in|for|within|outside) (?:area )?510-[a-z]\b,?\s+", parts[0])
+        scope = re.match(rf"^(?:in|for|on|within|outside|during|among|from|of|at) "
+                         rf"[^,?!.]+?,?\s+(?=(?:{commands})\b)", parts[0])
+        shared = re.sub(r"^among ", "for ", scope[0]) if scope else ""
+        if scope:
+            parts[0] = parts[0][scope.end():]
         combined = []
         for part in parts:
-            location = scope[0] if scope else ""
-            if combined and combined[-1].source == "work" and re.match(r"how many (?:are|have|need|require)\b", part):
-                part = part.replace("how many ", "how many work requests ", 1)
-                location = separate_selection(parts[0])[0].location + " "
-            if combined and location.strip() and not re.search(r"\b510-[a-z]\b", part):
-                part = location + part
+            location = shared
+            if combined:
+                source = combined[-1].source
+                if source == "work" and re.match(r"how many (?:are|have|need|require)\b", part):
+                    part = part.replace("how many ", "how many work requests ", 1)
+                    if not shared and not re.search(r"\b510-[a-z]\b", part):
+                        location = separate_selection(parts[0])[0].location + " "
+                if comparison and source in {"work", "activities"}:
+                    subject = "job" if source == "work" else "activity"
+                    part = re.sub(r"^(which|what) (?=(?:has|costs?|needs?)\b)", rf"\1 {subject} ", part)
+            part = (location + part).strip()
             # "Of those" refers to the preceding clause in this question.
             # Nested reads cannot silently attach to an earlier conversation.
             context = Context(plan=Plan(reads=combined)) if combined else last
@@ -1532,6 +1568,13 @@ def propose_local(q, last: Context, tag: str | None):
             if not plan or len(combined) + len(plan.reads) > 5:
                 raise InvalidRead
             combined.extend(plan.reads)
+        if comparison and len(combined) > 1:
+            # A filter inside just one side can refer to either or both
+            # extrema. Require a shared prefix or matching populations.
+            first = combined[0]
+            if any(r.source != first.source or set(r.where) != set(first.where) or r.link
+                   for r in combined):
+                raise InvalidRead
         return Plan(reads=combined)
     prior_scope = last.plan and last.plan.subject.source in {"compare", "reprice", "omissions"}
     if scope_cost_case(q.question) or scope_repair_case(q.question) or prior_scope and prior_price(q.question):
@@ -1606,7 +1649,8 @@ def propose_local(q, last: Context, tag: str | None):
     if re.search(r"\bday\s*#?\s*\d+\b", text) and re.search(r"overload|shortage|trade|excess|cap", text):
         sources = ["overload"]
     if (re.search(r"\b(?:shift|day)\s*#?\s*\d+|\bthis shift", text)
-            and re.search(r"\b(people|hours|staff|workers|headcount)\b", text) and "work" not in sources):
+            and re.search(r"\b(people|hours|staff|workers|headcount)\b", text)
+            and not {"work", "activities"}.intersection(sources)):
         if re.search(r"\b(?:start\w*|finish\w*|begin\w*|ends?|ending)\b", text):
             raise InvalidRead
         sources = ["coverage"]
@@ -1625,8 +1669,7 @@ def propose_local(q, last: Context, tag: str | None):
     # request for the jobs using it can return those jobs' direct costs.
     if (re.search(r"\b(?:scaffolds?|scaffolding)\b", text)
             and re.search(r"\b(?:costs?|prices?|dollars?|spend|how much)\b", text)
-            and not re.search(r"\b(?:use|uses|using|need|needs|require|requires|with) (?:a |the )?(?:shared )?"
-                              r"scaffold(?:s|ing)?\b(?! costs?\b)", text)):
+            and not SCAFFOLD_USE.search(text)):
         if (set(sources) - {"setups"} or follow and previous.source != "setups"
                 or re.search(r"\b(?:mandatory|optional|labor|labour|materials?|direct|each job|per job)\b", text)):
             raise InvalidRead
