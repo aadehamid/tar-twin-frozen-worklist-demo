@@ -88,7 +88,9 @@ def _nested_order(clause: str) -> bool:
 # Identify new commands before punctuation can be discarded as filler.
 # A comma after a leading area or filter is still part of that command.
 _COMMAND = r"(?:how many|how much|what|which|count|sum|list|show|rank|group|give|find|break|split|compare)"
-_NEXT_COMMAND = re.compile(rf"(?:[;:.!?；]+|\s+[–—/]\s+)\s*(?:(?:and(?: then)?|then)\s+)?(?={_COMMAND}\b)")
+_INTRO = re.compile(rf"\b(?:(?:please|also|now|(?:can|could|would) you|tell me|show me|give me)[, ]+)+(?={_COMMAND}\b)")
+_NEXT_COMMAND = re.compile(rf"(?:[;:.!?；\r\n\u2028\u2029]+|\s+[–—/]\s+)\s*(?:(?:and(?: then)?|then)\s+)?(?={_COMMAND}\b)")
+_COMMAND_BREAK = re.compile(rf"(?:,?\s+(?:and(?: then)?|then)|,)\s+(?={_COMMAND}\b)")
 
 
 SCOPE_START = r"(?:in|for|on|within|outside|during|among|from|of|at) "
@@ -99,37 +101,53 @@ _WORK_CAPTION = re.compile(r"\b(?:jobs?|requests?|tickets?|notifications?|work l
 
 def question_boundaries(text: str) -> str:
     """Separate a leading scope before looking for commands in the remaining text."""
+    # Resolve line breaks before normalizing spaces. "Please" and
+    # "could you" introduce commands, not extra selection criteria.
+    text = _INTRO.sub("", re.sub(r"[ \t]+", " ", text))
+    text = re.sub(r"\bcount (?=how many\b)", "", text)
     boundary = _CAPTION_END.search(text)
     if not boundary:
-        return text
+        return " ".join(text.split())
     # "Which" in a relative clause and "list" in "work list" do
     # not turn a leading qualifier into an independent question.
     prefix = text[:boundary.start()].strip()
     clause = re.sub(r"\bwhich (?=(?:are|have|require|need|do)\b)|\bwork list\b", "", prefix)
+    caption = ""
     if not re.search(rf"\b{_COMMAND}\b|[,;:.!?；–—/]", clause):
         if _AREA_CAPTION.fullmatch(prefix):
             prefix = "in " + prefix
         elif _WORK_CAPTION.search(prefix) and not re.match(SCOPE_START, prefix):
             prefix = "for " + prefix
         if SHIFT_POINT.match(prefix) or re.match(SCOPE_START, prefix):
-            return prefix + ", " + _NEXT_COMMAND.sub(" then ", text[boundary.end():])
-    return _NEXT_COMMAND.sub(" then ", text)
+            caption = prefix + ", "
+            text = text[boundary.end():]
+    # A comma here follows a command, not its heading.
+    text = re.sub(rf",\s*(?={_COMMAND}\b)", " and ", text)
+    return caption + " ".join(_NEXT_COMMAND.sub(" then ", text).split())
 
 
 def nested_rank_limit(text: str) -> str:
     """Disambiguate nested selections before either route chooses any rows."""
-    text = question_boundaries(" ".join(text.lower().split()))
+    text = question_boundaries(text.lower())
     # A second “those” can refer to the original selection or the
     # result of the preceding question. Only parallel totals and
     # extremes can be compared after proving they use the same rows.
     command = _COMMAND
     reference = re.compile(r"\b(?:those|these|them|their|they|the " + _SIZE + r" (?:jobs|requests|activities|tasks))\b")
-    split = rf"(?:,?\s+(?:and(?: then)?|then)|,)\s+(?={command}\b)"
-    for boundary in re.finditer(split, text):
+    first = ""
+    for boundary in _COMMAND_BREAK.finditer(text):
         left, right = text[:boundary.start()], text[boundary.end():]
-        if not (re.search(rf"\b{command}\b", left) and reference.search(left) and reference.search(right)):
+        if not re.search(rf"\b{command}\b", left):
             continue
-        pair = re.split(split, right, maxsplit=1)[0]
+        first = first or left
+        pair = _COMMAND_BREAK.split(right, maxsplit=1)[0]
+        # "Which of those ...? How many are ...?" leaves two possible
+        # lists. Two sibling counts, in contrast, share a single input.
+        # When the initial list is named here, a later derived selection
+        # can be resolved in order by the planner.
+        subset = reference.search(first) and not re.search(r"\b(?:how many|count)\b", first)
+        if not subset and not (reference.search(left) and reference.search(pair)):
+            continue
         if "then" not in boundary[0] and (
                 _EXTREMA.search(left) and _EXTREMA.search(pair)
                 or all(re.search(r"\btotal\b", part) and not re.search(r"\b(?:how many|count)\b", part)

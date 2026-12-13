@@ -1615,6 +1615,30 @@ def _allocated_hours(text):
         r"\b(?:hours?|hrs?) (?:are |is )?(?:scheduled|planned)\b", text)
 
 
+# A request for all crafts or all areas clears only the named
+# dimension. The shift and the requested measure remain independent.
+_CREW_SCOPE = re.compile(
+    r"\b(?:(?:across|among|for|from|of|in) )?(?:(?:all|both) (?:of )?(?:the )?|every )"
+    r"(?:(?P<trade>trades?|crafts?)|(?P<area>areas?|zones?))\b(?: combined)?")
+
+
+def _crew_scope(text):
+    resets = set()
+    for m in _CREW_SCOPE.finditer(text):
+        if m.lastgroup in resets:
+            raise InvalidRead
+        resets.add(m.lastgroup)
+    if not resets:
+        return text, resets
+    # An explicit reset and a filter on the same dimension conflict.
+    rest = _CREW_SCOPE.sub(" ", text)
+    if ("trade" in resets and schedule_trade(rest)) or ("area" in resets and separate_selection(rest)[0].area):
+        raise InvalidRead
+    if resets == {"area", "trade"}:
+        rest = re.sub(r"\band\b", " ", rest)
+    return " ".join(rest.split()), resets
+
+
 def _assignment_change(q, text, last, tag):
     """Read an edit to a crew total before treating an activity ID as a new table."""
     if not last.plan or len(last.plan.reads) != 1:
@@ -1624,7 +1648,10 @@ def _assignment_change(q, text, last, tag):
         return None
     fragment = re.sub(r"^(?:and (?:(?:what|how) about )?|(?:what|how) about )", "", text)
     fragment = re.sub(r" instead(?=[?.!]*$)", "", fragment)
-    if fragment == text and not re.fullmatch(r"(?:act-5a-\d+|shift ?\d+)[.!?]*", text):
+    fragment = re.sub(r"\beveryone\b", "all people", fragment)
+    fragment = re.sub(r"\b(area|zone|trade|craft|activity|task) totals\b", r"total by \1", fragment)
+    if (fragment == text and not re.fullmatch(r"(?:act-5a-\d+|shift ?\d+)[.!?]*", text)
+            and not _CREW_SCOPE.match(fragment)):
         return None
     # These requests change the subject. Leave them to the appropriate
     # calendar, estimate, permit, roster or scenario reader.
@@ -1643,7 +1670,7 @@ def _assignment_change(q, text, last, tag):
     return _shift_demand(q, fragment, tag, prior)
 
 
-def _crew_selection(prior, where, by, words):
+def _crew_selection(prior, where, by, words, resets):
     """Resolve an edit on the time, location and craft axes independently."""
     stated = {condition(c)[0] for c in where}
     # “Total hours?” changes the measure. “The total for shift
@@ -1651,17 +1678,17 @@ def _crew_selection(prior, where, by, words):
     total = bool(re.search(r"\btotal\b", words))
     all_staff = bool(re.search(r"\ball (?:the )?(?:staff|workers|people|persons|personnel|headcount)\b", words))
     whole = (re.search(r"\ball (?:the )?(?:activities|tasks|hours)\b", words)
-             or (total or all_staff) and "shift" in stated)
-    if not (by or total or all_staff or whole) and prior.by not in stated:
+             or (total or all_staff) and "shift" in stated and not resets)
+    if not (by or total or all_staff or resets or whole) and prior.by not in stated:
         by = prior.by
     # A task, area or equipment identifier changes the physical scope.
     # Only a change of craft, a trade breakdown or an explicit reset
     # should remove a trade qualification.
     location = {"area", "activity", "tag"}
-    replace = stated | {by}
+    replace = stated | {by} | resets
     if "shift" in stated:
         replace.update(("rotation", "day"))
-    if whole or stated & location:
+    if whole or stated & location or "area" in resets:
         replace.update(location)
     if whole or all_staff or (total and (stated & location or shift_staff(words))):
         replace.add("trade")
@@ -1679,12 +1706,15 @@ def _shift_demand(q, text, tag, prior=None):
         return None
     text = re.sub(r"\b(act-5a-\d+)['’]s\b", r"\1", text)
     text = re.sub(r"\bhours? assigned to it\b", "assigned hours", text)
-    words = re.sub(r"\bhrs?\b", "hours", history.standard_units(text))
+    # Consume the scope before converting "craft hours" to "hours".
+    words, resets = _crew_scope(text)
+    words = re.sub(r"\bhrs?\b", "hours", history.standard_units(words))
     hours = re.search(r"\bhours?\b", words)
     people = shift_staff(words)
     words = re.sub(r"\bacross (?=all (?:the )?(?:activities|tasks)\b)", "for ", words)
     if not (hours or people):
-        if not prior or not (SHIFT_POINT.search(words) or _ACTIVITY.search(words)
+        if not prior or not (resets or re.search(r"\btotal\b", words)
+                             or SHIFT_POINT.search(words) or _ACTIVITY.search(words)
                              or re.search(r"\b510-[a-z]\b", words) or schedule_trade(words)):
             return None
     if (people and hours) or (prior and (prior.link or prior._within)):
@@ -1717,7 +1747,7 @@ def _shift_demand(q, text, tag, prior=None):
     order = "asc" if _LOW.search(words) else "desc"
     measure = "hours" if hours else "people"
     if prior:
-        where, by = _crew_selection(prior, where, by, words)
+        where, by = _crew_selection(prior, where, by, words, resets)
         if not hours and not people:
             measure = prior.measure
         if not _EXTREME.search(words):
@@ -1738,6 +1768,20 @@ _COUNT_SUBJECT = re.compile(
     rf"^how many (?P<subject>.*?\b(?:{_RECORD_NOUN['work']})\b.*?) "
     r"(?<!that )(?<!which )(?<!and )(?<!but )(?<!also )(?=(?:are|have|need|require|do)\b)")
 _OMITTED_SUBJECT = re.compile(r"how many (?=(?:are|have|need|require|do)\b)")
+
+
+def _count_scope(part, counted):
+    """Carry the nearest named population, including a trailing location.
+
+    A count asks about one predicate on the selected jobs. The location
+    bounds that set whether it precedes or follows the predicate.
+    """
+    subject = counted["subject"]
+    if not re.search(r"\b510-[a-z]\b", subject):
+        place = separate_selection(part)[0].location
+        if place:
+            subject += " " + place.lower()
+    return subject
 
 
 def _resolve_default(read, shared, part, q):
@@ -1801,7 +1845,7 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
         counted = _COUNT_SUBJECT.match(part)
         referenced = _follow_up(part)[0]
         if not prior and counted and not referenced:
-            subject, selection = counted["subject"], None
+            subject, selection = _count_scope(part, counted), None
         if combined:
             # Every measure selects records, even if it displays a
             # single total. Sibling counts use the same named subject
@@ -1815,8 +1859,6 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
             elif source == "work" and omitted_count:
                 inherited = subject
                 part = "how many " + (subject or "work requests") + " " + part[len("how many "):]
-                if not shared and not re.search(r"\b510-[a-z]\b", part):
-                    location = separate_selection(parts[0])[0].location + " "
             if prior and not _follow_up(location + part)[0]:
                 location = "of those, " + location
         if comparison and source in {"work", "activities"}:
@@ -1844,9 +1886,12 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
         combined.extend(plan.reads)
         if plan.subject.source != "work":
             subject, selection = "", None
+        elif not prior and referenced and plan.subject.op != "count":
+            # A derived list replaces the list it was drawn from. Its
+            # own read already records any earlier filters and ranks.
+            subject, selection = "", plan
         elif not prior and not (counted or omitted_count or referenced):
-            selection = Plan(reads=combined)
-            subject = ""
+            subject, selection = "", Plan(reads=combined)
     if comparison or repeated:
         # A filter or an earlier ranking on just one side can change
         # the winner. Compare the inputs before selecting each winner.
@@ -1876,9 +1921,6 @@ def propose_local(q, last: Context, tag: str | None):
     comparison = len(_EXTREME.findall(text)) > 1
     if _EXTREME.search(text) or (_REFERRED_ROWS.search(text) and re.search(r"\btotal\b", text)):
         commands += r"|which|what"
-    # “Of those, how many are mandatory, how many are optional?”
-    # The first comma ends a qualifier. The second starts a new count.
-    text = re.sub(r"\b(how many [^,?!]+),\s+(?=how many\b)", r"\1 and ", text)
     parts = re.split(rf",?\s+(?:and|then)\s+(?=(?:{commands})\b)", text)
     if len(parts) > 1:
         return _combine_clauses(q, last, tag, parts, commands, comparison)
@@ -2030,6 +2072,10 @@ def propose_local(q, last: Context, tag: str | None):
             raise InvalidRead
         return _one("asset")
     if not sources and follow:
+        # _assignment_change validates each field of a shift total.
+        # Never replay its filters as the answer to an unparsed edit.
+        if previous.source == "coverage" and previous.op == "sum":
+            raise InvalidRead
         sources = [previous.source]
     if not sources and re.search(r"\bwork[- ]?hours?\b", text) and not re.search(r"\bsubmissions?\b", text):
         sources = ["work"]

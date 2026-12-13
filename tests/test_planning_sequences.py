@@ -1,0 +1,158 @@
+"""Verify which set each command uses, independently of the way the user separates them."""
+
+import pytest
+
+from test_planning_groups import jobs, members, question
+from test_planning_meaning import withheld
+from test_planning_population import assignments
+from test_turnaround_questions import PACK, ask, online, online_app, site
+
+
+@pytest.mark.parametrize("separator", ["? ", " and ", "; please ", "\n", ", then "])
+@pytest.mark.parametrize("first,second,area,threshold", [
+    ("How many jobs in 510-C are mandatory", "how many jobs over 500 hours are high risk", "", True),
+    ("How many jobs are mandatory", "how many jobs are high risk in 510-B", "510-B", False),
+    ("How many jobs are mandatory", "how many jobs in 510-B are high risk", "510-B", False),
+    ("How many jobs are mandatory", "how many jobs over 500 hours are high risk outside 510-B", "!510-B", True),
+    ("How many jobs are mandatory", "how many jobs outside 510-B over 500 hours are high risk", "!510-B", True),
+    ("How many jobs over 500 hours are mandatory", "how many jobs are high risk", "", False),
+])
+def test_later_counts_belong_to_the_nearest_named_population(question, site, separator, first, second, area, threshold):
+    prompt = separator.join((first, second, "how many are optional"))
+    left, middle, right = question(prompt + "?")["tables"]
+    assert left["records"] == question(first + "?")["tables"][0]["records"]
+    scope = [r for r in jobs(site) if (not threshold or r["estimate_hours"] > 500)
+             and (not area or (r["area"] == area.lstrip("!")) != area.startswith("!"))]
+    assert set(middle["records"]) == {r["request_id"] for r in scope if r["rbi_tier"] == "High"}
+    assert set(right["records"]) == {r["request_id"] for r in scope if not r["mandatory"]}
+
+
+@pytest.mark.parametrize("intro", ["Show high risk jobs", "List jobs over 500 hours"])
+@pytest.mark.parametrize("next_list,field", [
+    ("Show the top 3 of those jobs by cost", "estimate_cost_usd"),
+    ("List the top 3 of those jobs by hours", "estimate_hours"),
+])
+@pytest.mark.parametrize("join", [". ", " and ", "; please ", "\n", ", "])
+def test_a_ranked_subset_becomes_the_subject_of_the_next_counts(question, site, intro, next_list, field, join):
+    result = question(join.join((intro, next_list, "How many are optional", "How many are mandatory?")))
+    first, ranked, *counts = result["tables"]
+    chosen = [r for r in jobs(site) if r["rbi_tier"] == "High"] if "risk" in intro else [
+        r for r in jobs(site) if r["estimate_hours"] > 500]
+    assert set(first["records"]) == {r["request_id"] for r in chosen}
+    ordered = sorted(chosen, key=lambda r: (-r[field], r["request_id"]))[:3]
+    assert [row[0] for row in ranked["rows"]] == [r["request_id"] for r in ordered]
+    # An empty selection yields a fact with its filters but no table.
+    for required in (False, True):
+        expected = {r["request_id"] for r in ordered if bool(r["mandatory"]) == required}
+        if expected:
+            table = counts.pop(0)
+            assert set(table["records"]) == expected
+            assert table["rows"][0][-1] == str(len(expected))
+        else:
+            flag = "yes" if required else "no"
+            assert any("No matching records" in f["text"] and f"Mandatory = {flag}" in f["text"]
+                       and "within the 3" in f["text"] for f in result["facts"])
+    assert not counts
+
+
+@pytest.mark.parametrize("first", ["How many pipefitters work", "How many pipefitter hours are assigned"])
+@pytest.mark.parametrize("edit,unit", [
+    ("What about all trade hours in 510-B?", "hours"),
+    ("What about all crafts?", ""), ("And all trades?", ""),
+    ("How about all the crafts in 510-B?", ""),
+    ("What about hours across all trades?", "hours"),
+    ("What about staff across all crafts?", "people"),
+    ("All trades instead?", ""), ("Across all crafts?", ""),
+    ("What about all crafts on shift 26?", ""),
+    ("And all trades in 510-B on shift 26?", ""),
+    ("What about all craft hours?", "hours"),
+    ("What about all trade hrs?", "hours"),
+    ("What about the total across all trades on shift 26?", ""),
+    ("What about all trades combined?", ""),
+    ("What about everyone?", "people"),
+])
+def test_an_all_crafts_edit_removes_one_filter_and_retains_the_location(question, site, first, edit, unit):
+    previous = question(f"{first} in 510-B on shift 26?")
+    reply = question(edit, previous)
+    schedule = site.app.state.schedule_client.get_schedule_and_simops()
+    area = {a["activity_id"] for a in schedule["activities"] if a["area"] == "510-B"}
+    teams = [t for k, t in assignments(schedule, 26) if k in area]
+    assert members(reply) == {f"{t['crew_id']} @ 26" for t in teams}
+    table, = reply["tables"]
+    hours = unit == "hours" or not unit and "hours" in first
+    assert table["rows"] == [["Crew shifts", "288" if hours else "24"]]
+    assert "Trade =" not in table["basis"]
+    revised = question("What about pipefitters?", reply)
+    assert len(members(revised)) == 1 and "pipefitter" in revised["tables"][0]["basis"]
+
+
+@pytest.mark.parametrize("delimiter", [
+    "; please ", ", please ", " and please ", ", then please ", " and then please ",
+    "\n", "\r\nPlease ", "\n\n  ", " — please ", ". Please ", "? Also ", "; can you ", " and could you ",
+])
+@pytest.mark.parametrize("end", [
+    "count how many of those are mandatory", "how many have over 1000 hours", "how many are mandatory",
+    "tell me how many of those are mandatory", "how many over 1000 hours", "what is the total cost",
+])
+def test_an_edit_that_can_point_to_two_lists_requires_clarification(question, delimiter, end):
+    original = question("Show the top 3 jobs by cost")
+    text = "Which of those jobs are optional" + delimiter + end
+    reply = question(text, original)
+    withheld(reply)
+    assert "first" in reply["limit"] and "those" in reply["limit"]
+
+
+@pytest.mark.parametrize("separator", ["; please ", "\n", ", ", " and please "])
+def test_the_brief_and_live_guard_share_the_same_boundaries(online, separator):
+    client, calls, _ = online
+    first = ask(client, "Show the top 3 jobs by cost", **PACK)
+    prompt = "Which of those jobs are optional" + separator + "how many have over 1000 hours?"
+    for turn in (None, first["turn"]):
+        reply = ask(client, prompt, turn=turn, use_live_ai=True, **PACK)
+        withheld(reply)
+        assert "first" in reply["limit"] and "those" in reply["limit"]
+    assert not calls
+
+
+@pytest.mark.parametrize("edit,subject", [
+    ("What about all areas?", "pipefitters"),
+    ("And across all zones?", "pipefitters"),
+    ("What about all trades in all areas?", "people"),
+    ("What about all areas and all crafts?", "people"),
+    ("What about all trade hours across all areas?", "hours"),
+])
+def test_independent_scope_changes_match_the_shift_roster(question, site, edit, subject):
+    previous = question("How many pipefitters work in 510-B on shift 26?")
+    response = question(edit, previous)
+    schedule = site.app.state.schedule_client.get_schedule_and_simops()
+    teams = [c for _, c in assignments(schedule, 26) if subject != "pipefitters" or c["trade"] == "pipefitter"]
+    assert members(response) == {f"{t['crew_id']} @ 26" for t in teams}
+    expected = sum(t["people"] for t in teams) * (schedule["shift_hours"] if subject == "hours" else 1)
+    assert response["tables"][0]["rows"] == [["Crew shifts", f"{expected:,}"]]
+
+
+@pytest.mark.parametrize("sep", [", please tell me ", " and also ", "; can you please ", ", "])
+def test_a_courteous_request_is_still_a_separate_count(question, sep):
+    result = question("How many jobs are high risk in 510-B" + sep + "how many are optional?")
+    assert [len(t["records"]) for t in result["tables"]] == [18, 19]
+
+
+@pytest.mark.parametrize("edit", [
+    "What about other trades?", "What about all crews?",
+    "What about other areas?", "What about all crafts except pipefitters?",
+    "What about other shifts?", "What about all trades in all areas except 510-B?",
+])
+def test_an_unresolved_staffing_edit_cannot_repeat_the_previous_assignment(question, edit):
+    previous = question("How many pipefitters work in 510-B on shift 26?")
+    withheld(question(edit, previous))
+
+
+@pytest.mark.parametrize("edit,field", [
+    ("What about area totals?", "area"), ("And trade totals?", "trade"),
+    ("What about activity totals?", "activity"),
+])
+def test_a_crew_breakdown_identifies_the_group(question, edit, field):
+    previous = question("How many people work on shift 26?")
+    reply = question(edit, previous)
+    control = question(f"How many people work on shift 26 by {field}?")
+    assert control["tables"] == reply["tables"] and len(reply["tables"][0]["rows"]) > 1
