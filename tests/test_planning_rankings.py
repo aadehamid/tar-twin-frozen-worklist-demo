@@ -359,3 +359,98 @@ def test_the_critical_path_as_a_condition_preserves_the_named_activities(questio
 ])
 def test_a_numbered_record_rank_is_not_a_ranking_of_groups(question, question_text):
     withheld(question(question_text))
+
+
+@pytest.mark.parametrize("first,follow", [
+    ("Which 3 jobs have the most hours?", "Which of the 3 jobs costs the least?"),
+    ("Show the top 3 jobs by hours", "Which of those three jobs costs the least?"),
+    ("Show the 3 jobs with the most hours", "Of the three jobs, which costs the least?"),
+    ("Show the top 3 jobs by hours", "Which one of the three jobs costs the least?"),
+    ("Show the top three jobs by hours", "Which of the three work requests costs the least?"),
+    ("Which 3 jobs have the most hours?", "Which of those three costs the least?"),
+])
+def test_an_explicit_count_can_name_existing_jobs(question, site, first, follow):
+    issued = sorted(jobs(site), key=lambda row: (-row["estimate_hours"], row["request_id"]))[:3]
+    minimum = min(r["estimate_cost_usd"] for r in issued)
+    expected = {r["request_id"] for r in issued if r["estimate_cost_usd"] == minimum}
+    prior = question(first)
+    answer = question(follow, prior)
+    assert members(answer) == expected and f"${minimum:,}" in answer["facts"][0]["text"]
+    assert members(question("How many of those?", answer)) == expected
+
+
+def test_numbered_subset_questions_preserve_rows_groups_and_tie_cutoffs(question, site):
+    areas = question("Show the top three areas by cost")
+    for text in ("Which of the three areas has the fewest jobs?", "Which of those 3 zones has the fewest jobs?",
+                 "Of the three areas, which area has the fewest jobs?"):
+        ranked = question(text, areas)
+        assert len(members(ranked)) == 117
+        assert ranked["tables"][0]["rows"][0] == ["510-B", "32"]
+        assert "28,508" in said(question("How many direct hours there?", ranked))
+
+    activities = site.app.state.schedule_client.get_schedule_and_simops()["activities"]
+    selected = sorted(activities, key=lambda r: (r["total_float_hours"], r["activity_id"]))[:5]
+    highest = max(r["estimated_manhours"] for r in selected)
+    first = question("Which five activities have the least float?")
+    for text in ("Which of the 5 activities needs the most hours?", "Which of those five tasks needs the most hours?"):
+        answer = question(text, first)
+        assert members(answer) == {r["activity_id"] for r in selected if r["estimated_manhours"] == highest}
+
+    work = question("Show the top 3 jobs by hours in 510-C")
+    assert members(question("Which of the 3 jobs costs the least?", work)) == {"WR-5A-0029"}
+    assert "809,720" in said(question("What is the total cost of the 3 jobs?", work))
+    for text in ("How many of the 3 jobs are mandatory?", "How many of those three are mandatory?"):
+        assert question(text, work)["tables"] == question("How many of those jobs are mandatory?", work)["tables"]
+
+
+@pytest.mark.parametrize("text", [
+    "Which of the 3 jobs costs the least?", "Which of the three areas has the fewest jobs?",
+    "Which of the 5 activities needs the most hours?", "Which of these three tasks has the least float?",
+    "Which of the 10 jobs cost the least?",
+])
+def test_a_numbered_reference_requires_the_same_population(question, site, text):
+    withheld(question(text))
+    withheld(question(text, question("Show the top 2 jobs by cost")))
+    prior = question("Show the top 3 activities by hours")
+    if "these three tasks" in text:
+        table = question(text, prior)
+        rows = prior["tables"][0]["rows"]
+        candidates = {row[0] for row in rows}
+        issued = site.app.state.schedule_client.get_schedule_and_simops()["activities"]
+        tasks = [r for r in issued if r["activity_id"] in candidates]
+        amount = min(r["total_float_hours"] for r in tasks)
+        assert members(table) == {r["activity_id"] for r in tasks if r["total_float_hours"] == amount}
+    else:
+        withheld(question(text, prior))
+
+
+def test_check_the_size_actually_returned_not_just_the_requested_limit(question):
+    prior = question("Show the top 30 jobs by hours in 510-E")
+    assert len(prior["tables"][0]["rows"]) == 22
+    withheld(question("Which of the 30 jobs costs the least?", prior))
+    answer = question("Which of the 22 jobs costs the least?", prior)
+    assert members(answer) == members(question("Which job has the lowest cost in 510-E?"))
+
+
+@pytest.mark.parametrize("term", ["longest job", "shortest job", "longest jobs", "three longest jobs",
+                                  "shortest work request", "5 shortest jobs in 510-C"])
+def test_longest_job_does_not_rank_by_cost_or_substitute_labor_hours(online, term):
+    client, calls, _ = online
+    for live in (False, True):
+        for turn in ("", None):
+            answer = ask(client, f"What is the cost of the {term}?", **PACK, turn=turn, use_live_ai=live)
+            withheld(answer)
+            assert "labor hours" in answer["limit"].lower() and "duration" in answer["limit"].lower()
+            assert not calls
+
+
+def test_single_and_numbered_references_use_the_records_just_selected(question):
+    many = question("Show the top 3 jobs by hours in 510-C")
+    one = question("Which of the 3 jobs costs least?", many)
+    for prompt in ("What does that job cost?", "What is the price of that work request?"):
+        assert members(question(prompt, one)) == {"WR-5A-0029"}
+        withheld(question(prompt, many))
+        withheld(question(prompt))
+    tied = question("Which jobs have the lowest hours in 510-E?")
+    assert members(question("Which of the three jobs costs least?", tied)) == {"WR-5A-0101"}
+    withheld(question("Which of the eight jobs costs least?", question("Show the jobs in 510-C")))

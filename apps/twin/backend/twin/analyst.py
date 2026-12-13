@@ -25,7 +25,7 @@ from twin.planning_evidence import pack_brief, scope_brief
 from twin.planning_materials import ORDERS, order_reference
 from twin.planning_subject import (
     CURRENT_RECORD, INSTRUMENT, SELECTED_REQUEST, SELECTED_TAG, asset_mismatch, outside_unit, observation_limit, request_lookup,
-    labor_price_limit, roster_subject,
+    job_duration_limit, labor_price_limit, roster_subject,
 )
 from twin.synthetic_input import require_synthetic_input
 
@@ -402,6 +402,8 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         out.warn("The 2025 job records give estimates and actuals. They cannot establish which amounts were approved.")
     elif (historical or simple.PRIOR_EVENT.search(q.question)) and history.asks_labor_cost(q.question):
         out.warn("The 2025 records give labor hours and whole-job cost. There is no separate charge for labor.")
+    elif not historical and (message := job_duration_limit(q.question)):
+        out.warn(message)
     elif message := labor_price_limit(q.question):
         out.warn(message)
     elif CURRENT_RECORD.search(q.question) and equipment_charge(q.question):
@@ -513,7 +515,14 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
             "roster", "coverage", "activities", "permits", "reviews", "loading"}):
         if match or re.search(r"\bthis shift\b", q.question, re.I):
             point = shift
-    context = Context(plan, out.focus, out.assumptions, topic, declined_trial=declined, shift=point)
+    shown = 0
+    if plan and len(plan.reads) == len(out.tables) == 1:
+        # The first page of an ordinary list is not a selected subset.
+        # An explicit ranking, or a complete list, can be named by size.
+        table = out.tables[0]
+        if plan.subject._explicit_rank or (plan.subject.op == "list" and len(table["records"]) == len(table["rows"])):
+            shown = len(table["rows"])
+    context = Context(plan, out.focus, out.assumptions, topic, declined_trial=declined, shift=point, shown=shown)
     return {"topic": topic, "turn": threads.save(scope, context), "as_of_utc": at,
             "live_access": live_access, "decision": decision, "explanation": explanation,
             "limit": out.brief.limit, "facts": out.brief.facts, "visible": out.brief.present(),

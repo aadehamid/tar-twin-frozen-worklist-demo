@@ -37,6 +37,15 @@ _OBSERVATION_LIMIT = ("PPC gives cumulative hours per signal and its latest stat
                       "It cannot count separate excursions, time one event or assign hours to a severity.")
 
 
+def job_duration_limit(text: str) -> str:
+    """The work list gives effort. Only scheduled activities carry execution dates."""
+    if (re.search(r"\b(?:jobs?|(?:work )?requests?|tickets?|notifications?|submissions?)\b", text, re.I)
+            and re.search(r"\b(?:longest|shortest|elapsed duration)\b", text, re.I)):
+        return ("Work requests give estimated labor hours. Elapsed duration depends on the schedule and crew size. "
+                "Ask which jobs need the most or fewest hours.")
+    return ""
+
+
 def labor_price_limit(text: str) -> str:
     """Whole-job prices cannot be allocated to labor without a separate estimate."""
     # In “cost of the jobs with the most labor hours” the word labor

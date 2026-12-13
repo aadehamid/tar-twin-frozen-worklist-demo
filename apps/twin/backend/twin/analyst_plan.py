@@ -82,6 +82,9 @@ class Context:
     topic: str = ""
     declined_trial: bool = False
     shift: int | None = None
+    # The number of rows actually returned can be below the requested
+    # limit. Keep this count on the server, never the preceding row IDs.
+    shown: int = 0
 
     def activity(self):
         """Carry one issued subject across schedule readers without copying the trial."""
@@ -328,6 +331,7 @@ _GROUP_REF = re.compile(
     + _DIMENSION.pattern)
 # "That job" identifies a record, "that area" names a group and a bare
 # "that" stands for a single referent. Keep their readers separate.
+_PRIOR_JOB = re.compile(r"\bthat (?:same )?(?:job(?! pack)|(?:work )?request|ticket)\b")
 _JOB_REF = re.compile(
     r"\b(?:it|its|that 1|(?:that|this)(?=[.!?]*$)|"
     r"(?:does|did|will|can|would) (?:that|this)(?= (?:cover|include|contain|have|need|require|represent)\b))\b")
@@ -356,8 +360,47 @@ _NAMED_SIZE = re.compile(
     rf"(?:{_RECORD_NOUN['work']}|{_RECORD_NOUN['activities']}|areas?|zones?)\b)")
 
 
-def _numbered_rank(text):
-    """Read “the five jobs with the most hours” as a bounded rank, once per clause."""
+_NUMBERED_SET = re.compile(
+    rf"\b(?P<article>the|those|these) (?P<number>\d+)"
+    rf"(?: (?P<noun>{_RECORD_NOUN['work']}|{_RECORD_NOUN['activities']}|areas?|zones?)\b"
+    r"|(?= (?:are|is|have|has|costs?|needs?|requires?)\b))")
+
+
+def _numbered_members(text, last):
+    """Resolve a reference to the last result before reading a fresh limit."""
+    ref = _NUMBERED_SET.search(text)
+    if not ref:
+        return None
+    before, after = text[:ref.start()], text[ref.end():]
+    if ref["article"] == "the":
+        # “Which of the three jobs …” refers to a set. In “cost of the
+        # three jobs with the most hours”, the modifier defines a new set.
+        part = re.search(r"(?:^|\b(?:which|what|how many|any|each|one|1) )(?:of|among|from) $", before)
+        if not part and (not re.search(r"\b(?:of|for|among|from|in|within) $", before)
+                         or _EXTREME.search(after) or re.search(r"\bby " + _SORT_FIELD.pattern, after)):
+            return None
+    if not last.plan or len(last.plan.reads) != 1 or not 0 < last.shown <= 30:
+        raise InvalidRead
+    prior = last.plan.subject
+    if len(ref["number"]) > 2 or int(ref["number"]) != last.shown:
+        raise InvalidRead
+    noun = ref["noun"] or ""
+    if prior.by:
+        if (prior.by != "area" or not re.fullmatch(_DIMENSIONS["area"], noun)
+                or not re.search(r"\b(?:which|what)\b", text)):
+            raise InvalidRead
+    elif (prior.source not in _RECORD or prior.op != "list"
+          or noun and not re.fullmatch(_RECORD_NOUN[prior.source], noun)):
+        raise InvalidRead
+    before = re.sub(r"\bwhich 1 of $", "which of ", before)
+    return before + "those" + (" " + noun if noun else "") + after
+
+
+def _numbered_rank(text, last):
+    """Read a request for N new leaders only after resolving references."""
+    members = _numbered_members(text, last)
+    if members:
+        return members
     match = _NAMED_SIZE.search(text)
     if not match:
         return text
@@ -1108,7 +1151,7 @@ def _follow_up(text):
     reference = re.sub(r"\b(?:if|when) there (?:is|are|was|were)\b", "", reference)
     group = bool(re.search(r"\b(there|that group)\b", reference) or _GROUP_REF.search(reference)
                  or _JOB_REF.search(_job_subject(reference)) and re.search(rf"\b(?:{_RECORD_NOUN['work']})\b", text))
-    previous = group or bool(re.search(
+    previous = group or bool(_PRIOR_JOB.search(text)) or bool(re.search(
         r"^(?:and )?(?:only|just|what about|how about|instead)\b|"
         r"\b(those|them|their|these|ones|instead|break (?:that|it) down|of that|same group)\b", reference))
     return previous, group
@@ -1216,6 +1259,10 @@ def _table_read(q, text, source, tag, last, *, link=""):
     read = Read(source=source, where=filters, link=link or (prev.link if prev else ""),
                 **_aggregation(text, source, prev, by, target=target))
     read._explicit_rank = bool(_RANK.search(text))
+    if _PRIOR_JOB.search(text):
+        if source != "work" or not prev or prev.op != "list" or last.shown != 1:
+            raise InvalidRead
+        read._single_record = True
     if source == "signals":
         if prev and prev._events_requested and not repeats_signal_count(text):
             raise InvalidRead
@@ -1511,7 +1558,7 @@ def propose_local(q, last: Context, tag: str | None):
     if prior := _prior_event(q, text, last, tag):
         return prior
     # In "which 2025 job", 2025 names the issued history, not a limit.
-    text = _numbered_rank(text)
+    text = _numbered_rank(text, last)
     # The map's capacity question refers to event trade budgets. This
     # evidence cannot identify an overloaded crew, rotation or area.
     if re.search(r"\bcrews? (?:are over|is over|exceeds?) (?:the )?capacity\b", text):
