@@ -58,6 +58,11 @@ class Read(BaseModel):
     _supports_previous: bool = PrivateAttr(False)
     _single_record: bool = PrivateAttr(False)
     _events_requested: bool = PrivateAttr(False)
+    _rank_by: str = PrivateAttr("")
+
+    @property
+    def sort_field(self) -> str:
+        return self._rank_by or self.measure
 
     def keep_extreme(self, descending: bool, measure: str):
         """Retain the extremum as a filter so subsequent reads also include all ties."""
@@ -70,6 +75,7 @@ class Read(BaseModel):
         self.measure, self.op = "", "count"
 
     def follow(self, prior: Read):
+        self._events_requested |= prior._events_requested
         self._within = prior._within
         self._link_after = prior._link_after
         if prior.by and (prior._leading_groups or prior._explicit_rank):
@@ -83,7 +89,7 @@ class Read(BaseModel):
         elif prior._explicit_rank:
             if prior.op != "list" or len(self._within) >= 5:
                 raise InvalidRead
-            self._within += (Ranking(tuple(prior.where), prior.measure, prior.order == "desc", prior.limit),)
+            self._within += (Ranking(tuple(prior.where), prior.sort_field, prior.order == "desc", prior.limit),)
         if self.link and not prior.link:
             self._link_after = len(self._within)
 
@@ -103,7 +109,7 @@ class Plan(BaseModel):
         subject = self.subject
         reads = []
         for prior in self.reads:
-            if (prior.source != subject.source or prior.where != subject.where or prior._within != subject._within
+            if (prior._events_requested or prior.source != subject.source or prior.where != subject.where or prior._within != subject._within
                     or prior.by != subject.by or prior.op != subject.op or prior.link
                     or len(self.reads) > 1 and (prior.op == "list" or prior._explicit_rank)):
                 raise InvalidRead
@@ -323,6 +329,8 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
         return []
     if (read.by and (read.by not in data.rows[0] or read.by in data.multiple or read.op == "list")
             or (read.measure and read.measure not in data.numeric)
+            or (read._rank_by and (read._rank_by not in data.numeric or read.op != "list"
+                                  or not read._explicit_rank or not read.measure))
             or (read.op not in ("count", "list") and not read.measure)
             or (read.op == "count" and read.measure)):
         raise InvalidRead
@@ -369,6 +377,16 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
         if read.source == "permits" and key == "activity" and op == "=":
             selected = [dict(row, activity=[value]) for row in selected]
         context.append(f"{name(key)} {op} {show(value)}")
+    reverse = read.order == "desc"
+    if read.op == "list" and read.sort_field:
+        selected = _ordered(selected, read.sort_field, reverse)
+        if read._rank_by:
+            # The requested value describes the ranked rows only. Use
+            # those same rows for the subtotal, citations and any join.
+            if (len(selected) > read.limit
+                    and selected[read.limit - 1][read.sort_field] == selected[read.limit][read.sort_field]):
+                context.append("Ties at the cutoff are ordered by record ID")
+            selected = selected[:read.limit]
     count = len(selected)
     if read.source == "signals" and (read.by == "status" or any(
             condition(clause)[0] == "status" for clause in read.where)):
@@ -393,9 +411,8 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
     if not count:
         result.fact(f"No matching records. {basis}.", data.source)
         return []
-    reverse = read.order == "desc"
     if read.op == "list":
-        job_detail = (read.source == "work" and read.measure and read._within
+        job_detail = (read.source == "work" and read.measure and read._within and not read._rank_by
                       and read._within[-1].include_ties and not read._within[-1].by)
         fields = list(data.display)
         if read.measure:
@@ -404,13 +421,14 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
                 fields = ["instrument", "tag", "excursion_hours", "status"]
             elif read.source == "trades":
                 fields = ["trade", "hours", "capacity", "headroom" if read.measure == "headroom" else "gap"]
+            elif read._rank_by:
+                fields = ["id", read.measure, read.sort_field, "area"]
             elif job_detail:
                 fields = ["id", read.measure, "area", "tag"]
             elif read.source != "loading":
                 fields = list(dict.fromkeys(["id", read.measure, *fields]))[:4]
-            selected = _ordered(selected, read.measure, reverse)
-            basis += f" · {name(read.measure)} {'high to low' if reverse else 'low to high'}"
-        if read._explicit_rank:
+            basis += f" · {name(read.sort_field)} {'high to low' if reverse else 'low to high'}"
+        if read._explicit_rank and not read._rank_by:
             basis += f" · A follow-up uses the first {min(read.limit, count)} rows"
         columns = list(map(name, fields))
         rows = [[show(r[k], k) for k in fields] for r in selected[:read.limit]]
@@ -432,6 +450,14 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
             noun = "scheduled activity"
         if count == 1 and read.source == "work" and not read.link:
             noun = "active request"
+        if read._rank_by:
+            direction = "highest" if reverse else "lowest"
+            first = f"{direction.capitalize()} {name(read.sort_field).lower()} · {first}"
+            if read.measure in ADDITIVE:
+                total = _stat(selected, read.model_copy(update={"op": "sum"}))
+                if total is None:
+                    raise InvalidRead
+                first = f"Total {name(read.measure).lower()} {show(total, read.measure)}. {first}"
         if job_detail:
             unit = " h" if read.measure == "hours" else ""
             labels = [f"{job} · {amount}{unit} · {area} · {tag}" for job, amount, area, tag in rows[:3]]

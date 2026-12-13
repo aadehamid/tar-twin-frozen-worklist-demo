@@ -41,12 +41,26 @@ def event_subject(text: str) -> bool:
     return bool(_EVENT.search(text) and not re.search(r"\b(?:signals?|instruments?|hours?|hrs?)\b", text, re.I))
 
 
+def excursion_presence(text: str) -> str:
+    """Existence follows from positive time. The number of separate events does not."""
+    return re.sub(r"\b(?:at least (?:one|1)|(?:one|1) or more) (?=(?:recorded )?(?:iow )?excursions?\b(?! (?:hours?|hrs?)\b))",
+                  "any ", text, flags=re.I)
+
+
+def repeats_signal_count(text: str) -> bool:
+    """Allow a plain recount only. The answer must repeat the event limitation."""
+    return bool(re.fullmatch(r"(?:how many (?:of )?|count )(?:those|these|them)[?.!]*", text.strip(), re.I))
+
+
 def observation_limit(text: str, *, follow=False, previous_events=False, previous_status=False) -> str:
     """Check what the issued observations can establish before either answer route."""
     if _OBSERVATION.search(text) or follow:
+        text = excursion_presence(text)
+        if previous_events and not repeats_signal_count(text):
+            return _OBSERVATION_LIMIT
         tier = re.search(r"\b(?:critical|standard|informational|severity|tier)\b", text, re.I)
         time = re.search(r"\b(?:hours?|hrs?|duration|time|long|longest|shortest|minutes?|days?)\b", text, re.I)
-        events = _EVENT.search(text) or previous_events
+        events = _EVENT.search(text)
         count = re.search(r"\b(?:how many|number of|counts?|frequency|how often|times)\b", text, re.I)
         rank = re.search(r"\b(?:most|fewest|least|highest|lowest|largest|smallest|more|fewer|top|bottom)\b", text, re.I)
         individual = re.search(
@@ -62,6 +76,14 @@ def observation_limit(text: str, *, follow=False, previous_events=False, previou
             r"\b(?:how many|number of|counts?|most|fewest|least) (?:of )?"
             r"(?:(?:the|those|all|these|current|critical|standard|informational|iow|operating) )*"
             r"(?:signals?|instruments?|streams?)\b", text, re.I)
+        if events and not time:
+            # Even if "per signal" is specified, the quantity being
+            # counted may be events. A status is a property of a signal.
+            stream_subject = re.search(r"\b(?:signals?|instruments?|streams?)\b", text[:events.start()], re.I)
+            if (not stream_subject and re.search(r"\b(?:by|per|across|each|every|grouped|breakdown)\b", text, re.I)
+                    or re.search(r"\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|multiple|several) "
+                                 r"(?:(?:recorded|iow|critical|standard) )*(?:excursions?|events?)\b", text, re.I)):
+                return _OBSERVATION_LIMIT
         counted_streams = streams or follow and re.search(
             r"\bhow many (?:of )?(?:critical )?(?:ones|them|those|these)\b", text, re.I)
         if (individual or re.search(r"\b(?:how often|how many times|frequency|times critical)\b", text, re.I)

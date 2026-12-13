@@ -249,7 +249,7 @@ _INTAKE_WORDS = frozenset("""
     submitted incoming turnaround work request requests item items job jobs tickets ticket issue issues
     notifications notification submission submissions backlog pile intake active exercise scope
     area areas zone zones equipment assets asset tag tags average mean avg sum direct estimated
-    effort cost costs costing dollar dollars value price spend expensive hour hours h hrs labor labour usd score
+    effort cost costs costing dollar dollars value price prices spend expensive hour hours h hrs labor labour usd score
     scores ript most fewest largest least smallest first top bottom biggest lowest highest rank
     group split break down more less than under over above below exceed exceeding across shared
     scaffolds scaffold scaffolding depend depends consume every
