@@ -7,7 +7,7 @@ from unicodedata import category
 
 from twin.analyst_network import FLOAT_OPTIONS, TRIAL_FINISH
 from twin.analyst_query import ADDITIVE, MAX_CONDITIONS, InvalidRead, Plan, Read, condition
-from twin.analyst_scenarios import EVENT_DURATION, TRADE, normalized
+from twin.analyst_scenarios import EVENT_DURATION, TRADE, changes_finish, normalized
 from twin.analyst_sources import FIELDS
 from twin.unit5a_cpm import rotation
 from twin.analyst_selection import (
@@ -133,10 +133,7 @@ def _special(text, last):
     if re.search(r"\b(?:early|earlier|sooner|ahead|advanced?|later)\b", text) and re.search(r"\bact-5a-\d+\b", text):
         if not re.search(r"\bstart(?:s|ing)?\b.*\blater\b", text):
             return "unsupported"
-    if (re.search(r"\b(?:finish(?:es|ed|ing)?|ends?|completion|completes?|duration)\b", text)
-            and re.search(r"\b(?:late[rs]?|slip\w*|delay\w*|move\w*|push\w*|extended|extra|more|longer)\b", text)
-            and re.search(r"\b(?:if|suppose|assume|act-5a-\d+|\d+ (?:shifts?|days?|hours?) (?:late|later|longer)|"
-                          r"\d+ (?:extra|more|additional) (?:shifts?|days?|hours?))\b", text)):
+    if changes_finish(text):
         return "unsupported"
     if re.search(r"\b(?:takes?|runs?) .*\b(?:longer|less time|extra|additional|more)\b", text) and "last opening" not in text:
         # A task taking longer during the outage does not imply a later start or restart.
@@ -152,7 +149,7 @@ def _special(text, last):
         return "timing"
     if "critical path" in text and _PERMIT.search(text):
         return "unsupported"
-    if "critical path" in text and re.search(r"\b(?:late|behind|slipped|slipping)\b", text):
+    if "critical path" in text and re.search(r"\b(?:late|behind|slipped|slipping)\b", finish_comparison(text)):
         return None
     # A dependency needs a scheduled task. Scope requests can depend on
     # downtime or a shared setup without identifying any task in the network.
@@ -350,7 +347,7 @@ def _aggregation(text, source, prev, by):
             # Read the leading quantity only. The predicate can contain
             # another measure, as in "of those still show gap hours".
             subject = quantity[1]
-            unit = re.match(r"(?:(?:planned|trade|craft|required|available|demand|shortfall|gap|spare|"
+            unit = re.match(r"(?:(?:total|planned|trade|craft|required|available|demand|shortfall|gap|spare|"
                             r"unused|capacity|headroom|shortage|excess|overload|labor|labour) )*hours?\b", subject)
             if unit:
                 hours_requested = True
@@ -674,7 +671,8 @@ def _filters(text, source, tag, q):
 
 _SPARE = re.compile(
     r"\b(?:(?:spare|unused|remaining|available|excess) (?:hours? of )?(?:(?:trade|craft) )?capacity|"
-    r"capacity(?: hours?)? (?:(?:is|are) )?(?:unused|to spare|available|left|remaining|remains?)|headroom)\b")
+    r"capacity(?: hours?)? (?:(?:is|are) )?(?:unused|to spare|available|left|remaining|remains?)|"
+    r"(?:spare|unused) (?:(?:trade|craft) )?hours?|headroom)\b")
 _SHORTFALL = re.compile(r"\b(?:gaps?|shortfalls?|shortages?|deficits?|overloads?)\b")
 
 
@@ -899,11 +897,14 @@ def propose_local(q, last: Context, tag: str | None):
             raise InvalidRead
         text = "which trades are over capacity?"
     text = re.sub(r"\bmay be (?=(?:over|under|above|below|at|within) capacity\b)", "are ", text)
-    if re.search(r"\b(?:tasks?|activit(?:y|ies)|critical path)\b", text):
-        text = finish_comparison(text)
+    # Decide whether to simulate a change on the original wording.
+    # Only a request about published records can turn a comparison
+    # such as "finish late" into a filter on recorded finish slip.
     special = _special(text, last)
     if special:
         return _one(special)
+    if re.search(r"\b(?:tasks?|activit(?:y|ies)|critical path)\b", text):
+        text = finish_comparison(text)
     if re.search(r"\b(?:what (?:happens )?if|assume|suppose)\b", text):
         raise InvalidRead
     # Here the pronoun has no antecedent in the question. "Which tasks
@@ -915,8 +916,9 @@ def propose_local(q, last: Context, tag: str | None):
     if not follow and re.search(r"\b(?:those|these|them|their)\b|^(?:what|how) about by\b", text):
         raise InvalidRead
     sources = [s for s, pattern in _TABLES.items() if re.search(rf"\b(?:{pattern})\b", text)]
-    if not sources and re.search(r"\b(?:capacity|headroom)\b", text) and (
-            _SPARE.search(text) or re.search(r"\b(?:trades?|crafts?|hours?|how much|total)\b", text)):
+    if not sources and (_SPARE.search(text)
+                        or _SHORTFALL.search(text) and re.search(r"\bhours?\b", text)
+                        or re.search(r"\bcapacity\b", text) and re.search(r"\b(?:trades?|crafts?|hours?|how much|total)\b", text)):
         sources = ["trades"]
     if re.search(r"\bday\s*#?\s*\d+\b", text) and re.search(r"overload|shortage|trade|excess|cap", text):
         sources = ["overload"]

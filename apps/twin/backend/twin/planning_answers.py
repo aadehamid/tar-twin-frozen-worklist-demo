@@ -110,10 +110,12 @@ _CLOCK = re.compile(
     r"\b(?:T-\d+|\d{4}-\d{2}-\d{2}),?\s+(?:AT\s+)?\d{1,4}(?!\w|[,-]\d)"
     r"|\b(?:TONIGHT|MORNING|AFTERNOON|EVENING)\b|"
     r"\b\d{1,2}:\d{2}|\b(?:\d{1,2}\s*[AP]\.?M\.?|NOON|MIDNIGHT|MIDDAY|"
-    r"\d{1,4}\s*(?:UTC|GMT|[CEPM][SD]T)|\d{4}Z|AT [0-2]\d[0-5]\d\s*(?:HOURS|HRS))(?=\W|$)"
+    r"\d{1,4}\s*(?:UTC|GMT|[CEPM][SD]T)|\d{4}Z)(?=\W|$)"
 )
 ISSUE_YEARS = {"2025", "2028"}
-_CLOCK_OR_YEAR = re.compile(r"\b(AT|BY|UNTIL|BEFORE|AFTER|SINCE|FROM)\s+((?:[01]\d|2[0-3])[0-5]\d)(?![\w-])")
+_CLOCK_OR_YEAR = re.compile(
+    r"\b(AT|AROUND|BY|UNTIL|BEFORE|AFTER|SINCE|FROM)\s+((?:[01]\d|2[0-3])[0-5]\d)(\s*(?:HOURS|HRS|H))?(?![\w-])"
+)
 _OTHER_DATE = re.compile(
     rf"\b(?:\d{{1,2}}(?:ST|ND|RD|TH)?[\s-]+(?:OF\s+)?{_MONTH}|{_MONTH}\.?[\s-]+\d{{1,4}}(?:ST|ND|RD|TH)?)\b"
     r"|(?<![\w-])\d{1,4}[./-]\d{1,2}[./-]\d{1,4}(?!\d)"
@@ -157,8 +159,9 @@ def outside_date(text: str, month: str, at: str) -> bool:
         return True
     # An issued year can follow "from" or "since". "At 2025" refers
     # to a clock, just like "at 0600". Keep the year for the history reader.
-    for marker, value in _CLOCK_OR_YEAR.findall(text):
-        if marker == "AT" or value not in ISSUE_YEARS:
+    # The marker also distinguishes "at 1000h" from "over 1000h".
+    for marker, value, suffix in _CLOCK_OR_YEAR.findall(text):
+        if suffix or marker in {"AT", "AROUND"} or value not in ISSUE_YEARS:
             return True
     # A planning label must be literal. A partial or spoken label is still
     # a selection, never a reason to use the open panel's evidence instead.

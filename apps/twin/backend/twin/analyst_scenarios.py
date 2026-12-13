@@ -335,6 +335,27 @@ EVENT_DURATION = re.compile(
 )
 
 
+def assumed_start_delay(question):
+    """A conditional impact question can supply its own cause.
+
+    The word "delayed" in the requested outcome supplies neither a
+    direction nor an amount for the activity. Require both in the premise.
+    """
+    amount = r"\d+ (?:days?|hours?|shifts?)"
+    return bool(re.search(
+        rf"\b(?:if|suppose|assume|assuming) (?:activity )?act-5a-\d+ "
+        rf"(?:(?:slips?|(?:is )?delayed|starts? (?:late|later))(?: by)? {amount}|"
+        rf"starts? {amount} (?:late|later))\b", normalized(question)))
+
+
+def changes_finish(text):
+    """The delay model moves starts. Extending the task requires a duration assumption."""
+    return (re.search(r"\b(?:finish(?:es|ed|ing)?|ends?|completion|completes?|duration)\b", text)
+            and re.search(r"\b(?:late[rs]?|behind|slip\w*|delay\w*|move\w*|push\w*|extended|extra|more|longer)\b", text)
+            and re.search(r"\b(?:if|suppose|assume|act-5a-\d+|\d+ (?:shifts?|days?|hours?) (?:late|later|longer)|"
+                          r"\d+ (?:extra|more|additional) (?:shifts?|days?|hours?))\b", text))
+
+
 def delay(e: Evidence, out: Result, previous, tag=None):
     text = normalized(e.q.question)
     schedule = e.schedule

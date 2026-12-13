@@ -899,3 +899,58 @@ def test_trade_follow_up_checks_the_condition_on_the_same_trades(site):
 ])
 def test_a_roster_needs_a_known_rotation_and_a_plan_cannot_predict(site, query):
     withheld(ask(site, query))
+
+
+@pytest.mark.parametrize("assumption", [
+    "finishes late by 2 shifts", "ends late by two shifts", "takes 2 shifts longer",
+    "finishes two shifts later", "finishes behind schedule by 2 shifts",
+])
+def test_a_late_finish_cannot_move_the_start(site, assumption):
+    withheld(ask(site, f"If ACT-5A-100 {assumption}, which activities move?"))
+
+
+@pytest.mark.parametrize("query", [
+    "Which tasks would be delayed if ACT-5A-100 slips 2 shifts?",
+    "What activities would be delayed if ACT-5A-100 slips by two shifts?",
+    "If ACT-5A-100 starts late by 2 shifts, which tasks move?",
+    "Which activities would be delayed if ACT-5A-100 starts 2 shifts late?",
+])
+def test_the_trial_uses_its_stated_condition_not_the_question_about_its_result(site, query):
+    trial = ask(site, "What if ACT-5A-100 slips by 2 shifts?")
+    assert trial["tables"] and "from shift 56 to 58" in said(trial)
+    assert ask(site, query)["tables"] == trial["tables"]
+    withheld(ask(site, "Which tasks would be delayed?"))
+
+
+@pytest.mark.parametrize("query", [
+    "What could block this work pack at 0600h?", "What could block this work pack around 0600?",
+    "What could block this work pack at 0600 hours?",
+])
+def test_alternate_clock_formats_cannot_select_the_day(online, query):
+    client, calls, _ = online
+    for turn in ("", None):
+        withheld(ask(client, query, **PACK, turn=turn, use_live_ai=True))
+    assert not calls
+
+
+@pytest.mark.parametrize("metric", ["spare hours", "unused hours", "headroom hours", "spare capacity"])
+def test_spare_hours_are_the_same_measure_in_a_question_and_its_follow_up(site, metric):
+    first = ask(site, "Which trades have shortfalls?")
+    assert len(records(first)) == 6
+    assert len(records(ask(site, f"Which trades have {metric}?"))) == 2
+    assert ask(site, f"How many trades have {metric}?")["tables"][0]["rows"][0][1] == "2"
+    for predicate in ("have", "still show"):
+        answer = ask(site, f"How many of those {predicate} {metric}?", turn=first["turn"])
+        assert not answer["tables"] and "No matching" in said(answer)
+
+
+def test_trade_total_follows_the_named_measure(site):
+    for phrase, expected in (("shortfall", "43,156"), ("headroom", "4,804"), ("capacity", "50,000")):
+        reply = ask(site, f"How many total hours of {phrase} are there?")
+        assert reply["tables"][0]["rows"][0][1] == expected
+
+
+def test_clock_suffix_does_not_steal_a_work_hour_threshold(site):
+    full = ask(site, "How many jobs need over 1000 hours?")
+    assert full["tables"]
+    assert ask(site, "How many jobs need over 1000h?")["tables"] == full["tables"]

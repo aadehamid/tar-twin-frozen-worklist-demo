@@ -113,6 +113,9 @@ def _tool(e, out, key, tag, shift, last):
                  "Choose one measure for the selected event.")
         out.follow = ["What are the total required hours for trades over capacity?",
                       "What are the total shortfall hours for trades over capacity?"]
+    elif key == "unsupported" and trials.changes_finish(trials.normalized(e.q.question)):
+        out.warn("The trial can move an activity’s start and keep its duration. "
+                 "A later finish alone does not tell me whether it started late or took longer.")
     elif key == "unsupported":
         out.warn("I could not verify this from the issued records. Name a measure, job, area or scenario.")
     elif key == "timing":
@@ -300,7 +303,8 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
             out.follow = ["Count work requests by area", "Count work requests by originator group"]
         else:
             out.warn("I cannot verify a destination from these records.")
-    elif simple.asks_for_forecast(q.question) and not network.FLOAT_OPTIONS.fullmatch(q.question):
+    elif (simple.asks_for_forecast(q.question) and not network.FLOAT_OPTIONS.fullmatch(q.question)
+          and not trials.assumed_start_delay(q.question)):
         out.warn("The plan records scheduled slippage. It cannot forecast which tasks will slip.")
         out.follow = ["Which activities finish late?"]
     elif simple.needs_progress(q.question):
