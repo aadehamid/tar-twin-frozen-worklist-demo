@@ -387,6 +387,7 @@ _DOCUMENT_LOOKUP = re.compile(
     rf"(?:what|which) {_PACK_FIELD} (?:(?:is|are) (?:on|in) the (?:work )?order|"
     r"does the (?:work )?order (?:cite|reference|specify))|"
     r"does (?:the )?drawing [\w-]+ match(?: the (?:work )?order)?|"
+    r"what does (?:sheet |drawing )?\d+-pid-\d+ show|(?:show(?: me)?|open) (?:sheet |drawing )?\d+-pid-\d+|"
     r"does api[ -]\d+ apply|what does api[ -]\d+ mean|(?:which|what) standards? apply|"
     r"is the inspection method agreed|do we use (?:iris or eddy current|eddy current or iris)|"
     r"(?:what is|who owns) the hold point|is the work order in sync|"
@@ -460,11 +461,23 @@ def resolve_relative_shift(q: PlanningQuestion) -> PlanningQuestion:
     return q if text == q.question else q.model_copy(update={"question": text})
 
 
-def readiness_limit(text: str) -> str:
-    """A future state is not a lookup of the issued handback, shift or material records."""
-    if (re.search(r"\bon track\b", text, re.I)
-            or re.search(r"\b(?:ready|readiness|status|block(?:ed|ing)?|be (?:complete|agreed|approved))\b", text, re.I)
-            and re.search(r"\b(?:will|would|when|going to|if|after|before|by|at|until)\b", text, re.I)):
+def readiness_limit(text: str, shift: int) -> str:
+    """Keep a proposed state separate from a lookup in the issued records."""
+    request = _pack_request(text)
+    # "If not, why?" asks for evidence of the same state. A longer
+    # condition such as "if not all parts arrive" keeps its premise.
+    request = re.sub(r" (?:and )?if (?:not|so) why(?: not)?$", "", request)
+    # The selected shift is a valid observation, including on the
+    # selection-only route. Another number must pass the date checks.
+    request = re.sub(rf" at (?:the )?(?:this shift|shift\s*#?\s*{shift})$", "", request)
+    request = re.sub(r"\bblocked by (?:the |a )?(?:supplier|vendor|spare|materials?)\b", "blocked", request)
+    condition = re.search(r"\b(?:when|if|after|before|by|at|until)\b", request)
+    future = re.search(r"\b(?:will|would|going to)\b", request)
+    state = re.search(r"\b(?:ready|readiness|status|block(?:ed|ing)?|be (?:complete|agreed|approved))\b", request)
+    # The spare record gives staging progress, a promise and a need
+    # date. It cannot answer a different deadline for staging.
+    if (re.search(r"\bon track\b", request) or state and (condition or future)
+            or condition and re.search(r"\bbe staged\b", request)):
         return "The issued records cannot establish readiness at a different time or after a change."
     return ""
 
@@ -731,7 +744,7 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
     other_history = PRIOR_EVENT.search(question) and not opening_lesson(question)
     requested = scope_cost_case(question)
     hint, missing = brief_topic(q, bound_pack)
-    pack_limit = pack_limit or missing or ("" if bound_pack else readiness_limit(question))
+    pack_limit = pack_limit or missing or ("" if bound_pack else readiness_limit(question, q.shift))
     if (pack_limit or requested not in (None, "selected", "this", q.scenario) or targeted_repairs(question)
             or scope_cut_case(question) or other_history or historical_budget(question) or budget_approval(question)
             or historical_elapsed_time(question) or needs_progress(question)

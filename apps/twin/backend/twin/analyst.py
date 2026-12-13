@@ -16,6 +16,7 @@ from twin import analyst_history as history
 from twin import analyst_briefs as briefs, analyst_network as network, analyst_scenarios as trials, planning_answers as simple
 from twin.analyst_plan import (
     Context, INSTRUCTIONS, INSTRUMENT, SELECTED_TAG, TOOLS, equipment_charge, propose_local, proposes_trial, validate_plan,
+    without_groupings,
 )
 from twin.analyst_query import MAX_CONDITIONS, InvalidRead, Plan, Read, Result, matching_rows, query
 from twin.analyst_sources import Evidence, FIELDS
@@ -368,7 +369,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     elif trials.changes_finish(trials.normalized(q.question)):
         out.warn("Give a later start for the activity. The trial keeps its duration fixed. "
                  "A later finish alone does not tell me whether it started late or took longer.")
-    elif not bound_pack and (missing := simple.readiness_limit(q.question)):
+    elif not bound_pack and (missing := simple.readiness_limit(without_groupings(q.question), q.shift)):
         out.warn(missing)
     elif simple.needs_progress(q.question):
         out.warn("Remaining time needs actual progress. The schedule gives the planned duration only.")

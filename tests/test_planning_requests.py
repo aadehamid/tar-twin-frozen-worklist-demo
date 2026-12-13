@@ -467,3 +467,42 @@ def test_reviewed_document_lookups_without_a_pack_noun(site, text, key):
     for turn in (None, ""):
         reply = ask(site, text, turn=turn, **PACK)
         assert reply["topic"] == "pack" and reply["facts"][0]["key"].startswith(key)
+
+
+@pytest.mark.parametrize("question,topic,record", [
+    ("What is the status of the spare at the moment?", "materials", "PO-REF-A-2027-0104"),
+    ("Is the spare blocked by the supplier?", "materials", "PO-REF-A-2027-0104"),
+    ("Is the spare ready, and if not, why?", "materials", "PO-REF-A-2027-0104"),
+    ("What is blocking the bay at shift 25?", "shift", "SIMOPS-5A-01"),
+    ("What is blocking the bay at the moment?", "shift", "SIMOPS-5A-01"),
+])
+def test_a_current_lookup_has_no_new_readiness_condition(online, question, topic, record):
+    client, _, provider = online
+    provider["topic"] = "pack"
+    for turn in ("", None):
+        for live in (False, True):
+            out = ask(client, question, **PACK, turn=turn, shift=25, use_live_ai=live)
+            assert out["topic"] == topic, said(out)[:160]
+            assert record in str(out["facts"][0])
+
+
+@pytest.mark.parametrize("question", [
+    "Is the spare ready if not all the prerequisites are met?",
+    "Will the spare be ready by startup?", "What is the status of the spare at handback?",
+    "Is the spare ready by mechanical completion?", "What is blocking the bay at the end of shift 25?",
+    "Will the spare be staged by handback?", "What is blocking the bay at shift 26?",
+])
+def test_readiness_still_needs_the_right_observation(site, question):
+    for turn in ("", None):
+        withheld(ask(site, question, **PACK, turn=turn, shift=25))
+
+
+@pytest.mark.parametrize("question", ["What does 510-PID-002 show?", "Show me sheet 510-PID-002"])
+@pytest.mark.parametrize("panel", ["scope", "pack", "shift"])
+def test_an_explicit_sheet_must_match_the_selected_order(site, panel, question):
+    for turn in (None, ""):
+        args = {**PACK, "turn": turn, "panel": panel}
+        out = ask(site, question, **args)
+        assert out["topic"] == "pack"
+        assert out["facts"][0]["sheet"] == "510-PID-002"
+        withheld(ask(site, question.replace("002", "004"), **args))

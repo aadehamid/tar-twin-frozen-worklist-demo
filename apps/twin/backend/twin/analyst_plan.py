@@ -321,6 +321,11 @@ _AFTER_FIELD = re.compile(
 _RECORD_NOUN = {"work": r"(?:work )?requests?|jobs?|tickets?|notifications?|submissions?", "loading": r"shifts?"}
 
 
+def without_groupings(text: str) -> str:
+    """A grouping such as “by status” supplies neither a deadline nor a state."""
+    return re.sub(r"\bby " + _DIMENSION.pattern, "", text, flags=re.I)
+
+
 def _dimension(text, source):
     """Consume a named grouping before looking for predicates or inheriting a prior result."""
     fields = FIELDS[source].split()
