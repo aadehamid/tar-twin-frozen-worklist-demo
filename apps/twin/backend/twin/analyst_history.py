@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 
 from twin.analyst_network import delay_premise
+from twin.planning_answers import PRIOR_EVENT
 from twin.planning_subject import activity_argument, CURRENT_RECORD, PAST_JOB, scope_cost_case
 from twin.analyst_query import InvalidRead, Plan, Read
 
@@ -42,7 +43,7 @@ _ROW_WORDS = _TERMS | frozenset("""
     all any total average mean avg top highest biggest largest lowest most
     group grouped split each by tag tags equipment asset assets class classes
     kind kinds type types cause causes please during us number same this among
-    per across every break down primary
+    per across every break down primary there
 """.split())
 
 
@@ -119,6 +120,16 @@ def require_selection(text: str, tag: str | None) -> None:
         raise InvalidRead
 
 
+_PRESENT = {"do", "does", "is", "are", "will", "would", "should", "must", "needs", "require", "required"}
+_PAST = {"did", "was", "were", "had"}
+_POINTERS = {"those", "these", "that", "their", "them", "they", "it", "its"}
+
+
+def _event_words(text: str) -> set[str]:
+    text = re.sub(r"\b(what|how|which)['’]s\b", r"\1 is", text.lower())
+    return set(re.findall(r"[\w$]+", text))
+
+
 def unclear_event(text: str, previous: Read | None) -> bool:
     """A request for current needs must name its event after a lookback."""
     if not previous or previous.source != "history":
@@ -127,29 +138,34 @@ def unclear_event(text: str, previous: Read | None) -> bool:
         # A plan may still mean the estimate of the earlier jobs. An
         # explicit option name, however, selects a scope comparison.
         return case in {"original", "this", "that"} and bool(re.search(r"\bplan\b", text, re.I))
-    words = set(re.findall(r"[\w$]+", text.lower()))
-    present = {"do", "does", "is", "are", "will", "would", "should", "must", "needs", "require", "required"}
-    if words - _TERMS - present - {"jobs", "tasks", "going", "forecast", "expect", "now"}:
+    words = _event_words(text)
+    if words - _ROW_WORDS - _PRESENT - {"going", "forecast", "expect", "now", "expensive"}:
         return False
-    if not words & present or words & {"did", "was", "were", "had"}:
+    if not words & _PRESENT or words & _PAST or PRIOR_EVENT.search(text):
         return False
     # "What is the planned cost for those jobs?" still names the old jobs.
     # "How much do we need for those?" asks for a new quantity.
-    if (words & {"those", "these", "that", "their", "them", "they", "it"}
+    if (words & _POINTERS
             and not words & {"need", "needs", "require", "required", "will", "should", "would", "must"}):
         return False
-    return bool(asks_for_amount(text.lower()) or words & {"many", "much", "plan", "estimate", "estimated", "planned"})
+    return bool(asks_for_amount(text.lower()) or words & {
+        "many", "much", "plan", "estimate", "estimated", "planned", "expensive"})
 
 
 def continues(text: str, previous: Read | None) -> bool:
     if not previous or previous.source != "history":
         return False
-    words = set(re.findall(r"[\w$]+", text.lower()))
-    if re.search(r"\bthis plan\b", text, re.I):
-        words.discard("this")
+    words = _event_words(text)
+    if words - _ROW_WORDS or unclear_event(text, previous):
+        return False
+    if (words & {"outage", "turnaround", "event"} and words & _PRESENT
+            and not words & (_POINTERS | _PAST) and not PRIOR_EVENT.search(text)):
+        return False
+    if counts_records(text.lower()):
+        return True
     # The same vocabulary qualifies a prior calculation with or without
     # the year. Keep a job noun or a grouping from changing its event.
-    return bool(words <= _ROW_WORDS and not unclear_event(text, previous) and words & {
+    return bool(words & {
         "plan", "planned", "estimate", "estimated", "expected", "actual", "actuals", "actually",
         "cost", "costs", "hours", "hour", "hrs", "effort", "spend", "spent", "overspend", "overspent",
         "difference", "gap", "variance", "budget", "budgeted", "duration", "long", "overrun",

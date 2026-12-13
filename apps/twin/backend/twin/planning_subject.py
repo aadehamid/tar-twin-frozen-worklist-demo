@@ -6,13 +6,12 @@ import re
 CURRENT_RECORD = re.compile(r"\b(?:act-5a-\d+|wr-5a-\d+|2028|current)\b", re.I)
 PAST_JOB = re.compile(r"\bact-2025-\d+\b", re.I)
 
-# A demonstrative can carry an earlier subject into another shift.
-# "The task on shift 24" supplies its own selection. "The task" at the
-# end of a clause or as the subject of a verb needs an earlier record.
+# "That task" carries the subject into another shift. "The task on
+# shift 24" supplies a selection. Leave verbs and elapsed amounts for
+# the timing and delay readers to interpret in their own clauses.
 _ACTIVITY = r"(?:activity|task|job)\b(?! (?:act-|wr-))"
 ACTIVITY_NOUN = (rf"(?:(?:(?:this|that)(?: same)?|(?:the )?same) {_ACTIVITY}|the {_ACTIVITY}"
-                 r"(?=[,?.!]|$| (?:is|was|will|has|had|does|starts?|slips?|ends?|finish(?:es)?|works?|"
-                 r"begins?|depends?|needs?|requires?|by \d+)\b))")
+                 r"(?! (?:on|in|at|with|that|which|where|for shift|scheduled (?:on|for) shift)\b))")
 _ARGUMENT = re.compile(rf"\b(?:{ACTIVITY_NOUN}|it|its)\b")
 
 

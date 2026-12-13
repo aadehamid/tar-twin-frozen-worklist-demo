@@ -2525,3 +2525,56 @@ def test_every_entry_to_the_history_table_checks_the_requested_cost_component(on
         reply = ask(client, "What is the 2028 estimated cost of equipment?", turn=turn)
         withheld(reply)
         assert "2025" not in reply["limit"]
+
+
+@pytest.mark.parametrize("text", [
+    "When is the task scheduled?", "When does the task run?", "Which shifts is the activity working?",
+    "What if we delay the task for 2 shifts?", "What if the task's start slips by 2 shifts?",
+])
+def test_activity_follow_up_uses_the_same_record_as_the_explicit_question(site, text):
+    prior = ask(site, "When does ACT-5A-100 start?")
+    named = text.replace("the task", "ACT-5A-100").replace("the activity", "ACT-5A-100")
+    expected = ask(site, named)
+    assert expected["facts"] and "ACT-5A-100" in expected["facts"][0]["text"]
+    answer = ask(site, text, turn=prior["turn"])
+    assert answer["facts"] == expected["facts"] and answer["tables"] == expected["tables"]
+
+
+def test_current_outage_duration_after_a_lookback_uses_the_issued_calendar(site):
+    event = ask(site, "What was the actual cost in 2025?")
+    for question in ("How long is the outage?", "How long is the turnaround?"):
+        answer = ask(site, question, turn=event["turn"])
+        assert "56 shifts" in said(answer)
+        assert answer["facts"] == ask(site, question)["facts"]
+        for past in (question.replace(" is ", " was "), question.replace("the ", "that ")):
+            result = ask(site, past, turn=event["turn"])
+            withheld(result)
+            assert "2025" in result["limit"]
+
+
+def test_whole_population_estimate_needs_an_event_and_both_suggestions_resolve(online):
+    client, calls, _ = online
+    event = ask(client, "What was the actual cost in 2025?")
+    for text in ("What is the total estimated cost of all jobs?", "What's the estimated cost?",
+                 "What is the cost of all jobs?", "What is the planned cost of this turnaround?"):
+        result = ask(client, text, turn=event["turn"], use_live_ai=True)
+        withheld(result)
+        assert "Which event" in result["limit"] and not calls
+        assert len(result["follow_ups"]) == 2
+        for prompt, amount in zip(result["follow_ups"], ("$1,822,500", "$27,975,780")):
+            # Each suggested question must stand alone, even if the lookback is still active.
+            for context in ("", event["turn"], result["turn"]):
+                assert amount in said(ask(client, prompt, turn=context)), prompt
+    assert "$1,822,500" in said(ask(client, "What is the planned cost of the previous turnaround?",
+                                   turn=event["turn"]))
+
+
+def test_job_count_in_a_lookback_cannot_switch_to_the_work_list(site):
+    event = ask(site, "What was the actual cost in 2025?")
+    expected = ask(site, "How many jobs were in 2025?")
+    assert "count 20." in said(expected)
+    for text in ("How many jobs were there?", "How many jobs?", "How many jobs were in the outage?"):
+        result = ask(site, text, turn=event["turn"])
+        assert result["facts"] == expected["facts"] and result["tables"] == expected["tables"], text
+    current = ask(site, "How many work requests are there?", turn=event["turn"])
+    assert "count 200." in said(current)

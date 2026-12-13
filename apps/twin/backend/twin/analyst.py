@@ -346,7 +346,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         out.follow = ["What was the 2025 actual cost by equipment?"]
     elif history.unclear_event(q.question, previous):
         out.warn("Which event do you mean? Choose the 2025 job records or the 2028 work list.")
-        out.follow = ["What was the planned cost in 2025?", "What is the total estimated cost of all jobs?"]
+        out.follow = ["What was the planned cost in 2025?", "What is the total estimated cost of all work requests?"]
     elif not (historical or simple.PRIOR_EVENT.search(q.question)) and simple.actual_spend(q.question):
         out.warn("The 2028 plan gives estimates only. It has no record of actual spending.")
         out.follow = ["Compare the scope options", "What was the actual cost in 2025?"]
