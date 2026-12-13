@@ -6,9 +6,9 @@ import re
 from unicodedata import category
 
 from twin import analyst_history as history
-from twin.analyst_network import FLOAT_OPTIONS, SCHEDULED_ACTIVITY, TRIAL_FINISH
+from twin.analyst_network import FLOAT_OPTIONS, SCHEDULED_ACTIVITY, SHIFT_COUNT, TRIAL_FINISH
 from twin.analyst_query import ADDITIVE, MAX_CONDITIONS, InvalidRead, Plan, Read, condition
-from twin.analyst_scenarios import EVENT_DURATION, TRADE, changes_finish, normalized
+from twin.analyst_scenarios import EVENT_DURATION, TRADE, changes_finish, delay_correction, normalized
 from twin.analyst_sources import FIELDS
 from twin.planning_answers import PRIOR_EVENT, opening_lesson
 from twin.planning_subject import (
@@ -84,7 +84,9 @@ class Context:
             return None
         if self.plan.subject.source not in {"timing", "delay", "roster", "path", "activities", "permits"}:
             return None
-        return self.assumptions.get("activity")
+        # A change may have moved several jobs. A pronoun denotes the
+        # job just shown. The trial still needs its original input.
+        return self.assumptions.get("finish_target") or self.assumptions.get("activity")
 
     def missing_trial(self, question):
         """Keep a partial correction from selecting an unrelated briefing."""
@@ -93,6 +95,11 @@ class Context:
         text = normalized(question).strip()
         # A refused trial provides no direction or duration. Recognize the
         # missing premise by the subject of the fragment, not every modifier.
+        # A correction can precede a dependent question. Interpret
+        # the leading noun phrase before inspecting any consequence.
+        if re.search(r"\b\d+\b(?: [\w-]+){0,5} (?:crews?|teams?|people|persons?|specialists?|technicians?)\b", text
+                     ) and not _trial_action(text):
+            return True
         if (_trial_action(text) or re.search(
                 r"\b(?:act-5a-|wr-5a-|arriv\w*|slip\w*|delay\w*|start\w*)\b", text)):
             return False
@@ -148,6 +155,11 @@ def _special(text, last):
         return "path"
     if SCHEDULED_ACTIVITY.fullmatch(text) or TRIAL_FINISH.search(text):
         return "timing"
+    if SHIFT_COUNT.search(text) and re.search(r"\b(?:act-5a-|activit(?:y|ies)|tasks?)", text):
+        # Never count activity rows when a calendar measure was requested.
+        return "unsupported"
+    if last.assumptions.get("delay_hours") and delay_correction(text):
+        return "delay"
     if re.search(r"\b(duration of (?:the )?(?:turnaround|outage)|"
                  r"(?:outage|turnaround) (?:length|duration|dates)|how long is (?:this |the )?(?:turnaround|outage)|"
                  r"(?:original |planned )?handback date|shifts? remain|(?:when|what time).*shift\b.*\b(?:start|end|finish)\w*)", text):
@@ -900,6 +912,9 @@ def _permit_links(q, text, tag, last):
     # Only a task can be critical. Remove that adjective from the permit
     # read only when it explicitly modifies the activity.
     permit_text = re.sub(rf"\b(?:non[- ]?|not )?critical (?={_ACTIVITY.pattern})", "", text)
+    if fields.get("shift") == "activities":
+        # Working describes a task, never the field status of a permit.
+        permit_text = re.sub(r"\b(?:working|works?|scheduled) (?=(?:on |during |in )?shift\b)", "", permit_text)
     permit, _ = _table_read(q, permit_text, "permits", tag, last, link="activity")
     if (text == permit_text and nouns[0][1] == "permits" and re.search(r"\bact-5a-\d+\b", text)
             and "activities" not in fields.values()):
@@ -932,11 +947,16 @@ def _history_plan(q, text, last, tag):
         raise InvalidRead
     if equipment_charge(text):
         raise InvalidRead
+    # Grouping is an operation on the full previous calculation.
+    # Resolve it before inferring a measure from a short question.
+    if prior and history.regroup(text):
+        dimension, _ = _dimension(text, "history")
+        if not dimension:
+            raise InvalidRead
+        return history.regroup_history(last.plan, dimension)
     history.require_selection(_RANK.sub(" ", text), tag)
     qualifiers, measures = history.quantities(text, last.plan if prior else None)
     filters, previous, by = _selection(q, qualifiers, "history", tag, last, history_prior=prior)
-    if by and previous and history.regroup(text):
-        return history.regroup_history(last.plan, by)
     if overrun := history.overrun_filter(text, measures[0]):
         if overrun not in filters:
             filters.append(overrun)
@@ -1014,7 +1034,7 @@ def propose_local(q, last: Context, tag: str | None):
                 raise InvalidRead
             combined.extend(plan.reads)
         return Plan(reads=combined)
-    prior_scope = last.plan and last.plan.subject.source in {"compare", "reprice"}
+    prior_scope = last.plan and last.plan.subject.source in {"compare", "reprice", "omissions"}
     if scope_cost_case(q.question) or scope_repair_case(q.question) or prior_scope and prior_price(q.question):
         return _one("compare")
     if targeted_repairs(text):

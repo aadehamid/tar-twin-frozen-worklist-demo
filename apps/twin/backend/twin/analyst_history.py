@@ -56,13 +56,16 @@ def single_reference(text: str) -> bool:
 
 
 DIMENSIONS = {"kind": r"types?|class(?:es)?|kinds?", "tag": r"equipment|tags?|assets?", "cause": r"causes?"}
+_GROUP_SUBJECT = (r"(?:(?:it|them|those|that|this|these|the same|the)(?: (?:jobs?|tasks?|activities|"
+                  r"records?|rows?|results?|comparison|amounts?|totals?))? )?")
 _GROUP = re.compile(
-    r"(?:and )?(?:(?:what|how) about )?(?:(?:group(?:ed)?|split|break (?:it|that) down) )?"
+    rf"(?:and )?(?:(?:what|how) about )?(?:(?:group(?:ed)?|split|show|break) {_GROUP_SUBJECT}(?:down )?)?"
     r"(?:by|per|across|each|every) (?:primary )?(?:" + "|".join(DIMENSIONS.values()) + r")"
     r"(?: instead)?(?: please)?[?.!]*", re.I)
 
 
 def regroup(text: str) -> bool:
+    """A change to grouping alone must replay the previous measures."""
     return bool(_GROUP.fullmatch(text))
 
 
@@ -135,9 +138,12 @@ def unclear_event(text: str, previous: Read | None) -> bool:
     if not previous or previous.source != "history":
         return False
     if case := scope_cost_case(text):
-        # A plan may still mean the estimate of the earlier jobs. An
-        # explicit option name, however, selects a scope comparison.
-        return case in {"original", "this", "that"} and bool(re.search(r"\bplan\b", text, re.I))
+        # A job may have its own original plan. Only the current list
+        # offers a budget comparison for an option called Original.
+        words = _event_words(text)
+        if case == "original" and "budget" in words and not words & {"plan", "scope", "list"}:
+            return False
+        return case in {"original", "this", "that"} and not words & {"option", "scenario"}
     words = _event_words(text)
     if words - _ROW_WORDS - _PRESENT - {"going", "forecast", "expect", "now", "expensive"}:
         return False
@@ -196,9 +202,13 @@ def asks_equipment_cost(text: str) -> bool:
 
 
 def counts_records(text: str) -> bool:
-    return bool(re.search(
-        r"\b(?:how many|number of|count) (?:of )?(?:(?:the|our|2025|prior|previous|all) )*"
-        r"(?:jobs?|tasks?|activities|rows?|records?|them|those|these|overruns?)\b", text))
+    """Read the unit after the count, before any cost or hours predicate."""
+    qty = re.search(r"\b(?:how many|number of|count)\s+", text)
+    if not qty:
+        return False
+    unit = re.search(r"\b(?:jobs?|tasks?|activities|rows?|records?|items?|them|those|these|overruns?|"
+                     r"hours?|hrs?|costs?|dollars?|causes?|tags?|assets?|classes|kinds?|types?)\b", text[qty.end():])
+    return bool(unit and re.fullmatch(r"jobs?|tasks?|activities|rows?|records?|items?|them|those|these|overruns?", unit[0]))
 
 
 def extreme(text: str, rank: bool) -> str:

@@ -165,24 +165,6 @@ def decisions(e: Evidence, out: Result):
     out.follow = ["Compare all scope options", "Give me the shift huddle"]
 
 
-def omissions(e, out: Result):
-    e.has_scope()
-    case = e.comparison["cases"][e.q.scenario]
-    removed = set(case["removed_ids"])
-    repairs = [r for r in e.comparison["repairs"] if not r["closed"] and r["request_id"] in removed]
-    mandatory = [r["request_id"] for r in e.active if r["mandatory"] and r["request_id"] in removed]
-    out.fact(f"{OPTIONS[e.q.scenario]} removes {len(removed)} requests from the original option. "
-             f"{len(mandatory)} are mandatory. {len(repairs)} cover open temporary repairs.", _scope_source(e))
-    for r in e.comparison["repairs"]:
-        if r["repair_id"] not in case["outside_repairs"]:
-            continue
-        why = ("The option removes" if r["request_id"] in removed else "The original option already omitted")
-        out.fact(f"Review {r['repair_id']} with the board. {why} {r['request_id']}.",
-                 r["source_document"], document=r["source_document"], pages=[r["page"]])
-    out.warn("These are scope options. A cut cannot close a repair.")
-    _scope_warning(e, out)
-
-
 def history_limit(e, out: Result):
     data = e.dataset("history")
     if not data.rows:

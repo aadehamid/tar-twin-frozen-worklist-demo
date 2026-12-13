@@ -112,8 +112,11 @@ def _plan(q, last, local, choice, cfg, tag):
 
 def _tool(e, out, key, tag, shift, last):
     previous_tool = last.plan.reads[0].source if last.plan and len(last.plan.reads) == 1 else None
-    same_activity = key in {"delay", "roster", "path"} and last.activity()
-    prev = last.assumptions if same_activity or previous_tool == key else {}
+    prev = last.assumptions if previous_tool == key else {}
+    if key in {"delay", "roster", "path"} and (subject := last.activity()):
+        # Only a change to the amount replays the original intervention.
+        # All readers of a record use the same inspected activity.
+        prev = last.assumptions if key == "delay" and trials.delay_correction(e.q.question) else {"activity": subject}
     if key == "unsupported" and re.search(r"\bpermits?\b", e.q.question, re.I):
         if re.search(r"\b(?:jobs?|work requests?|wr-5a-\d+)\b", e.q.question, re.I):
             out.warn("The issued links connect permits to activities. They do not identify individual work requests.")
@@ -130,8 +133,9 @@ def _tool(e, out, key, tag, shift, last):
                       "What are the total shortfall hours for trades over capacity?"]
     elif key == "unsupported":
         out.warn("I could not verify this from the issued records. Name a measure, job, area or scenario.")
-    elif key == "compare":
-        trials.compare(e, out, last.assumptions if previous_tool in {"compare", "reprice"} else None)
+    elif key in {"compare", "omissions"}:
+        prior = last.assumptions if previous_tool in {"compare", "reprice", "omissions"} else None
+        trials.compare(e, out, prior, cuts=key == "omissions")
     elif key == "timing":
         network.timing(e, out, shift, last.assumptions if last.activity() else {}, tag)
     elif key == "asset":
@@ -160,7 +164,7 @@ def _tool(e, out, key, tag, shift, last):
                 out.fact(fact["text"], fact["source"], **{k: fact[k] for k in ("document", "sheet", "pages") if k in fact})
     else:
         {"reprice": trials.reprice, "decisions": briefs.decisions,
-         "omissions": briefs.omissions, "resources": network.resources, "safety_review": briefs.handback,
+         "resources": network.resources, "safety_review": briefs.handback,
          "history_limit": briefs.history_limit,
          "freeze": briefs.freeze, "discovery": briefs.discovery}[key](e, out)
 

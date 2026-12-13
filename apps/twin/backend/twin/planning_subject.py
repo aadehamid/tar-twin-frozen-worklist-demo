@@ -19,6 +19,12 @@ def activity_argument(text: str) -> re.Match | None:
     """Only a schedule verb or noun can make a pronoun the activity in this clause."""
     for ref in _ARGUMENT.finditer(text):
         if ref[0] not in {"it", "its"}:
+            # A relative description can be arbitrarily long. The
+            # numbered shift selects the population, unless “that”,
+            # “this” or “same” explicitly refers to one activity.
+            if (ref[0].startswith("the ") and "same" not in ref[0]
+                    and re.search(r"\bshift\s*#?\s*\d+\b", text[ref.end():])):
+                continue
             return ref
         if (re.search(r"\b(?:for|to|of|on|cover(?:s|ing)?|delay|postpone|push back|move|after|before) $",
                       text[:ref.start()])
@@ -41,20 +47,22 @@ _ALIASES = {label.lower(): key for key, label in OPTIONS.items()} | {
     "hold": "hold", "refill": "refill", "protect": "protect", "mandatory": "mandatory",
     "selected": "selected", "current": "selected", "this": "this", "that": "that",
 }
-_CASE = re.compile(r"\b(?:the )?(" + "|".join(_ALIASES) + r")(?: (?:scope )?(?:option|plan|scenario)| scope)?\b")
+_CASE = re.compile(r"\b(?:the )?(" + "|".join(_ALIASES) + r")(?: (?:scope )?(?:option|plan|scenario|trial|list)| scope)?\b")
 _RELATION = r"(?:over|under|above|below|within|on) (?:the |our |its )?budget"
 _QUESTION = re.compile(
     rf"(?:(?:how (?:much|far) )?{_RELATION} (?:is|was) @|"
     rf"(?:is|was) @ {_RELATION}(?: and (?:if so )?by how much)?|"
     rf"(?:how (?:much|far) )?(?:are we {_RELATION}|{_RELATION} are we) (?:for|with|in|on) @|"
     r"(?:how much|what) (?:does|did|would) @ cost|how much is @|"
-    r"(?:does|did|would) @ exceed (?:the |our |its )?budget|"
+    r"(?:does|did|would|will) @ exceed (?:the |our |its )?budget(?: and (?:if so )?by how much)?|"
+    r"how much (?:of )?(?:the |its )?budget (?:does|did|will) @ have left|"
     r"what (?:is|was) (?:the )?(?:total )?(?:estimate|estimated cost|cost|price|budget headroom) (?:for|of) @|"
     r"how much (?:budget|headroom) (?:is left|remains|is available) (?:for|with|in) @)")
 
 
 _UNNAMED = re.compile(
-    rf"(?:how much budget (?:is left|remains|is available)|how (?:much|far) {_RELATION} are we|are we {_RELATION})[.?!]*",
+    rf"(?:how much (?:of )?(?:the |our )?budget (?:is left|remains|is available)|"
+    rf"how (?:much|far) {_RELATION} are we|are we {_RELATION})[.?!]*",
     re.I)
 
 
@@ -71,13 +79,20 @@ _OMITTED = re.compile(
 
 
 def _clean(text: str) -> str:
-    return " ".join(text.lower().split()).rstrip(".?!").replace("mandatory-only", "mandatory only")
+    text = " ".join(text.lower().split()).rstrip(".?!").replace("mandatory-only", "mandatory only")
+    return re.sub(r",(?= (?:and|if so|by how much)\b)", "", text)
 
 
 def scope_repair_case(text: str) -> str | None:
     """Omissions from an option include open repairs missing from Original itself."""
     text = _clean(text)
-    if re.fullmatch(rf"{_REPAIRS} (?:are |were )?(?:omitted|excluded|left out|uncovered)", text):
+    text = re.sub(r"\bout of (?:the )?scope\b", "outside the scope", text)
+    # With no case name, the most recently priced list is the scope.
+    # Keep explicit “selected” and “current” references on the panel.
+    subject = re.sub(r"\b(?:the )?(?:scope|plan|option|scenario|list)$", "@", text)
+    if _OMITTED.fullmatch(subject):
+        return "this"
+    if _OMITTED.fullmatch(text + " @"):
         return "this"
     if _OMITTED.fullmatch(re.sub(r"\bit\b", "@", text)):
         return "that"
@@ -92,7 +107,7 @@ def targeted_repairs(text: str) -> bool:
     text = _clean(text)
     return bool(re.search(r"\brepairs?\b", text) and (
         scope_repair_case(text) or re.search(
-            r"\b(?:option|scenario|plan|keep review items|leave space open|refill to budget|mandatory only|"
+            r"\b(?:option|scenario|plan|scope(?! options\b)|keep review items|leave space open|refill to budget|mandatory only|"
             r"omits?|omitted|uncovered|missing from|left out|leave out)\b", text)))
 
 
@@ -102,7 +117,10 @@ def actual_spend(text: str) -> bool:
     if (re.search(r"\b(?:time|longest|hours?|minutes?|days?|shifts?)\b", text)
             and not re.search(r"\b(?:costs?|dollars?|money|budget|option|scenario|plan|how much)\b|\$", text)):
         return False
-    if re.search(r"\b(?:spend(?:ing)?|spent|expenditures?|expenses?|paid|pay|payments?|invoices?|incurred)\b", text):
+    if re.search(r"\b(?:cash out(?:lay|flow)s?|outlays?|bills?|billed|billing|invoic(?:es?|ed|ing)|"
+                 r"disburs(?:e[ds]?|ements?)|paid|payments?|incurred)\b", text):
+        return True
+    if re.search(r"\b(?:spend(?:ing)?|spent|expenditures?|expenses?|pay)\b", text):
         return not re.search(r"(?:\$|\d\s*m(?:illion)?\b)", text) or bool(
             re.search(r"\b(?:did|actual|spent|paid|incurred|option|scenario|plan)\b", text))
     return bool(re.search(r"\bactual(?:s|ly)?\b", text) and re.search(
@@ -112,7 +130,10 @@ def actual_spend(text: str) -> bool:
 def prior_price(text: str) -> bool:
     """An elliptical price question needs a single previously priced case."""
     text = _clean(text)
-    if re.fullmatch(r"what (?:is|was|would be) its (?:total )?(?:estimated )?(?:cost|estimate|budget headroom)", text):
+    if re.fullmatch(r"(?:what (?:is|was|would be) its (?:total )?(?:estimated )?(?:cost|estimate|budget headroom)|"
+                    r"how much (?:of )?its budget (?:is left|remains|is available)|"
+                    r"what is (?:our |the )?budget headroom|"
+                    r"how much (?:budget )?headroom (?:is left|remains|is available))", text):
         return True
     return bool(_QUESTION.fullmatch(re.sub(r"\b(?:it|that|this)\b", "@", text)))
 
@@ -146,7 +167,12 @@ def unresolved_cost(text: str) -> bool:
     # the cost of the open list from the value brief.
     scope = words & {"option", "options", "scenario", "scenarios", "plan", "plans", "scope"}
     price = words & {"cost", "costs", "estimate", "price", "budget", "much", "cheaper", "expensive", "costlier"}
-    return bool(scope and price or prior_price(text)
+    # Once a case or earlier price is requested, the generic value
+    # brief cannot answer it. Only the full price or trial reader can.
+    named = bool(words & {"option", "scenario"} or re.search(
+        r"\b(?:keep review items|leave space open|mandatory[- ]only|original (?:scope|plan))\b", text, re.I))
+    pointed = bool(words & {"it", "its", "that"} and words & {"budget", "price", "headroom"})
+    return bool(named or pointed or scope and price or prior_price(text)
                 or (words & {"did", "actual", "spent", "spend"} and "2028" in words
                     and words & {"cost", "spend", "spent"}))
 

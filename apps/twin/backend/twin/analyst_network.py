@@ -34,8 +34,17 @@ def _activity(text, prior):
 
 def delay_premise(text):
     """Name the affected activity from the cause, separately from its consequences."""
-    premise = re.split(r"\b(?:if|suppose|assume|assuming)\b", text, maxsplit=1)[-1]
-    premise = re.split(r",?\s+(?:what|which|would|will|how|does|can)\b", premise, maxsplit=1)[0]
+    # A conditional before the start change introduces its premise.
+    # After a delay amount it introduces a consequence (“check if ...”).
+    # Keep the original text for negation and multiple-change checks.
+    parts = re.split(r"\b(?:if|suppose|assume|assuming)\b", text, maxsplit=1)
+    offset = re.search(r"\b(?:\d+|\w+) (?:shifts?|hours?|days?)\b", parts[0])
+    if offset and re.search(r"\b(?:delay\w*|slip\w*|postpone\w*|push back|starts?)\b", parts[0][:offset.start()]):
+        premise = re.split(r",?\s+(?:and |then |and then )?(?:check|see|tell me|show me|find out|verify|"
+                           r"determine|assess|confirm|report|evaluate)\b", text, maxsplit=1)[0]
+    else:
+        premise = parts[-1]
+    premise = re.split(r",?\s+(?:(?:and|then) )?(?:what|which|would|will|how|does|can)\b", premise, maxsplit=1)[0]
     # Remove only a polite introduction. Keep qualifications, negations
     # and additional actions for the single-change check.
     return re.sub(r"^(?:(?:please|let['’]s|let us)[, ]+)+", "", premise.strip(" ,.!?"))
@@ -134,11 +143,14 @@ def _link_subjects(text, key, tag):
 
 
 _DATE_SUBJECT = rf"(?:(?:the )?(?:(?:task|activity|job) )?act-5a-\d+|it|{ACTIVITY_NOUN})"
+SHIFT_COUNT = re.compile(r"\b(?:count|how many|number of) (?:the )?(?:(?:scheduled|working) )?shifts?\b")
 SCHEDULED_ACTIVITY = re.compile(
-    rf"(?:(?:when|(?:on )?(?:which|what) shifts?) (?:does|will|is) ({_DATE_SUBJECT}) "
+    rf"(?:(?:when|(?:on )?(?:which|what) shifts?|how many (?:working )?shifts?) (?:does|will|is) ({_DATE_SUBJECT}) "
     r"(?:scheduled(?: (?:on|for|during))?|(?:scheduled to )?"
     r"(?:start|finish|end|begin|work(?:ing)?|run(?:ning)?)(?: (?:on|during|in))?)|"
-    rf"(?:what|which) are the (?:working |scheduled )?shifts for ({_DATE_SUBJECT}))[.?!]*", re.I)
+    rf"how many (?:working )?shifts does ({_DATE_SUBJECT}) have|"
+    r"(?:(?:what|which) are the|count(?: the)?|(?:what is )?(?:the )?number of|how many) "
+    rf"(?:(?:working|scheduled) )?shifts (?:are )?(?:scheduled )?(?:on|for|worked by) ({_DATE_SUBJECT}))[.?!]*", re.I)
 
 
 FLOAT_OPTIONS = re.compile(
@@ -511,7 +523,7 @@ def timing(e, out, shift, previous, tag):
     text = e.q.question.lower()
     ref = schedule["baseline_id"]
     if dated := SCHEDULED_ACTIVITY.fullmatch(text):
-        named = re.search(r"\bact-5a-\d+\b", dated[1] or dated[2])
+        named = re.search(r"\bact-5a-\d+\b", next(subject for subject in dated.groups() if subject))
         if not named and previous.get("delay_hours"):
             raise EvidenceUnavailable("Ask for the trial finish or give the activity ID for its issued dates.")
         key = named[0].upper() if named else previous.get("activity")
@@ -524,7 +536,9 @@ def timing(e, out, shift, previous, tag):
         slip = task["slip_shifts"]
         change = ("unchanged" if not slip else
                   f"{abs(slip)} shift{'s' if abs(slip) != 1 else ''} {'later' if slip > 0 else 'earlier'}")
-        out.fact(f"{key} is scheduled to start on shift {first} and finish on shift {last}. "
+        count = len(shifts)
+        workload = f"{count} working shift{'s' if count != 1 else ''}. " if SHIFT_COUNT.search(text) else ""
+        out.fact(f"{key} is scheduled to start on shift {first} and finish on shift {last}. {workload}"
                  f"Compared with baseline shift {base_end}, the finish is {change}.", ref)
         out.table("Issued activity dates",
                   ["Activity", "Baseline shifts", "Current shifts", "Finish change (shifts)",

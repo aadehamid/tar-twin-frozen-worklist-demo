@@ -110,19 +110,38 @@ def _omitted_repairs(e, out, label, outside, removed):
     _scope_warning(e, out)
 
 
-def compare(e: Evidence, out: Result, previous: dict | None):
+def _cuts(e, out: Result, label, outside, removed):
+    """Cuts use Original as the reference. Open obligations can predate it."""
+    repairs = [r for r in e.comparison["repairs"] if not r["closed"] and r["request_id"] in removed]
+    mandatory = [r["request_id"] for r in e.active if r["mandatory"] and r["request_id"] in removed]
+    out.fact(f"{label} removes {len(removed)} requests from the original option. "
+             f"{len(mandatory)} are mandatory. {len(repairs)} cover open temporary repairs.", _scope_source(e))
+    for r in e.comparison["repairs"]:
+        if r["repair_id"] not in outside:
+            continue
+        why = ("The option removes" if r["request_id"] in removed else "The original option already omitted")
+        out.fact(f"Review {r['repair_id']} with the board. {why} {r['request_id']}.",
+                 r["source_document"], document=r["source_document"], pages=[r["page"]])
+    out.warn("These are scope options. A cut cannot close a repair.")
+    _scope_warning(e, out)
+
+
+def compare(e: Evidence, out: Result, previous: dict | None, *, cuts=False):
     e.has_scope()
     doc = e.comparison
     repairs = scope_repair_case(e.q.question)
-    requested = repairs or scope_cost_case(e.q.question)
+    report = _cuts if cuts else _omitted_repairs if repairs else None
+    requested = "this" if cuts else repairs or scope_cost_case(e.q.question)
     if not requested and prior_price(e.q.question):
         requested = "that"
     if requested:
         if requested in {"this", "that"} or implicit_budget(e.q.question):
             prior = previous or {}
             if trial := prior.get("scope_trial"):
-                reprice(e, out, trial, repairs_only=bool(repairs))
+                reprice(e, out, trial, report=report)
                 return
+            if re.search(r"\btrial\b", e.q.question, re.I):
+                raise EvidenceUnavailable("State the budget or request to test first.")
             if prior.get("scope_option"):
                 requested = prior["scope_option"]
             elif requested == "that" or previous is not None:
@@ -132,8 +151,8 @@ def compare(e: Evidence, out: Result, previous: dict | None):
         key = e.q.scenario if requested == "selected" else requested
         case = doc["cases"][key]
         out.assumptions = {"scope_option": key}
-        if repairs:
-            _omitted_repairs(e, out, OPTIONS[key], case["outside_repairs"], case["removed_ids"])
+        if report:
+            report(e, out, OPTIONS[key], case["outside_repairs"], case["removed_ids"])
             return
         source = _scope_source(e)
         out.fact(budget_statement(key, doc), source)
@@ -206,7 +225,7 @@ class ScopeTrial:
     removed: tuple[str, ...]
 
 
-def reprice(e: Evidence, out: Result, trial: ScopeTrial | None = None, *, repairs_only=False):
+def reprice(e: Evidence, out: Result, trial: ScopeTrial | None = None, *, report=None):
     e.has_scope()
     doc = e.comparison
     question = normalized(e.q.question)
@@ -240,11 +259,11 @@ def reprice(e: Evidence, out: Result, trial: ScopeTrial | None = None, *, repair
     evaluate = prepare_cut_line(scope_items=e.active, clusters_payload=e.groups, budget_usd=budget)
     case = evaluate(keep, set(active) - keep if keep is not None else set(), compact=True)
     out.assumptions = {"scope_trial": ScopeTrial(budget, ids)}
-    if repairs_only:
+    if report:
         outside = [r["repair_id"] for r in doc["repairs"] if not r["closed"] and r["request_id"] not in case["above_ids"]]
         removed = set(original["included_ids"]) - set(case["above_ids"])
         label = f"Remove {', '.join(ids)}" if ids else f"{_price(budget)} trial"
-        _omitted_repairs(e, out, label, outside, removed)
+        report(e, out, label, outside, removed)
         return
     source = _scope_source(e)
     floor = doc["cases"]["mandatory"]["cost_usd"]
@@ -449,6 +468,10 @@ def changes_finish(text):
             and re.search(r"\b(?:late[rs]?|behind|slip\w*|delay\w*|move\w*|push\w*|extended|extra|more|longer)\b", text)
             and re.search(r"\b(?:if|suppose|assume|act-5a-\d+|\d+ (?:shifts?|days?|hours?) (?:late|later|longer)|"
                           r"\d+ (?:extra|more|additional) (?:shifts?|days?|hours?))\b", text))
+
+
+def delay_correction(text: str) -> bool:
+    return bool(_DELAY_CORRECTION.fullmatch(normalized(text)))
 
 
 def _start_premise(text, task, previous):

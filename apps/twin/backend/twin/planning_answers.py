@@ -147,16 +147,20 @@ _SHORT_HOUR = re.compile(
 def _requests_time(text: str) -> bool:
     if _CLOCK.search(text) or _RELATIVE.search(text):
         return True
-    # A pack blocker is a point-in-time brief. A duration in that
-    # question has no quantity field. A supplier trial has one.
-    if (re.search(r"\b(?:PACKS?|HUDDLE|BRIEF)\b", text)
-            and re.search(r"\b(?:BLOCK\w*|HOLD UP|READY|READINESS)\b", text)
-            and not re.search(r"\b(?:IF|SUPPOSE|ASSUME)\b.*\b(?:ARRIV\w*|START\w*)\b", text)
-            and (re.search(rf"(?<![\w./]){_DURATION}", text)
-                 or re.search(r"\b(?:SECONDS?|SECS?|MINUTES?|MINS?|HOURS?|HRS?|DAYS?|WEEKS?|MONTHS?|"
-                              r"SHIFTS|ROTATIONS?|SOON|FUTURE|LATER|EARLIER|(?:AFTER|BEFORE|SINCE|PAST|BEYOND) "
-                              r"(?:THE )?(?:CUT[ -]?OFF|ISSUE|SHIFT))\b|(?<![$\w])\d+(?:H(?:RS?)?|M(?:INS?)?)\b", text))):
-        return True
+    # A dated brief has a selected observation, no within-shift
+    # resolution and no delay assumption. Remove only an exact shift
+    # selection here. Its number is checked against the panel separately.
+    if (re.search(r"\b(?:PACKS?|PACKAGES?|HUDDLE|BRIEF)\b", text)
+            and re.search(r"\b(?:BLOCK\w*|HOLD UP|READY|READINESS)\b", text)):
+        if re.search(r"\b(?:BY|UNTIL|THROUGH|(?:START|END|BEGINNING|MIDDLE|CLOSE) OF) (?:THE )?SHIFT\b", text):
+            return True
+        rest = re.sub(r"\bSHIFT\s*#?\s*\d+\b", "", text)
+        delivery = re.search(r"\bARRIV\w* \w+ DAYS? (?:LATE|LATER)\b", rest)
+        if (re.search(r"\b(?:SHIFT|SHIFTS|ROTATIONS?|CUT[ -]?OFF|SOON|FUTURE|BEFORE|AFTER|SINCE|BEYOND)\b", rest)
+                or not delivery and (re.search(rf"(?<![\w./]){_DURATION}", rest)
+                    or re.search(r"\b(?:SECONDS?|SECS?|MINUTES?|MINS?|HOURS?|HRS?|DAYS?|WEEKS?|MONTHS?|"
+                                 r"LATER|EARLIER|IF|SUPPOSE|ASSUME)\b|(?<![$\w])\d+(?:H(?:RS?)?|M(?:INS?)?)\b", rest))):
+            return True
     # An explicit start or supplier arrival can supply a trial offset.
     for offset in _FROM_NOW.finditer(text):
         if offset[1] != "LATER" or not re.search(r"\b(?:ARRIV\w*|START\w*|MOV\w*)\s+$", text[:offset.start()]):
