@@ -464,3 +464,47 @@ def test_the_activity_moving_a_bundle_is_distinct_from_the_delivery(site, title,
         for text in (f"Delay the {title} by {delay}", f"If {title} starts {delay} late, does it move handback?"):
             answer = ask(site, text, turn=earlier)
             assert evidence(answer) == evidence(baseline), said(answer)[:192]
+
+
+@pytest.mark.parametrize("question,topic,focus", [
+    ("For the current shift, is this work pack blocked?", "pack", "method_ACT-5A-140"),
+    ("Which standards apply to this work pack?", "pack", "standards"),
+    ("Which procedure applies to this work pack?", "pack", "procedure"),
+    ("Is the spare ready?", "materials", "spare_REFA-U5A-MAT-002"),
+])
+@pytest.mark.parametrize("turn", [None, ""])
+def test_a_reader_cannot_move_an_unconfirmed_request_link_out_of_view(online, question, topic, focus, turn):
+    client, _, model = online
+    model["topic"] = topic
+    model["proposal"] = ["lesson", "drawing", "spare_REFA-U5A-MAT-002"]
+    required = {"method_ACT-5A-140", "spare_REFA-U5A-MAT-002", "revision", focus}
+    for live in (False, True):
+        answer = ask(client, question, **PACK, shift=25, turn=turn, use_live_ai=live)
+        assert answer["topic"] == topic and answer["explanation"] == ("live" if live else "local")
+        visible = {row["key"]: row for row in answer["facts"][:answer["visible"]]}
+        assert set(visible) == required
+        assert "must confirm the link to WR-5A-0147" in visible["revision"]["text"]
+        assert "WP-5A-E5101B-REV1" in visible["revision"]["text"]
+        assert len(answer["facts"]) == 7
+
+
+def test_confirmation_clears_only_the_link_warning_and_keeps_revision_checks(site, monkeypatch):
+    store = site.app.state.job_pack_registry
+    scope = site.app.state.sync_engine.list_scope_items("EX-DEMO")
+    packs = store.list_packages(scope_items=scope)["packages"]
+    pack = next(p for p in packs if p["equipment_tag"] == PACK["tag"])
+    monkeypatch.setattr(store, "preview_package", lambda tag, **kw: pack)
+    basis, current = pack["planning_basis"], pack["current_revision"]
+    basis["request_status"] = "confirmed"
+    original = current["revision_id"]
+    for stale, approved, revision, warning in (
+        (False, True, original, False), (True, True, original, True),
+        (False, False, original, True), (False, True, "DIFFERENT", True),
+    ):
+        current.update(stale=stale, revision_id=revision)
+        basis["approval_applies_to_current_revision"] = approved
+        answer = ask(site, "Which standards apply to this work pack?", **PACK, turn=None)
+        visible = {row["key"] for row in answer["facts"][:answer["visible"]]}
+        assert "standards" in visible and ("revision" in visible) == warning
+        assert "Confirmed link to WR-5A-0147" in said(answer)
+        assert ("Reconcile the current revision" in answer["limit"]) == warning

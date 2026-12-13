@@ -238,16 +238,19 @@ def pack_brief(q: PlanningQuestion, pack: dict | None, schedule: dict, topic: st
         return Brief("Different request selected. Choose the request linked to this equipment order.")
 
     brief = Brief(PACK_LIMIT)
-    if rev["stale"] or not basis["approval_applies_to_current_revision"]:
+    confirm_link = basis["request_status"] == "confirmation_required"
+    same_revision = rev["revision_id"] == order["revision_id"]
+    review_revision = rev["stale"] or not same_revision or not basis["approval_applies_to_current_revision"]
+    if review_revision:
         brief.limit = "Reconcile the current revision. The issued order is for reference only. No work release."
     _inspection(brief, basis, schedule, q.tag)
     _materials(brief, basis)
     who = ", ".join(order["request_ids"])
-    link = (f"A planner must confirm the link to {who}." if basis["request_status"] == "confirmation_required"
+    link = (f"A planner must confirm the link to {who}." if confirm_link
             else f"Confirmed link to {who}.")
-    check = (f"The order cites this revision, {rev['revision_id']}." if rev["revision_id"] == order["revision_id"]
+    check = (f"The order cites this revision, {rev['revision_id']}." if same_revision
              else f"Compare {rev['revision_id']} with the order for {order['revision_id']}.")
-    brief.add("revision", f"{link} {check}", _ref(order))
+    brief.add("revision", f"{link} {check}", _ref(order), required=confirm_link or review_revision)
     drawing = order["drawing"]
     sheets = {pack["sheet"], *(x["sheet"] for x in rev["redlines"])}
     match = sheets == {drawing["sheet"]}
