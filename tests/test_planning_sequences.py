@@ -156,3 +156,56 @@ def test_a_crew_breakdown_identifies_the_group(question, edit, field):
     reply = question(edit, previous)
     control = question(f"How many people work on shift 26 by {field}?")
     assert control["tables"] == reply["tables"] and len(reply["tables"][0]["rows"]) > 1
+
+
+@pytest.mark.parametrize("measure,amount", [("cost", "$1,246,320"), ("hours", "4,896")])
+@pytest.mark.parametrize("prompt,position", [
+    ("Of those jobs, what is the total {measure} and how many are mandatory?", 0),
+    ("What is the total {measure} of those jobs and how many are mandatory?", 0),
+    ("What is their total {measure} and how many are mandatory?", 0),
+    ("Show their total {measure} and how many are mandatory?", 0),
+    ("Of those jobs, how many are mandatory and what is the total {measure}?", 1),
+    ("How many of those jobs are mandatory and what is the total {measure}?", 1),
+])
+def test_a_total_and_a_count_measure_the_same_ranked_set(question, site, prompt, position, measure, amount):
+    from twin.planning_subject import nested_rank_limit
+
+    first = question("Show the top 3 jobs by cost")
+    rows = sorted(jobs(site), key=lambda r: (-r["estimate_cost_usd"], r["request_id"]))[:3]
+    text = prompt.format(measure=measure)
+    assert not nested_rank_limit(text)
+    answer = question(text, first)
+    assert len(answer["tables"]) == 2
+    aggregate, count = answer["tables"][position], answer["tables"][1 - position]
+    assert set(aggregate["records"]) == {r["request_id"] for r in rows}
+    assert aggregate["rows"][0][-1] == amount
+    assert set(count["records"]) == {r["request_id"] for r in rows if r["mandatory"]}
+    assert count["rows"][0][-1] == "2"
+
+
+@pytest.mark.parametrize("kind", ["trades", "crafts", "areas", "zones"])
+@pytest.mark.parametrize("scope", ["", " in 510-B"])
+def test_both_cannot_mean_every_assignment(question, site, kind, scope):
+    schedule = site.app.state.schedule_client.get_schedule_and_simops()
+    roster = assignments(schedule, 26)
+    assert len({c["trade"] for _, c in roster}) == 5
+    assert len({a["area"] for a in schedule["activities"] if 26 in a["scheduled_shifts"]}) == 6
+    initial = question(f"How many pipefitters work{scope} on shift 26?")
+    response = question(f"What about both {kind}?", initial)
+    withheld(response)
+    assert "two" in response["limit"].lower()
+
+
+@pytest.mark.parametrize("subject", ["mandatory jobs", "optional jobs", "jobs in 510-B", "jobs over 500 hours"])
+def test_an_extra_filter_on_a_total_cannot_change_the_population_silently(question, subject):
+    previous = question("Show the top 3 jobs by cost")
+    result = question(f"What is the total cost of those {subject} and how many are mandatory?", previous)
+    withheld(result)
+
+
+def test_an_unresolved_pair_is_never_sent_to_a_model(online):
+    client, calls, _ = online
+    prior = ask(client, "How many pipefitters work on shift 26?", **PACK)
+    for subject in ("areas", "trades", "of the crafts"):
+        withheld(ask(client, f"What about both {subject}?", turn=prior["turn"], use_live_ai=True, **PACK))
+    assert not calls

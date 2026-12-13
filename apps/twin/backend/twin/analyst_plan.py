@@ -1618,7 +1618,7 @@ def _allocated_hours(text):
 # A request for all crafts or all areas clears only the named
 # dimension. The shift and the requested measure remain independent.
 _CREW_SCOPE = re.compile(
-    r"\b(?:(?:across|among|for|from|of|in) )?(?:(?:all|both) (?:of )?(?:the )?|every )"
+    r"\b(?:(?:across|among|for|from|of|in) )?(?:all (?:of )?(?:the )?|every )"
     r"(?:(?P<trade>trades?|crafts?)|(?P<area>areas?|zones?))\b(?: combined)?")
 
 
@@ -1875,8 +1875,15 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
         plan = propose_local(q.model_copy(update={"question": prompt}), context, tag)
         if not plan or len(combined) + len(plan.reads) > 5:
             raise InvalidRead
-        if prior and (len(plan.reads) != 1 or plan.subject.source != source or plan.subject.link):
-            raise InvalidRead
+        if prior:
+            read = plan.subject
+            if len(plan.reads) != 1 or read.source != source or read.link:
+                raise InvalidRead
+            # A total and a count can both refer to the displayed
+            # records. If a total introduced its own filter, another
+            # command could refer to either set. Ask for separate reads.
+            if read.op in {"sum", "avg"} and set(read.where) != set(last.plan.subject.where):
+                raise InvalidRead
         if not prior and not _follow_up(prompt)[0] and plan.subject.source == "work":
             _resolve_default(plan.subject, shared, part if combined else "", q)
             if inherited:

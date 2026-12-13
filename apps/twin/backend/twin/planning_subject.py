@@ -145,7 +145,10 @@ def nested_rank_limit(text: str) -> str:
         # lists. Two sibling counts, in contrast, share a single input.
         # When the initial list is named here, a later derived selection
         # can be resolved in order by the planner.
-        subset = reference.search(first) and not re.search(r"\b(?:how many|count)\b", first)
+        # A total or count alone creates no new list. The planner
+        # checks the actual predicates before accepting a mixed pair.
+        aggregate = re.search(r"\b(?:how many|how much|count|total|sum|average|mean)\b", first)
+        subset = not aggregate and reference.search(first)
         if not subset and not (reference.search(left) and reference.search(pair)):
             continue
         if "then" not in boundary[0] and (
@@ -369,6 +372,10 @@ _ARGUMENT = re.compile(rf"\b(?:{ACTIVITY_NOUN}|it|its)\b")
 def shift_task_limit(text: str, *, prior_crew=False) -> str:
     """A named shift alone cannot identify the task or crew within it."""
     words = text.lower()
+    if (prior_crew or SHIFT_POINT.search(words)) and re.search(
+            r"\bboth\s+(?:of\s+)?(?:the\s+)?(?:trades?|crafts?|areas?|zones?)\b", words):
+        return ("Which two do you mean? Ask about one named trade or area at a time, "
+                "or say “all trades” or “all areas” for the full selection.")
     if ((prior_crew or SHIFT_POINT.search(words)) and not re.search(r"\bact-5a-\d+\b", words)
             and re.search(r"\b(?:hours?|hrs?|people|workers?|persons?|staff|headcount|how many)\b", words)
             and re.search(r"\b(?:this|that|the|a|an|same|selected) (?:same |selected )?(?:task|activity|crew)\b"
