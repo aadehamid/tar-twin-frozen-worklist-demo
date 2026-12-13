@@ -1,6 +1,7 @@
 """One question reads one exercise, one dated PPC projection per domain and the existing plant graph."""
 from __future__ import annotations
 
+import re
 from functools import cached_property
 
 from twin.analyst_query import Dataset, InvalidRead
@@ -29,7 +30,7 @@ FIELDS = {
     "repairs": "id request tag condition closed",
     "orders": "id tag item status kitting long_lead weeks slack_days late promise feasibility",
     "history": "id tag kind bucket cause failure planned_hours actual_hours variance_hours balance_hours planned_cost actual_cost variance_cost balance_cost",
-    "signals": "id tag instrument metric units value status excursion_hours tier",
+    "signals": "id tag instrument metric units value status excursion_hours tier limits",
     "risk": "id tag kind failure status excursion_hours probability",
     "activities": "id activity tag area name trade critical hours people shift rotation start finish slip float_hours",
     "permits": "id activity tag area kind status issuer shift start finish",
@@ -46,6 +47,15 @@ FIELDS = {
 
 def _rows(title, source, rows, display, note, numeric="", multiple=""):
     return Dataset(title, source, rows, tuple(display.split()), note, tuple(numeric.split()), tuple(multiple.split()))
+
+
+def _signal_limits(stream):
+    """Use the released thresholds with the instrument's own unit."""
+    limits = stream.get("limits") or {}
+    keys = ("informational", "standard", "critical")
+    if any(limits.get(key) is None for key in keys):
+        return None
+    return ", ".join(f"{key} {limits[key]:g}" for key in keys).capitalize()
 
 
 def _window(row, start, end):
@@ -304,9 +314,11 @@ class Evidence:
         if source == "signals":
             rows = [dict(id=r["stream_id"], tag=r["equipment_tag"], instrument=r["instrument_tag"], metric=r["metric_name"],
                          units=r["unit"], value=r["latest_value_as_of"], status=r["latest_iow_status_as_of"],
-                         excursion_hours=r["cumulative_excursion_hours_as_of"], tier=r["iow_tier"]) for r in self.ot["streams"]]
-            return _rows("Operating signals", "PPC historian · IOW", rows, "instrument value units status", REVIEW_NOTE,
-                         "excursion_hours")
+                         excursion_hours=r["cumulative_excursion_hours_as_of"], tier=r["iow_tier"],
+                         limits=_signal_limits(r)) for r in self.ot["streams"]]
+            thresholds = re.search(r"\b(?:operating|iow) limits?\b", self.q.question, re.I)
+            display = "instrument tag limits units" if thresholds else "instrument value units status"
+            return _rows("Operating signals", "PPC historian · IOW", rows, display, REVIEW_NOTE, "excursion_hours")
         if source == "risk":
             rows = [dict(id=r["equipment_tag"], tag=r["equipment_tag"], kind=r["equipment_class"],
                          failure=r["iso14224_failure_mode"], status=r["iow_status_as_of"],

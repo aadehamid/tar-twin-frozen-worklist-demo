@@ -24,7 +24,8 @@ from twin.observable import EvidenceUnavailable
 from twin.planning_evidence import pack_brief, scope_brief
 from twin.planning_materials import ORDERS, order_reference
 from twin.planning_subject import (
-    CURRENT_RECORD, SELECTED_TAG, TABLE_LIMIT, asset_mismatch, outside_unit, roster_subject, table_reference,
+    CURRENT_RECORD, SELECTED_REQUEST, SELECTED_TAG, asset_mismatch, outside_unit, pointer_limit, request_lookup,
+    roster_subject,
 )
 from twin.synthetic_input import require_synthetic_input
 
@@ -285,6 +286,10 @@ def _field_status(question):
 
 def _reference(q, last: Context):
     """Resolve references locally, while keeping the panel selection as the conversation key."""
+    if request_lookup(q.question):
+        if not re.fullmatch(r"WR-5A-\d+", q.request_id or "") or last.plan and "this " in q.question.lower():
+            return q, "Name the work request or select one and ask about the displayed request."
+        return q.model_copy(update={"question": SELECTED_REQUEST.sub(q.request_id, q.question)}), ""
     if re.search(r"\bthat shift\b", q.question, re.I):
         if last.shift is None or re.search(r"\b(?:this shift|shift\s*#?\s*\d+)\b", q.question, re.I):
             return q, "Name the shift number. The previous answer did not identify one unambiguous shift."
@@ -333,8 +338,8 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     historical = history.refers_to_history(q.question, previous)
     if q.expected_snapshot and q.expected_snapshot != e.comparison.get("snapshot"):
         raise HTTPException(409, "The work list changed. Refresh the preview before asking again.")
-    classes = {row["tag"]: row["equipment_class"] for row in e.equipment}
-    tags = set(classes)
+    equipment = {row["tag"]: row for row in e.equipment}
+    tags = set(equipment)
     refs = simple._references(q.question)
     # The panel supplies another reference, never a fallback for an
     # explicit one. Resolve the whole set before any reader or model runs.
@@ -351,11 +356,11 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     ids = set(re.findall(r"\bWR-5A-\d+\b", q.question.upper()))
     missing_job = ids and not ids <= {r["request_id"] for r in e.snapshot["items"]}
     areas = set(re.findall(r"\b\d{3}-[A-Z]\b", q.question.upper()))
-    if table_reference(q.question):
-        out.warn(TABLE_LIMIT)
+    if message := pointer_limit(q.question):
+        out.warn(message)
     elif len(selected) > 1 or len(ids) > 1 and not re.search(r"\b(defer|cut|drop|remove|exclude)\b", q.question.lower()):
         out.warn("Choose one equipment tag or request for a lookup. Name several requests only for a scope trial.")
-    elif asset_mismatch(q.question, classes.get(q.tag)):
+    elif asset_mismatch(q.question, equipment.get(q.tag)):
         out.warn("The selected equipment does not match that description. Name one equipment tag.")
     elif reference_limit or pack_limit:
         out.warn(reference_limit or pack_limit)

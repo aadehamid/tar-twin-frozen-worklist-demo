@@ -13,8 +13,8 @@ from twin.analyst_sources import FIELDS
 from twin.planning_answers import PRIOR_EVENT, opening_lesson
 from twin.planning_materials import BUNDLE_ITEM, ORDERS, has_order_condition, order_filters, selected_material
 from twin.planning_subject import (
-    ACTIVITY_SUBJECT, PAST_JOB, SELECTED_TAG, activity_argument, prior_price, scope_cost_case, scope_cut_case, scope_repair_case,
-    targeted_repairs, unknown_margin, work_added,
+    ACTIVITY_SUBJECT, PAST_JOB, SELECTED_REQUEST, SELECTED_TAG, activity_argument, prior_price, scope_cost_case,
+    scope_cut_case, scope_repair_case, targeted_repairs, unknown_margin, unresolved_asset, work_added,
 )
 from twin.planning_quantities import DELAY_VERB, OPERATORS, bounds
 from twin.unit5a_cpm import rotation
@@ -446,6 +446,10 @@ def _aggregation(text, source, prev, by, *, history_field=None):
     order = "asc" if re.search(r"\b(lowest|smallest|fewest|least|bottom|shortest|minimum|earliest)\b", text) else "desc"
     hours_requested = re.search(
         r"\b(?:how many|number of) (?:(?:estimated|direct|labor|labour|trade|craft|planned|actual|crew|gap|shortfall|required|available|shortage) )*hours\b", text)
+    if source == "signals" and re.search(
+            r"\b(?:how many|number of|count) (?:cumulative )?(?:iow )?(?:excursion )?(?:hours?|hrs?)\b", output):
+        hours_requested = True
+        measure = "excursion_hours"
     statistic = ""
     if source == "history":
         statistic = history.extreme(text, bool(rank))
@@ -693,12 +697,16 @@ def _time_condition(text, fields, current):
 
 def _filters(text, source, tag, q):
     fields = FIELDS[source].split()
+    if source in {"signals", "risk", "equipment"} and unresolved_asset(text):
+        raise InvalidRead
     if source in {"signals", "risk"} and has_order_condition(text):
         raise InvalidRead
     if re.search(r"\b(?:headroom|capacity)\b", text) and source not in {"trades", "overload"}:
         raise InvalidRead
     where, remainder = _thresholds(text, fields, source)
     if source in {"work", "labor"}:
+        if SELECTED_REQUEST.search(text):
+            raise InvalidRead
         if re.search(r"\brepairs?\b", text):
             if source != "work" or re.search(r"\btr-510-\d+\b", text):
                 raise InvalidRead
@@ -712,6 +720,18 @@ def _filters(text, source, tag, q):
         where.extend(intake_filters(text, fields))
     else:
         selection, rest = separate_selection(text)
+        if source == "signals":
+            # PPC publishes cumulative time for each stream. Presence and
+            # absence of recorded hours are conditions on those streams.
+            rest = re.sub(r"\bsignals? where excursions were recorded\b", "signals with excursions", rest)
+            rest = re.sub(r"\bsignals? recorded (?=(?:iow )?excursions?\b)", "signals with ", rest)
+            excursion = re.search(
+                r"\b(without|(?:with|have|has) (?:no|zero)|with|have|has) (?:any |recorded |nonzero )?"
+                r"(?:iow )?(?:excursions|excursion hours)\b", rest)
+            if excursion:
+                positive = excursion[1] in {"with", "have", "has"}
+                where.append("excursion_hours>0" if positive else "excursion_hours=0")
+                rest = rest[:excursion.start()] + " " + rest[excursion.end():]
         if source == "activities":
             rest = re.sub(r"\bno (?:listed )?float\b", "", rest)
             if not _PERMIT.search(rest):
@@ -1226,6 +1246,8 @@ def propose_local(q, last: Context, tag: str | None):
         return _history_plan(q, text, last, tag)
     if tag and (not sources or sources == ["equipment"]) and re.search(
             r"\b(tell me about|overview|profile|brief|summary|summarize|summarise|what do we know|status of|problem with|concerns? (?:about|with))\b", text):
+        if unresolved_asset(text):
+            raise InvalidRead
         return _one("asset")
     if not sources and follow:
         sources = [previous.source]

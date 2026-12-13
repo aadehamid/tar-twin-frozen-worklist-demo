@@ -272,7 +272,8 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
     single_shift = any(re.fullmatch(r"shift=\d+", clause) for clause in read.where)
     can_count_people = read.measure == "people" and read.source == "coverage" and single_shift
     trade_capacity = read.source == "trades" and read.measure == "capacity"
-    if read.op == "sum" and read.measure not in ADDITIVE and not (can_count_people or trade_capacity):
+    signal_hours = read.source == "signals" and read.measure == "excursion_hours" and read.op == "sum"
+    if read.op == "sum" and read.measure not in ADDITIVE and not (can_count_people or trade_capacity or signal_hours):
         result.warn(f"I cannot add {name(read.measure).lower()} across records. Ask for the highest, lowest or average.")
         return []
     selected = sorted(data.rows, key=lambda r: str(r["id"]))
@@ -298,6 +299,11 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
             selected = [dict(row, activity=[value]) for row in selected]
         context.append(f"{name(key)} {op} {show(value)}")
     count = len(selected)
+    if signal_hours and count > 1:
+        result.warn("Excursion hours on different signals can overlap. Name one instrument or list the hours by signal.")
+        return []
+    if read.source == "signals" and read.op == "count":
+        result.warn("PPC records cumulative hours per signal. It cannot identify separate excursions.")
     noun = data.title.lower()
     if read.link == "request" and read.source == "work":
         noun = "requests using the selected setups"
@@ -376,6 +382,10 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
             rows = [[data.title, overall]]
             answer = f"{data.title} · {caption.lower()} {overall}."
             basis += f" · {caption}"
+    if read.source == "signals" and read.op == "count":
+        affected = sum(row["excursion_hours"] > 0 for row in selected)
+        population = "signal" if count == 1 else "signals"
+        answer += f" {affected} of {count} {population} recorded time outside the operating limits."
     if context:
         answer += " " + " · ".join(context) + "."
     result.fact(answer, data.source)

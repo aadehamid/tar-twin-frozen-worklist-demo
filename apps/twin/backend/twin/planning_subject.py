@@ -16,29 +16,51 @@ _ASSET_KINDS = {
     "pump": r"pump", "reactor": r"reactor", "compressor": r"compressor",
     "column": r"column", "filter": r"filter", "turbine": r"turbine",
 }
-_ASSET = r"(?:(?:piece of )?equipment|asset|unit tag|tag|" + "|".join(_ASSET_KINDS.values()) + ")"
+# Several vessels share a class. Their descriptions distinguish a drum
+# from a separator. Check these words against the issued row as well.
+_DESCRIPTION = r"(?:(?:knockout|surge|overhead) )?drum|separator|scrubber|stripper|condenser"
+_CLASS_NAMES = "|".join(_ASSET_KINDS.values())
+_ASSET = rf"(?:(?:piece of )?equipment|asset|unit tag|tag|{_CLASS_NAMES}|{_DESCRIPTION})"
 SELECTED_TAG = re.compile(
-    rf"\b(?:the )?(?:(?:this|current|selected|displayed|on[ -]screen) ({_ASSET})|"
-    rf"({_ASSET}) (?:on (?:the )?screen|shown here))\b", re.I)
-
+    rf"\b(?:the )?(?:(?:this(?: selected)?|current|selected|displayed|on[ -]screen) ({_ASSET})"
+    rf"(?: on (?:the )?screen| shown here)?|({_ASSET}) (?:on (?:the )?screen|shown here|displayed))\b", re.I)
 
 TABLE_LIMIT = "Name the table field or repeat the condition to apply. For equipment, use its tag."
+EQUIPMENT_LIMIT = "A planning record cannot confirm equipment readiness. Ask about the work pack or its blockers."
 
 
-def table_reference(text: str) -> bool:
-    """A table's current filter or column is not the asset open in the side panel."""
+def pointer_limit(text: str) -> str:
+    """Disambiguate table controls before a pointer can supply a tag."""
+    if re.search(r"\bactive (?:filter|column)\b", text, re.I):
+        return TABLE_LIMIT
     for ref in SELECTED_TAG.finditer(text):
+        left, right = text[:ref.start()], text[ref.end():]
+        if re.match(r" (?:ready|blocked|safe|cleared)\b", right, re.I):
+            return EQUIPMENT_LIMIT
         if (ref[1] or ref[2]).lower() not in {"column", "filter"}:
             continue
-        if (re.search(r"\b(?:keep|apply|retain|using|group by|sort by|what does) $", text[:ref.start()], re.I)
-                or re.match(r" (?:in (?:the|this) table|show|mean|represent)\b", text[ref.end():], re.I)):
-            return True
-        # An equipment lookup supplies a subject, e.g. "risk for this
-        # filter" or "profile of this column". A bare pointer does not.
-        if not (re.search(r"\b(?:for|on|about|of|to|at|in) $", text[:ref.start()], re.I)
+        if (re.search(r"\bcurrent\b", ref[0], re.I)
+                or re.search(r"\b(?:in|keep|apply|retain|using|group by|sort by|what does) $", left, re.I)
+                or re.match(r" (?:in (?:the|this) table|show|mean|represent)\b", right, re.I)):
+            return TABLE_LIMIT
+        # Only a clear asset reference can select a filter or column.
+        if not (re.search(r"\b(?:for|on|about|of|to|at) $", left, re.I)
+                or re.match(r"['’]s\b", right)
                 or re.search(r"\b(?:equipment|asset|tag|on[ -](?:the )?screen|shown here)\b", text, re.I)):
-            return True
-    return False
+            return TABLE_LIMIT
+    return ""
+
+
+SELECTED_REQUEST = re.compile(
+    r"\b(?:this|(?:the )?(?:selected|displayed|current)) (?:job(?! pack)|(?:work )?request)\b", re.I)
+
+
+def request_lookup(text: str) -> bool:
+    """Only a direct record question can borrow the displayed work request."""
+    generic, count = SELECTED_REQUEST.subn("@", text)
+    return count == 1 and bool(re.fullmatch(
+        r"(?:please )?(?:(?:show(?: me)?|tell me about|what is) @|is @ mandatory|what does @ cost|"
+        r"(?:show(?: me)?|what is) (?:the )?(?:direct )?(?:cost|hours) (?:of|for) @)[?.!]*", generic, re.I))
 
 
 def outside_unit(text: str) -> bool:
@@ -47,20 +69,30 @@ def outside_unit(text: str) -> bool:
         r"\b(?:other|another|different|both|all|across) units?\b|\bunit[ -]*#?\s*(?!5a\b)\d+\w*\b", text, re.I))
 
 
-def asset_mismatch(text: str, selected_class: str | None) -> bool:
-    """Reject an incompatible or unresolved selection before reading every tag by default."""
+def asset_mismatch(text: str, selected: dict | None) -> bool:
+    """A recognized equipment noun must agree with the same PPC record as its tag."""
     for match in SELECTED_TAG.finditer(text):
         name = match[1] or match[2]
-        if not selected_class or any(
-                k != selected_class and re.fullmatch(pattern, name, re.I) for k, pattern in _ASSET_KINDS.items()):
+        if not selected or any(
+                k != selected["equipment_class"] and re.fullmatch(pattern, name, re.I)
+                for k, pattern in _ASSET_KINDS.items()):
             return True
-    if not re.search(r"\b(?:discovery|excursions?|iow|signals?|telemetry|profile|overview|tell me about)\b", text, re.I):
-        return False
+        if re.fullmatch(_DESCRIPTION, name, re.I) and not re.search(
+                rf"\b{re.escape(name)}\b", selected.get("description", ""), re.I):
+            return True
+    return False
+
+
+def unresolved_asset(text: str) -> bool:
+    """Only asset readers require an equipment pointer to be resolved."""
     rest = SELECTED_TAG.sub(" ", text)
+    if re.search(rf"\b(?:{_DESCRIPTION}|{_CLASS_NAMES})\b", rest, re.I):
+        return True
     return bool(re.search(
-        r"\b(?:this|selected|displayed|on[ -]screen) "
+        r"\bcurrent (?!(?:operating|signals?|discovery|risk|iow|readings?|conditions?|status|value|shift|unit|year)\b)\w+"
+        r"|\b(?:this|selected|displayed|on[ -]screen) "
         r"(?!(?:shift|turnaround|event|year|month|week|cycle|outage|plan|option|unit)\b)\w+"
-        r"|\bon (?:the )?screen\b", rest, re.I))
+        r"|\b(?:shown here|in view|on (?:the )?screen|i selected|selected|displayed)\b", rest, re.I))
 
 
 # "That task" carries the subject into another shift. "The task on

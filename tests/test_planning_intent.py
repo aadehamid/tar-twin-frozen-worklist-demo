@@ -283,3 +283,168 @@ def test_table_formatting_keeps_the_issued_filter_tag(site):
     assert "FL-5101A" in said(explicit)
     answer = ask(site, "Show the profile of this filter in a table", **current)
     assert evidence(answer) == evidence(explicit)
+
+
+@pytest.mark.parametrize("question", [
+    "Count purchase orders and IOW excursions", "How many IOW excursions are there?",
+    "Count IOW signals", "How many IOW events?",
+])
+def test_monitoring_points_cannot_count_separate_events(online, question):
+    client, _, model = online
+    model["topic"] = "analysis"
+    model["proposal"] = {"reads": [{"source": "signals", "op": "count"}]}
+    for live in (False, True):
+        answer = ask(client, question, **PACK, use_live_ai=live)
+        assert "separate excursions" in answer["limit"].lower()
+        signals = answer["tables"][-1]
+        assert signals["title"] == "Operating signals" and signals["rows"][0][-1] == "11"
+        assert "8 of 11 signals recorded time outside" in said(answer)
+        if "orders" in question:
+            assert answer["tables"][0]["rows"][0][-1] == "10"
+
+
+@pytest.mark.parametrize(("question", "positive"), [
+    ("How many signals have IOW excursions?", True),
+    ("How many signals recorded excursions?", True),
+    ("Which signals have nonzero excursion hours?", True),
+    ("Show all IOW signals where excursions were recorded", True),
+    ("List signals with recorded excursion hours", True),
+    ("How many IOW signals have no excursions?", False),
+    ("Show operating signals without excursions", False),
+])
+def test_operating_signal_condition_keeps_exact_issued_ids(site, question, positive):
+    issued = site.app.state.ot_client.get_iow_drift(as_of_month="T-0")["streams"]
+    expected = {s["stream_id"] for s in issued if (s["cumulative_excursion_hours_as_of"] > 0) == positive}
+    assert len(expected) == (8 if positive else 3)
+    out = ask(site, question, **PACK)
+    assert set(out["tables"][0]["records"]) == expected, said(out)[:230]
+    assert ("Excursion hours > 0" if positive else "Excursion hours = 0") in out["tables"][0]["basis"]
+
+
+@pytest.mark.parametrize("question", [
+    "How many IOW excursion hours are there?", "How many hours of IOW excursions?",
+    "What are the total IOW excursion hours?",
+])
+def test_excursion_hours_belong_to_a_signal(site, question):
+    one = ask(site, question.rstrip("?") + " for E-5101B?", **PACK)
+    assert "730" in said(one) and "count 1" not in said(one).lower(), said(one)[:230]
+    assert one["tables"][0]["records"] == ["IOW-5A-E5101B-PRESS"]
+    many = ask(site, question, **PACK)
+    withheld(many)
+    assert "overlap" in many["limit"].lower()
+
+
+@pytest.mark.parametrize("phrase", ["Tell me about this pack", "Tell me about this work pack"])
+def test_pack_subject_does_not_depend_on_the_asset_reader(online, phrase):
+    client, _, model = online
+    model["topic"] = "pack"
+    for turn in (None, ""):
+        for live in (False, True):
+            out = ask(client, phrase, **PACK, turn=turn, use_live_ai=live)
+            assert "0 of 1 staged" in said(out) and "must confirm the link" in said(out)
+
+
+@pytest.mark.parametrize("wording", [
+    "Show operating limits for this drum",
+    "What is the likelihood of finding additional work on this drum?",
+    "Show IOW excursions for the drum shown here",
+    "Show the profile of this knockout drum",
+])
+def test_an_equipment_description_must_match_issued_plant_data(online, wording):
+    client, calls, model = online
+    model["topic"] = "analysis"
+    model["proposal"] = {"reads": [{"source": "signals"}]}
+    explicit = wording.replace("this drum", "D-5104").replace("the drum shown here", "D-5104")
+    explicit = explicit.replace("this knockout drum", "D-5104")
+    expected = ask(client, explicit, tag="D-5104", request_id=None)
+    assert "D-5104" in said(expected), said(expected)[:250]
+    for live in (False, True):
+        out = ask(client, wording, tag="D-5104", request_id=None, use_live_ai=live)
+        assert evidence(out) == evidence(expected), said(out)[:260]
+        for tag in ("E-5101B", "D-5102"):
+            calls.clear()
+            withheld(ask(client, wording, tag=tag, request_id=None, use_live_ai=live))
+            assert not calls
+
+
+@pytest.mark.parametrize("question", [
+    "Show the operating conditions for the tank shown here",
+    "What is the likelihood of finding extra work on this tower?",
+    "Show discovery risk for the item I selected",
+    "Show operating limits for this assembly",
+])
+def test_an_unresolved_subject_cannot_read_the_whole_unit(online, question):
+    client, _, model = online
+    model["topic"] = "analysis"
+    model["proposal"] = {"reads": [{"source": "signals"}]}
+    for live in (False, True):
+        for turn in (None, ""):
+            withheld(ask(client, question, tag="D-5104", request_id=None, use_live_ai=live, turn=turn))
+
+
+@pytest.mark.parametrize("tag", ["E-5101B", "FL-5101A", "C-5101"])
+def test_even_a_matching_asset_cannot_claim_a_table_qualifier(online, tag):
+    client, calls, _ = online
+    first = ask(client, "Show critical IOW excursions", tag=tag)
+    assert len(first["tables"][0]["records"]) == 3
+    for text in ("How many IOW excursions are in the current filter?", "Show discovery risk in the current filter",
+                 "What is the risk in the current column?"):
+        for turn in (first["turn"], None):
+            calls.clear()
+            out = ask(client, text, tag=tag, turn=turn, use_live_ai=True)
+            withheld(out)
+            assert "table" in out["limit"].lower() and not calls
+
+
+@pytest.mark.parametrize(("tag", "question"), [
+    ("FL-5101A", "Is the selected filter ready?"), ("C-5101", "Is this column blocked?"),
+])
+def test_asset_readiness_cannot_be_settled_from_a_table_or_pack(site, tag, question):
+    for turn in (None, ""):
+        out = ask(site, question, tag=tag, request_id=None, turn=turn, panel="pack")
+        withheld(out)
+        assert "table" not in out["limit"].lower()
+
+
+def test_limits_are_distinct_from_the_latest_reading(site):
+    limits = ask(site, "Show operating limits for D-5104")["tables"][0]
+    assert limits["records"] == ["IOW-5A-D5104-CLEAN"]
+    assert limits["columns"] == ["Instrument", "Equipment", "Limits", "Units"]
+    assert limits["rows"] == [["PT-5111", "D-5104", "Informational 82, standard 86, critical 91", "bar"]]
+    conditions = ask(site, "Show operating conditions for D-5104")["tables"][0]
+    assert "Value" in conditions["columns"] and "Status" in conditions["columns"]
+
+
+@pytest.mark.parametrize("subject", ["this job", "this work request", "the selected request"])
+def test_a_single_request_summary_cannot_expand_to_all_200(online, subject):
+    client, calls, _ = online
+    for prompt in ("Tell me about", "Show"):
+        question = f"{prompt} {subject}"
+        for live in (False, True):
+            calls.clear()
+            answer = ask(client, question, **PACK, use_live_ai=live)
+            assert answer["tables"][0]["records"] == [PACK["request_id"]]
+            assert not calls
+            for key in (None, "WR-INVALID", "WR-5A-9999"):
+                withheld(ask(client, question, **dict(PACK, request_id=key), use_live_ai=live))
+                assert not calls
+            withheld(ask(client, question, **PACK, turn=None, use_live_ai=live))
+
+
+@pytest.mark.parametrize("question", [
+    "What does this request cost?", "Is this job mandatory?", "What is this job?",
+    "What is the cost of this work request?",
+])
+def test_a_single_request_property_cannot_expand_to_all_200(site, question):
+    out = ask(site, question, **PACK)
+    assert out["tables"][0]["records"] == [PACK["request_id"]]
+    for t in out["tables"]:
+        assert "Request = WR-5A-0147" in t["basis"]
+
+
+@pytest.mark.parametrize("text", [
+    "Show discovery risk for the current machine", "Show operating limits for a drum",
+    "Show IOW excursions for the equipment in view", "Show discovery risk for the active filter",
+])
+def test_dangling_descriptions_cannot_use_the_unfiltered_register(site, text):
+    withheld(ask(site, text, **PACK))
