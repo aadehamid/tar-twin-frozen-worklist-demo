@@ -39,7 +39,7 @@ FIELDS = {
     "coverage": "id crew activity tag area shift day rotation trade people hours critical",
     "overload": "id day trade people capacity excess shift",
     "handback": "id tag revision status mechanical punchlist blinds moc",
-    "trades": "id trade hours capacity gap",
+    "trades": "id trade hours capacity gap headroom",
 }
 
 
@@ -82,7 +82,7 @@ def _schedule(source, schedule):
     if source == "permits":
         network = schedule.get("network")
         links = network["permit_checks"] if network else {}
-        note = "Draft windows describe the plan only. Operations must verify actual permit status."
+        note = "Draft windows can include gaps between working shifts. Operations must verify actual permit status."
         if network:
             ref += " · " + network["id"]
             note += (" The links cover the published checks. A missing link does not waive a permit. "
@@ -234,12 +234,13 @@ class Evidence:
         if source == "trades":
             self.has_scope()
             selected = self.comparison["cases"][self.q.scenario]["crafts"]
-            rows = [dict(id=k, trade=k, hours=v["hours"], capacity=v["capacity"], gap=v["excess_hours"])
+            rows = [dict(id=k, trade=k, hours=v["hours"], capacity=v["capacity"], gap=v["excess_hours"],
+                         headroom=max(0, v["capacity"] - v["hours"]))
                     for k, v in selected.items()]
             return _rows("Trade hours", f"{self.comparison['basis']['record_id']} · {self.q.scenario}",
                          rows, "trade hours capacity gap",
                          "Event limits apply to trade hours. They cannot identify an overloaded crew. Shared setup counts once.",
-                         "hours capacity gap")
+                         "hours capacity gap headroom")
         if source == "setups":
             rows = [dict(id=g["id"], kind=g["type"], area=g["area"], tag=g["equipment_tags"], request=g["request_ids"],
                          hours=g["shared_hours"], cost=g["shared_cost_usd"])

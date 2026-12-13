@@ -11,7 +11,7 @@ from twin.analyst_scenarios import EVENT_DURATION, TRADE, normalized
 from twin.analyst_sources import FIELDS
 from twin.unit5a_cpm import rotation
 from twin.analyst_selection import (
-    MISSING_STATUS, intake_filters, require_resolved, schedule_rotation, schedule_trade, separate_selection,
+    MISSING_STATUS, intake_filters, planned_activity, require_resolved, schedule_rotation, schedule_trade, separate_selection,
 )
 
 TOOLS = {
@@ -114,7 +114,7 @@ def _special(text, last):
     if re.search(r"\b(delayed|delay|late|slip\w*|arriv\w*)\b", text) and re.search(
             r"(bundle|deliver|spare|supplier|po-|purchase|material)", text) and re.search(r"\d+ days?", text):
         return "supplier"
-    if re.search(r"\b(?:early|earlier|later)\b", text) and re.search(r"\bact-5a-\d+\b", text):
+    if re.search(r"\b(?:early|earlier|sooner|ahead|advanced?|later)\b", text) and re.search(r"\bact-5a-\d+\b", text):
         if not re.search(r"\bstart(?:s|ing)?\b.*\blater\b", text):
             return "unsupported"
     if (re.search(r"\b(?:finish(?:es|ed|ing)?|ends?|completion|completes?|duration)\b", text)
@@ -177,7 +177,7 @@ _TABLES = {
     "conflicts": r"conflicts?|clashes?|simops(?!-5a-)",
     "reviews": r"simops-5a-\d+|shift reviews?",
     "permits": r"permits?|ptw-5a-\d+|loto-5a-env\d+",
-    "activities": r"activities|activity|act-5a-\d+|scheduled? tasks?|critical path|tasks? (?:are )?in (?:the )?(?:published )?(?:sequence|schedule)",
+    "activities": r"activities|activity|act-5a-\d+|tasks?|critical path",
     "orders": r"purchase orders?|supplier items?|pos|po-ref-a-\S+|long.lead|(?<!work )orders",
     "history": r"2025|overruns?|actuals|prior cycles?|recurring|last \d+ turnarounds?|previous turnarounds",
     "signals": rf"iow|excursions?|telemetry|operating (?:windows?|conditions?|limits?)|signals?|{INSTRUMENT.lower()}",
@@ -189,7 +189,9 @@ _TABLES = {
     "relief": r"relief valves?|psvs?|protects",
     "overload": r"daily (?:craft|trade|overload|limit)|overloaded days",
     "loading": r"headcount|busiest shift|peak shift|shift load|peak demand for (?:people|staff)",
-    "trades": r"(?:trade|craft)s? (?:are |that )?(?:over|exceed)|trade gaps?|staffing (?:gaps?|shortage)|bottleneck",
+    "trades": r"(?:trade|craft)s? (?:(?:are|that|is) )?(?:over|exceed|under|below|above)|"
+              r"(?:trade|craft) (?:gaps?|shortfalls?|capacity)|staffing (?:gaps?|shortage)|bottleneck|"
+              r"(?:trade|craft)s?\b.*\b(?:capacity|headroom|shortfalls?|gaps?)",
     "setups": r"shared setups?|clusters?|scaffold groups?",
     "work": r"requests?|jobs?|tickets?|notifications?|backlog|proposed match(?:es)?|work list|worklist|wr-5a-\d+|intake|scope items?|direct costs?|"
             r"(?:work|issues?) (?:has|in|have|that|with)|not been matched|no confirmed tag",
@@ -214,7 +216,7 @@ _SORT_FIELD = re.compile(
 # Match the whole name. "Cost center" is neither a cost measure nor a supported dimension.
 _AFTER_FIELD = re.compile(
     r"\s*(?:[.!?]?$|(?:in|not in|for|on|outside|from|with|without|instead|of|where|within|please|by|"
-    r"are|is|have|has|need|needs|require|requires|that|which)\b)")
+    r"are|is|have|has|had|need|needs|require|requires|that|which|exceed|exceeds|do|does|was|were)\b)")
 _RECORD_NOUN = {"work": r"(?:work )?requests?|jobs?|tickets?|notifications?|submissions?", "loading": r"shifts?"}
 
 
@@ -223,14 +225,19 @@ def _dimension(text, source):
     fields = FIELDS[source].split()
     by = ""
     rest = text
-    for cue in re.finditer(r"\b(?<!submitted )(?:by|per|each|across) ", text):
+    for cue in re.finditer(r"\b(?<!submitted )(?:by|per|each|every|across) ", text):
         field = _DIMENSION.match(text, cue.end())
         if not field:
             # A mean per job uses one row per job. A breakdown per area
             # instead groups those rows. A contractor is neither one.
             noun = _RECORD_NOUN.get(source)
-            if cue[0] != "by " and noun and re.match(rf"(?:all )?(?:{noun})\b", text[cue.end():]):
-                continue
+            if cue[0] != "by " and noun:
+                record = re.match(rf"(?:all )?(?:{noun})\b", text[cue.end():])
+                if record:
+                    end = cue.end() + record.end()
+                    if not _AFTER_FIELD.match(text, end) and not re.match(r" costs?[.?!]?$", text[end:]):
+                        raise InvalidRead
+                    continue
             metric = _SORT_FIELD.match(text, cue.end())
             if cue[0] == "by " and metric and _AFTER_FIELD.match(text, metric.end()):
                 continue
@@ -240,11 +247,23 @@ def _dimension(text, source):
         by = field.lastgroup
         rest = text[:cue.start()] + " " + text[field.end():]
     if not by:
-        for implicit in re.finditer(r"\b(?:which|what) ", text):
-            field = _DIMENSION.match(text, implicit.end())
-            if field and field.lastgroup in fields and field.lastgroup not in {"risk", "downtime", "mandatory", "critical"}:
-                by = field.lastgroup
-                break
+        cues = [m.end() for m in re.finditer(r"\b(?:which|what) ", text)]
+        if rank := _RANK.search(text):
+            cues.append(rank.end()+1)
+        for start in cues:
+            field = _DIMENSION.match(text, start)
+            if not field or field.lastgroup not in fields:
+                continue
+            if field.lastgroup in {"risk", "downtime", "mandatory", "critical"} and not _AFTER_FIELD.match(text, field.end()):
+                continue  # A predicate such as "which mandatory jobs".
+            if not _AFTER_FIELD.match(text, field.end()):
+                raise InvalidRead
+            if source == "trades" and field.lastgroup == "trade" and re.search(
+                    r"\b(?:over|under|exceed|below|above|capacity|headroom)\b", text):
+                # One row per trade. Keep capacity and demand visible together.
+                continue
+            by = field.lastgroup
+            break
         if source == "risk" and re.search(r"where .*likelihood", text):
             by = "tag"
     return by, rest
@@ -266,8 +285,25 @@ def _aggregation(text, source, prev, by):
     elif source in {"signals", "risk", "loading", "overload", "trades"}:
         measure = {"signals": "excursion_hours" if re.search(r"excursion|hours?|longest|shortest", text) else "", "risk": "probability", "loading": "people",
                    "overload": "excess", "trades": "gap"}[source]
-        if source == "trades" and "hours" in text and not re.search(r"gap|shortage|exceed|overload", text):
-            measure = "hours"
+        if source == "trades":
+            # "Over capacity" identifies the rows. It says nothing about
+            # whether the planner wants total demand or only the shortfall.
+            output = re.sub(r"\b(?:under|over|below|above|exceed\w*|within|at) (?:the )?capacity\b", "", output)
+            output = _SPARE.sub("headroom", output)
+            measures = [name for name, pattern in (
+                ("gap", r"gap|shortage|shortfall|deficit|overload|excess"),
+                ("headroom", r"headroom|spare|unused"),
+                ("capacity", r"capacity|available"),
+                ("hours", r"required|demand|load(?:ing)?|planned"),
+            ) if re.search(rf"\b(?:{pattern})s?\b", output)]
+            if len(measures) > 1 or re.search(r"\b(?:cost|dollars?|spend|price)\b", output):
+                raise InvalidRead
+            if measures:
+                measure = measures[0]
+            elif "hour" in output:
+                measure = "hours"
+            else:
+                measure = "headroom" if re.search(r"\b(?:under|within|below)\b", text) else "gap"
     elif source == "activities" and "float" in text:
         measure = "float_hours"
     elif source == "orders" and re.search(r"lead|weeks|(?:longest|shortest) to (?:arrive|deliver)", text):
@@ -280,8 +316,13 @@ def _aggregation(text, source, prev, by):
         raise InvalidRead
     order = "asc" if re.search(r"\b(lowest|smallest|fewest|least|bottom|shortest|minimum|earliest)\b", text) else "desc"
     hours_requested = re.search(
-        r"\b(?:how many|number of) (?:(?:estimated|direct|labor|labour|trade|craft|planned|actual|crew) )*hours\b", text)
-    if hours_requested or (source == "coverage" and re.search(r"\b(?:how many|total|sum|how much)\b", text)):
+        r"\b(?:how many|number of) (?:(?:estimated|direct|labor|labour|trade|craft|planned|actual|crew|gap|shortfall|required|available|shortage) )*hours\b", text)
+    per_record = source == "work" and re.search(rf"\b(?:each|every|per) (?:{_RECORD_NOUN['work']})\b", text)
+    if per_record and not re.search(r"\b(?:average|mean|avg|sum|total .+ (?:for|of) every)\b", text):
+        if not measure or by:
+            raise InvalidRead
+        op = "list"
+    elif hours_requested or (source == "coverage" and re.search(r"\b(?:how many|total|sum|how much)\b", text)):
         op = "sum"
     elif re.search(r"\b(?:how many|number of|count|fewest)\b", text):
         op, measure = "count", ""
@@ -305,12 +346,16 @@ def _aggregation(text, source, prev, by):
             measure = prev.measure
         elif op == "count":
             raise InvalidRead
-        if not rank:
-            limit = prev.limit
-            if not re.search(r"\b(?:lowest|fewest|least|bottom|highest|most|top)\b", text):
-                order = prev.order
     else:
         op = "list"
+    # Switching the dimension changes neither direction nor number of groups
+    # unless the new question also replaces those choices.
+    if prev and (_replacement(text) or re.match(r"^(?:and )?(?:only|just|exclude)\b", text)):
+        if not rank:
+            limit = prev.limit
+        if not re.search(r"\b(?:lowest|smallest|fewest|least|bottom|shortest|minimum|earliest|"
+                         r"highest|largest|most|top|biggest|latest|maximum|longest)\b", text):
+            order = prev.order
     if op == "count" and any(_SORT_FIELD.match(text, cue.end()) for cue in re.finditer(r"\bby ", text)):
         # No grouping buckets were specified for this numeric field.
         raise InvalidRead
@@ -356,7 +401,7 @@ def _thresholds(text, fields, source):
     for match, amount, field in _bounds(text):
         phrase, symbol = match.groups()
         if not amount:
-            if source == "trades" and phrase in {"over", "exceed", "exceeding"}:
+            if source == "trades" and phrase in {"over", "exceed", "exceeding", "under", "below", "above"}:
                 # Only an unqualified overrun means gap > 0. A threshold
                 # on the overrun cannot be applied to total trade hours.
                 if re.fullmatch(r"\s*(?:(?:the )?(?:capacity|limits?|cap))?[.?!]?", text[match.end():]):
@@ -453,7 +498,7 @@ def _control_filters(text, source, tag):
     allowed = set("""a an the is are do does was were has have be many how which what who when where
         show list count group number tell me please give find get total all any still only just and they there
         for by per each of from that to about with as at on in within this those these their them ones
-        use uses need needs needed require requires required apply applies cover covering associated linked
+        use uses need needs needed require requires required apply applies cover covers covering associated linked
         published plan planned scheduled baseline shift shifts area zone tag activity activities task tasks
         equipment status type types kind records permit permits checks reviews review window windows start finish end""".split())
     if set(re.findall(r"[a-z_]+", rest)) - allowed:
@@ -492,11 +537,18 @@ def _filters(text, source, tag, q):
                 raise InvalidRead
             text, closed = _repair_selection(text)
             where.append({None: "has_repair=yes", True: "closed_repair=yes", False: "open_repair=yes"}[closed])
+        if source == "labor":
+            for trade, pattern in TRADE.items():
+                text, matches = re.subn(rf"\b(?:{pattern})\b", " ", text)
+                if matches:
+                    where.append("trade=" + trade)
         where.extend(intake_filters(text, fields))
     else:
         selection, rest = separate_selection(text)
         if source == "activities":
             rest = re.sub(r"\bno (?:listed )?float\b", "", rest)
+            if not _PERMIT.search(rest):
+                planned_activity(rest, tag)
         require_resolved(rest)
         if source == "signals" and selection.critical is not None and not selection.area:
             where.append("status=critical_exceedance" if selection.critical else "status!=critical_exceedance")
@@ -542,10 +594,6 @@ def _filters(text, source, tag, q):
             where.append("slip>0")
         if re.search(r"\b(no|zero|0) (?:listed )?float\b", text):
             where.append("float_hours=0")
-    elif source == "labor":
-        for trade, pattern in TRADE.items():
-            if re.search(rf"\b(?:{pattern})\b", text):
-                where.append("trade=" + trade)
     elif source == "history" and "overspent" in text:
         where.append("variance_cost>0")
     elif source == "connections" and (("upstream" in text) != ("downstream" in text)):
@@ -556,8 +604,8 @@ def _filters(text, source, tag, q):
             where.append("closed=yes" if closed else "closed=no")
     elif source == "handback" and "waiting" in text:
         where.append("status=evidence_incomplete")
-    elif source == "trades" and not any(a for _, a, _ in _bounds(text)) and ("over" in text or "exceed" in text):
-        where.append("gap>0")
+    elif source == "trades":
+        where.extend(_event_trade_filters(text))
     elif source == "orders":
         if re.search(r"long.lead", text):
             where.append("long_lead=yes")
@@ -566,6 +614,44 @@ def _filters(text, source, tag, q):
         if "at risk" in text:
             where.append("status=At Risk")
     return where
+
+
+_SPARE = re.compile(r"\b(?:(?:spare|unused|remaining) (?:trade )?capacity|capacity to spare|headroom)\b")
+
+
+def _event_trade_filters(text):
+    """A surplus is positive headroom. Being exactly at capacity is neither case."""
+    clauses = []
+    for match, amount, _ in _bounds(text):
+        if not amount:
+            clauses.append("headroom>0" if match[1] in {"under", "below"} else "gap>0")
+    if len(clauses) > 1:
+        raise InvalidRead
+    if match := re.search(r"\b(within|at) (?:the )?capacity\b", text):
+        if clauses:
+            raise InvalidRead
+        clauses = ["gap=0"]
+        if match[1] == "at":
+            clauses.append("headroom=0")
+    elif _SPARE.search(text) and re.search(r"\b(?:with|has|have|which|what|how many)\b", text):
+        if not clauses:
+            clauses.append("headroom>0")
+    names = [key for key, pattern in TRADE.items() if re.search(rf"\b(?:{pattern})\b", text)]
+    if len(names) > 1:
+        raise InvalidRead
+    if names:
+        clauses.append("trade=" + names[0])
+        text = re.sub(rf"\b(?:{TRADE[names[0]]})\b", "", text)
+    neutral = set("""a an the is are which what how who do does has have many much show list give tell me
+        please for all of each per by that with in hours hour h total sum number count most fewest least
+        lowest highest largest smallest need needs exceeding exceeds exceed over under above below at
+        trades trade crafts craft capacity limits limit cap staffing gap gaps shortfall shortfalls deficit
+        shortage shortages demand workload required planned available excess headroom spare unused overload
+        loaded loading within remaining to bottleneck bottlenecks rank top bottom average more less than and those these them
+        their only about instead ones still event case selected current across should we""".split())
+    if set(re.findall(r"[a-z_]+", text)) - neutral:
+        raise InvalidRead
+    return clauses
 
 
 def _follow_up(text):
@@ -607,10 +693,62 @@ def _selection(q, text, source, tag, last):
     return list(dict.fromkeys(filters)), previous, by
 
 
-def _linked_work(text, tag, q):
-    by, qualifiers = _dimension(text, "work")
-    return Read(source="work", link="request", where=_filters(qualifiers, "work", tag, q),
-                **_aggregation(text, "work", None, by))
+def _table_read(q, text, source, tag, last, *, link=""):
+    """Compile rank, prior membership and filters once, including for joins."""
+    filters, prev, by = _selection(q, text, source, tag, last)
+    read = Read(source=source, where=filters, link=link or (prev.link if prev else ""),
+                **_aggregation(text, source, prev, by))
+    read._explicit_rank = bool(_RANK.search(text))
+    if prev:
+        if _replacement(text):
+            if prev._within or prev.link and filters != prev.where:
+                raise InvalidRead
+            read._explicit_rank |= prev._explicit_rank and read.op == "list"
+        else:
+            read.follow(prev)
+    return read, prev
+
+
+_ACTIVITY = re.compile(r"\b(?:activit(?:y|ies)|tasks?|act-5a-\d+)\b")
+_PERMIT = re.compile(rf"\b(?:{_TABLES['permits']})\b")
+
+
+def _permit_links(q, text, tag, last):
+    """Resolve which record the question qualifies before joining by issued activity ID."""
+    nouns = sorted([(m.start(), "activities") for m in _ACTIVITY.finditer(text)]
+                   + [(m.start(), "permits") for m in _PERMIT.finditer(text)])
+
+    def owner(position):
+        return next((key for start, key in reversed(nouns) if start < position), nouns[0][1])
+
+    if last.plan and _follow_up(text)[0]:
+        # Changing the side of a linked result needs an explicit new question.
+        raise InvalidRead
+    location = re.search(r"\b510-[a-z]\b", text)
+    shift = re.search(r"\bshift\b", text)
+    fields = {}
+    if location:
+        fields["area"] = owner(location.start())
+    if tag:
+        fields["tag"] = owner(text.find(tag.lower()))
+    if shift:
+        fields["shift"] = owner(shift.start())
+    # Only a task can be critical. Remove that adjective from the permit
+    # read only when it explicitly modifies the activity.
+    permit_text = re.sub(rf"\b(?:non[- ]?|not )?critical (?={_ACTIVITY.pattern})", "", text)
+    permit, _ = _table_read(q, permit_text, "permits", tag, last, link="activity")
+    if (text == permit_text and nouns[0][1] == "permits" and re.search(r"\bact-5a-\d+\b", text)
+            and "activities" not in fields.values()):
+        # A window on a named permit does not imply the task works that shift.
+        return Plan(reads=[permit.model_copy(update={"link": ""})])
+
+    task, _ = _table_read(q, text, "activities", tag, last)
+    for read in (task, permit):
+        # A shift on the task requires both a scheduled work shift and a
+        # draft window. A shift explicitly on the permit means its window.
+        read.where = [f for f in read.where if fields.get(condition(f)[0], read.source) == read.source
+                      or read is permit and condition(f)[0] == "shift"]
+    return Plan(reads=[task, permit])
 
 
 def propose_local(q, last: Context, tag: str | None):
@@ -648,14 +786,21 @@ def propose_local(q, last: Context, tag: str | None):
     special = _special(text, last)
     if special:
         return _one(special)
+    if re.search(r"\b(?:what (?:happens )?if|assume|suppose)\b", text):
+        raise InvalidRead
     previous = last.plan.reads[-1] if last.plan else None
     follow = previous and previous.source in FIELDS and _follow_up(text)[0]
+    if not follow and re.search(r"\b(?:those|these|them|their)\b", text):
+        raise InvalidRead
     sources = [s for s, pattern in _TABLES.items() if re.search(rf"\b(?:{pattern})\b", text)]
     if re.search(r"\bday\s*#?\s*\d+\b", text) and re.search(r"overload|shortage|trade|excess|cap", text):
         sources = ["overload"]
     if (re.search(r"\b(?:shift|day)\s*#?\s*\d+|\bthis shift", text)
             and re.search(r"\b(people|hours|staff|workers|headcount)\b", text) and "work" not in sources):
         sources = ["coverage"]
+    if "trades" in sources and set(sources) <= {"trades", "logistics"}:
+        # Crane rigging is an estimate category when asking about trade hours.
+        sources = ["trades"]
     if "repairs" in sources and ("work" in sources or follow and previous.source in {"work", "setups"}):
         if not set(sources) <= {"repairs", "work"} or not re.search(r"\brepairs?\b", text):
             raise InvalidRead
@@ -664,13 +809,28 @@ def propose_local(q, last: Context, tag: str | None):
         # A direct relation to a permit or an order needs its own issue.
         # Two event-wide totals do not answer a question about related jobs.
         raise InvalidRead
-    if follow and previous.source == "setups" and sources == ["work"]:
-        # The first table listed groups. A question about those jobs needs their member IDs.
-        return Plan(reads=[previous, _linked_work(text, tag, q)])
-    if re.search(r"\bscaffolds?(?:ing)?\b", text) and re.search(r"\b(jobs?|work requests?|shared|setups?|groups?)\b", text):
-        if "work" in sources and re.search(r"\b(?:how many|count|number of|direct hours|direct cost)\b", text):
-            return Plan(reads=[Read(source="setups", where=_filters(text, "setups", tag, q)),
-                               _linked_work(text, tag, q)])
+    scaffold = re.search(r"\bscaffolds?(?:ing)?\b", text) and re.search(
+        r"\b(jobs?|requests?|tickets?|shared|setups?|groups?)\b", text)
+    if (follow and previous.source == "setups" and sources == ["work"]
+            or scaffold and ("work" in sources or follow and previous.source == "work")):
+        # Match membership by request ID. Job predicates belong to the jobs,
+        # never to the cost, area or hours of the shared setup.
+        if set(sources) - {"work", "setups"}:
+            raise InvalidRead
+        groups = Read(source="setups", where=["kind=scaffold"])
+        if follow and previous.source == "setups":
+            groups = previous
+            if scaffold and "kind=scaffold" not in groups.where:
+                raise InvalidRead
+        elif follow and previous.link:
+            if previous.source != "work" or len(last.plan.reads) != 2:
+                raise InvalidRead
+            groups = last.plan.reads[0]
+            if groups.source != "setups" or "kind=scaffold" not in groups.where:
+                raise InvalidRead
+        jobs, _ = _table_read(q, text, "work", tag, last, link="request")
+        return Plan(reads=[groups, jobs])
+    if scaffold:
         sources = ["setups"]
     if "history" in sources:
         sources = ["history"]
@@ -700,11 +860,8 @@ def propose_local(q, last: Context, tag: str | None):
     # request an independent activity list. A named review has its own issue ID.
     if "reviews" in sources and re.search(r"\bsimops-5a-\d+\b", text):
         sources = ["reviews"]
-    activity_noun = re.search(r"\b(?:activit(?:y|ies)|tasks?)\b", text)
-    if sources == ["permits"] and activity_noun:
-        sources = ["activities", "permits"]
-    if set(sources) == {"activities", "permits"} and not activity_noun:
-        sources = ["permits"]
+    if "permits" in sources and set(sources) <= {"activities", "permits"} and _ACTIVITY.search(text):
+        return _permit_links(q, text, tag, last)
     if "work" in sources and ("activities" in sources or re.search(r"\b(?:day|shift)\s*#?\s*\d+|\b(?:at night|night shift)\b", text)):
         raise InvalidRead
     if sources == ["work"] and ("by trade" in text or "by craft" in text or
@@ -712,7 +869,7 @@ def propose_local(q, last: Context, tag: str | None):
         sources = ["labor"]
     reads = []
     for source in sources[:5]:
-        filters, prev, by = _selection(q, text, source, tag, last)
+        read, prev = _table_read(q, text, source, tag, last)
         if prev and prev.link:
             # A semi-join is part of the population. Replay its chain against the
             # current evidence, never store the earlier result rows in the turn.
@@ -722,25 +879,7 @@ def propose_local(q, last: Context, tag: str | None):
             while start and last.plan.reads[start].link:
                 start -= 1
             reads.extend(last.plan.reads[start:-1])
-        read = Read(source=source, where=filters, link=prev.link if prev else "",
-                    **_aggregation(text, source, prev, by))
-        read._explicit_rank = bool(_RANK.search(text))
-        if prev:
-            if _replacement(text):
-                if prev._within or prev.link and filters != prev.where:
-                    raise InvalidRead
-                read._explicit_rank |= prev._explicit_rank and read.op == "list"
-            else:
-                read.follow(prev)
         reads.append(read)
-    # Co-occurrence in the same area or on the same equipment does not prove a permit link.
-    if len(reads) == 2 and set(sources) == {"activities", "permits"} and activity_noun:
-        task = next(r for r in reads if r.source == "activities")
-        permit = next(r for r in reads if r.source == "permits")
-        # Area and equipment here describe the task. A boundary permit may
-        # originate on a different task, tag or area.
-        filters = [f for f in permit.where if condition(f)[0] not in {"area", "tag"}]
-        reads = [task, permit.model_copy(update={"link": "activity", "where": filters})]
     return Plan(reads=reads)
 
 

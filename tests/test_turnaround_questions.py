@@ -180,21 +180,37 @@ def test_role_and_date_survive_multi_tool_question(site, monkeypatch):
     assert "ACT-5A-" not in said(result) and "PTW-5A-" not in said(result)
 
 
-@pytest.fixture
-def online(site, monkeypatch):
-    from twin import planning_answers
+@pytest.fixture(scope="module")
+def online_app(site):
+    """Build the mock provider app once. A test must opt in to each call."""
+    class Reader:
+        def get_exercise(self, key):
+            return {"id": key, "allow_external_ai": False}
 
-    clear_ai_cache()
+    reader = Reader()
     config = AiClientConfig(api_key="test", chat_url="https://example.invalid/chat", reason_model="proposal",
                             decider_model="bounded", decider_url="https://example.invalid/choice")
+    with pytest.MonkeyPatch.context() as setup:
+        setup.setattr(AiClientConfig, "from_env", lambda: config)
+        setup.setenv("TWIN_PLANNING_AI_ONLY", "true")
+        app = create_app(impactweb_client=reader, auth_mode="local")
+        return app, reader
+
+
+@pytest.fixture
+def online(online_app, site, monkeypatch, request):
+    from twin import planning_answers
+
+    app, reader = online_app
+    clear_ai_cache()
+    request.addfinalizer(clear_ai_cache)
     calls = []
     response = {"permission": True, "proposal": {"reads": [
         {"source": "work", "op": "sum", "measure": "hours", "by": "area", "where": ["mandatory=yes"]},
         {"source": "permits", "op": "count", "by": "status"}]}}
 
-    class Reader:
-        def get_exercise(self, key):
-            return {"id": key, "allow_external_ai": response["permission"]}
+    def exercise(key):
+        return {"id": key, "allow_external_ai": response["permission"]}
 
     def decide(cfg, payload, **kwargs):
         calls.append(("decision", payload["state"]))
@@ -212,16 +228,13 @@ def online(site, monkeypatch):
         return json.dumps(response["proposal"]), False
 
     def member(*args, **kwargs):
-        return AuthenticatedMember("id", "owner@example.test", "Lead", "facilitator", "EX-DEMO",
+        return AuthenticatedMember(request.node.nodeid, "owner@example.test", "Lead", "facilitator", "EX-DEMO",
                                    response.get("admin", True))
 
     monkeypatch.setattr("twin.app.resolve_authenticated_member", member)
     monkeypatch.setattr(planning_answers, "call_live_decider", decide)
     monkeypatch.setattr(planning_answers, "call_live_ai_chat", plan)
-    monkeypatch.setattr(AiClientConfig, "from_env", lambda: config)
-    monkeypatch.setenv("TWIN_PLANNING_AI_ONLY", "true")
-    monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
-    app = create_app(impactweb_client=Reader(), auth_mode="local")
+    monkeypatch.setattr(reader, "get_exercise", exercise)
     monkeypatch.setattr(app.state.sync_engine, "planning_snapshot", site.app.state.sync_engine.planning_snapshot)
     with TestClient(app, headers={"Authorization": "Bearer test"}) as http:
         yield http, calls, response
@@ -229,12 +242,13 @@ def online(site, monkeypatch):
 
 def test_live_queries_are_validated_local_reads_with_no_history_disclosure(online):
     client, calls, config = online
-    last = ask(client, "Private phrase. How many jobs by area?")
+    last = ask(client, "How many discretionary tickets by area?")
     assert not calls and "by area" in last["tables"][0]["basis"].lower()
+    assert len(last["tables"][0]["records"]) == 113
     question = "Group mandatory hours by area and count permits by status"
     result = ask(client, question, use_live_ai=True, turn=last["turn"])
     assert [k for k, _ in calls] == ["decision", "plan"]
-    assert all(x not in str(calls) for x in ("owner@example.test", "Private phrase", "equipment_text", "CTRL", "PREVIOUS_ID"))
+    assert all(x not in str(calls) for x in ("owner@example.test", "discretionary tickets", "mandatory=no", "equipment_text", "CTRL", "PREVIOUS_ID"))
     assert result["decision"] == result["explanation"] == "live"
     assert len(result["tables"]) == 2 and "draft" in said(result)
     assert "mandatory" in result["tables"][0]["basis"].lower()

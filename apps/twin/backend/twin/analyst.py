@@ -157,6 +157,8 @@ def _run(e, plan, last, tag, shift):
                         and following.link == "activity"):
                     if not e.schedule.get("network"):
                         raise EvidenceUnavailable("The activity-to-permit links are unavailable for this issue.")
+                    if any(c.startswith("shift=") for c in read.where):
+                        out.warn("This selection requires scheduled work and a matching draft permit window on that shift.")
                     # A task qualifies only if at least one requested permit checks it.
                     permits = matching_rows(e.dataset("permits"), following.where)
                     linked = {a for p in permits for a in p["activity"]}
@@ -261,6 +263,11 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
                    r"can (?:we|i) (?:start work|restart)|can work (?:begin|start))\b", q.question.lower()):
         out.warn("Operations must confirm release. Planning records cannot establish safe field conditions. "
                  "Ask about planned permits or the pre-startup safety review.")
+    elif (re.search(r"\b(?:activit(?:y|ies)|tasks?|act-5a-\d+)\b", q.question, re.I)
+          and re.search(r"\b(?:actuals?|complete[d]?|finished|started|in progress|underway|done|cancelled|canceled|"
+                        r"paused|stopped|signed off|awaiting|pending|waiting for approval)\b", q.question, re.I)):
+        out.warn("The schedule describes planned work. It cannot confirm field progress or approval. "
+                 "Ask “Which shift reviews are pending?” for the issued review records.")
     elif re.search(r"\b(median|standard deviation|correlation|covariance)\b", q.question.lower()):
         out.warn("I can verify counts, totals, averages and rankings. This statistic is unavailable.")
     else:

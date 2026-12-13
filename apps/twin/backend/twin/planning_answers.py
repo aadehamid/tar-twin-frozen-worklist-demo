@@ -84,7 +84,9 @@ _OTHER_DATE = re.compile(
     rf"\b(?:\d{{1,2}}(?:ST|ND|RD|TH)?[\s-]+(?:OF\s+)?{_MONTH}|{_MONTH}\.?[\s-]+\d{{1,4}}(?:ST|ND|RD|TH)?)\b"
     r"|(?<![\w-])\d{1,4}[./-]\d{1,2}[./-]\d{1,4}(?!\d)"
     r"|(?<![\w-])(?:\d{4}[-/]\d{1,2}|\d{1,2}[-/]\d{4})\b"
-    rf"|\b(?:AS OF|IN|ON|BY|SINCE|BEFORE|AFTER|DURING|MONTH OF) {_MONTH}\b"
+    rf"|\b(?:AS OF|IN|ON|BY|SINCE|BEFORE|AFTER|DURING|OF|THROUGH|UNTIL|FOR|AT|EARLY|LATE|MID)"
+    rf"(?: THE)?(?: (?:START|END|MIDDLE|BEGINNING) OF)?[ -]{_MONTH}\b"
+    rf"|\b(?!MAY\b){_MONTH}\b"
     r"|(?<![\w./-])\d{1,2}/\d{1,2}(?![\w./-])"
     r"|\b(?:AT|ON|BEFORE|AFTER|BY) (?:THE )?(?:SCOPE )?FREEZE\b"
     r"|\b(?:HOURS?|DAYS?|WEEKS?|MONTHS?|YEARS?) (?:BEFORE|AFTER|PRIOR TO|AHEAD OF|FROM NOW)\b"
@@ -96,6 +98,10 @@ _OTHER_DATE = re.compile(
 def outside_date(text: str, month: str, at: str) -> bool:
     """Only an exact ISO day or a T-label identifies the selected evidence cutoff."""
     text = text.upper()
+    # A planning label must be literal. A partial or spoken label is still
+    # a selection, never a reason to use the open panel's evidence instead.
+    if re.search(r"\bT\s*(?:MINUS\b|[−–]\s*|-\s+(?=\w)|-(?=[A-Z])| (?=\d))", text):
+        return True
     if any(m != month for m in re.findall(r"\bT-\d+\b", text)):
         return True
     # A stated cutoff must resolve to this exact issue on both answer routes.
@@ -119,6 +125,15 @@ def outside_date(text: str, month: str, at: str) -> bool:
 
 def unclear_shift(text: str) -> bool:
     """Only a single shift N can override the displayed shift. Reject ambiguous references before routing."""
+    # A relative shift and a numbered turnaround day describe two anchors.
+    # The briefing only compares the panel shift to its immediate successor.
+    if (re.search(r"\b(?:shift|handover|hand over|rotation)\b", text, re.I)
+            and re.search(r"\bday\s*#?\s*(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|"
+                          r"eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\b", text, re.I)):
+        return True
+    if re.search(r"\b(?:next|following|last|previous|prior|first|second|third|fourth|fifth|sixth|seventh|"
+                 r"eighth|ninth|tenth|upcoming|coming|\d+(?:st|nd|rd|th)) (?:\w+ ){1,3}shifts?\b", text, re.I):
+        return True
     return bool(SHIFT_SERIES.search(text) or re.search(
         r"\bshifts? (?:number )?(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
         r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty)\b|"
@@ -131,10 +146,10 @@ def resolve_relative_shift(q: PlanningQuestion) -> PlanningQuestion:
     """A handover compares two shifts. Other relative requests target just one."""
     if re.search(r"\b(?:changes?|handover|hand over|inherits?)\b", q.question, re.I):
         return q
-    text = re.sub(r"\b(next|following|previous|prior|current) shift\b",
-                  lambda m: "shift " + str(q.shift + {"next": 1, "following": 1, "previous": -1,
-                                                     "prior": -1, "current": 0}[m[1].lower()]),
-                  q.question, flags=re.I)
+    offsets = {"next": 1, "following": 1, "upcoming": 1, "coming": 1,
+               "previous": -1, "prior": -1, "current": 0}
+    text = re.sub(r"\b(" + "|".join(offsets) + r") shift\b",
+                  lambda m: "shift " + str(q.shift + offsets[m[1].lower()]), q.question, flags=re.I)
     return q if text == q.question else q.model_copy(update={"question": text})
 
 
@@ -234,7 +249,12 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
         require_synthetic_input(question)
     decision = explanation = "local"
     references = _references(question) - {q.tag, q.request_id}
-    if _outside_selection(q, at, references, equipment):
+    # A brief cannot answer a filtered count or a trial. Keep the legacy
+    # route from substituting a topical summary for a different request.
+    if (_outside_selection(q, at, references, equipment) or re.search(
+            r"\b(?:how many|count(?=\s+\w)|what if we (?!refill)|(?:trade|craft)s?\b.*\b(?:capacity|headroom)|"
+            r"(?:under|below|over|above|within|spare|unused|at) (?:the )?capacity|"
+            r"shortfalls?|gap hours?|actual (?:start|finish)|activit(?:y|ies)|tasks?|act-5a-\d+)\b", question, re.I)):
         topic = "unknown"
     elif live and cfg.decision_ready:
         topic, decision = _choose(q, question, cfg)

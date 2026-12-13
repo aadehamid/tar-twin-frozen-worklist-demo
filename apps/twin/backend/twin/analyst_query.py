@@ -13,7 +13,7 @@ from twin.planning_evidence import Brief
 
 
 # A number can be ranked without being additive. Never total dates, rates, scores or percentages.
-ADDITIVE = frozenset({"hours", "cost", "gap", "excess", "planned_hours", "actual_hours",
+ADDITIVE = frozenset({"hours", "cost", "gap", "headroom", "excess", "planned_hours", "actual_hours",
                       "variance_hours", "planned_cost", "actual_cost", "variance_cost"})
 
 
@@ -44,13 +44,19 @@ class Read(BaseModel):
     # These recipes stay out of both the provider schema and its response.
     _explicit_rank: bool = PrivateAttr(False)
     _within: tuple[Ranking, ...] = PrivateAttr(())
+    # "Of the top jobs, which use a scaffold?" ranks before the link.
+    # "Top scaffold users" ranks after it. Preserve that order on replay.
+    _link_after: int = PrivateAttr(0)
 
     def follow(self, prior: Read):
         self._within = prior._within
+        self._link_after = prior._link_after
         if prior._explicit_rank:
             if prior.op != "list" or len(self._within) >= 5:
                 raise InvalidRead
             self._within += (Ranking(tuple(prior.where), prior.measure, prior.order == "desc", prior.limit),)
+        if self.link and not prior.link:
+            self._link_after = len(self._within)
 
 
 class Plan(BaseModel):
@@ -112,7 +118,7 @@ def show(value, key="") -> str:
 def name(key):
     return {"id": "Record", "tag": "Equipment", "cost": "Cost (USD)", "match": "Tag status",
             "proposed": "Pending proposal",
-            "hours": "Hours", "gap": "Gap (h)", "by": "Group"}.get(key, key.replace("_", " ").capitalize())
+            "hours": "Hours", "gap": "Gap (h)", "headroom": "Headroom (h)", "by": "Group"}.get(key, key.replace("_", " ").capitalize())
 
 
 def condition(text: str) -> tuple[str, str, str]:
@@ -196,6 +202,17 @@ def _stat(rows, read: Read):
     return sum(values)
 
 
+def _ranked_selection(data, selected, steps, context):
+    for rank in steps:
+        ranked = _ordered(matching_rows(data, rank.where, selected), rank.measure, rank.descending)
+        included = {row["id"] for row in ranked[:rank.limit]}
+        selected = [row for row in selected if row["id"] in included]
+        order = "highest" if rank.descending else "lowest"
+        context.append(f"within the {rank.limit} {order} by {name(rank.measure)}" if rank.measure
+                       else f"within the first {rank.limit} by record ID")
+    return selected
+
+
 def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = None) -> list[dict]:
     """Select first, calculate over the entire selection, then limit only the display."""
     if not data.rows:
@@ -209,11 +226,13 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
 
     single_shift = any(re.fullmatch(r"shift=\d+", clause) for clause in read.where)
     can_count_people = read.measure == "people" and read.source == "coverage" and single_shift
-    if read.op == "sum" and read.measure not in ADDITIVE and not can_count_people:
+    trade_capacity = read.source == "trades" and read.measure == "capacity"
+    if read.op == "sum" and read.measure not in ADDITIVE and not (can_count_people or trade_capacity):
         result.warn(f"I cannot add {name(read.measure).lower()} across records. Ask for the highest, lowest or average.")
         return []
     selected = sorted(data.rows, key=lambda r: str(r["id"]))
     context = []
+    selected = _ranked_selection(data, selected, read._within[:read._link_after], context)
     if read.link:
         if prior is None:
             raise InvalidRead
@@ -224,15 +243,7 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
             selected = [dict(row, activity=[a for a in row["activity"] if a in keys]) for row in selected]
             if result.tables:
                 context.append(result.tables[-1]["basis"])
-    # Reapply the original ranking to the linked population before intersecting
-    # with a new condition. A default display limit never narrows the selection.
-    for rank in read._within:
-        ranked = _ordered(matching_rows(data, rank.where, selected), rank.measure, rank.descending)
-        included = {row["id"] for row in ranked[:rank.limit]}
-        selected = [row for row in selected if row["id"] in included]
-        order = "highest" if rank.descending else "lowest"
-        context.append(f"within the {rank.limit} {order} by {name(rank.measure)}" if rank.measure
-                       else f"within the first {rank.limit} by record ID")
+    selected = _ranked_selection(data, selected, read._within[read._link_after:], context)
     selected = matching_rows(data, read.where, selected)
     for clause in read.where:
         key, op, value = condition(clause)
@@ -241,7 +252,11 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
         context.append(f"{name(key)} {op} {show(value)}")
     count = len(selected)
     noun = data.title.lower()
-    basis = f"{count:,} of {len(data.rows):,} {noun}"
+    if read.link == "request" and read.source == "work":
+        noun = "requests using the selected setups"
+        basis = f"{count:,} {noun}"
+    else:
+        basis = f"{count:,} of {len(data.rows):,} {noun}"
     if context:
         basis += " · " + ", ".join(context)
     result.warn(data.limit)
@@ -256,6 +271,8 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
             if read.source == "signals":
                 # Sort by elapsed hours without showing a process reading divorced from its unit.
                 fields = ["instrument", "tag", "excursion_hours", "status"]
+            elif read.source == "trades":
+                fields = ["trade", "hours", "capacity", "headroom" if read.measure == "headroom" else "gap"]
             elif read.source != "loading":
                 fields = list(dict.fromkeys(["id", read.measure, *fields]))[:4]
             selected = _ordered(selected, read.measure, reverse)
@@ -268,6 +285,11 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
         if read.source == "signals" and read.measure == "excursion_hours":
             instrument, tag, hours, status = rows[0]
             first = f"{instrument} on {tag} · {hours} cumulative excursion hours · {status}"
+        elif read.source == "trades":
+            noun = "trades"
+            trade, hours, capacity, delta = rows[0]
+            label = "unused" if fields[-1] == "headroom" else "short"
+            first = f"{trade} needs {hours} h against {capacity} h of capacity, {delta} h {label}"
         elif read.source == "loading" and read.measure == "people":
             peak = selected[0]["people"]
             shifts = sorted(row["shift"] for row in selected if row["people"] == peak)

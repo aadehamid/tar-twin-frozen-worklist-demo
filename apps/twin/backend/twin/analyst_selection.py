@@ -80,6 +80,32 @@ def schedule_trade(text):
     return trades[0] if trades else None
 
 
+_PLAN_WORDS = frozenset("""
+    a an the is are do does did has have was were can could will would it me you we our
+    many much how which what who show list count number tell please give find get still
+    total all any only just and but they there for by per each of from that to about
+    with as at on in within this those these their them ones instead use uses using
+    need needs require requires planned plan scheduled schedule published sequence issued
+    turnaround work working activities activity task tasks shift shifts day night days nights
+    area areas zone zones equipment asset assets tag tags trade trades craft crafts average
+    mean avg sum estimated effort hour hours h hrs labor labour most fewest largest least
+    smallest first top bottom biggest lowest highest rank group split break down more less
+    than under over above below exceed exceeding across selected current listed float zero
+    late behind slipped slipping finish start path also
+""".split())
+
+
+def planned_activity(text, tag):
+    """Once filters are parsed, the remaining words must describe a planning record."""
+    if tag:
+        text = text.replace(tag.lower(), "")
+    text = re.sub(r"\b(?:act-5a-\d+|5a|t-\d+)\b", " ", text)
+    if trade := schedule_trade(text):
+        text = re.sub(rf"\b(?:{_SCHEDULE_TRADES[trade]})\b", " ", text)
+    if set(re.findall(r"[a-z_]+", text)) - _PLAN_WORDS:
+        raise InvalidRead
+
+
 def schedule_rotation(text):
     requested = set(re.findall(r"\b(day|night)[ -]shifts?\b", text))
     requested.update(re.findall(r"\b(?:at|on|during) (?:the )?(day|night)s?\b(?!\s*#?\s*\d)", text))
@@ -99,8 +125,45 @@ def schedule_selection(text):
 MISSING_STATUS = re.compile(r"\b(?:expired|overdue|approved|approval|rejected|denied|cancelled|canceled|pending|waived)\b")
 
 
+_INTAKE_WORDS = frozenset("""
+    a an the is are do does did has have was were can could will would it me you we our
+    where many much how which what who show list count number tell please give find get still
+    belong may total all any only just and but they there for by per each of from that to about
+    with as at on in within this those these their them ones instead use uses using need needs
+    needed require requires required apply applies cover covering associated linked come comes came through
+    submitted incoming turnaround work request requests item items job jobs tickets ticket issue issues
+    notifications notification submission submissions backlog pile intake active exercise scope
+    area areas zone zones equipment assets asset tag tags average mean avg sum direct estimated
+    effort cost costs costing dollar dollars value price spend expensive hour hours h hrs labor labour usd score
+    scores ript most fewest largest least smallest first top bottom biggest lowest highest rank
+    group split break down more less than under over above below exceed exceeding across shared
+    scaffolds scaffold scaffolding depend depends consume every match waiting review
+""".split())
+
+
+def _originator(text, fields):
+    # Resolve the owner before allowing either a model or the local reader
+    # to count an intake. A familiar noun alone does not prove the subject.
+    group = r"(fixed equipment|inspection|operations|rotating|projects|instrumentation)"
+    text = " ".join(text.split())
+    matches = re.findall(rf"\b{group}\b", text)
+    if not matches:
+        return text, []
+    if "group" not in fields or len(matches) != 1:
+        raise InvalidRead
+    noun = r"(?:(?:work )?requests?|jobs?|tickets?|submissions?|notifications?|backlog|intake|work)"
+    pattern = rf"\b(?:{group}(?= {noun}\b)|(?:from|through|submitted by) {group}\b)"
+    without, count = re.subn(pattern, " ", text)
+    if count != 1:
+        raise InvalidRead
+    return without, ["group=" + matches[0].replace(" ", "_")]
+
+
 def intake_filters(text, fields):
     selection, text = separate_selection(text)
+    text = re.sub(r"\bwhat['’]s\b", "what is", text)
+    text = re.sub(r"\bat the moment\b", " ", text)
+    text = re.sub(r"\bhave yet to be matched\b", "unmatched", text)
     clauses = selection.clauses(fields)
 
     def apply(pattern, key, yes, no):
@@ -132,12 +195,12 @@ def intake_filters(text, fields):
     if MISSING_STATUS.search(text) or re.search(r"\b(?:open|closed|outstanding|resolved)\b", text):
         raise InvalidRead
     require_resolved(text)
-    group = r"(fixed equipment|inspection|operations|rotating|projects|instrumentation)"
-    found = re.search(rf"\b{group} (?:work )?requests?\b|\b(?:from|through|submitted by) {group}\b", text)
-    if found:
-        if "group" not in fields:
-            raise InvalidRead
-        clauses.append("group=" + (found[1] or found[2]).replace(" ", "_"))
+    text, groups = _originator(text, fields)
+    clauses.extend(groups)
+    rest = re.sub(r"\b(?:wr-5a-\d+|[a-z]{1,2}-\d{4}[a-z]?|5a|t-\d+|\d{4}-\d{2}-\d{2})\b", "", text)
+    rest = re.sub(r"\bhours? to complete\b", "hours", rest)
+    if set(re.findall(r"[a-z_]+", rest)) - _INTAKE_WORDS:
+        raise InvalidRead
     if re.search(r"\bwhich (?:equipment|tags?|assets?) (?:has|have) the (?:most|largest|biggest)\b", text):
         if "match" in fields:
             clauses.append("match=accepted")

@@ -1,0 +1,249 @@
+"""A question must mean the same thing on each route, including after a follow-up."""
+import json
+
+import pytest
+
+from test_planning_meaning import withheld
+from test_turnaround_questions import PACK, ROOT, ask, online, online_app, said, site
+
+
+def records(answer):
+    return set(answer["tables"][-1]["records"])
+
+
+def test_join_after_ranking_is_an_intersection(site):
+    first = ask(site, "Show the top 3 jobs by hours in 510-C")
+    ranked = {r[0] for r in first["tables"][-1]["rows"]}
+    eligible = records(ask(site, "How many jobs use shared scaffolding?"))
+    assert len(eligible) == 74 and len(ranked & eligible) == 2
+    for text in ("How many of those jobs use shared scaffolding?", "How many of those use shared scaffolding?"):
+        users = ask(site, text, turn=first["turn"])
+        assert records(users) == ranked & eligible
+        hours = ask(site, "What are their direct hours?", turn=users["turn"])
+        assert records(hours) == ranked & eligible
+
+
+def test_join_before_ranking_preserves_the_rank_for_followups(site):
+    first = ask(site, "Show the top 3 jobs by direct hours that use shared scaffolding")
+    ranked = {r[0] for r in first["tables"][-1]["rows"]}
+    assert len(ranked) == 3
+    mandatory = records(ask(site, "Count mandatory jobs"))
+    answer = ask(site, "How many of those are mandatory?", turn=first["turn"])
+    assert len(ranked & mandatory) == 2 and records(answer) == ranked & mandatory
+    again = ask(site, "How many of these use shared scaffolding?", turn=answer["turn"])
+    assert records(again) == ranked & mandatory
+
+
+def test_originator_is_a_filter_regardless_of_the_intake_noun(site):
+    requests = ask(site, "How many high-risk inspection requests are there?")
+    assert len(records(requests)) == 33
+    for noun in ("jobs", "tickets", "notifications", "work requests"):
+        assert records(ask(site, f"How many high-risk inspection {noun} are there?")) == records(requests)
+    for phrase in ("safety incident jobs", "jobs from contractors", "safety incident tickets"):
+        withheld(ask(site, f"How many {phrase} are high risk?"))
+
+
+def test_unfamiliar_intake_subject_still_needs_the_originator_and_type(online):
+    client, _, cfg = online
+    read = {"source": "work", "op": "count", "where": ["risk=High"]}
+    cfg["proposal"] = {"reads": [read]}
+    for subject in ("inspection", "safety incident", "expense", "field safety"):
+        withheld(ask(client, f"How many {subject} submissions are high risk?", use_live_ai=True))
+    read["where"].append("group=inspection")
+    verified = ask(client, "How many inspection submissions are high risk?", use_live_ai=True)
+    assert verified["explanation"] == "live" and len(records(verified)) == 33
+
+
+def test_individual_measures_and_compound_groups_cannot_return_a_total(site):
+    answer = ask(site, "How much does each job cost?")
+    assert answer["tables"][0]["columns"][:2] == ["Record", "Cost (USD)"]
+    assert len(answer["tables"][0]["rows"]) == 8
+    for question in ("Which area and risk have the most mandatory jobs?",
+                     "Which area manager has the most mandatory work requests?",
+                     "How much does each job and contractor cost?"):
+        withheld(ask(site, question))
+
+
+def test_group_change_keeps_order_count_and_measure(site):
+    for phrase, n in (("Which area has the least direct hours for mandatory jobs?", 3),
+                      ("Show the bottom 2 areas by direct hours for mandatory jobs", 2)):
+        first = ask(site, phrase)
+        answer = ask(site, "What about by risk?", turn=first["turn"])
+        rows = answer["tables"][0]["rows"]
+        assert len(rows) == n and rows[0] == ["Medium", "624"]
+        assert len(records(answer)) == 87
+
+
+def test_trade_measure_and_comparison_are_both_binding(site):
+    for phrase in ("shortfall", "gap", "shortage"):
+        result = ask(site, f"What are the total {phrase} hours for trades over capacity?")
+        assert result["tables"][0]["rows"] == [["Trade hours", "43,156"]]
+        assert result["tables"][0]["columns"][1] == "Total gap (h)"
+    hours = ask(site, "What are the total required hours for trades over capacity?")
+    assert hours["tables"][0]["rows"] == [["Trade hours", "84,656"]]
+
+
+def test_event_capacity_has_a_craft_and_direction(site):
+    over = ask(site, "Which trades are over capacity?")
+    under = ask(site, "Which trades are under capacity?")
+    assert len(records(over)) == 6 and len(records(under)) == 2
+    assert not records(under) & records(over)
+    assert records(ask(site, "Which scaffolding trades are over capacity?")) == {"scaffolder"}
+    for query in ("Which welding trades are over capacity?", "Which trades are under capacity in 510-C?"):
+        withheld(ask(site, query))
+    withheld(ask(site, "Which trades are under capacity?", turn=None))
+
+
+@pytest.mark.parametrize("request_date", ["at T minus three", "by the end of February", "at the start of March",
+                                          "during late January", "as of T minus zero"])
+def test_other_cutoffs_block_either_route_before_a_provider_call(online, request_date):
+    client, calls, _ = online
+    for turn in ("", None):
+        for query in ("What changes next shift", "How many activities were visible"):
+            withheld(ask(client, f"{query} {request_date}?", shift=25, turn=turn, use_live_ai=True))
+    assert not calls
+
+
+def test_shift_selection_cannot_revert_to_the_displayed_shift(site):
+    q = "Who works on the upcoming shift?"
+    answer = ask(site, q, shift=25)
+    assert answer["tables"] == ask(site, "Who works on shift 26?", shift=25)["tables"]
+    withheld(ask(site, q, shift=25, turn=None))
+    for other in ("Which activities are planned for the first working shift?",
+                  "What changes in the next shift on day 20?", "Who is working the following available shift?",
+                  "What changes next shift on day twenty?", "Who works the coming shift on day 20?"):
+        for turn in ("", None):
+            withheld(ask(site, other, shift=25, turn=turn))
+
+
+def test_originating_area_and_task_area_do_not_move_between_tables(site):
+    schedule = json.loads((ROOT / "data/upstream/unit5a-v2/schedule/unit5a-p6-baseline.json").read_text())
+    ids = {p["permit_id"] for p in schedule["permits"] if p["area"] == "510-C"}
+    permits = ask(site, "Which permits in 510-C cover tasks?")
+    assert ids and records(permits) == ids
+    assert "LOTO-5A-ENV02" not in records(permits)
+    linked = ask(site, "Which activities in 510-C need permits?")
+    assert "LOTO-5A-ENV02" in records(linked)
+    for phrase in ("ACT-5A-210", "activity ACT-5A-210", "task ACT-5A-210"):
+        answer = ask(site, f"List permits for {phrase} on shift 25")
+        assert not answer["tables"] and "No matching" in said(answer)
+        match = ask(site, f"List permits for {phrase} on shift 26")
+        assert records(match) and "PTW-5A-002" in records(match)
+
+
+def test_directed_path_filter_applies_to_the_returned_endpoint(site):
+    schedule = json.loads((ROOT / "data/upstream/unit5a-v2/schedule/unit5a-p6-baseline.json").read_text())
+    critical = {a["activity_id"] for a in schedule["activities"] if a["is_critical"]}
+    for key, direction, column in (("010", "successors", 1), ("260", "predecessors", 0)):
+        all_links = ask(site, f"Show {direction} of ACT-5A-{key}")["tables"][0]["rows"]
+        for adjective, keep in (("critical", True), ("non-critical", False)):
+            selected = ask(site, f"Show the {adjective} {direction} of ACT-5A-{key}")
+            expected = [row for row in all_links if (row[column] in critical) == keep]
+            assert [row for t in selected["tables"] for row in t["rows"]] == expected
+
+
+@pytest.mark.parametrize("question", [
+    "What if the tube bundle arrives 5 days earlier than promised?",
+    "What if the outage is 2 shifts shorter?",
+    "What if we keep two scaffolding crews of six people for four shifts instead of losing them?",
+    "What if we do not defer WR-5A-0171?",
+    "What if we retain WR-5A-0171 rather than drop it?",
+    "What if we lose and replace two scaffolding crews of six for four shifts?",
+    "What if the turnaround recovers 24 hours?",
+    "What if ACT-5A-140 starts two shifts sooner?",
+])
+def test_one_value_alone_does_not_establish_the_direction(site, question):
+    withheld(ask(site, question, **PACK))
+
+
+def test_named_finish_keeps_the_subject_separate_from_the_delayed_task(site):
+    trial = ask(site, "What if ACT-5A-140 slips by 2 shifts?")
+    sweep = ask(site, "What is the new finish for the radiography sweep?", turn=trial["turn"])
+    follow = ask(site, "When will it finish now?", turn=sweep["turn"])
+    assert "ACT-5A-210" in said(follow) and "shift 30" in said(follow)
+    handback = ask(site, "What is the new finish for handback?", turn=follow["turn"])
+    assert "shift 56" in said(handback)
+    original = ask(site, "What is the new finish for ACT-5A-140?", turn=handback["turn"])
+    assert "shift 34" in said(original)
+    assert "shift 34" in said(ask(site, "When will it finish now?", turn=trial["turn"]))
+
+
+def test_whole_list_growth_cannot_stand_in_for_a_filtered_change(site, monkeypatch):
+    items = site.app.state.sync_engine.list_scope_items("EX-DEMO")
+    before = [r for r in items if r["request_id"] != "WR-5A-0171"]
+    monkeypatch.setattr(site.app.state.sync_engine, "baseline_summary", lambda key: {
+        "frozen": True, "items": before, "baseline_item_count": len(before), "freeze_id": "EX-DEMO",
+        "baseline_hours": sum(r["estimate_hours"] for r in before)})
+    assert "1 new IDs" in said(ask(site, "How many requests were added since freeze?"))
+    for subject in ("mandatory requests", "jobs on E-5101B", "high risk jobs", "inspection submissions"):
+        withheld(ask(site, f"How many {subject} were added since freeze?"))
+
+
+@pytest.mark.parametrize("wording", [
+    "How many activities are complete?", "Which activities are pending review?",
+    "Which activities are in progress?", "Show cancelled tasks in the schedule",
+    "List activities waiting for approval", "Show the actual start of ACT-5A-140",
+])
+def test_planned_activity_does_not_prove_a_field_status(site, wording):
+    withheld(ask(site, wording))
+
+
+def test_unsupported_reference_cannot_restart_at_the_full_worklist(site):
+    for text in ("How many of those jobs use shared scaffolding?", "What is their total direct cost?",
+                 "What's the total cost of those jobs?", "How many of these tasks are critical?"):
+        withheld(ask(site, text))
+
+
+def test_spare_trade_hours_need_positive_headroom_but_within_allows_equality(site):
+    from twin.analyst_plan import Context, propose_local
+    from twin.analyst_query import Dataset, Result, query
+    from twin.planning_evidence import PlanningQuestion
+
+    rows = [dict(id=str(n), trade=str(n), hours=n, capacity=10,
+                 gap=max(0, n - 10), headroom=max(0, 10 - n)) for n in (9, 10, 11)]
+    data = Dataset("Trade hours", "boundary", rows, ("trade", "hours", "capacity", "gap"), "",
+                   ("hours", "capacity", "gap", "headroom"))
+    for question, expected in (("Which trades have spare capacity?", {"9"}),
+                               ("Which trades have capacity to spare?", {"9"}),
+                               ("Which trades are within capacity?", {"9", "10"}),
+                               ("Which trades are at capacity?", {"10"}),
+                               ("Which trades are above capacity?", {"11"})):
+        q = PlanningQuestion(question=question, tag="E-5101B", panel="scope")
+        plan = propose_local(q, Context(), None)
+        assert plan and len(plan.reads) == 1 and plan.reads[0].source == "trades", question
+        assert {r["id"] for r in query(Result(), plan.reads[0], data)} == expected
+    for text in ("Which trades have spare capacity?", "Which trades are within capacity?"):
+        assert records(ask(site, text)) == {"millwright", "instrument_tech"}
+        withheld(ask(site, text, turn=None))
+
+
+def test_draft_permit_and_scheduled_task_can_have_different_shift_sets(site):
+    windows = ask(site, "List permits on shift 25 for ACT-5A-210")
+    assert records(windows) == {"LOTO-5A-ENV02", "PTW-5A-002"}
+    assert "gaps between working shifts" in windows["limit"]
+    planned = ask(site, "Which permits cover activity ACT-5A-210 on shift 25?")
+    assert "No matching" in said(planned) and not planned["tables"]
+    assert "scheduled work" in planned["limit"]
+
+
+def test_qualifier_after_link_can_still_describe_the_neighbor(site):
+    rows = ask(site, "Show the critical successors of ACT-5A-010")["tables"][0]["rows"]
+    for wording in ("Which successors of ACT-5A-010 are critical?",
+                    "Show successors of ACT-5A-010 that are critical"):
+        assert ask(site, wording)["tables"][0]["rows"] == rows
+    withheld(ask(site, "Show the successors of non-critical ACT-5A-010"))
+
+
+def test_permit_checks_follow_criticality_and_link_direction(site):
+    schedule = json.loads((ROOT / "data/upstream/unit5a-v2/schedule/unit5a-p6-baseline.json").read_text())
+    network = json.loads((ROOT / "data/upstream/unit5a-network.json").read_text())
+    critical = {a["activity_id"] for a in schedule["activities"] if a["is_critical"]}
+    for word, included in (("critical", True), ("non-critical", False)):
+        answer = ask(site, f"Which permits cover {word} activities?")
+        assert records(answer) == {p for p, ids in network["permit_checks"].items()
+                                   if any((i in critical) == included for i in ids)}
+    for query, column in (("Which tasks depend on ACT-5A-140?", "predecessor"),
+                          ("Which tasks does ACT-5A-140 depend on?", "successor")):
+        rows = ask(site, query)["tables"][0]["rows"]
+        assert {tuple(row[:2]) for row in rows} == {
+            (r["predecessor"], r["successor"]) for r in network["links"] if r[column] == "ACT-5A-140"}

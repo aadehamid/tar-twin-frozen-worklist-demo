@@ -59,9 +59,16 @@ def freeze(e: Evidence, out: Result):
     base = e.state.sync_engine.baseline_summary(e.q.exercise_id)
     if not base["frozen"]:
         raise EvidenceUnavailable("No baseline is frozen. Growth needs an actual freeze and a later list.")
-    if re.search(r"\b(?:approv\w*|510-[a-z]|areas?|zones?)\b", e.q.question, re.I):
+    # A frozen summary carries totals and IDs. It has no comparable
+    # per-record attributes for a filtered before-and-after calculation.
+    words = set(re.findall(r"[\w-]+", e.q.question.lower()))
+    neutral = set("""a all are baseline been change changed changes compare count creep current did do does
+        event freeze frozen full growth has have hours how ids in is job jobs list many much new of original
+        our overall request requests scope see seen since status the to total we were what whole work added
+        after from now this any was""".split())
+    if words - neutral:
         raise EvidenceUnavailable("The freeze comparison covers the full work list. "
-                                  "Check individual approvals and area changes separately.")
+                                  "Check changes for a subset or an approval separately.")
     added = {r["request_id"] for r in e.active} - {r["request_id"] for r in base["items"]}
     hours = sum(r["estimate_hours"] for r in e.active)
     out.fact(f"{base['baseline_item_count']} frozen requests and {len(e.active)} active now. "

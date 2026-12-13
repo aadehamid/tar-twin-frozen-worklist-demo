@@ -49,6 +49,20 @@ def _one_change(text, *amounts):
         raise EvidenceUnavailable("Give one change with a single value for each assumption. Test alternatives separately.")
 
 
+def _later(text, previous, supplier=False):
+    """A duration alone supplies no sign. Only a bare correction may inherit one."""
+    if re.search(r"\b(?:earl\w*|soon\w*|short\w*|less|fewer|ahead|advance\w*|before|save\w*|bring forward|"
+                 r"accelerat\w*|recover\w*|avoid\w*|prevent\w*|cut\w*|reduc\w*|instead of|rather than)\b", text):
+        raise EvidenceUnavailable("This trial measures a delay. It cannot infer an earlier date or time recovered.")
+    if previous and re.fullmatch(
+            r"(?:(?:and|now|make it|how about|what if|what about) )?\d+ (?:days?|hours?|shifts?)(?: instead)?[.!?]*", text):
+        return
+    direction = r"late|later|delay\w*|slip\w*|postpone\w*|push(?:ed)? back"
+    direction += (r"|after (?:the )?(?:promise|promised date)" if supplier else r"|extra|additional|longer")
+    if not re.search(rf"\b(?:{direction})\b", text):
+        raise EvidenceUnavailable("Specify one later start, supplier delay or extension of the whole outage.")
+
+
 def _price(value):
     return f"${value:,.0f}"
 
@@ -135,6 +149,13 @@ def reprice(e: Evidence, out: Result):
             raise EvidenceUnavailable("At least one named job is already outside the original option. Check the selection.")
         if re.search(r"\$|million", question):
             raise EvidenceUnavailable("Test the new budget and the fixed job removal separately.")
+        # Each ID must be an explicit object of the removal. A request to
+        # retain one job and remove another must never remove both.
+        if not re.fullmatch(
+                r"(?:(?:what(?: happens)? if|if|suppose|assume|compare|test|simulate) )?(?:(?:we|i) )?"
+                r"(?:defer|drop|cut|remove|exclude) (?:the )?(?:jobs? |(?:work )?requests? )?wr-5a-\d+"
+                r"(?:(?:,? and |, )wr-5a-\d+)*(?: alone| only| together| without refilling)?[?.!]*", question):
+            raise EvidenceUnavailable("Specify only the requests to remove. Other jobs stay in the original option.")
         keep = set(original["included_ids"]) - set(ids)
         basis = f"Remove {', '.join(ids)} from the original option without refilling."
     else:
@@ -205,8 +226,14 @@ def staffing(e: Evidence, out: Result, previous, tag):
     if re.search(r"\d+\s*(?:days?(?!\s+crews?)|weeks?|hours?)\b", text):
         raise EvidenceUnavailable("Give the number of affected shifts and the crew size to test event capacity.")
     add = bool(re.search(r"\b(add|gain|extra|additional|hire|bring in|more|adding)\b", text))
-    if previous and not re.search(r"\b(lose|lost|losing|remove|fewer|cut|without)\b", text):
-        add = add or previous.get("add", False)
+    loss = bool(re.search(r"\b(lose|lost|losing|remove|fewer|cut|without|short)\b", text))
+    if (add and loss or re.search(r"\b(?:keep\w*|retain\w*|replac\w*|instead of|rather than|"
+                                  r"avoid\w*|prevent\w*|restore\w*|cancel\w*|reassign\w*)\b", text)):
+        raise EvidenceUnavailable("Choose either a crew addition or a loss for this trial.")
+    if not add and not loss:
+        if "add" not in previous:
+            raise EvidenceUnavailable("Specify whether the change adds crews or reduces the number available.")
+        add = previous["add"]
     assumptions = {"crews": crews, "size": size, "shifts": shifts, "trade": trade, "add": add}
     if not add and not shifts and not size:
         # Only a validated rotation can survive a partial question, whether
@@ -266,12 +293,13 @@ def delay(e: Evidence, out: Result, previous, tag=None):
     if not schedule["schedule_available"]:
         raise EvidenceUnavailable("No schedule is available at this date and access.")
     aid = None if EVENT_DURATION.search(text) else network.delayed_task(schedule, text, previous, tag)
-    text = re.sub(r"\ban? (?:extra |additional )?(day|hour|shift)\b", r"1 \1", text)
+    text = re.sub(r"\ban? ((?:extra |additional )?(?:day|hour|shift))\b", r"1 \1", text)
     units = re.findall(r"([\d.]+)\s*(?:(?:extra|additional)\s+)?(shift|hour|day)s?\b", text)
     if len(units) != 1 or not units[0][0].isdigit() or not 0 < int(units[0][0]) <= 672:
         raise EvidenceUnavailable("Give one positive delay in hours, shifts or days.")
     n, unit = units[0]
     _one_change(text, int(n))
+    _later(text, previous.get("delay_hours"))
     step = schedule.get("shift_hours")
     if unit == "shift" and not step:
         raise EvidenceUnavailable("No issued shift length is available.")
@@ -292,6 +320,7 @@ def supplier(e: Evidence, out: Result, previous):
     _one_change(text, days)
     if not days:
         raise EvidenceUnavailable("Give a delay in whole days against the supplier promise.")
+    _later(text, previous.get("tag"), supplier=True)
     kit, order = e.record("materials"), e.record("work_order")
     choices = [r for r in kit["lines"] if r["required"]]
     if len(choices) != 1 or kit["order_id"] != order["record_id"] or kit["revision_id"] != order["revision_id"]:

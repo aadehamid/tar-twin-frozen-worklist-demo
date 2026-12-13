@@ -93,6 +93,25 @@ def _span(slot):
     return f"{slot.first} to {slot.last}"
 
 
+def _link_subjects(text, key, tag):
+    """Separate 'critical successors of X' from 'successors of critical X'."""
+    direction = re.search(r"\b(?:predecessors?|successors?|depends? on)\b", text)
+    if not direction:
+        return text, tag, "", None
+    # Modifiers in the noun phrase before "of X" describe the neighbors.
+    # A trailing plural relative clause also refers to those neighbors.
+    anchor = re.search(r"\b(?:of|for|to) (?=[^?]*\b(?:act-5a-\d+|it)\b)", text[direction.end():])
+    split = direction.end() + anchor.start() if anchor else text.find(key.lower())
+    if split < direction.start():
+        split = len(text)
+    parts = re.split(r"\b(?:(?:that|which) )?(?:are|have|work)\b", text[split:], maxsplit=1)
+    subject = parts[0]
+    neighbors = " ".join([text[:split], *parts[1:]])
+    if tag and tag.lower() in neighbors:
+        return subject, None, neighbors, tag
+    return subject, tag, neighbors, None
+
+
 def path(e, out: Result, previous, tag):
     schedule = e.schedule
     network, ref = _issue(schedule)
@@ -100,14 +119,18 @@ def path(e, out: Result, previous, tag):
     key = _activity(text, previous if not tag else {})
     before = bool(re.search(r"\bpredecessors?\b", text))
     after = bool(re.search(r"\bsuccessors?\b", text))
+    if key and not (before or after) and (relation := re.search(r"\bdepends? on\b", text)):
+        if key.lower() in text:
+            before = text.find(key.lower()) < relation.start()
+            after = not before
     if re.fullmatch(r"(?:show |list )?(?:the )?(?:predecessors?|successors?|dependencies)[.!?]?", text):
         key = previous.get("activity")
     if (before or after) and not key:
         raise EvidenceUnavailable("Name an activity ID to trace the requested links.")
     plan = solve(network, schedule)
     step = schedule["shift_hours"]
-    selection = schedule_selection(e.q.question)
     if not key:
+        selection = schedule_selection(text)
         selected = _select(schedule, None, tag)
         if selection.critical is None and not tag:
             selected = [a for a in selected if plan[a["activity_id"]].float_shifts == 0]
@@ -129,7 +152,8 @@ def path(e, out: Result, previous, tag):
                       "Listed float is the scheduler’s estimate.", [r[0] for r in rows])
         out.follow = ["What if ACT-5A-100 slips by 2 shifts?", "What if we lose two scaffolding crews?"]
     else:
-        task = _check_target(schedule, key, e.q.question, tag, e.q.shift)
+        subject, target_tag, neighbors, peer_tag = _link_subjects(text, key, tag)
+        task = _check_target(schedule, key, subject, target_tag, e.q.shift)
         slot = plan[key]
         out.assumptions = {"activity": key}
         out.fact(f"{key} · {task['name']}. Shifts {_span(slot)}. Calculated float is {slot.float_shifts * step} h. "
@@ -137,11 +161,22 @@ def path(e, out: Result, previous, tag):
         links = [r for r in network["links"]
                  if (key == r["successor"] and (before or not after))
                  or (key == r["predecessor"] and (after or not before))]
+        if neighbors:
+            selection = schedule_selection(neighbors)
+            peers = {a["activity_id"] for a in schedule["activities"]
+                     if (not peer_tag or peer_tag in a["equipment_tags"])
+                     and selection.matches(a, a["is_critical"]) and _matches_work(a, neighbors, e.q.shift)}
+            links = [r for r in links if peers & ({r["predecessor"], r["successor"]} - {key})]
         label = "Predecessors" if before and not after else "Successors" if after and not before else "Direct dependencies"
+        if "depend" in text and label != "Direct dependencies":
+            label = "Direct dependencies · " + label.lower()
         rows = [[l["predecessor"], l["successor"], l["kind"], str(l["lag"]), l["reason"]] for l in links]
-        out.table(label, ["Before", "After", "Link", "Lag", "Reason"], rows, ref,
-                  "FS waits for finish. SS counts from start. Lag is in elapsed shifts. "
-                  "Partial handoffs can also require a minimum amount of work.", [key])
+        if rows:
+            out.table(label, ["Before", "After", "Link", "Lag", "Reason"], rows, ref,
+                      "FS waits for finish. SS counts from start. Lag is in elapsed shifts. "
+                      "Partial handoffs can also require a minimum amount of work.", [key])
+        else:
+            out.fact(f"No matching {label.lower()} for {key}.", ref)
         out.follow = [f"What if {key} slips by 2 shifts?", f"Which crews cover {key}?"]
     if not key or any(h["activity_id"] == key for h in network["source_holds"]):
         out.fact("Operations hold. Three blind installations start before the sweep finishes. "
@@ -415,12 +450,14 @@ def timing(e, out, shift, previous, tag):
             raise EvidenceUnavailable("Run one activity delay first.")
         network, ref = _issue(schedule)
         changed = simulate(network, schedule, delay=(key, hours // step))
-        target = _finish_target(schedule, network, text, key, tag)
+        # The intervention stays fixed. A pronoun selects the last result
+        # inspected, even when that result is downstream of the delayed job.
+        target = _finish_target(schedule, network, text, previous.get("finish_target", key), tag)
         _check_target(schedule, target, text, tag, shift)
         slot = changed.windows[target]
         out.fact(f"{target} · the proposed finish is shift {slot.last}, {at(slot.last)}. "
                  f"{len(changed.holds)} reviews remain open.", ref)
-        out.assumptions = previous
+        out.assumptions = {**previous, "finish_target": target}
         out.warn(LIMIT)
     elif "shift" in text and "duration" not in text:
         if "remain" in text:
