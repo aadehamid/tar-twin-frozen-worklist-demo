@@ -1844,3 +1844,28 @@ def test_finish_ranges_are_rejected_before_the_reader(online, phrase):
     for turn in ("", None):
         withheld(ask(client, f"Which activities finish late {phrase}?", turn=turn, shift=25, use_live_ai=True))
     assert not calls
+
+
+@pytest.mark.parametrize("scope", ["activities", "critical path tasks"])
+@pytest.mark.parametrize("description", [
+    "with late finishes", "with a late finish", "that finish late", "that finish behind schedule",
+    "that have late finishes",
+])
+def test_a_late_finish_can_qualify_the_activity_instead_of_the_date(site, scope, description):
+    for predicate, reference, number in (
+        ("are on", "work on", 26), ("are scheduled for", "work on", 26),
+        ("start on", "start on", 23), ("finish on", "finish on", 31),
+        ("end on", "finish on", 26), ("are due to finish on", "finish on", 31),
+    ):
+        result = ask(site, f"Which {scope} {description} {predicate} shift {number}?")
+        direct = ask(site, f"Which {scope} {reference} shift {number} and finish late?")
+        if predicate == "end on":
+            assert "No matching" in said(direct)
+        else:
+            assert "ACT-5A-110" in records(direct)
+        assert result["tables"] == direct["tables"] and result["facts"] == direct["facts"]
+
+
+def test_single_date_cannot_select_between_two_actions(site):
+    for phrase in ("finish late or end on", "with late finishes start or finish on", "work or finish on"):
+        withheld(ask(site, f"Which tasks {phrase} shift 26?"))

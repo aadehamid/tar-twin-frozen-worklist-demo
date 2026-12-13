@@ -132,20 +132,28 @@ def finish_comparison(text):
     """Published slip compares finishes. A late start is a different measure."""
     outcome = r"(?:late|behind(?: (?:the )?(?:schedule|plan|baseline))?|later than (?:planned|scheduled))"
     start = r"(?:start(?:s|ing)?|begin(?:s|ning)?)"
+    finish = r"(?:finish(?:es|ing)?|end(?:s|ing)?)"
+    late = rf"\b(?:{finish} {outcome}|late[ -]finish(?:es|ing)?)\b"
+
+    # Resolve an activity description before assigning the date. In
+    # "tasks with late finishes are on shift N", the tasks are on shift.
+    # In "have late finishes that are on shift N", it is the finishes.
+    modifier = rf"\b(?:with (?:a )?|(?:that|which) (?:(?:have|has) (?:a )?)?){late}"
+    predicate = rf"(?:is|are|works?|working|{start}|{finish})"
+    text = re.sub(rf"{modifier}(?= {predicate}\b)", "slipped", text)
     if re.search(rf"\b(?:{start} {outcome}|late[ -]{start})\b", text):
         raise InvalidRead
-    # Keep the finish attached to a following shift, even across a relative
-    # clause. A separate action like "work on shift N" owns its own date.
     point = _shift_anchor(text)
-    late = rf"\b(?:(?:finish(?:es|ing)?|end(?:s|ing)?) {outcome}|late[ -]finish(?:es|ing)?)\b"
 
     def comparison(match):
         if not point or point.start() < match.end():
             return "slipped"
         between = text[match.end():point.start()]
-        if re.search(r"\b(?:works?|working|starts?|starting|begins?|beginning)\b", between):
+        if re.search(r"\b(?:or|by|before|after|through|until|up to)\b", between):
+            raise InvalidRead
+        if re.search(rf"\b(?:works?|working|{start}|{finish})\b", between):
             return "slipped"
-        if re.search(r"\b(?:and|but|or|by|before|after|through|until|up to)\b", between):
+        if re.search(r"\b(?:and|but)\b", between):
             raise InvalidRead
         return "slipped finish"
 
