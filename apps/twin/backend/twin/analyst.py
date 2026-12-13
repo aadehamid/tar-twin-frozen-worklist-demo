@@ -311,6 +311,10 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
           and not trials.assumed_start_delay(q.question)):
         out.warn("The plan records scheduled slippage. It cannot forecast which tasks will slip.")
         out.follow = ["Which activities finish late?"]
+    elif simple.historical_budget(q.question):
+        out.warn("The 2025 records show planned and actual costs for individual jobs. "
+                 "They do not establish an approved budget for the turnaround.")
+        out.follow = ["What was the difference between planned and actual cost in 2025?"]
     elif simple.historical_elapsed_time(q.question):
         out.warn("The 2025 records compare labor hours and cost. They cannot establish elapsed time, lateness or savings.")
     elif simple.unnamed_hour_gap(q.question, delivery=prior_source == "supplier") and not (

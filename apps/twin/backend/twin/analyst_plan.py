@@ -980,10 +980,17 @@ def propose_local(q, last: Context, tag: str | None):
         sources = ["setups"]
     if "history" in sources:
         sources = ["history"]
-        if re.search(r"\b(?:planned (?:vs\.?|versus|and) actual|actual (?:vs\.?|versus|and) planned)\b", text):
-            measure = "cost" if "cost" in text else "hours"
+        pair = re.search(r"\b(?:planned (?:costs? |hours? )?(?:vs\.?|versus|and) actual|"
+                         r"actual (?:costs? |hours? )?(?:vs\.?|versus|and) planned)\b", text)
+        against_plan = re.search(r"\b(?:compared (?:to|with)|relative to|less|minus|against) (?:the )?plan(?:ned)?\b", text)
+        if pair or against_plan:
+            hours = re.search(r"\b(?:hours?|hrs?|labor|labour|effort)\b", text)
+            money = re.search(r"\b(?:costs?|dollars?)\b", text)
+            if hours and money:
+                raise InvalidRead
+            measure = "cost" if money or not hours and re.search(r"\b(?:spend|spent)\b", text) else "hours"
             bases = ["planned", "actual"]
-            if re.search(r"\b(?:difference|variance)\b", text):
+            if against_plan or re.search(r"\b(?:difference|variance)\b", text):
                 bases.append("variance")
             return Plan(reads=[Read(source="history", measure=f"{basis}_{measure}", op="sum",
                                     where=_filters(text, "history", tag, q)) for basis in bases])

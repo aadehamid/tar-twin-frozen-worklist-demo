@@ -131,6 +131,14 @@ _SHORT_HOUR = re.compile(
 def _requests_time(text: str) -> bool:
     if _CLOCK.search(text):
         return True
+    # A rolling observation needs another issue. A stated arrival or
+    # start offset belongs to the trial reader, which checks its basis.
+    amount = r"(?:\d+|AN?|ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN|ELEVEN|TWELVE)"
+    if re.search(rf"\b(?:IN|WITHIN|NEXT|PAST|LAST) {amount} SHIFTS?\b", text):
+        return True
+    for offset in re.finditer(rf"\b{amount} (?:MINUTES?|HOURS?|HRS?|SHIFTS?|DAYS?|WEEKS?) (LATER|EARLIER|FROM NOW)\b", text):
+        if offset[1] != "LATER" or not re.search(r"\b(?:ARRIV\w*|START\w*|MOV\w*)\s+$", text[:offset.start()]):
+            return True
     amounts = quantity_starts(text)
     if any(m.start() not in amounts and _TIME_PREFIX.search(text[:m.start()]) for m in _SHORT_HOUR.finditer(text)):
         return True
@@ -346,9 +354,17 @@ def unnamed_hour_gap(text: str, *, delivery=False) -> bool:
                                   r" (?:extra |additional )?hours?\b", text, re.I))
 
 
+_PRIOR = re.compile(r"\b(?:2025|(?:last|prior|previous) (?:opening|event|outage|turnaround|overhaul))\b", re.I)
+
+
+def historical_budget(text: str) -> bool:
+    """The cost of work in a plan does not establish the approved event budget."""
+    return bool(_PRIOR.search(text) and re.search(r"\bbudget\w*\b", text, re.I))
+
+
 def historical_elapsed_time(text: str) -> bool:
     """The past event reports labor, not elapsed duration or lateness."""
-    if not re.search(r"\b(?:2025|(?:last|prior|previous) (?:opening|event|outage|turnaround|overhaul))\b", text, re.I):
+    if not _PRIOR.search(text):
         return False
     if re.search(r"\b(?:when|how long|duration|elapsed|clock|days?|shifts?|weeks?|"
                  r"late|early|behind|delay\w*|lateness|slipped|on time|lost|lose|saved?|wasted?|avoided)\b", text, re.I):
@@ -487,8 +503,8 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
     references = _references(question) - {q.tag, q.request_id}
     # A brief cannot answer a filtered count or a trial. Keep the legacy
     # route from substituting a topical summary for a different request.
-    if (historical_elapsed_time(question) or needs_progress(question) or asks_for_forecast(question)
-            or unnamed_hour_gap(question)
+    if (historical_budget(question) or historical_elapsed_time(question) or needs_progress(question)
+            or asks_for_forecast(question) or unnamed_hour_gap(question)
             or _outside_selection(q, at, references, equipment) or re.search(
             r"\b(?:how many|how much\b.*\b(?:headroom|capacity)|count(?=\s+\w)|what if (?!we refill)|(?:trade|craft)s?\b.*\b(?:capacity|headroom)|"
             r"capacity (?:is |are )?(?:unused|to spare|left|remaining|available)|(?:work|works|working) (?:days|nights)|"

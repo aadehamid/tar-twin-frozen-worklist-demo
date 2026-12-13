@@ -1282,3 +1282,53 @@ def test_comparison_phrases_do_not_become_job_qualifiers(site):
                        ">=": row["estimate_hours"] >= 500}[symbol]}
         assert 0 < len(matches) < len(items) and records(r) == matches
     withheld(ask(site, "Which jobs have no supervisor and over 500 hours?"))
+
+
+@pytest.mark.parametrize("text", [
+    "What was the 2025 cost over budget?",
+    "How much did we go over budget in 2025?",
+    "How much did we exceed the budget in 2025?",
+    "Which activities were over budget in 2025?",
+])
+def test_work_plan_is_not_an_approved_history_budget(online, text):
+    client, calls, _ = online
+    for turn in ("", None):
+        reply = ask(client, text, turn=turn, use_live_ai=True)
+        withheld(reply)
+        if turn == "":
+            assert "approved budget" in reply["limit"]
+            assert reply["follow_ups"]
+    assert not calls
+
+
+@pytest.mark.parametrize("text", [
+    "What was our cost in 2025 relative to the plan?",
+    "What was the 2025 cost compared to planned cost?",
+    "What was the total actual cost less planned cost in 2025?",
+])
+def test_cost_comparisons_require_both_issued_measures(site, text):
+    result = ask(site, text)
+    assert all(n in said(result) for n in ("1,822,500", "2,346,700", "524,200"))
+
+
+@pytest.mark.parametrize("window", [
+    "12 hours later", "in 2 shifts", "2 shifts from now", "two shifts later",
+])
+def test_future_offset_is_not_an_issued_observation(online, window):
+    client, calls, _ = online
+    for turn in ("", None):
+        withheld(ask(client, f"What could block this work pack {window}?", **PACK, turn=turn, use_live_ai=True))
+    assert not calls
+    assert "move the start by 24 h" in said(ask(client, "What if ACT-5A-100 starts 2 shifts later?"))
+    assert "42 h late" in said(ask(client, "What if the tube bundle arrives five days later?", **PACK))
+
+
+def test_lookback_comparison_uses_the_named_unit(site):
+    for question in ("How many hours were spent in 2025 compared to the plan?",
+                     "Can I see actual hours versus planned hours in 2025?"):
+        reply = ask(site, question)
+        assert "6,625" in said(reply) and "8,079" in said(reply) and "$" not in said(reply)
+    withheld(ask(site, "What is the planned and actual cost and hours in 2025?"))
+    dollars = ask(site, "What was the actual cost minus planned cost for E-5101B in 2025?")
+    assert all(text in said(dollars) for text in ("88,000", "196,000", "108,000"))
+    assert records(dollars) == {"ACT-2025-04"}
