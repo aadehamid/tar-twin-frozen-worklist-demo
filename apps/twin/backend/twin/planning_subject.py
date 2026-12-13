@@ -22,6 +22,31 @@ SELECTED_TAG = re.compile(
     rf"({_ASSET}) (?:on (?:the )?screen|shown here))\b", re.I)
 
 
+TABLE_LIMIT = "Name the table field or repeat the condition to apply. For equipment, use its tag."
+
+
+def table_reference(text: str) -> bool:
+    """A table's current filter or column is not the asset open in the side panel."""
+    for ref in SELECTED_TAG.finditer(text):
+        if (ref[1] or ref[2]).lower() not in {"column", "filter"}:
+            continue
+        if (re.search(r"\b(?:keep|apply|retain|using|group by|sort by|what does) $", text[:ref.start()], re.I)
+                or re.match(r" (?:in (?:the|this) table|show|mean|represent)\b", text[ref.end():], re.I)):
+            return True
+        # An equipment lookup supplies a subject, e.g. "risk for this
+        # filter" or "profile of this column". A bare pointer does not.
+        if not (re.search(r"\b(?:for|on|about|of|to|at|in) $", text[:ref.start()], re.I)
+                or re.search(r"\b(?:equipment|asset|tag|on[ -](?:the )?screen|shown here)\b", text, re.I)):
+            return True
+    return False
+
+
+def outside_unit(text: str) -> bool:
+    """Only Unit 5A is issued. A second unit cannot share its totals."""
+    return bool(re.search(
+        r"\b(?:other|another|different|both|all|across) units?\b|\bunit[ -]*#?\s*(?!5a\b)\d+\w*\b", text, re.I))
+
+
 def asset_mismatch(text: str, selected_class: str | None) -> bool:
     """Reject an incompatible or unresolved selection before reading every tag by default."""
     for match in SELECTED_TAG.finditer(text):
@@ -33,8 +58,9 @@ def asset_mismatch(text: str, selected_class: str | None) -> bool:
         return False
     rest = SELECTED_TAG.sub(" ", text)
     return bool(re.search(
-        r"\b(?:this|selected|displayed|on[ -]screen) (?!shift|turnaround|event|year|month|cycle|outage|plan|option)"
-        r"\w+|\bon (?:the )?screen\b", rest, re.I))
+        r"\b(?:this|selected|displayed|on[ -]screen) "
+        r"(?!(?:shift|turnaround|event|year|month|week|cycle|outage|plan|option|unit)\b)\w+"
+        r"|\bon (?:the )?screen\b", rest, re.I))
 
 
 # "That task" carries the subject into another shift. "The task on

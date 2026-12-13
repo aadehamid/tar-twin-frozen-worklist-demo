@@ -15,10 +15,10 @@ from twin.matcher import (
     store_validated_ai_cache,
 )
 from twin.planning_evidence import Brief, PlanningQuestion
-from twin.planning_materials import STAGING_OUTLOOK, supply_limit
+from twin.planning_materials import supply_limit
 from twin.planning_subject import (
-    CURRENT_RECORD, SELECTED_TAG, actual_spend, implicit_budget, past_event, prior_price, scope_cost_case, scope_cut_case,
-    targeted_repairs, unresolved_cost, work_added,
+    CURRENT_RECORD, SELECTED_TAG, TABLE_LIMIT, actual_spend, implicit_budget, outside_unit, past_event, prior_price,
+    scope_cost_case, scope_cut_case, table_reference, targeted_repairs, unresolved_cost, work_added,
 )
 from twin.planning_quantities import SHIFT_POINT, quantity_starts
 from twin.synthetic_input import require_synthetic_input
@@ -472,13 +472,6 @@ def readiness_limit(text: str, shift: int, *, brief_only=False) -> str:
     # selection-only route. Another number must pass the date checks.
     request = re.sub(rf" at (?:the )?(?:this shift|shift\s*#?\s*{shift})$", "", request)
     request = re.sub(r"\bblocked by (?:the |a )?(?:supplier|vendor|spare|materials?)\b", "blocked", request)
-    # The displayed spare can show issued quantities with an explicit
-    # forecast limit. A bare pronoun cannot establish what will be staged.
-    if STAGING_OUTLOOK.fullmatch(request):
-        return ""
-    if (re.search(r"\b(?:stag(?:ed|ing)|kitted|stocked|on hand|in stock)\b", request)
-            and re.search(r"\b(?:will|would|can|could|going to|future|might|before|after)\b", request)):
-        return "Issued quantities cannot establish future staging. Ask for the current spare status."
     if problem := supply_limit(request, brief_only=brief_only):
         return problem
     condition = re.search(r"\b(?:when|if|after|before|by|at|until)\b", request)
@@ -642,7 +635,7 @@ def _outside_selection(q: PlanningQuestion, at: str, references: set[str], equip
     allowed = {q.shift + 1} if handover_question(text) else {q.shift}
     scenarios = {"REFILL": "refill", "MANDATORY ONLY": "mandatory", "LEAVE SPACE OPEN": "hold",
                  "KEEP REVIEW ITEMS": "protect"}
-    return (work_added(text) or unresolved_cost(text) or actual_spend(text)
+    return (outside_unit(text) or work_added(text) or unresolved_cost(text) or actual_spend(text)
             or outside_date(text, q.as_of_month, at)
             or unclear_shift(text) or unsupported_handover(q, at)
             or unbound_rotation(text) or resolve_relative_shift(q) != q
@@ -768,6 +761,8 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
             r"\b(?:permits?|rosters?|assignments?|pos|that shift)\b|"
             r"\b(?:list|which|show|count|all|each)\b.*\b(?:crews?|reviews?|orders?)\b", question, re.I):
         pack_limit = "This view can show a brief. Start a conversation to read or filter a register."
+    if table_reference(question):
+        pack_limit = TABLE_LIMIT
     if (pack_limit or requested not in (None, "selected", "this", q.scenario) or targeted_repairs(question)
             or scope_cut_case(question) or other_history or historical_budget(question) or budget_approval(question)
             or historical_elapsed_time(question) or needs_progress(question)

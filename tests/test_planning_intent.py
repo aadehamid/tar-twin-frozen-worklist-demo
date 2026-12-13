@@ -17,9 +17,12 @@ def test_staging_at_issue_does_not_settle_the_future(online, text):
         for live in (False, True):
             answer = ask(client, text, **PACK, turn=turn, use_live_ai=live)
             assert "future staging" in answer["limit"].lower()
-            if answer["facts"]:
+            if text == "Will the spare be staged?":
+                assert answer["facts"]
                 assert "0 of 1 staged" in said(answer)
                 assert "must confirm the link" in said(answer)
+            else:
+                withheld(answer)
 
 
 @pytest.mark.parametrize("text", [
@@ -194,3 +197,89 @@ def test_presentation_words_do_not_grant_unrequested_rows_or_hide_a_filter(site)
         withheld(ask(site, f"Break down the same numbers by equipment {change}", turn=first["turn"]))
     for text in ("How many of those overtime hours were spent?", "How many of those person-days were spent?"):
         withheld(ask(site, text, turn=first["turn"]))
+
+
+@pytest.mark.parametrize(("question", "predicate"), [
+    ("Which on hand POs are promised after the TAR start?", "Status = On Hand"),
+    ("Which on-hand POs are promised after the TAR start?", "Status = On Hand"),
+    ("How many kitted orders are due after the outage start?", "Kitting = Kitted"),
+])
+def test_promised_after_start_is_a_calendar_comparison(online, question, predicate):
+    client, _, model = online
+    model["topic"] = "materials"
+    for live in (False, True):
+        out = ask(client, question, **PACK, use_live_ai=live)
+        assert f"0 of 10 purchase orders · {predicate}, Late = yes" in said(out), said(out)[:265]
+        assert "future staging" not in out["limit"]
+
+
+def test_the_current_spare_does_not_need_a_forecast_warning(site):
+    for turn in (None, ""):
+        answer = ask(site, "Is the spare ready?", **PACK, turn=turn)
+        assert "0 of 1 staged" in said(answer)
+        assert "future staging" not in answer["limit"]
+
+
+@pytest.mark.parametrize(("question", "operation", "suffix"), [
+    ("Count purchase orders and IOW excursions", "Count", ""),
+    ("What is the number of purchase orders and IOW excursions?", "Count", ""),
+    ("Show the total count of IOW excursions and purchase orders", "Count", ""),
+    ("How many purchase orders and IOW excursions for E-5101B are there?", "Count", " for E-5101B"),
+    ("How many IOW excursions and purchase orders are there?", "Count", ""),
+    ("Show purchase orders and IOW excursions for this equipment", "Show", " for E-5101B"),
+    ("Show IOW excursions and purchase orders for E-5101B", "Show", " for E-5101B"),
+    ("How many purchase orders and IOW excursions are there for this equipment?", "Count", " for E-5101B"),
+])
+def test_joint_register_questions_share_the_operation_and_selection(online, question, operation, suffix):
+    client, _, model = online
+    model["topic"] = "analysis"
+    model["proposal"] = {"reads": [{"source": "orders", "op": "count"}, {"source": "signals"}]}
+    expected = [ask(client, f"{operation} {name}{suffix}", **PACK)["tables"][0]
+                for name in ("purchase orders", "IOW excursions")]
+    if operation == "Count":
+        assert all("Count" in t["basis"] for t in expected)
+    if suffix:
+        assert all("E-5101B" in t["basis"] for t in expected)
+    for live in (False, True):
+        out = ask(client, question, **PACK, use_live_ai=live)
+        assert out["tables"] == expected, said(out)[:280]
+
+
+@pytest.mark.parametrize("question", [
+    "Keep the current filter and count mandatory ones", "What does this column show?",
+    "Show discovery risk using this filter", "Show IOW excursions for this week",
+])
+def test_table_references_and_dates_never_select_an_asset(online, question):
+    client, calls, _ = online
+    for tag in ("E-5101B", "FL-5101A"):
+        initial = ask(client, "Show all work requests in area 510-C", tag=tag)
+        for turn in (initial["turn"], None):
+            calls.clear()
+            out = ask(client, question, tag=tag, turn=turn, use_live_ai=True)
+            withheld(out)
+            assert "selected equipment" not in out["limit"]
+            if "week" not in question:
+                assert "table" in out["limit"].lower()
+            assert not calls
+
+
+def test_this_unit_covers_the_whole_issued_population(site):
+    out = ask(site, "What is the discovery risk for this unit?", **PACK)
+    assert out["tables"] == ask(site, "Show discovery risk", **PACK)["tables"]
+    assert len(out["tables"][0]["records"]) == 20
+
+
+@pytest.mark.parametrize("other", ["this unit and another unit", "unit 5B"])
+def test_another_unit_cannot_use_the_5a_totals(online, other):
+    client, calls, _ = online
+    for turn in (None, ""):
+        withheld(ask(client, f"Show discovery risk for {other}", **PACK, turn=turn, use_live_ai=True))
+    assert not calls
+
+
+def test_table_formatting_keeps_the_issued_filter_tag(site):
+    current = dict(tag="FL-5101A", panel="pack", request_id=None)
+    explicit = ask(site, "Show the profile of FL-5101A", **current)
+    assert "FL-5101A" in said(explicit)
+    answer = ask(site, "Show the profile of this filter in a table", **current)
+    assert evidence(answer) == evidence(explicit)

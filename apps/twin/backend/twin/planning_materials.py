@@ -59,7 +59,15 @@ def order_reference(text: str) -> Literal["register", "requirement", "unknown"] 
 
 def supply_limit(text: str, *, brief_only: bool) -> str:
     """Authorize the observation, without relying on a list of possible future milestones."""
-    if not _SUPPLY.search(text) or selected_material(text):
+    if selected_material(text):
+        return ""
+    # A promised date after outage start is a register filter. A future
+    # staging question, even with only a pronoun, has no issued answer.
+    register = re.search(rf"\b(?:{ORDERS})\b", text)
+    if (not register and re.search(r"\b(?:stag(?:ed|ing)|kitted|stocked|on[ -]hand|in stock)\b", text)
+            and re.search(r"\b(?:will|would|can|could|going to|future|might|before|after)\b", text)):
+        return "Issued quantities cannot establish future staging. Ask for the current spare status."
+    if not _SUPPLY.search(text):
         return ""
     if re.fullmatch(rf"is {ORDER_ID} on time|what does {ORDER_ID} mean for [a-z]{{1,2}}-\d{{4}}[a-z]?", text):
         # Selection-only answers must cite the exact reference on the displayed pack.
@@ -74,7 +82,7 @@ def supply_limit(text: str, *, brief_only: bool) -> str:
     if re.search(r"\b(?:spares|parts|materials|inventory)\b", text) and re.search(
             r"\b(?:which|list|show|what|all|how many|count|are|ready)\b", text):
         return "The selected pack shows required parts and staged quantities. It is not a site inventory."
-    if not brief_only and re.search(rf"\b(?:{ORDERS})\b", text):
+    if not brief_only and register:
         if re.fullmatch(r"(?:how many|which|what) supplier items do we have", text):
             return "Do you mean items on hand or all purchase orders? Choose a stock status or ask for the register."
         if "ready" in text.split() and not re.search(rf"\b{ORDER_ID}\b", text):

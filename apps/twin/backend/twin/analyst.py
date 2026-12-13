@@ -23,7 +23,9 @@ from twin.analyst_sources import Evidence, FIELDS
 from twin.observable import EvidenceUnavailable
 from twin.planning_evidence import pack_brief, scope_brief
 from twin.planning_materials import ORDERS, order_reference
-from twin.planning_subject import CURRENT_RECORD, SELECTED_TAG, asset_mismatch, roster_subject
+from twin.planning_subject import (
+    CURRENT_RECORD, SELECTED_TAG, TABLE_LIMIT, asset_mismatch, outside_unit, roster_subject, table_reference,
+)
 from twin.synthetic_input import require_synthetic_input
 
 _SCHEMA = {
@@ -243,7 +245,7 @@ def _blocked(q, at, tags):
     multi_id = any(len(set(re.findall(rf"\b{pattern}\b", text))) > 1 for pattern in (
         r"ACT-5A-\d+", r"PTW-5A-\d+|LOTO-5A-ENV\d+", r"PO-REF-A-\d+-\d+", r"TR-510-\d+", r"ACT-2025-\d+",
         INSTRUMENT, r"SIMOPS-(?:5A-)?\d+"))
-    return (multi_id
+    return (multi_id or outside_unit(text)
             or len(set(shifts)) > 1 or re.search(r"(?<!\w)-\d+\s*(SHIFTS?|HOURS?|DAYS?|CREWS?|PEOPLE)\b", text)
             or simple.outside_date(text, q.as_of_month, at)
             or any(t not in tags for t in re.findall(r"(?<![\w-])[A-Z]{1,2}-\d{4}[A-Z]?\b", text)
@@ -349,7 +351,9 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     ids = set(re.findall(r"\bWR-5A-\d+\b", q.question.upper()))
     missing_job = ids and not ids <= {r["request_id"] for r in e.snapshot["items"]}
     areas = set(re.findall(r"\b\d{3}-[A-Z]\b", q.question.upper()))
-    if len(selected) > 1 or len(ids) > 1 and not re.search(r"\b(defer|cut|drop|remove|exclude)\b", q.question.lower()):
+    if table_reference(q.question):
+        out.warn(TABLE_LIMIT)
+    elif len(selected) > 1 or len(ids) > 1 and not re.search(r"\b(defer|cut|drop|remove|exclude)\b", q.question.lower()):
         out.warn("Choose one equipment tag or request for a lookup. Name several requests only for a scope trial.")
     elif asset_mismatch(q.question, classes.get(q.tag)):
         out.warn("The selected equipment does not match that description. Name one equipment tag.")

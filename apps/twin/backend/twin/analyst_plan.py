@@ -1053,20 +1053,41 @@ def _register_clauses(text, sources, tag):
     """Bind any order predicate to its own noun before interpreting the other tables."""
     if "orders" not in sources or len(sources) == 1:
         return dict.fromkeys(sources, text)
-    # Bare table names may accompany the register. If the ownership of a
-    # qualifier is uncertain, ask for distinct questions rather than moving it.
-    if tag or set(sources) - {"orders", "signals", "risk"}:
+    if set(sources) - {"orders", "signals", "risk"}:
         raise InvalidRead
+    # In a single request the tag at either edge and the leading verb
+    # apply to every register. A tag inside one clause is ambiguous.
+    text = text.rstrip(" !?.")
+    count = re.search(r"\b(?:how many|count|number of|total)\b", text)
+    # A trailing "are there" can precede or follow the shared tag.
+    ending = r" (?:are there|do we have)$"
+    if count:
+        text = re.sub(ending, "", text)
+    if tag:
+        text = SELECTED_TAG.sub(tag.lower(), text)
+        asset = re.escape(tag.lower())
+        text, scoped = re.subn(rf"^(?:for|on) {asset},? | (?:for|on) {asset}$", "", text)
+        if not scoped or re.search(rf"\b{asset}\b", text):
+            raise InvalidRead
+    text = re.sub(r"^(?:please )?(?:show(?: me)?|list|give me|what (?:is|are)|which) ", "", text)
+    if count:
+        text = re.sub(r"^(?:the )?(?:total )?(?:how many|count(?: of)?|number of|total) ", "", text)
+        text = re.sub(ending, "", text)
+    # Any remaining quantity belongs to one clause. Do not guess whether
+    # it applies to the other one, or interpret a count as a ranking.
+    if re.search(r"\b(?:how many|count|number of|total|average|mean|avg|sum)\b", text):
+        raise InvalidRead
+    operation = "count " if count else "show "
     clauses = {}
-    for part in re.split(r"\s+and\s+", text.rstrip(" !?.")):
+    for part in re.split(r"\s+and\s+", text):
         names = [s for s in sources if re.search(rf"\b(?:{_TABLES[s]})\b", part)]
         if len(names) != 1 or names[0] in clauses:
             raise InvalidRead
         name = names[0]
         if name != "orders" and not re.fullmatch(
-                rf"(?:(?:please )?(?:show|list)(?: me)? )?(?:(?:the|all) )?(?:{_TABLES[name]})", part):
+                rf"(?:(?:the|all) )?(?:{_TABLES[name]})", part):
             raise InvalidRead
-        clauses[name] = part
+        clauses[name] = operation + part
     if set(clauses) != set(sources):
         raise InvalidRead
     return clauses

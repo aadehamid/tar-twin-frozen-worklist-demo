@@ -245,7 +245,7 @@ def pack_brief(q: PlanningQuestion, pack: dict | None, schedule: dict, topic: st
         brief.limit = "Reconcile the current revision. The issued order is for reference only. No work release."
     _inspection(brief, basis, schedule, q.tag)
     _materials(brief, basis)
-    if topic == "materials":
+    if topic == "materials" and re.search(r"\bwill\b", q.question, re.I):
         brief.limit = "The issued quantities cannot establish future staging. " + brief.limit
     who = ", ".join(order["request_ids"])
     link = (f"A planner must confirm the link to {who}." if confirm_link
