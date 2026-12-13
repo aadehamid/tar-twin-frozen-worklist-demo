@@ -16,7 +16,7 @@ from twin.matcher import (
 )
 from twin.planning_evidence import Brief, PlanningQuestion
 from twin.planning_subject import (
-    CURRENT_RECORD, actual_spend, implicit_budget, scope_cost_case, targeted_repairs, unresolved_cost,
+    CURRENT_RECORD, actual_spend, implicit_budget, prior_price, scope_cost_case, targeted_repairs, unresolved_cost,
 )
 from twin.planning_quantities import SHIFT_POINT, quantity_starts
 from twin.synthetic_input import require_synthetic_input
@@ -423,7 +423,7 @@ def historical_budget(text: str, *, following=False) -> bool:
         return False
     if PRIOR_EVENT.search(text):
         return True
-    if implicit_budget(text):
+    if implicit_budget(text) or prior_price(text):
         return bool(following)
     # A trial with an absolute target can refer to the previous cap.
     if CURRENT_RECORD.search(text) or scope_cost_case(text) or re.search(

@@ -10,7 +10,7 @@ from twin.analyst_selection import (
     separate_selection,
 )
 from twin.observable import EvidenceUnavailable
-from twin.planning_subject import ACTIVITY_NOUN, ACTIVITY_REFERENCE
+from twin.planning_subject import ACTIVITY_NOUN, activity_argument, roster_subject
 from twin.unit5a_cpm import rotation, simulate, solve
 
 LIMIT = ("PPC planning assumptions. The Lead Scheduler must confirm dates and crews. "
@@ -28,7 +28,7 @@ def _activity(text, prior):
     ids = set(re.findall(r"\bACT-5A-\d+\b", text.upper()))
     if len(ids) > 1:
         raise EvidenceUnavailable("Choose one scheduled activity to trace.")
-    follow = ACTIVITY_REFERENCE.search(text.lower()) or re.search(r"\bsame one\b", text, re.I)
+    follow = activity_argument(text.lower()) or re.search(r"\bsame one\b", text, re.I)
     return next(iter(ids), prior.get("activity") if follow else None)
 
 
@@ -261,12 +261,12 @@ def _shift_selector(text, *, allow_rotation=False):
 def roster(e, out: Result, previous, tag):
     schedule = e.schedule
     network, ref = _issue(schedule)
-    text = e.q.question.lower()
+    text = roster_subject(e.q.question.lower())
     key = _activity(text, previous if not tag else {})
     if re.search(r"\b(?:start|finish|end|begin)(?:s|es|ing)?\b", text):
         raise EvidenceUnavailable("The roster gives working shifts. Ask when a specific task starts or finishes.")
     number, requested = _shift_selector(text, allow_rotation=bool(key or tag))
-    if not key and ACTIVITY_REFERENCE.search(text):
+    if not key and activity_argument(text):
         raise EvidenceUnavailable("Name the activity for that crew assignment.")
     if number is None and ("this shift" in text or not key and not tag):
         number = e.q.shift
@@ -289,6 +289,8 @@ def roster(e, out: Result, previous, tag):
                 continue
             rows.append([aid, crew["crew_id"], crew["rotation"], crew["trade"], str(crew["people"])])
     label = f"Shift {number}" if number else key or tag
+    if number and text != e.q.question.lower():
+        label += f" · {rotation(number)} rotation"
     if selection.area:
         label += f" · {selection.location}"
     if selection.critical is not None:

@@ -2461,3 +2461,67 @@ def test_resolved_command_has_its_own_subject_before_the_consequence(site):
             trial = ask(site, text, turn=turn)
             assert trial["tables"] == reference["tables"] and trial["facts"] == reference["facts"], (prefix, turn)
     withheld(ask(site, "Please do not delay the catalyst dump by 2 shifts, does it change handback?"))
+
+
+def test_event_choice_keeps_historical_measures_on_the_same_job_population(site):
+    event = ask(site, "What was the actual cost in 2025?")
+    for q in ("Which equipment had the highest actual cost?", "Which tag had the highest actual cost?",
+              "Show the actual cost by cause", "Which job had the highest actual cost?",
+              "How many jobs had the highest actual cost?", "What was the total actual cost by equipment?"):
+        direct = ask(site, q.rstrip("?") + " in 2025?")
+        answer = ask(site, q, turn=event["turn"])
+        assert direct["tables"] and direct["tables"] == answer["tables"] and direct["facts"] == answer["facts"], q
+    assert records(ask(site, "Which equipment had the highest actual cost?", turn=event["turn"])) == records(event)
+    withheld(ask(site, "How much did we spend on equipment?", turn=event["turn"]))
+
+
+def test_event_choice_keeps_budget_references_on_the_latest_trial(site):
+    trial = ask(site, "What changes if the budget drops to $19 million?")
+    for q in ("How much over budget is it?", "How much under budget is it?", "What is the price of this option?"):
+        answer = ask(site, q, turn=trial["turn"])
+        assert trial["tables"] == answer["tables"]
+        assert "$19,640 under" in said(answer)
+
+
+def test_event_choice_does_not_price_an_unresolved_comparison_from_the_open_panel(site):
+    for q in ("What is the price of the mandatory-only option?", "What does mandatory scope cost?"):
+        answer = ask(site, q, **PACK)
+        assert "$15,932,660" in answer["facts"][0]["text"]
+        withheld(ask(site, q, turn=None, **PACK))
+    for q in ("Was the original plan more expensive than the mandatory-only option?",
+              "Were the original and mandatory-only options over budget?", "How expensive is the winter option?"):
+        for turn in ("", None):
+            answer = ask(site, q, turn=turn, **PACK)
+            withheld(answer)
+            assert "2025" not in answer["limit"]
+
+
+def test_described_schedule_population_is_independent_of_an_earlier_activity(site):
+    prior = ask(site, "When does ACT-5A-100 start?")
+    for question, reference in (
+        ("Which permits cover the activity on shift 24?", "Which permits cover activities on shift 24?"),
+        ("Who is assigned to the task on shift 24?", "Which crews are on shift 24?"),
+        ("Which crews are on shift 26, and is it a night shift?", "Which crews are on shift 26?"),
+    ):
+        expected = ask(site, reference)
+        assert expected["tables"] and len(records(expected)) > 1
+        for turn in ("", prior["turn"]):
+            result = ask(site, question, turn=turn)
+            assert result["tables"] == expected["tables"], question
+            assert "ACT-5A-100" not in said(result)
+    # A demonstrative keeps the subject even when we ask about a shift it does not work.
+    empty = ask(site, "Which crews cover that task on shift 24?", turn=prior["turn"])
+    assert "no crew" in said(empty) and not empty["tables"]
+    assert "night" in said(ask(site, "Which crews are on shift 26, and is it a day shift?"))
+
+
+def test_every_entry_to_the_history_table_checks_the_requested_cost_component(online):
+    client, calls, _ = online
+    for question in ("What was the equipment cost of the overruns?", "What was the equipment cost in 2025?",
+                     "What were the equipment costs for the 2025 jobs?"):
+        withheld(ask(client, question, use_live_ai=True))
+    earlier = ask(client, "What was the actual cost in 2025?")
+    for turn in ("", earlier["turn"]):
+        reply = ask(client, "What is the 2028 estimated cost of equipment?", turn=turn)
+        withheld(reply)
+        assert "2025" not in reply["limit"]

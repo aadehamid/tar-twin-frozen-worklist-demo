@@ -6,11 +6,35 @@ import re
 CURRENT_RECORD = re.compile(r"\b(?:act-5a-\d+|wr-5a-\d+|2028|current)\b", re.I)
 PAST_JOB = re.compile(r"\bact-2025-\d+\b", re.I)
 
-# Only a singular reference can borrow a previous activity. In
-# "the activity ACT-5A-100", the issued ID supplies its own subject.
-ACTIVITY_NOUN = (r"(?:(?:this|that|the)(?: same)?|same) (?:activity|task|job)"
-                 r"(?! (?:act-|wr-))")
-ACTIVITY_REFERENCE = re.compile(rf"\b(?:{ACTIVITY_NOUN}|it|its)\b")
+# A demonstrative can carry an earlier subject into another shift.
+# "The task on shift 24" supplies its own selection. "The task" at the
+# end of a clause or as the subject of a verb needs an earlier record.
+_ACTIVITY = r"(?:activity|task|job)\b(?! (?:act-|wr-))"
+ACTIVITY_NOUN = (rf"(?:(?:(?:this|that)(?: same)?|(?:the )?same) {_ACTIVITY}|the {_ACTIVITY}"
+                 r"(?=[,?.!]|$| (?:is|was|will|has|had|does|starts?|slips?|ends?|finish(?:es)?|works?|"
+                 r"begins?|depends?|needs?|requires?|by \d+)\b))")
+_ARGUMENT = re.compile(rf"\b(?:{ACTIVITY_NOUN}|it|its)\b")
+
+
+def activity_argument(text: str) -> re.Match | None:
+    """Only a schedule verb or noun can make a pronoun the activity in this clause."""
+    for ref in _ARGUMENT.finditer(text):
+        if ref[0] not in {"it", "its"}:
+            return ref
+        if (re.search(r"\b(?:for|to|of|on|cover(?:s|ing)?|delay|postpone|push back|move|after|before) $",
+                      text[:ref.start()])
+                or re.match(r" (?:start\w*|finish\w*|slips?|move\w*|run\w*|is delayed|depends?|needs?|"
+                            r"requires?|crews?|assignments?|permits?|dependenc(?:y|ies)|predecessors?|successors?|float)\b", text[ref.end():])):
+            return ref
+    return None
+
+
+def roster_subject(text: str) -> str:
+    """A question about the named shift's rotation is a request for an output field."""
+    if re.search(r"\b(?:crews?|teams?|roster|who)\b.*\bshift\s*#?\s*\d+", text, re.I):
+        return re.sub(r",? and is (?:it|that) (?:a |the )?(?:day|night) shift[?.!]*$", "", text, flags=re.I)
+    return text
+
 
 OPTIONS = {"original": "Original", "hold": "Leave space open", "refill": "Refill to budget",
            "protect": "Keep review items", "mandatory": "Mandatory only"}
@@ -18,7 +42,7 @@ _ALIASES = {label.lower(): key for key, label in OPTIONS.items()} | {
     "hold": "hold", "refill": "refill", "protect": "protect", "mandatory": "mandatory",
     "selected": "selected", "current": "selected", "this": "this", "that": "that",
 }
-_CASE = re.compile(r"\b(?:the )?(" + "|".join(_ALIASES) + r")(?: (?:scope )?(?:option|plan|scenario))?\b")
+_CASE = re.compile(r"\b(?:the )?(" + "|".join(_ALIASES) + r")(?: (?:scope )?(?:option|plan|scenario)| scope)?\b")
 _RELATION = r"(?:over|under|above|below|within|on) (?:the |our |its )?budget"
 _QUESTION = re.compile(
     rf"(?:(?:how (?:much|far) )?{_RELATION} (?:is|was) @|"
@@ -26,7 +50,7 @@ _QUESTION = re.compile(
     rf"(?:how (?:much|far) )?(?:are we {_RELATION}|{_RELATION} are we) (?:for|with|in|on) @|"
     r"(?:how much|what) (?:does|did|would) @ cost|how much is @|"
     r"(?:does|did|would) @ exceed (?:the |our |its )?budget|"
-    r"what (?:is|was) (?:the )?(?:total )?(?:estimate|estimated cost|cost|budget headroom) (?:for|of) @|"
+    r"what (?:is|was) (?:the )?(?:total )?(?:estimate|estimated cost|cost|price|budget headroom) (?:for|of) @|"
     r"how much (?:budget|headroom) (?:is left|remains|is available) (?:for|with|in) @)")
 
 
@@ -119,7 +143,11 @@ def unresolved_cost(text: str) -> bool:
     if scope_cost_case(text):
         return False
     words = set(re.findall(r"\w+", text.lower()))
-    return bool((words & {"option", "scenario", "plan"} and words & {"cost", "costs", "estimate", "budget", "much"})
+    # A limit, named comparison or unidentified option cannot borrow
+    # the cost of the open list from the value brief.
+    scope = words & {"option", "options", "scenario", "scenarios", "plan", "plans", "scope"}
+    price = words & {"cost", "costs", "estimate", "price", "budget", "much", "cheaper", "expensive", "costlier"}
+    return bool(scope and price or prior_price(text)
                 or (words & {"did", "actual", "spent", "spend"} and "2028" in words
                     and words & {"cost", "spend", "spent"}))
 

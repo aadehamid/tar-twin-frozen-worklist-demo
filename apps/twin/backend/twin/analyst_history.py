@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 
 from twin.analyst_network import delay_premise
-from twin.planning_subject import ACTIVITY_REFERENCE, CURRENT_RECORD, PAST_JOB, scope_cost_case
+from twin.planning_subject import activity_argument, CURRENT_RECORD, PAST_JOB, scope_cost_case
 from twin.analyst_query import InvalidRead, Plan, Read
 
 # Treat only a short restatement of a measure as an implicit follow-up.
@@ -92,7 +92,7 @@ def refers_to_history(text: str, previous: Read | None) -> bool:
     # An explicit activity in that clause supplies a new subject in either order.
     premise = delay_premise(text.lower())
     if (re.search(r"\b(?:start\w*|slip\w*|delay\w*|arriv\w*|postpone\w*|move|push)\b", premise)
-            and not ACTIVITY_REFERENCE.search(premise)
+            and not activity_argument(premise)
             and not re.search(r"\b(?:they|them|their|that|those|these)\b", premise)):
         return False
     if continues(text, previous) or single_reference(text) or regroup(text):
@@ -147,7 +147,9 @@ def continues(text: str, previous: Read | None) -> bool:
     words = set(re.findall(r"[\w$]+", text.lower()))
     if re.search(r"\bthis plan\b", text, re.I):
         words.discard("this")
-    return bool(words <= _TERMS and not unclear_event(text, previous) and words & {
+    # The same vocabulary qualifies a prior calculation with or without
+    # the year. Keep a job noun or a grouping from changing its event.
+    return bool(words <= _ROW_WORDS and not unclear_event(text, previous) and words & {
         "plan", "planned", "estimate", "estimated", "expected", "actual", "actuals", "actually",
         "cost", "costs", "hours", "hour", "hrs", "effort", "spend", "spent", "overspend", "overspent",
         "difference", "gap", "variance", "budget", "budgeted", "duration", "long", "overrun",

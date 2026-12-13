@@ -21,6 +21,7 @@ from twin.analyst_query import MAX_CONDITIONS, InvalidRead, Plan, Read, Result, 
 from twin.analyst_sources import Evidence, FIELDS
 from twin.observable import EvidenceUnavailable
 from twin.planning_evidence import pack_brief, scope_brief
+from twin.planning_subject import CURRENT_RECORD, roster_subject
 from twin.synthetic_input import require_synthetic_input
 
 _SCHEMA = {
@@ -308,7 +309,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     elif simple.unsupported_handover(q, at):
         out.warn("The handover compares the whole unit with the next shift. Ask about one numbered shift for a subset.")
         out.follow = ["What changes next shift?"]
-    elif simple.unclear_shift(q.question):
+    elif simple.unclear_shift(roster_subject(q.question)):
         out.warn("Choose one shift using its number, for example shift 24.")
     elif len(areas) > 1:
         out.warn("To compare locations, group the result by area or ask about one area at a time.")
@@ -338,6 +339,8 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         out.warn("The 2025 job records give estimates and actuals. They cannot establish which amounts were approved.")
     elif (historical or simple.PRIOR_EVENT.search(q.question)) and history.asks_labor_cost(q.question):
         out.warn("The 2025 records give labor hours and whole-job cost. There is no separate charge for labor.")
+    elif CURRENT_RECORD.search(q.question) and equipment_charge(q.question):
+        out.warn("The 2028 estimates cover work requests. The plan has no separate equipment charge.")
     elif (historical or simple.PRIOR_EVENT.search(q.question) or prior_source == "history") and equipment_charge(q.question):
         out.warn("The 2025 records show whole-job costs by equipment tag. They do not separate equipment charges.")
         out.follow = ["What was the 2025 actual cost by equipment?"]
