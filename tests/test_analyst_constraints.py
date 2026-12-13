@@ -1178,3 +1178,107 @@ def test_a_new_subject_after_a_decline_keeps_its_own_quantities(site):
     again = ask(site, "Make that two crews", turn=correction["turn"], **PACK)
     withheld(correction)
     withheld(again)
+
+
+@pytest.mark.parametrize("question", [
+    "What could block this work pack for the 1800 shift?",
+    "What could block this work pack at the 1800 huddle?",
+    "What could block this work pack by the 1800 cutoff?",
+    "How long until we complete the outage?",
+    "How long to the end of the outage?",
+    "How many hours did the 2025 turnaround take?",
+    "How many total hours did the 2025 turnaround last?",
+    "When did the 2025 turnaround start?",
+    "Was the 2025 opening delayed?",
+    "Was E-5101B late on its last opening?",
+])
+def test_elapsed_and_clock_questions_cannot_substitute_labor_or_another_brief(online, question):
+    client, calls, _ = online
+    for turn in ("", None):
+        withheld(ask(client, question, **PACK, shift=25, turn=turn, use_live_ai=True))
+    assert not calls
+
+
+@pytest.mark.parametrize("question,value", [
+    ("How many hours were spent in the 2025 turnaround?", "8,079"),
+    ("How many hours were recorded in 2025?", "8,079"),
+    ("How many labor hours were spent in 2025?", "8,079"),
+    ("How many total labor hours were spent in 2025?", "8,079"),
+    ("What was the actual cost in 2025?", "2,346,700"),
+    ("What was our cost in 2025?", "2,346,700"),
+])
+def test_issued_actuals_require_a_matching_measure(site, question, value):
+    reply = ask(site, question)
+    assert value in said(reply) and len(records(reply)) == 20
+
+
+@pytest.mark.parametrize("when", [
+    "at half past six", "by six-thirty", "at quarter to six", "in the next 3 hours", "within 3 hours",
+])
+def test_requested_observation_window_cannot_fall_back_to_pack_or_capacity(online, when):
+    client, calls, _ = online
+    for turn in ("", None):
+        withheld(ask(client, f"What could block this work pack {when}?", **PACK, turn=turn, use_live_ai=True))
+    assert not calls
+
+
+@pytest.mark.parametrize("words,limit", [("exceed", 100), ("have ≥", 120), ("have ≤", 120)])
+def test_numeric_comparisons_use_the_amount_even_if_it_looks_like_a_time(site, words, limit):
+    items = site.app.state.sync_engine.list_scope_items("EX-DEMO")
+    got = ask(site, f"Which jobs {words} {limit} hours?")
+    expected = {r["request_id"] for r in items
+                if {"exceed": r["estimate_hours"] > limit, "have ≥": r["estimate_hours"] >= limit,
+                    "have ≤": r["estimate_hours"] <= limit}[words]}
+    if expected:
+        assert records(got) == expected
+    else:
+        assert "No matching" in said(got) and not got["tables"]
+
+
+def test_issued_year_adjacent_to_hours_still_scopes_the_asset(site):
+    answer = ask(site, "What were the 2025 hours for E-5101B?")
+    assert "590" in said(answer) and records(answer) == {"ACT-2025-04"}
+
+
+def test_a_number_needs_a_duration_role_and_a_direction(site):
+    for action in ("postponed", "pushed back", "delayed by"):
+        result = ask(site, f"What if ACT-5A-100 is {action} 120 hours?")
+        assert "move the start by 120 h" in said(result)
+    for action in ("pushed", "moved", "deferred"):
+        result = ask(site, f"What if ACT-5A-100 is {action} 120 hours?")
+        withheld(result)
+        assert "later start" in result["limit"]
+    for action in ("delayed by 0600 hours", "delayed until 1200 hours", "moved to 1200 hours"):
+        withheld(ask(site, f"What if ACT-5A-100 is {action}?"))
+
+
+def test_lookback_compares_the_same_measure_in_either_order(site):
+    expected = ("6,625", "8,079", "1,454")
+    forward = ask(site, "What is the difference between planned and actual hours in 2025?")
+    reverse = ask(site, "What is the difference between actual and planned hours in 2025?")
+    assert all(n in said(forward) for n in expected)
+    assert forward["tables"] == reverse["tables"]
+    assert "2,346,700" in said(ask(site, "What did we spend in 2025?"))
+    assert "524,200" in said(ask(site, "What was the cost overrun in 2025?"))
+    assert "590 labor hours" in said(ask(site, "What were the last opening hours for E-5101B?"))
+
+
+@pytest.mark.parametrize("request_text", [
+    "How many hours were lost during the 2025 turnaround?",
+    "How many hours did we save in 2025?",
+    "How long was the last outage?",
+])
+def test_a_history_total_cannot_stand_in_for_elapsed_or_saved_time(site, request_text):
+    withheld(ask(site, request_text, **PACK))
+
+
+def test_comparison_phrases_do_not_become_job_qualifiers(site):
+    items = site.app.state.sync_engine.list_scope_items("EX-DEMO")
+    for words, symbol in (("fewer than", "<"), ("no more than", "<="), ("no less than", ">=")):
+        q = f"Which jobs have {words} 500 hours?"
+        r = ask(site, q)
+        matches = {row["request_id"] for row in items
+                   if {"<": row["estimate_hours"] < 500, "<=": row["estimate_hours"] <= 500,
+                       ">=": row["estimate_hours"] >= 500}[symbol]}
+        assert 0 < len(matches) < len(items) and records(r) == matches
+    withheld(ask(site, "Which jobs have no supervisor and over 500 hours?"))

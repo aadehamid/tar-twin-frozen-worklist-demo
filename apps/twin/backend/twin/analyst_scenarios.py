@@ -12,6 +12,7 @@ from twin.analyst_selection import separate_selection
 from twin.analyst_sources import Evidence, SCOPE_NOTE
 from twin.clusters import prepare_cut_line
 from twin.planning_answers import DELIVERY_DATE
+from twin.planning_quantities import DURATION
 from twin.observable import EvidenceUnavailable, _parse_aware_utc
 
 WORDS = {s: str(i) for i, s in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
@@ -368,7 +369,7 @@ def delay(e: Evidence, out: Result, previous, tag=None):
         raise EvidenceUnavailable("No schedule is available at this date and access.")
     aid = None if EVENT_DURATION.search(text) else network.delayed_task(schedule, text, previous, tag)
     text = re.sub(r"\ban? ((?:extra |additional )?(?:day|hour|shift))\b", r"1 \1", text)
-    units = re.findall(r"([\d.]+)\s*(?:(?:extra|additional)\s+)?(shift|hour|day)s?\b", text)
+    units = DURATION.findall(text)
     if len(units) != 1 or not units[0][0].isdigit() or not 0 < int(units[0][0]) <= 672:
         raise EvidenceUnavailable("Give one positive delay in hours, shifts or days.")
     n, unit = units[0]

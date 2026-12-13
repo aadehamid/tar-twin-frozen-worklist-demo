@@ -312,7 +312,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         out.warn("The plan records scheduled slippage. It cannot forecast which tasks will slip.")
         out.follow = ["Which activities finish late?"]
     elif simple.historical_elapsed_time(q.question):
-        out.warn("The 2025 records compare labor hours and cost. They cannot establish elapsed time or a late finish.")
+        out.warn("The 2025 records compare labor hours and cost. They cannot establish elapsed time, lateness or savings.")
     elif simple.unnamed_hour_gap(q.question, delivery=prior_source == "supplier") and not (
             prior_source == "trades"
             and re.search(r"\b(?:those|them|these|their|they)\b", q.question, re.I)):

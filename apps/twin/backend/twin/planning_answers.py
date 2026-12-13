@@ -15,6 +15,7 @@ from twin.matcher import (
     store_validated_ai_cache,
 )
 from twin.planning_evidence import Brief, PlanningQuestion
+from twin.planning_quantities import quantity_starts
 from twin.synthetic_input import require_synthetic_input
 from twin.unit5a_cpm import rotation
 
@@ -109,43 +110,42 @@ DELIVERY_DATE = r"(?P<when>(?:step )?need date|promised date|(?:supplier )?promi
 # or a threshold from a clock before comparing the request to the issue.
 ISSUE_YEARS = {"2025", "2028"}
 _CLOCK = re.compile(
-    r"\b(?:TONIGHT|MORNING|AFTERNOON|EVENING|O['’ ]?CLOCK)\b"
+    r"\b(?:TONIGHT|MORNING|AFTERNOON|EVENING|O['’ ]?CLOCK|(?:AFTER|BEFORE|AT) LUNCH)\b"
     r"|\b\d{1,2}[:H]\d{2}|\b(?:\d{1,2}\s*[AP]\.?M\.?|NOON|MIDNIGHT|MIDDAY|"
     r"\d{1,4}\s*(?:UTC|GMT|[CEPM][SD]T)|\d{4}Z)(?=\W|$)"
     r"|\b(?:T-\d+|\d{4}-\d{2}-\d{2}),?\s+(?:AT\s+)?\d{1,4}(?:H(?:RS?)?)?(?!\w|[,-]\d)"
+    r"|\b(?:HALF|QUARTER) (?:PAST|TO)\b"
+    r"|\b(?:(?:NEXT|PAST|LAST) |(?:NEXT|PAST|LAST|WITHIN|IN) (?:\d+|AN?|ONE|TWO|THREE|FOUR|FIVE|SIX|"
+    r"SEVEN|EIGHT|NINE|TEN|ELEVEN|TWELVE) )(?:MINUTES?|HOURS?|HRS?|DAYS?|WEEKS?)\b"
 )
 _COMPACT_TIME = re.compile(
     r"(?<![\w$.,-])((?:[01]?\d|2[0-3])\.?[0-5]\d)(\s*(?:HOURS?|HRS?|H))?(?![\w-]|[,.]\d)")
 _TIME_PREFIX = re.compile(
     r"\b(AT|AROUND|BY|UNTIL|TILL|BEFORE|AFTER|SINCE|FROM|FOR|ON|NEAR|PRIOR TO|AHEAD OF)"
-    r"(?: (?:ABOUT|AROUND|APPROX(?:IMATELY)?\.?|ROUGHLY))?\s*$")
+    r"(?: (?:THE|ABOUT|AROUND|APPROX(?:IMATELY)?\.?|ROUGHLY))?\s*$")
 _SHORT_HOUR = re.compile(
     r"\b(?:[01]?\d|2[0-3]|ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN|ELEVEN|TWELVE)"
-    r"\b(?=[.?!]*$|\s+(?:LOCAL|SHARP|PLEASE|[AP]\.?M|ON|IN|THIRTY|FIFTEEN|FORTY|TWENTY|FIFTY|TEN|FIVE)\b)")
+    r"\b(?=[.?!]*$|[ -](?:LOCAL|SHARP|PLEASE|[AP]\.?M|ON|IN|THIRTY|FIFTEEN|FORTY|TWENTY|FIFTY|TEN|FIVE)\b)")
 
 
 def _requests_time(text: str) -> bool:
     if _CLOCK.search(text):
         return True
-    if any(_TIME_PREFIX.search(text[:m.start()]) for m in _SHORT_HOUR.finditer(text)):
+    amounts = quantity_starts(text)
+    if any(m.start() not in amounts and _TIME_PREFIX.search(text[:m.start()]) for m in _SHORT_HOUR.finditer(text)):
         return True
     for m in _COMPACT_TIME.finditer(text):
-        before, after = text[:m.start()].rstrip(), text[m.end():].lstrip()
-        prefix = _TIME_PREFIX.search(before)
-        if not m[2] and m[1] in ISSUE_YEARS:
-            if prefix and (prefix[1] in {"AT", "AROUND", "NEAR"} or
-                           prefix[1] == "FOR" and re.search(r"\b(?:PACK|BLOCK|HUDDLE|BRIEF)\b", text)):
+        if m.start() in amounts:
+            continue
+        # Both years are valid HHMM times. Resolve by context before
+        # rejecting an unsupported observation time.
+        if m[1] in ISSUE_YEARS:
+            prefix = _TIME_PREFIX.search(text[:m.start()])
+            if prefix and prefix[1] in {"AT", "AROUND", "NEAR"}:
                 return True
-            continue
-        # Only a stated amount may take precedence over clock spelling.
-        if re.search(r"(?:\b(?:OVER|UNDER|ABOVE|BELOW|THAN|EXCEEDING|AT LEAST|AT MOST)|[<>]=?)$", before):
-            continue
-        if m[2] and (re.search(r"\b(?:DELAYS?|DELAYED|SLIPS?|SLIPPED|LATE|LONGER)(?: BY| FOR| OF)?$", before)
-                     or re.match(r"(?:LATE|LATER|LONGER|SHORTER)\b", after)):
-            continue
-        if prefix or m[1].startswith("0") or m[2] or re.match(r"(?:LOCAL|SHARP)\b", after) or (
-                len(m[1]) == 4 and not after.strip("?!.")):
-            return True
+            if not re.search(r"\b(?:PACK|BLOCK|HUDDLE|BRIEF|CUTOFF)\b", text):
+                continue
+        return True
     return False
 
 
@@ -348,9 +348,15 @@ def unnamed_hour_gap(text: str, *, delivery=False) -> bool:
 
 def historical_elapsed_time(text: str) -> bool:
     """The past event reports labor, not elapsed duration or lateness."""
-    return bool(re.search(r"\b(?:2025|last opening|prior event|previous turnaround)\b", text, re.I)
-                and re.search(r"\b(?:how long|(?:how many|number of) (?:days?|shifts?|weeks?)|"
-                              r"(?:hours?|hrs?) (?:late|early|behind)|(?:delay|lateness) in hours?)\b", text, re.I))
+    if not re.search(r"\b(?:2025|(?:last|prior|previous) (?:opening|event|outage|turnaround|overhaul))\b", text, re.I):
+        return False
+    if re.search(r"\b(?:when|how long|duration|elapsed|clock|days?|shifts?|weeks?|"
+                 r"late|early|behind|delay\w*|lateness|slipped|on time|lost|lose|saved?|wasted?|avoided)\b", text, re.I):
+        return True
+    # A turnaround can consume many labor hours during a single shift.
+    return bool(re.search(r"\b(?:hours?|hrs?)\b", text, re.I)
+                and not re.search(r"\b(?:labor|labour|craft|person|worker)\b", text, re.I)
+                and re.search(r"\b(?:take|took|last|lasted|run|ran)\b(?! (?:opening|event|turnaround|outage|overhaul|time))", text, re.I))
 
 
 def needs_progress(text: str) -> bool:
@@ -360,6 +366,11 @@ def needs_progress(text: str) -> bool:
         return False
     # Bind the duration to its endpoint across intervening verbs. The
     # register can count handback envelopes but never days to the milestone.
+    # Check what the planner wants to measure. The unit in "jobs over
+    # 400 hours to complete" is a filter, not time remaining.
+    if re.search(r"\b(?:how (?:much )?(?:long(?:er)?|time)|how many (?:more )?(?:days?|hours?|shifts?|weeks?))\b"
+                 r".*\b(?:until|till|before|to the end|to complete)\b", text, re.I):
+        return True
     endpoint = r"\b(?:hand[ -]?back|restart|start[ -]?up|finish|completion)\b"
     if re.search(r"\b(?:until|till|before|to|from|away)\b.*" + endpoint, text[duration.end():], re.I):
         return True

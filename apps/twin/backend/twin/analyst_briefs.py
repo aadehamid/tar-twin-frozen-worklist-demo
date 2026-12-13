@@ -105,7 +105,7 @@ def lessons(e: Evidence, out: Result, tag):
         raise EvidenceUnavailable("Select a single tag with a dated opening or give the prior actual ID.")
     row, = choices
     delta = row["actual_hours"] - row["planned_hours"]
-    out.fact(f"{row['equipment_tag']} took {row['actual_hours']:,.0f} hours against {row['planned_hours']:,.0f} planned "
+    out.fact(f"{row['equipment_tag']} used {row['actual_hours']:,.0f} labor hours against {row['planned_hours']:,.0f} planned "
              f"({delta:+,.0f} h). Recorded cause · {row['variance_cause'].replace('_', ' ')}.", row["actual_id"])
     order = next((r for r in e.erp["review_records"] if r["kind"] == "work_order"
                   and r["equipment_tag"] == row["equipment_tag"] and r["finding"]["actual_id"] == row["actual_id"]), None)

@@ -9,6 +9,7 @@ from twin.analyst_network import FLOAT_OPTIONS, TRIAL_FINISH
 from twin.analyst_query import ADDITIVE, MAX_CONDITIONS, InvalidRead, Plan, Read, condition
 from twin.analyst_scenarios import EVENT_DURATION, TRADE, changes_finish, normalized
 from twin.analyst_sources import FIELDS
+from twin.planning_quantities import DELAY_VERB, OPERATORS, bounds
 from twin.unit5a_cpm import rotation
 from twin.analyst_selection import (
     MISSING_STATUS, excluded_rotation, finish_comparison, intake_filters, planned_activity, require_resolved, schedule_rotation,
@@ -154,7 +155,7 @@ def _special(text, last):
     if re.search(r"\b(?:takes?|runs?) .*\b(?:longer|less time|extra|additional|more)\b", text) and "last opening" not in text:
         # A task taking longer during the outage does not imply a later start or restart.
         return "delay" if EVENT_DURATION.search(text) else "unsupported"
-    if (re.search(r"\bact-5a-\d+", text) and re.search(r"\b(?:slip\w*|later?|defer\w*|delay\w*|push\w*|move\w*)\b", text)
+    if (re.search(r"\bact-5a-\d+", text) and re.search(rf"\b{DELAY_VERB}\b", text)
             or re.search(r"\b(?:slips?|slipped|slippage|late|delays?|delayed|push|postpone)\b", text)
             and re.search(r"\b(?:\d+|an?) (?:shifts?|days?|hours?)\b", text)
             or re.search(r"\b(?:an? |one )?(?:extra|additional) (?:hour|day|shift)", text) and "outage" in text
@@ -213,7 +214,8 @@ _TABLES = {
     "permits": r"permits?|ptw-5a-\d+|loto-5a-env\d+",
     "activities": r"activities|activity|act-5a-\d+|tasks?|critical path",
     "orders": r"purchase orders?|supplier items?|pos|po-ref-a-\S+|long.lead|(?<!work )orders",
-    "history": r"2025|overruns?|actuals|prior cycles?|recurring|last \d+ turnarounds?|previous turnarounds",
+    "history": r"2025|overruns?|actuals|prior cycles?|recurring|last \d+ turnarounds?|previous turnarounds|"
+               r"(?:last|prior|previous) (?:event|outage|turnaround)",
     "signals": rf"iow|excursions?|telemetry|operating (?:windows?|conditions?|limits?)|signals?|{INSTRUMENT.lower()}",
     "risk": r"discovery (?:risks?|probabilit\w*)|likely is discovery|probability of discovery|likelihood of (?:finding )?(?:additional|extra) work",
     "repairs": r"(?:temporary |open )?repairs?|tr-510-\d+",
@@ -314,7 +316,10 @@ def _aggregation(text, source, prev, by):
     elif "hour" in output or "effort" in output:
         measure = "hours"
     if source == "history":
-        measure = ("planned_" if "planned" in text else "actual_" if "actual" in text else "variance_") + (measure or "hours")
+        # Prior work records labor and cost. Variance requires a comparison.
+        variance = re.search(r"\b(?:variance|difference|overruns?|overspent|extra|overages?)\b", text)
+        basis = "variance" if variance else "planned" if "planned" in text else "actual"
+        measure = f"{basis}_{measure or 'hours'}"
     elif source == "coverage":
         measure = "hours" if "hour" in text else "people"
     elif source in {"signals", "risk", "loading", "overload", "trades"}:
@@ -355,6 +360,11 @@ def _aggregation(text, source, prev, by):
     order = "asc" if re.search(r"\b(lowest|smallest|fewest|least|bottom|shortest|minimum|earliest)\b", text) else "desc"
     hours_requested = re.search(
         r"\b(?:how many|number of) (?:(?:estimated|direct|labor|labour|trade|craft|planned|actual|crew|gap|shortfall|required|available|shortage) )*hours\b", text)
+    if source == "history":
+        hours_requested = re.search(
+            r"\b(?:how many|number of) (?:(?:total|actual|planned|labor|labour|craft|variance|extra) )*hours?\b"
+            r"|^what (?:was|were|is|are) (?:(?:our|the|actual|planned|labor|labour|2025) )*(?:costs?|hours?)\b"
+            r"|^what did (?:we|they) spend\b", text)
     if source == "trades":
         # Resolve the quantity noun, independently of the predicates
         # that qualify those trades. Never count trade names for hours.
@@ -423,28 +433,12 @@ def _aggregation(text, source, prev, by):
     return dict(op=op, by=by, measure=measure, limit=limit, order=order)
 
 
-_OPERATORS = {"more than": ">", "over": ">", "above": ">", "exceeding": ">", "exceed": ">",
-              "less than": "<", "fewer than": "<", "under": "<", "below": "<",
-              "at least": ">=", "at most": "<=", "no more than": "<=", "no less than": ">="}
-_COMPARE = re.compile(r"(?:\b(" + "|".join(sorted(_OPERATORS, key=len, reverse=True))
-                      + r")\b|(>=|<=|>|<|≥|≤))")
-_AMOUNT = re.compile(r"\s*(\$|usd)?\s*(\d[\d,]*(?:\.\d+)?)\s*(%|[a-z]+|[^\w\s.,?!])?")
-
-
-_FIELD_AT_BOUND = re.compile(
-    r"\b(costs?|costing|price|dollars?|hours?|effort|float(?: hours?)?|scores?|weeks?|people|"
-    r"probability|gaps?|shortfalls?|capacity)(?: (?:is|are|was|were|of))?\s*$")
 _HOUR_UNITS = {"hours", "hour", "h", "hrs"}
-
-
-def _bounds(text):
-    for match in _COMPARE.finditer(text):
-        yield match, _AMOUNT.match(text, match.end()), _FIELD_AT_BOUND.search(text[:match.start()])
 
 
 def _output_words(text):
     words = text
-    for match, amount, field in _bounds(text):
+    for match, amount, field in bounds(text):
         if amount:
             start = field.start() if field else match.start()
             # Preserve positions for any later predicates.
@@ -456,7 +450,7 @@ def _output_words(text):
 def _thresholds(text, fields, source):
     clauses = []
     remainder = text
-    for match, amount, field in _bounds(text):
+    for match, amount, field in bounds(text):
         phrase, symbol = match.groups()
         if not amount:
             if source == "trades" and phrase in {"over", "exceed", "exceeding", "under", "below", "above"}:
@@ -504,7 +498,7 @@ def _thresholds(text, fields, source):
         if key not in fields:
             raise InvalidRead
         symbol = {"≥": ">=", "≤": "<="}.get(symbol, symbol)
-        clauses.append(f"{key}{symbol or _OPERATORS[phrase]}{n.replace(',', '')}")
+        clauses.append(f"{key}{symbol or OPERATORS[phrase]}{n.replace(',', '')}")
         remainder = remainder[:match.start()] + " " * (amount.end() - match.start()) + remainder[amount.end():]
     if source in {"work", "labor", "trades"}:
         # Consume every number. Unrecognized amounts must not disappear just
@@ -699,7 +693,7 @@ def _event_trade_filters(text):
     if re.search(r"\bneeds? (?:\w+ ){0,2}hours?\b", text) and _follow_up(text)[0]:
         raise InvalidRead
     clauses = []
-    for match, amount, _ in _bounds(text):
+    for match, amount, _ in bounds(text):
         if not amount:
             clauses.append("headroom>0" if match[1] in {"under", "below"} else "gap>0")
     if len(clauses) > 1:
@@ -986,7 +980,7 @@ def propose_local(q, last: Context, tag: str | None):
         sources = ["setups"]
     if "history" in sources:
         sources = ["history"]
-        if re.search(r"planned (?:vs\.?|versus|and) actual", text):
+        if re.search(r"\b(?:planned (?:vs\.?|versus|and) actual|actual (?:vs\.?|versus|and) planned)\b", text):
             measure = "cost" if "cost" in text else "hours"
             bases = ["planned", "actual"]
             if re.search(r"\b(?:difference|variance)\b", text):

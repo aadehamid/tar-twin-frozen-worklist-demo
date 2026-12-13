@@ -1,0 +1,43 @@
+"""Read quantities once for cutoff validation, record filters and delay scenarios."""
+from __future__ import annotations
+
+import re
+
+OPERATORS = {"more than": ">", "over": ">", "above": ">", "exceeding": ">", "exceed": ">",
+              "less than": "<", "fewer than": "<", "under": "<", "below": "<",
+              "at least": ">=", "at most": "<=", "no more than": "<=", "no less than": ">="}
+_COMPARE = re.compile(r"(?:\b(" + "|".join(sorted(OPERATORS, key=len, reverse=True))
+                      + r")\b|(>=|<=|>|<|≥|≤))")
+_AMOUNT = re.compile(r"\s*(\$|usd)?\s*(\d[\d,]*(?:\.\d+)?)\s*(%|[a-z]+|[^\w\s.,?!])?")
+_FIELD_AT_BOUND = re.compile(
+    r"\b(costs?|costing|price|dollars?|hours?|effort|float(?: hours?)?|scores?|weeks?|people|"
+    r"probability|gaps?|shortfalls?|capacity)(?: (?:is|are|was|were|of))?\s*$")
+
+
+def bounds(text):
+    for match in _COMPARE.finditer(text):
+        yield match, _AMOUNT.match(text, match.end()), _FIELD_AT_BOUND.search(text[:match.start()])
+
+
+DELAY_VERB = r"(?:slip\w*|later?|defer\w*|delay\w*|push\w*|move\w*|postpone\w*)"
+DURATION = re.compile(r"([\d.]+)\s*(?:(?:extra|additional)\s+)?(shift|hour|day)s?\b")
+
+
+def quantity_starts(text: str) -> set[int]:
+    """Positions consumed by comparisons or durations, before interpreting clock times.
+
+    'By 120 hours' supplies a magnitude only with a change. 'Until 1200
+    hours' asks for an observation. The scenario checks direction and size.
+    """
+    text = text.lower()
+    starts = {value.start(2) for _, value, _ in bounds(text) if value}
+    for value in DURATION.finditer(text):
+        if value[1].startswith("0"):
+            continue
+        before = text[:value.start()].strip()
+        after = text[value.end():].lstrip()
+        if (re.search(rf"\b{DELAY_VERB}(?: back)?(?: by| for| of)?$", before)
+                or re.match(r"(?:late|later|longer|shorter|delay|slip)\b", after)
+                or re.fullmatch(r"(?:and|now|make it|how about|what if|what about)?", before)):
+            starts.add(value.start())
+    return starts

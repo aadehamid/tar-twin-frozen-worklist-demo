@@ -15,7 +15,8 @@ SCHEDULE_NOTE = "Plan only. Check Operations reviews and permits before work."
 INTAKE_NOTE = "Direct estimates exclude shared setups. Only confirmed equipment links count toward a tag."
 SCOPE_NOTE = "Estimates only. No verified savings or change in outage length."
 REVIEW_NOTE = "An engineering review is required. No work release or field clearance."
-HISTORY_NOTE = "The issued history covers one turnaround in 2025. It cannot establish a trend across three cycles."
+HISTORY_NOTE = ("The 2025 records give labor hours and cost for one turnaround. "
+                "They cannot establish elapsed duration or a trend across three cycles.")
 
 # The model receives only these field names. Each row is independently projected below.
 FIELDS = {

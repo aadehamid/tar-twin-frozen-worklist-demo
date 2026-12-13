@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import re
 
 from twin.analyst_query import InvalidRead
+from twin.planning_quantities import bounds
 
 
 # A negative word belongs to one qualifier. "Not mandatory but needs downtime"
@@ -273,6 +274,11 @@ def intake_filters(text, fields):
     clauses.extend(groups)
     rest = re.sub(r"\b(?:wr-5a-\d+|[a-z]{1,2}-\d{4}[a-z]?|5a|t-\d+|\d{4}-\d{2}-\d{2})\b", "", text)
     rest = re.sub(r"\bhours? to complete\b", "hours", rest)
+    # The table read already validated the comparisons. Ignore their
+    # operators here without making "no" a neutral word in other clauses.
+    for match, amount, _ in bounds(rest):
+        if amount:
+            rest = rest[:match.start()] + " " * len(match[0]) + rest[match.end():]
     if set(re.findall(r"[a-z_]+", rest)) - _INTAKE_WORDS:
         raise InvalidRead
     return clauses
