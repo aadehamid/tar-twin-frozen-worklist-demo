@@ -209,3 +209,54 @@ def test_an_unresolved_pair_is_never_sent_to_a_model(online):
     for subject in ("areas", "trades", "of the crafts"):
         withheld(ask(client, f"What about both {subject}?", turn=prior["turn"], use_live_ai=True, **PACK))
     assert not calls
+
+
+@pytest.mark.parametrize("command", [
+    "Which of those jobs has the highest total cost", "Which of those jobs has the highest cost",
+    "List those jobs with the most total hours", "Show the top 3 of those jobs by total cost",
+    "Show the top 3 of those jobs by cost", "Show the bottom 3 of those jobs by total hours",
+    "Which of those jobs has the lowest total cost", "Rank the top 3 of those jobs by total cost",
+])
+@pytest.mark.parametrize("separator", [" and ", "; please ", "\n"])
+def test_a_measure_in_a_rank_does_not_make_it_a_total(online, command, separator):
+    client, calls, _ = online
+    first = ask(client, "Show high risk jobs", **PACK)
+    prompt = command + separator + "how many are mandatory?"
+    for turn in (first["turn"], None):
+        result = ask(client, prompt, turn=turn, use_live_ai=True, **PACK)
+        withheld(result)
+        assert "first" in result["limit"] and "those" in result["limit"]
+    assert not calls
+
+
+@pytest.mark.parametrize("prompt,amount", [
+    ("What is the cost of those jobs", "$1,246,320"),
+    ("What do those jobs cost", "$1,246,320"),
+    ("What is the combined cost of those jobs", "$1,246,320"),
+    ("What are their costs", "$1,246,320"),
+    ("What are the estimated hours for those jobs", "4,896"),
+    ("What is the sum of their hours", "4,896"),
+    ("How many hours do those jobs have", "4,896"),
+])
+@pytest.mark.parametrize("separator", [" and ", ", please ", "? "])
+def test_a_whole_list_measure_does_not_require_the_word_total(question, prompt, amount, separator):
+    first = question("Show the top 3 jobs by cost")
+    text = prompt + separator + "how many are mandatory?"
+    total, count = question(text, first)["tables"]
+    assert set(total["records"]) == {"WR-5A-0152", "WR-5A-0007", "WR-5A-0012"}
+    assert total["rows"][0][-1] == amount
+    assert set(count["records"]) == {"WR-5A-0152", "WR-5A-0007"}
+
+
+@pytest.mark.parametrize("prompt", [
+    "Show those optional jobs and how many are mandatory?",
+    "What are those optional jobs and how many are high risk?",
+    "What is the combined cost of those optional jobs and how many are mandatory?",
+    "What is the total cost of those jobs over 500 hours and how many are optional?",
+])
+def test_the_resolved_selection_blocks_an_implicit_reference_before_ai(online, prompt):
+    client, calls, _ = online
+    first = ask(client, "Show high risk jobs", **PACK)
+    answer = ask(client, prompt, turn=first["turn"], use_live_ai=True, **PACK)
+    withheld(answer)
+    assert "first" in answer["limit"] and not calls

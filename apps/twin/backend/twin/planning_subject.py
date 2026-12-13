@@ -126,6 +126,10 @@ def question_boundaries(text: str) -> str:
     return caption + " ".join(_NEXT_COMMAND.sub(" then ", text).split())
 
 
+LIST_LIMIT = ("Ask the first question on its own. Then use “of those” to narrow that result "
+              "or name the original list to use it again.")
+
+
 def nested_rank_limit(text: str) -> str:
     """Disambiguate nested selections before either route chooses any rows."""
     text = question_boundaries(text.lower())
@@ -141,23 +145,20 @@ def nested_rank_limit(text: str) -> str:
             continue
         first = first or left
         pair = _COMMAND_BREAK.split(right, maxsplit=1)[0]
-        # "Which of those ...? How many are ...?" leaves two possible
-        # lists. Two sibling counts, in contrast, share a single input.
-        # When the initial list is named here, a later derived selection
-        # can be resolved in order by the planner.
-        # A total or count alone creates no new list. The planner
-        # checks the actual predicates before accepting a mixed pair.
-        aggregate = re.search(r"\b(?:how many|how much|count|total|sum|average|mean)\b", first)
-        subset = not aggregate and reference.search(first)
-        if not subset and not (reference.search(left) and reference.search(pair)):
+        # Both routes can recognize an explicit rank or a choice
+        # between rows before reading the data. A measure word in an
+        # ordering, such as "highest total cost", says nothing about
+        # membership. Leave other implicit references to the read plan.
+        selects = (_ORDERED_SET.search(first) or _EXTREMA.search(first)
+                   or re.search(r"\b(?:which|rank|list)\b", first))
+        if not (selects and reference.search(first) or reference.search(left) and reference.search(pair)):
             continue
         if "then" not in boundary[0] and (
                 _EXTREMA.search(left) and _EXTREMA.search(pair)
                 or all(re.search(r"\btotal\b", part) and not re.search(r"\b(?:how many|count)\b", part)
                        for part in (left, pair))):
             continue
-        return ("Ask the first question on its own. Then use “of those” to narrow that result "
-                "or name the original list to use it again.")
+        return LIST_LIMIT
     for clause in re.split(r"\s+(?:and|then) (?=which |what |how many |show |list |rank )", text):
         if _nested_order(clause):
             noun = "activities" if re.search(r"\b(?:activit(?:y|ies)|tasks?)\b", clause) else "jobs"

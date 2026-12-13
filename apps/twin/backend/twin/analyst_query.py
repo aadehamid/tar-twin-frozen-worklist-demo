@@ -72,6 +72,21 @@ class Read(BaseModel):
         self._within += (Ranking(tuple(self.where), measure, descending, 1, include_ties=True),)
         self._own_extreme = True
 
+    def shares_input(self, prior: Read) -> bool:
+        """Can this measure and a sibling count start from the displayed records?"""
+        if (self.source != prior.source or self.link or self.by or self._explicit_rank
+                or self._single_record or self.op not in {"sum", "avg", "count"}):
+            return False
+        # Reuse follow() so a rank inherited from the previous turn is
+        # distinct from one introduced by the current command.
+        original = Read(source=prior.source)
+        original.follow(prior)
+        if self._within != original._within:
+            return False
+        # Sibling counts can partition the same input by a predicate.
+        # A sum on a newly filtered subset would leave two possible lists.
+        return set(prior.where) <= set(self.where) if self.op == "count" else set(prior.where) == set(self.where)
+
     def comparison_base(self):
         """Keep prior rankings, excluding only this clause's final extremum."""
         ranks = self._within[:-1] if self._own_extreme else self._within

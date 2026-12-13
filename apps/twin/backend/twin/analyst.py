@@ -15,7 +15,7 @@ from pydantic import ValidationError
 from twin import analyst_history as history
 from twin import analyst_briefs as briefs, analyst_network as network, analyst_scenarios as trials, planning_answers as simple
 from twin.analyst_plan import (
-    Context, INSTRUCTIONS, TOOLS, equipment_charge, propose_local, proposes_trial, validate_plan,
+    AmbiguousSelection, Context, INSTRUCTIONS, TOOLS, equipment_charge, propose_local, proposes_trial, validate_plan,
     multiple_dimensions, needs_group, needs_list, signal_follow_up, without_groupings,
 )
 from twin.analyst_query import MAX_CONDITIONS, InvalidRead, Plan, Read, Result, condition, matching_rows, query
@@ -24,7 +24,7 @@ from twin.observable import EvidenceUnavailable
 from twin.planning_evidence import pack_brief, scope_brief
 from twin.planning_materials import ORDERS, order_reference
 from twin.planning_subject import (
-    CURRENT_RECORD, INSTRUMENT, SELECTED_REQUEST, SELECTED_TAG, asset_mismatch, outside_unit, observation_limit, request_lookup,
+    CURRENT_RECORD, INSTRUMENT, LIST_LIMIT, SELECTED_REQUEST, SELECTED_TAG, asset_mismatch, outside_unit, observation_limit, request_lookup,
     job_duration_limit, job_measure_limit, labor_price_limit, nested_rank_limit, roster_subject, shift_task_limit,
 )
 from twin.synthetic_input import require_synthetic_input
@@ -457,6 +457,9 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
             # A verified handover has its own two-shift evidence. The
             # phrase "crew on nights" must not redirect it to a roster.
             local = None if bound_pack or simple.handover_question(q.question) else propose_local(q, last, tag)
+        except AmbiguousSelection:
+            local = None
+            out.warn(LIST_LIMIT)
         except (InvalidRead, ValidationError):
             local = Plan(reads=[Read(source="unsupported")])
         hint, missing = simple.brief_topic(q, bound_pack)
@@ -468,7 +471,10 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
             r"\b(how many|count|number of|longest|shortest|rank|average|submissions?)\b", q.question.lower())
         # A count of inspection submissions can still use a validated table
         # read. The word inspection alone cannot open an equipment pack.
-        if not local and missing and not table_request:
+        if out.brief.limit:
+            # An unresolved choice of records cannot be delegated.
+            choice = "unknown"
+        elif not local and missing and not table_request:
             out.warn(missing)
         elif not local and simple.unresolved_cost(
                 q.question, after_scope=prior_source in {"compare", "reprice", "omissions"}):

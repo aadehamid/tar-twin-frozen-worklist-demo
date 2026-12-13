@@ -761,6 +761,13 @@ def _aggregation(text, source, prev, by, *, target=None, history_field=None):
         if by:
             raise InvalidRead
         op = "list"
+    elif (source == "work" and prev and measure and not rank and not by
+          and _REFERRED_ROWS.search(text) and re.search(
+              r"\bwhat (?:(?:is|are) (?:the |their )?(?:(?:estimated|planned|direct) )*(?:costs?|hours?)\b"
+              r"|do (?:those|these) (?:jobs|(?:work )?requests) cost[.?!]*$)", output)):
+        # A question about the cost of the selected jobs asks for a
+        # measure. A request for each job still returns individual rows.
+        op = "sum"
     elif (hours_requested or source == "work" and target.unit == "cost"
           or source == "coverage" and re.search(r"\b(?:how many|total|sum|how much)\b", text)):
         op = "sum"
@@ -1327,6 +1334,8 @@ def _named_crafts(text):
 
 def _table_read(q, text, source, tag, last, *, link=""):
     """Compile rank, prior membership and filters once, including for joins."""
+    if source == "work":
+        text = re.sub(r"\bcombined (?=(?:(?:direct|estimated|planned) )*(?:costs?|hours?)\b)", "total ", text)
     if source in {"work", "labor", "setups", "activities", "coverage"}:
         # Resolve trade and scenario wording first. Only these registers
         # use a labor unit, and it is the same unit in filters and outputs.
@@ -1809,6 +1818,10 @@ def _resolve_default(read, shared, part, q):
         read.where = [c for c in read.where if c not in inherited]
 
 
+class AmbiguousSelection(InvalidRead):
+    """Two reads could supply different rows for the next question."""
+
+
 def _combine_clauses(q, last, tag, parts, commands, comparison):
     """Resolve parallel questions against the same list. Follow an explicit chain in order."""
     if len(parts) > 5:
@@ -1879,11 +1892,10 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
             read = plan.subject
             if len(plan.reads) != 1 or read.source != source or read.link:
                 raise InvalidRead
-            # A total and a count can both refer to the displayed
-            # records. If a total introduced its own filter, another
-            # command could refer to either set. Ask for separate reads.
-            if read.op in {"sum", "avg"} and set(read.where) != set(last.plan.subject.where):
-                raise InvalidRead
+            # Sibling measures share their input. Parallel extremes
+            # have a stricter, separate check on both comparison bases.
+            if not comparison and not read.shares_input(last.plan.subject):
+                raise AmbiguousSelection
         if not prior and not _follow_up(prompt)[0] and plan.subject.source == "work":
             _resolve_default(plan.subject, shared, part if combined else "", q)
             if inherited:
