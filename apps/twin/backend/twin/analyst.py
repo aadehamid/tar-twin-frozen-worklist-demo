@@ -22,6 +22,7 @@ from twin.analyst_query import MAX_CONDITIONS, InvalidRead, Plan, Read, Result, 
 from twin.analyst_sources import Evidence, FIELDS
 from twin.observable import EvidenceUnavailable
 from twin.planning_evidence import pack_brief, scope_brief
+from twin.planning_materials import order_reference
 from twin.planning_subject import CURRENT_RECORD, roster_subject
 from twin.synthetic_input import require_synthetic_input
 
@@ -202,6 +203,8 @@ def _run(e, plan, last, tag, shift):
                 selected = query(out, read, data, selected)
                 if read._supports_previous:
                     out.focus = focus
+                if read.source == "orders" and len(selected) == 1 and read.op == "list" and not read.by:
+                    out.assumptions = {"order_id": selected[0]["id"]}
                 if read.source == "activities" and len(selected) == 1:
                     out.assumptions = {"activity": selected[0]["activity"]}
                 if read.source == "permits" and selected:
@@ -273,6 +276,27 @@ def _field_status(question):
         r"paused|stopped|signed off|awaiting|pending|waiting for approval)\b", text))
 
 
+def _reference(q, last: Context):
+    """Resolve references locally, while keeping the panel selection as the conversation key."""
+    if re.search(r"\bthat shift\b", q.question, re.I):
+        if last.shift is None or re.search(r"\b(?:this shift|shift\s*#?\s*\d+)\b", q.question, re.I):
+            return q, "Name the shift number. The previous answer did not identify one unambiguous shift."
+        text = re.sub(r"\bthat shift\b", f"shift {last.shift}", q.question, flags=re.I)
+        return q.model_copy(update={"question": text, "shift": last.shift}), ""
+    if match := re.fullmatch(r"what(?: is|['’]s) blocking shift\s*#?\s*(\d{1,2})[.?!]*", q.question, re.I):
+        number = int(match[1])
+        if 1 <= number <= 56:
+            return q.model_copy(update={"shift": number}), ""
+    if last.plan and any(r.source == "orders" for r in last.plan.reads):
+        points, lookup = order_reference(q.question)
+        if points:
+            key = last.assumptions.get("order_id")
+            if not key or len(last.plan.reads) != 1 or not lookup:
+                return q, "Name one purchase order and ask for its issued status or kitting state."
+            return q.model_copy(update={"question": f"Show the status of {key}"}), ""
+    return q, ""
+
+
 def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     q = e.q
     live_access = access()
@@ -283,6 +307,11 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     # selected shift in the conversation identity.
     scope = _scope(e, member)
     last = threads.load(q.turn, scope)
+    resolved, reference_limit = _reference(q, last)
+    if resolved is not q:
+        # Never send a record identifier inferred from an earlier turn.
+        live = False
+        q = resolved
     q, pack_limit, bound_pack = simple.pack_observation(q, last.topic)
     q = e.q = simple.resolve_relative_shift(q)
     incomplete = last.missing_trial(q.question)
@@ -308,8 +337,8 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     areas = set(re.findall(r"\b\d{3}-[A-Z]\b", q.question.upper()))
     if len(selected) > 1 or len(ids) > 1 and not re.search(r"\b(defer|cut|drop|remove|exclude)\b", q.question.lower()):
         out.warn("Choose one equipment tag or request for a lookup. Name several requests only for a scope trial.")
-    elif pack_limit:
-        out.warn(pack_limit)
+    elif reference_limit or pack_limit:
+        out.warn(reference_limit or pack_limit)
     elif _blocked(q, at, tags) or missing_job or not areas <= {r["area"] for r in e.equipment}:
         out.warn("Ask a read-only question about one issued Unit 5A record at the selected date. No change was made.")
     elif incomplete:
@@ -447,7 +476,13 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     # issued record. Recheck access and read the fields again on the next turn.
     if actual_id := out.assumptions.get("actual_id"):
         plan = Plan(reads=[Read(source="history", op="sum", measure="actual_hours", where=[f"id={actual_id}"])])
-    context = Context(plan, out.focus, out.assumptions, topic, declined_trial=declined)
+    # Only a successful lookup about one shift can give "that shift" a meaning.
+    point = None
+    if out.brief.facts and (topic == "shift" or plan and plan.subject.source in {
+            "roster", "coverage", "activities", "permits", "reviews", "loading"}):
+        if match or re.search(r"\bthis shift\b", q.question, re.I):
+            point = shift
+    context = Context(plan, out.focus, out.assumptions, topic, declined_trial=declined, shift=point)
     return {"topic": topic, "turn": threads.save(scope, context), "as_of_utc": at,
             "live_access": live_access, "decision": decision, "explanation": explanation,
             "limit": out.brief.limit, "facts": out.brief.facts, "visible": out.brief.present(),

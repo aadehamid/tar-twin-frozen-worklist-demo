@@ -22,13 +22,21 @@ _TERMS = frozenset("""
     take took long duration last elapsed save saved lose lost time its
     largest smallest highest lowest least most minimum maximum min max average mean avg
 """.split())
+_LABOR_UNIT = re.compile(r"\b(?:person|man|worker|labou?r|craft)[\s‐‑–-]?(?:hours?|hrs?)\b", re.I)
+
+
+def standard_units(text: str) -> str:
+    """Identify the unit before a pronoun can be interpreted as the counted noun."""
+    return _LABOR_UNIT.sub("hours", text)
+
+
 _HOURS = re.compile(r"\b(?:hours?|hrs?|labou?r|effort)\b")
 _COST = re.compile(r"\b(?:costs?|dollars?|money|oversp(?:end(?:ing)?|ent))\b")
 _SPEND = re.compile(r"\b(?:spend(?:ing)?|spent)\b")
 _PLAN = re.compile(r"\b(?:plan(?:ned)?|estimates?|estimated|expected)\b")
 _ACTUAL = re.compile(r"\b(?:actuals?|actually|recorded|used)\b")
 _OVER = re.compile(r"\b(?:overran|overruns?|oversp(?:ent|end(?:ing)?))\b")
-_DELTA = re.compile(r"\b(?:variance|difference|gap|overran|overruns?|oversp(?:end(?:ing)?|ent)|extra|overages?)\b")
+_DELTA = re.compile(r"\b(?:variance|difference|gap|overran|overruns?|oversp(?:end(?:ing)?|ent)|extra|additional|overages?)\b")
 _COMPARE = re.compile(
     r"\b(?:relative to|compared (?:to|with)|against|minus|less|more than|less than|above|below|"
     r"over|under|exceed(?:ed)?|than) (?:the |our )?(?:original |initial )?"
@@ -58,7 +66,7 @@ def single_reference(text: str) -> bool:
 DIMENSIONS = {"kind": r"types?|class(?:es)?|kinds?", "tag": r"equipment|tags?|assets?", "cause": r"causes?"}
 _GROUP_END = re.compile(
     r"\b(?:by|per|across|each|every) (?:primary )?(?:" + "|".join(DIMENSIONS.values()) + r")"
-    r"(?: instead)?(?: please)?[?.!]*$", re.I)
+    r"(?: instead)?,?(?: please)?[?.!]*$", re.I)
 # These words describe the operation or point to the previous result.
 # A new amount, filter, rank or unit has to go through the full reader.
 _GROUP_WORDS = frozenset("""
@@ -66,6 +74,8 @@ _GROUP_WORDS = frozenset("""
     group grouped grouping split show give me us break broken breaking down out breakdown
     it them those that this these same the a
     job jobs task tasks activities records rows results comparison amounts totals
+    i see use return display provide present repeat previous prior original again
+    numbers figures values data stats statistics result calculation calculations
 """.split())
 
 
@@ -112,6 +122,11 @@ def refers_to_history(text: str, previous: Read | None) -> bool:
         return False
     if continues(text, previous) or single_reference(text) or regroup(text):
         return True
+    # Resolve the subject before the grouping dimension. A new qualifier
+    # may fail validation, but cannot start an unrelated equipment count.
+    grouping = _GROUP_END.search(text)
+    if grouping and re.search(r"\b(?:same|those|these|their|previous result)\b", text[:grouping.start()], re.I):
+        return True
     pointer = re.search(r"\b(?:those|them|their|they|these|of that|that (?:job|task|activity)|that(?= (?:in 2025|cost|take))|it|its)\b", text, re.I)
     if not pointer:
         return False
@@ -140,6 +155,7 @@ _POINTERS = {"those", "these", "that", "their", "them", "they", "it", "its"}
 
 
 def _event_words(text: str) -> set[str]:
+    text = standard_units(text)
     text = re.sub(r"\b(what|how|which)['’]s\b", r"\1 is", text.lower())
     return set(re.findall(r"[\w$]+", text))
 
@@ -225,7 +241,7 @@ def count_unit(text: str) -> str:
     qty = re.search(r"\b(?:how many|number of|count)\s+", text)
     if not qty:
         return ""
-    phrase = text[qty.end():]
+    phrase = standard_units(text[qty.end():])
     # In "those hours" the demonstrative qualifies the unit. In
     # "those with extra hours" it stands for the selected records.
     unit = re.match(

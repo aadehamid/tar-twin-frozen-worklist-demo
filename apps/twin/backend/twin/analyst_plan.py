@@ -11,6 +11,7 @@ from twin.analyst_query import ADDITIVE, MAX_CONDITIONS, InvalidRead, Plan, Read
 from twin.analyst_scenarios import EVENT_DURATION, TRADE, changes_finish, delay_correction, normalized
 from twin.analyst_sources import FIELDS
 from twin.planning_answers import PRIOR_EVENT, opening_lesson
+from twin.planning_materials import ORDERS, order_filters, selected_material
 from twin.planning_subject import (
     ACTIVITY_SUBJECT, PAST_JOB, activity_argument, prior_price, scope_cost_case, scope_cut_case, scope_repair_case,
     targeted_repairs, unknown_margin, work_added,
@@ -78,6 +79,7 @@ class Context:
     assumptions: dict = field(default_factory=dict)
     topic: str = ""
     declined_trial: bool = False
+    shift: int | None = None
 
     def activity(self):
         """Carry one issued subject across schedule readers without copying the trial."""
@@ -132,7 +134,7 @@ class Context:
 
 
 def _shift_label(subject: str) -> re.Pattern:
-    shift = r"shift\s*#?\s*\d+"
+    shift = r"(?:shift\s*#?\s*\d+|this shift)"
     return re.compile(rf"(?:(?:show|show me|list|give me) )?(?:the )?"
                       rf"(?:{shift} {subject}|{subject} (?:on|for) {shift})[?.!]*")
 
@@ -278,7 +280,7 @@ _TABLES = {
     "reviews": r"simops-5a-\d+|shift reviews?",
     "permits": r"permits?|ptw-5a-\d+|loto-5a-env\d+",
     "activities": r"activities|activity|act-5a-\d+|tasks?|critical path",
-    "orders": r"purchase orders?|supplier items?|pos|po-ref-a-\S+|long.lead|(?<!work )orders",
+    "orders": ORDERS,
     "history": r"2025|overruns?|actuals|prior cycles?|recurring|last \d+ turnarounds?|previous turnarounds|"
                r"(?:last|prior|previous) (?:event|outage|turnaround)",
     "signals": rf"iow|excursions?|telemetry|operating (?:windows?|conditions?|limits?)|signals?|{INSTRUMENT.lower()}",
@@ -762,12 +764,7 @@ def _filters(text, source, tag, q):
     elif source == "trades":
         where.extend(_event_trade_filters(text))
     elif source == "orders":
-        if re.search(r"long.lead", text):
-            where.append("long_lead=yes")
-        if re.search(r"\blate\b|\b(?:after|past) (?:the )?(?:tar|turnaround|outage) start\b", text):
-            where.append("late=yes")
-        if "at risk" in text:
-            where.append("status=At Risk")
+        where.extend(order_filters(text, tag))
     return where
 
 
@@ -972,6 +969,7 @@ def _permit_links(q, text, tag, last):
 
 def _history_plan(q, text, last, tag):
     """Keep every measure on the same authorized selection, including a ranked subset."""
+    text = history.standard_units(re.sub(r",(?= please[?.!]*$)", "", text))
     prior = last.plan.subject if last.plan else None
     if not history.refers_to_history(text, prior) and not (
             prior and prior.source == "history" and not PAST_JOB.search(text) and _follow_up(text)[0]):
@@ -1084,6 +1082,8 @@ def propose_local(q, last: Context, tag: str | None):
                 raise InvalidRead
             text = text[:ref.start()] + key.lower() + text[ref.end():]
         text = re.sub(r"\bassigned to (?=(?:(?:activity|task) )?act-5a-\d+\b)", "linked to ", text)
+    if selected_material(text.rstrip("!?. ")):
+        return None
     if prior := _prior_event(q, text, last, tag):
         return prior
     # The map's capacity question refers to event trade budgets. This

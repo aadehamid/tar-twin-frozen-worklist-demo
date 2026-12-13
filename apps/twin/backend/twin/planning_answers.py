@@ -15,6 +15,7 @@ from twin.matcher import (
     store_validated_ai_cache,
 )
 from twin.planning_evidence import Brief, PlanningQuestion
+from twin.planning_materials import supply_limit
 from twin.planning_subject import (
     CURRENT_RECORD, actual_spend, implicit_budget, past_event, prior_price, scope_cost_case, scope_cut_case,
     targeted_repairs, unresolved_cost, work_added,
@@ -461,7 +462,7 @@ def resolve_relative_shift(q: PlanningQuestion) -> PlanningQuestion:
     return q if text == q.question else q.model_copy(update={"question": text})
 
 
-def readiness_limit(text: str, shift: int) -> str:
+def readiness_limit(text: str, shift: int, *, brief_only=False) -> str:
     """Keep a proposed state separate from a lookup in the issued records."""
     request = _pack_request(text)
     # "If not, why?" asks for evidence of the same state. A longer
@@ -471,6 +472,8 @@ def readiness_limit(text: str, shift: int) -> str:
     # selection-only route. Another number must pass the date checks.
     request = re.sub(rf" at (?:the )?(?:this shift|shift\s*#?\s*{shift})$", "", request)
     request = re.sub(r"\bblocked by (?:the |a )?(?:supplier|vendor|spare|materials?)\b", "blocked", request)
+    if problem := supply_limit(request, brief_only=brief_only):
+        return problem
     condition = re.search(r"\b(?:when|if|after|before|by|at|until)\b", request)
     future = re.search(r"\b(?:will|would|going to)\b", request)
     state = re.search(r"\b(?:ready|readiness|status|block(?:ed|ing)?|be (?:complete|agreed|approved))\b", request)
@@ -748,7 +751,11 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
     other_history = PRIOR_EVENT.search(question) and not opening_lesson(question)
     requested = scope_cost_case(question)
     hint, missing = brief_topic(q, bound_pack)
-    pack_limit = pack_limit or missing or ("" if bound_pack else readiness_limit(question, q.shift))
+    pack_limit = pack_limit or missing or ("" if bound_pack else readiness_limit(question, q.shift, brief_only=True))
+    if not bound_pack and re.search(
+            r"\b(?:permits|rosters?|assignments|pos|that shift)\b|"
+            r"\b(?:list|which|show|count|all|each)\b.*\b(?:permit|crews?|reviews?|orders?)\b", question, re.I):
+        pack_limit = "This view can show a brief. Start a conversation to read or filter a register."
     if (pack_limit or requested not in (None, "selected", "this", q.scenario) or targeted_repairs(question)
             or scope_cut_case(question) or other_history or historical_budget(question) or budget_approval(question)
             or historical_elapsed_time(question) or needs_progress(question)

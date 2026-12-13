@@ -1,0 +1,105 @@
+"""Separate an issued pack's staging evidence from the ERP purchase order register."""
+from __future__ import annotations
+
+import re
+
+from twin.analyst_query import InvalidRead
+
+
+ORDER_ID = r"po-ref-a-\d+-\d+"
+ORDERS = rf"purchase orders?|supplier items?|pos|{ORDER_ID}|long[ -]lead|(?<!work )orders"
+_SUPPLY = re.compile(
+    rf"\b(?:{ORDERS}|po|spare(?! (?:hours?|capacity|trade|craft))|spares|parts?|materials?|inventory|"
+    r"kit(?:ting)?|deliver\w*|shipment|supplier|bundle|promis\w*|arriv\w*)\b")
+_SELECTED = r"(?:(?:the|a|our|that|this|selected|required) )?(?:spare(?: part)?|part|material|bundle|purchase order|po)"
+_STATE = r"(?:(?:currently|already|still) )?(?:ready|available|blocked|on hand|in stock|staged|kitted|on time)"
+_STATUS = r"(?:status|kitting(?: status)?|staging(?: status)?|promise|promised date|need date|delivery date)"
+_SELECTED_QUERY = re.compile(
+    rf"is {_SELECTED} {_STATE}|will {_SELECTED} be staged|do we have {_SELECTED}|"
+    rf"(?:what is|show(?: me)?|check) (?:the )?{_STATUS} (?:of|for|on) {_SELECTED}|"
+    rf"when is {_SELECTED} (?:promised|needed|due)|what is {_SELECTED}'s {_STATUS}")
+
+
+def selected_material(text: str) -> bool:
+    return bool(_SELECTED_QUERY.fullmatch(text))
+
+
+def order_reference(text: str) -> tuple[bool, bool]:
+    """Identify a singular pointer, then check that the entire request asks for status."""
+    text = re.sub(r"\bwhat['’]s\b", "what is", text.lower()).strip(" ?!.")
+    pointer = r"(?:(?:the|that|this) (?:purchase order|po|order|item|spare)|it)"
+    refers = re.search(rf"\b(?:{pointer}|its)\b", text)
+    if not refers:
+        return False, False
+    status = re.fullmatch(
+        rf"is {pointer} (?:{_STATE}|back[ -]?ordered|in transit|at risk)|"
+        rf"(?:(?:what is|show(?: me)?|check|how about) )?(?:its {_STATUS}|(?:the )?{_STATUS} (?:of|for|on) {pointer})|"
+        rf"when is {pointer} (?:promised|due)|(?:what|how) about {pointer}", text)
+    return True, bool(status)
+
+
+def supply_limit(text: str, *, brief_only: bool) -> str:
+    """Authorize the observation, without relying on a list of possible future milestones."""
+    if not _SUPPLY.search(text) or selected_material(text):
+        return ""
+    if re.fullmatch(rf"is {ORDER_ID} on time|what does {ORDER_ID} mean for [a-z]{{1,2}}-\d{{4}}[a-z]?", text):
+        # Selection-only answers must cite the exact reference on the displayed pack.
+        return ""
+    if not brief_only and re.search(r"\b(?:what if|suppose|assume)\b", text) and re.search(r"\bdays?\b", text):
+        # A quantified delivery trial has its own validation against the pack.
+        return ""
+    if re.search(r"\b(?:if|assuming|unless|provided|would|could|will|before|until|handback|start[ -]?up|"
+                 r"mechanical completion|in time|going to|actually arriv\w*)\b", text):
+        return "A supplier promise and issued staging record cannot establish arrival under a changed plan."
+    if re.search(r"\b(?:spares|parts|materials|inventory)\b", text) and re.search(
+            r"\b(?:which|list|show|what|all|how many|count|are|ready)\b", text):
+        return "The selected pack shows required parts and staged quantities. It is not a site inventory."
+    if not brief_only and re.search(rf"\b(?:{ORDERS})\b", text):
+        if "ready" in text.split() and not re.search(rf"\b{ORDER_ID}\b", text):
+            return "Choose a purchase order status or kitting state. Neither confirms readiness for field use."
+        return ""
+    if re.search(r"\b(?:capacity to spare|(?:trade|craft) hours? to spare)\b", text):
+        return ""
+    if brief_only:
+        return "A pack brief can show the selected requirement. Ask for the order register in a conversation."
+    return "Ask for the selected spare's issued staging status or name a purchase order."
+
+
+# Distinguish stock and kitting even when two columns happen to select the same IDs.
+_PREDICATES = (
+    (r"partially[ -]kitted|partial(?: kits?| kitting)?", "kitting=Partial"),
+    (r"back[ -]?ordered|on back[ -]?order", "kitting=Backordered"),
+    (r"substitution[ -]pending|pending (?:a )?substitution", "kitting=Substitution Pending"),
+    (r"(?:fully )?kitted", "kitting=Kitted"),
+    (r"at[ -]risk", "status=At Risk"),
+    (r"on[ -]hand", "status=On Hand"),
+    (r"in[ -]transit", "status=In Transit"),
+    (r"long[ -]lead", "long_lead=yes"),
+    (r"late|(?:after|past) (?:the )?(?:tar|turnaround|outage) start", "late=yes"),
+)
+_REQUEST = frozenset("""
+    which how many what are there is the a an our any of all please show give me us tell
+    list count number total sum orders order purchase po pos supplier items item with have has
+    those them ones these their that only and currently still now do we for to instead
+    about just status kitting promised promise date due eta lead time weeks longest shortest
+    takes take arrive deliver by days slack most least
+""".split())
+
+
+def order_filters(text: str, tag: str | None) -> list[str]:
+    """Compile the complete selection. An unrecognized qualifier cannot become an all-orders read."""
+    if re.search(r"\b(?:or|not|no|without|except)\b", text):
+        raise InvalidRead
+    if tag:
+        text = re.sub(rf"\b{re.escape(tag.lower())}\b", " ", text)
+    text = re.sub(rf"\b{ORDER_ID}\b", " ", text)
+    # A separate table requested in the same question is not an order condition.
+    text = re.sub(r"\band (?:discovery risk|iow excursions?)\b", " ", text)
+    filters = []
+    for phrase, clause in _PREDICATES:
+        text, matches = re.subn(rf"\b(?:{phrase})\b", " ", text)
+        if matches:
+            filters.append(clause)
+    if set(re.findall(r"[\w$]+", text)) - _REQUEST or len({f.split("=")[0] for f in filters}) != len(filters):
+        raise InvalidRead
+    return filters

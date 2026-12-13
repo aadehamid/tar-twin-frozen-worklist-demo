@@ -890,7 +890,7 @@ def create_app(
         def read(topic: str) -> Brief:
             month = body.as_of_month
             if topic in {"shift", "handover"}:
-                return shift_brief(body, schedule_client.get_schedule_and_simops(as_of_month=month), topic)
+                return shift_brief(evidence.q, schedule_client.get_schedule_and_simops(as_of_month=month), topic)
 
             snapshot = evidence.snapshot
             rows = evidence.erp
