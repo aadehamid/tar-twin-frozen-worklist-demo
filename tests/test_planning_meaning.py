@@ -419,3 +419,17 @@ def test_event_interval_keeps_its_qualifiers_and_rejects_other_dates(site, monke
     assert "200 new IDs" in said(ask(site, "What is the scope growth after freeze?"))
     for phrase in ("How much scope growth was approved after freeze?", "What is the scope growth in 510-C after freeze?"):
         withheld(ask(site, phrase))
+
+
+def test_map_capacity_question_names_trades_and_never_counts_individual_crews(site):
+    for scenario in ("hold", "refill"):
+        trades = ask(site, "Which trades are over capacity?", scenario=scenario)
+        assert "scaffolder" in said(trades)
+        for label in ("Which crews are over capacity?", "What teams exceed capacity?"):
+            answer = ask(site, label, scenario=scenario)
+            assert answer["tables"] == trades["tables"]
+            assert "trade" in answer["limit"].lower() and "crew" in answer["limit"].lower()
+    for text in ("Which crews are over capacity in 510-C?", "Which crews are over capacity on shift 26?",
+                 "Which scaffolding crews are over capacity?", "How many crews are over capacity?",
+                 "Which crews are over capacity by 500 hours?", "Which shifts are over capacity?"):
+        withheld(ask(site, text))

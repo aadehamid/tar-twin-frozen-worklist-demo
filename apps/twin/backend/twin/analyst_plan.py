@@ -639,6 +639,12 @@ def propose_local(q, last: Context, tag: str | None):
                 raise InvalidRead
             combined.extend(plan.reads)
         return Plan(reads=combined)
+    # The map's capacity question refers to event trade budgets. This
+    # evidence cannot identify an overloaded crew, rotation or area.
+    if re.search(r"\bcrews? (?:are over|is over|exceeds?) (?:the )?capacity\b", text):
+        if not re.fullmatch(r"(?:which|what) crews (?:are over|exceed) (?:the )?capacity[.?!]?", text):
+            raise InvalidRead
+        text = "which trades are over capacity?"
     special = _special(text, last)
     if special:
         return _one(special)

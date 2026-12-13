@@ -237,7 +237,8 @@ class Evidence:
             rows = [dict(id=k, trade=k, hours=v["hours"], capacity=v["capacity"], gap=v["excess_hours"])
                     for k, v in selected.items()]
             return _rows("Trade hours", f"{self.comparison['basis']['record_id']} · {self.q.scenario}",
-                         rows, "trade hours capacity gap", "Event limits in hours. Shared setup is included once.",
+                         rows, "trade hours capacity gap",
+                         "Event limits apply to trade hours. They cannot identify an overloaded crew. Shared setup counts once.",
                          "hours capacity gap")
         if source == "setups":
             rows = [dict(id=g["id"], kind=g["type"], area=g["area"], tag=g["equipment_tags"], request=g["request_ids"],
