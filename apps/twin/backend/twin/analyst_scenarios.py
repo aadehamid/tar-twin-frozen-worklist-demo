@@ -14,7 +14,7 @@ from twin.analyst_sources import Evidence, SCOPE_NOTE
 from twin.clusters import prepare_cut_line
 from twin.planning_answers import DELIVERY_DATE
 from twin.planning_subject import (
-    ACTIVITY_NOUN, OPTIONS, budget_statement, implicit_budget, prior_price, scope_cost_case, scope_repair_case,
+    ACTIVITY_NOUN, OPTIONS, budget_statement, implicit_budget, prior_price, scope_cost_case, scope_cut_case, scope_repair_case,
 )
 from twin.planning_quantities import DURATION
 from twin.observable import EvidenceUnavailable, _parse_aware_utc
@@ -53,16 +53,12 @@ def _one_change(text, *amounts):
         raise EvidenceUnavailable("Give one change with a single value for each assumption. Test alternatives separately.")
 
 
-_DELAY_CORRECTION = re.compile(
-    r"(?:(?:and|now|make it|how about|what if|what about) )?\d+ (?:days?|hours?|shifts?)(?: instead)?[.!?]*")
-
-
 def _later(text, previous, supplier=False):
     """A duration alone supplies no sign. Only a bare correction may inherit one."""
     if re.search(r"\b(?:earl\w*|soon\w*|short\w*|less|fewer|ahead|advance\w*|before|save\w*|bring forward|"
                  r"accelerat\w*|recover\w*|avoid\w*|prevent\w*|cut\w*|reduc\w*|instead of|rather than)\b", text):
         raise EvidenceUnavailable("This trial measures a delay. It cannot infer an earlier date or time recovered.")
-    if previous and _DELAY_CORRECTION.fullmatch(text):
+    if previous and network.DELAY_CORRECTION.fullmatch(text):
         return
     direction = r"late|later|delay\w*|slip\w*|postpone\w*|push(?:ed)? back"
     direction += (rf"|after (?:the )?{DELIVERY_DATE}" if supplier else r"|extra|additional|longer")
@@ -131,7 +127,9 @@ def compare(e: Evidence, out: Result, previous: dict | None, *, cuts=False):
     doc = e.comparison
     repairs = scope_repair_case(e.q.question)
     report = _cuts if cuts else _omitted_repairs if repairs else None
-    requested = "this" if cuts else repairs or scope_cost_case(e.q.question)
+    requested = scope_cut_case(e.q.question) if cuts else repairs or scope_cost_case(e.q.question)
+    if cuts and not requested:
+        raise EvidenceUnavailable("Name one scope option for cuts against Original.")
     if not requested and prior_price(e.q.question):
         requested = "that"
     if requested:
@@ -471,12 +469,12 @@ def changes_finish(text):
 
 
 def delay_correction(text: str) -> bool:
-    return bool(_DELAY_CORRECTION.fullmatch(normalized(text)))
+    return bool(network.DELAY_CORRECTION.fullmatch(normalized(text)))
 
 
 def _start_premise(text, task, previous):
     """Only a delay to the activity itself or its start can move the network."""
-    if previous.get("delay_hours") and _DELAY_CORRECTION.fullmatch(text):
+    if previous.get("delay_hours") and network.DELAY_CORRECTION.fullmatch(text):
         return True
     # Bind the amount to the stated cause. A question about startup, signoff
     # or another consequence cannot supply the start date of the activity.

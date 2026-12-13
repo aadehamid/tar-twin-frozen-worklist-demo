@@ -12,6 +12,7 @@ PAST_JOB = re.compile(r"\bact-2025-\d+\b", re.I)
 _ACTIVITY = r"(?:activity|task|job)\b(?! (?:act-|wr-))"
 ACTIVITY_NOUN = (rf"(?:(?:(?:this|that)(?: same)?|(?:the )?same) {_ACTIVITY}|the {_ACTIVITY}"
                  r"(?! (?:on|in|at|with|that|which|where|for shift|scheduled (?:on|for) shift)\b))")
+ACTIVITY_SUBJECT = rf"(?:(?:the )?(?:(?:task|activity|job) )?act-5a-\d+|it|{ACTIVITY_NOUN})"
 _ARGUMENT = re.compile(rf"\b(?:{ACTIVITY_NOUN}|it|its)\b")
 
 
@@ -19,12 +20,14 @@ def activity_argument(text: str) -> re.Match | None:
     """Only a schedule verb or noun can make a pronoun the activity in this clause."""
     for ref in _ARGUMENT.finditer(text):
         if ref[0] not in {"it", "its"}:
-            # A relative description can be arbitrarily long. The
-            # numbered shift selects the population, unless “that”,
-            # “this” or “same” explicitly refers to one activity.
+            # A reduced relative describes a population ("the task
+            # working on shift 26"). A verb such as "need" or "have"
+            # instead joins the known subject to the numbered shift.
             if (ref[0].startswith("the ") and "same" not in ref[0]
-                    and re.search(r"\bshift\s*#?\s*\d+\b", text[ref.end():])):
+                    and re.match(r" (?:working|scheduled|active|running|planned|assigned|underway)\b", text[ref.end():])):
                 continue
+            return ref
+        if (re.search(r"\bcrews? (?:does|will) $", text[:ref.start()]) and re.match(r" have\b", text[ref.end():])):
             return ref
         if (re.search(r"\b(?:for|to|of|on|cover(?:s|ing)?|delay|postpone|push back|move|after|before) $",
                       text[:ref.start()])
@@ -83,6 +86,31 @@ def _clean(text: str) -> str:
     return re.sub(r",(?= (?:and|if so|by how much)\b)", "", text)
 
 
+_CUT_SUBJECT = re.compile(
+    rf"(?:{_REPAIRS}|(?:which|what|how many|list|show|count) (?:of )?(?:the )?mandatory "
+    r"(?:jobs?|(?:work )?requests?|items?|work)) ")
+_CUT = re.compile(
+    r"(?:(?:did|does|would|will) (?:we|@) (?:remove|drop|cut|exclude)|"
+    r"(?:(?:are|were|did we|have we|will be) )?(?:removed?|dropped|drop|cut|excluded)"
+    r"(?: (?:by|under|from|in|for) @)?)")
+
+
+def scope_cut_case(text: str) -> str | None:
+    """A cut needs a complete comparison against Original, including any named option."""
+    text = _clean(text)
+    if not (subject := _CUT_SUBJECT.match(text)):
+        return None
+    clause = text[subject.end():]
+    if _CUT.fullmatch(clause):
+        return "this"
+    if _CUT.fullmatch(re.sub(r"\bit\b", "@", clause)):
+        return "that"
+    case = _CASE.search(clause)
+    if case and _CUT.fullmatch(clause[:case.start()] + "@" + clause[case.end():]):
+        return _ALIASES[case[1]]
+    return None
+
+
 def scope_repair_case(text: str) -> str | None:
     """Omissions from an option include open repairs missing from Original itself."""
     text = _clean(text)
@@ -108,7 +136,7 @@ def targeted_repairs(text: str) -> bool:
     return bool(re.search(r"\brepairs?\b", text) and (
         scope_repair_case(text) or re.search(
             r"\b(?:option|scenario|plan|scope(?! options\b)|keep review items|leave space open|refill to budget|mandatory only|"
-            r"omits?|omitted|uncovered|missing from|left out|leave out)\b", text)))
+            r"omits?|omitted|uncovered|miss(?:ed|es)?|missing from|left out|leave out)\b", text)))
 
 
 def actual_spend(text: str) -> bool:
@@ -169,10 +197,9 @@ def unresolved_cost(text: str) -> bool:
     price = words & {"cost", "costs", "estimate", "price", "budget", "much", "cheaper", "expensive", "costlier"}
     # Once a case or earlier price is requested, the generic value
     # brief cannot answer it. Only the full price or trial reader can.
-    named = bool(words & {"option", "scenario"} or re.search(
-        r"\b(?:keep review items|leave space open|mandatory[- ]only|original (?:scope|plan))\b", text, re.I))
-    pointed = bool(words & {"it", "its", "that"} and words & {"budget", "price", "headroom"})
-    return bool(named or pointed or scope and price or prior_price(text)
+    named = re.search(r"\b(?:keep review items|leave space open|mandatory[- ]only|original (?:scope|plan))\b", text, re.I)
+    pointed = bool(words & {"it", "its", "that", "this"} and words & {"budget", "price", "headroom"})
+    return bool((scope or named) and price or pointed or prior_price(text)
                 or (words & {"did", "actual", "spent", "spend"} and "2028" in words
                     and words & {"cost", "spend", "spent"}))
 

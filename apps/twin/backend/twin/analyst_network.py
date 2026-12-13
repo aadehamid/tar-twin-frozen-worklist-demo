@@ -10,7 +10,7 @@ from twin.analyst_selection import (
     separate_selection,
 )
 from twin.observable import EvidenceUnavailable
-from twin.planning_subject import ACTIVITY_NOUN, activity_argument, roster_subject
+from twin.planning_subject import ACTIVITY_NOUN, ACTIVITY_SUBJECT, activity_argument, roster_subject
 from twin.unit5a_cpm import rotation, simulate, solve
 
 LIMIT = ("PPC planning assumptions. The Lead Scheduler must confirm dates and crews. "
@@ -50,12 +50,17 @@ def delay_premise(text):
     return re.sub(r"^(?:(?:please|let['’]s|let us)[, ]+)+", "", premise.strip(" ,.!?"))
 
 
+# Only a new amount may inherit the earlier direction and target.
+DELAY_CORRECTION = re.compile(
+    r"(?:(?:and|now|make (?:it|that)|how about|what if|what about) )?\d+ (?:days?|hours?|shifts?)(?: instead)?[.!?]*")
+
+
 def delayed_task(schedule, text, prior, tag):
     """Require the named work to identify one issued activity before moving dates."""
     key = _activity(delay_premise(text), prior)
     if key:
         return _select(schedule, key, tag)[0]["activity_id"]
-    if not tag and re.search(r"^(?:and |now |make it |how about |what (?:if |about )?)?\d+ (shifts?|hours?|days?)(?: instead)?[.!?]?$", text):
+    if not tag and DELAY_CORRECTION.fullmatch(text):
         return prior.get("activity")
     rows = _select(schedule, None, tag)
     # Match terms actually used in names. Never manufacture a dependency from a tag.
@@ -142,15 +147,14 @@ def _link_subjects(text, key, tag):
     return subject, tag, neighbors, None
 
 
-_DATE_SUBJECT = rf"(?:(?:the )?(?:(?:task|activity|job) )?act-5a-\d+|it|{ACTIVITY_NOUN})"
 SHIFT_COUNT = re.compile(r"\b(?:count|how many|number of) (?:the )?(?:(?:scheduled|working) )?shifts?\b")
 SCHEDULED_ACTIVITY = re.compile(
-    rf"(?:(?:when|(?:on )?(?:which|what) shifts?|how many (?:working )?shifts?) (?:does|will|is) ({_DATE_SUBJECT}) "
+    rf"(?:(?:when|(?:on )?(?:which|what) shifts?|how many (?:working )?shifts?) (?:does|will|is) ({ACTIVITY_SUBJECT}) "
     r"(?:scheduled(?: (?:on|for|during))?|(?:scheduled to )?"
     r"(?:start|finish|end|begin|work(?:ing)?|run(?:ning)?)(?: (?:on|during|in))?)|"
-    rf"how many (?:working )?shifts does ({_DATE_SUBJECT}) have|"
+    rf"how many (?:working )?shifts does ({ACTIVITY_SUBJECT}) have|"
     r"(?:(?:what|which) are the|count(?: the)?|(?:what is )?(?:the )?number of|how many) "
-    rf"(?:(?:working|scheduled) )?shifts (?:are )?(?:scheduled )?(?:on|for|worked by) ({_DATE_SUBJECT}))[.?!]*", re.I)
+    rf"(?:(?:working|scheduled) )?shifts (?:are )?(?:scheduled )?(?:on|for|worked by) ({ACTIVITY_SUBJECT}))[.?!]*", re.I)
 
 
 FLOAT_OPTIONS = re.compile(

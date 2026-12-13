@@ -66,7 +66,8 @@ _GROUP = re.compile(
 
 def regroup(text: str) -> bool:
     """A change to grouping alone must replay the previous measures."""
-    return bool(_GROUP.fullmatch(text))
+    request = re.sub(r"^(?:(?:can|could|would) you )?(?:please[ ,]+)?", "", text, flags=re.I)
+    return bool(_GROUP.fullmatch(request))
 
 
 def regroup_history(plan: Plan, dimension: str) -> Plan:

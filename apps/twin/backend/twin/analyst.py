@@ -280,7 +280,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         require_synthetic_input(q.question)
     # Resolve once for every tool, table and date guard. Keep the panel's
     # selected shift in the conversation identity.
-    q = e.q = simple.resolve_relative_shift(q)
+    q = e.q = simple.resolve_relative_shift(simple.displayed_pack(q))
     scope = _scope(e, member)
     last = threads.load(q.turn, scope)
     incomplete = last.missing_trial(q.question)

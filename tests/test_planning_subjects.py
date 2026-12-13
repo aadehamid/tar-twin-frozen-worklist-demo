@@ -238,3 +238,145 @@ def test_named_budget_uses_the_only_event_with_scope_options(site):
         answer = ask(site, question, turn=history["turn"])
         assert "$21,965,120" in said(answer) and "$34,880 under" in said(answer)
     withheld(ask(site, "Is the original plan over budget?", turn=history["turn"]))
+
+
+@pytest.mark.parametrize("question", [
+    "What is stopping this work pack at the end of the shift?",
+    "What is the status of the pack at the start of shift 25?",
+    "What could prevent work on this package halfway through the shift?",
+])
+def test_a_shift_boundary_cannot_select_the_pack_brief(site, question):
+    for turn in (None, ""):
+        withheld(ask(site, question, **PACK, turn=turn, shift=25))
+
+
+@pytest.mark.parametrize("phrase", ["Please group them by equipment", "Please split these by equipment.",
+                                    "Can you group them by equipment?"])
+def test_regrouping_a_ranked_variance_never_switches_to_spend(site, phrase):
+    first = ask(site, "Show the top 3 2025 overruns by cost")
+    ref = ask(site, "By equipment", turn=first["turn"])
+    assert "$293,000" in said(ref)
+    assert evidence(ask(site, phrase, turn=first["turn"])) == evidence(ref)
+
+
+@pytest.mark.parametrize("question", ["Which temporary repairs could we miss?", "Did we miss any repairs?",
+                                      "Which repairs will be outside the scope?"])
+def test_an_omission_question_never_returns_the_register(site, question):
+    prior = ask(site, "How much does Keep review items cost?")
+    answer = ask(site, question, turn=prior["turn"])
+    if answer["facts"]:
+        assert "Keep review items" in said(answer) and "0 open temporary repairs" in said(answer)
+    else:
+        withheld(answer)
+
+
+def test_unanswered_budget_cannot_reuse_page_value(site):
+    first = ask(site, "What changes if our budget goes down to $19 million?")
+    withheld(first)
+    withheld(ask(site, "Is this below the planned budget?", turn=first["turn"]))
+
+
+def test_correction_after_inspection_still_changes_only_the_offset(site):
+    trial = ask(site, "What if ACT-5A-140 slips by two shifts?")
+    view = ask(site, "What is the new finish for ACT-5A-210?", turn=trial["turn"])
+    reference = ask(site, "What if ACT-5A-140 slips by three shifts?")
+    follow = ask(site, "Make that three shifts instead", turn=view["turn"])
+    assert reference["facts"] and evidence(follow) == evidence(reference)
+
+
+@pytest.mark.parametrize("question", ["Which activity has the most shifts?", "Which activity has the fewest working shifts?"])
+def test_shift_ranking_cannot_show_unranked_activity_rows(site, question):
+    withheld(ask(site, question))
+
+
+@pytest.mark.parametrize("question", [
+    "Is this work pack ready, and if not, what is blocking it?",
+    "What could block this work pack this shift?",
+    "What has to happen before this pack is ready?",
+    "What could block this work pack for the current shift?",
+    "What could block this work pack during the selected shift?",
+])
+def test_current_readiness_uses_the_work_pack_on_both_routes(site, question):
+    for turn in ("", None):
+        ref = ask(site, "What could block this work pack?", **PACK, turn=turn, shift=25)
+        actual = ask(site, question, **PACK, turn=turn, shift=25)
+        assert ref["facts"] and actual["facts"] == ref["facts"]
+
+
+def test_board_question_does_not_ask_for_a_price(site):
+    for turn in ("", None):
+        reference = ask(site, "What should the board review?", turn=turn)
+        actual = ask(site, "Which option should the board pick?", turn=turn)
+        assert reference["facts"] and actual["facts"] == reference["facts"]
+
+
+@pytest.mark.parametrize("query,explicit", [
+    ("Which crews does the task have on shift 26?", "Which crews are on ACT-5A-210 on shift 26?"),
+    ("What permits does the task need on shift 26?", "What permits does ACT-5A-210 need on shift 26?"),
+])
+def test_finite_verb_keeps_the_named_task_inside_a_shift(online, query, explicit):
+    client, _, _ = online
+    prior = ask(client, "When does ACT-5A-210 start?")
+    named = ask(client, explicit)
+    assert named["tables"] and "ACT-5A-210" in str(named["tables"])
+    for use in (False, True):
+        check = ask(client, query, turn=prior["turn"], use_live_ai=use)
+        assert evidence(check) == evidence(named)
+    withheld(ask(client, query))
+
+
+@pytest.mark.parametrize("question,label,count", [
+    ("Which mandatory jobs does the Original option remove?", "Original", 0),
+    ("Which repairs does the Original option cut?", "Original", 0),
+    ("Which mandatory jobs did Leave space open remove?", "Leave space open", 5),
+    ("Which mandatory jobs did the selected option remove?", "Leave space open", 5),
+    ("How many temporary repair jobs did the Keep review items option cut?", "Keep review items", 4),
+])
+def test_explicit_alternative_wins_in_cut_questions(site, question, label, count):
+    prior = ask(site, "How much does the Keep review items option cost?")
+    for turn in ("", prior["turn"]):
+        actual = ask(site, question, turn=turn)
+        assert f"{label} removes {count} requests" in said(actual)
+        assert "0 are mandatory" in said(actual)
+
+
+@pytest.mark.parametrize("question", [
+    "Which mandatory jobs did the winter option remove?",
+    "Which repairs did the winter option cut?",
+    "Which mandatory jobs did Original and Keep review items remove?",
+    "Which mandatory jobs were cut in 510-C?",
+])
+def test_unknown_or_qualified_cut_never_uses_another_case(site, question):
+    prior = ask(site, "How much does the Keep review items option cost?")
+    withheld(ask(site, question, turn=prior["turn"]))
+
+
+@pytest.mark.parametrize("prompt", ["Shift 26 crews?", "For shift 26 which crews are on?", "Shift #26 crew assignments?"])
+def test_shift_identifier_is_not_a_crew_count_after_a_rejected_change(site, prompt):
+    previous = ask(site, "What if we lose a crew tonight?")
+    reference = ask(site, "Which crews are on shift 26?")
+    assert len(reference["tables"][0]["records"]) == 8
+    assert evidence(ask(site, prompt, turn=previous["turn"])) == evidence(reference)
+
+
+@pytest.mark.parametrize("subject", ["the winter project", "the cooling tower", "the missing job"])
+def test_unknown_crew_owner_cannot_return_a_whole_shift(site, subject):
+    prior = ask(site, "When does ACT-5A-210 start?")
+    for turn in ("", prior["turn"]):
+        withheld(ask(site, f"Which crews does {subject} have on shift 26?", turn=turn))
+
+
+def test_possession_uses_the_activity_even_with_a_pronoun(site):
+    prior = ask(site, "When does ACT-5A-210 start?")
+    answer = ask(site, "Which crews does it have on shift 26?", turn=prior["turn"])
+    assert answer["tables"][0]["records"] == ["U5A-210-N1"]
+    withheld(ask(site, "Which crews does it have on shift 26?"))
+
+
+@pytest.mark.parametrize("qualifier", ["for shift 25", "on shift 25", "at shift #25"])
+def test_displayed_number_does_not_replace_a_pack_with_the_shift_brief(site, qualifier):
+    for turn in ("", None):
+        ref = ask(site, "What could block this pack?", **PACK, turn=turn, shift=25)
+        answer = ask(site, f"What could block this pack {qualifier}?", **PACK, turn=turn, shift=25)
+        assert ref["facts"] and answer["facts"] == ref["facts"]
+        withheld(ask(site, f"What could block this pack {qualifier}?", **PACK, turn=turn, shift=24))

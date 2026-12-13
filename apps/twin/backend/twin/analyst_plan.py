@@ -12,7 +12,8 @@ from twin.analyst_scenarios import EVENT_DURATION, TRADE, changes_finish, delay_
 from twin.analyst_sources import FIELDS
 from twin.planning_answers import PRIOR_EVENT, opening_lesson
 from twin.planning_subject import (
-    activity_argument, PAST_JOB, prior_price, scope_cost_case, scope_repair_case, targeted_repairs,
+    ACTIVITY_SUBJECT, PAST_JOB, activity_argument, prior_price, scope_cost_case, scope_cut_case, scope_repair_case,
+    targeted_repairs,
 )
 from twin.planning_quantities import DELAY_VERB, OPERATORS, bounds
 from twin.unit5a_cpm import rotation
@@ -97,9 +98,12 @@ class Context:
         # missing premise by the subject of the fragment, not every modifier.
         # A correction can precede a dependent question. Interpret
         # the leading noun phrase before inspecting any consequence.
-        if re.search(r"\b\d+\b(?: [\w-]+){0,5} (?:crews?|teams?|people|persons?|specialists?|technicians?)\b", text
+        quantity = re.sub(r"\bshift\s*#?\s*\d+\b", "shift", text)
+        if re.search(r"\b\d+\b(?: [\w-]+){0,5} (?:crews?|teams?|people|persons?|specialists?|technicians?)\b", quantity
                      ) and not _trial_action(text):
             return True
+        if quantity != text:
+            return False  # A numbered shift can supply its own roster.
         if (_trial_action(text) or re.search(
                 r"\b(?:act-5a-|wr-5a-|arriv\w*|slip\w*|delay\w*|start\w*)\b", text)):
             return False
@@ -155,9 +159,10 @@ def _special(text, last):
         return "path"
     if SCHEDULED_ACTIVITY.fullmatch(text) or TRIAL_FINISH.search(text):
         return "timing"
-    if SHIFT_COUNT.search(text) and re.search(r"\b(?:act-5a-|activit(?:y|ies)|tasks?)", text):
-        # Never count activity rows when a calendar measure was requested.
-        return "unsupported"
+    if re.search(r"\b(?:act-5a-|activit(?:y|ies)|tasks?)", text):
+        # A working shift count is available only for a single calendar.
+        if SHIFT_COUNT.search(text) or re.search(r"\b(?:most|fewest) (?:(?:working|scheduled) )?shifts\b", text):
+            return "unsupported"
     if last.assumptions.get("delay_hours") and delay_correction(text):
         return "delay"
     if re.search(r"\b(duration of (?:the )?(?:turnaround|outage)|"
@@ -165,10 +170,10 @@ def _special(text, last):
                  r"(?:original |planned )?handback date|shifts? remain|(?:when|what time).*shift\b.*\b(?:start|end|finish)\w*)", text):
         return "timing"
     if re.search(r"\b(?:mandatory|repairs?)\b", text) and "wr-" not in text:
-        location, scope_text = separate_selection(text)
+        _, scope_text = separate_selection(text)
         if re.search(r"\b(?:remove[d]?|cut|drop(?:ped)?|omitted|outside|excluded)\b", scope_text):
-            # The option compares the whole event. "Outside 510-C" is a location, not a cut.
-            return "unsupported" if location.area else "omissions"
+            # The whole-event comparison already had to match in full.
+            return "unsupported"
     if re.search(r"\b(?:defer|cut|drop|remove) \d+ (?:jobs?|requests?)", text) and "wr-" not in text:
         return "unsupported"
     if re.search(r"\b(huddle|look.?ahead|stand.?up|toolbox talk)\b", text):
@@ -221,7 +226,11 @@ def _special(text, last):
         return "roster"
     if _PERMIT.search(text) and _ACTIVITY.search(text):
         return None
-    if re.search(r"\b(?:day|night)[ -](?:crews?|roster|assignments?)\b", text):
+    if owner := re.search(r"\bcrews? (does|did|will) (.+?) have\b", text):
+        # An unidentified owner cannot stand for everyone on that shift.
+        return "roster" if owner[1] != "did" and re.fullmatch(ACTIVITY_SUBJECT, owner[2]) else "unsupported"
+    if (re.fullmatch(r"shift\s*#?\s*\d+ crews?[?.!]*", text)
+            or re.search(r"\b(?:day|night)[ -](?:crews?|roster|assignments?)\b", text)):
         return "roster"
     if re.search(r"\b(?:crew roster|roster|crew assignments?|assigned|crews? (?:covers?|(?:(?:are|is) )?(?:work(?:ing)?|on))|who (?:works?|is (?:working|on)))\b", text
                  ) and re.search(r"\b(?:act-5a-|shift|crews?|activities|schedule|roster)", text):
@@ -1037,6 +1046,8 @@ def propose_local(q, last: Context, tag: str | None):
     prior_scope = last.plan and last.plan.subject.source in {"compare", "reprice", "omissions"}
     if scope_cost_case(q.question) or scope_repair_case(q.question) or prior_scope and prior_price(q.question):
         return _one("compare")
+    if scope_cut_case(q.question):
+        return _one("omissions")
     if targeted_repairs(text):
         raise InvalidRead
     if _PERMIT.search(text):
