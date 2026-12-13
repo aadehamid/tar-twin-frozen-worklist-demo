@@ -97,7 +97,14 @@ def _span(slot):
 def path(e, out: Result, previous, tag):
     schedule = e.schedule
     network, ref = _issue(schedule)
-    key = _activity(e.q.question, previous if not tag else {})
+    text = e.q.question.lower()
+    key = _activity(text, previous if not tag else {})
+    before = bool(re.search(r"\bpredecessors?\b", text))
+    after = bool(re.search(r"\bsuccessors?\b", text))
+    if re.fullmatch(r"(?:show |list )?(?:the )?(?:predecessors?|successors?|dependencies)[.!?]?", text):
+        key = previous.get("activity")
+    if (before or after) and not key:
+        raise EvidenceUnavailable("Name an activity ID to trace the requested links.")
     plan = solve(network, schedule)
     step = schedule["shift_hours"]
     selection = schedule_selection(e.q.question)
@@ -128,9 +135,12 @@ def path(e, out: Result, previous, tag):
         out.assumptions = {"activity": key}
         out.fact(f"{key} · {task['name']}. Shifts {_span(slot)}. Calculated float is {slot.float_shifts * step} h. "
                  f"The scheduler lists {task['total_float_hours']} h.", ref)
-        links = [r for r in network["links"] if key in (r["predecessor"], r["successor"])]
+        links = [r for r in network["links"]
+                 if (key == r["successor"] and (before or not after))
+                 or (key == r["predecessor"] and (after or not before))]
+        label = "Predecessors" if before and not after else "Successors" if after and not before else "Direct dependencies"
         rows = [[l["predecessor"], l["successor"], l["kind"], str(l["lag"]), l["reason"]] for l in links]
-        out.table("Direct dependencies", ["Before", "After", "Link", "Lag", "Reason"], rows, ref,
+        out.table(label, ["Before", "After", "Link", "Lag", "Reason"], rows, ref,
                   "FS waits for finish. SS counts from start. Lag is in elapsed shifts. "
                   "Partial handoffs can also require a minimum amount of work.", [key])
         out.follow = [f"What if {key} slips by 2 shifts?", f"Which crews cover {key}?"]
@@ -334,6 +344,34 @@ def crew_loss(schedule, out: Result, trade, crews, text, tag, pattern):
     return True
 
 
+TRIAL_FINISH = re.compile(r"\b(?:new|trial|proposed) finish\b|^when will (.+?) (?:now finish|finish now)[?.!]*$")
+
+
+def _finish_target(schedule, network, text, prior, tag):
+    """An unnamed finish inherits the trial. A named finish must resolve independently."""
+    match = TRIAL_FINISH.search(text)
+    target = match[1] or re.split(r"\b(?:new|trial|proposed) finish(?: date| time)?\s+(?:of|for)\s+", text)[-1]
+    if re.search(r"\b(?:and|or|versus|vs)\b|[,/&]", target):
+        raise EvidenceUnavailable("Name one activity for the proposed finish.")
+    if re.fullmatch(r"(?:the )?(?:handback|handoff|restart)(?: date| time)?[.!?]*", target):
+        return network["handback_activity"]
+    explicit = _activity(text, {})
+    if explicit:
+        if re.search(r"\b(?:handback|handoff|restart)\b", target):
+            raise EvidenceUnavailable("Name one activity for the proposed finish.")
+        return explicit
+    if re.fullmatch(r"(?:show(?: me)? |what(?: is|['’]s) |give me )?(?:the |its )?(?:new|trial|proposed) finish"
+                    r"(?: date| time)?(?: for (?:it|that activity|that task))?[.!?]?", text) and not tag:
+        return prior
+    words = set(re.findall(r"[a-z0-9]+", target)) - {"the", "activity", "task", "job"}
+    rows = [r["activity_id"] for r in _select(schedule, None, tag)
+            if words and words <= set(re.findall(r"[a-z0-9]+", r["name"].lower()))]
+    if len(rows) != 1:
+        choices = " Matches include " + ", ".join(rows) + "." if rows else ""
+        raise EvidenceUnavailable("Name one activity ID for the proposed finish." + choices)
+    return rows[0]
+
+
 def timing(e, out, shift, previous, tag):
     from datetime import timedelta
     from twin.observable import _parse_aware_utc
@@ -349,14 +387,14 @@ def timing(e, out, shift, previous, tag):
 
     text = e.q.question.lower()
     ref = schedule["baseline_id"]
-    if "new finish" in text or "trial finish" in text:
+    if TRIAL_FINISH.search(text):
         key = previous.get("activity")
         hours = previous.get("delay_hours")
         if not key or not hours:
             raise EvidenceUnavailable("Run one activity delay first.")
         network, ref = _issue(schedule)
         changed = simulate(network, schedule, delay=(key, hours // step))
-        target = _activity(text, {}) or key
+        target = _finish_target(schedule, network, text, key, tag)
         _check_target(schedule, target, text, tag, shift)
         slot = changed.windows[target]
         out.fact(f"{target} · the proposed finish is shift {slot.last}, {at(slot.last)}. "

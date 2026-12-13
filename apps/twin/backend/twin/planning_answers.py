@@ -75,7 +75,7 @@ def _pin_sources(brief: Brief, references: set[str]) -> bool:
 _MONTH = (r"(?:JAN(?:UARY)?|FEB(?:RUARY)?|MAR(?:CH)?|APR(?:IL)?|MAY|JUN(?:E)?|JUL(?:Y)?|"
           r"AUG(?:UST)?|SEP(?:T(?:EMBER)?)?|OCT(?:OBER)?|NOV(?:EMBER)?|DEC(?:EMBER)?)")
 _SHIFT_NUMBER = r"#?\s*\d{1,2}(?:st|nd|rd|th)?"
-_SHIFT_LINK = r"\s*(?:/|,|and|or|&|to|through|-)\s*"
+_SHIFT_LINK = r"\s*(?:/|,|and(?: also)?|or|&|to|through|-)\s*(?:the\s+)?(?:shift\s+)?"
 SHIFT_SERIES = re.compile(
     rf"\b{_SHIFT_NUMBER}(?:{_SHIFT_LINK}{_SHIFT_NUMBER})+\s+(?:night|day|shift)s?\b"
     rf"|\bshifts?\s*{_SHIFT_NUMBER}{_SHIFT_LINK}{_SHIFT_NUMBER}\b", re.I
@@ -85,7 +85,9 @@ _OTHER_DATE = re.compile(
     r"|(?<![\w-])\d{1,4}[./-]\d{1,2}[./-]\d{1,4}(?!\d)"
     r"|(?<![\w-])(?:\d{4}[-/]\d{1,2}|\d{1,2}[-/]\d{4})\b"
     rf"|\b(?:AS OF|IN|ON|BY|SINCE|BEFORE|AFTER|DURING|MONTH OF) {_MONTH}\b"
-    r"|\b(?:YESTERDAY|TOMORROW|(?:LAST|NEXT|PREVIOUS) (?:WEEK|MONTH|YEAR))\b"
+    r"|(?<![\w./-])\d{1,2}/\d{1,2}(?![\w./-])"
+    r"|\b(?:YESTERDAY|TODAY|TOMORROW|AGO|(?:LAST|NEXT|PREVIOUS|THIS) "
+    r"(?:WEEK|MONTH|YEAR|QUARTER|MONDAY|TUESDAY|WEDNESDAY|THURSDAY|FRIDAY|SATURDAY|SUNDAY))\b"
 )
 
 
@@ -94,10 +96,33 @@ def outside_date(text: str, month: str, at: str) -> bool:
     text = text.upper()
     if any(m != month for m in re.findall(r"\bT-\d+\b", text)):
         return True
+    # A stated cutoff must resolve to this exact issue on both answer routes.
+    for requested in re.finditer(r"\bAS (?:OF|AT)\s+([^\s,?!]+)", text):
+        if requested[1].rstrip(".") not in {month, at[:10]}:
+            return True
     # Remove only the matching day. Reject a second date, a partial named date
     # or an ambiguous numeric spelling before either answer path calls a model.
     rest = re.sub(rf"\b{re.escape(at[:10])}\b", "", text)
     return bool(_OTHER_DATE.search(SHIFT_SERIES.sub("", rest)))
+
+
+def unclear_shift(text: str) -> bool:
+    """Only a single shift N can override the displayed shift. Reject ambiguous references before routing."""
+    return bool(SHIFT_SERIES.search(text) or re.search(
+        r"\b(?:next|following|last|previous|prior) (?:\d+|\w+) shifts\b|"
+        r"\b(?:\d+(?:st|nd|rd|th)|first|second|third|last|fourth|fifth|sixth|seventh|eighth|ninth|tenth)"
+        r"\s+(?:(?:night|day)\s+)?shifts?\b|\bshifts\s*#?\s*\d+|\bshift\s*#?\s*\d+[a-z]", text, re.I))
+
+
+def resolve_relative_shift(q: PlanningQuestion) -> PlanningQuestion:
+    """A handover compares two shifts. Other relative requests target just one."""
+    if re.search(r"\b(?:changes?|handover|hand over|inherits?)\b", q.question, re.I):
+        return q
+    text = re.sub(r"\b(next|following|previous|prior|current) shift\b",
+                  lambda m: "shift " + str(q.shift + {"next": 1, "following": 1, "previous": -1,
+                                                     "prior": -1, "current": 0}[m[1].lower()]),
+                  q.question, flags=re.I)
+    return q if text == q.question else q.model_copy(update={"question": text})
 
 
 def _outside_selection(q: PlanningQuestion, at: str, references: set[str], equipment: set[str]) -> bool:
@@ -108,7 +133,8 @@ def _outside_selection(q: PlanningQuestion, at: str, references: set[str], equip
         allowed.add(q.shift + 1)
     scenarios = {"REFILL": "refill", "MANDATORY ONLY": "mandatory", "LEAVE SPACE OPEN": "hold",
                  "KEEP REVIEW ITEMS": "protect"}
-    return (outside_date(text, q.as_of_month, at)
+    return (outside_date(text, q.as_of_month, at) or unclear_shift(text)
+            or resolve_relative_shift(q) != q
             or any(re.search(rf"\b{name}\b", text) and q.scenario != scenario for name, scenario in scenarios.items())
             or bool(references & equipment) or any(key.startswith("WR-") for key in references)
             or any(int(n) not in allowed for n in shifts)

@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 import re
 from unicodedata import category
 
+from twin.analyst_network import TRIAL_FINISH
 from twin.analyst_query import ADDITIVE, InvalidRead, Plan, Read, condition
 from twin.analyst_scenarios import EVENT_DURATION, TRADE, normalized
 from twin.analyst_sources import FIELDS
@@ -50,7 +51,7 @@ Use where=[] by default. Filters must be explicit AND strings field=value or !=,
 Shift membership uses shift=N. Use an empty link unless joining to a preceding selection by tag, area, activity
 or request. Direct estimates exclude shared setups. Orders are POs.
 Use the Unit 5A meanings below. Prefer a matching candidate even when the wording differs.
-An intake job, notification, ticket or work request is one work row. Backlog means all active work rows.
+An intake job, notification, ticket, submission or work request is one work row. Backlog means all active work rows.
 Neither notification nor ticket is a kind filter. Do not assume a status like open. Direct time and direct cost are work.hours and work.cost.
 Use labor only for trade breakdowns. A zone is an area. A proposed match needs planner review. Use proposed=yes for actual proposals, match=accepted for confirmed tags.
 One activity is a scheduled task. Who covers a task or rotation uses roster, including a shift with no assigned team.
@@ -88,7 +89,9 @@ def _special(text, last):
         return "resources"
     if "rework" in text and re.search(r"cause|reason|last|past|earlier", text):
         return "history_limit"
-    if re.search(r"\b(new finish|trial finish|duration of (?:the )?(?:turnaround|outage)|"
+    if TRIAL_FINISH.search(text):
+        return "timing"
+    if re.search(r"\b(duration of (?:the )?(?:turnaround|outage)|"
                  r"(?:outage|turnaround) (?:length|duration|dates)|how long is (?:this |the )?(?:turnaround|outage)|"
                  r"(?:original |planned )?handback date|shifts? remain|(?:when|what time).*shift\b.*\b(?:start|end|finish)\w*)", text):
         return "timing"
@@ -111,10 +114,16 @@ def _special(text, last):
     if re.search(r"\b(delayed|delay|late|slip\w*|arriv\w*)\b", text) and re.search(
             r"(bundle|deliver|spare|supplier|po-|purchase|material)", text) and re.search(r"\d+ days?", text):
         return "supplier"
-    if re.search(r"\b(?:takes?|runs?) .*\b(?:longer|less time|extra|additional)\b", text) and "last opening" not in text:
+    if re.search(r"\b(?:early|earlier|later)\b", text) and re.search(r"\bact-5a-\d+\b", text):
+        if not re.search(r"\bstart(?:s|ing)?\b.*\blater\b", text):
+            return "unsupported"
+    if (re.search(r"\b(?:finish(?:es|ed|ing)?|ends?|completion|completes?|duration)\b", text)
+            and re.search(r"\b(?:late[rs]?|slip\w*|delay\w*|move\w*|push\w*|extended|extra|more|longer)\b", text)):
+        return "unsupported"
+    if re.search(r"\b(?:takes?|runs?) .*\b(?:longer|less time|extra|additional|more)\b", text) and "last opening" not in text:
         # A task taking longer during the outage does not imply a later start or restart.
         return "delay" if EVENT_DURATION.search(text) else "unsupported"
-    if (re.search(r"\bact-5a-\d+", text) and re.search(r"slip|late|defer|delay|push|move", text)
+    if (re.search(r"\bact-5a-\d+", text) and re.search(r"\b(?:slip\w*|later?|defer\w*|delay\w*|push\w*|move\w*)\b", text)
             or re.search(r"\b(?:slips?|slipped|slippage|late|delays?|delayed|push|postpone)\b", text)
             and re.search(r"\b(?:\d+|an?) (?:shifts?|days?|hours?)\b", text)
             or re.search(r"\b(?:an? |one )?(?:extra|additional) (?:hour|day|shift)", text) and "outage" in text
@@ -127,9 +136,11 @@ def _special(text, last):
         return None
     # A dependency needs a scheduled task. Scope requests can depend on
     # downtime or a shared setup without identifying any task in the network.
-    if (re.search(r"\b(?:driving path|drives? handback|critical path)\b", text)
+    if (re.search(r"\b(?:driving path|drives? handback|critical path|predecessors?|successors?)\b", text)
+            or last.assumptions.get("activity") and re.fullmatch(
+                r"(?:show |list )?(?:the )?dependencies[.!?]?", text)
             or ("float" in text and "act-5a-" in text)
-            or re.search(r"\b(?:predecessors?|successors?|dependenc(?:y|ies)|depends? on)\b", text)
+            or re.search(r"\b(?:dependenc(?:y|ies)|depends? on)\b", text)
             and re.search(r"\b(?:act-5a-\d+|tasks?|activit(?:y|ies)|it|its)\b", text)):
         return "path"
     if re.search(r"\b(?:hours?|people|workers?|headcount|staff)\b", text) and re.search(
@@ -197,10 +208,13 @@ def _aggregation(text, source, prev):
             break
     if source == "risk" and re.search(r"where .*likelihood", text):
         by = "tag"
+    # An input predicate can have a different unit from the result.
+    # "Total hours for jobs costing over $100" sums hours, never dollars.
+    output = _output_words(text)
     measure = ""
-    if re.search(r"cost|dollar|spend|expensive|price|overspent", text):
+    if re.search(r"cost|dollar|spend|expensive|price|overspent", output):
         measure = "cost"
-    elif "hour" in text or "effort" in text:
+    elif "hour" in output or "effort" in output:
         measure = "hours"
     if source == "history":
         measure = ("planned_" if "planned" in text else "actual_" if "actual" in text else "variance_") + (measure or "hours")
@@ -215,26 +229,33 @@ def _aggregation(text, source, prev):
         measure = "float_hours"
     elif source == "orders" and re.search(r"lead|weeks|(?:longest|shortest) to (?:arrive|deliver)", text):
         measure = "weeks"
-    elif source == "work" and ("score" in text or "ript" in text):
+    elif source == "work" and ("score" in output or "ript" in output):
         measure = "score"
     rank = _RANK.search(text)
-    limit = max(1, min(30, int(rank[1] or rank[2]))) if rank else 8
+    limit = int(rank[1] or rank[2]) if rank else 8
+    if not 1 <= limit <= 30 or (rank and _RANK.search(text, rank.end())):
+        raise InvalidRead
     order = "asc" if re.search(r"\b(lowest|smallest|fewest|least|bottom|shortest|minimum|earliest)\b", text) else "desc"
-    if source == "coverage" and re.search(r"\b(?:how many|total|sum|how much)\b", text):
+    hours_requested = re.search(
+        r"\b(?:how many|number of) (?:(?:estimated|direct|labor|labour|trade|craft|planned|actual|crew) )*hours\b", text)
+    if hours_requested or (source == "coverage" and re.search(r"\b(?:how many|total|sum|how much)\b", text)):
         op = "sum"
-    elif re.search(r"\b(?:how many(?! (?:direct |labor |planned |crew )?hours)|number of|count|fewest)\b", text):
+    elif re.search(r"\b(?:how many|number of|count|fewest)\b", text):
         op, measure = "count", ""
     elif re.search(r"\b(average|mean|avg)\b", text):
         op = "avg"
-    elif re.search(r"\b(total|sum|how much|how many (?:direct |labor |planned |crew )?hours)\b", text):
+    elif re.search(r"\b(total|sum|how much)\b", text):
         op = "sum" if measure else "count"
     elif by:
         op = ("count" if not measure else "sum" if measure in ADDITIVE
               else "min" if order == "asc" else "max")
-    elif prev and re.match(r"^(?:only|just|exclude|and only)\b", text):
+    elif prev and re.match(r"^(?:only|just|exclude|and only|what about|how about|instead)\b", text):
         op, measure, by, limit, order = prev.op, prev.measure, prev.by, prev.limit, prev.order
     else:
         op = "list"
+    if rank and op != "list" and not by:
+        # Filtering a ranked set needs a separate follow-up. Never aggregate all rows.
+        raise InvalidRead
     return dict(op=op, by=by, measure=measure, limit=limit, order=order)
 
 
@@ -246,12 +267,33 @@ _COMPARE = re.compile(r"(?:\b(" + "|".join(sorted(_OPERATORS, key=len, reverse=T
 _AMOUNT = re.compile(r"\s*(\$|usd)?\s*(\d[\d,]*(?:\.\d+)?)\s*(%|[a-z]+|[^\w\s.,?!])?")
 
 
+_FIELD_AT_BOUND = re.compile(
+    r"\b(costs?|costing|price|dollars?|hours?|effort|float(?: hours?)?|scores?|weeks?|people|"
+    r"probability|gaps?|shortfalls?|capacity)(?: (?:is|are|was|were|of))?\s*$")
+_HOUR_UNITS = {"hours", "hour", "h", "hrs"}
+
+
+def _bounds(text):
+    for match in _COMPARE.finditer(text):
+        yield match, _AMOUNT.match(text, match.end()), _FIELD_AT_BOUND.search(text[:match.start()])
+
+
+def _output_words(text):
+    words = text
+    for match, amount, field in _bounds(text):
+        if amount:
+            start = field.start() if field else match.start()
+            # Preserve positions for any later predicates.
+            words = words[:start] + " " * (amount.end() - start) + words[amount.end():]
+    # A single measure can also be the subject, e.g. "total hours above 100".
+    return words if re.search(r"cost|dollar|spend|expensive|price|overspent|hour|effort|score|ript", words) else text
+
+
 def _thresholds(text, fields, source):
     clauses = []
     remainder = text
-    for match in _COMPARE.finditer(text):
+    for match, amount, field in _bounds(text):
         phrase, symbol = match.groups()
-        amount = _AMOUNT.match(text, match.end())
         if not amount:
             if source == "trades" and phrase in {"over", "exceed", "exceeding"}:
                 # Only an unqualified overrun means gap > 0. A threshold
@@ -265,26 +307,35 @@ def _thresholds(text, fields, source):
                 continue
             raise InvalidRead
         dollar, n, unit = amount.groups()
-        prefix = text[:match.start()].rstrip()
+        label = field[1] if field else ""
         if not re.fullmatch(r"\d{1,12}(?:\.\d{1,4})?|\d{1,3}(?:,\d{3}){1,3}", n):
             raise InvalidRead
         if unit in {"by", "in", "and", "on", "for", "with", "outside", "from", "that"}:
             unit = None
-        if dollar or unit in {"dollars", "usd"} or re.search(r"\b(cost|costs|price)$", prefix):
-            if unit not in {None, "usd", "dollars"}:
-                raise InvalidRead
-            key = "cost"
-        elif unit in {"hours", "hour", "h", "hrs"} or prefix.endswith("hours"):
-            key = "float_hours" if "float" in text else "hours"
-        elif unit in {"weeks", "week"}:
-            key = "weeks"
-        elif unit == "%" and "probability" in fields:
-            key = "probability"
-        elif prefix.endswith(("score", "scores")) and not unit:
-            key = "score"
-        elif unit in {"people", "persons"}:
-            key = "people"
+        if source == "trades" and not label:
+            # "Trades over 500 hours" could refer to loading, capacity or shortfall.
+            raise InvalidRead
+        if label in {"hour", "hours", "effort"} or label.startswith("float"):
+            key, units = "float_hours" if label.startswith("float") else "hours", _HOUR_UNITS
+        elif label in {"cost", "costs", "price", "dollars", "dollar", "costing"}:
+            key, units = "cost", {"usd", "dollars", "dollar"}
+        elif label in {"gap", "gaps", "shortfall", "shortfalls", "capacity"}:
+            key, units = "capacity" if label == "capacity" else "gap", _HOUR_UNITS
+        elif label in {"score", "scores"}:
+            key, units = "score", set()
+        elif label == "probability" or unit == "%":
+            key, units = "probability", {"%"}
+        elif label in {"weeks", "week"} or unit in {"weeks", "week"}:
+            key, units = "weeks", {"weeks", "week"}
+        elif label == "people" or unit in {"people", "persons"}:
+            key, units = "people", {"people", "persons"}
+        elif dollar or unit in {"usd", "dollars", "dollar"}:
+            key, units = "cost", {"usd", "dollars", "dollar"}
+        elif unit in _HOUR_UNITS:
+            key, units = "float_hours" if "float" in text else "hours", _HOUR_UNITS
         else:
+            raise InvalidRead
+        if (dollar and key != "cost") or (unit and unit not in units) or (key == "probability" and not unit):
             raise InvalidRead
         if key not in fields:
             raise InvalidRead
@@ -301,11 +352,50 @@ def _thresholds(text, fields, source):
     return clauses
 
 
+def _control_filters(text, source, tag):
+    """An unknown type or state must never broaden a permit or review query."""
+    rest = re.sub(r"\b(?:act-5a-\d+|ptw-5a-\d+|loto-5a-env\d+|simops-5a-\d+)\b", " ", text)
+    if tag:
+        rest = rest.replace(tag.lower(), " ")
+    conditions = []
+    if source == "permits":
+        for pattern, kind in ((r"(?:loto[ -])?isolation|loto", "loto_isolation"),
+                              (r"hot[ -]work", "hot_work"), (r"heavy[ -]lift", "heavy_lift"),
+                              (r"confined[ -]space", "confined_space"), ("radiography", "radiography")):
+            rest, found = re.subn(rf"\b(?:{pattern})\b", " ", rest)
+            if found:
+                conditions.append("kind=" + kind)
+        rest = re.sub(r"\bwork (?=permits?\b)", " ", rest)
+        rest, drafts = re.subn(r"\bdraft(?:[ _-]planned)?\b", " ", rest)
+        if drafts:
+            conditions.append("status=draft_planned")
+    else:
+        rest, required = re.subn(r"\b(?:(?:requiring|require|need|needs) review|review[ _-]required)\b", " ", rest)
+        if required:
+            conditions.append("status=review_required")
+    for state in re.findall(r"\b(open|closed|approved|issued|cancelled|canceled|denied|expired|pending|rejected)\b", rest):
+        conditions.append("status=" + state)
+        rest = re.sub(rf"\b{state}\b", " ", rest)
+    # Only neutral wording can remain once the identifiers, filters and
+    # known types are consumed. For example "cold work" is not hot work.
+    allowed = set("""a an the is are do does was were has have be many how which what who when where
+        show list count group number tell me please give find get total all any still only just and they there
+        for by per each of from that to about with as at on in within this those these their them ones
+        use uses need needs needed require requires required apply applies cover covering associated linked
+        published plan planned scheduled baseline shift shifts area zone tag activity activities task tasks
+        equipment status type types kind records permit permits reviews review window windows start finish end""".split())
+    if set(re.findall(r"[a-z_]+", rest)) - allowed:
+        raise InvalidRead
+    return conditions
+
+
 def _filters(text, source, tag, q):
     fields = FIELDS[source].split()
     where = _thresholds(text, fields, source)
     if source in {"work", "labor"}:
         where.extend(intake_filters(text, fields))
+        if source == "work" and re.search(r"\bopen (?:temporary )?repairs?\b", text):
+            where.append("open_repair=yes")
     else:
         selection, rest = separate_selection(text)
         if source == "activities":
@@ -348,14 +438,8 @@ def _filters(text, source, tag, q):
             where.append("rotation=" + turn)
     if source == "setups" and "scaffold" in text:
         where.append("kind=scaffold")
-    elif source == "permits":
-        if re.search(r"\b(?:open|approved|issued)\b", text):
-            where.append("status=open")
-        if re.search(r"\b(isolation|loto)\b", text):
-            where.append("kind=loto_isolation")
-        for word in ("hot work", "radiography", "confined space", "heavy lift"):
-            if word in text.replace("-", " "):
-                where.append(f"kind={word.replace(' ', '_')}")
+    elif source in {"permits", "reviews"}:
+        where.extend(_control_filters(rest, source, tag))
     elif source == "activities":
         if re.search(r"\b(late|behind|slipped|slipping)\b", text):
             where.append("slip>0")
@@ -373,7 +457,7 @@ def _filters(text, source, tag, q):
         where.append("closed=no")
     elif source == "handback" and "waiting" in text:
         where.append("status=evidence_incomplete")
-    elif source == "trades" and ("over" in text or "exceed" in text):
+    elif source == "trades" and not any(a for _, a, _ in _bounds(text)) and ("over" in text or "exceed" in text):
         where.append("gap>0")
     elif source == "orders":
         if re.search(r"long.lead", text):
@@ -390,8 +474,8 @@ def _follow_up(text):
     reference = re.sub(r"\b(?:is|are|was|were|will|would|could|should) (?:not |still )?there\b", "", text)
     group = bool(re.search(r"\b(there|in that area|that group)\b", reference))
     previous = group or bool(re.search(
-        r"^(?:and )?(?:only|just|what about|instead)\b|"
-        r"\b(those|them|these|ones|instead|break (?:that|it) down|of that|same group)\b", reference))
+        r"^(?:and )?(?:only|just|what about|how about|instead)\b|"
+        r"\b(those|them|their|these|ones|instead|break (?:that|it) down|of that|same group)\b", reference))
     return previous, group
 
 
@@ -402,7 +486,11 @@ def _selection(q, text, source, tag, last):
     prior = last.plan.reads[-1] if reuse and last.plan else None
     previous = prior if prior and prior.source == source else None
     if previous:
-        specified = {condition(f)[0] for f in filters}
+        # A subset intersects every existing condition, even on the same field.
+        # Only an explicit replacement can switch an earlier condition.
+        replace = (re.search(r"\b(?:what about|how about|instead)\b", text)
+                   and not re.search(r"\b(?:those|these|them|their|ones)\b", text))
+        specified = {condition(f)[0] for f in filters} if replace else set()
         filters += [f for f in previous.where if condition(f)[0] not in specified]
         if leading_group and last.focus and condition(last.focus)[0] not in specified:
             filters.append(last.focus)
@@ -446,6 +534,11 @@ def propose_local(q, last: Context, tag: str | None):
     if (re.search(r"\b(?:shift|day)\s*#?\s*\d+|\bthis shift", text)
             and re.search(r"\b(people|hours|staff|workers|headcount)\b", text) and "work" not in sources):
         sources = ["coverage"]
+    if ("repairs" in sources and ("work" in sources or follow and previous.source in {"work", "setups"})
+            and re.search(r"\bopen (?:temporary )?repairs?\b", text)):
+        if not set(sources) <= {"repairs", "work"}:
+            raise InvalidRead
+        sources = ["work"]
     if follow and previous.source == "setups" and sources == ["work"]:
         # The first table listed groups. A question about those jobs needs their member IDs.
         return Plan(reads=[previous, Read(source="work", link="request", where=_filters(text, "work", tag, q),
@@ -474,6 +567,10 @@ def propose_local(q, last: Context, tag: str | None):
         sources = ["trades" if event_total else "work"]
     if not sources:
         return None
+    if (follow and re.search(r"\b(?:those|these|them|their|ones)\b", text)
+            and sources != [previous.source]):
+        # No proven relation to a different subject. Never answer with its full table.
+        raise InvalidRead
     # An activity ID in a permit question qualifies the permits. It does not
     # request an independent activity list. A named review has its own issue ID.
     if "reviews" in sources and re.search(r"\bsimops-5a-\d+\b", text):
@@ -497,8 +594,12 @@ def propose_local(q, last: Context, tag: str | None):
             while start and last.plan.reads[start].link:
                 start -= 1
             reads.extend(last.plan.reads[start:-1])
-        reads.append(Read(source=source, where=filters, link=prev.link if prev else "",
-                          **_aggregation(text, source, prev)))
+        read = Read(source=source, where=filters, link=prev.link if prev else "",
+                    **_aggregation(text, source, prev))
+        read._explicit_rank = bool(_RANK.search(text))
+        if prev:
+            read.follow(prev)
+        reads.append(read)
     # Co-occurrence in the same area or on the same equipment does not prove a permit link.
     if len(reads) == 2 and set(sources) == {"activities", "permits"} and "activit" in text:
         task = next(r for r in reads if r.source == "activities")
@@ -543,12 +644,22 @@ def validate_plan(plan, q, tag, last, local):
         if candidates:
             expected = candidates[i]
         else:
-            filters, previous = _selection(q, text, read.source, tag, last)
-            if previous and previous.link:
+            # Without a local plan, require independent evidence of the subject.
+            # Only an intake submission has a second, model-assisted reading
+            # (labor hours or the request itself). Other unknown subjects wait.
+            if not re.search(r"\bsubmissions?\b", text):
                 raise InvalidRead
-            expected = Read(source=read.source, where=filters, **_aggregation(text, read.source, previous))
+            source = "labor" if re.search(r"\b(?:labor|trade|craft) hours\b", text) else "work"
+            if read.source != source or re.search(r"\band (?:count|how many|show|list|rank)\b", text):
+                raise InvalidRead
+            filters, previous = _selection(q, text, source, tag, last)
+            if previous:
+                raise InvalidRead
+            expected = Read(source=source, where=filters, **_aggregation(text, source, None))
+            read._explicit_rank = bool(_RANK.search(text))
         # The model may identify a table. It cannot change the calculation or
         # narrow the display, even when the requested operation is a plain list.
-        if sorted(read.where) != sorted(expected.where) or read.model_copy(update={"where": expected.where}) != expected:
+        if (sorted(read.where) != sorted(expected.where)
+                or read.model_dump(exclude={"where"}) != expected.model_dump(exclude={"where"})):
             raise InvalidRead
-    return plan
+    return local or plan

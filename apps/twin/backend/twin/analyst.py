@@ -84,7 +84,7 @@ def _plan(q, last, local, choice, cfg, tag):
         request["selected_shift"] = q.shift
     prompt = json.dumps(request, ensure_ascii=False)
     require_synthetic_input(q.question)
-    kind = "turnaround-reads-v5"
+    kind = "turnaround-reads-v6"
     raw, cached = simple.call_live_ai_chat(
         cfg, cache_kind=kind, cache_payload=request, system_prompt=INSTRUCTIONS, user_prompt=prompt,
         max_tokens=720, timeout=14.0, cache_result=False, plan_schema=_SCHEMA,
@@ -97,7 +97,7 @@ def _plan(q, last, local, choice, cfg, tag):
 
 def _tool(e, out, key, tag, shift, last):
     previous_tool = last.plan.reads[0].source if last.plan and len(last.plan.reads) == 1 else None
-    same_activity = key in {"delay", "roster", "path"} and previous_tool in {"delay", "roster", "path"}
+    same_activity = key in {"delay", "roster", "path"} and previous_tool in {"delay", "roster", "path", "activities"}
     prev = last.assumptions if same_activity or previous_tool == key else {}
     if key == "unsupported":
         out.warn("I could not verify this from the issued records. Name a measure, job, area or scenario.")
@@ -144,6 +144,13 @@ def _run(e, plan, last, tag, shift):
                 selected = None
             else:
                 data = e.dataset(read.source)
+                if read.source == "work" and any(f.startswith("open_repair=") for f in read.where):
+                    # The register requires its own dated grant. An absent register
+                    # is different from a register with no open repairs for this job.
+                    repairs = e.dataset("repairs")
+                    requests = {r["request"] for r in repairs.rows if not r["closed"]}
+                    data.rows = [dict(r, open_repair=r["request"] in requests) for r in data.rows]
+                    data.source += " · " + repairs.source
                 following = plan.reads[i + 1] if i + 1 < len(plan.reads) else None
                 if (read.source == "activities" and following and following.source == "permits"
                         and following.link == "activity"):
@@ -159,6 +166,8 @@ def _run(e, plan, last, tag, shift):
                         and (read.link or any(c.startswith("activity=") for c in read.where))):
                     raise EvidenceUnavailable("The activity-to-permit links are unavailable for this issue.")
                 selected = query(out, read, data, selected)
+                if read.source == "activities" and len(selected) == 1:
+                    out.assumptions = {"activity": selected[0]["activity"]}
         except EvidenceUnavailable as exc:
             selected = []
             out.warn(str(exc))
@@ -216,6 +225,9 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     live = q.use_live_ai and live_access == "available"
     if live:
         require_synthetic_input(q.question)
+    # Resolve once for every tool, table and date guard. Keep the panel's
+    # selected shift in the conversation identity.
+    q = e.q = simple.resolve_relative_shift(q)
     scope = _scope(e, member)
     last = threads.load(q.turn, scope)
     if q.expected_snapshot and q.expected_snapshot != e.comparison.get("snapshot"):
@@ -239,8 +251,8 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         out.warn("Choose one equipment tag or request for a lookup. Name several requests only for a scope trial.")
     elif _blocked(q, at, tags) or missing_job or not areas <= {r["area"] for r in e.equipment}:
         out.warn("Ask a read-only question about one issued Unit 5A record at the selected date. No change was made.")
-    elif simple.SHIFT_SERIES.search(q.question):
-        out.warn("Choose one shift number at a time to check the issued crew roster.")
+    elif simple.unclear_shift(q.question):
+        out.warn("Choose one shift using its number, for example shift 24.")
     elif len(areas) > 1:
         out.warn("To compare locations, group the result by area or ask about one area at a time.")
         out.follow = ["Count work requests by area", "Count mandatory work requests by area"]

@@ -19,7 +19,7 @@ HISTORY_NOTE = "The issued history covers one turnaround in 2025. It cannot esta
 
 # The model receives only these field names. Each row is independently projected below.
 FIELDS = {
-    "work": "id request tag area kind driver group match proposed risk mandatory downtime critical status score hours cost",
+    "work": "id request tag area kind driver group match proposed risk mandatory downtime critical status score hours cost open_repair",
     "labor": "id request tag area trade hours mandatory",
     "equipment": "id tag area kind sheet envelope description design_barg operating_barg temperature_c",
     "connections": "id origin tag direction line sheet",
@@ -255,7 +255,7 @@ class Evidence:
                      proposed=i["match_status"] == "needs_review" and i.get("proposal") is not None,
                      risk=i["rbi_tier"], mandatory=i["mandatory"], downtime=i["requires_downtime"],
                      critical=i["critical_path"], status=i["status"], score=i["ript_score"], hours=i["estimate_hours"],
-                     cost=i["estimate_cost_usd"]) for i in self.active]
+                     cost=i["estimate_cost_usd"], open_repair=None) for i in self.active]
         return _rows("Active requests", key, rows, "id hours area tag", INTAKE_NOTE, "hours cost score")
 
     def _records(self, source):

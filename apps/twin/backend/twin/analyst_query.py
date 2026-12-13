@@ -7,7 +7,7 @@ from decimal import Decimal
 import re
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from twin.planning_evidence import Brief
 
@@ -21,6 +21,14 @@ class InvalidRead(ValueError):
     """A proposed operation has no meaning on this source."""
 
 
+@dataclass(frozen=True)
+class Ranking:
+    where: tuple[str, ...]
+    measure: str
+    descending: bool
+    limit: int
+
+
 class Read(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
     source: str = Field(pattern=r"^[a-z_]{1,24}$")
@@ -32,6 +40,17 @@ class Read(BaseModel):
     order: Literal["asc", "desc"] = "desc"
     # Semi-join against matching keys of the preceding read, without duplicating its rows.
     link: Literal["", "tag", "area", "activity", "request"] = ""
+    # Only the server can restrict a follow-up to a previous explicit ranking.
+    # These recipes stay out of both the provider schema and its response.
+    _explicit_rank: bool = PrivateAttr(False)
+    _within: tuple[Ranking, ...] = PrivateAttr(())
+
+    def follow(self, prior: Read):
+        self._within = prior._within
+        if prior._explicit_rank:
+            if prior.op != "list" or len(self._within) >= 5:
+                raise InvalidRead
+            self._within += (Ranking(tuple(prior.where), prior.measure, prior.order == "desc", prior.limit),)
 
 
 class Plan(BaseModel):
@@ -141,11 +160,20 @@ def _predicate(data: Dataset, key, op, value):
     return accepts
 
 
-def matching_rows(data: Dataset, clauses):
+def matching_rows(data: Dataset, clauses, rows=None):
     if not data.rows:
         return []
     tests = [_predicate(data, *condition(clause)) for clause in clauses]
-    return [row for row in data.rows if all(test(row) for test in tests)]
+    return [row for row in (data.rows if rows is None else rows) if all(test(row) for test in tests)]
+
+
+def _ordered(rows, measure, descending):
+    # Source IDs break ties. Unmeasured values sort last in either direction.
+    if not measure:
+        return rows
+    known = [r for r in rows if r[measure] is not None]
+    known.sort(key=lambda r: r[measure], reverse=descending)
+    return known + [r for r in rows if r[measure] is None]
 
 
 def _link_values(row, key):
@@ -184,7 +212,7 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
     if read.op == "sum" and read.measure not in ADDITIVE and not can_count_people:
         result.warn(f"I cannot add {name(read.measure).lower()} across records. Ask for the highest, lowest or average.")
         return []
-    selected = sorted(matching_rows(data, read.where), key=lambda r: str(r["id"]))
+    selected = sorted(data.rows, key=lambda r: str(r["id"]))
     context = []
     if read.link:
         if prior is None:
@@ -196,6 +224,16 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
             selected = [dict(row, activity=[a for a in row["activity"] if a in keys]) for row in selected]
             if result.tables:
                 context.append(result.tables[-1]["basis"])
+    # Reapply the original ranking to the linked population before intersecting
+    # with a new condition. A default display limit never narrows the selection.
+    for rank in read._within:
+        ranked = _ordered(matching_rows(data, rank.where, selected), rank.measure, rank.descending)
+        included = {row["id"] for row in ranked[:rank.limit]}
+        selected = [row for row in selected if row["id"] in included]
+        order = "highest" if rank.descending else "lowest"
+        context.append(f"within the {rank.limit} {order} by {name(rank.measure)}" if rank.measure
+                       else f"within the first {rank.limit} by record ID")
+    selected = matching_rows(data, read.where, selected)
     for clause in read.where:
         key, op, value = condition(clause)
         if read.source == "permits" and key == "activity" and op == "=":
@@ -220,11 +258,10 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
                 fields = ["instrument", "tag", "excursion_hours", "status"]
             elif read.source != "loading":
                 fields = list(dict.fromkeys(["id", read.measure, *fields]))[:4]
-            # Null is unmeasured, never zero or the largest item.
-            known = [r for r in selected if r[read.measure] is not None]
-            known.sort(key=lambda r: r[read.measure], reverse=reverse)
-            selected = known + [r for r in selected if r[read.measure] is None]
+            selected = _ordered(selected, read.measure, reverse)
             basis += f" · {name(read.measure)} {'high to low' if reverse else 'low to high'}"
+        if read._explicit_rank:
+            basis += f" · A follow-up uses the first {min(read.limit, count)} rows"
         columns = list(map(name, fields))
         rows = [[show(r[k], k) for k in fields] for r in selected[:read.limit]]
         first = " · ".join(rows[0])
@@ -266,4 +303,4 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
         answer += " " + " · ".join(context) + "."
     result.fact(answer, data.source)
     result.table(data.title, columns, rows, data.source, basis, (str(row["id"]) for row in selected))
-    return selected
+    return selected[:read.limit] if read._explicit_rank and read.op == "list" else selected

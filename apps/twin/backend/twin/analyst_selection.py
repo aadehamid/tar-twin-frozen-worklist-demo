@@ -9,8 +9,8 @@ from twin.analyst_query import InvalidRead
 
 # A negative word belongs to one qualifier. "Not mandatory but needs downtime"
 # must not reverse both predicates. Reject any remaining unparsed exclusion.
-_NEGATIVE = r"(?:not|no|without|outside|off|lacks?|lacking|don['’]t|doesn['’]t|isn['’]t|aren['’]t|except|exclud(?:e|es|ing))"
-_PREFIX = rf"\b({_NEGATIVE} (?:(?:have|been|need|require|in|on|the|a|an|area|of) )*|non[- ]?)?"
+_NEGATIVE = r"(?:not|no|without|outside|off|lacks?|lacking|don['’]t|doesn['’]t|isn['’]t|aren['’]t|except|exclud(?:e|es|ed|ing))"
+_PREFIX = rf"\b({_NEGATIVE} (?:(?:have|been|need|require|in|on|the|a|an|area|of|from) )*|non[- ]?)?"
 
 
 def require_resolved(text):

@@ -37,6 +37,18 @@ def _quantity(text, pattern, ceiling):
     return int(matches[0])
 
 
+def _one_change(text, *amounts):
+    """Each stated number must identify exactly one input to the trial."""
+    description = re.sub(
+        r"\b(?:act-5a-\d+|po-ref-a-\d+-\d+|[a-z]{1,2}-\d{4}[a-z]?|510-[a-z]|5a|t-\d+|\d{4}-\d{2}-\d{2})\b",
+        "", text)
+    values = sorted(int(n) for n in re.findall(r"\d+", description))
+    if (values != sorted(n for n in amounts if n is not None)
+            or re.search(r"\b(?:or|either|between|not|never|no|except|unless|minus|plus|maybe|"
+                         r"more than|less than|up to|at least|at most|around|about to)\b|n['’]t\b|[±+<>%]", description)):
+        raise EvidenceUnavailable("Give one change with a single value for each assumption. Test alternatives separately.")
+
+
 def _price(value):
     return f"${value:,.0f}"
 
@@ -86,18 +98,17 @@ def _budget(text):
             or re.search(r"\b(by|increase|reduce|lower|decrease|less|more|billions?|trillions?|thousand)\b|"
                          r"%|-\s*(?:\$|\d)|[$]\s*-", text)):
         raise EvidenceUnavailable("Give one absolute budget in USD. For example, try $20 million.")
-    # Currency identifies the unit. The words before the amount establish
-    # whether the amount is a target, as opposed to the size of a change.
-    before = re.sub(r"\b(?:only\s+)?(?:usd|only)$", "", text[:amount.start()].strip()).rstrip()
-    after = text[amount.end():].lstrip()
-    if (re.search(r"[\w$]\$|\b(?:eur|gbp|cad|aud|jpy|inr|chf|ngn|euros?|pounds?|yen|rupees?|naira)\b", text)
-            or any(category(c) == "Sc" and c != "$" for c in text)
-            or (before and not re.search(
-                r"\b(?:budget|cap|is|was|were|of|to|at|for|a|have|spend|investment)$", before))
-            or not re.match(r"(?:(?:dollars?|usd)\b\s*)?(?:$|[.,?!]|\b(?:for|on|and|in|instead|would|what|where|how|budget|cap)\b)", after)):
-        raise EvidenceUnavailable("Give one target budget in USD.")
-    if re.search(r"\$|\d", text[amount.end():]) or re.search(r"\$|\d", text[:amount.start()].replace("5a", "")):
-        raise EvidenceUnavailable("Give one target budget at a time.")
+    # Only price a complete target. "A reduction of $2M" and "a budget
+    # of $2M" have identical amounts and different meanings.
+    target = (text[:amount.start()].strip() + " AMOUNT " + text[amount.end():].strip()).strip(" .?!")
+    if (any(category(c) == "Sc" and c != "$" for c in text)
+            or not re.fullmatch(
+                r"(?:(?:what(?: happens)? if|if|suppose|assume|set|test|try|use|with) )?"
+                r"(?:(?:the|our|a|an) )?(?:total |new |proposed )?(?:budget|cap|investment|spend)"
+                r"(?: (?:is|was|were|of|to|at|is set to|is capped at|drops to|falls to|rises to|changes to))?"
+                r"(?: only)?(?: usd)? AMOUNT(?: (?:usd|dollars?))?"
+                r"(?: ?[,?]? ?(?:what fits|what changes|where does that leave mandatory work))?", target)):
+        raise EvidenceUnavailable("Give one absolute budget in USD. Test other scope conditions separately.")
     multiplier = {"m": 10**6, "million": 10**6, "k": 1000}.get(amount[2], 1)
     proposed = Decimal(amount[1].replace(",", "")) * multiplier
     if not 1 <= proposed <= 10**10 or proposed != int(proposed):
@@ -180,11 +191,15 @@ def staffing(e: Evidence, out: Result, previous, tag):
     if len(supplied) > 1:
         raise EvidenceUnavailable("Test one trade at a time.")
     trade = supplied[0] if supplied else previous.get("trade")
-    crews = _quantity(text, r"([\d.]+)\s+(?:(?!(?:people|per|workers?|persons?|members?|shifts?)\b)[a-z]+ ){0,2}crews?\b", 200) or previous.get("crews")
+    crews = _quantity(text, r"([\d.]+)\s+(?:(?!(?:people|per|workers?|persons?|members?|shifts?)\b)[a-z]+ ){0,2}crews?\b", 200)
     size = _quantity(text, r"([\d.]+)\s*(?:people|persons?|workers?|members?|scaffolders?)\b", 200)
     if not size:
-        size = _quantity(text, r"(?:crews? of|crew size|each with) ([\d.]+)\b", 200) or previous.get("size")
-    shifts = _quantity(text, r"([\d.]+)\s+shifts?\b", 56) or previous.get("shifts")
+        size = _quantity(text, r"(?:crews? of|crew size|each with) ([\d.]+)\b", 200)
+    shifts = _quantity(text, r"([\d.]+)\s+shifts?\b", 56)
+    _one_change(text, crews, size, shifts)
+    crews = crews or previous.get("crews")
+    size = size or previous.get("size")
+    shifts = shifts or previous.get("shifts")
     if "%" in text:
         raise EvidenceUnavailable("Specify a whole crew count. A percentage cannot identify the affected rotations.")
     if re.search(r"\d+\s*(?:days?(?!\s+crews?)|weeks?|hours?)\b", text):
@@ -256,6 +271,7 @@ def delay(e: Evidence, out: Result, previous, tag=None):
     if len(units) != 1 or not units[0][0].isdigit() or not 0 < int(units[0][0]) <= 672:
         raise EvidenceUnavailable("Give one positive delay in hours, shifts or days.")
     n, unit = units[0]
+    _one_change(text, int(n))
     step = schedule.get("shift_hours")
     if unit == "shift" and not step:
         raise EvidenceUnavailable("No issued shift length is available.")
@@ -273,6 +289,7 @@ def delay(e: Evidence, out: Result, previous, tag=None):
 def supplier(e: Evidence, out: Result, previous):
     text = normalized(e.q.question)
     days = _quantity(text, r"([\d.]+)\s*days?\b", 365)
+    _one_change(text, days)
     if not days:
         raise EvidenceUnavailable("Give a delay in whole days against the supplier promise.")
     kit, order = e.record("materials"), e.record("work_order")
