@@ -108,13 +108,16 @@ DELIVERY_DATE = r"(?P<when>(?:step )?need date|promised date|(?:supplier )?promi
 # The selector is a dated issue. No reader supports a separate observation time.
 _CLOCK = re.compile(
     r"\b(?:T-\d+|\d{4}-\d{2}-\d{2}),?\s+(?:AT\s+)?\d{1,4}(?!\w|[,-]\d)"
-    r"|\b(?:TONIGHT|MORNING|AFTERNOON|EVENING)\b|"
-    r"\b\d{1,2}:\d{2}|\b(?:\d{1,2}\s*[AP]\.?M\.?|NOON|MIDNIGHT|MIDDAY|"
+    r"|\b(?:TONIGHT|MORNING|AFTERNOON|EVENING|O['’ ]?CLOCK)\b"
+    r"|\b\d{1,2}[:H]\d{2}|\b(?:\d{1,2}\s*[AP]\.?M\.?|NOON|MIDNIGHT|MIDDAY|"
     r"\d{1,4}\s*(?:UTC|GMT|[CEPM][SD]T)|\d{4}Z)(?=\W|$)"
 )
 ISSUE_YEARS = {"2025", "2028"}
 _CLOCK_OR_YEAR = re.compile(
-    r"\b(AT|AROUND|BY|UNTIL|BEFORE|AFTER|SINCE|FROM)\s+((?:[01]\d|2[0-3])[0-5]\d)(\s*(?:HOURS|HRS|H))?(?![\w-])"
+    r"\b(AT|AROUND|BY|UNTIL|BEFORE|AFTER|SINCE|FROM)\s+"
+    r"(?:(?:ABOUT|AROUND|APPROX(?:IMATELY)?\.?|ROUGHLY)\s+)?"
+    r"((?:[01]\d|2[0-3])[0-5]\d|(?:[01]?\d|2[0-3])(?:\.[0-5]\d)?(?=[.?!]*$))"
+    r"(\s*(?:HOURS|HRS|H))?(?![\w-])"
 )
 _OTHER_DATE = re.compile(
     rf"\b(?:\d{{1,2}}(?:ST|ND|RD|TH)?[\s-]+(?:OF\s+)?{_MONTH}|{_MONTH}\.?[\s-]+\d{{1,4}}(?:ST|ND|RD|TH)?)\b"
@@ -291,6 +294,12 @@ def asks_for_forecast(text: str) -> bool:
         text, re.I))
 
 
+def unnamed_hour_gap(text: str) -> bool:
+    """Hours alone cannot identify a delivery gap or a labor shortfall."""
+    return bool(re.search(r"\bgaps?\b", text, re.I) and re.search(r"\b(?:hours?|hrs?)\b", text, re.I)
+                and not re.search(r"\b(?:trades?|crafts?|capacity|headroom|staffing)\b", text, re.I))
+
+
 def needs_progress(text: str) -> bool:
     """A planned duration does not establish how much work remains."""
     duration = re.search(r"\b(?:time|duration|length|days?|hours?|shifts?|weeks?|long(?:er)?)\b", text, re.I)
@@ -412,7 +421,7 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
     references = _references(question) - {q.tag, q.request_id}
     # A brief cannot answer a filtered count or a trial. Keep the legacy
     # route from substituting a topical summary for a different request.
-    if (needs_progress(question) or asks_for_forecast(question)
+    if (needs_progress(question) or asks_for_forecast(question) or unnamed_hour_gap(question)
             or _outside_selection(q, at, references, equipment) or re.search(
             r"\b(?:how many|how much\b.*\b(?:headroom|capacity)|count(?=\s+\w)|what if (?!we refill)|(?:trade|craft)s?\b.*\b(?:capacity|headroom)|"
             r"capacity (?:is |are )?(?:unused|to spare|left|remaining|available)|(?:work|works|working) (?:days|nights)|"

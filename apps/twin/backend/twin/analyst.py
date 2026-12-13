@@ -307,6 +307,12 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
           and not trials.assumed_start_delay(q.question)):
         out.warn("The plan records scheduled slippage. It cannot forecast which tasks will slip.")
         out.follow = ["Which activities finish late?"]
+    elif simple.unnamed_hour_gap(q.question) and not (
+            last.plan and last.plan.subject.source == "trades"
+            and re.search(r"\b(?:those|them|these|their|they)\b", q.question, re.I)):
+        out.warn("Which gap do you mean? A delivery trial compares arrival with the step need date. "
+                 "A trade shortfall compares required hours with available capacity.")
+        out.follow = ["What are the total shortfall hours for trades over capacity?"]
     elif simple.needs_progress(q.question):
         out.warn("Remaining time needs actual progress. The schedule gives the planned duration only.")
         out.follow = ["How long is the outage?"]

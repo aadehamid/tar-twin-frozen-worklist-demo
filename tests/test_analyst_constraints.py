@@ -954,3 +954,22 @@ def test_clock_suffix_does_not_steal_a_work_hour_threshold(site):
     full = ask(site, "How many jobs need over 1000 hours?")
     assert full["tables"]
     assert ask(site, "How many jobs need over 1000h?")["tables"] == full["tables"]
+
+
+@pytest.mark.parametrize("when", ["at about 0600", "at 6 o'clock", "at six o’clock", "by 06h30"])
+def test_ordinary_clock_wording_cannot_request_the_midnight_issue(online, when):
+    client, calls, _ = online
+    for turn in ("", None):
+        withheld(ask(client, f"What could block this work pack {when}?", **PACK, turn=turn, use_live_ai=True))
+    assert not calls
+
+
+def test_a_delivery_gap_is_not_a_trade_shortfall(online):
+    client, calls, _ = online
+    first = ask(client, "What if the tube bundle arrives five days late?", **PACK)
+    assert "42 h late" in said(first)
+    for turn in (first["turn"], "", None):
+        withheld(ask(client, "What is the gap in hours?", turn=turn, **PACK, use_live_ai=True))
+    assert not calls
+    explicit = ask(client, "What are the total shortfall hours for trades over capacity?", turn=first["turn"], **PACK)
+    assert "43,156" in said(explicit)
