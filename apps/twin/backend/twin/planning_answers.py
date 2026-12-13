@@ -18,7 +18,7 @@ from twin.planning_evidence import Brief, PlanningQuestion
 from twin.planning_materials import supply_limit
 from twin.planning_subject import (
     CURRENT_RECORD, SELECTED_TAG, actual_spend, asset_mismatch, implicit_budget, outside_unit, past_event, observation_limit,
-    job_duration_limit, labor_price_limit, prior_price, request_lookup, scope_cost_case, scope_cut_case,
+    job_duration_limit, labor_price_limit, nested_rank_limit, prior_price, request_lookup, scope_cost_case, scope_cut_case,
     targeted_repairs, unresolved_asset, unresolved_cost, work_added,
 )
 from twin.planning_quantities import SHIFT_POINT, quantity_starts
@@ -776,8 +776,8 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
         pack_limit = "Start a conversation to look up the selected work request."
     if asset_mismatch(question, equipment.get(q.tag)):
         pack_limit = "The selected equipment does not match that description. Name one equipment tag."
-    pack_limit = (field_release_limit(question) or observation_limit(question) or job_duration_limit(question)
-                  or labor_price_limit(question) or pack_limit)
+    pack_limit = (field_release_limit(question) or observation_limit(question) or nested_rank_limit(question)
+                  or job_duration_limit(question) or labor_price_limit(question) or pack_limit)
     if (pack_limit or requested not in (None, "selected", "this", q.scenario) or targeted_repairs(question)
             or scope_cut_case(question) or other_history or historical_budget(question) or budget_approval(question)
             or historical_elapsed_time(question) or needs_progress(question)

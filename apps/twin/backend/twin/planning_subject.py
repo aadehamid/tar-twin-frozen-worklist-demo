@@ -37,6 +37,33 @@ _OBSERVATION_LIMIT = ("PPC gives cumulative hours per signal and its latest stat
                       "It cannot count separate excursions, time one event or assign hours to a severity.")
 
 
+_SIZE = r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b"
+_DIRECTION = r"(?:top|bottom|first|highest|lowest|largest|smallest|most|fewest|least|biggest)"
+_ORDERED_SET = rf"(?:{_DIRECTION} {_SIZE}|{_SIZE} {_DIRECTION}\b)"
+_PART_OF = (
+    r"(?:^|\b(?:which|what|how many|any|each|one|1) "
+    r"(?:(?:(?:work )?requests?|jobs?|tasks?|activit(?:y|ies)|one|1) )?)"
+    r"(?:of|out of|among|from|in|within) (?:the |those |these )?")
+_MODIFIED_SET = (
+    rf"{_SIZE} (?:(?:work )?requests?|jobs?|tasks?|activit(?:y|ies)|tickets?|notifications?|submissions?) "
+    r"(?:(?:in|outside) (?:area )?510-[a-z] )?"
+    rf"(?:by |(?:with|that|having|ranked|needing|requiring) [^,?]*\b(?:{_DIRECTION}|by)\b)")
+
+
+def nested_rank_limit(text: str) -> str:
+    """A selection inside a new ranking needs a second read, even after a list of the same size."""
+    text = " ".join(text.lower().split())
+    # “Of the three jobs, which costs least?” uses the previous rows.
+    # “Of the three jobs with the most hours” names a new set.
+    if (re.search(_PART_OF + _ORDERED_SET, text)
+            or re.search(rf"(?:{_PART_OF}|\b(?:those|these) ){_MODIFIED_SET}", text)
+            or re.search(rf"\b{_DIRECTION}\b.*\b(?:of|among|in|within|from) (?:the )?{_ORDERED_SET}", text)):
+        noun = "activities" if re.search(r"\b(?:activit(?:y|ies)|tasks?)\b", text) else "jobs"
+        return (f"Ask for the ranked list first. Then use “those {noun}” to ask about that list. "
+                "This keeps the comparison within the rows you chose.")
+    return ""
+
+
 def job_duration_limit(text: str) -> str:
     """The work list gives effort. Only scheduled activities carry execution dates."""
     if (re.search(r"\b(?:jobs?|(?:work )?requests?|tickets?|notifications?|submissions?)\b", text, re.I)

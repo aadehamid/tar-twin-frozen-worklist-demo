@@ -454,3 +454,52 @@ def test_single_and_numbered_references_use_the_records_just_selected(question):
     tied = question("Which jobs have the lowest hours in 510-E?")
     assert members(question("Which of the three jobs costs least?", tied)) == {"WR-5A-0101"}
     withheld(question("Which of the eight jobs costs least?", question("Show the jobs in 510-C")))
+
+
+@pytest.mark.parametrize("prompt", [
+    "Which of the top 3 jobs by hours has the lowest cost?",
+    "What is the lowest cost among the top 3 jobs by hours?",
+    "Which job in the top 3 by hours has the lowest cost?",
+    "Which of the top 5 activities by hours has the least float?",
+    "Which of the bottom 3 jobs by cost needs the most hours?",
+    "How many of the 3 jobs with the most hours are mandatory?",
+    "Which of the 3 jobs with the highest cost are mandatory?",
+    "Which of those three jobs ranked by cost are mandatory?",
+    "Which of the three jobs that need the most hours are mandatory?",
+    "Of the top three jobs by hours in 510-C, which costs the least?",
+    "Which of the top three jobs by hours are mandatory?",
+    "How many of the three most expensive jobs are mandatory?",
+])
+def test_nested_rank_requires_two_questions_even_after_a_matching_size(online, prompt):
+    client, calls, model = online
+    model["topic"] = "analysis"
+    model["proposal"] = {"reads": [{"source": "candidate"}]}
+    earlier = ["Show the top 3 jobs by cost", "Show the top 3 jobs by hours",
+               "Which jobs have the lowest hours in 510-E?", "Show the top 5 activities by hours"]
+    prior = [ask(client, text, **PACK, turn="") for text in earlier]
+    assert [len(a["tables"][0]["rows"]) for a in prior] == [3, 3, 3, 5]
+    for turn in ("", None, *(a["turn"] for a in prior)):
+        for live in (False, True):
+            result = ask(client, prompt, **PACK, turn=turn, use_live_ai=live)
+            withheld(result)
+            assert "first" in result["limit"].lower() and "those" in result["limit"].lower()
+            assert not calls
+
+
+def test_nested_rank_two_questions_use_the_requested_order(question, site):
+    hours = question("Show the top 3 jobs by hours")
+    assert members(question("Which of those jobs costs the least?", hours)) == {"WR-5A-0199"}
+    assert members(question("Of the three jobs, which costs the least?", hours)) == {"WR-5A-0199"}
+    top_jobs = sorted(jobs(site), key=lambda r: (-r["estimate_hours"], r["request_id"]))[:3]
+    assert [row[0] for row in hours["tables"][0]["rows"]] == [r["request_id"] for r in top_jobs]
+    assert members(question("How many of those jobs are mandatory?", hours)) == {
+        row["request_id"] for row in top_jobs if row["mandatory"]}
+    cheap = sorted(jobs(site), key=lambda r: (r["estimate_cost_usd"], r["request_id"]))[:3]
+    bottom = question("Show the bottom 3 jobs by cost")
+    assert members(question("Which of those jobs needs the most hours?", bottom)) == {
+        r["request_id"] for r in cheap if r["estimate_hours"] == max(v["estimate_hours"] for v in cheap)}
+    activities = site.app.state.schedule_client.get_schedule_and_simops()["activities"]
+    top = sorted(activities, key=lambda r: (-r["estimated_manhours"], r["activity_id"]))[:5]
+    first = question("Show the top 5 activities by hours")
+    assert members(question("Which of those activities has the least float?", first)) == {
+        r["activity_id"] for r in top if r["total_float_hours"] == min(v["total_float_hours"] for v in top)}
