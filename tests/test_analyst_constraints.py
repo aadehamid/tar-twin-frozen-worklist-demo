@@ -684,3 +684,30 @@ def test_remaining_capacity_and_float_do_not_require_a_forecast(site):
         assert records(result) == scheduled - critical
         assert all(int(r[3]) > 0 for r in result["tables"][0]["rows"])
     withheld(ask(site, "Which tasks may slip?"))
+
+
+@pytest.mark.parametrize("question", [
+    "How many craft hours remain in the turnaround?", "How many trade hours are left in the outage?",
+    "How many craft hours remain?", "Show remaining trade hours.",
+    "How many trade hours do we have left in the turnaround?",
+    "How many hours are left in the turnaround for trades under capacity?",
+    "How many hours remain in the turnaround for trades with spare capacity?",
+    "How many trade hours remain for trades with shortfalls?",
+    "How many hours are left in the outage for trades with a gap?",
+    "List 2-day tasks", "List two-day tasks", "List the 2-night tasks in 510-C",
+    "Which tasks are planned for the day?", "Which activities are planned for the night?",
+])
+def test_elapsed_work_cannot_be_inferred_from_the_plan(online, question):
+    client, calls, _ = online
+    for turn in ("", None):
+        withheld(ask(client, question, turn=turn, use_live_ai=True))
+    assert not calls
+
+
+def test_unused_capacity_and_rotations_still_have_explicit_measures(site):
+    for question in ("How many hours of capacity remain?", "How many capacity hours remain for the outage?",
+                     "How many hours of unused capacity are left in the outage?"):
+        assert ask(site, question)["tables"][0]["rows"][0][1] == "4,804"
+    for rotation in ("day", "night"):
+        actual = records(ask(site, f"Which tasks are planned for the {rotation} shift?"))
+        assert actual == records(ask(site, f"Which tasks work {rotation}s?"))

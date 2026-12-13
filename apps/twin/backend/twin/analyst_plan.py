@@ -300,7 +300,7 @@ def _aggregation(text, source, prev, by):
             # whether the planner wants total demand or only the shortfall.
             output = re.sub(r"\b(?:under|over|below|above|exceed\w*|within|at) (?:the )?capacity\b", "", output)
             output = _SPARE.sub("headroom", output)
-            output = re.sub(r"\bhours? (?:do we have|are) left\b", "headroom", output)
+            output = re.sub(r"\bhours? do we have left\b", "headroom", output)
             measures = [name for name, pattern in (
                 ("gap", r"gap|shortage|shortfall|deficit|overload|excess|short"),
                 ("headroom", r"headroom|spare|unused"),
@@ -664,7 +664,7 @@ def _filters(text, source, tag, q):
 
 _SPARE = re.compile(
     r"\b(?:(?:spare|unused|remaining|available|excess) (?:hours? of )?(?:(?:trade|craft) )?capacity|"
-    r"capacity (?:(?:is|are) )?(?:unused|to spare|available|left|remaining|remains)|headroom)\b")
+    r"capacity(?: hours?)? (?:(?:is|are) )?(?:unused|to spare|available|left|remaining|remains?)|headroom)\b")
 _SHORTFALL = re.compile(r"\b(?:gaps?|shortfalls?|shortages?|deficits?|overloads?)\b")
 
 

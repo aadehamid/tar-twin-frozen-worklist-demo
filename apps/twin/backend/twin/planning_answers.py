@@ -191,8 +191,12 @@ def unclear_shift(text: str) -> bool:
     # A duration or a run of turnaround days is not a day/night rotation.
     if re.search(r"\b(?:days|nights)\s*#?\s*\d", text, re.I):
         return True
+    # "For the day" needs a calendar date. "For the day shift" names a rotation.
+    if re.search(r"\bfor the (?:day|night)\b(?![ -](?:shifts?|rotation|crews?|roster|work|assignments?|tasks?|activities)\b)",
+                 text, re.I):
+        return True
     length = re.search(r"\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
-                       r"\w+teen|twenty|few|several) (?:working )?(?:days?|nights?)\b", text, re.I)
+                       r"\w+teen|twenty|few|several)[\s‐‑-]+(?:working[ -])?(?:days?|nights?)\b", text, re.I)
     if length:
         if re.search(r"\b(?:next|previous|first|last|past|coming|following)\s*$", text[:length.start()], re.I):
             return True
@@ -239,11 +243,18 @@ def resolve_relative_shift(q: PlanningQuestion) -> PlanningQuestion:
 
 def needs_progress(text: str) -> bool:
     """A planned duration does not establish how much work remains."""
-    if re.search(r"\b(?:headroom|capacity|shortfalls?|trade|craft|labor|labour)\b", text, re.I):
+    if not (re.search(r"\b(?:left|remain(?:s|ing)?)\b", text, re.I)
+            and re.search(r"\b(?:time|days?|hours?|long)\b", text, re.I)):
         return False
-    return bool(re.search(r"\b(?:outage|shutdown|turnaround)\b", text, re.I)
-                and re.search(r"\b(?:left|remain(?:s|ing)?)\b", text, re.I)
-                and re.search(r"\b(?:time|days?|hours?|long)\b", text, re.I))
+    # "Hours of headroom" names a measure. "Hours remaining for trades
+    # with headroom" only filters the trades and still needs progress.
+    measure = r"(?:headroom|capacity|shortfalls?|gaps?|unused|spare)"
+    if re.search(rf"\b(?:{measure} (?:(?:trade|craft) )?hours?|hours? of (?:(?:trade|craft) )?{measure})\b",
+                 text, re.I):
+        return False
+    # An unqualified question about hours we have asks for spare capacity.
+    return not (re.search(r"\b(?:trade|craft) hours do we have left[.?!]?$", text, re.I)
+                and not re.search(r"\b(?:outage|shutdown|turnaround)\b", text, re.I))
 
 
 def _outside_selection(q: PlanningQuestion, at: str, references: set[str], equipment: set[str]) -> bool:
