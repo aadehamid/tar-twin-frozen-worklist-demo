@@ -498,7 +498,12 @@ def _target(text, source):
         raise InvalidRead
     # Resolve the ranking first. A different unit outside the ranking
     # describes the attribute to show, as in the cost of the longest job.
-    ranked = next((v for v in values if v.start() >= extreme.end()), values[-1])
+    # "Costs the most and how many hours..." ranks on the first clause.
+    end = words.find(" and ", extreme.end())
+    ranking = [v for v in values if end < 0 or v.start() < end]
+    if not ranking:
+        raise InvalidRead
+    ranked = next((v for v in ranking if v.start() >= extreme.end()), ranking[-1])
     other = {v.lastgroup for v in values if v.lastgroup != ranked.lastgroup}
     display = other.pop() if other else ranked.lastgroup
     return _Target(words, unit, ranked.lastgroup, display)
@@ -983,15 +988,27 @@ def _event_trade_filters(text):
     return clauses
 
 
+# A second clause can ask for another attribute of the job just selected.
+# Its pronoun refers to that job. "In it" still refers to an earlier group.
+_JOB_DETAIL = re.compile(
+    r"(?:,? and |, )(?:(?:where is it(?: located)?|(?:what|which) (?:area|zone|tag) "
+    r"(?:is it(?: in| on)?|does it belong to))|"
+    r"(?:what (?:is|are) )?its (?:direct |estimated )?(?P<attribute>area|zone|tag|cost|price|hours|score)|"
+    r"(?:what|how much) does it (?P<cost>cost)|how many (?P<hours>hours) does it (?:need|take|require))"
+    r"[.!?]*$")
+
+
 def _job_subject(text):
-    # A ranked job already displays its ID, area and tag. In "where is it?"
-    # the pronoun belongs to that job. "In it" still selects a prior group.
-    job = _RECORD["work"].search(text)
-    if not job or not _EXTREME.search(text) or not _VALUE.search(text):
+    detail = _JOB_DETAIL.search(text)
+    if not detail:
         return text
-    tail = re.sub(r",? (?:and )?(?:where is it|(?:what|which) (?:area|zone|tag) is it(?: in| on)?|"
-                  r"(?:what is )?its (?:area|zone|tag))(?=[.!?]*$)", "", text[job.end():])
-    return text[:job.end()] + tail
+    subject = text[:detail.start()]
+    if not (_RECORD["work"].search(subject) and _EXTREME.search(subject) and _VALUE.search(subject)):
+        return text
+    field = detail["attribute"] or detail["cost"] or detail["hours"]
+    # Each ranked row already shows its area and tag. A second numeric
+    # attribute is the displayed measure, separate from the ranking.
+    return subject + " and " + field if field and _VALUE.fullmatch(field) else subject
 
 
 def _follow_up(text):
@@ -1015,9 +1032,17 @@ def signal_follow_up(question, previous):
 
 
 def needs_group(question, last):
-    text = normalized(question)
+    text = _job_subject(normalized(question))
     if not _follow_up(text)[1]:
         return False
+    job = _RECORD["work"].search(text)
+    if job and _EXTREME.search(text) and _VALUE.search(text):
+        # Only an explicit membership phrase can scope a new job lookup
+        # to the prior group. An unsupported second question about the job
+        # must not change the job selected (for example "is it mandatory?").
+        unbound = re.sub(r"\b(?:in|within|on|for|from|of|at) it\b", "", text[job.end():])
+        if re.search(r"\b(?:it|its)\b", unbound):
+            return True
     return (not last.plan or not last.focus
             or any(match.lastgroup != last.focus.partition("=")[0] for match in _GROUP_REF.finditer(text)))
 

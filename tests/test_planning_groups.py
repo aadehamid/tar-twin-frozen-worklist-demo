@@ -498,3 +498,35 @@ def test_record_reference_does_not_invent_a_group(question):
         assert members(answer) == {"ACT-2025-04"} and "$196,000" in said(answer)
     for prompt in ("How many jobs on that machine?", "How many jobs for that unit?"):
         withheld(question(prompt))
+
+
+@pytest.mark.parametrize("prompt,field,rank_by", [
+    ("Which work request has the most hours and what area does it belong to?", "area", "estimate_hours"),
+    ("Which job has the most hours and what does it cost?", "estimate_cost_usd", "estimate_hours"),
+    ("Which job has the most hours and what is its price?", "estimate_cost_usd", "estimate_hours"),
+    ("Which job has the most hours and how much does it cost?", "estimate_cost_usd", "estimate_hours"),
+    ("Which job costs the most and how many hours does it need?", "estimate_hours", "estimate_cost_usd"),
+    ("Which job has the most hours in 510-E and what is its cost?", "estimate_cost_usd", "estimate_hours"),
+    ("Which job in 510-E costs the most and what are its hours?", "estimate_hours", "estimate_cost_usd"),
+])
+def test_second_clause_describes_the_same_job_before_earlier_turns(question, site, prompt, field, rank_by):
+    eligible = [r for r in jobs(site) if "510-E" not in prompt or r["area"] == "510-E"]
+    best = max(r[rank_by] for r in eligible)
+    selected = [r for r in eligible if r[rank_by] == best]
+    prior = question("Which area has the most jobs?")
+    answer = question(prompt, prior)
+    assert members(answer) == {r["request_id"] for r in selected}
+    assert answer["tables"] == question(prompt)["tables"]
+    for job in selected:
+        value = job[field] if field == "area" else f"{job[field]:,}"
+        assert value in answer["facts"][0]["text"]
+
+
+def test_unknown_job_details_cannot_become_filters_on_an_old_area(question):
+    prior = question("Which area has the most jobs?")
+    for detail in ("does it need downtime", "is it mandatory", "how is it matched", "what did it cost"):
+        text = f"Which job has the most hours and {detail}?"
+        withheld(question(text, prior))
+        withheld(question(text))
+    for text in ("Which job in it has the most hours?", "Which job has the most hours there and what does it cost?"):
+        assert members(question(text, prior)) == {"WR-5A-0171"}
