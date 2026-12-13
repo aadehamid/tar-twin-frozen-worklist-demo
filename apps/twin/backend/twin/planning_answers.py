@@ -101,7 +101,8 @@ _POINT_PREFIX = re.compile(
 )
 _POINT_SUFFIX = re.compile(
     r"^(?:[?.!]*$|[,:]?\s*\b(?:in|not in|for|outside|within|on|by|at|with|that|who|which|how|what|show|list|"
-    r"start|end|finish|begin|need|require|cover|huddle|briefing|roster|crews?|assignments?|activities|tasks?|permits?)\b)", re.I
+    r"start|end|finish|begin|need|require|cover|huddle|briefing|roster|crews?|assignments?|activities|tasks?|permits?|"
+    r"and (?:have|are))\b)", re.I
 )
 DELIVERY_DATE = r"(?P<when>(?:step )?need date|promised date|(?:supplier )?promise)"
 # The selector is a dated issue. No reader supports a separate observation time.
@@ -111,6 +112,8 @@ _CLOCK = re.compile(
     r"\b\d{1,2}:\d{2}|\b(?:\d{1,2}\s*[AP]\.?M\.?|NOON|MIDNIGHT|MIDDAY|"
     r"\d{1,4}\s*(?:UTC|GMT|[CEPM][SD]T)|\d{4}Z|AT [0-2]\d[0-5]\d\s*(?:HOURS|HRS))(?=\W|$)"
 )
+ISSUE_YEARS = {"2025", "2028"}
+_CLOCK_OR_YEAR = re.compile(r"\b(AT|BY|UNTIL|BEFORE|AFTER|SINCE|FROM)\s+((?:[01]\d|2[0-3])[0-5]\d)(?![\w-])")
 _OTHER_DATE = re.compile(
     rf"\b(?:\d{{1,2}}(?:ST|ND|RD|TH)?[\s-]+(?:OF\s+)?{_MONTH}|{_MONTH}\.?[\s-]+\d{{1,4}}(?:ST|ND|RD|TH)?)\b"
     r"|(?<![\w-])\d{1,4}[./-]\d{1,2}[./-]\d{1,4}(?!\d)"
@@ -152,6 +155,11 @@ def outside_date(text: str, month: str, at: str) -> bool:
     text = text.upper()
     if _CLOCK.search(text):
         return True
+    # An issued year can follow "from" or "since". "At 2025" refers
+    # to a clock, just like "at 0600". Keep the year for the history reader.
+    for marker, value in _CLOCK_OR_YEAR.findall(text):
+        if marker == "AT" or value not in ISSUE_YEARS:
+            return True
     # A planning label must be literal. A partial or spoken label is still
     # a selection, never a reason to use the open panel's evidence instead.
     if re.search(r"\bT\s*(?:MINUS\b|[−–]\s*|-\s+(?=\w)|-(?=[A-Z])| (?=\d))", text):
@@ -201,7 +209,7 @@ def unbound_rotation(text: str) -> bool:
     turns = set(re.findall(r"\b(day|night)[ -](?:shifts?|rotation|crews?|huddle|brief|roster)\b", text.lower()))
     if re.search(r"\bnights?\b", text, re.I):
         turns.add("night")
-    if re.search(r"\b(?:on|work|working) days\b|\bby day\b", text, re.I):
+    if re.search(r"\b(?:on|work|working|for) days\b|\bby day\b", text, re.I):
         turns.add("day")
     number = re.search(r"\bshift\s*#?\s*(\d+)\b", text, re.I)
     return bool(turns and (not number or turns != {rotation(int(number[1]))}))
@@ -209,6 +217,9 @@ def unbound_rotation(text: str) -> bool:
 
 def unclear_shift(text: str) -> bool:
     """Only a single shift N can override the displayed shift. Reject ambiguous references before routing."""
+    # The issue contains no rule mapping local shift names to a PPC rotation.
+    if re.search(r"\b(?:overnight|graveyard|back[ -]?shift|swing[ -]shift)\b", text, re.I):
+        return True
     if re.search(r"\bshift\s*[<>≤≥]", text, re.I):
         return True
     # A duration or a run of turnaround days is not a day/night rotation.
@@ -272,17 +283,20 @@ def resolve_relative_shift(q: PlanningQuestion) -> PlanningQuestion:
 def asks_for_forecast(text: str) -> bool:
     """A published finish slip cannot predict which activity will slip."""
     return bool(re.search(
-        r"\b(?:may|might|could|will|likely to|expected to)\s+(?:still )?"
-        r"(?:slip|(?:finish|end|run|complete|be) late|be delayed)\b", text, re.I))
+        r"\b(?:may|might|could|will|would|can|likely to|expected to)\s+(?:still )?"
+        r"(?:slip|(?:finish|end|run|complete|be) (?:late|behind|later than (?:planned|scheduled))|be delayed)\b",
+        text, re.I))
 
 
 def needs_progress(text: str) -> bool:
     """A planned duration does not establish how much work remains."""
-    if re.search(r"\b(?:time|days?|hours?|shifts?|weeks?|long)\b.*\b(?:until|till|before|to)\s+"
-                 r"(?:the |planned |unit |scheduled )*(?:hand[ -]?back|restart|start[ -]?up|finish|completion)\b", text, re.I):
+    duration = re.search(r"\b(?:time|duration|length|days?|hours?|shifts?|weeks?|long(?:er)?)\b", text, re.I)
+    if not duration:
+        return False
+    if re.search(r"\b(?:until|till|before|to)\s+(?:the |planned |unit |scheduled |we |can )*"
+                 r"(?:hand[ -]?back|restart|start[ -]?up|finish|completion)\b", text[duration.end():], re.I):
         return True
-    if not (re.search(r"\b(?:left|remain(?:s|ing)?)\b", text, re.I)
-            and re.search(r"\b(?:time|days?|hours?|long|shifts?|weeks?)\b", text, re.I)):
+    if not re.search(r"\b(?:left|remain(?:s|ing)?|to go)\b", text, re.I):
         return False
     # "Hours of headroom" names a measure. "Hours remaining for trades
     # with headroom" only filters the trades and still needs progress.

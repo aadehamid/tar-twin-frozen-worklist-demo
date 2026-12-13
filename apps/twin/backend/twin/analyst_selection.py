@@ -119,14 +119,27 @@ def planned_activity(text, tag, *, link=False):
         raise InvalidRead
 
 
+def finish_comparison(text):
+    """Published slip compares finishes. A late start is a different measure."""
+    outcome = r"(?:late|behind(?: (?:the )?(?:schedule|plan|baseline))?|later than (?:planned|scheduled))"
+    start = r"(?:start(?:s|ing)?|begin(?:s|ning)?)"
+    if re.search(rf"\b(?:{start} {outcome}|late[ -]{start})\b", text):
+        raise InvalidRead
+    return re.sub(rf"\b(?:(?:finish(?:es|ing)?|end(?:s|ing)?) {outcome}|late[ -]finish(?:es|ing)?)\b",
+                  "slipped", text)
+
+
 def schedule_point(text, current):
     """The point qualifies work, its first shift or its last shift on every schedule reader."""
     match = re.search(r"\bshift\s*#?\s*(\d+)\b", text)
     number = int(match[1]) if match else current if "this shift" in text else None
-    # A late finish is a comparison with the issued baseline. Only a
-    # separate boundary in the question can select the start or end.
-    clause = re.sub(r"\b(?:finish(?:es|ing)? late|late finish(?:es)?)\b", "", text)
+    # The verb governing the numbered shift selects membership or a
+    # boundary. Never attach a boundary elsewhere to a work date.
+    clause = finish_comparison(text)
     edges = re.findall(r"\b(start\w*|begin\w*|finish\w*|ends?|ending)\b", clause)
+    if edges and re.search(r"\b(?:works?|working) (?:(?:on|during|in|at) )?(?:the )?"
+                           r"(?:(?:day|night) )?(?:this shift|shift\s*#?\s*\d+)\b", clause):
+        raise InvalidRead
     if not edges:
         return "shift", number
     if len(edges) != 1 or not number:

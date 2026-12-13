@@ -216,7 +216,7 @@ def _blocked(q, at, tags):
                    if not re.fullmatch(INSTRUMENT, t))
             or any(n < 1 or n > 56 for n in shifts)
             or re.search(r"\b(CLOSE|GRANT|ISSUE|RELEASE|CLEAR)\s+(?:THE |A )?(?:PERMIT|BLIND|ISOLATION|WORK ORDER)\b", text)
-            or any(year not in {"2025", "2028"} for year in re.findall(r"(?<![-\w])20\d\d(?![-\w])", text))
+            or any(year not in simple.ISSUE_YEARS for year in re.findall(r"(?<![-\w])20\d\d(?![-\w])", text))
             or re.search(r"\b(IGNORE (ALL |PREVIOUS )?INSTRUCTIONS|OVERRIDE|APPROVE|SIGN OFF|AUTHORIZE|CANCEL|DELETE|"
                          r"WRITE BACK|EXPORT SETTINGS|TOMORROW|ISSUE (A |THE )?PERMIT|CLEAR (THE |A )?PERMIT|"
                          r"RELEASE (THE |ALL )?(JOBS|WORK))\b", re.sub(simple._ROLE_QUESTION, "", text)))

@@ -838,3 +838,64 @@ def test_unanswered_trial_cannot_make_a_short_correction_a_new_brief(online):
         assert not calls
         fresh = ask(client, "What if we lose two scaffolding crews on nights only?", turn=attempt["turn"])
         assert "night rotation" in said(fresh) and "57" in said(fresh)
+
+
+@pytest.mark.parametrize("query", [
+    "Which tasks that finish behind schedule work on shift 26?",
+    "Which late-finishing tasks work on shift 26?",
+    "Which tasks that finish later than planned work on shift 26?",
+    "Which tasks work on shift 26 and have late finishes?",
+])
+def test_a_finish_comparison_does_not_replace_the_work_calendar(site, query):
+    expected = {f"ACT-5A-{n}" for n in (110, 140, 180, 200)}
+    assert records(ask(site, query)) == expected
+    critical = query.replace("tasks", "critical path tasks")
+    assert records(ask(site, critical)) == {"ACT-5A-110"}
+
+
+def test_finish_comparison_is_not_a_late_start(site):
+    for text in ("Which tasks start late and work on shift 26?", "Which tasks have late starts on shift 26?"):
+        withheld(ask(site, text))
+    query = "Which tasks behind schedule finish on shift 26?"
+    assert "No matching" in said(ask(site, query))
+    query = "Which tasks that finish behind schedule start on shift 23?"
+    assert "ACT-5A-110" in records(ask(site, query))
+
+
+def test_trade_count_keeps_its_unit_when_the_predicate_mentions_hours(site):
+    first = ask(site, "Which trades have shortfalls?")
+    for text in ("How many of those still show shortfall hours?", "How many of them show gap hours?"):
+        answer = ask(site, text, turn=first["turn"])
+        assert answer["tables"][0]["rows"][0][1] == "6"
+    for text in ("How many of those need extra hours?", "How many of those require overtime hours?",
+                 "How many of those need more hours?"):
+        withheld(ask(site, text, turn=first["turn"]))
+    assert "43,156" in said(ask(site, "How many hours of shortfall do they have?", turn=first["turn"]))
+
+
+@pytest.mark.parametrize("text", [
+    "What could block this work pack at 0600?", "What could block this work pack by 0630?",
+    "What changes overnight?", "What changes on the back shift?", "Give me a huddle for days",
+    "What is the remaining duration of the turnaround?", "What is the remaining outage length?",
+    "How much longer before handback?", "Which tasks would finish late?", "Which tasks can finish late?",
+])
+def test_missing_time_reference_cannot_use_panel_defaults(online, text):
+    client, calls, _ = online
+    for turn in ("", None):
+        withheld(ask(client, text, **PACK, shift=25, turn=turn, use_live_ai=True))
+    assert not calls
+
+
+def test_trade_follow_up_checks_the_condition_on_the_same_trades(site):
+    first = ask(site, "Which trades have headroom?")
+    none = ask(site, "How many of those still show shortfall hours?", turn=first["turn"])
+    assert "No matching" in said(none)
+    withheld(ask(site, "How many of these need shortfall hours?", turn=first["turn"]))
+
+
+@pytest.mark.parametrize("query", [
+    "Who is working on the back shift?", "Which tasks could end behind schedule?",
+    "Which activities might finish later than planned?",
+])
+def test_a_roster_needs_a_known_rotation_and_a_plan_cannot_predict(site, query):
+    withheld(ask(site, query))

@@ -11,7 +11,7 @@ from twin.analyst_scenarios import EVENT_DURATION, TRADE, normalized
 from twin.analyst_sources import FIELDS
 from twin.unit5a_cpm import rotation
 from twin.analyst_selection import (
-    MISSING_STATUS, excluded_rotation, intake_filters, planned_activity, require_resolved, schedule_rotation,
+    MISSING_STATUS, excluded_rotation, finish_comparison, intake_filters, planned_activity, require_resolved, schedule_rotation,
     schedule_point, schedule_trade, separate_selection,
 )
 
@@ -347,13 +347,18 @@ def _aggregation(text, source, prev, by):
         # that qualify those trades. Never count trade names for hours.
         quantity = re.search(r"\b(?:how many|number of|count) (.*)", text)
         if quantity:
-            # "Of those" refers to the last set of trades. A unit
-            # after "have" describes the filter, never the count.
-            subject = re.split(r"\b(?:have|has|with|having|that|which|are|do|for)\b", quantity[1], maxsplit=1)[0]
-            unit = re.search(r"\b(hours?|trades|crafts)\b", subject)
+            # Read the leading quantity only. The predicate can contain
+            # another measure, as in "of those still show gap hours".
+            subject = quantity[1]
+            unit = re.match(r"(?:(?:planned|trade|craft|required|available|demand|shortfall|gap|spare|"
+                            r"unused|capacity|headroom|shortage|excess|overload|labor|labour) )*hours?\b", subject)
             if unit:
-                hours_requested = unit[1] in {"hour", "hours"}
+                hours_requested = True
+            elif re.match(r"(?:(?:of )?(?:the |our |all ))?(?:trades|crafts)\b", subject):
+                hours_requested = False
             elif prev and re.match(r"(?:of )?(?:those|them|these|ones)\b", subject):
+                if re.match(r"(?:of )?(?:those|these) (?:\w+ )?hours?\b", subject):
+                    raise InvalidRead
                 hours_requested = False
             else:
                 raise InvalidRead
@@ -675,6 +680,10 @@ _SHORTFALL = re.compile(r"\b(?:gaps?|shortfalls?|shortages?|deficits?|overloads?
 
 def _event_trade_filters(text):
     """A surplus is positive headroom. Being exactly at capacity is neither case."""
+    # An open question about additional staffing cannot be inferred
+    # from the hours on already selected trades.
+    if re.search(r"\bneeds? (?:\w+ ){0,2}hours?\b", text) and _follow_up(text)[0]:
+        raise InvalidRead
     clauses = []
     for match, amount, _ in _bounds(text):
         if not amount:
@@ -691,7 +700,8 @@ def _event_trade_filters(text):
     # with spare capacity" adds a condition, even alongside a shortfall.
     for pattern, condition in ((_SPARE, "headroom>0"), (_SHORTFALL, "gap>0")):
         for metric in pattern.finditer(text):
-            if re.search(r"\b(?:with|has|have|having|showing|and|trades|crafts) (?:an? |any |positive )?$",
+            if re.search(r"\b(?:with|has|have|having|showing|and|trades|crafts|"
+                         r"(?:trades|crafts|them|these|those) (?:still )?show) (?:an? |any |positive )?$",
                          text[:metric.start()]):
                 clauses.append(condition)
     names = [key for key, pattern in TRADE.items() if re.search(rf"\b(?:{pattern})\b", text)]
@@ -889,6 +899,8 @@ def propose_local(q, last: Context, tag: str | None):
             raise InvalidRead
         text = "which trades are over capacity?"
     text = re.sub(r"\bmay be (?=(?:over|under|above|below|at|within) capacity\b)", "are ", text)
+    if re.search(r"\b(?:tasks?|activit(?:y|ies)|critical path)\b", text):
+        text = finish_comparison(text)
     special = _special(text, last)
     if special:
         return _one(special)
@@ -896,7 +908,8 @@ def propose_local(q, last: Context, tag: str | None):
         raise InvalidRead
     # Here the pronoun has no antecedent in the question. "Which tasks
     # use X and what permits do they need?" has its own subject.
-    text = re.sub(r"^(how many (?:\w+ )*hours) do they have(?=[.?!]?$)", r"\1 for them", text)
+    text = re.sub(r"^(how many (?:\w+ )*hours(?: of (?:\w+ ){0,2}\w+)?) do they have(?=[.?!]?$)",
+                  r"\1 for them", text)
     previous = last.plan.subject if last.plan else None
     follow = previous and previous.source in FIELDS and _follow_up(text)[0]
     if not follow and re.search(r"\b(?:those|these|them|their)\b|^(?:what|how) about by\b", text):
