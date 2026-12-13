@@ -116,8 +116,9 @@ class Plan(BaseModel):
                 read._within, read._explicit_rank = prior._within, prior._explicit_rank
                 read._leading_groups = prior._leading_groups
             else:
-                if not prior.by:
-                    read.limit = prior.limit
+                # The number of source groups limits membership. A fresh
+                # breakdown can need more rows, even after a second split.
+                read.limit = max(read.limit, prior.limit)
                 read.follow(prior)
             reads.append(read)
         return Plan(reads=reads)

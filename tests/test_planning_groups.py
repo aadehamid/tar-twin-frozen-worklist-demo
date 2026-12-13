@@ -530,3 +530,26 @@ def test_unknown_job_details_cannot_become_filters_on_an_old_area(question):
         withheld(question(text))
     for text in ("Which job in it has the most hours?", "Which job has the most hours there and what does it cost?"):
         assert members(question(text, prior)) == {"WR-5A-0171"}
+
+
+@pytest.mark.parametrize("size", [10, 15])
+@pytest.mark.parametrize("measure,unit", [("cost", "cost_usd"), ("hours", "hours")])
+def test_second_breakdown_displays_all_requested_overruns(question, size, measure, unit):
+    from test_planning_references import ERP
+
+    def difference(row):
+        return row[f"actual_{unit}"] - row[f"planned_{unit}"]
+
+    issued = ERP["historical_actuals_2025"]
+    jobs = sorted(issued, key=lambda r: (-difference(r), r["actual_id"]))[:size]
+    selected = {r["actual_id"] for r in jobs}
+    result = question(f"Show the top {size} 2025 overruns by {measure}")
+    for prompt, field in (("What about by cause?", "variance_cause"), ("By tag instead?", "equipment_tag")):
+        result = question(prompt, result)
+        assert members(result) == selected
+        totals = Counter()
+        for row in jobs:
+            totals[row[field].replace("_", " ")] += difference(row)
+        rows = result["tables"][0]["rows"]
+        assert len(rows) == len(totals)
+        assert {k: float(v.replace("$", "").replace(",", "")) for k, v in rows} == totals
