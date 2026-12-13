@@ -440,15 +440,17 @@ def test_implicit_readiness_after_a_refusal_cannot_bypass_it(online):
     ("What is blocking this shift?", "shift", "510-C"),
     ("Is the spare on hand?", "materials", "Alloy 825"),
 ])
-def test_a_named_subject_does_not_permit_redirection_to_pack(online, text, topic, expected):
-    client, _, model = online
-    model["topic"] = "pack"
-    prior = ask(client, "Is this pack ready?", **PACK, shift=25)
+@pytest.mark.parametrize("suggestion", ["pack", "analysis", "scope", "value", "handover"])
+def test_a_named_subject_keeps_its_issued_record(online, text, topic, expected, suggestion):
+    client, calls, model = online
+    model["topic"] = suggestion
+    prior = ask(client, "Is this pack ready, or are materials holding it up?", **PACK, shift=25)
     for turn in (None, "", prior["turn"]):
         for live in (False, True):
             reply = ask(client, text, shift=25, **PACK, turn=turn, use_live_ai=live)
             assert reply["topic"] == topic, said(reply)[:170]
             assert expected in str(reply["facts"][0]), said(reply)[:180]
+    assert not any(kind == "plan" for kind, _ in calls)
 
 
 @pytest.mark.parametrize("text,key", [

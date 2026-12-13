@@ -696,6 +696,10 @@ def _choose(q: PlanningQuestion, question: str, cfg: AiClientConfig, *,
         return hint, "fallback"
     if handover_question(question) and choice["choice"] != "handover":
         return "handover", "fallback"
+    # The model may decline a brief. It cannot swap the planner’s named
+    # subject for a different record, even on the selection-only route.
+    if not analytical and hint != "unknown" and choice["choice"] not in {hint, "unknown"}:
+        return hint, "fallback"
     return choice["choice"], "cached" if ms == 0 else "live"
 
 

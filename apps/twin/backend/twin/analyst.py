@@ -391,11 +391,11 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         direct = q.question in {"Can we free a crew?", "What can Finance count?", "What changes next shift?",
                                 "What still needs review?", "Is the spare ready?", "What changed since the last turnaround?",
                                 "Brief the turnaround manager"}
-        quantitative = not direct and re.search(
-            r"\b(how many|count|number of|longest|shortest|rank|average)\b", q.question.lower())
+        table_request = not direct and re.search(
+            r"\b(how many|count|number of|longest|shortest|rank|average|submissions?)\b", q.question.lower())
         # A count of inspection submissions can still use a validated table
         # read. The word inspection alone cannot open an equipment pack.
-        if not local and missing and not quantitative:
+        if not local and missing and not table_request:
             out.warn(missing)
         elif not local and simple.unresolved_cost(
                 q.question, after_scope=prior_source in {"compare", "reprice", "omissions"}):
@@ -406,11 +406,14 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
             choice, local = "unknown", None
             out.warn("Choose one shift by number for a brief. Check whether it is a day or night shift.")
         elif live and cfg.decision_ready:
-            choice, decision = simple._choose(q, q.question, cfg, analytical=not direct, bound_pack=bound_pack)
+            # Only offer a table read if it has a candidate, an explicit request
+            # or an unknown subject. A named brief already has its reader.
+            analytical = not direct and bool(local or table_request or hint == "unknown")
+            choice, decision = simple._choose(q, q.question, cfg, analytical=analytical, bound_pack=bound_pack)
         # A broad classification (e.g. "scope") is not evidence for an unfamiliar question.
         # Request an explicit read instead of showing an unrelated panel summary.
         unfamiliar = not direct and hint == "unknown" and choice != "unknown"
-        if local or choice == "analysis" or unfamiliar or quantitative:
+        if local or choice == "analysis" or unfamiliar or table_request:
             plan = local
             if live and decision in {"live", "cached"} and simple.chat_ready(cfg):
                 live_access = access()
