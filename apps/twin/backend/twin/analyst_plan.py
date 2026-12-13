@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 import re
 from unicodedata import category
 
-from twin.analyst_network import TRIAL_FINISH
+from twin.analyst_network import FLOAT_OPTIONS, TRIAL_FINISH
 from twin.analyst_query import ADDITIVE, InvalidRead, Plan, Read, condition
 from twin.analyst_scenarios import EVENT_DURATION, TRADE, normalized
 from twin.analyst_sources import FIELDS
@@ -90,6 +90,8 @@ def _special(text, last):
         return "resources"
     if "rework" in text and re.search(r"cause|reason|last|past|earlier", text):
         return "history_limit"
+    if FLOAT_OPTIONS.fullmatch(text):
+        return "path"
     if TRIAL_FINISH.search(text):
         return "timing"
     if re.search(r"\b(duration of (?:the )?(?:turnaround|outage)|"
@@ -153,6 +155,8 @@ def _special(text, last):
         return None
     if re.search(r"\b(?:tasks?|activit(?:y|ies)) (?:are |is )?assigned\b", text):
         return None
+    if re.search(r"\b(?:day|night)[ -](?:crews?|roster|assignments?)\b", text):
+        return "roster"
     if re.search(r"\b(?:crew roster|roster|crew assignments?|assigned|crews? (?:covers?|(?:(?:are|is) )?(?:work(?:ing)?|on))|who (?:works?|is (?:working|on)))\b", text
                  ) and re.search(r"\b(?:act-5a-|shift|crews?|activities|schedule|roster)", text):
         return "roster"
@@ -696,7 +700,7 @@ def _event_trade_filters(text):
         lowest highest largest smallest need needs exceeding exceeds exceed over under above below at
         trades trade crafts craft capacity limits limit cap staffing having showing gap gaps shortfall shortfalls deficit
         short shortage shortages demand workload required planned available excess headroom spare unused overload
-        deficits overloads remains our any positive
+        deficits overloads remain remains our any positive turnaround outage shutdown
         loaded loading within remaining left to bottleneck bottlenecks rank top bottom average more less than and those these them
         their only about instead ones still event case selected current across should we""".split())
     if set(re.findall(r"[a-z_]+", text)) - neutral:

@@ -636,3 +636,51 @@ def test_crew_size_correction_preserves_per_crew_or_total(site):
         trial = ask(site, f"What if we lose two scaffolding crews {phrase} for four shifts?")
         result = ask(site, "What about 8 people instead?", turn=trial["turn"])
         assert f"{hours} h" in said(result)
+
+
+@pytest.mark.parametrize("question", [
+    "Show the May work list", "What did the May cost report show?", "Which permits expire by May end?",
+    "Show May work", "List the May shift changes", "What changed in the May forecast?",
+    "What May work requests are mandatory?", "Which May permits are open?",
+    "What may block the May work pack?", "What are the May labor hours?", "What changes as of May?",
+])
+def test_month_before_a_noun_never_reaches_a_provider(online, question):
+    client, calls, _ = online
+    for turn in (None, ""):
+        withheld(ask(client, question, turn=turn, use_live_ai=True))
+    assert not calls
+
+
+def test_read_the_modal_subject_instead_of_guessing_a_list_of_verbs():
+    from twin.planning_answers import outside_date
+    for q in ("Which permits may conflict?", "What may hold up ACT-5A-210?", "What may block this work pack?",
+              "Which trades may be over capacity?", "May I see this pack?"):
+        assert not outside_date(q, "T-0", "2028-04-01T00:00:00Z")
+        assert outside_date(q[:-1] + " throughout May?", "T-0", "2028-04-01T00:00:00Z")
+
+
+def test_rotation_can_modify_the_crew_its_roster_or_the_work(site):
+    for phrase in ("night crews", "night roster", "night assignments"):
+        assert records(ask(site, f"Show the {phrase} for ACT-5A-210")) == {"U5A-210-N1"}
+    for turn in ("day", "night"):
+        expected = records(ask(site, f"Which tasks work {turn}s?"))
+        for fragment in (f"have {turn} work", f"are scheduled for {turn}s", f"work {turn} shifts"):
+            assert records(ask(site, f"Which tasks {fragment}?")) == expected
+    for turn in (None, ""):
+        good = ask(site, "What does the next crew on nights inherit?", shift=25, turn=turn)
+        assert good["topic"] == "handover" and "on shift 26" in said(good)
+        withheld(ask(site, "What does the next crew on nights inherit?", shift=26, turn=turn))
+
+
+def test_remaining_capacity_and_float_do_not_require_a_forecast(site):
+    for suffix in ("", " for the turnaround"):
+        result = ask(site, f"How many hours of headroom remain{suffix}?")
+        assert "4,804" in said(result)
+    critical = records(ask(site, "Show the critical path"))
+    scheduled = records(ask(site, "List scheduled tasks"))
+    assert len(scheduled) == 26 and len(critical) == 9
+    for verb in ("moving", "delaying", "affecting"):
+        result = ask(site, f"Which tasks could slip without {verb} handback?")
+        assert records(result) == scheduled - critical
+        assert all(int(r[3]) > 0 for r in result["tables"][0]["rows"])
+    withheld(ask(site, "Which tasks may slip?"))

@@ -122,10 +122,15 @@ def schedule_rotation(text):
     # A point on the calendar and an elapsed delay are not rotations.
     rest = re.sub(r"\b(?:day\s*#?\s*\d+|\d+\s+days?)\b", " ", text.lower())
     requested = set()
+    # Read both orders of the relationship. "Night work" and "work
+    # nights" describe the same rotation. Calendar ranges were handled
+    # on the original question, before splitting any dependency clauses.
     for word in re.finditer(r"\b(day|night)s?\b", rest):
-        if (not re.match(r"[ -](?:shifts?|rotation)\b", rest[word.end():])
-                and not re.search(r"\b(?:work|works|working|on|at|during|every|each|only) (?:the )?$",
-                                  rest[:word.start()])):
+        modifier = re.match(r"[ -](?:shifts?|rotation|crews?|roster|work|assignments?|tasks?|activities)\b",
+                            rest[word.end():])
+        complement = re.search(r"\b(?:work|works|working|on|at|during|for|in|every|each|only) (?:the )?$",
+                               rest[:word.start()])
+        if not modifier and not complement:
             raise InvalidRead
         requested.add(word[1])
     if len(requested) > 1:

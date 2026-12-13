@@ -16,6 +16,7 @@ from twin.matcher import (
 )
 from twin.planning_evidence import Brief, PlanningQuestion
 from twin.synthetic_input import require_synthetic_input
+from twin.unit5a_cpm import rotation
 
 TOPICS = {
     "brief": "Give the turnaround manager a summary of scope, shift and work pack together.",
@@ -108,13 +109,34 @@ _OTHER_DATE = re.compile(
     r"|(?<![\w-])(?:\d{4}[-/]\d{1,2}|\d{1,2}[-/]\d{4})\b"
     rf"|\b(?:AS OF|IN|ON|BY|SINCE|BEFORE|AFTER|DURING|OF|THROUGH|UNTIL|FOR|AT|EARLY|LATE|MID)"
     rf"(?: THE)?(?: (?:START|END|MIDDLE|BEGINNING) OF)?[ -]{_MONTH}\b"
-    rf"|\b{_MONTH}\b"
+    rf"|\b(?!MAY\b){_MONTH}\b"
     r"|(?<![\w./-])\d{1,2}/\d{1,2}(?![\w./-])"
     r"|\b(?:AT|ON|BEFORE|AFTER|BY) (?:THE )?(?:SCOPE )?FREEZE\b"
     r"|\b(?:HOURS?|DAYS?|WEEKS?|MONTHS?|YEARS?) (?:BEFORE|AFTER|PRIOR TO|AHEAD OF|FROM NOW)\b"
     r"|\b(?:YESTERDAY|TODAY|TOMORROW|AGO|(?:LAST|NEXT|PREVIOUS|THIS) "
     r"(?:WEEK|MONTH|YEAR|QUARTER|MONDAY|TUESDAY|WEDNESDAY|THURSDAY|FRIDAY|SATURDAY|SUNDAY))\b"
 )
+
+
+def _may_is_month(text: str) -> bool:
+    """Preserve all dates. Recognize a modal by its subject, never by the next verb."""
+    for match in re.finditer(r"\bMAY\b", text):
+        before = text[:match.start()].strip()
+        after = text[match.end():].strip()
+        if before in {"", "PLEASE"} and re.match(r"(?:I|WE|YOU) ", after):
+            continue
+        if not re.match(r"[A-Z]+\b", after):
+            return True
+        # "What May work requests..." names a month. "What may block
+        # this pack?" has a predicate and an explicit object instead.
+        if (re.fullmatch(r"(?:PLEASE )?(?:WHAT|WHO|WHEN|WHERE|WHY|HOW)", before)
+                and re.match(r"(?:I|WE|YOU|THEY|[A-Z]+ (?:UP|THE|THIS|THAT|OUR|A|AN|ACT-5A|HANDBACK))\b", after)):
+            continue
+        if re.fullmatch(r"(?:WHICH|WHAT|HOW MANY) (?:[\w-]+ )*(?:TASKS?|ACTIVIT(?:Y|IES)|CREWS?|"
+                        r"PERMITS?|TRADES?|CRAFTS?|JOBS?|REQUESTS?|ORDERS?|DELIVERIES|PARTS?|REPAIRS?)", before):
+            continue
+        return True
+    return False
 
 
 def outside_date(text: str, month: str, at: str) -> bool:
@@ -133,11 +155,6 @@ def outside_date(text: str, month: str, at: str) -> bool:
     # Remove only the matching day. Reject a second date, a partial named date
     # or an ambiguous numeric spelling before either answer path calls a model.
     rest = re.sub(rf"\b{re.escape(at[:10])}\b", "", text)
-    # A modal verb can occur mid-question. Keep dated phrases such as
-    # "throughout May", "May 5" and "in May" intact.
-    rest = re.sub(r"^(?:PLEASE )?MAY (?=I |WE |YOU )", "", rest)
-    rest = re.sub(r"\bMAY (?=(?:BE|HAVE|NEED|REQUIRE|BLOCK|AFFECT|DELAY|SLIP|START|FINISH|"
-                  r"CHANGE|EXCEED|CAUSE|COST|PREVENT|OCCUR|BEGIN|END|WORK|RUN)\b)", "", rest)
     # A growth interval ending at the current cutoff and a simulated delivery
     # offset do not select another issue. Keep any other date in the question.
     if re.search(r"\bSCOPE (?:GROWTH|CREEP)\b", rest):
@@ -147,7 +164,7 @@ def outside_date(text: str, month: str, at: str) -> bool:
             and re.search(r"\bARRIV\w*\b", rest)):
         # The supplier tool parses and validates the quantity, including words.
         rest = re.sub(r"\bDAYS? AFTER (?:THE )?(?:PROMISE|PROMISED DATE|NEED DATE)\b", "", rest)
-    return bool(_OTHER_DATE.search(SHIFT_SERIES.sub("", rest)))
+    return bool(_OTHER_DATE.search(SHIFT_SERIES.sub("", rest))) or _may_is_month(rest)
 
 
 def unsupported_handover(q: PlanningQuestion, at: str) -> bool:
@@ -156,6 +173,10 @@ def unsupported_handover(q: PlanningQuestion, at: str) -> bool:
         return False
     text = re.sub(rf"\bas (?:of|at) (?:{q.as_of_month}|{at[:10]})\b", "", q.question, flags=re.I)
     text = re.sub(rf",\s*shift\s*#?\s*{q.shift + 1}\b", "", text, flags=re.I)
+    crew = re.fullmatch(
+        rf"what (?:does|will) (?:the )?{_NEXT} (?:crew|team) on (day|night)s inherit[.?!]?", text, re.I)
+    if crew:
+        return q.shift >= 56 or crew[1].lower() != rotation(q.shift + 1)
     return not re.fullmatch(
         rf"(?:please )?(?:what (?:will )?changes? (?:(?:in|on|for|during|at) )?(?:the )?{_NEXT} (?:shift|crew|team)"
         rf"|what (?:does|will) (?:the )?{_NEXT} (?:crew|team|shift) inherit"
@@ -168,14 +189,16 @@ def unclear_shift(text: str) -> bool:
     if re.search(r"\bshift\s*[<>≤≥]", text, re.I):
         return True
     # A duration or a run of turnaround days is not a day/night rotation.
-    if re.search(r"\b(?:days|nights)\s*#?\s*\d|\b(?:next|previous|first|last|past|coming|following) "
-                 r"(?:\w+ ){1,3}(?:days?|nights?)\b", text, re.I):
+    if re.search(r"\b(?:days|nights)\s*#?\s*\d", text, re.I):
         return True
-    if (re.search(r"\b(?:path|predecessors?|successors?|roster|tasks?|activit(?:y|ies)|crews?)\b", text, re.I)
-            and re.search(r"\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) "
-                          r"(?:working )?(?:days?|nights?)\b", text, re.I)
-            and not re.search(r"\b(?:slips?|delay\w*|late|later)\b", text, re.I)):
-        return True
+    length = re.search(r"\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+                       r"\w+teen|twenty|few|several) (?:working )?(?:days?|nights?)\b", text, re.I)
+    if length:
+        if re.search(r"\b(?:next|previous|first|last|past|coming|following)\s*$", text[:length.start()], re.I):
+            return True
+        if (re.search(r"\b(?:path|predecessors?|successors?|roster|tasks?|activit(?:y|ies)|crews?)\b", text, re.I)
+                and not re.search(r"\b(?:slips?|delay\w*|late|later)\b", text, re.I)):
+            return True
     if (re.search(r"\b(?:changes?|inherits?|handover|hand over)\b", text, re.I)
             and re.search(r"\b(?:last|prior|previous) (?:shift|team|crew)\b", text, re.I)):
         return True
@@ -216,6 +239,8 @@ def resolve_relative_shift(q: PlanningQuestion) -> PlanningQuestion:
 
 def needs_progress(text: str) -> bool:
     """A planned duration does not establish how much work remains."""
+    if re.search(r"\b(?:headroom|capacity|shortfalls?|trade|craft|labor|labour)\b", text, re.I):
+        return False
     return bool(re.search(r"\b(?:outage|shutdown|turnaround)\b", text, re.I)
                 and re.search(r"\b(?:left|remain(?:s|ing)?)\b", text, re.I)
                 and re.search(r"\b(?:time|days?|hours?|long)\b", text, re.I))

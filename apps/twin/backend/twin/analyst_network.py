@@ -117,6 +117,11 @@ def _link_subjects(text, key, tag):
     return subject, tag, neighbors, None
 
 
+FLOAT_OPTIONS = re.compile(
+    r"(?:which|what) (?:scheduled )?(?:tasks|activities) (?:may|could|can|might) slip "
+    r"without (?:moving|delaying|affecting) (?:the )?(?:planned )?handback[.?!]?", re.I)
+
+
 def path(e, out: Result, previous, tag):
     schedule = e.schedule
     network, ref = _issue(schedule)
@@ -147,7 +152,12 @@ def path(e, out: Result, previous, tag):
     plan = solve(network, schedule)
     step = schedule["shift_hours"]
     if not key:
-        selection = schedule_selection(text)
+        # A conditional start delay asks about positive network float.
+        # It says nothing about the likelihood of a delay.
+        flexible = FLOAT_OPTIONS.fullmatch(text)
+        selection = schedule_selection("non-critical" if flexible else text)
+        if flexible:
+            out.warn("Float applies to one later start at a time. Check each change against permits and staffing.")
         selected = _select(schedule, None, tag)
         if selection.critical is None and not tag:
             selected = [a for a in selected if plan[a["activity_id"]].float_shifts == 0]

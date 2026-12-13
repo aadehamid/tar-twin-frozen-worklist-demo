@@ -298,7 +298,8 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
             out.follow = ["Count work requests by area", "Count work requests by originator group"]
         else:
             out.warn("I cannot verify a destination from these records.")
-    elif re.search(r"\b(?:may|might|could) (?:slip|run late)\b", q.question, re.I):
+    elif (re.search(r"\b(?:may|might|could) (?:slip|run late)\b", q.question, re.I)
+          and not network.FLOAT_OPTIONS.fullmatch(q.question)):
         out.warn("The plan records scheduled slippage. It cannot forecast which tasks will slip.")
         out.follow = ["Which activities finish late?"]
     elif simple.needs_progress(q.question):
@@ -311,7 +312,9 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         out.warn("I can verify counts, totals, averages and rankings. This statistic is unavailable.")
     else:
         try:
-            local = propose_local(q, last, tag)
+            # A verified handover has its own two-shift evidence. The
+            # phrase "crew on nights" must not redirect it to a roster.
+            local = None if simple.handover_question(q.question) else propose_local(q, last, tag)
         except (InvalidRead, ValidationError):
             local = Plan(reads=[Read(source="unsupported")])
         hint = choice = simple._local_topic(q)
