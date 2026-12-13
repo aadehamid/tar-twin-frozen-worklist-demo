@@ -2227,3 +2227,191 @@ def test_an_estimate_cannot_answer_a_budget_approval_request(online):
             if turn == "":
                 assert "Finance" in answer["limit"] and "2025" not in answer["limit"]
     assert not calls
+
+
+def test_followup_pack_offsets_need_a_new_issue(online):
+    client, calls, _ = online
+    for when in ("two shifts from the cutoff", "a shift after the issue date", "in the future",
+                 "two shifts from now", "one shift past the cutoff", "after the cutoff"):
+        for turn in (None, ""):
+            withheld(ask(client, f"What could block this work pack {when}?", turn=turn, use_live_ai=True, **PACK))
+    assert not calls
+
+
+def test_followup_actual_spend_cannot_use_any_2028_estimate(online):
+    client, calls, _ = online
+    for text in ("What did we spend on the Original option?", "What did we spend on the winter option?",
+                 "How much have we spent on Keep review items?", "What did we pay for the selected plan?",
+                 "Actual expenditure on the hold option?", "What is the actual cost of the original option?"):
+        for turn in (None, ""):
+            withheld(ask(client, text, turn=turn, use_live_ai=True, **PACK))
+    assert not calls
+
+
+def test_followup_scope_choices_belong_to_the_event_and_the_trial(site):
+    event = ask(site, "What was the actual cost in 2025?")
+    for q in ("What is the cost of the original plan?", "How much does the original plan cost?"):
+        unclear = ask(site, q, turn=event["turn"])
+        withheld(unclear)
+        assert "2025" in unclear["limit"] and "2028" in unclear["limit"]
+    for q, cost in (("What changes if the budget drops to $19 million?", "$18,980,360"),
+                    ("What is the cost of the Original option?", "$21,965,120"),
+                    ("What is the cost of the Mandatory only option?", "$15,932,660")):
+        candidate = ask(site, q)
+        for ref in ("this option", "that plan", "this scenario"):
+            repeat = ask(site, f"What is the cost of {ref}?", turn=candidate["turn"])
+            assert cost in repeat["facts"][0]["text"] and repeat["tables"] == candidate["tables"]
+            selected = ask(site, "What is the cost of the selected option?", turn=repeat["turn"])
+            assert "$20,777,520" in selected["facts"][0]["text"]
+
+
+def test_followup_group_change_preserves_all_amounts_and_the_ranked_population(site):
+    ranked = ask(site, "Show the top 3 2025 overruns by cost")
+    for dimension in ("equipment", "asset", "tag", "cause", "class"):
+        grouped = ask(site, f"What about by {dimension}?", turn=ranked["turn"])
+        assert records(grouped) == {"ACT-2025-09", "ACT-2025-04", "ACT-2025-02"}
+        assert "$293,000" in grouped["facts"][0]["text"]
+        assert "$876,000 minus $583,000" in grouped["tables"][0]["basis"]
+    ten = ask(site, "Show the top 10 2025 overruns by cost")
+    regrouped = ask(site, "What about by cause?", turn=ten["turn"])
+    assert len(regrouped["tables"][0]["rows"]) == 10
+    first = ask(site, "What was the difference between planned and actual cost in 2025?")
+    for dimension in ("cause", "equipment", "type"):
+        first = ask(site, f"What about by {dimension}?", turn=first["turn"])
+        assert len(first["tables"]) == 3
+        assert all(amount in said(first) for amount in ("$1,822,500", "$2,346,700", "$524,200"))
+        assert all(set(t["records"]) == records(first) for t in first["tables"])
+
+
+def test_followup_count_jobs_at_an_extreme_is_not_an_amount(site):
+    high = ask(site, "How many 2025 jobs had the highest actual cost?")
+    assert records(high) == {"ACT-2025-02"} and high["tables"][-1]["rows"][0][-1] == "1"
+    assert "$412,000" in said(high)
+    same = ask(site, "What was their planned cost?", turn=high["turn"])
+    assert records(same) == records(high)
+    assert "$412,000" in said(ask(site, "What was the highest actual cost in 2025?"))
+
+
+def test_followup_whole_jobs_are_not_equipment_charges(site):
+    for question in ("How much of the cost was for equipment in 2025?", "What did equipment cost in 2025?",
+                     "How much did we spend on equipment in 2025?"):
+        withheld(ask(site, question))
+    assert "$2,346,700" in said(ask(site, "What was the 2025 actual cost by equipment?"))
+
+
+def test_followup_working_day_is_distinct_from_the_finish_after_a_qualifier(site):
+    worked = ask(site, "Which activities with late finishes on the critical path are on shift 26?")
+    assert records(worked) == {"ACT-5A-110"}
+    all_late = ask(site, "Which activities with late finishes are on shift 26?")
+    assert records(all_late) == {"ACT-5A-110", "ACT-5A-140", "ACT-5A-180", "ACT-5A-200"}
+    finished = ask(site, "Which critical activities have late finishes on shift 26?")
+    assert not finished['tables'] and 'No matching records' in said(finished)
+
+
+def test_followup_delay_commands_distinguish_subject_from_consequence(site):
+    first = ask(site, "What was the actual cost in 2025?")
+    for question in ("Delay the catalyst dump by 2 shifts, does it change handback?",
+                     "Delay the catalyst dump by 2 shifts, will it move handback?"):
+        trial = ask(site, question, turn=first["turn"])
+        direct = ask(site, question)
+        assert "58" in said(direct) and direct["facts"] == trial["facts"]
+    withheld(ask(site, "Delay it by 2 shifts, does it change handback?", turn=first["turn"]))
+
+
+def test_followup_permit_lookup_inherits_one_issued_activity(online):
+    client, calls, provider = online
+    provider["proposal"] = {"reads": [{"source": "candidate"}]}
+    direct = ask(client, "Which permits cover ACT-5A-100?")
+    assert records(direct) == {"LOTO-5A-ENV02", "PTW-5A-004"}
+    for starter in ("When does ACT-5A-100 start?", "What if ACT-5A-100 starts two shifts late?"):
+        first = ask(client, starter)
+        for q in ("Which permits cover that activity?", "Which permits cover it?", "Which permits cover this task?"):
+            follow = ask(client, q, turn=first["turn"], use_live_ai=True)
+            assert follow["tables"] == direct["tables"] and follow["facts"] == direct["facts"]
+            assert all("ACT-5A-100" not in str(payload).upper() for _, payload in calls)
+            withheld(ask(client, q))
+
+
+def test_followup_calendar_accepts_trailing_prepositions_and_gives_one_warning(online):
+    client, calls, provider = online
+    provider["proposal"] = {"reads": [{"source": "candidate"}]}
+    for q in ("What shifts does ACT-5A-210 work on?", "Which shifts is ACT-5A-210 working during?",
+              "What shifts does ACT-5A-210 work?"):
+        result = ask(client, q, use_live_ai=True)
+        assert "24, 26, 28" in result["tables"][0]["rows"][0]
+        assert result["limit"].lower().count("progress") == 1
+    assert "exact working shifts" in json.loads(calls[1][1])["tools"]["timing"]
+
+
+def test_followup_counted_crew_corrections_are_not_setup_or_roster_queries(site):
+    first = ask(site, "What if we lose a crew tonight?")
+    for question in ("Two crews for the scaffold setups", "Two scaffold setup crews on both rotations",
+                     "Two scaffold groups of three crews", "2 crews for scaffold setups on shift 25"):
+        withheld(ask(site, question, turn=first["turn"]))
+
+
+def test_followup_named_scope_repairs_are_not_cuts_relative_to_original(site):
+    for name in ("Original", "Mandatory only", "Leave space open", "Refill to budget", "Keep review items"):
+        first = ask(site, f"What is the cost of the {name} option?")
+        for text, turn in ((f"Which temporary repairs does {name} omit?", ""),
+                           (f"How many repairs are omitted by the {name} option?", ""),
+                           ("Which repairs does that option omit?", first["turn"])):
+            answer = ask(site, text, turn=turn)
+            assert name in answer["facts"][0]["text"]
+            if name == "Keep review items":
+                assert "TR-510-" not in said(answer) and "0" in answer["facts"][0]["text"]
+            else:
+                assert records(answer) == {"TR-510-03"} and "WR-5A-0016" in said(answer)
+    for turn in (None, ""):
+        withheld(ask(site, "Which temporary repairs does the winter option omit?", turn=turn))
+    withheld(ask(site, "Which temporary repairs does Keep review items omit?", turn=None))
+
+
+def test_followup_short_option_references_never_change_the_reference_list(site):
+    for q, cost in (("What changes if the budget drops to $19 million?", "$18,980,360"),
+                    ("What is the cost of the Original option?", "$21,965,120")):
+        first = ask(site, q)
+        for text in ("What does it cost?", "What is its cost?", "How much would it cost?", "Is it over budget?"):
+            answer = ask(site, text, turn=first["turn"])
+            assert cost in answer["facts"][0]["text"] and answer["tables"] == first["tables"], text
+        repairs = ask(site, "Which repairs are missing from it?", turn=first["turn"])
+        assert records(repairs) == {"TR-510-03"}
+        answer = ask(site, "What is the cost of that option?", turn=repairs["turn"])
+        assert cost in answer["facts"][0]["text"]
+    options = ask(site, "Compare the scope options")
+    withheld(ask(site, "What does it cost?", turn=options["turn"]))
+
+
+def test_followup_cost_of_a_fixed_removal_replays_the_request(site):
+    result = ask(site, "What if we drop WR-5A-0171?")
+    assert "Repriced scope" == result["tables"][0]["title"]
+    repeated = ask(site, "How much does this option cost?", turn=result["turn"])
+    assert repeated["facts"] == result["facts"] and repeated["tables"] == result["tables"]
+
+
+def test_followup_assigned_permits_and_working_shifts_have_the_same_issued_subject(site):
+    first = ask(site, "When does ACT-5A-100 start?")
+    dates = ask(site, "Which shifts is it working on?", turn=first["turn"])
+    assert dates["tables"] == first["tables"]
+    for q in ("Which permits are assigned to this task?", "Which permits cover that activity?",
+              "Which permits does it need?", "What permits are linked to that same activity?"):
+        reply = ask(site, q, turn=first["turn"])
+        assert records(reply) == {"LOTO-5A-ENV02", "PTW-5A-004"}, q
+        withheld(ask(site, q))
+
+
+def test_followup_count_extreme_preserves_ties_and_filters():
+    from twin.analyst_query import Dataset, Read, Result, query
+
+    # A test fixture exercises ties even when the selected issue has a unique high.
+    rows = [dict(id=str(i), actual_cost=cost, kind=kind)
+            for i, (cost, kind) in enumerate([(9, "B"), (8, "A"), (7, "A"), (8, "A")])]
+    data = Dataset("Jobs", "Fixture", rows, ["id"], "Fixture", {"actual_cost"})
+    read = Read(source="history", op="max", measure="actual_cost", where=["kind=A"])
+    read.count_extreme()
+    answer = Result()
+    assert [r["id"] for r in query(answer, read, data)] == ["1", "3"]
+    assert answer.tables[0]["rows"][0][-1] == "2"
+    follow = Read(source="history", op="sum", measure="actual_cost")
+    follow.follow(read)
+    assert [r["id"] for r in query(Result(), follow, data)] == ["1", "3"]

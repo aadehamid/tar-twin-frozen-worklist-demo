@@ -29,6 +29,7 @@ class Ranking:
     measure: str
     descending: bool
     limit: int
+    include_ties: bool = False
 
 
 class Read(BaseModel):
@@ -53,6 +54,13 @@ class Read(BaseModel):
     # question's subject independently of the order the join executes.
     _supports_previous: bool = PrivateAttr(False)
     _single_record: bool = PrivateAttr(False)
+
+    def count_extreme(self):
+        """Retain the extremum as a filter so subsequent reads also include all ties."""
+        if len(self._within) >= 5 or not self.measure:
+            raise InvalidRead
+        self._within += (Ranking(tuple(self.where), self.measure, self.op == "max", 1, include_ties=True),)
+        self.measure, self.op = "", "count"
 
     def follow(self, prior: Read):
         self._within = prior._within
@@ -222,9 +230,16 @@ def _stat(rows, read: Read):
 def _ranked_selection(data, selected, steps, context):
     for rank in steps:
         ranked = _ordered(matching_rows(data, rank.where, selected), rank.measure, rank.descending)
+        order = "highest" if rank.descending else "lowest"
+        if rank.include_ties and ranked:
+            amount = ranked[0][rank.measure]
+            if amount is None:
+                raise InvalidRead
+            selected = [row for row in ranked if row[rank.measure] == amount]
+            context.append(f"{order} {name(rank.measure).lower()} {show(amount, rank.measure)}")
+            continue
         included = {row["id"] for row in ranked[:rank.limit]}
         selected = [row for row in selected if row["id"] in included]
-        order = "highest" if rank.descending else "lowest"
         context.append(f"within the {rank.limit} {order} by {name(rank.measure)}" if rank.measure
                        else f"within the first {rank.limit} by record ID")
     return selected

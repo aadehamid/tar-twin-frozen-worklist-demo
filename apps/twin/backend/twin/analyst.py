@@ -72,14 +72,25 @@ class Threads:
 
 def _plan(q, last, local, choice, cfg, tag):
     # Schema and field names only. Do not transmit result rows, prior text, access tokens or identity.
+    def candidate(read):
+        if read.source in TOOLS:
+            return dict(source=read.source)
+        description = read.model_dump()
+        # The server binds a prior activity locally. Never send the earlier
+        # record ID as part of a new question or its candidate.
+        activity = last.activity()
+        if activity and activity not in q.question.upper():
+            description["where"] = [f.replace(activity, "prior activity").replace(activity.lower(), "prior activity")
+                                    for f in read.where]
+        return description
+
     request = {
         "question": q.question, "view": q.panel, "tables": FIELDS, "tools": TOOLS,
         "intent": "analysis" if local else choice,
         "prior": [{"source": r.source, "op": r.op, "measure": r.measure, "by": r.by}
                   for r in last.plan.reads] if last.plan else last.topic,
         "leading_group": last.focus,
-        "candidate": {"reads": [dict(source=r.source) if r.source in TOOLS else r.model_dump()
-                                 for r in local.reads]} if local else None,
+        "candidate": {"reads": [candidate(r) for r in local.reads]} if local else None,
     }
     if SELECTED_TAG.search(q.question.lower()):
         request["selected_tag"] = q.tag
@@ -100,9 +111,7 @@ def _plan(q, last, local, choice, cfg, tag):
 
 def _tool(e, out, key, tag, shift, last):
     previous_tool = last.plan.reads[0].source if last.plan and len(last.plan.reads) == 1 else None
-    issued_activity = previous_tool == "timing" and set(last.assumptions) == {"activity"}
-    same_activity = key in {"delay", "roster", "path"} and (
-        issued_activity or previous_tool in {"delay", "roster", "path", "activities"})
+    same_activity = key in {"delay", "roster", "path"} and last.activity()
     prev = last.assumptions if same_activity or previous_tool == key else {}
     if key == "unsupported" and re.search(r"\bpermits?\b", e.q.question, re.I):
         if re.search(r"\b(?:jobs?|work requests?|wr-5a-\d+)\b", e.q.question, re.I):
@@ -120,8 +129,10 @@ def _tool(e, out, key, tag, shift, last):
                       "What are the total shortfall hours for trades over capacity?"]
     elif key == "unsupported":
         out.warn("I could not verify this from the issued records. Name a measure, job, area or scenario.")
+    elif key == "compare":
+        trials.compare(e, out, last.assumptions if previous_tool in {"compare", "reprice"} else {}, bool(last.plan))
     elif key == "timing":
-        network.timing(e, out, shift, last.assumptions, tag)
+        network.timing(e, out, shift, last.assumptions if last.activity() else {}, tag)
     elif key == "asset":
         briefs.asset(e, out, tag or e.q.tag)
     elif key in {"roster", "path"}:
@@ -147,7 +158,7 @@ def _tool(e, out, key, tag, shift, last):
             if fact["key"] in section.required:
                 out.fact(fact["text"], fact["source"], **{k: fact[k] for k in ("document", "sheet", "pages") if k in fact})
     else:
-        {"compare": trials.compare, "reprice": trials.reprice, "decisions": briefs.decisions,
+        {"reprice": trials.reprice, "decisions": briefs.decisions,
          "omissions": briefs.omissions, "resources": network.resources, "safety_review": briefs.handback,
          "history_limit": briefs.history_limit,
          "freeze": briefs.freeze, "discovery": briefs.discovery}[key](e, out)
@@ -187,6 +198,10 @@ def _run(e, plan, last, tag, shift):
                     out.focus = focus
                 if read.source == "activities" and len(selected) == 1:
                     out.assumptions = {"activity": selected[0]["activity"]}
+                if read.source == "permits" and selected:
+                    for clause in read.where:
+                        if match := re.fullmatch(r"activity=(ACT-5A-\d+)", clause, re.I):
+                            out.assumptions = {"activity": match[1].upper()}
         except EvidenceUnavailable as exc:
             selected = []
             out.warn(str(exc))
@@ -323,9 +338,15 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         out.warn("The 2025 job records give estimates and actuals. They cannot establish which amounts were approved.")
     elif (historical or simple.PRIOR_EVENT.search(q.question)) and history.asks_labor_cost(q.question):
         out.warn("The 2025 records give labor hours and whole-job cost. There is no separate charge for labor.")
+    elif (historical or simple.PRIOR_EVENT.search(q.question)) and history.asks_equipment_cost(q.question):
+        out.warn("The 2025 records show whole-job costs by equipment tag. They do not separate equipment charges.")
+        out.follow = ["What was the 2025 actual cost by equipment?"]
     elif history.unclear_event(q.question, previous):
         out.warn("Which event do you mean? Choose the 2025 job records or the 2028 work list.")
         out.follow = ["What was the planned cost in 2025?", "What is the total estimated cost of all jobs?"]
+    elif not (historical or simple.PRIOR_EVENT.search(q.question)) and simple.actual_spend(q.question):
+        out.warn("The 2028 plan gives estimates only. It has no record of actual spending.")
+        out.follow = ["Compare the scope options", "What was the actual cost in 2025?"]
     elif simple.historical_elapsed_time(q.question, following=historical):
         out.warn("The 2025 records compare labor hours and cost. They cannot establish elapsed time, lateness or savings.")
     elif not historical and simple.unnamed_hour_gap(q.question, delivery=prior_source == "supplier") and not (

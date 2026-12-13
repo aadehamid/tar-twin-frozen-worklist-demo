@@ -11,7 +11,7 @@ from twin.analyst_query import ADDITIVE, MAX_CONDITIONS, InvalidRead, Plan, Read
 from twin.analyst_scenarios import EVENT_DURATION, TRADE, changes_finish, normalized
 from twin.analyst_sources import FIELDS
 from twin.planning_answers import PRIOR_EVENT, opening_lesson
-from twin.planning_subject import PAST_JOB, scope_cost_case
+from twin.planning_subject import PAST_JOB, prior_price, scope_cost_case, scope_repair_case, targeted_repairs
 from twin.planning_quantities import DELAY_VERB, OPERATORS, bounds
 from twin.unit5a_cpm import rotation
 from twin.analyst_selection import (
@@ -21,7 +21,7 @@ from twin.analyst_selection import (
 
 TOOLS = {
     "asset": "one equipment brief across plant, work, schedule, supplies and prior actuals",
-    "timing": "issued shift dates, outage length, daily and total outage margin and finish after a delay",
+    "timing": "issued start, finish and exact working shifts of a named ACT-5A activity, shift dates, outage length, margins and finish after delay",
     "resources": "equipment sharing a crane or scheduled activities with no crew assignment",
     "omissions": "mandatory requests and open repairs omitted in the selected cuts",
     "history_limit": "missing evidence for recurring failures or rework across earlier events",
@@ -76,6 +76,14 @@ class Context:
     topic: str = ""
     declined_trial: bool = False
 
+    def activity(self):
+        """Carry one issued subject across schedule readers without copying the trial."""
+        if not self.plan or len(self.plan.reads) != 1:
+            return None
+        if self.plan.subject.source not in {"timing", "delay", "roster", "path", "activities", "permits"}:
+            return None
+        return self.assumptions.get("activity")
+
     def missing_trial(self, question):
         """Keep a partial correction from selecting an unrelated briefing."""
         if not self.declined_trial:
@@ -88,12 +96,16 @@ class Context:
             return False
         if re.search(r"^(?:(?:sorry|actually|please)[, ]+)*(?:i mean(?:t)?|(?:make|change|set) (?:it|that))\b", text):
             return True
-        if re.search(r"\b(?:setups?|groups?|work ?list|work packs?|jobs?|permits?|hours? (?:by|per)|"
-                     r"how many|how much|which|who|when|where|why|what (?:is|are|does|can|could)|"
+        if re.search(r"\b(?:how many|how much|which|who|when|where|why|what (?:is|are|does|can|could)|"
                      r"count|show|list|compare|rank|summari[sz]e|explain)\b", text):
             return False
-        return bool(re.search(r"\b(?:crews?|people|persons?|shifts?|days?|hours?|rotations?|nights?|"
-                              r"rigging|specialists?|technicians?)\b", text)
+        # A group can qualify a crew count ("two scaffold setup crews")
+        # or be a new subject in its own right ("scaffold setups").
+        if re.search(r"\b(?:crews?|people|persons?|specialists?|technicians?)\b", text):
+            return True
+        if re.search(r"\b(?:setups?|groups?|work ?list|work packs?|jobs?|permits?|hours? (?:by|per))\b", text):
+            return False
+        return bool(re.search(r"\b(?:shifts?|days?|hours?|rotations?|nights?|rigging)\b", text)
                     or any(re.search(rf"\b(?:{pattern})\b", text) for pattern in TRADE.values())
                     or re.fullmatch(r"(?:\w+ )?(?:about |just |only )?\d+[.?!]*", text))
 
@@ -191,6 +203,8 @@ def _special(text, last):
         return None
     if re.search(r"\b(?:tasks?|activit(?:y|ies)) (?:are |is )?assigned\b", text):
         return None
+    if _PERMIT.search(text) and _ACTIVITY.search(text):
+        return None
     if re.search(r"\b(?:day|night)[ -](?:crews?|roster|assignments?)\b", text):
         return "roster"
     if re.search(r"\b(?:crew roster|roster|crew assignments?|assigned|crews? (?:covers?|(?:(?:are|is) )?(?:work(?:ing)?|on))|who (?:works?|is (?:working|on)))\b", text
@@ -245,10 +259,10 @@ _RANK = re.compile(r"\b(?:top|bottom|first|largest|biggest|highest|lowest) (\d+)
 
 
 _DIMENSIONS = {
-    "area": r"areas?|zones?", "trade": r"trades?|crafts?", "kind": r"types?|class(?:es)?|kinds?",
-    "match": r"tag status|match(?: status)?", "tag": r"equipment|tags?|assets?",
+    "area": r"areas?|zones?", "trade": r"trades?|crafts?",
+    "match": r"tag status|match(?: status)?", **history.DIMENSIONS,
     "group": r"(?:source|originator) groups?|disciplines?", "driver": r"drivers?",
-    "status": r"status(?:es)?", "cause": r"causes?", "risk": r"(?:rbi )?risk(?: tiers?| ratings?)?",
+    "status": r"status(?:es)?", "risk": r"(?:rbi )?risk(?: tiers?| ratings?)?",
     "downtime": r"downtime|shutdown", "mandatory": r"mandatory", "critical": r"criticality",
 }
 _DIMENSION = re.compile(r"(?:primary )?(?:" + "|".join(
@@ -901,19 +915,14 @@ def _history_plan(q, text, last, tag):
     history.require_selection(_RANK.sub(" ", text), tag)
     qualifiers, measures = history.quantities(text, last.plan if prior else None)
     filters, previous, by = _selection(q, qualifiers, "history", tag, last, history_prior=prior)
-    regroup = by and previous and history.regroup(text)
-    if regroup:
-        # Reuse the measured quantity when changing only the grouping.
-        # A ranked cost overrun is a variance, not the whole job cost.
-        measures = [previous.measure]
+    if by and previous and history.regroup(text):
+        return history.regroup_history(last.plan, by)
     if overrun := history.overrun_filter(text, measures[0]):
         if overrun not in filters:
             filters.append(overrun)
     reads = []
     for measure in measures:
         spec = _aggregation(text, "history", previous, by, history_field=measure)
-        if regroup and previous.op != "list":
-            spec["op"] = previous.op
         if len(measures) > 1 and spec["op"] not in {"sum", "avg"}:
             if spec["op"] != "list" or _RANK.search(text) or re.search(r"\b(?:jobs|which|list)\b", text):
                 raise InvalidRead
@@ -926,6 +935,10 @@ def _history_plan(q, text, last, tag):
                     previous._within or previous._explicit_rank):
                 raise InvalidRead
             read.follow(previous)
+        if history.counts_records(text) and history.extreme(text, bool(_RANK.search(text))):
+            if by or len(measures) != 1 or read.op not in {"min", "max"}:
+                raise InvalidRead
+            read.count_extreme()
         reads.append(read)
     return Plan(reads=reads)
 
@@ -981,8 +994,21 @@ def propose_local(q, last: Context, tag: str | None):
                 raise InvalidRead
             combined.extend(plan.reads)
         return Plan(reads=combined)
-    if scope_cost_case(text):
+    prior_scope = last.plan and last.plan.subject.source in {"compare", "reprice"}
+    if scope_cost_case(q.question) or scope_repair_case(q.question) or prior_scope and prior_price(q.question):
         return _one("compare")
+    if targeted_repairs(text):
+        raise InvalidRead
+    if _PERMIT.search(text):
+        # Resolve the noun before parsing its filters. Never turn an
+        # unbound singular reference into the whole permit register.
+        ref = re.compile(r"\b(?:(?:this|that|the same) (?:same )?(?:activity|task|job)|it|its)\b")
+        if ref.search(text):
+            key = last.activity()
+            if not key or re.search(r"\b(?:act-5a-\d+|wr-5a-\d+|activities|tasks|jobs)\b", text):
+                raise InvalidRead
+            text = ref.sub(key.lower(), text)
+        text = re.sub(r"\bassigned to (?=(?:(?:activity|task) )?act-5a-\d+\b)", "linked to ", text)
     if prior := _prior_event(q, text, last, tag):
         return prior
     # The map's capacity question refers to event trade budgets. This

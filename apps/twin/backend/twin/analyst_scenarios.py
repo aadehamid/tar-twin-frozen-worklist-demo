@@ -1,6 +1,7 @@
 """Reversible comparisons using explicit assumptions, issued calendars and existing cost rules."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
 import re
@@ -12,7 +13,7 @@ from twin.analyst_selection import separate_selection
 from twin.analyst_sources import Evidence, SCOPE_NOTE
 from twin.clusters import prepare_cut_line
 from twin.planning_answers import DELIVERY_DATE
-from twin.planning_subject import OPTIONS, budget_statement, scope_cost_case
+from twin.planning_subject import OPTIONS, budget_statement, implicit_budget, prior_price, scope_cost_case, scope_repair_case
 from twin.planning_quantities import DURATION
 from twin.observable import EvidenceUnavailable, _parse_aware_utc
 
@@ -83,12 +84,54 @@ def _scope_warning(e, out):
         out.warn("The frozen list stays unchanged.")
 
 
-def compare(e: Evidence, out: Result):
+def _omitted_repairs(e, out, label, outside, removed):
+    """Show every uncovered repair. Cutting a job is a separate change against Original."""
+    rows = []
+    source = _scope_source(e)
+    missing = [r for r in e.comparison["repairs"] if r["repair_id"] in outside]
+    if len(missing) != len(outside):
+        raise EvidenceUnavailable("Check the repair register against the scope issue.")
+    noun = "repair" if len(missing) == 1 else "repairs"
+    out.fact(f"“{label}” omits work to close {len(missing)} open temporary {noun}.", source)
+    if removed:
+        mandatory = sum(1 for r in e.active if r["mandatory"] and r["request_id"] in removed)
+        out.fact(f"Compared with Original, this option removes {len(removed)} requests. "
+                 f"{mandatory} are mandatory.", source)
+    for r in missing:
+        key, request = r["repair_id"], r["request_id"]
+        why = "Removed from Original" if request in removed else "Already outside Original"
+        rows.append([key, request, why])
+        out.fact(f"{key} needs {request}. {why}.", key, document=r["source_document"], pages=[r["page"]])
+    if rows:
+        out.table("Omitted repairs", ["Open repair", "Closing request", "Scope change"], rows, source,
+                  f"Open repairs whose closing requests fall outside “{label}”.", outside)
+    _scope_warning(e, out)
+
+
+def compare(e: Evidence, out: Result, previous, following):
     e.has_scope()
     doc = e.comparison
-    if requested := scope_cost_case(e.q.question):
+    repairs = scope_repair_case(e.q.question)
+    requested = repairs or scope_cost_case(e.q.question)
+    if not requested and prior_price(e.q.question):
+        requested = "that"
+    if requested:
+        if requested in {"this", "that"} or implicit_budget(e.q.question):
+            if trial := previous.get("scope_trial"):
+                reprice(e, out, trial, repairs_only=bool(repairs))
+                return
+            if previous.get("scope_option"):
+                requested = previous["scope_option"]
+            elif requested == "that" or requested == "this" and following:
+                raise EvidenceUnavailable("Name the scope option or restate the trial budget.")
+            else:
+                requested = "selected"
         key = e.q.scenario if requested == "selected" else requested
         case = doc["cases"][key]
+        out.assumptions = {"scope_option": key}
+        if repairs:
+            _omitted_repairs(e, out, OPTIONS[key], case["outside_repairs"], case["removed_ids"])
+            return
         source = _scope_source(e)
         out.fact(budget_statement(key, doc), source)
         for repair in doc["repairs"]:
@@ -154,11 +197,17 @@ def _budget(text):
     return int(proposed)
 
 
-def reprice(e: Evidence, out: Result):
+@dataclass(frozen=True)
+class ScopeTrial:
+    budget: int
+    removed: tuple[str, ...]
+
+
+def reprice(e: Evidence, out: Result, trial: ScopeTrial | None = None, *, repairs_only=False):
     e.has_scope()
     doc = e.comparison
     question = normalized(e.q.question)
-    ids = sorted(set(re.findall(r"\bWR-5A-\d+\b", e.q.question.upper())))
+    ids = trial.removed if trial else tuple(sorted(set(re.findall(r"\bWR-5A-\d+\b", e.q.question.upper()))))
     original = doc["cases"]["original"]
     active = {i["request_id"]: i for i in e.active}
     budget = doc["budget_usd"]
@@ -171,11 +220,11 @@ def reprice(e: Evidence, out: Result):
             raise EvidenceUnavailable("Keep mandatory work in scope. Check " + ", ".join(mandatory) + " with the board.")
         if any(k not in original["included_ids"] for k in ids):
             raise EvidenceUnavailable("At least one named job is already outside the original option. Check the selection.")
-        if re.search(r"\$|million", question):
+        if not trial and re.search(r"\$|million", question):
             raise EvidenceUnavailable("Test the new budget and the fixed job removal separately.")
         # Each ID must be an explicit object of the removal. A request to
         # retain one job and remove another must never remove both.
-        if not re.fullmatch(
+        if not trial and not re.fullmatch(
                 r"(?:(?:what(?: happens)? if|if|suppose|assume|compare|test|simulate) )?(?:(?:we|i) )?"
                 r"(?:defer|drop|cut|remove|exclude) (?:the )?(?:jobs? |(?:work )?requests? )?wr-5a-\d+"
                 r"(?:(?:,? and |, )wr-5a-\d+)*(?: alone| only| together| without refilling)?[?.!]*", question):
@@ -183,10 +232,17 @@ def reprice(e: Evidence, out: Result):
         keep = set(original["included_ids"]) - set(ids)
         basis = f"Remove {', '.join(ids)} from the original option without refilling."
     else:
-        budget = _budget(question)
+        budget = trial.budget if trial else _budget(question)
         basis = f"Re-rank all active requests at {_price(budget)}. Mandatory work stays in."
     evaluate = prepare_cut_line(scope_items=e.active, clusters_payload=e.groups, budget_usd=budget)
     case = evaluate(keep, set(active) - keep if keep is not None else set(), compact=True)
+    out.assumptions = {"scope_trial": ScopeTrial(budget, ids)}
+    if repairs_only:
+        outside = [r["repair_id"] for r in doc["repairs"] if not r["closed"] and r["request_id"] not in case["above_ids"]]
+        removed = set(original["included_ids"]) - set(case["above_ids"])
+        label = f"Remove {', '.join(ids)}" if ids else f"{_price(budget)} trial"
+        _omitted_repairs(e, out, label, outside, removed)
+        return
     source = _scope_source(e)
     floor = doc["cases"]["mandatory"]["cost_usd"]
     if budget < floor:
@@ -195,6 +251,9 @@ def reprice(e: Evidence, out: Result):
     else:
         out.fact(f"{basis} {case['above_count']} jobs cost an estimated {_price(case['above_cost_usd'])} "
                  f"and require {case['above_total_hours']:,} h.", source)
+        margin = budget - case["above_cost_usd"]
+        relation = "on" if not margin else f"{_price(abs(margin))} {'under' if margin > 0 else 'over'}"
+        out.fact(f"The estimate is {relation} the {_price(budget)} budget.", source)
     rows = [[n, f"{original[a]:,}", f"{case[b]:,}", f"{case[b] - original[a]:+,}"]
             for n, a, b in [("Jobs", "count", "above_count"), ("Hours", "hours", "above_total_hours"),
                             ("Shared hours", "shared_hours", "shared_setup_hours_clustered"),

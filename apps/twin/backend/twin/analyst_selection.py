@@ -151,7 +151,12 @@ def finish_comparison(text):
             return match[0]
         return "slipped"
 
-    text = re.sub(rf"{late}(?=,? +{predicate}\b)", description, text)
+    # An intervening area, trade or path can qualify the tasks. Keep the
+    # qualifier for the filter. A relative clause still owns its date.
+    qualifier = (r"(?:(?:in|on|at|for|within|outside|from|with|using) (?:the )?"
+                 r"(?!(?:this )?(?:shift|day|night)\b)(?:(?:non[- ]?)?critical path|"
+                 r"(?:area |zone )?510-[a-z]|[a-z]{1,2}-\d{4}[a-z]?|[\w-]+ (?:crews?|work|tasks?)))")
+    text = re.sub(rf"{late}(?=(?:,? +{qualifier})*,? +{predicate}\b)", description, text)
     if re.search(rf"\b(?:{start} {outcome}|late[ -]{start})\b", text):
         raise InvalidRead
     point = _shift_anchor(text)

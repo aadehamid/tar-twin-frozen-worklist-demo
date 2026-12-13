@@ -28,7 +28,7 @@ def _activity(text, prior):
     if len(ids) > 1:
         raise EvidenceUnavailable("Choose one scheduled activity to trace.")
     follow = re.search(r"\b(its|it (?:slip|start|finish|move|run|get|is delayed)|(?:delay|push|move|for|to|on) it\b|it depends?\b|"
-                       r"that (?:job|task|activity)|same (?:one|job|task|activity))", text.lower())
+                       r"(?:that|this) (?:job|task|activity)|same (?:one|job|task|activity))", text.lower())
     return next(iter(ids), prior.get("activity") if follow else None)
 
 
@@ -131,10 +131,12 @@ def _link_subjects(text, key, tag):
     return subject, tag, neighbors, None
 
 
+_DATE_SUBJECT = r"(?:(?:the )?(?:(?:task|activity|job) )?act-5a-\d+|it|(?:this|that|the same) (?:activity|task|job))"
 SCHEDULED_ACTIVITY = re.compile(
-    r"(?:(?:when|(?:on )?(?:which|what) shifts?) (?:does|will|is) (?:the )?(?:(?:task|activity|job) )?"
-    r"(act-5a-\d+) (?:scheduled|(?:scheduled to )?(?:start|finish|end|begin|work|working))|"
-    r"(?:what|which) are the (?:working |scheduled )?shifts for (act-5a-\d+))[.?!]*", re.I)
+    rf"(?:(?:when|(?:on )?(?:which|what) shifts?) (?:does|will|is) ({_DATE_SUBJECT}) "
+    r"(?:scheduled(?: (?:on|for|during))?|(?:scheduled to )?"
+    r"(?:start|finish|end|begin|work(?:ing)?|run(?:ning)?)(?: (?:on|during|in))?)|"
+    rf"(?:what|which) are the (?:working |scheduled )?shifts for ({_DATE_SUBJECT}))[.?!]*", re.I)
 
 
 FLOAT_OPTIONS = re.compile(
@@ -261,7 +263,7 @@ def roster(e, out: Result, previous, tag):
         raise EvidenceUnavailable("The roster gives working shifts. Ask when a specific task starts or finishes.")
     number, requested = _shift_selector(text, allow_rotation=bool(key or tag))
     if (not key and not tag and number is None
-            and re.search(r"\b(?:that (?:job|task|activity)|(?:for|to|on) it)\b", text)):
+            and re.search(r"\b(?:(?:that|this|same) (?:job|task|activity)|(?:for|to|on) it)\b", text)):
         raise EvidenceUnavailable("Name the activity for that crew assignment.")
     if number is None and ("this shift" in text or not key and not tag):
         number = e.q.shift
@@ -297,7 +299,8 @@ def roster(e, out: Result, previous, tag):
     if not rows:
         out.fact(f"{label} · no crew scheduled for {key or tag or 'this selection'}.", ref)
     else:
-        out.fact(f"{label} · {len(rows)} planned crew assignments. {network['crew_basis']}", ref)
+        noun = "assignment" if len(rows) == 1 else "assignments"
+        out.fact(f"{label} · {len(rows)} planned crew {noun}. {network['crew_basis']}", ref)
         out.table("Planned coverage", ["Activity", "Crew", "Rotation", "Trade", "People"], rows, ref,
                   "An assignment counts only on a working shift. Day and night crews rotate separately.",
                   [r[1] for r in rows])
@@ -503,7 +506,12 @@ def timing(e, out, shift, previous, tag):
     text = e.q.question.lower()
     ref = schedule["baseline_id"]
     if dated := SCHEDULED_ACTIVITY.fullmatch(text):
-        key = (dated[1] or dated[2]).upper()
+        named = re.search(r"\bact-5a-\d+\b", dated[1] or dated[2])
+        if not named and previous.get("delay_hours"):
+            raise EvidenceUnavailable("Ask for the trial finish or give the activity ID for its issued dates.")
+        key = named[0].upper() if named else previous.get("activity")
+        if not key:
+            raise EvidenceUnavailable("Name one scheduled activity for its issued dates.")
         task, = _select(schedule, key, tag)
         shifts = task["scheduled_shifts"]
         first, last = task["current_start_shift"], task["current_finish_shift"]
@@ -520,7 +528,6 @@ def timing(e, out, shift, previous, tag):
                     at(first - 1), at(last), ", ".join(map(str, shifts))]], ref,
                   "Only listed shifts count as working time.", [key])
         out.assumptions = {"activity": key}
-        out.warn("These are issued dates. Actual progress is unavailable.")
     elif TRIAL_FINISH.search(text):
         key = previous.get("activity")
         hours = previous.get("delay_hours")

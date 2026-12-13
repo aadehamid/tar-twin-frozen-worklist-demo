@@ -15,7 +15,9 @@ from twin.matcher import (
     store_validated_ai_cache,
 )
 from twin.planning_evidence import Brief, PlanningQuestion
-from twin.planning_subject import CURRENT_RECORD, implicit_budget, scope_cost_case, unresolved_cost
+from twin.planning_subject import (
+    CURRENT_RECORD, actual_spend, implicit_budget, scope_cost_case, targeted_repairs, unresolved_cost,
+)
 from twin.planning_quantities import SHIFT_POINT, quantity_starts
 from twin.synthetic_input import require_synthetic_input
 from twin.unit5a_cpm import rotation
@@ -149,9 +151,11 @@ def _requests_time(text: str) -> bool:
     # question has no quantity field. A supplier trial has one.
     if (re.search(r"\b(?:PACKS?|HUDDLE|BRIEF)\b", text)
             and re.search(r"\b(?:BLOCK\w*|HOLD UP|READY|READINESS)\b", text)
-            and not re.search(r"\b(?:ARRIV\w*|START\w*)\b", text)
-            and re.search(r"\b(?:SECONDS?|SECS?|MINUTES?|MINS?|HOURS?|HRS?|DAYS?|WEEKS?|MONTHS?|"
-                          r"SOON|NEAR FUTURE)\b|(?<![$\w])\d+(?:H(?:RS?)?|M(?:INS?)?)\b", text)):
+            and not re.search(r"\b(?:IF|SUPPOSE|ASSUME)\b.*\b(?:ARRIV\w*|START\w*)\b", text)
+            and (re.search(rf"(?<![\w./]){_DURATION}", text)
+                 or re.search(r"\b(?:SECONDS?|SECS?|MINUTES?|MINS?|HOURS?|HRS?|DAYS?|WEEKS?|MONTHS?|"
+                              r"SHIFTS|ROTATIONS?|SOON|FUTURE|LATER|EARLIER|(?:AFTER|BEFORE|SINCE|PAST|BEYOND) "
+                              r"(?:THE )?(?:CUT[ -]?OFF|ISSUE|SHIFT))\b|(?<![$\w])\d+(?:H(?:RS?)?|M(?:INS?)?)\b", text))):
         return True
     # An explicit start or supplier arrival can supply a trial offset.
     for offset in _FROM_NOW.finditer(text):
@@ -487,7 +491,8 @@ def _outside_selection(q: PlanningQuestion, at: str, references: set[str], equip
     allowed = {q.shift + 1} if handover_question(text) else {q.shift}
     scenarios = {"REFILL": "refill", "MANDATORY ONLY": "mandatory", "LEAVE SPACE OPEN": "hold",
                  "KEEP REVIEW ITEMS": "protect"}
-    return (unresolved_cost(text) or outside_date(text, q.as_of_month, at) or unclear_shift(text) or unsupported_handover(q, at)
+    return (unresolved_cost(text) or actual_spend(text) or outside_date(text, q.as_of_month, at)
+            or unclear_shift(text) or unsupported_handover(q, at)
             or unbound_rotation(text) or resolve_relative_shift(q) != q
             or any(re.search(rf"\b{name}\b", text) and q.scenario != scenario for name, scenario in scenarios.items())
             or bool(references & equipment) or any(key.startswith("WR-") for key in references)
@@ -581,7 +586,7 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
     # route from substituting a topical summary for a different request.
     other_history = PRIOR_EVENT.search(question) and not opening_lesson(question)
     requested = scope_cost_case(question)
-    if (requested not in (None, "selected", q.scenario)
+    if (requested not in (None, "selected", "this", q.scenario) or targeted_repairs(question)
             or other_history or historical_budget(question) or budget_approval(question)
             or historical_elapsed_time(question) or needs_progress(question)
             or asks_for_forecast(question) or unnamed_hour_gap(question)

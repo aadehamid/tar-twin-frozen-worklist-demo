@@ -42,6 +42,7 @@ _ROW_WORDS = _TERMS | frozenset("""
     all any total average mean avg top highest biggest largest lowest most
     group grouped split each by tag tags equipment asset assets class classes
     kind kinds type types cause causes please during us number same this among
+    per across every break down primary
 """.split())
 
 
@@ -53,9 +54,32 @@ def single_reference(text: str) -> bool:
         text, re.I))
 
 
+DIMENSIONS = {"kind": r"types?|class(?:es)?|kinds?", "tag": r"equipment|tags?|assets?", "cause": r"causes?"}
+_GROUP = re.compile(
+    r"(?:and )?(?:(?:what|how) about )?(?:(?:group(?:ed)?|split|break (?:it|that) down) )?"
+    r"(?:by|per|across|each|every) (?:primary )?(?:" + "|".join(DIMENSIONS.values()) + r")"
+    r"(?: instead)?(?: please)?[?.!]*", re.I)
+
+
 def regroup(text: str) -> bool:
-    return bool(re.fullmatch(r"(?:(?:what|how) about )?(?:group(?:ed)? )?by "
-                             r"(?:cause|tag|asset|class|kind|type)s?(?: instead)?[?.!]*", text, re.I))
+    return bool(_GROUP.fullmatch(text))
+
+
+def regroup_history(plan: Plan, dimension: str) -> Plan:
+    """Reapply every side of the same comparison to the new groups."""
+    subject = plan.subject
+    reads = []
+    for prior in plan.reads:
+        if (prior.source != "history" or prior.where != subject.where or prior._within != subject._within
+                or prior.by != subject.by or prior.op != subject.op or prior.link
+                or len(plan.reads) > 1 and (prior.op == "list" or prior._explicit_rank)):
+            raise InvalidRead
+        op = prior.op if prior.op != "list" else "sum" if prior.measure else "count"
+        read = Read(source="history", op=op, by=dimension, measure=prior.measure, where=prior.where,
+                    order=prior.order, limit=prior.limit)
+        read.follow(prior)
+        reads.append(read)
+    return Plan(reads=reads)
 
 
 def refers_to_history(text: str, previous: Read | None) -> bool:
@@ -66,11 +90,11 @@ def refers_to_history(text: str, previous: Read | None) -> bool:
         return False
     # The cause may precede or follow the question about its consequences.
     # An explicit activity in that clause supplies a new subject in either order.
-    if re.search(r"\b(?:if|suppose|assum(?:e|ing))\b", text, re.I):
-        premise = delay_premise(text.lower())
-        if (re.search(r"\b(?:start\w*|slip\w*|delay\w*|arriv\w*|postpone\w*)\b", premise)
-                and not re.search(r"\b(?:it|its|they|them|their|that|those|these)\b", premise)):
-            return False
+    premise = delay_premise(text.lower())
+    if (re.search(r"\b(?:if|suppose|assum(?:e|ing))\b|^(?:please )?(?:delay|postpone|move|push)\b", text, re.I)
+            and re.search(r"\b(?:start\w*|slip\w*|delay\w*|arriv\w*|postpone\w*|move|push)\b", premise)
+            and not re.search(r"\b(?:it|its|they|them|their|that|those|these)\b", premise)):
+        return False
     if continues(text, previous) or single_reference(text) or regroup(text):
         return True
     pointer = re.search(r"\b(?:those|them|their|they|these|of that|that (?:job|task|activity)|that(?= (?:in 2025|cost|take))|it|its)\b", text, re.I)
@@ -97,8 +121,13 @@ def require_selection(text: str, tag: str | None) -> None:
 
 def unclear_event(text: str, previous: Read | None) -> bool:
     """A request for current needs must name its event after a lookback."""
-    if not previous or previous.source != "history" or scope_cost_case(text):
+    if not previous or previous.source != "history":
         return False
+    if case := scope_cost_case(text):
+        # A plan may still mean the estimate of the earlier jobs. An
+        # explicit option name, however, selects a scope comparison.
+        return case in {"this", "that"} or (case == "original" and bool(
+            re.search(r"\boriginal(?: scope)? plan\b", text, re.I)))
     words = set(re.findall(r"[\w$]+", text.lower()))
     present = {"do", "does", "is", "are", "will", "would", "should", "must", "needs", "require", "required"}
     if words - _TERMS - present - {"jobs", "tasks", "going", "forecast", "expect", "now"}:
@@ -140,6 +169,22 @@ def asks_labor_cost(text: str) -> bool:
         not re.search(r"\b(?:hours?|hrs?)\b", text) or re.search(r"\bhow much\b", text)))
 
 
+def asks_equipment_cost(text: str) -> bool:
+    """Equipment identifies a tag or a grouping, never a charge code."""
+    text = text.lower()
+    if not (_COST.search(text) or _SPEND.search(text) or "how much" in text):
+        return False
+    text = re.sub(r"\b(?:by|per|each|every|across) (?:primary )?equipment\b|"
+                  r"\bequipment (?=(?:[a-z]{1,2}-\d{4}[a-z]?|tags?|classes?|types?|jobs?)\b)", "", text)
+    return bool(re.search(r"\bequipment\b", text))
+
+
+def counts_records(text: str) -> bool:
+    return bool(re.search(
+        r"\b(?:how many|number of|count) (?:of )?(?:(?:the|our|2025|prior|previous|all) )*"
+        r"(?:jobs?|tasks?|activities|rows?|records?|them|those|these|overruns?)\b", text))
+
+
 def extreme(text: str, rank: bool) -> str:
     """A named ranking selects records. A scalar extreme summarizes the selection."""
     low = re.search(r"\b(?:min(?:imum)?|lowest|smallest|least)\b", text)
@@ -168,7 +213,7 @@ def quantities(text: str, prior: Plan | None) -> tuple[str, list[str]]:
     hours = _HOURS.search(text)
     money = _COST.search(text)
     spending = _SPEND.search(text)
-    if hours and money or asks_labor_cost(text):
+    if hours and money or asks_labor_cost(text) or asks_equipment_cost(text):
         raise InvalidRead
     # "Hours spent" is labor. A bare "how many did we spend?" needs its antecedent.
     unit = "hours" if hours else "cost" if money else prior_unit
