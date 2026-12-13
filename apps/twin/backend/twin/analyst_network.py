@@ -10,6 +10,7 @@ from twin.analyst_selection import (
     separate_selection,
 )
 from twin.observable import EvidenceUnavailable
+from twin.planning_subject import ACTIVITY_NOUN, ACTIVITY_REFERENCE
 from twin.unit5a_cpm import rotation, simulate, solve
 
 LIMIT = ("PPC planning assumptions. The Lead Scheduler must confirm dates and crews. "
@@ -27,8 +28,7 @@ def _activity(text, prior):
     ids = set(re.findall(r"\bACT-5A-\d+\b", text.upper()))
     if len(ids) > 1:
         raise EvidenceUnavailable("Choose one scheduled activity to trace.")
-    follow = re.search(r"\b(its|it (?:slip|start|finish|move|run|get|is delayed)|(?:delay|push|move|for|to|on) it\b|it depends?\b|"
-                       r"(?:that|this) (?:job|task|activity)|same (?:one|job|task|activity))", text.lower())
+    follow = ACTIVITY_REFERENCE.search(text.lower()) or re.search(r"\bsame one\b", text, re.I)
     return next(iter(ids), prior.get("activity") if follow else None)
 
 
@@ -36,12 +36,14 @@ def delay_premise(text):
     """Name the affected activity from the cause, separately from its consequences."""
     premise = re.split(r"\b(?:if|suppose|assume|assuming)\b", text, maxsplit=1)[-1]
     premise = re.split(r",?\s+(?:what|which|would|will|how|does|can)\b", premise, maxsplit=1)[0]
-    return premise.strip(" ,.!?")
+    # Remove only a polite introduction. Keep qualifications, negations
+    # and additional actions for the single-change check.
+    return re.sub(r"^(?:(?:please|let['’]s|let us)[, ]+)+", "", premise.strip(" ,.!?"))
 
 
 def delayed_task(schedule, text, prior, tag):
     """Require the named work to identify one issued activity before moving dates."""
-    key = _activity(text, prior)
+    key = _activity(delay_premise(text), prior)
     if key:
         return _select(schedule, key, tag)[0]["activity_id"]
     if not tag and re.search(r"^(?:and |now |make it |how about |what (?:if |about )?)?\d+ (shifts?|hours?|days?)(?: instead)?[.!?]?$", text):
@@ -131,7 +133,7 @@ def _link_subjects(text, key, tag):
     return subject, tag, neighbors, None
 
 
-_DATE_SUBJECT = r"(?:(?:the )?(?:(?:task|activity|job) )?act-5a-\d+|it|(?:this|that|the same) (?:activity|task|job))"
+_DATE_SUBJECT = rf"(?:(?:the )?(?:(?:task|activity|job) )?act-5a-\d+|it|{ACTIVITY_NOUN})"
 SCHEDULED_ACTIVITY = re.compile(
     rf"(?:(?:when|(?:on )?(?:which|what) shifts?) (?:does|will|is) ({_DATE_SUBJECT}) "
     r"(?:scheduled(?: (?:on|for|during))?|(?:scheduled to )?"
@@ -149,6 +151,8 @@ def path(e, out: Result, previous, tag):
     network, ref = _issue(schedule)
     text = e.q.question.lower()
     key = _activity(text, previous if not tag else {})
+    if key and key.lower() not in text:
+        text = re.sub(rf"\b{ACTIVITY_NOUN}\b", key.lower(), text)
     before = bool(re.search(r"\bpredecessors?\b", text))
     after = bool(re.search(r"\bsuccessors?\b", text))
     relation = re.search(r"\bdepends? on\b", text)
@@ -262,8 +266,7 @@ def roster(e, out: Result, previous, tag):
     if re.search(r"\b(?:start|finish|end|begin)(?:s|es|ing)?\b", text):
         raise EvidenceUnavailable("The roster gives working shifts. Ask when a specific task starts or finishes.")
     number, requested = _shift_selector(text, allow_rotation=bool(key or tag))
-    if (not key and not tag and number is None
-            and re.search(r"\b(?:(?:that|this|same) (?:job|task|activity)|(?:for|to|on) it)\b", text)):
+    if not key and ACTIVITY_REFERENCE.search(text):
         raise EvidenceUnavailable("Name the activity for that crew assignment.")
     if number is None and ("this shift" in text or not key and not tag):
         number = e.q.shift

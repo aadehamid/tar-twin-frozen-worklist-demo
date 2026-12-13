@@ -13,7 +13,9 @@ from twin.analyst_selection import separate_selection
 from twin.analyst_sources import Evidence, SCOPE_NOTE
 from twin.clusters import prepare_cut_line
 from twin.planning_answers import DELIVERY_DATE
-from twin.planning_subject import OPTIONS, budget_statement, implicit_budget, prior_price, scope_cost_case, scope_repair_case
+from twin.planning_subject import (
+    ACTIVITY_NOUN, OPTIONS, budget_statement, implicit_budget, prior_price, scope_cost_case, scope_repair_case,
+)
 from twin.planning_quantities import DURATION
 from twin.observable import EvidenceUnavailable, _parse_aware_utc
 
@@ -108,7 +110,7 @@ def _omitted_repairs(e, out, label, outside, removed):
     _scope_warning(e, out)
 
 
-def compare(e: Evidence, out: Result, previous, following):
+def compare(e: Evidence, out: Result, previous: dict | None):
     e.has_scope()
     doc = e.comparison
     repairs = scope_repair_case(e.q.question)
@@ -117,12 +119,13 @@ def compare(e: Evidence, out: Result, previous, following):
         requested = "that"
     if requested:
         if requested in {"this", "that"} or implicit_budget(e.q.question):
-            if trial := previous.get("scope_trial"):
+            prior = previous or {}
+            if trial := prior.get("scope_trial"):
                 reprice(e, out, trial, repairs_only=bool(repairs))
                 return
-            if previous.get("scope_option"):
-                requested = previous["scope_option"]
-            elif requested == "that" or requested == "this" and following:
+            if prior.get("scope_option"):
+                requested = prior["scope_option"]
+            elif requested == "that" or previous is not None:
                 raise EvidenceUnavailable("Name the scope option or restate the trial budget.")
             else:
                 requested = "selected"
@@ -472,7 +475,7 @@ def _start_premise(text, task, previous):
             r"^(?P<prefix>(?:(?:we )?(?:delay|postpone|push back) )?(?:(?:the )?start of )?"
             r"(?:the )?(?:(?:activity|task) )?)(?P<name>[\w-]+(?: [\w-]+)*?)"
             r"(?= (?:is|starts?|slips?|by|for)\b)", resolve_name, premise)
-    subject = rf"(?:(?:the |that |same )?(?:(?:activity|task) )?{key}|it|that (?:activity|task|job))"
+    subject = rf"(?:(?:the |that |same )?(?:(?:activity|task) )?{key}|it|{ACTIVITY_NOUN})"
     target = rf"(?:{subject}|(?:the )?start of {subject}|{subject}(?:['’]s)? start|its start)"
     amount = r"\d+ (?:days?|hours?|shifts?)"
     moved = rf"(?:slips?|(?:is |was )?(?:delayed|postponed|pushed back))(?: by| for)? {amount}"

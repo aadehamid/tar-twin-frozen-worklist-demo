@@ -6,6 +6,12 @@ import re
 CURRENT_RECORD = re.compile(r"\b(?:act-5a-\d+|wr-5a-\d+|2028|current)\b", re.I)
 PAST_JOB = re.compile(r"\bact-2025-\d+\b", re.I)
 
+# Only a singular reference can borrow a previous activity. In
+# "the activity ACT-5A-100", the issued ID supplies its own subject.
+ACTIVITY_NOUN = (r"(?:(?:this|that|the)(?: same)?|same) (?:activity|task|job)"
+                 r"(?! (?:act-|wr-))")
+ACTIVITY_REFERENCE = re.compile(rf"\b(?:{ACTIVITY_NOUN}|it|its)\b")
+
 OPTIONS = {"original": "Original", "hold": "Leave space open", "refill": "Refill to budget",
            "protect": "Keep review items", "mandatory": "Mandatory only"}
 _ALIASES = {label.lower(): key for key, label in OPTIONS.items()} | {

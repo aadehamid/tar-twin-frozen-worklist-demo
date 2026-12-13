@@ -15,7 +15,7 @@ from pydantic import ValidationError
 from twin import analyst_history as history
 from twin import analyst_briefs as briefs, analyst_network as network, analyst_scenarios as trials, planning_answers as simple
 from twin.analyst_plan import (
-    Context, INSTRUCTIONS, INSTRUMENT, SELECTED_TAG, TOOLS, propose_local, proposes_trial, validate_plan,
+    Context, INSTRUCTIONS, INSTRUMENT, SELECTED_TAG, TOOLS, equipment_charge, propose_local, proposes_trial, validate_plan,
 )
 from twin.analyst_query import MAX_CONDITIONS, InvalidRead, Plan, Read, Result, matching_rows, query
 from twin.analyst_sources import Evidence, FIELDS
@@ -130,7 +130,7 @@ def _tool(e, out, key, tag, shift, last):
     elif key == "unsupported":
         out.warn("I could not verify this from the issued records. Name a measure, job, area or scenario.")
     elif key == "compare":
-        trials.compare(e, out, last.assumptions if previous_tool in {"compare", "reprice"} else {}, bool(last.plan))
+        trials.compare(e, out, last.assumptions if previous_tool in {"compare", "reprice"} else None)
     elif key == "timing":
         network.timing(e, out, shift, last.assumptions if last.activity() else {}, tag)
     elif key == "asset":
@@ -338,7 +338,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         out.warn("The 2025 job records give estimates and actuals. They cannot establish which amounts were approved.")
     elif (historical or simple.PRIOR_EVENT.search(q.question)) and history.asks_labor_cost(q.question):
         out.warn("The 2025 records give labor hours and whole-job cost. There is no separate charge for labor.")
-    elif (historical or simple.PRIOR_EVENT.search(q.question)) and history.asks_equipment_cost(q.question):
+    elif (historical or simple.PRIOR_EVENT.search(q.question) or prior_source == "history") and equipment_charge(q.question):
         out.warn("The 2025 records show whole-job costs by equipment tag. They do not separate equipment charges.")
         out.follow = ["What was the 2025 actual cost by equipment?"]
     elif history.unclear_event(q.question, previous):

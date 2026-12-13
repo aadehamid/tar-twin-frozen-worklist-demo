@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 
 from twin.analyst_network import delay_premise
-from twin.planning_subject import CURRENT_RECORD, PAST_JOB, scope_cost_case
+from twin.planning_subject import ACTIVITY_REFERENCE, CURRENT_RECORD, PAST_JOB, scope_cost_case
 from twin.analyst_query import InvalidRead, Plan, Read
 
 # Treat only a short restatement of a measure as an implicit follow-up.
@@ -91,9 +91,9 @@ def refers_to_history(text: str, previous: Read | None) -> bool:
     # The cause may precede or follow the question about its consequences.
     # An explicit activity in that clause supplies a new subject in either order.
     premise = delay_premise(text.lower())
-    if (re.search(r"\b(?:if|suppose|assum(?:e|ing))\b|^(?:please )?(?:delay|postpone|move|push)\b", text, re.I)
-            and re.search(r"\b(?:start\w*|slip\w*|delay\w*|arriv\w*|postpone\w*|move|push)\b", premise)
-            and not re.search(r"\b(?:it|its|they|them|their|that|those|these)\b", premise)):
+    if (re.search(r"\b(?:start\w*|slip\w*|delay\w*|arriv\w*|postpone\w*|move|push)\b", premise)
+            and not ACTIVITY_REFERENCE.search(premise)
+            and not re.search(r"\b(?:they|them|their|that|those|these)\b", premise)):
         return False
     if continues(text, previous) or single_reference(text) or regroup(text):
         return True
@@ -126,8 +126,7 @@ def unclear_event(text: str, previous: Read | None) -> bool:
     if case := scope_cost_case(text):
         # A plan may still mean the estimate of the earlier jobs. An
         # explicit option name, however, selects a scope comparison.
-        return case in {"this", "that"} or (case == "original" and bool(
-            re.search(r"\boriginal(?: scope)? plan\b", text, re.I)))
+        return case in {"original", "this", "that"} and bool(re.search(r"\bplan\b", text, re.I))
     words = set(re.findall(r"[\w$]+", text.lower()))
     present = {"do", "does", "is", "are", "will", "would", "should", "must", "needs", "require", "required"}
     if words - _TERMS - present - {"jobs", "tasks", "going", "forecast", "expect", "now"}:
@@ -174,8 +173,7 @@ def asks_equipment_cost(text: str) -> bool:
     text = text.lower()
     if not (_COST.search(text) or _SPEND.search(text) or "how much" in text):
         return False
-    text = re.sub(r"\b(?:by|per|each|every|across) (?:primary )?equipment\b|"
-                  r"\bequipment (?=(?:[a-z]{1,2}-\d{4}[a-z]?|tags?|classes?|types?|jobs?)\b)", "", text)
+    text = re.sub(r"\bequipment (?=(?:[a-z]{1,2}-\d{4}[a-z]?|tags?|class(?:es)?|types?|jobs?)\b)", "", text)
     return bool(re.search(r"\bequipment\b", text))
 
 
@@ -213,7 +211,7 @@ def quantities(text: str, prior: Plan | None) -> tuple[str, list[str]]:
     hours = _HOURS.search(text)
     money = _COST.search(text)
     spending = _SPEND.search(text)
-    if hours and money or asks_labor_cost(text) or asks_equipment_cost(text):
+    if hours and money or asks_labor_cost(text):
         raise InvalidRead
     # "Hours spent" is labor. A bare "how many did we spend?" needs its antecedent.
     unit = "hours" if hours else "cost" if money else prior_unit

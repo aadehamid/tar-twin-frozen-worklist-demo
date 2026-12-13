@@ -11,7 +11,9 @@ from twin.analyst_query import ADDITIVE, MAX_CONDITIONS, InvalidRead, Plan, Read
 from twin.analyst_scenarios import EVENT_DURATION, TRADE, changes_finish, normalized
 from twin.analyst_sources import FIELDS
 from twin.planning_answers import PRIOR_EVENT, opening_lesson
-from twin.planning_subject import PAST_JOB, prior_price, scope_cost_case, scope_repair_case, targeted_repairs
+from twin.planning_subject import (
+    ACTIVITY_REFERENCE, PAST_JOB, prior_price, scope_cost_case, scope_repair_case, targeted_repairs,
+)
 from twin.planning_quantities import DELAY_VERB, OPERATORS, bounds
 from twin.unit5a_cpm import rotation
 from twin.analyst_selection import (
@@ -203,6 +205,8 @@ def _special(text, last):
         return None
     if re.search(r"\b(?:tasks?|activit(?:y|ies)) (?:are |is )?assigned\b", text):
         return None
+    if ACTIVITY_REFERENCE.search(text) and re.search(r"\b(?:crews? cover|who is assigned to)\b", text):
+        return "roster"
     if _PERMIT.search(text) and _ACTIVITY.search(text):
         return None
     if re.search(r"\b(?:day|night)[ -](?:crews?|roster|assignments?)\b", text):
@@ -325,6 +329,18 @@ def _dimension(text, source):
         if source == "risk" and re.search(r"where .*likelihood", text):
             by = "tag"
     return by, rest
+
+
+def equipment_charge(text):
+    """Resolve grouping first so a tag ranking cannot turn into a component request."""
+    text = normalized(text)
+    if not re.search(r"\bequipment\b", text):
+        return False
+    try:
+        _, wording = _dimension(text, "history")
+    except InvalidRead:
+        wording = text
+    return history.asks_equipment_cost(wording)
 
 
 def _aggregation(text, source, prev, by, *, history_field=None):
@@ -1002,12 +1018,12 @@ def propose_local(q, last: Context, tag: str | None):
     if _PERMIT.search(text):
         # Resolve the noun before parsing its filters. Never turn an
         # unbound singular reference into the whole permit register.
-        ref = re.compile(r"\b(?:(?:this|that|the same) (?:same )?(?:activity|task|job)|it|its)\b")
-        if ref.search(text):
+        text = re.sub(r"\b(the|this|that) ((?:non[- ]?)?critical) (activity|task|job)\b", r"\2 \1 \3", text)
+        if ACTIVITY_REFERENCE.search(text):
             key = last.activity()
             if not key or re.search(r"\b(?:act-5a-\d+|wr-5a-\d+|activities|tasks|jobs)\b", text):
                 raise InvalidRead
-            text = ref.sub(key.lower(), text)
+            text = ACTIVITY_REFERENCE.sub(key.lower(), text)
         text = re.sub(r"\bassigned to (?=(?:(?:activity|task) )?act-5a-\d+\b)", "linked to ", text)
     if prior := _prior_event(q, text, last, tag):
         return prior

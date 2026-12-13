@@ -2415,3 +2415,49 @@ def test_followup_count_extreme_preserves_ties_and_filters():
     follow = Read(source="history", op="sum", measure="actual_cost")
     follow.follow(read)
     assert [r["id"] for r in query(Result(), follow, data)] == ["1", "3"]
+
+
+def test_resolved_subject_on_one_activity_applies_to_each_schedule_reader(site):
+    first = ask(site, "When does ACT-5A-100 start?")
+    for form in ("Which permits cover {}?", "Who is assigned to {}?", "Which crews cover {}?",
+                 "When does {} finish?", "Which tasks depend on {}?", "What if {} starts two shifts late?"):
+        direct = ask(site, form.format("ACT-5A-100"))
+        assert direct["tables"], form
+        for noun in ("the activity", "the task", "this activity", "the same task", "that same activity"):
+            text = form.format(noun)
+            response = ask(site, text, turn=first["turn"])
+            assert direct["facts"] == response["facts"] and direct["tables"] == response["tables"], text
+            withheld(ask(site, text))
+    named = ask(site, "Which permits cover the activity ACT-5A-100?")
+    assert records(named) == {"PTW-5A-004", "LOTO-5A-ENV02"}
+    assert records(ask(site, "Which permits cover the critical activity?", turn=first["turn"])) == records(named)
+
+
+def test_resolved_equipment_grouping_asks_for_tags_instead_of_separate_charges(site):
+    for noun in ("equipment", "asset", "tag"):
+        answer = ask(site, f"Which {noun} had the highest actual cost in 2025?")
+        assert answer["tables"][0]["rows"][0] == ["R-5102", "$412,000"]
+        assert len(records(answer)) == 20
+    withheld(ask(site, "How much of the cost was for equipment in 2025?"))
+
+
+def test_resolved_subject_does_not_turn_an_unrelated_table_into_an_option(site):
+    other = ask(site, "How many jobs are mandatory?")
+    multiple = ask(site, "Compare the scope options")
+    for q in ("Which repairs are omitted?", "What is the cost of this option?"):
+        fresh = ask(site, q)
+        again = ask(site, q, turn=other["turn"])
+        assert fresh["facts"] == again["facts"] and fresh["tables"] == again["tables"]
+        withheld(ask(site, q, turn=multiple["turn"]))
+
+
+def test_resolved_command_has_its_own_subject_before_the_consequence(site):
+    earlier = ask(site, "What was the actual cost in 2025?")
+    current = ask(site, "When does ACT-5A-210 start?")
+    reference = ask(site, "What if ACT-5A-100 starts two shifts late?")
+    for prefix in ("Let's delay", "Please delay", "Let us postpone", "Let’s delay"):
+        text = f"{prefix} the catalyst dump by 2 shifts, does it change handback?"
+        for turn in ("", earlier["turn"], current["turn"]):
+            trial = ask(site, text, turn=turn)
+            assert trial["tables"] == reference["tables"] and trial["facts"] == reference["facts"], (prefix, turn)
+    withheld(ask(site, "Please do not delay the catalyst dump by 2 shifts, does it change handback?"))
