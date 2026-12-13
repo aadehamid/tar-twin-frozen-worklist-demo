@@ -212,7 +212,10 @@ _SORT_FIELD = re.compile(
     r"(?:(?:estimated|direct|labor|labour|craft|planned|actual|total|ript|lead|excursion) )*"
     r"(?:hours?|effort|costs?|dollars?|spend|price|score|ript|float|probability|weeks?|time|people|gap)\b")
 # Match the whole name. "Cost center" is neither a cost measure nor a supported dimension.
-_AFTER_FIELD = re.compile(r"\s*(?:[.!?]?$|(?:in|for|on|outside|from|with|without|instead|of|where|within|please|by)\b)")
+_AFTER_FIELD = re.compile(
+    r"\s*(?:[.!?]?$|(?:in|not in|for|on|outside|from|with|without|instead|of|where|within|please|by|"
+    r"are|is|have|has|need|needs|require|requires|that|which)\b)")
+_RECORD_NOUN = {"work": r"(?:work )?requests?|jobs?|tickets?|notifications?|submissions?", "loading": r"shifts?"}
 
 
 def _dimension(text, source):
@@ -220,10 +223,13 @@ def _dimension(text, source):
     fields = FIELDS[source].split()
     by = ""
     rest = text
-    for cue in re.finditer(r"\b(?<!submitted )(?:by|per|each) ", text):
+    for cue in re.finditer(r"\b(?<!submitted )(?:by|per|each|across) ", text):
         field = _DIMENSION.match(text, cue.end())
         if not field:
-            if cue[0] == "each ":
+            # A mean per job uses one row per job. A breakdown per area
+            # instead groups those rows. A contractor is neither one.
+            noun = _RECORD_NOUN.get(source)
+            if cue[0] != "by " and noun and re.match(rf"(?:all )?(?:{noun})\b", text[cue.end():]):
                 continue
             metric = _SORT_FIELD.match(text, cue.end())
             if cue[0] == "by " and metric and _AFTER_FIELD.match(text, metric.end()):
@@ -234,10 +240,11 @@ def _dimension(text, source):
         by = field.lastgroup
         rest = text[:cue.start()] + " " + text[field.end():]
     if not by:
-        implicit = re.search(r"\b(?:which|what|across) ", text)
-        field = implicit and _DIMENSION.match(text, implicit.end())
-        if field and field.lastgroup in fields and field.lastgroup not in {"risk", "downtime", "mandatory", "critical"}:
-            by = field.lastgroup
+        for implicit in re.finditer(r"\b(?:which|what) ", text):
+            field = _DIMENSION.match(text, implicit.end())
+            if field and field.lastgroup in fields and field.lastgroup not in {"risk", "downtime", "mandatory", "critical"}:
+                by = field.lastgroup
+                break
         if source == "risk" and re.search(r"where .*likelihood", text):
             by = "tag"
     return by, rest

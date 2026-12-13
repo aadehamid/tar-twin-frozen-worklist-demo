@@ -59,6 +59,9 @@ def freeze(e: Evidence, out: Result):
     base = e.state.sync_engine.baseline_summary(e.q.exercise_id)
     if not base["frozen"]:
         raise EvidenceUnavailable("No baseline is frozen. Growth needs an actual freeze and a later list.")
+    if re.search(r"\b(?:approv\w*|510-[a-z]|areas?|zones?)\b", e.q.question, re.I):
+        raise EvidenceUnavailable("The freeze comparison covers the full work list. "
+                                  "Check individual approvals and area changes separately.")
     added = {r["request_id"] for r in e.active} - {r["request_id"] for r in base["items"]}
     hours = sum(r["estimate_hours"] for r in e.active)
     out.fact(f"{base['baseline_item_count']} frozen requests and {len(e.active)} active now. "

@@ -229,8 +229,8 @@ def online(site, monkeypatch):
 
 def test_live_queries_are_validated_local_reads_with_no_history_disclosure(online):
     client, calls, config = online
-    last = ask(client, "How many jobs by area? Private phrase.")
-    assert not calls
+    last = ask(client, "Private phrase. How many jobs by area?")
+    assert not calls and "by area" in last["tables"][0]["basis"].lower()
     question = "Group mandatory hours by area and count permits by status"
     result = ask(client, question, use_live_ai=True, turn=last["turn"])
     assert [k for k, _ in calls] == ["decision", "plan"]

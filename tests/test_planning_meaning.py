@@ -379,3 +379,43 @@ def test_group_replacement_preserves_the_existing_metric_and_population(site):
         assert by_area["tables"] and "by risk" in expected["tables"][0]["basis"].lower()
         assert len(expected["tables"][0]["records"]) == 87
         assert ask(site, "What about by risk?", turn=by_area["turn"])["tables"] == expected["tables"]
+
+
+@pytest.mark.parametrize("text,reference", [
+    ("How many jobs by area need downtime?", "Count jobs that need downtime by area"),
+    ("How many work requests by area are mandatory?", "Count mandatory jobs by area"),
+    ("How many mandatory jobs does each area have?", "Count mandatory jobs by area"),
+    ("How many jobs by area that are mandatory?", "Count mandatory jobs by area"),
+    ("What is the average cost per job?", "What is the average cost of all jobs?"),
+    ("What is the headcount per shift?", "Show headcount"),
+    ("What is the total direct cost across areas?", "What is the total direct cost by area?"),
+    ("How many jobs across risk tiers?", "Count jobs by risk"),
+])
+def test_read_the_entire_grouping_clause(site, text, reference):
+    expected = ask(site, reference)["tables"]
+    assert expected and ask(site, text)["tables"] == expected
+
+
+def test_across_does_not_turn_a_missing_field_into_the_event_total(site):
+    withheld(ask(site, "How many requests across contractors?"))
+    by_area = ask(site, "Count mandatory jobs by area")
+    withheld(ask(site, "What about across contractors?", turn=by_area["turn"]))
+    by_risk = ask(site, "What about across risk tiers?", turn=by_area["turn"])
+    assert by_risk["tables"] == ask(site, "Count mandatory jobs by risk")["tables"]
+
+
+def test_event_interval_keeps_its_qualifiers_and_rejects_other_dates(site, monkeypatch):
+    for phrase in ("How much scope growth was approved after freeze?", "What is the scope growth in 510-C after freeze?"):
+        assert "no baseline" in said(ask(site, phrase)).lower()
+    reference = ask(site, "What if the spare bundle arrives 5 days late?", **PACK)
+    assert reference["tables"] and ask(site, "What if the spare bundle arrives five days after the promise?",
+                                        **PACK)["tables"] == reference["tables"]
+    for phrase in ("What is the scope growth in 510-C two days after freeze?",
+                   "What if the spare bundle arrives five days before the promise?",
+                   "What was the scope growth one week after freeze?"):
+        withheld(ask(site, phrase, **PACK))
+    monkeypatch.setattr(site.app.state.sync_engine, "baseline_summary", lambda key: {
+        "frozen": True, "items": [], "baseline_item_count": 0, "baseline_hours": 0, "freeze_id": "EX-DEMO"})
+    assert "200 new IDs" in said(ask(site, "What is the scope growth after freeze?"))
+    for phrase in ("How much scope growth was approved after freeze?", "What is the scope growth in 510-C after freeze?"):
+        withheld(ask(site, phrase))

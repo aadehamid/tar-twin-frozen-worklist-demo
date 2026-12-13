@@ -107,10 +107,13 @@ def outside_date(text: str, month: str, at: str) -> bool:
     rest = re.sub(rf"\b{re.escape(at[:10])}\b", "", text)
     # A growth interval ending at the current cutoff and a simulated delivery
     # offset do not select another issue. Keep any other date in the question.
-    rest = re.sub(r"\bSCOPE (?:GROWTH|CREEP) AFTER (?:THE )?(?:SCOPE )?FREEZE\b", "", rest)
+    if re.search(r"\bSCOPE (?:GROWTH|CREEP)\b", rest):
+        # Leave AFTER in place so "two days after" still selects another date.
+        rest = re.sub(r"\bAFTER (?:THE )?(?:SCOPE )?FREEZE\b", "AFTER", rest)
     if (re.search(r"\b(?:BUNDLE|DELIVER\w*|SPARE|SUPPLIER|PO-|PURCHASE|MATERIAL)", rest)
             and re.search(r"\bARRIV\w*\b", rest)):
-        rest = re.sub(r"\b\d+ DAYS? AFTER (?:THE )?(?:PROMISE|PROMISED DATE)\b", "", rest)
+        # The supplier tool parses and validates the quantity, including words.
+        rest = re.sub(r"\bDAYS? AFTER (?:THE )?(?:PROMISE|PROMISED DATE)\b", "", rest)
     return bool(_OTHER_DATE.search(SHIFT_SERIES.sub("", rest)))
 
 
