@@ -131,13 +131,10 @@ def finish_comparison(text):
     # Keep the governing verb only when its own complement is a shift.
     point = r"(?:(?:on|in|at|during|for) )?(?:the )?(?:(?:day|night) )?(?:this shift|shift\s*#?\s*\d+)\b"
 
-    def comparison(m):
-        if re.match(" " + point, text[m.end():]):
-            return "slipped finish"
-        return "slipped"
-
-    return re.sub(rf"\b(?:(?:finish(?:es|ing)?|end(?:s|ing)?) {outcome}|late[ -]finish(?:es|ing)?)\b",
-                  comparison, text)
+    qualifier = r"(?:(?:as )?(?:scheduled|planned|due|set|listed|shown|recorded|expected) )?"
+    late = rf"\b(?:(?:finish(?:es|ing)?|end(?:s|ing)?) {outcome}|late[ -]finish(?:es|ing)?)\b"
+    return re.sub(rf"{late}(?: {qualifier}({point}))?",
+                  lambda match: f"slipped finish {match[1]}" if match[1] else "slipped", text)
 
 
 def schedule_point(text, current):

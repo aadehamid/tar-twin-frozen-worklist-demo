@@ -1332,3 +1332,252 @@ def test_lookback_comparison_uses_the_named_unit(site):
     dollars = ask(site, "What was the actual cost minus planned cost for E-5101B in 2025?")
     assert all(text in said(dollars) for text in ("88,000", "196,000", "108,000"))
     assert records(dollars) == {"ACT-2025-04"}
+
+
+@pytest.mark.parametrize(("question", "answer"), [
+    ("How many hours did we plan for 2025?", "6,625"),
+    ("How many hours were estimated for 2025?", "6,625"),
+    ("How many hours did we budget for 2025?", None),
+    ("What were our 2025 estimated hours?", "6,625"),
+    ("What was our 2025 labor hours estimate?", "6,625"),
+    ("What was our estimated cost in 2025?", "$1,822,500"),
+    ("How much did we plan to spend in 2025?", "$1,822,500"),
+    ("What did the 2025 turnaround cost?", "$2,346,700"),
+    ("How much did we spend in 2025?", "$2,346,700"),
+    ("What did ACT-2025-04 cost?", "$196,000"),
+    ("How many hours did we plan for E-5101B in 2025?", "320"),
+    ("How many hours did we spend on E-5101B in 2025?", "590"),
+    ("How many more hours did we need than estimated in 2025?", "1,454"),
+    ("What were labor hours over plan in 2025?", "1,454"),
+    ("How much did we spend above the estimate in 2025?", "$524,200"),
+    ("What was the plan in 2025?", None),
+    ("What was the 2025 estimate?", None),
+    ("How much did we estimate for 2025?", None),
+    ("How much did we exceed the estimate by in 2025?", None),
+])
+def test_prior_measure_has_a_basis_and_a_unit(site, question, answer):
+    reply = ask(site, question)
+    if answer is None:
+        withheld(reply)
+        return
+    assert answer in said(reply)
+    assert all(t["records"] for t in reply["tables"])
+    if "E-5101B" in question or "ACT-2025-04" in question:
+        assert records(reply) == {"ACT-2025-04"}
+    if not answer.startswith("$"):
+        assert "$" not in said(reply)
+
+
+@pytest.mark.parametrize(("subject", "follow", "answer"), [
+    ("What were actual 2025 costs?", "How much did we spend above the estimate?", "$524,200"),
+    ("How much did we spend in 2025?", "What did we plan?", "$1,822,500"),
+    ("What was our 2025 cost?", "What about planned?", "$1,822,500"),
+    ("What was the planned 2025 cost?", "And the actual?", "$2,346,700"),
+    ("What did we spend in 2025?", "How far over budget was that?", None),
+    ("What were actual 2025 costs?", "What was the budget?", None),
+    ("How many hours did we plan in 2025?", "How many did we actually spend?", "8,079"),
+    ("What were actual 2025 costs?", "How many hours did we plan?", "6,625"),
+    ("What was our planned 2025 cost?", "How long did it take?", None),
+    ("What were 2025 hours?", "What about planned?", "6,625"),
+])
+def test_prior_measure_survives_a_follow_up(online, subject, follow, answer):
+    client, calls, provider = online
+    provider["proposal"] = {"reads": [{"source": "history", "op": "sum", "measure": "actual_hours"}]}
+    earlier = ask(client, subject)
+    for live in (False, True):
+        calls.clear()
+        result = ask(client, follow, turn=earlier["turn"], use_live_ai=live)
+        if answer is None:
+            withheld(result)
+            if "budget" in follow:
+                assert "approved budget" in result["limit"] and not calls
+        else:
+            assert answer in said(result) and records(result) == records(earlier)
+            assert len(records(result)) == 20
+
+
+def test_prior_measure_preserves_the_asset_and_resets_for_a_new_subject(site):
+    first = ask(site, "How much did we spend on E-5101B in 2025?")
+    assert "$196,000" in said(first)
+    plan = ask(site, "What was the estimate?", turn=first["turn"])
+    assert "$88,000" in said(plan)
+    delta = ask(site, "And the difference?", turn=plan["turn"])
+    assert "$108,000" in said(delta)
+    for reply in (first, plan, delta):
+        assert records(reply) == {"ACT-2025-04"}
+    event = ask(site, "What was the total actual cost in 2025?", turn=delta["turn"])
+    assert "$2,346,700" in said(event) and len(records(event)) == 20
+    scope = ask(site, "What if the budget drops to $19 million?", turn=delta["turn"])
+    assert "$19,000,000" in said(scope)
+
+
+def test_prior_measure_comparison_does_not_drop_the_ranking(site):
+    ranking = ask(site, "Show the three biggest 2025 overruns in hours")
+    selected = {row[0] for row in ranking["tables"][-1]["rows"]}
+    assert len(selected) == 3
+    for follow in ("How many hours did we plan for those?",
+                   "What was the difference between actual and planned cost for those?"):
+        response = ask(site, follow, turn=ranking["turn"])
+        assert response["tables"] and all(set(t["records"]) == selected for t in response["tables"])
+
+
+def test_prior_amount_leads_with_variance_and_keeps_the_same_comparison(site):
+    row = ask(site, "What did ACT-2025-04 take?")
+    amount = ask(site, "How much did it cost?", turn=row["turn"])
+    assert records(amount) == {"ACT-2025-04"} and "$196,000" in said(amount)
+    over = ask(site, "How much was that above the estimate?", turn=amount["turn"])
+    assert "$108,000" in over["facts"][0]["text"]
+    assert "variance" in over["tables"][0]["columns"][-1].lower()
+    simple = ask(site, "What was our cost?", turn=over["turn"])
+    assert "$196,000" in simple["facts"][0]["text"]
+    pair = ask(site, "What were the 2025 planned versus actual hours for E-5101B?")
+    follow = ask(site, "What about costs?", turn=pair["turn"])
+    assert [t["columns"][-1] for t in follow["tables"]] == ["Total planned cost", "Total actual cost"]
+    assert all(set(t["records"]) == {"ACT-2025-04"} for t in follow["tables"])
+
+
+@pytest.mark.parametrize("question", [
+    "What was the cost in 2025 compared to 2028?",
+    "How many jobs overran in 2025?",
+    "How many tasks exceeded their estimate in 2025?",
+    "How much over budget were we at the previous turnaround?",
+    "What was the 2025 cost in each contractor team?",
+    "How many labor hours did we estimate for the 2025 outage versus 2028?",
+])
+def test_prior_amounts_require_supported_populations_and_matching_issues(site, question):
+    withheld(ask(site, question))
+
+
+def test_prior_overrun_population_excludes_jobs_at_or_below_plan(site):
+    path = ROOT / "data/upstream/unit5a-v2/erp/unit5a-erpnext-projection.json"
+    entries = json.loads(path.read_text())["historical_actuals_2025"]
+    for unit, field in (("cost", "cost_usd"), ("hours", "hours")):
+        expected = {r["actual_id"] for r in entries if r[f"actual_{field}"] > r[f"planned_{field}"]}
+        assert 0 < len(expected) < len(entries)
+        for wording in ("Which jobs had", "How many jobs had"):
+            response = ask(site, f"{wording} {unit} overruns in 2025?")
+            assert records(response) == expected
+    # The net difference counts all jobs, including the ones below plan.
+    event = ask(site, "How much did we overspend in 2025?")
+    assert len(records(event)) == 20 and "$524,200" in said(event)
+
+
+@pytest.mark.parametrize("window", [
+    "in 1.5 hours", "in half an hour", "in about 2 shifts", "in 90 minutes",
+    "in a quarter of an hour", "in 2½ hours", "in 1/2 hour", "in 1 hour and 15 minutes",
+    "in roughly a day", "in another couple of weeks", "within about 3 hrs", "1.5 shifts later",
+    "half an hour from now", "in 30 min", "in an hour or so", "in 1.5h",
+])
+def test_qualified_observations_stop_before_both_providers(online, window):
+    client, calls, _ = online
+    for turn in ("", None):
+        withheld(ask(client, "What could block this work pack " + window + "?", **PACK, turn=turn, use_live_ai=True))
+    assert not calls
+
+
+@pytest.mark.parametrize("question", [
+    "What was their budget?", "How much did they spend over budget?",
+    "Were those jobs over their approved funding?", "What was their authorized spend?",
+])
+def test_prior_funding_follows_the_selected_work(online, question):
+    client, calls, _ = online
+    earlier = ask(client, "Show the top 3 2025 overruns by cost")
+    result = ask(client, question, turn=earlier["turn"], use_live_ai=True)
+    withheld(result)
+    assert "approved budget" in result["limit"] and not calls
+
+
+@pytest.mark.parametrize("name", [
+    "approved funding", "appropriation", "funding limit", "approved spending cap",
+    "authorized budget", "authorised spend",
+])
+def test_prior_funding_is_unavailable_in_both_modes(online, name):
+    client, calls, _ = online
+    for turn in ("", None):
+        withheld(ask(client, f"What was the cost overrun from the {name} in 2025?", use_live_ai=True, turn=turn))
+    assert not calls
+
+
+@pytest.mark.parametrize("live", [False, True])
+def test_prior_comparison_and_ranking_use_one_population(online, live):
+    client, _, provider = online
+    provider["proposal"] = {"reads": [{"source": "candidate"}]}
+    first = ask(client, "Show the top 3 2025 overruns by cost")
+    ids = {r[0] for r in first["tables"][0]["rows"]}
+    assert len(ids) == 3
+    result = ask(client, "What was the difference between planned and actual cost for those jobs in 2025?",
+                 turn=first["turn"], use_live_ai=live)
+    assert all(v in said(result) for v in ("$583,000", "$876,000", "$293,000"))
+    assert len(result["tables"]) == 3 and all(set(t["records"]) == ids for t in result["tables"])
+    average = ask(client, "What was the average difference between planned and actual cost in 2025?", use_live_ai=live)
+    assert "$26,210" in said(average)
+    grouped = ask(client, "What was the difference between planned and actual cost by equipment in 2025?", use_live_ai=live)
+    assert len(grouped["tables"]) == 3
+    assert all(t["columns"][0] == "Equipment" and len(t["rows"]) > 1 for t in grouped["tables"])
+    explicit = ask(client, "What was the difference between planned and actual cost for ACT-2025-04?", use_live_ai=live)
+    assert "$108,000" in said(explicit) and records(explicit) == {"ACT-2025-04"}
+    for extra in ("for WR-5A-0147", "per job", "for ACT-5A-140", "for mandatory work"):
+        withheld(ask(client, f"What was the difference between planned and actual cost {extra} in 2025?", use_live_ai=live))
+
+
+@pytest.mark.parametrize("scope", ["activities", "critical path activities"])
+@pytest.mark.parametrize("phrase", [
+    "have a late finish scheduled on", "have a late finish planned for", "have a late finish due on",
+    "have late finishes on", "finish late as scheduled on",
+])
+def test_qualified_finish_binds_to_its_shift(site, scope, phrase):
+    for shift in (26, 31):
+        answer = ask(site, f"Which {scope} {phrase} shift {shift}?")
+        direct = ask(site, f"Which {scope} finish late on shift {shift}?")
+        assert direct["tables"] == answer["tables"] and direct["facts"] == answer["facts"]
+
+
+@pytest.mark.parametrize("endpoint", [
+    "to return to service", "in returning to service", "before handback", "to go back online",
+    "in restarting", "for turnover", "to be ready", "to be handed over",
+])
+def test_a_late_endpoint_does_not_imply_a_later_start(site, endpoint):
+    result = ask(site, f"What if ACT-5A-100 is two shifts late {endpoint}?")
+    withheld(result)
+    assert "later start" in result["limit"]
+    answer = ask(site, "What if ACT-5A-100 starts two shifts late?")
+    assert "24 h" in said(answer)
+
+
+@pytest.mark.parametrize("wording", [
+    "I mean two crews of scaffolders", "Change it to two scaffolding crews",
+    "Make that two crews of scaffolders", "Change that to a crew of pipefitters",
+    "Sorry, I meant two scaffold crews", "Actually, two scaffold crews please",
+])
+def test_incomplete_crew_change_cannot_become_a_scope_summary(online, wording):
+    client, calls, _ = online
+    earlier = ask(client, "What if we lose a crew tonight?", use_live_ai=True)
+    for _ in range(2):
+        earlier = ask(client, wording, turn=earlier["turn"], use_live_ai=True)
+        withheld(earlier)
+        assert "previous question" in earlier["limit"]
+    assert not calls
+    assert records(ask(client, "Count the mandatory jobs", turn=earlier["turn"]))
+
+
+def test_prior_rank_does_not_disappear_when_the_reader_says_jobs(site):
+    first = ask(site, "Show the top 3 2025 overruns by cost")
+    ids = {r[0] for r in first["tables"][0]["rows"]}
+    for follow, amount in (("What did those jobs cost?", "$876,000"),
+                           ("What about the estimate?", "$583,000"),
+                           ("What was the total planned cost for those jobs?", "$583,000")):
+        result = ask(site, follow, turn=first["turn"])
+        assert amount in said(result) and records(result) == ids
+    # A work request is a different record. There is no confirmed crosswalk.
+    withheld(ask(site, "What was the cost of those work requests in 2025?", turn=first["turn"]))
+
+
+@pytest.mark.parametrize("change", [
+    "is delayed by two shifts in returning to service",
+    "slips two shifts in handing back the exchanger",
+    "is two shifts late in meeting the turnover date",
+])
+def test_delay_cannot_change_the_requested_endpoint(site, change):
+    withheld(ask(site, f"What if ACT-5A-100 {change}?"))
+    consequence = ask(site, "Will handback slip if ACT-5A-100 starts two shifts late?")
+    assert "24 h" in said(consequence)

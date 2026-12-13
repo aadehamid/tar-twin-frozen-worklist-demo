@@ -1,0 +1,118 @@
+"""Interpret labor and money on the one prior event without borrowing a current scope estimate."""
+from __future__ import annotations
+
+import re
+
+from twin.analyst_query import InvalidRead, Plan, Read
+
+# Treat only a short restatement of a measure as an implicit follow-up.
+# A named work list, new event or proposed budget gets its own reading.
+_TERMS = frozenset("""
+    how what which much many far total sum more less over under above below than by
+    were was is are did do had they we our it that them those their these for on
+    of in from at to and the a an about instead vs versus against compared with
+    relative between minus original initial previous planned plan plans estimate
+    estimates estimated expected actual actually actuals cost costs dollars money
+    spend spending spent overspent overspend overspending overrun overruns overage
+    extra additional difference gap variance exceed exceeded hours hour hrs labor
+    labour effort person use used need needed record recorded budget budgeted
+    approved take took long duration last elapsed save saved lose lost time
+""".split())
+_HOURS = re.compile(r"\b(?:hours?|hrs?|labou?r|effort)\b")
+_COST = re.compile(r"\b(?:costs?|dollars?|money|oversp(?:end(?:ing)?|ent))\b")
+_SPEND = re.compile(r"\b(?:spend(?:ing)?|spent)\b")
+_PLAN = re.compile(r"\b(?:plan(?:ned)?|estimates?|estimated|expected)\b")
+_ACTUAL = re.compile(r"\b(?:actuals?|actually|recorded|used)\b")
+_OVER = re.compile(r"\b(?:overran|overruns?|oversp(?:ent|end(?:ing)?))\b")
+_DELTA = re.compile(r"\b(?:variance|difference|gap|overran|overruns?|oversp(?:end(?:ing)?|ent)|extra|overages?)\b")
+_COMPARE = re.compile(
+    r"\b(?:relative to|compared (?:to|with)|against|minus|less|more than|less than|above|below|"
+    r"over|under|exceed(?:ed)?|than) (?:the |our )?(?:original |initial )?"
+    r"(?:plan(?:ned)?|estimate[ds]?|expected)\b")
+_PAIR = re.compile(r"\b(?:vs\.?|versus|and|compared (?:to|with)|against|minus|less)\b")
+
+
+def continues(text: str, previous: Read | None) -> bool:
+    if not previous or previous.source != "history":
+        return False
+    words = set(re.findall(r"[\w$]+", text.lower()))
+    return bool(words <= _TERMS and words & {
+        "plan", "planned", "estimate", "estimated", "expected", "actual", "actuals", "actually",
+        "cost", "costs", "hours", "hour", "hrs", "effort", "spend", "spent", "overspend", "overspent",
+        "difference", "gap", "variance", "budget", "budgeted", "duration", "long", "overrun",
+    })
+
+
+def asks_for_amount(text: str) -> bool:
+    return bool(_COST.search(text) or _SPEND.search(text) or _HOURS.search(text))
+
+
+def quantities(text: str, prior: Plan | None) -> tuple[str, list[str]]:
+    """Return selection wording and the issued columns to compare, keeping units separate."""
+    if re.search(r"\b(?:2028|current|wr-5a-|act-5a-|requests?|tickets?|notifications?|work ?list|"
+                 r"contractors?|mandatory|crews?|overtime|"
+                 r"invoices?|gross|weekly|billed|forecast|percentage|percent|rate)\b|%", text):
+        raise InvalidRead
+    previous = prior.subject if prior else None
+    prior_unit = previous.measure.partition("_")[2] if previous else ""
+    hours = _HOURS.search(text)
+    money = _COST.search(text)
+    spending = _SPEND.search(text)
+    if hours and money:
+        raise InvalidRead
+    # "Hours spent" is labor. A bare "how many did we spend?" needs its antecedent.
+    unit = "hours" if hours else "cost" if money else prior_unit
+    if spending and not hours and not (prior_unit and "how many" in text):
+        unit = "cost"
+    planned, actual = _PLAN.search(text), _ACTUAL.search(text)
+    comparison = _COMPARE.search(text)
+    delta = _DELTA.search(text)
+    pair = planned and actual and _PAIR.search(text)
+    if prior and re.fullmatch(r"(?:and )?(?:(?:what|how) about )?(?:costs?|hours?)(?: instead)?[.?!]?", text):
+        # When just the unit changes, preserve all sides of a comparison.
+        bases = [r.measure.partition("_")[0] for r in prior.reads]
+        if (len(set(bases)) == len(bases) and all(b in {"planned", "actual", "variance"} for b in bases)
+                and all(r.source == "history" and r.where == previous.where for r in prior.reads)):
+            return text, [f"{b}_{unit}" for b in bases]
+    if not unit:
+        if any((planned, actual, comparison, delta)) or "how much" in text:
+            raise InvalidRead
+        return text, [""]
+    if comparison or pair:
+        # Remove the verbal comparison before checking for numerical bounds.
+        # Leave all numbers and unrelated predicates intact.
+        bases = ["planned", "actual"]
+        if comparison:
+            bases.insert(0, "variance")
+        elif delta or re.search(r"\b(?:minus|less)\b", text):
+            bases.append("variance")
+        return _COMPARE.sub("variance", text), [f"{b}_{unit}" for b in bases]
+    if planned and actual:
+        raise InvalidRead
+    if delta:
+        basis = "variance"
+    elif planned:
+        basis = "planned"
+    else:
+        basis = "actual"
+    return text, [f"{basis}_{unit}"]
+
+
+def overrun_filter(text: str, measure: str) -> str:
+    """A job with an overrun is a subset. A net event variance includes all jobs."""
+    if not _OVER.search(text) or not re.search(
+            r"\b(?:jobs?|tasks?|activities|which|list|show|how many (?!hours?))\b", text):
+        return ""
+    unit = measure.partition("_")[2]
+    if not unit:
+        raise InvalidRead
+    return f"variance_{unit}>0"
+
+
+def totals(text: str, prior: Read | None) -> bool:
+    """A request for labor or cost can use a noun or a verb. Counts still count rows."""
+    return bool(
+        re.search(r"\b(?:how many|number of) (?:(?:total|actual|planned|estimated|labor|labour|craft|variance|extra|more) )*hours?\b"
+                  r"|^what (?:was|were|is|are|did)\b|^how (?:much|far)\b|^did we\b", text)
+        or (prior and continues(text, prior) and (prior.op == "sum" or prior._explicit_rank))
+    )

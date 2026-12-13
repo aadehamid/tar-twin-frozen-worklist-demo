@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 import re
 from unicodedata import category
 
+from twin import analyst_history as history
 from twin.analyst_network import FLOAT_OPTIONS, TRIAL_FINISH
 from twin.analyst_query import ADDITIVE, MAX_CONDITIONS, InvalidRead, Plan, Read, condition
 from twin.analyst_scenarios import EVENT_DURATION, TRADE, changes_finish, normalized
@@ -78,15 +79,18 @@ class Context:
         if not self.declined_trial:
             return False
         text = normalized(question).strip()
-        # Only a fragment can supply a missing qualification. A new job
-        # or a change verb makes a fresh request, even with a duration.
-        fragment = re.sub(r"\b(?:the|please|i mean|i meant|make that|make it|our|how about|what about|"
-                          r"what if|change that to|instead|and|then|just|only|on|for)\b", " ", text)
+        # With no trial to amend, keep short corrections local. A complete
+        # request with its own action or subject starts a fresh question.
+        if re.search(r"\b(?:act-5a-|wr-5a-|what if we|how many|which|who|count|show|list|"
+                     r"lose|lost|add|hire|remove|arriv\w*|slip\w*|delay\w*|start\w*)\b", text):
+            return False
         for pattern in TRADE.values():
-            fragment = re.sub(rf"\b(?:{pattern})\b", " ", fragment)
-        return all(re.fullmatch(r"\d+|an?|shifts?|days?|hours?|people|persons?|crews?|rigging|nights?|"
-                                r"rotation|specialists?|technicians?", token)
-                   for token in re.findall(r"\w+", fragment))
+            text = re.sub(rf"\b(?:{pattern})\b", " trade ", text)
+        return all(re.fullmatch(r"\d+|an?|shifts?|days?|hours?|crews?|people|persons?|per|of|trade|"
+                                r"rotation|nights?|rigging|specialists?|technicians?|sorry|actually|"
+                                r"the|our|on|for|please|i|mean|meant|make|change|set|it|that|to|"
+                                r"what|if|how|about|instead|and|then|just|only", token)
+                   for token in re.findall(r"\w+", text))
 
 
 def _trial_action(text):
@@ -197,6 +201,9 @@ def _special(text, last):
     if re.search(r"\bp(?:10|50|80|90)\b|(?:discovery|found work).*(?:allowance|contingency|reserve)", text):
         return "discovery"
     if re.search(r"(last opening|prior opening|last time|act-2025-|last overhaul)", text):
+        # The lesson explains a single opening. Its brief cannot answer a cost question.
+        if "act-2025-" in text and history.asks_for_amount(text):
+            return None
         return "lessons"
     if last.plan and last.plan.reads[0].source == "staffing" and _trade_only(text):
         return "staffing"
@@ -306,7 +313,7 @@ def _dimension(text, source):
     return by, rest
 
 
-def _aggregation(text, source, prev, by):
+def _aggregation(text, source, prev, by, *, history_field=None):
     # An input predicate can have a different unit from the result.
     # "Total hours for jobs costing over $100" sums hours, never dollars.
     output = _output_words(text)
@@ -316,10 +323,9 @@ def _aggregation(text, source, prev, by):
     elif "hour" in output or "effort" in output:
         measure = "hours"
     if source == "history":
-        # Prior work records labor and cost. Variance requires a comparison.
-        variance = re.search(r"\b(?:variance|difference|overruns?|overspent|extra|overages?)\b", text)
-        basis = "variance" if variance else "planned" if "planned" in text else "actual"
-        measure = f"{basis}_{measure or 'hours'}"
+        if history_field is None:
+            raise InvalidRead
+        measure = history_field
     elif source == "coverage":
         measure = "hours" if "hour" in text else "people"
     elif source in {"signals", "risk", "loading", "overload", "trades"}:
@@ -361,10 +367,8 @@ def _aggregation(text, source, prev, by):
     hours_requested = re.search(
         r"\b(?:how many|number of) (?:(?:estimated|direct|labor|labour|trade|craft|planned|actual|crew|gap|shortfall|required|available|shortage) )*hours\b", text)
     if source == "history":
-        hours_requested = re.search(
-            r"\b(?:how many|number of) (?:(?:total|actual|planned|labor|labour|craft|variance|extra) )*hours?\b"
-            r"|^what (?:was|were|is|are) (?:(?:our|the|actual|planned|labor|labour|2025) )*(?:costs?|hours?)\b"
-            r"|^what did (?:we|they) spend\b", text)
+        hours_requested = (measure and not rank and not re.search(r"\b(?:average|mean|avg)\b", text)
+                           and history.totals(text, prev))
     if source == "trades":
         # Resolve the quantity noun, independently of the predicates
         # that qualify those trades. Never count trade names for hours.
@@ -657,8 +661,6 @@ def _filters(text, source, tag, q):
             where.append("slip>0")
         if re.search(r"\b(no|zero|0) (?:listed )?float\b", text):
             where.append("float_hours=0")
-    elif source == "history" and "overspent" in text:
-        where.append("variance_cost>0")
     elif source == "connections" and (("upstream" in text) != ("downstream" in text)):
         where.append("direction=" + ("upstream" if "upstream" in text else "downstream"))
     elif source == "repairs" and re.search(r"\brepairs?\b", text):
@@ -749,6 +751,8 @@ def _replacement(text):
 def _selection(q, text, source, tag, last):
     """Only the server determines which records qualify, even on a model-only table choice."""
     reuse, leading_group = _follow_up(text)
+    if source == "history" and last.plan and history.continues(text, last.plan.subject):
+        reuse = True
     prior = last.plan.subject if reuse and last.plan else None
     previous = prior if prior and prior.source == source else None
     if previous and (source == "repairs" or any(condition(f)[0] in _REPAIR_FIELDS for f in previous.where)):
@@ -874,6 +878,34 @@ def _permit_links(q, text, tag, last):
     return Plan(reads=[task, _permit_window(task, permit)])
 
 
+def _history_plan(q, text, last, tag):
+    """Keep every measure on the same authorized selection, including a ranked subset."""
+    prior = last.plan.subject if last.plan else None
+    if prior and not (history.continues(text, prior) or _follow_up(text)[0] and prior.source == "history"):
+        prior = None
+    qualifiers, measures = history.quantities(text, last.plan if prior else None)
+    filters, previous, by = _selection(q, qualifiers, "history", tag, last)
+    if overrun := history.overrun_filter(text, measures[0]):
+        if overrun not in filters:
+            filters.append(overrun)
+    reads = []
+    for measure in measures:
+        spec = _aggregation(text, "history", previous, by, history_field=measure)
+        if len(measures) > 1 and spec["op"] not in {"sum", "avg"}:
+            if spec["op"] != "list" or _RANK.search(text) or re.search(r"\b(?:jobs|which|list)\b", text):
+                raise InvalidRead
+            spec["op"] = "sum"
+        read = Read(source="history", where=filters, **spec)
+        read._explicit_rank = bool(_RANK.search(text))
+        if previous:
+            if _replacement(text) and set(filters) != set(previous.where) and (
+                    previous._within or previous._explicit_rank):
+                raise InvalidRead
+            read.follow(previous)
+        reads.append(read)
+    return Plan(reads=reads)
+
+
 def propose_local(q, last: Context, tag: str | None):
     text = normalized(q.question)
     if re.fullmatch(r"(?:i mean(?:t)? )?(?:the )?(?:trade|craft) shortfall(?: hours?)?[.!?]*", text):
@@ -978,22 +1010,12 @@ def propose_local(q, last: Context, tag: str | None):
         return Plan(reads=[groups, jobs])
     if scaffold:
         sources = ["setups"]
-    if "history" in sources:
-        sources = ["history"]
-        pair = re.search(r"\b(?:planned (?:costs? |hours? )?(?:vs\.?|versus|and) actual|"
-                         r"actual (?:costs? |hours? )?(?:vs\.?|versus|and) planned)\b", text)
-        against_plan = re.search(r"\b(?:compared (?:to|with)|relative to|less|minus|against) (?:the )?plan(?:ned)?\b", text)
-        if pair or against_plan:
-            hours = re.search(r"\b(?:hours?|hrs?|labor|labour|effort)\b", text)
-            money = re.search(r"\b(?:costs?|dollars?)\b", text)
-            if hours and money:
-                raise InvalidRead
-            measure = "cost" if money or not hours and re.search(r"\b(?:spend|spent)\b", text) else "hours"
-            bases = ["planned", "actual"]
-            if against_plan or re.search(r"\b(?:difference|variance)\b", text):
-                bases.append("variance")
-            return Plan(reads=[Read(source="history", measure=f"{basis}_{measure}", op="sum",
-                                    where=_filters(text, "history", tag, q)) for basis in bases])
+    prior_work = follow and previous.source == "history"
+    if ("history" in sources or prior_work and set(sources) <= {"activities", "work"}
+            or not sources and history.continues(text, previous)):
+        if set(sources) - {"history", "activities", "work"}:
+            raise InvalidRead
+        return _history_plan(q, text, last, tag)
     if tag and (not sources or sources == ["equipment"]) and re.search(
             r"\b(tell me about|overview|profile|brief|summary|summarize|summarise|what do we know|status of|problem with|concerns? (?:about|with))\b", text):
         return _one("asset")

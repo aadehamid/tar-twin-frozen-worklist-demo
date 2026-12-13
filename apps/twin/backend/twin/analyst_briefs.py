@@ -114,7 +114,7 @@ def lessons(e: Evidence, out: Result, tag):
         out.fact(f"{finding['step_id']} · {finding['change']}", order["record_id"])
         if not finding.get("comparable_outcome_id"):
             out.warn("No comparable outcome has been issued for the change.")
-    out.assumptions = {"tag": row["equipment_tag"]}
+    out.assumptions = {"tag": row["equipment_tag"], "actual_id": row["actual_id"]}
     out.warn(HISTORY_NOTE)
 
 

@@ -115,9 +115,21 @@ _CLOCK = re.compile(
     r"\d{1,4}\s*(?:UTC|GMT|[CEPM][SD]T)|\d{4}Z)(?=\W|$)"
     r"|\b(?:T-\d+|\d{4}-\d{2}-\d{2}),?\s+(?:AT\s+)?\d{1,4}(?:H(?:RS?)?)?(?!\w|[,-]\d)"
     r"|\b(?:HALF|QUARTER) (?:PAST|TO)\b"
-    r"|\b(?:(?:NEXT|PAST|LAST) |(?:NEXT|PAST|LAST|WITHIN|IN) (?:\d+|AN?|ONE|TWO|THREE|FOUR|FIVE|SIX|"
-    r"SEVEN|EIGHT|NINE|TEN|ELEVEN|TWELVE) )(?:MINUTES?|HOURS?|HRS?|DAYS?|WEEKS?)\b"
 )
+# Resolve a relative observation from its unit and direction. This is a
+# request for another issue even when the amount is approximate or fractional.
+_INTERVAL = (r"(?:\d+(?:[./]\d+)?[¼½¾]?|[¼½¾]|\.\d+|AN?|HALF|QUARTERS?|COUPLE|FEW|SEVERAL|"
+             r"ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN|ELEVEN|TWELVE|THIRTEEN|FOURTEEN|"
+             r"FIFTEEN|SIXTEEN|SEVENTEEN|EIGHTEEN|NINETEEN|TWENTY|THIRTY|FORTY|FIFTY|SIXTY|"
+             r"SEVENTY|EIGHTY|NINETY|HUNDRED|AND|OF|MORE|EXTRA)")
+_DURATION = (rf"{_INTERVAL}(?:[ -]{_INTERVAL}){{0,5}}[ -]?"
+             r"(?:SECONDS?|SECS?|MINUTES?|MINS?|HOURS?|HRS?|H|SHIFTS?|DAYS?|WEEKS?|MONTHS?)\b")
+_RELATIVE = re.compile(
+    r"\b(?:NEXT|PAST|LAST) (?:MINUTES?|HOURS?|HRS?|DAYS?|WEEKS?|MONTHS?)\b"
+    r"|\b(?:WITHIN|IN|NEXT|PAST|LAST|AFTER|BEFORE|OVER THE NEXT)"
+    r"(?: (?:THE|ANOTHER|AROUND|APPROX(?:IMATELY)?\.?|ABOUT|ONLY|JUST|ROUGHLY|UNDER|OVER|EXACTLY|ALMOST|NEARLY)){0,3} "
+    + _DURATION)
+_FROM_NOW = re.compile(rf"(?<![\w./]){_DURATION} (LATER|EARLIER|FROM NOW|HENCE|AGO|FROM TODAY|AHEAD)\b")
 _COMPACT_TIME = re.compile(
     r"(?<![\w$.,-])((?:[01]?\d|2[0-3])\.?[0-5]\d)(\s*(?:HOURS?|HRS?|H))?(?![\w-]|[,.]\d)")
 _TIME_PREFIX = re.compile(
@@ -129,14 +141,10 @@ _SHORT_HOUR = re.compile(
 
 
 def _requests_time(text: str) -> bool:
-    if _CLOCK.search(text):
+    if _CLOCK.search(text) or _RELATIVE.search(text):
         return True
-    # A rolling observation needs another issue. A stated arrival or
-    # start offset belongs to the trial reader, which checks its basis.
-    amount = r"(?:\d+|AN?|ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN|ELEVEN|TWELVE)"
-    if re.search(rf"\b(?:IN|WITHIN|NEXT|PAST|LAST) {amount} SHIFTS?\b", text):
-        return True
-    for offset in re.finditer(rf"\b{amount} (?:MINUTES?|HOURS?|HRS?|SHIFTS?|DAYS?|WEEKS?) (LATER|EARLIER|FROM NOW)\b", text):
+    # An explicit start or supplier arrival can supply a trial offset.
+    for offset in _FROM_NOW.finditer(text):
         if offset[1] != "LATER" or not re.search(r"\b(?:ARRIV\w*|START\w*|MOV\w*)\s+$", text[:offset.start()]):
             return True
     amounts = quantity_starts(text)
@@ -357,14 +365,25 @@ def unnamed_hour_gap(text: str, *, delivery=False) -> bool:
 _PRIOR = re.compile(r"\b(?:2025|(?:last|prior|previous) (?:opening|event|outage|turnaround|overhaul))\b", re.I)
 
 
-def historical_budget(text: str) -> bool:
+_FUNDING = re.compile(
+    r"\b(?:budget\w*|funding|appropriations?|(?:approved|authori[sz]ed|sanctioned) "
+    r"(?:spend(?:ing)?|costs?|amounts?|funds?|cap|limits?|allocations?|money)|"
+    r"(?:spending|cost|funding) (?:cap|limit|ceiling)|funds? (?:allocated|approved|available))\b", re.I)
+
+
+def historical_budget(text: str, *, following=False) -> bool:
     """The cost of work in a plan does not establish the approved event budget."""
-    return bool(_PRIOR.search(text) and re.search(r"\bbudget\w*\b", text, re.I))
+    if not _FUNDING.search(text):
+        return False
+    # A fresh trial or a named current work list is a new subject.
+    return bool(_PRIOR.search(text) or following and not re.search(
+        r"\b(?:what if|suppose|assume|2028|current|this year|new|today|wr-5a-|act-5a-|"
+        r"work ?list|refill|scope (?:cut|comparison|option))\b", text, re.I))
 
 
-def historical_elapsed_time(text: str) -> bool:
+def historical_elapsed_time(text: str, *, following=False) -> bool:
     """The past event reports labor, not elapsed duration or lateness."""
-    if not _PRIOR.search(text):
+    if not following and not _PRIOR.search(text):
         return False
     if re.search(r"\b(?:when|how long|duration|elapsed|clock|days?|shifts?|weeks?|"
                  r"late|early|behind|delay\w*|lateness|slipped|on time|lost|lose|saved?|wasted?|avoided)\b", text, re.I):
@@ -503,7 +522,9 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
     references = _references(question) - {q.tag, q.request_id}
     # A brief cannot answer a filtered count or a trial. Keep the legacy
     # route from substituting a topical summary for a different request.
-    if (historical_budget(question) or historical_elapsed_time(question) or needs_progress(question)
+    historical_amount = re.search(r"\b(?:costs?|spend|spent|dollars?|variance|overruns?|estimates?|hours?)\b",
+                                  question, re.I) and _PRIOR.search(question)
+    if (historical_amount or historical_budget(question) or historical_elapsed_time(question) or needs_progress(question)
             or asks_for_forecast(question) or unnamed_hour_gap(question)
             or _outside_selection(q, at, references, equipment) or re.search(
             r"\b(?:how many|how much\b.*\b(?:headroom|capacity)|count(?=\s+\w)|what if (?!we refill)|(?:trade|craft)s?\b.*\b(?:capacity|headroom)|"

@@ -12,6 +12,7 @@ import time
 from fastapi import HTTPException
 from pydantic import ValidationError
 
+from twin import analyst_history as history
 from twin import analyst_briefs as briefs, analyst_network as network, analyst_scenarios as trials, planning_answers as simple
 from twin.analyst_plan import (
     Context, INSTRUCTIONS, INSTRUMENT, SELECTED_TAG, TOOLS, propose_local, proposes_trial, validate_plan,
@@ -115,9 +116,6 @@ def _tool(e, out, key, tag, shift, last):
                  "Choose one measure for the selected event.")
         out.follow = ["What are the total required hours for trades over capacity?",
                       "What are the total shortfall hours for trades over capacity?"]
-    elif key == "unsupported" and trials.changes_finish(trials.normalized(e.q.question)):
-        out.warn("The trial can move an activity’s start and keep its duration. "
-                 "A later finish alone does not tell me whether it started late or took longer.")
     elif key == "unsupported":
         out.warn("I could not verify this from the issued records. Name a measure, job, area or scenario.")
     elif key == "timing":
@@ -264,7 +262,9 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     scope = _scope(e, member)
     last = threads.load(q.turn, scope)
     incomplete = last.missing_trial(q.question)
-    prior_source = last.plan.subject.source if last.plan else None
+    previous = last.plan.subject if last.plan else None
+    prior_source = previous.source if previous else None
+    historical = history.continues(q.question, previous)
     if q.expected_snapshot and q.expected_snapshot != e.comparison.get("snapshot"):
         raise HTTPException(409, "The work list changed. Refresh the preview before asking again.")
     tags = {row["tag"] for row in e.equipment}
@@ -311,18 +311,21 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
           and not trials.assumed_start_delay(q.question)):
         out.warn("The plan records scheduled slippage. It cannot forecast which tasks will slip.")
         out.follow = ["Which activities finish late?"]
-    elif simple.historical_budget(q.question):
+    elif simple.historical_budget(q.question, following=prior_source == "history" or last.topic == "lesson"):
         out.warn("The 2025 records show planned and actual costs for individual jobs. "
                  "They do not establish an approved budget for the turnaround.")
         out.follow = ["What was the difference between planned and actual cost in 2025?"]
-    elif simple.historical_elapsed_time(q.question):
+    elif simple.historical_elapsed_time(q.question, following=historical):
         out.warn("The 2025 records compare labor hours and cost. They cannot establish elapsed time, lateness or savings.")
-    elif simple.unnamed_hour_gap(q.question, delivery=prior_source == "supplier") and not (
+    elif not historical and simple.unnamed_hour_gap(q.question, delivery=prior_source == "supplier") and not (
             prior_source == "trades"
             and re.search(r"\b(?:those|them|these|their|they)\b", q.question, re.I)):
         out.warn("Which gap do you mean? A delivery trial compares arrival with the step need date. "
                  "A trade shortfall compares required hours with available capacity.")
         out.follow = ["What are the total shortfall hours for trades over capacity?"]
+    elif trials.changes_finish(trials.normalized(q.question)):
+        out.warn("Give a later start for the activity. The trial keeps its duration fixed. "
+                 "A later finish alone does not tell me whether it started late or took longer.")
     elif simple.needs_progress(q.question):
         out.warn("Remaining time needs actual progress. The schedule gives the planned duration only.")
         out.follow = ["How long is the outage?"]
@@ -382,6 +385,10 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     # trial cannot lend its direction to the next question.
     declined = (not out.assumptions and not out.brief.facts
                 and (proposes_trial(q.question) or incomplete))
+    # A follow-up about money after a single opening belongs to that exact
+    # issued record. Recheck access and read the fields again on the next turn.
+    if actual_id := out.assumptions.get("actual_id"):
+        plan = Plan(reads=[Read(source="history", op="sum", measure="actual_hours", where=[f"id={actual_id}"])])
     context = Context(plan, out.focus, out.assumptions, topic, declined_trial=declined)
     return {"topic": topic, "turn": threads.save(scope, context), "as_of_utc": at,
             "live_access": live_access, "decision": decision, "explanation": explanation,

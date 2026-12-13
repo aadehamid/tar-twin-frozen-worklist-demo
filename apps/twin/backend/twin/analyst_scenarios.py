@@ -355,6 +355,18 @@ def assumed_start_delay(question):
 
 def changes_finish(text):
     """The delay model moves starts. Extending the task requires a duration assumption."""
+    # A bare delay can describe the start. Do not translate a delay at
+    # another milestone into a start change. Keep the consequence of an
+    # explicit start trial separate from its premise.
+    premise = re.split(r"\b(?:if|suppose|assume|assuming)\b", text, maxsplit=1)[-1]
+    premise = re.split(r"[,?]|\b(?:what|which|would|will|how|does|do)\b", premise, maxsplit=1)[0]
+    if (re.search(r"\b(?:act-5a-\d+|task|activity)\b", premise)
+            and re.search(r"\b(?:late|delay\w*|slip\w*)\b", premise)
+            and re.search(r"\b\d+ (?:shifts?|hours?|days?)\b", premise)
+            and re.search(r"\b(?:return\w*|back (?:in|on|to)|service|restart\w*|ready|readiness|"
+                          r"online|turnover|turn(?:ed|ing)? over|handback|hand(?:ed|ing)? (?:back|over)|"
+                          r"sign[ -]?off|releas\w*|acceptance|reinstat\w*)\b", premise)):
+        return True
     return (re.search(r"\b(?:finish(?:es|ed|ing)?|end(?:s|ed|ing)?|complet(?:e[ds]?|ing|ion)|duration|"
                       r"done|clos(?:es?|ed|ing) out|wrap(?:s|ping|ped)? up|tak(?:es?|ing) longer)\b", text)
             and re.search(r"\b(?:late[rs]?|behind|slip\w*|delay\w*|move\w*|push\w*|extended|extra|more|longer)\b", text)
