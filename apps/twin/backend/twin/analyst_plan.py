@@ -1648,10 +1648,11 @@ def _crew_selection(prior, where, by, words):
     stated = {condition(c)[0] for c in where}
     # “Total hours?” changes the measure. “The total for shift
     # 26?” asks about a whole shift. Only a named scope can expand it.
-    whole = (re.search(r"\ball (?:the )?(?:activities|tasks|people|workers|personnel|hours)\b", words)
-             or "total" in words.split() and "shift" in stated)
-    total = whole or re.search(r"\btotal\b", words)
-    if not by and not total and prior.by not in stated:
+    total = bool(re.search(r"\btotal\b", words))
+    all_staff = bool(re.search(r"\ball (?:the )?(?:staff|workers|people|persons|personnel|headcount)\b", words))
+    whole = (re.search(r"\ball (?:the )?(?:activities|tasks|hours)\b", words)
+             or (total or all_staff) and "shift" in stated)
+    if not (by or total or all_staff or whole) and prior.by not in stated:
         by = prior.by
     # A task, area or equipment identifier changes the physical scope.
     # Only a change of craft, a trade breakdown or an explicit reset
@@ -1662,7 +1663,7 @@ def _crew_selection(prior, where, by, words):
         replace.update(("rotation", "day"))
     if whole or stated & location:
         replace.update(location)
-    if whole:
+    if whole or all_staff or (total and (stated & location or shift_staff(words))):
         replace.add("trade")
     where.extend(c for c in prior.where if condition(c)[0] not in replace)
     # Use the same order as a direct read, including the basis line.
@@ -1771,10 +1772,14 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
     # A leading qualifier is the default for each clause. It can include both
     # a location and a reference to a list from the previous turn.
     parts[0] = _numbered_members(parts[0], last) or parts[0]
-    scope = re.match(rf"^{SCOPE_START}[^,?!.]+?,?\s+(?=(?:{commands})\b)", parts[0])
+    scope = re.match(rf"^{SCOPE_START}[^,?!.]+?,?\s+(?<!work )(?=(?:{commands})\b)", parts[0])
     shared = re.sub(r"^among ", "for ", scope[0]) if scope else ""
     if scope:
         parts[0] = parts[0][scope.end():]
+        if not last.plan and re.fullmatch(r"in (?:(?:area|zone) )?510-[a-z],? ", shared):
+            # Without a previous selection, a mandatory/optional split
+            # by area counts work requests. Craft lines repeat that flag.
+            parts[0] = re.sub(r"^how many (?=are (?:mandatory|optional)\b)", "how many work requests ", parts[0])
     # In "which of those jobs ... and which ...", both questions
     # start from the displayed jobs. In "show jobs ... and how many
     # of those ...", only the second refers back, to the first clause.
@@ -1793,13 +1798,15 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
         context = last if prior or not combined else Context(plan=Plan(reads=combined))
         source = context.plan.subject.source if context.plan and (prior or combined) else ""
         omitted_count = _OMITTED_SUBJECT.match(part)
-        if not prior and (counted := _COUNT_SUBJECT.match(part)) and not _follow_up(part)[0]:
+        counted = _COUNT_SUBJECT.match(part)
+        referenced = _follow_up(part)[0]
+        if not prior and counted and not referenced:
             subject, selection = counted["subject"], None
         if combined:
-            # A list supplies actual rows, including any ranking. A
-            # parallel count supplies a noun phrase, not the result of
-            # its predicate. Bind sibling counts to that same base.
-            if selection and (omitted_count or _follow_up(part)[0]):
+            # Every measure selects records, even if it displays a
+            # single total. Sibling counts use the same named subject
+            # or replay the same selection, including any ranking.
+            if selection and (omitted_count or referenced):
                 if selection.has_distinct_lists():
                     raise InvalidRead
                 context, location = Context(plan=selection), ""
@@ -1835,11 +1842,11 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
                 # subject. Don't turn it into an empty intersection.
                 _resolve_default(plan.subject, inherited, "", q)
         combined.extend(plan.reads)
-        if not prior and plan.subject.source == "work" and plan.subject.op == "list":
+        if plan.subject.source != "work":
+            subject, selection = "", None
+        elif not prior and not (counted or omitted_count or referenced):
             selection = Plan(reads=combined)
             subject = ""
-        elif plan.subject.source != "work":
-            subject, selection = "", None
     if comparison or repeated:
         # A filter or an earlier ranking on just one side can change
         # the winner. Compare the inputs before selecting each winner.

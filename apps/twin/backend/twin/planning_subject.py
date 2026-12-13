@@ -92,20 +92,27 @@ _NEXT_COMMAND = re.compile(rf"(?:[;:.!?；]+|\s+[–—/]\s+)\s*(?:(?:and(?: the
 
 
 SCOPE_START = r"(?:in|for|on|within|outside|during|among|from|of|at) "
-_LEADING_SCOPE = re.compile(SCOPE_START + r"[^,;:.!?；–—/]+")
+_CAPTION_END = re.compile(rf"(?:,\s*(?={_COMMAND}\b)|{_NEXT_COMMAND.pattern})")
+_AREA_CAPTION = re.compile(r"(?:(?:area|zone) )?510-[a-z]")
+_WORK_CAPTION = re.compile(r"\b(?:jobs?|requests?|tickets?|notifications?|work list)\b")
 
 
 def question_boundaries(text: str) -> str:
     """Separate a leading scope before looking for commands in the remaining text."""
-    boundary = _NEXT_COMMAND.search(text)
+    boundary = _CAPTION_END.search(text)
     if not boundary:
         return text
     # "Which" in a relative clause and "list" in "work list" do
     # not turn a leading qualifier into an independent question.
     prefix = text[:boundary.start()].strip()
     clause = re.sub(r"\bwhich (?=(?:are|have|require|need|do)\b)|\bwork list\b", "", prefix)
-    if SHIFT_POINT.fullmatch(prefix) or (_LEADING_SCOPE.fullmatch(prefix) and not re.search(rf"\b{_COMMAND}\b", clause)):
-        return prefix + ", " + _NEXT_COMMAND.sub(" then ", text[boundary.end():])
+    if not re.search(rf"\b{_COMMAND}\b|[,;:.!?；–—/]", clause):
+        if _AREA_CAPTION.fullmatch(prefix):
+            prefix = "in " + prefix
+        elif _WORK_CAPTION.search(prefix) and not re.match(SCOPE_START, prefix):
+            prefix = "for " + prefix
+        if SHIFT_POINT.match(prefix) or re.match(SCOPE_START, prefix):
+            return prefix + ", " + _NEXT_COMMAND.sub(" then ", text[boundary.end():])
     return _NEXT_COMMAND.sub(" then ", text)
 
 

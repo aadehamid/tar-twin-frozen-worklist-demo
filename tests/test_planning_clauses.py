@@ -515,3 +515,73 @@ def test_a_complete_scoped_command_keeps_its_own_result(question, first):
     selected, counted = response["tables"]
     assert len(selected["records"]) == 18 and len(counted["records"]) == 11
     assert set(counted["records"]) < set(selected["records"])
+
+
+@pytest.mark.parametrize("first", [
+    "How much do the high-risk jobs cost?", "What are the total hours for high risk jobs?",
+    "How many high risk jobs?", "What are the total hours by area for the high-risk jobs?",
+    "Which area has the most high-risk jobs?", "In 510-B how much do high-risk jobs cost?",
+])
+@pytest.mark.parametrize("tail", [
+    "How many are mandatory?", "How many are mandatory and how many are optional?",
+])
+def test_a_total_or_winning_group_supplies_the_records_for_an_omitted_count(question, site, first, tail):
+    result = question(first + " " + tail)
+    summary, *counts = result["tables"]
+    high = [j for j in jobs(site) if j["rbi_tier"] == "High"]
+    if "510-B" in first:
+        high = [j for j in high if j["area"] == "510-B"]
+    assert set(summary["records"]) == {j["request_id"] for j in high}
+    if first.startswith("Which area"):
+        sizes = Counter(j["area"] for j in high)
+        high = [j for j in high if sizes[j["area"]] == max(sizes.values())]
+        assert len(high) == 22
+    flags = [True, False] if "optional" in tail else [True]
+    expected = [{j["request_id"] for j in high if bool(j["mandatory"]) == flag} for flag in flags]
+    assert [set(t["records"]) for t in counts] == expected
+    if first.startswith("Which area"):
+        assert len(expected[0]) == 10
+    elif "510-B" not in first:
+        assert len(expected[0]) == 64
+
+
+@pytest.mark.parametrize("lead,expected", [
+    ("High risk jobs", [64, 39]), ("Jobs over 500 hours", [43, 59]),
+    ("High risk jobs in 510-B", [11, 7]), ("510-B", [13, 19]), ("Area 510-B", [13, 19]),
+])
+@pytest.mark.parametrize("sep", [": ", ", ", " — "])
+@pytest.mark.parametrize("noun", [" jobs", ""])
+def test_a_caption_qualifies_every_count_below_it(question, lead, expected, sep, noun):
+    result = question(f"{lead}{sep}how many{noun} are mandatory and how many are optional?")
+    assert [len(t["records"]) for t in result["tables"]] == expected
+    assert not (set(result["tables"][0]["records"]) & set(result["tables"][1]["records"]))
+
+
+@pytest.mark.parametrize("edit", [
+    "What about all staff in 510-B?", "What about all personnel in 510-B?",
+    "What about all workers in 510-B?", "What about the total in 510-B?",
+    "What about the total in 510-B on shift 26?", "What about the total staff in 510-B?",
+    "What about all people in 510-B?", "What about all persons in 510-B?",
+])
+def test_an_explicit_area_total_releases_the_previous_craft(question, edit):
+    initial = question("How many pipefitters are working on shift 26?")
+    area = question(edit, initial)
+    direct = question("How many people work in 510-B on shift 26?")
+    assert direct["tables"][0]["rows"] == [["Crew shifts", "24"]]
+    assert area["tables"] == direct["tables"] and area["facts"] == direct["facts"]
+
+
+@pytest.mark.parametrize("prompt,amount", [
+    ("Shift 26 in 510-B: how many people are assigned?", "24"),
+    ("Area 510-B: how many jobs are high risk?", "18"),
+])
+def test_a_compound_shift_or_area_caption_is_one_scope(question, prompt, amount):
+    table, = question(prompt)["tables"]
+    assert table["rows"][0][-1] == amount
+
+
+def test_a_total_for_a_new_task_can_change_craft_without_losing_the_shift(question):
+    initial = question("How many pipefitters are working on shift 26?")
+    updated = question("What about the total number of people on ACT-5A-210?", initial)
+    direct = question("How many people are assigned to ACT-5A-210 on shift 26?")
+    assert updated["tables"] == direct["tables"] and members(updated) == {"U5A-210-N1 @ 26"}
