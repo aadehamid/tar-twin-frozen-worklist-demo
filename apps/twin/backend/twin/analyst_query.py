@@ -111,7 +111,7 @@ class Plan(BaseModel):
             return self.reads[-2]
         return self.reads[-1]
 
-    def regroup(self, dimension: str, *, replace=False) -> Plan:
+    def regroup(self, dimension: str, *, replace=False, filters=()) -> Plan:
         """Reapply every measure to the same members using the new grouping."""
         subject = self.subject
         reads = []
@@ -121,8 +121,8 @@ class Plan(BaseModel):
                     or len(self.reads) > 1 and (prior.op == "list" or prior._explicit_rank)):
                 raise InvalidRead
             op = prior.op if prior.op != "list" else "sum" if prior.measure else "count"
-            read = Read(source=prior.source, op=op, by=dimension, measure=prior.measure, where=prior.where,
-                        order=prior.order)
+            where = list(dict.fromkeys([*prior.where, *filters]))
+            read = Read(source=prior.source, op=op, by=dimension, measure=prior.measure, where=where, order=prior.order)
             if replace and prior.by:
                 read.limit = prior.limit
                 # Keep the same comparison of all groups, including order and display limit.
@@ -432,6 +432,9 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
         basis = f"{count:,} of {len(data.rows):,} {noun}"
     if context:
         basis += " · " + ", ".join(context)
+    if (read.source == "activities" and any(c.startswith("shift=") for c in read.where)
+            and (read.measure == "hours" or read.op == "list")):
+        result.warn("Hours cover the whole activity. Ask for worker hours on that shift to see the assignment.")
     result.warn(data.limit)
     result.focus = ""
     if not count:

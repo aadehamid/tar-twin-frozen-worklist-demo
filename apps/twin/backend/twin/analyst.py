@@ -25,7 +25,7 @@ from twin.planning_evidence import pack_brief, scope_brief
 from twin.planning_materials import ORDERS, order_reference
 from twin.planning_subject import (
     CURRENT_RECORD, INSTRUMENT, SELECTED_REQUEST, SELECTED_TAG, asset_mismatch, outside_unit, observation_limit, request_lookup,
-    job_duration_limit, labor_price_limit, nested_rank_limit, scaffold_price_limit, roster_subject,
+    job_duration_limit, job_measure_limit, labor_price_limit, nested_rank_limit, roster_subject,
 )
 from twin.synthetic_input import require_synthetic_input
 
@@ -402,17 +402,22 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         out.warn("The 2025 job records give estimates and actuals. They cannot establish which amounts were approved.")
     elif (historical or simple.PRIOR_EVENT.search(q.question)) and history.asks_labor_cost(q.question):
         out.warn("The 2025 records give labor hours and whole-job cost. There is no separate charge for labor.")
-    elif message := (nested_rank_limit(q.question) or scaffold_price_limit(q.question)):
+    elif message := (nested_rank_limit(q.question) or job_measure_limit(
+            q.question, following_jobs=prior_source in {"work", "setups"})):
         out.warn(message)
     elif not historical and (message := job_duration_limit(q.question)):
         out.warn(message)
     elif message := labor_price_limit(q.question):
         out.warn(message)
-    elif CURRENT_RECORD.search(q.question) and equipment_charge(q.question):
-        out.warn("The 2028 estimates cover work requests. The plan has no separate equipment charge.")
-    elif (historical or simple.PRIOR_EVENT.search(q.question) or prior_source == "history") and equipment_charge(q.question):
+    elif (not CURRENT_RECORD.search(q.question)
+          and (historical or simple.PRIOR_EVENT.search(q.question) or prior_source == "history")
+          and equipment_charge(q.question)):
         out.warn("The 2025 records show whole-job costs by equipment tag. They do not separate equipment charges.")
         out.follow = ["What was the 2025 actual cost by equipment?"]
+    elif (equipment_charge(q.question)
+          and (CURRENT_RECORD.search(q.question) or prior_source in {"work", "setups"}
+               or re.search(r"\b(?:jobs?|requests?|tickets?|submissions?|scaffolds?|scaffolding)\b", q.question, re.I))):
+        out.warn("The 2028 estimates cover work requests. The plan has no separate equipment charge.")
     elif history.unclear_event(q.question, previous):
         out.warn("Which event do you mean? Choose the 2025 job records or the 2028 work list.")
         out.follow = ["What was the planned cost in 2025?", "What is the total estimated cost of all work requests?"]

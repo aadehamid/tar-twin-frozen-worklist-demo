@@ -79,7 +79,7 @@ def without_table_form(text: str) -> str:
 # A new amount, filter, rank or unit has to go through the full reader.
 _GROUP_WORDS = frozenset("""
     and what how about can could would you please now instead just is are do look like
-    group grouped grouping split show give me us break broken breaking down out breakdown
+    group grouped grouping regroup split show give me us break broken breaking down out breakdown
     it them their those that this these same the a for of
     records rows results comparison amounts total totals
     i see use return display provide present repeat previous prior original again

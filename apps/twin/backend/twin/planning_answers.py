@@ -18,7 +18,7 @@ from twin.planning_evidence import Brief, PlanningQuestion
 from twin.planning_materials import supply_limit
 from twin.planning_subject import (
     CURRENT_RECORD, SELECTED_TAG, actual_spend, asset_mismatch, implicit_budget, outside_unit, past_event, observation_limit,
-    job_duration_limit, labor_price_limit, nested_rank_limit, scaffold_price_limit, prior_price, request_lookup, scope_cost_case, scope_cut_case,
+    job_duration_limit, job_measure_limit, labor_price_limit, nested_rank_limit, prior_price, request_lookup, scope_cost_case, scope_cut_case,
     targeted_repairs, unresolved_asset, unresolved_cost, work_added,
 )
 from twin.planning_quantities import SHIFT_POINT, quantity_starts
@@ -769,7 +769,7 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
             r"likelihood of (?:finding )?(?:additional|extra) work)\b", question, re.I):
         pack_limit = "Start a conversation to look up records for the selected equipment."
     if not bound_pack and not shift_summary and re.search(
-            r"\b(?:permits?|rosters?|assignments?|pos|that shift)\b|"
+            r"\b(?:permits?|rosters?|assignments?|pos|that shift|scaffold(?:s|ing|ers?)?)\b|"
             r"\b(?:list|which|show|count|all|each)\b.*\b(?:crews?|reviews?|orders?)\b", question, re.I):
         pack_limit = "This view can show a brief. Start a conversation to read or filter a register."
     if request_lookup(question):
@@ -777,7 +777,7 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
     if asset_mismatch(question, equipment.get(q.tag)):
         pack_limit = "The selected equipment does not match that description. Name one equipment tag."
     pack_limit = (field_release_limit(question) or observation_limit(question) or nested_rank_limit(question)
-                  or scaffold_price_limit(question) or job_duration_limit(question)
+                  or job_measure_limit(question) or job_duration_limit(question)
                   or labor_price_limit(question) or pack_limit)
     if (pack_limit or requested not in (None, "selected", "this", q.scenario) or targeted_repairs(question)
             or scope_cut_case(question) or other_history or historical_budget(question) or budget_approval(question)

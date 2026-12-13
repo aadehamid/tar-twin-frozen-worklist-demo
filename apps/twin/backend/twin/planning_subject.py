@@ -86,17 +86,24 @@ def _nested_order(clause: str) -> bool:
 def nested_rank_limit(text: str) -> str:
     """Disambiguate nested selections before either route chooses any rows."""
     text = " ".join(text.lower().split())
-    # “Of those, how many … and how many of those …” has two
-    # possible antecedents. A parallel count without the second
-    # reference can still use the same list for both questions.
-    clauses = re.split(r"(?:\s+(?:and|then)|,)\s+(?=(?:how many|how much|what|which|count|sum|list|show)\b)", text)
+    # A second “those” can refer to the original selection or the
+    # result of the preceding question. Only parallel totals and
+    # extremes can be compared after proving they use the same rows.
+    command = r"(?:how many|how much|what|which|count|sum|list|show|rank|group|give|find)"
     reference = re.compile(r"\b(?:those|these|them|their|they|the " + _SIZE + r" (?:jobs|requests|activities|tasks))\b")
-    for index, clause in enumerate(clauses[:-1]):
-        if (re.search(r"\b(?:how many|count)\b", clause)
-                and reference.search(" ".join(clauses[:index + 1]))
-                and any(reference.search(part) for part in clauses[index + 1:])):
-            return ("Ask the first count on its own. Then use “of those” to narrow that result "
-                    "or name the original list to count it again.")
+    split = rf"(?:,?\s+(?:and(?: then)?|then)|,)\s+(?={command}\b)"
+    for boundary in re.finditer(split, text):
+        left, right = text[:boundary.start()], text[boundary.end():]
+        if not (re.search(rf"\b{command}\b", left) and reference.search(left) and reference.search(right)):
+            continue
+        pair = re.split(split, right, maxsplit=1)[0]
+        if "then" not in boundary[0] and (
+                _EXTREMA.search(left) and _EXTREMA.search(pair)
+                or all(re.search(r"\btotal\b", part) and not re.search(r"\b(?:how many|count)\b", part)
+                       for part in (left, pair))):
+            continue
+        return ("Ask the first question on its own. Then use “of those” to narrow that result "
+                "or name the original list to use it again.")
     for clause in re.split(r"\s+(?:and|then) (?=which |what |how many |show |list |rank )", text):
         if _nested_order(clause):
             noun = "activities" if re.search(r"\b(?:activit(?:y|ies)|tasks?)\b", clause) else "jobs"
@@ -109,32 +116,43 @@ def nested_rank_limit(text: str) -> str:
 
 
 SCAFFOLD_USE = re.compile(
-    r"\b(?:use|uses|using|need|needs|require|requires|with) (?:a |the )?(?:shared )?"
+    r"\b(?:that )?(?:use|uses|using|need|needs|needing|require|requires|requiring|with) (?:a |the )?(?:shared )?"
     r"scaffold(?:s|ing)?\b(?! (?:setup )?(?:costs?|prices?|charges?|hours?)\b)", re.I)
 
 
 def scaffold_job_cost(text: str) -> str:
     """In 'what do jobs needing scaffolding cost?', cost is the verb, not a setup charge."""
     if re.fullmatch(r"(?:what|how much) do (?:the )?(?:jobs|(?:work )?requests) "
-                    r"(?:(?:that )?(?:use|require|need)|using|requiring|needing) (?:a )?scaffold(?:s|ing)? cost[?.!]*",
+                    r"(?:(?:that )?(?:use|require|need)|using|requiring|needing|with) (?:a )?(?:shared )?scaffold(?:s|ing)? cost[?.!]*",
                     text, re.I):
         return "what is the total direct cost of jobs that require scaffolding?"
     return text
 
 
-def scaffold_price_limit(text: str) -> str:
-    """A shared setup charge has no allocation to a subset of the jobs."""
-    text = scaffold_job_cost(text)
-    if not re.search(r"\b(?:costs?|prices?|dollars?|spend|how much|charges?|fees?)\b", text, re.I):
+def job_measure_limit(text: str, *, following_jobs=False) -> str:
+    """Do not substitute direct estimates for components, craft hours or setup charges."""
+    text = scaffold_job_cost(text).lower()
+    jobs = re.search(r"\b(?:jobs?|requests?|tickets?|notifications?|submissions?|mandatory|optional)\b", text)
+    if not (jobs or following_jobs and re.search(r"\b(?:these|their|those|them|they|that|it|its)\b", text)):
         return ""
-    # A reference to jobs using a scaffold can qualify their direct
-    # estimates. Any remaining scaffold names the setup itself.
-    shared_charge = re.search(r"\bshared (?:setup )?(?:costs?|prices?|charges?|fees?)\b", text, re.I)
-    if (re.search(r"\bscaffold(?:s|ing)?\b", text, re.I)
-            and (shared_charge or re.search(r"\bscaffold(?:s|ing)?\b", SCAFFOLD_USE.sub(" ", text), re.I))
-            and re.search(r"\b(?:jobs?|requests?|tickets?|notifications?|submissions?|mandatory|optional)\b", text, re.I)):
+    price = re.search(r"\b(?:costs?|prices?|dollars?|spend|how much|charges?|fees?)\b", text)
+    if price and re.search(r"\b(?:costs?|hours?) and (?:direct |estimated |labor )?(?:costs?|hours?)\b", text):
+        return ("Ask for job hours and direct cost separately. Use “those jobs” to keep the same selection.")
+    if price and re.search(r"\b(?:materials?|parts?|rental|tools?|freight)\b", text):
+        return ("PPC gives the direct estimate for each job. There is no separate charge for that component.")
+    # Strip the membership relation only. A remaining reference to a
+    # scaffold names a second measure, independent of the job total.
+    remainder = SCAFFOLD_USE.sub(" ", text)
+    setup = re.search(r"\bscaffold(?:s|ing)?\b", remainder)
+    shared = re.search(r"\bshared (?:setup )?(?:costs?|prices?|charges?|fees?|hours?)\b", remainder)
+    if not (setup or shared and "scaffold" in text):
+        return ""
+    if price:
         return ("PPC prices each scaffold once. It gives no share of that charge for individual jobs. "
                 "Ask for scaffold cost by area or the direct cost of jobs that need scaffolding.")
+    if re.search(r"\b(?:hours?|hrs?|effort)\b", text):
+        return ("Which hours do you mean? Ask for shared scaffold hours by area, "
+                "scaffolder hours on those jobs or direct hours across all crafts.")
     return ""
 
 

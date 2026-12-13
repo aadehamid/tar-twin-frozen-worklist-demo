@@ -81,6 +81,41 @@ def schedule_trade(text):
     return trades[0] if trades else None
 
 
+# These are counts of people. “Which inspectors …” and “how many
+# inspector crews …” still go to the roster, which identifies teams.
+_TRADE_COUNT = re.compile(r"\b(?:how many|count|number of) (?:assigned |planned )?(?:"
+                          + "|".join(_SCHEDULE_TRADES.values()) + r")\b(?! (?:crews?|teams?|assignments?|hours?)\b)")
+_SHIFT_WORDS = frozenset("""
+    a an the is are do does has have can could will would me you we our
+    many much how which what show list count number tell please give find
+    total all any there for by per each of from to with as at on in within this during
+    need needs needed require requires required planned plan assigned scheduled schedule published issued
+    work working works activities activity task tasks shift shifts day night days nights
+    area zone equipment asset tag trade craft sum hour hours labor labour effort
+    most fewest largest least smallest biggest lowest highest minimum maximum
+    people workers worker persons personnel headcount staff crew
+""".split())
+
+
+def shift_staff(text):
+    return bool(re.search(r"\b(?:people|persons|workers|headcount|staff|personnel|how many are working)\b", text)
+                or _TRADE_COUNT.search(text))
+
+
+def validate_shift_demand(text, tag):
+    """After resolving the grouping, every other qualifier must identify crew rows."""
+    if tag:
+        text = text.replace(tag.lower(), " ")
+    if len(re.findall(r"\bact-5a-\d+\b", text)) > 1:
+        raise InvalidRead
+    text = SHIFT_POINT.sub(" ", re.sub(r"\bact-5a-\d+\b", " ", text))
+    _, text = separate_selection(text)
+    if trade := schedule_trade(text):
+        text = re.sub(rf"\b(?:{_SCHEDULE_TRADES[trade]})\b", " ", text)
+    if re.search(r"[\d$%<>]", text) or set(re.findall(r"[a-z_]+", text)) - _SHIFT_WORDS:
+        raise InvalidRead
+
+
 _PLAN_WORDS = frozenset("""
     a an the is are do does did has have was were can could will would it me you we our
     many much how which what who show list count number tell please give find get still
