@@ -1673,3 +1673,121 @@ def test_issued_finish_qualifier_preserves_the_requested_date(site):
     for word in ("expected", "shown", "recorded", "set", "listed"):
         result = ask(site, f"Which activities have a late finish {word} on shift 31?")
         assert result["tables"] == expected["tables"]
+
+
+@pytest.mark.parametrize("question", [
+    "Which activities work on shift 20 and finish late on shift 26?",
+    "Which activities start on shift 20 and finish late on shift 26?",
+    "Which activities work on shift 26 and finish late on shift 26?",
+    "Which activities on this shift finish late on shift 26?",
+    "Which activities work on shift 20 and finish late on this shift?",
+    "Which activities work on this shift and finish late on this shift?",
+    "Which tasks work on shift 26 and start on shift 26?",
+    "What permits cover tasks on this shift and finish on shift 26?",
+])
+def test_two_shift_clauses_cannot_drop_the_second_anchor(online, question):
+    client, calls, _ = online
+    for turn in ("", None):
+        withheld(ask(client, question, turn=turn, shift=25, use_live_ai=True))
+    assert not calls
+
+
+def test_two_shift_roles_cannot_collapse_in_a_schedule_reader():
+    from twin.analyst_query import InvalidRead
+    from twin.analyst_selection import finish_comparison, schedule_point
+    for point in ("this shift", "shift 26"):
+        for another in ("this shift", "shift 20", "shift 26"):
+            text = f"which activities work on {point} and finish late on {another}?"
+            with pytest.raises(InvalidRead):
+                finish_comparison(text)
+            with pytest.raises(InvalidRead):
+                schedule_point(text, 25)
+    assert schedule_point("which activities have late finishes that are on shift 26?", 25) == ("finish", 26)
+    assert schedule_point("which activities work on this shift and finish late?", 25) == ("shift", 25)
+
+
+@pytest.mark.parametrize("follow", [
+    "Which of those jobs finished late?", "Which of those jobs slipped?",
+    "Which of those jobs were completed on time?", "How many of those were delayed?",
+    "Which of them were early?", "Which of those activities were on time?",
+    "When did those jobs start?", "How many days did they take?",
+])
+def test_a_prior_population_cannot_supply_a_missing_finish(online, follow):
+    client, calls, _ = online
+    ranking = ask(client, "Show the top 3 2025 overruns by cost")
+    for live in (False, True):
+        answer = ask(client, follow, turn=ranking["turn"], use_live_ai=live)
+        withheld(answer)
+        assert "2025" in answer["limit"] and "lateness" in answer["limit"]
+    assert not calls
+
+
+@pytest.mark.parametrize("qualifier", [
+    "had emergency callouts", "were urgent", "had welding", "required testing", "were high risk",
+    "had unplanned shutdowns", "were cancelled", "were completed", "had rework", "were stopped",
+    "involved subcontractors", "required cranes", "had quality issues", "were paid in euros",
+    "had cost underruns", "ran into difficulties",
+])
+def test_history_qualifiers_need_a_field_and_an_operation(online, qualifier):
+    client, _, provider = online
+    provider["proposal"] = {"reads": [{"source": "history"}]}
+    ranking = ask(client, "Show the top 3 2025 overruns by cost")
+    for live in (False, True):
+        withheld(ask(client, f"Which of those jobs {qualifier}?", turn=ranking["turn"], use_live_ai=live))
+        withheld(ask(client, f"Which 2025 jobs {qualifier}?", use_live_ai=live))
+
+
+@pytest.mark.parametrize("question", [
+    "How much overtime did those crews work?", "What did those crews do?",
+    "Which of those jobs required scaffolding?", "How many of those had permits?",
+    "How much was that in euros?", "What was their cost in euros?",
+    "What was the 2025 cost in euros?", "Which of those jobs involved materials?",
+])
+def test_history_reference_cannot_switch_to_a_current_brief(site, question):
+    rank = ask(site, "Show the top 3 2025 overruns by cost")
+    withheld(ask(site, question, turn=rank["turn"]))
+
+
+def test_prior_group_keeps_a_supported_measure_after_a_reference(site):
+    first = ask(site, "Show the top 3 2025 overruns by cost")
+    ids = {r[0] for r in first["tables"][0]["rows"]}
+    for text, expected in (("What were their estimated costs?", "$583,000"),
+                           ("How much did they actually cost?", "$876,000"),
+                           ("How many more hours did they need than estimated?", "775")):
+        ask_again = ask(site, text, turn=first["turn"])
+        assert expected in said(ask_again) and records(ask_again) == ids
+    assert len(records(ask(site, "Count mandatory work requests", turn=first["turn"]))) == 87
+
+
+@pytest.mark.parametrize("text", [
+    "Which 2025 jobs share a crane?", "What was the LPO in 2025?",
+    "How much overtime did the crews work in 2025?", "How much did we lose in production in the last turnaround?",
+    "Which permits were needed in the 2025 turnaround?", "What were the staffing shortfalls in 2025?",
+    "What is the schedule for the prior event?", "What was the discovery P80 in 2025?",
+])
+def test_history_period_precedes_any_current_topic(online, text):
+    client, _, _ = online
+    for turn in ("", None):
+        for live in (False, True):
+            withheld(ask(client, text, **PACK, shift=25, turn=turn, use_live_ai=live))
+
+
+def test_last_opening_cost_does_not_turn_into_a_labor_lesson(site):
+    for text, amount in (("What was the cost of the last opening for E-5101B?", "$196,000"),
+                         ("What was the planned cost in the prior opening for E-5101B?", "$88,000"),
+                         ("What did the last opening cost?", "$196,000")):
+        result = ask(site, text, **PACK)
+        assert amount in said(result) and records(result) == {"ACT-2025-04"}
+    withheld(ask(site, "What was the cost of the last opening?"))
+    assert "590 labor hours" in said(ask(site, "What were the last opening hours for E-5101B?"))
+
+
+def test_unavailable_prior_comparison_cannot_default_to_a_net_total(site):
+    first = ask(site, "Show the top 3 2025 overruns by cost")
+    for q in ("Which of them were below estimate?", "Which of them were under plan?",
+              "How many of those were over plan?", "Which of them exceeded the estimate?"):
+        withheld(ask(site, q, turn=first["turn"]))
+    withheld(ask(site, "What did that cost in 2025?"))
+    cross_cycle = ask(site, "Compare the last three turnarounds for recurring failures")
+    assert "one turnaround" in cross_cycle["limit"] and "three cycles" in cross_cycle["limit"]
+    assert not cross_cycle["tables"]

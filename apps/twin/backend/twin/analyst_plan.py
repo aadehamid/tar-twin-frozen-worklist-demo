@@ -10,6 +10,7 @@ from twin.analyst_network import FLOAT_OPTIONS, TRIAL_FINISH
 from twin.analyst_query import ADDITIVE, MAX_CONDITIONS, InvalidRead, Plan, Read, condition
 from twin.analyst_scenarios import EVENT_DURATION, TRADE, changes_finish, normalized
 from twin.analyst_sources import FIELDS
+from twin.planning_answers import PRIOR_EVENT, opening_lesson
 from twin.planning_quantities import DELAY_VERB, OPERATORS, bounds
 from twin.unit5a_cpm import rotation
 from twin.analyst_selection import (
@@ -22,7 +23,7 @@ TOOLS = {
     "timing": "issued shift dates, outage length, daily and total outage margin and finish after a delay",
     "resources": "equipment sharing a crane or scheduled activities with no crew assignment",
     "omissions": "mandatory requests and open repairs omitted in the selected cuts",
-    "history_limit": "missing rework attribution across several earlier events",
+    "history_limit": "missing evidence for recurring failures or rework across earlier events",
     "safety_review": "explain the pre-startup safety review and handback evidence",
     "compare": "compare five scope options including spare capacity, replacements and uncovered repairs",
     "reprice": "trial absolute USD budget or remove named WR jobs alone",
@@ -200,10 +201,7 @@ def _special(text, last):
         return "compare"
     if re.search(r"\bp(?:10|50|80|90)\b|(?:discovery|found work).*(?:allowance|contingency|reserve)", text):
         return "discovery"
-    if re.search(r"(last opening|prior opening|last time|act-2025-|last overhaul)", text):
-        # The lesson explains a single opening. Its brief cannot answer a cost question.
-        if "act-2025-" in text and history.asks_for_amount(text):
-            return None
+    if "last time" in text:
         return "lessons"
     if last.plan and last.plan.reads[0].source == "staffing" and _trade_only(text):
         return "staffing"
@@ -883,6 +881,7 @@ def _history_plan(q, text, last, tag):
     prior = last.plan.subject if last.plan else None
     if prior and not (history.continues(text, prior) or _follow_up(text)[0] and prior.source == "history"):
         prior = None
+    history.require_selection(_RANK.sub(" ", text), tag)
     qualifiers, measures = history.quantities(text, last.plan if prior else None)
     filters, previous, by = _selection(q, qualifiers, "history", tag, last)
     if overrun := history.overrun_filter(text, measures[0]):
@@ -904,6 +903,29 @@ def _history_plan(q, text, last, tag):
             read.follow(previous)
         reads.append(read)
     return Plan(reads=reads)
+
+
+def _prior_event(q, text, last, tag):
+    """Select the event before choosing among the current planning tools."""
+    previous = last.plan.subject if last.plan else None
+    if history.refers_to_history(text, previous):
+        return _history_plan(q, text, last, tag)
+    if re.search(r"\b(?:recurring failures?|(?:last \d+|previous|prior) (?:turnarounds|cycles|events))\b", text):
+        return _one("history_limit")
+    if not PRIOR_EVENT.search(text):
+        return None
+    if opening_lesson(text):
+        return _one("lessons")
+    if re.search(r"\b(?:last|prior|previous) (?:opening|overhaul)\b", text):
+        if re.search(r"\b(?:longer than expected|why|what changed|opening hours)\b", text):
+            return _one("lessons")
+        if not tag and q.panel == "pack":
+            tag = q.tag
+        if not tag:
+            raise InvalidRead
+    if re.search(r"\b(?:it|its|that|they|them|their|those|these)\b", text) and not tag:
+        raise InvalidRead
+    return _history_plan(q, text, last, tag)
 
 
 def propose_local(q, last: Context, tag: str | None):
@@ -934,6 +956,8 @@ def propose_local(q, last: Context, tag: str | None):
                 raise InvalidRead
             combined.extend(plan.reads)
         return Plan(reads=combined)
+    if prior := _prior_event(q, text, last, tag):
+        return prior
     # The map's capacity question refers to event trade budgets. This
     # evidence cannot identify an overloaded crew, rotation or area.
     if re.search(r"\bcrews? (?:are over|is over|exceeds?) (?:the )?capacity\b", text):

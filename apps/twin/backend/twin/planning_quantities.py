@@ -3,6 +3,12 @@ from __future__ import annotations
 
 import re
 
+# A dated shift is one calendar constraint. Count references, including
+# "this shift", before turning a phrase into a filter or a roster request.
+SHIFT_POINT = re.compile(
+    r"\b(?:the )?(?:(?:day|night) )?(?:this shift|shift\s*#?\s*(?P<number>\d+))\b", re.I)
+
+
 OPERATORS = {"more than": ">", "over": ">", "above": ">", "exceeding": ">", "exceed": ">",
               "less than": "<", "fewer than": "<", "under": "<", "below": "<",
               "at least": ">=", "at most": "<=", "no more than": "<=", "no less than": ">="}

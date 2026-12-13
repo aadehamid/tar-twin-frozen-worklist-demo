@@ -264,7 +264,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     incomplete = last.missing_trial(q.question)
     previous = last.plan.subject if last.plan else None
     prior_source = previous.source if previous else None
-    historical = history.continues(q.question, previous)
+    historical = history.continues(q.question, previous) or history.refers_to_history(q.question, previous)
     if q.expected_snapshot and q.expected_snapshot != e.comparison.get("snapshot"):
         raise HTTPException(409, "The work list changed. Refresh the preview before asking again.")
     tags = {row["tag"] for row in e.equipment}

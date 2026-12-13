@@ -187,8 +187,9 @@ def history_limit(e, out: Result):
     data = e.dataset("history")
     if not data.rows:
         raise EvidenceUnavailable("No earlier actuals are available to this reader.")
+    detail = ("a leading cause of rework" if "rework" in e.q.question.lower() else "recurring failures")
     out.fact(f"The records cover {len(data.rows)} prior jobs. Variance causes alone cannot establish "
-             "a leading cause of rework across events.", data.source)
+             f"{detail} across events.", data.source)
     out.warn(data.limit)
     out.follow = ["Show the top 3 overruns in 2025 by hours"]
 

@@ -15,7 +15,7 @@ from twin.matcher import (
     store_validated_ai_cache,
 )
 from twin.planning_evidence import Brief, PlanningQuestion
-from twin.planning_quantities import quantity_starts
+from twin.planning_quantities import SHIFT_POINT, quantity_starts
 from twin.synthetic_input import require_synthetic_input
 from twin.unit5a_cpm import rotation
 
@@ -93,9 +93,6 @@ SHIFT_SERIES = re.compile(
     rf"\b{_SHIFT_NUMBER}(?:{_SHIFT_LINK}{_SHIFT_NUMBER})+\s+(?:night|day|shift)s?\b"
     rf"|\bshifts?\s*{_SHIFT_NUMBER}{_SHIFT_LINK}{_SHIFT_NUMBER}\b", re.I
 )
-# A roster and its hour totals are snapshots. Parse the point before any
-# reader removes the shift number. "From 510-A on shift 6" is a point.
-_SHIFT_POINT = re.compile(r"\b(?:the )?(?:(?:day|night) )?(?:this shift|shift\s*#?\s*\d+)\b", re.I)
 _POINT_PREFIX = re.compile(
     r"\b(?:on|in|during|for|at|about|assigned to|allocated to|work|works|working|cover|covers|covering|"
     r"scheduled|planned|show|list|give me|is|are|does|will|when|changes?|next shift,)$", re.I
@@ -295,7 +292,10 @@ def unclear_shift(text: str) -> bool:
     if re.search(r"\b(?:\d+(?:st|nd|rd|th)|first|second|third|(?:four|fif|six|seven|eigh|nin|ten)th|"
                  r"eleventh|twelfth|\w+teenth|twentieth|last|next|previous|following) (?:working )?day\b", text, re.I):
         return True
-    for point in _SHIFT_POINT.finditer(text):
+    points = list(SHIFT_POINT.finditer(text))
+    if len(points) > 1:
+        return True
+    for point in points:
         left, right = text[:point.start()].strip(), text[point.end():].strip()
         if (left and not _POINT_PREFIX.search(left)) or not _POINT_SUFFIX.match(right):
             return True
@@ -362,7 +362,15 @@ def unnamed_hour_gap(text: str, *, delivery=False) -> bool:
                                   r" (?:extra |additional )?hours?\b", text, re.I))
 
 
-_PRIOR = re.compile(r"\b(?:2025|(?:last|prior|previous) (?:opening|event|outage|turnaround|overhaul))\b", re.I)
+PRIOR_EVENT = re.compile(r"\b(?:2025|(?:last|prior|previous) (?:opening|event|outage|turnaround|overhaul))\b", re.I)
+
+
+def opening_lesson(text: str) -> bool:
+    """The brief explains a single opening and the recorded change to its job plan."""
+    return bool(re.fullmatch(
+        r"(?:what (?:has )?changed since (?:the )?(?:last|previous) turnaround|"
+        r"what did act-2025-\d+ take|did we fix the (?:problem|finding|issue) from 2025)[.?!]*",
+        text.strip(), re.I))
 
 
 _FUNDING = re.compile(
@@ -376,14 +384,14 @@ def historical_budget(text: str, *, following=False) -> bool:
     if not _FUNDING.search(text):
         return False
     # A fresh trial or a named current work list is a new subject.
-    return bool(_PRIOR.search(text) or following and not re.search(
+    return bool(PRIOR_EVENT.search(text) or following and not re.search(
         r"\b(?:what if|suppose|assume|2028|current|this year|new|today|wr-5a-|act-5a-|"
         r"work ?list|refill|scope (?:cut|comparison|option))\b", text, re.I))
 
 
 def historical_elapsed_time(text: str, *, following=False) -> bool:
     """The past event reports labor, not elapsed duration or lateness."""
-    if not following and not _PRIOR.search(text):
+    if not following and not PRIOR_EVENT.search(text):
         return False
     if re.search(r"\b(?:when|how long|duration|elapsed|clock|days?|shifts?|weeks?|"
                  r"late|early|behind|delay\w*|lateness|slipped|on time|lost|lose|saved?|wasted?|avoided)\b", text, re.I):
@@ -522,9 +530,8 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
     references = _references(question) - {q.tag, q.request_id}
     # A brief cannot answer a filtered count or a trial. Keep the legacy
     # route from substituting a topical summary for a different request.
-    historical_amount = re.search(r"\b(?:costs?|spend|spent|dollars?|variance|overruns?|estimates?|hours?)\b",
-                                  question, re.I) and _PRIOR.search(question)
-    if (historical_amount or historical_budget(question) or historical_elapsed_time(question) or needs_progress(question)
+    other_history = PRIOR_EVENT.search(question) and not opening_lesson(question)
+    if (other_history or historical_budget(question) or historical_elapsed_time(question) or needs_progress(question)
             or asks_for_forecast(question) or unnamed_hour_gap(question)
             or _outside_selection(q, at, references, equipment) or re.search(
             r"\b(?:how many|how much\b.*\b(?:headroom|capacity)|count(?=\s+\w)|what if (?!we refill)|(?:trade|craft)s?\b.*\b(?:capacity|headroom)|"

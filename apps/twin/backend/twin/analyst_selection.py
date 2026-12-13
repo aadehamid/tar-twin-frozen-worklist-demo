@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import re
 
 from twin.analyst_query import InvalidRead
-from twin.planning_quantities import bounds
+from twin.planning_quantities import SHIFT_POINT, bounds
 
 
 # A negative word belongs to one qualifier. "Not mandatory but needs downtime"
@@ -120,6 +120,14 @@ def planned_activity(text, tag, *, link=False):
         raise InvalidRead
 
 
+def _shift_anchor(text):
+    points = list(SHIFT_POINT.finditer(text))
+    if len(points) > 1:
+        # Even the same number can bind to two different actions.
+        raise InvalidRead
+    return points[0] if points else None
+
+
 def finish_comparison(text):
     """Published slip compares finishes. A late start is a different measure."""
     outcome = r"(?:late|behind(?: (?:the )?(?:schedule|plan|baseline))?|later than (?:planned|scheduled))"
@@ -128,7 +136,7 @@ def finish_comparison(text):
         raise InvalidRead
     # Keep the finish attached to a following shift, even across a relative
     # clause. A separate action like "work on shift N" owns its own date.
-    point = re.search(r"\b(?:this shift|shift\s*#?\s*\d+)\b", text)
+    point = _shift_anchor(text)
     late = rf"\b(?:(?:finish(?:es|ing)?|end(?:s|ing)?) {outcome}|late[ -]finish(?:es|ing)?)\b"
 
     def comparison(match):
@@ -147,8 +155,8 @@ def finish_comparison(text):
 
 def schedule_point(text, current):
     """The point qualifies work, its first shift or its last shift on every schedule reader."""
-    match = re.search(r"\bshift\s*#?\s*(\d+)\b", text)
-    number = int(match[1]) if match else current if "this shift" in text else None
+    point = _shift_anchor(text)
+    number = (int(point["number"]) if point["number"] else current) if point else None
     # The verb governing the numbered shift selects membership or a
     # boundary. Never attach a boundary elsewhere to a work date.
     clause = finish_comparison(text)

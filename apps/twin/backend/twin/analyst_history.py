@@ -32,6 +32,33 @@ _COMPARE = re.compile(
 _PAIR = re.compile(r"\b(?:vs\.?|versus|and|compared (?:to|with)|against|minus|less)\b")
 
 
+_ROW_WORDS = _TERMS | frozenset("""
+    job jobs task tasks activity activities work items rows records actuals
+    turnaround outage event opening overhaul prior previous cycle
+    are have has was does that these i can see me show find list give count
+    all any total average mean avg top highest biggest largest lowest most
+    group grouped split each by tag tags equipment asset assets class classes
+    kind kinds type types cause causes please during us number
+""".split())
+
+
+def refers_to_history(text: str, previous: Read | None) -> bool:
+    """Resolve the earlier population before choosing a topical tool."""
+    return bool(previous and previous.source == "history" and re.search(
+        r"\b(?:those|them|their|they|these|of that|that (?:job|task|activity)|it|its)\b", text, re.I))
+
+
+def require_selection(text: str, tag: str | None) -> None:
+    """Only a known measure, operation, event and record can describe an earlier job."""
+    # The caller already recognizes the ranking. Consume record identifiers
+    # only when the same issued selection can apply them to every measure.
+    text = re.sub(r"\b(?:act-2025-\d+|2025)\b", " ", text)
+    if tag:
+        text = re.sub(rf"\b{re.escape(tag.lower())}\b", " ", text)
+    if set(re.findall(r"[\w$]+", text)) - _ROW_WORDS:
+        raise InvalidRead
+
+
 def unclear_event(text: str, previous: Read | None) -> bool:
     """A request for current needs must name its event after a lookback."""
     if not previous or previous.source != "history":
@@ -96,6 +123,10 @@ def quantities(text: str, prior: Plan | None) -> tuple[str, list[str]]:
         if any((planned, actual, comparison, delta)) or "how much" in text:
             raise InvalidRead
         return text, [""]
+    if comparison and re.search(r"\b(?:which|list|how many (?!hours?|more hours?|extra hours?))\b", text):
+        # "Which of them were below plan?" requires a row predicate, not
+        # the signed sum of every row. Only overrun membership is issued here.
+        raise InvalidRead
     if comparison or pair:
         # Remove the verbal comparison before checking for numerical bounds.
         # Leave all numbers and unrelated predicates intact.
