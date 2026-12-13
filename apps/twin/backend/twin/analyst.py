@@ -100,8 +100,11 @@ def _tool(e, out, key, tag, shift, last):
     same_activity = key in {"delay", "roster", "path"} and previous_tool in {"delay", "roster", "path", "activities"}
     prev = last.assumptions if same_activity or previous_tool == key else {}
     if key == "unsupported" and re.search(r"\bpermits?\b", e.q.question, re.I):
-        out.warn("The draft register cannot establish field requirements or approval. "
-                 "Check with Operations. Ask “Which activities have permit checks?” for the published links.")
+        if re.search(r"\b(?:jobs?|work requests?|wr-5a-\d+)\b", e.q.question, re.I):
+            out.warn("The issued links connect permits to activities. They do not identify individual work requests.")
+        else:
+            out.warn("The draft register cannot establish field requirements or approval. "
+                     "Check with Operations. Ask “Which activities have permit checks?” for the published links.")
     elif key == "unsupported":
         out.warn("I could not verify this from the issued records. Name a measure, job, area or scenario.")
     elif key == "timing":

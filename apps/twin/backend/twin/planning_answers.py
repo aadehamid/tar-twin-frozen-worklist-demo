@@ -105,6 +105,12 @@ def outside_date(text: str, month: str, at: str) -> bool:
     # Remove only the matching day. Reject a second date, a partial named date
     # or an ambiguous numeric spelling before either answer path calls a model.
     rest = re.sub(rf"\b{re.escape(at[:10])}\b", "", text)
+    # A growth interval ending at the current cutoff and a simulated delivery
+    # offset do not select another issue. Keep any other date in the question.
+    rest = re.sub(r"\bSCOPE (?:GROWTH|CREEP) AFTER (?:THE )?(?:SCOPE )?FREEZE\b", "", rest)
+    if (re.search(r"\b(?:BUNDLE|DELIVER\w*|SPARE|SUPPLIER|PO-|PURCHASE|MATERIAL)", rest)
+            and re.search(r"\bARRIV\w*\b", rest)):
+        rest = re.sub(r"\b\d+ DAYS? AFTER (?:THE )?(?:PROMISE|PROMISED DATE)\b", "", rest)
     return bool(_OTHER_DATE.search(SHIFT_SERIES.sub("", rest)))
 
 

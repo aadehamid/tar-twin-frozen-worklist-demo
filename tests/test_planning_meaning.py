@@ -245,8 +245,14 @@ def test_review_status_and_permit_requirement_are_different_questions(site):
     for text in ("Which activities need an approved permit?", "Which activities require issued permits?",
                  "Which activities need a permit that is approved?"):
         withheld(ask(site, text))
-    assert "No matching" in said(ask(site, "Which activities have an approved permit?"))
+    for text in ("Which activities have an approved permit?", "How many permits are pending?"):
+        row = ask(site, text)
+        withheld(row)
+        assert "draft" in said(row).lower() and "Operations" in said(row)
     assert "No matching" in said(ask(site, "How many shift reviews are approved?"))
+    jobs = ask(site, "How many jobs have permits?")
+    withheld(jobs)
+    assert "work request" in said(jobs).lower() and "activit" in said(jobs).lower()
 
 
 def test_incomplete_calendar_selector_cannot_fall_back_to_a_different_shift(site):
@@ -326,3 +332,50 @@ def test_draft_checks_are_not_field_requirements_or_authority(site):
     assert len(activities["records"]) == 16 and len(permits["records"]) == 7
     assert "in this answer" in permits["basis"]
     assert "missing link" in links["limit"].lower()
+
+
+def test_event_anchor_is_distinct_from_another_observation_date(site):
+    for anchor in ("after freeze", "after the scope freeze", "since the freeze"):
+        assert "no baseline" in said(ask(site, f"What is the scope growth {anchor}?")).lower()
+    for anchor in ("at the freeze", "two days after freeze", "before freeze", "on the freeze"):
+        withheld(ask(site, f"What is the scope growth {anchor}?"))
+    for anchor in ("after the promise", "after the promised date"):
+        trial = ask(site, f"What if the spare bundle arrives 5 days {anchor}?", **PACK)
+        assert all(t in said(trial) for t in ("78", "42", "May 17", "May 19", "PO-REF-A-2027-0104"))
+    for anchor in ("before the promise", "after the need date", "after the promise as of February 3"):
+        withheld(ask(site, f"What if the spare bundle arrives 5 days {anchor}?", **PACK))
+
+
+def test_pending_work_uses_the_exact_displayed_predicate(site):
+    for label, equivalent in (("have a pending proposal", "have a proposed match"),
+                              ("are pending review", "need review"),
+                              ("have no pending proposals", "have no proposals")):
+        expected = ask(site, "Which work requests " + equivalent + "?")
+        assert expected["tables"]
+        assert ask(site, "Which jobs " + label + "?")["tables"] == expected["tables"]
+    for phrase in ("Which jobs are pending?", "Which open jobs have pending proposals?",
+                   "Which temporary repairs have expired?", "Which requests have pending approval?"):
+        withheld(ask(site, phrase))
+
+
+def test_group_dimension_is_not_a_predicate_or_an_implicit_total(site):
+    first = ask(site, "How many jobs by area?")
+    for dimension, example in (("risk", ["High", "103"]), ("downtime", ["yes", "196"])):
+        direct = ask(site, f"Count jobs by {dimension}")
+        table = direct["tables"][0]
+        assert example in table["rows"] and len(table["records"]) == 200
+        switched = ask(site, f"What about by {dimension}?", turn=first["turn"])
+        assert switched["tables"] == direct["tables"]
+    for dimension in ("contractor", "priority", "risk and area", "area by contractor", "risk owner",
+                      "cost center", "hours", "score", "area code"):
+        withheld(ask(site, f"Count jobs by {dimension}"))
+        withheld(ask(site, f"What about by {dimension}?", turn=first["turn"]))
+
+
+def test_group_replacement_preserves_the_existing_metric_and_population(site):
+    for phrase in ("Total direct hours for mandatory jobs", "Average cost of mandatory jobs"):
+        by_area = ask(site, phrase + " by area")
+        expected = ask(site, phrase + " by risk")
+        assert by_area["tables"] and "by risk" in expected["tables"][0]["basis"].lower()
+        assert len(expected["tables"][0]["records"]) == 87
+        assert ask(site, "What about by risk?", turn=by_area["turn"])["tables"] == expected["tables"]

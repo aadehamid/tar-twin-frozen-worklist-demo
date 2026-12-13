@@ -11,7 +11,7 @@ from twin.analyst_scenarios import EVENT_DURATION, TRADE, normalized
 from twin.analyst_sources import FIELDS
 from twin.unit5a_cpm import rotation
 from twin.analyst_selection import (
-    intake_filters, require_resolved, schedule_rotation, schedule_trade, separate_selection,
+    MISSING_STATUS, intake_filters, require_resolved, schedule_rotation, schedule_trade, separate_selection,
 )
 
 TOOLS = {
@@ -199,17 +199,51 @@ _TABLES = {
 _RANK = re.compile(r"\b(?:top|bottom|first|largest|biggest|highest|lowest) (\d+)\b|\b(\d+) (?:biggest|largest|highest|lowest|most)\b")
 
 
-def _aggregation(text, source, prev):
+_DIMENSIONS = {
+    "area": r"areas?|zones?", "trade": r"trades?|crafts?", "kind": r"types?|class(?:es)?|kinds?",
+    "match": r"tag status|match(?: status)?", "tag": r"equipment|tags?|assets?",
+    "group": r"(?:source|originator) groups?|disciplines?", "driver": r"drivers?",
+    "status": r"status(?:es)?", "cause": r"causes?", "risk": r"(?:rbi )?risk(?: tiers?| ratings?)?",
+    "downtime": r"downtime|shutdown", "mandatory": r"mandatory", "critical": r"criticality",
+}
+_DIMENSION = re.compile(r"(?:primary )?(?:" + "|".join(
+    f"(?P<{key}>{word})" for key, word in _DIMENSIONS.items()) + r")\b")
+_SORT_FIELD = re.compile(
+    r"(?:(?:estimated|direct|labor|labour|craft|planned|actual|total|ript|lead|excursion) )*"
+    r"(?:hours?|effort|costs?|dollars?|spend|price|score|ript|float|probability|weeks?|time|people|gap)\b")
+# Match the whole name. "Cost center" is neither a cost measure nor a supported dimension.
+_AFTER_FIELD = re.compile(r"\s*(?:[.!?]?$|(?:in|for|on|outside|from|with|without|instead|of|where|within|please|by)\b)")
+
+
+def _dimension(text, source):
+    """Consume a named grouping before looking for predicates or inheriting a prior result."""
+    fields = FIELDS[source].split()
     by = ""
-    for word, key in (("area|zone", "area"), ("trade|craft", "trade"), ("type|class|kind", "kind"),
-                      ("equipment|tag|asset", "tag"), ("source group|originator group|discipline", "group"),
-                      ("driver", "driver"), ("status", "status"), ("cause", "cause"), ("match", "match")):
-        if (re.search(rf"\b(?:by|per|each|which|what|across) (?:primary )?(?:{word})s?\b", text)
-                and key in FIELDS[source].split()):
-            by = key
-            break
-    if source == "risk" and re.search(r"where .*likelihood", text):
-        by = "tag"
+    rest = text
+    for cue in re.finditer(r"\b(?<!submitted )(?:by|per|each) ", text):
+        field = _DIMENSION.match(text, cue.end())
+        if not field:
+            if cue[0] == "each ":
+                continue
+            metric = _SORT_FIELD.match(text, cue.end())
+            if cue[0] == "by " and metric and _AFTER_FIELD.match(text, metric.end()):
+                continue
+            raise InvalidRead
+        if by or field.lastgroup not in fields or not _AFTER_FIELD.match(text, field.end()):
+            raise InvalidRead
+        by = field.lastgroup
+        rest = text[:cue.start()] + " " + text[field.end():]
+    if not by:
+        implicit = re.search(r"\b(?:which|what|across) ", text)
+        field = implicit and _DIMENSION.match(text, implicit.end())
+        if field and field.lastgroup in fields and field.lastgroup not in {"risk", "downtime", "mandatory", "critical"}:
+            by = field.lastgroup
+        if source == "risk" and re.search(r"where .*likelihood", text):
+            by = "tag"
+    return by, rest
+
+
+def _aggregation(text, source, prev, by):
     # An input predicate can have a different unit from the result.
     # "Total hours for jobs costing over $100" sums hours, never dollars.
     output = _output_words(text)
@@ -248,6 +282,8 @@ def _aggregation(text, source, prev):
         op = "avg"
     elif re.search(r"\b(total|sum|how much)\b", text):
         op = "sum" if measure else "count"
+    elif by and prev and prev.op != "list" and not measure and _replacement(text):
+        op, measure = prev.op, prev.measure
     elif by:
         op = ("count" if not measure else "sum" if measure in ADDITIVE
               else "min" if order == "asc" else "max")
@@ -268,6 +304,9 @@ def _aggregation(text, source, prev):
                 order = prev.order
     else:
         op = "list"
+    if op == "count" and any(_SORT_FIELD.match(text, cue.end()) for cue in re.finditer(r"\bby ", text)):
+        # No grouping buckets were specified for this numeric field.
+        raise InvalidRead
     if rank and op != "list" and not by:
         # Filtering a ranked set needs a separate follow-up. Never aggregate all rows.
         raise InvalidRead
@@ -390,9 +429,9 @@ def _control_filters(text, source, tag):
         if required:
             conditions.append("status=review_required")
     states = re.findall(r"\b(open|closed|approved|issued|cancelled|canceled|denied|expired|pending|outstanding|rejected)\b", rest)
-    if source == "permits" and (states or drafts) and re.search(r"\b(?:need\w*|requir\w*|must|should)\b", text):
-        # A requirement to secure approval cannot be inferred from the
-        # current approval status on a draft.
+    if source == "permits" and (states or drafts and re.search(r"\b(?:need\w*|requir\w*|must|should)\b", text)):
+        # The planning register only establishes the draft state. It cannot
+        # count approvals or establish which permits the field must secure.
         raise InvalidRead
     for state in states:
         if source == "reviews" and state in {"open", "pending", "outstanding"}:
@@ -417,7 +456,6 @@ def _control_filters(text, source, tag):
 
 _REPAIR_STATE = r"open|unresolved|outstanding|closed|resolved"
 _REPAIR_FIELDS = {"open_repair", "closed_repair", "has_repair"}
-_MISSING_STATUS = re.compile(r"\b(?:expired|overdue|approved|approval|rejected|denied|cancelled|canceled|pending|waived)\b")
 
 
 def _repair_selection(text):
@@ -425,7 +463,7 @@ def _repair_selection(text):
     pattern = (rf"\b(?:({_REPAIR_STATE}) )?(?:temporary )?repairs?\b"
                rf"(?: (?:that )?(?:are|is|remain|remains) (?:still )?({_REPAIR_STATE})\b)?")
     matches = list(re.finditer(pattern, text))
-    if len(matches) != 1 or _MISSING_STATUS.search(text):
+    if len(matches) != 1 or MISSING_STATUS.search(text):
         raise InvalidRead
     match, = matches
     if match[1] and match[2]:
@@ -447,8 +485,6 @@ def _filters(text, source, tag, q):
                 raise InvalidRead
             text, closed = _repair_selection(text)
             where.append({None: "has_repair=yes", True: "closed_repair=yes", False: "open_repair=yes"}[closed])
-        if _MISSING_STATUS.search(text) or re.search(r"\b(?:open|closed|outstanding|resolved)\b", text):
-            raise InvalidRead
         where.extend(intake_filters(text, fields))
     else:
         selection, rest = separate_selection(text)
@@ -550,7 +586,8 @@ def _selection(q, text, source, tag, last):
         # work request's match status or a second, unrelated register.
         text = re.sub(rf"^((?:what about|how about|only|just) (?:{_REPAIR_STATE}))(?=(?: instead)?[.!?]?$)",
                       r"\1 temporary repairs", text)
-    filters = _filters(text, source, tag, q)
+    by, qualifiers = _dimension(text, source)
+    filters = _filters(qualifiers, source, tag, q)
     if previous:
         # A subset intersects every existing condition, even on the same field.
         # Only an explicit replacement can switch an earlier condition.
@@ -560,7 +597,13 @@ def _selection(q, text, source, tag, last):
         filters += [f for f in previous.where if condition(f)[0] not in specified]
         if leading_group and last.focus and condition(last.focus)[0] not in specified:
             filters.append(last.focus)
-    return list(dict.fromkeys(filters)), previous
+    return list(dict.fromkeys(filters)), previous, by
+
+
+def _linked_work(text, tag, q):
+    by, qualifiers = _dimension(text, "work")
+    return Read(source="work", link="request", where=_filters(qualifiers, "work", tag, q),
+                **_aggregation(text, "work", None, by))
 
 
 def propose_local(q, last: Context, tag: str | None):
@@ -610,13 +653,11 @@ def propose_local(q, last: Context, tag: str | None):
         raise InvalidRead
     if follow and previous.source == "setups" and sources == ["work"]:
         # The first table listed groups. A question about those jobs needs their member IDs.
-        return Plan(reads=[previous, Read(source="work", link="request", where=_filters(text, "work", tag, q),
-                                          **_aggregation(text, "work", None))])
+        return Plan(reads=[previous, _linked_work(text, tag, q)])
     if re.search(r"\bscaffolds?(?:ing)?\b", text) and re.search(r"\b(jobs?|work requests?|shared|setups?|groups?)\b", text):
         if "work" in sources and re.search(r"\b(?:how many|count|number of|direct hours|direct cost)\b", text):
             return Plan(reads=[Read(source="setups", where=_filters(text, "setups", tag, q)),
-                               Read(source="work", link="request", where=_filters(text, "work", tag, q),
-                                    **_aggregation(text, "work", None))])
+                               _linked_work(text, tag, q)])
         sources = ["setups"]
     if "history" in sources:
         sources = ["history"]
@@ -658,7 +699,7 @@ def propose_local(q, last: Context, tag: str | None):
         sources = ["labor"]
     reads = []
     for source in sources[:5]:
-        filters, prev = _selection(q, text, source, tag, last)
+        filters, prev, by = _selection(q, text, source, tag, last)
         if prev and prev.link:
             # A semi-join is part of the population. Replay its chain against the
             # current evidence, never store the earlier result rows in the turn.
@@ -669,7 +710,7 @@ def propose_local(q, last: Context, tag: str | None):
                 start -= 1
             reads.extend(last.plan.reads[start:-1])
         read = Read(source=source, where=filters, link=prev.link if prev else "",
-                    **_aggregation(text, source, prev))
+                    **_aggregation(text, source, prev, by))
         read._explicit_rank = bool(_RANK.search(text))
         if prev:
             if _replacement(text):
@@ -731,10 +772,10 @@ def validate_plan(plan, q, tag, last, local):
             source = "labor" if re.search(r"\b(?:labor|trade|craft) hours\b", text) else "work"
             if read.source != source or re.search(r"\band (?:count|how many|show|list|rank)\b", text):
                 raise InvalidRead
-            filters, previous = _selection(q, text, source, tag, last)
+            filters, previous, by = _selection(q, text, source, tag, last)
             if previous:
                 raise InvalidRead
-            expected = Read(source=source, where=filters, **_aggregation(text, source, None))
+            expected = Read(source=source, where=filters, **_aggregation(text, source, None, by))
             read._explicit_rank = bool(_RANK.search(text))
         # The model may identify a table. It cannot change the calculation or
         # narrow the display, even when the requested operation is a plain list.

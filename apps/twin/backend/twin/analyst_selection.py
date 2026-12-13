@@ -96,6 +96,9 @@ def schedule_selection(text):
     return selection
 
 
+MISSING_STATUS = re.compile(r"\b(?:expired|overdue|approved|approval|rejected|denied|cancelled|canceled|pending|waived)\b")
+
+
 def intake_filters(text, fields):
     selection, text = separate_selection(text)
     clauses = selection.clauses(fields)
@@ -111,8 +114,8 @@ def intake_filters(text, fields):
     text = apply("mandatory", "mandatory", "yes", "no")
     text = apply("discretionary|optional", "mandatory", "no", "yes")
     text = apply("downtime|shutdown", "downtime", "yes", "no")
-    text = apply("proposed match(?:es)?|proposals?", "proposed", "yes", "no")
-    text = apply("unresolved|needs? review|unconfirmed|unmatched", "match", "needs_review", "accepted")
+    text = apply("proposed match(?:es)?|(?:pending )?proposals?", "proposed", "yes", "no")
+    text = apply("unresolved|needs? review|pending review|unconfirmed|unmatched", "match", "needs_review", "accepted")
     text = apply("confirmed (?:equipment|tags?|match(?:es)?)|matched", "match", "accepted", "needs_review")
 
     def risk(match):
@@ -124,6 +127,10 @@ def intake_filters(text, fields):
 
     tier = r"(medium[- ]high|high|medium|low)"
     text = re.sub(_PREFIX + rf"(?:{tier}[- ]risk|risk (?:of )?{tier})\b", risk, text)
+    # "Pending proposal" and "pending review" refer to distinct recorded
+    # states. An unqualified status cannot be inferred from either one.
+    if MISSING_STATUS.search(text) or re.search(r"\b(?:open|closed|outstanding|resolved)\b", text):
+        raise InvalidRead
     require_resolved(text)
     group = r"(fixed equipment|inspection|operations|rotating|projects|instrumentation)"
     found = re.search(rf"\b{group} (?:work )?requests?\b|\b(?:from|through|submitted by) {group}\b", text)
