@@ -105,7 +105,7 @@ _POINT_PREFIX = re.compile(
     r"scheduled|planned|show|show me|list|give me|is|are|does|will|when|changes?|blocking|next shift,)$", re.I
 )
 _POINT_SUFFIX = re.compile(
-    r"^(?:[?.!]*$|[,:]?\s*\b(?:in|not in|for|outside|within|on|by|at|with|that|who|which|how|what|show|list|"
+    r"^(?:[?.!]*$|[,:–—]?\s*\b(?:in|not in|for|outside|within|on|by|at|with|that|who|which|how|what|show|list|"
     r"start|end|finish|begin|needs?|requires?|has|have|cover|huddle|briefing|roster|crews?|assignments?|activities|tasks?|permits?|"
     r"and (?:have|are|finish(?:es)?|ends?))\b)", re.I
 )

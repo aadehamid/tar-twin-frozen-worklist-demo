@@ -1226,9 +1226,16 @@ def needs_list(question, last):
     if not last.plan or not last.plan.has_distinct_lists():
         return False
     text = normalized(question)
-    return _follow_up(text)[0] or bool(re.search(
-        r"\b(?:they|previous list|prior list)\b|"
-        r"^(?:which|what|how many) (?:1 )?(?:of them|has|costs?|needs?|requires?|are|have)\b", text))
+    if _follow_up(text)[0] or re.search(r"\b(?:they|previous list|prior list)\b", text):
+        return True
+    # "What are the high-risk jobs?" names the rows. "Which are
+    # high risk?" and "Which have permits?" need an earlier list.
+    verb = re.match(r"^(?:and )?(?:which|what|how many) (?:1 )?(has|costs?|needs?|requires?|are|have)\b", text)
+    if not verb:
+        return False
+    if verb[1] == "are" and any(re.search(rf"\b(?:{noun})\b", text[verb.end():]) for noun in _TABLES.values()):
+        return False
+    return True
 
 
 def needs_group(question, last):
@@ -1626,6 +1633,13 @@ def _assignment_change(q, text, last, tag):
         return None
     if re.search(r"\b(?:estimates?|estimated)\b", fragment) and not _allocated_hours(fragment):
         return None
+    # An introductory “and” does not change a new command into an
+    # edit. A complete question chooses its own rows and grouping.
+    if re.match(r"^(?:please )?(?:which|what|how|count|show|list|sum|give|find|tell)\b", fragment):
+        return _shift_demand(q, fragment, tag)
+    if re.search(r"\bshifts\b", fragment):
+        raise InvalidRead  # A single-shift edit cannot represent several shifts.
+    fragment = re.sub(r"\b(?:(?:whole|entire) shift|shift total)\b(?!\s*#?\s*\d)", "all activities", fragment)
     return _shift_demand(q, fragment, tag, prior)
 
 
@@ -1638,8 +1652,11 @@ def _shift_demand(q, text, tag, prior=None):
     words = re.sub(r"\bhrs?\b", "hours", history.standard_units(text))
     hours = re.search(r"\bhours?\b", words)
     people = shift_staff(words)
-    if not (hours or people) and not (prior and (SHIFT_POINT.search(words) or _ACTIVITY.search(words))):
-        return None
+    words = re.sub(r"\bacross (?=all (?:the )?(?:activities|tasks)\b)", "for ", words)
+    all_rows = bool(re.search(r"\b(?:total|all (?:the )?(?:activities|tasks|people|workers|personnel|hours))\b", words))
+    if not (hours or people):
+        if not prior or not (SHIFT_POINT.search(words) or _ACTIVITY.search(words) or re.search(r"\b510-[a-z]\b", words)):
+            return None
     if (people and hours) or (prior and (prior.link or prior._within)):
         raise InvalidRead
     # “Estimated” can describe either register. An explicit allocation
@@ -1671,12 +1688,20 @@ def _shift_demand(q, text, tag, prior=None):
     measure = "hours" if hours else "people"
     if prior:
         changed = {condition(c)[0] for c in where}
+        if not by and not all_rows and prior.by not in changed:
+            by = prior.by
         if "shift" in changed:
             changed.update(("rotation", "day"))
+        # A new population replaces the old one. A breakdown alone
+        # releases only its own axis, so “by activity” within an
+        # area still counts only the people in that area.
+        population = {"activity", "trade", "area", "tag"}
+        if all_rows or changed & population:
+            changed.update(population)
+        elif by:
+            changed.add(by)
         where.extend(c for c in prior.where if condition(c)[0] not in changed)
         where.sort(key=lambda c: c.startswith("shift="))
-        if not by and prior.by not in changed:
-            by = prior.by
         if not hours and not people:
             measure = prior.measure
         if not _EXTREME.search(words):
@@ -1685,7 +1710,7 @@ def _shift_demand(q, text, tag, prior=None):
         raise InvalidRead
     read = Read(source="coverage", op="sum", measure=measure, where=where, by=by, order=order)
     _rank_groups(read, words)
-    if prior and by and prior._leading_groups:
+    if prior and by and not all_rows and (prior._leading_groups or _EXTREME.search(words)):
         read._leading_groups = True
     return Plan(reads=[read])
 

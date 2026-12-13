@@ -92,7 +92,12 @@ _NEXT_COMMAND = re.compile(rf"(?:[;:.!?；]+|\s+[–—/]\s+)\s*(?:(?:and(?: the
 
 
 def question_boundaries(text: str) -> str:
-    return _NEXT_COMMAND.sub(" then ", text)
+    # In “Shift 26: how many people?” the prefix is a scope.
+    # In “Which of those ...: count how many ...” it is a command.
+    first = re.search(rf"\b{_COMMAND}\b", text)
+    if not first:
+        return text
+    return _NEXT_COMMAND.sub(lambda m: ", " if m.start() < first.start() else " then ", text)
 
 
 def nested_rank_limit(text: str) -> str:
@@ -327,10 +332,10 @@ ACTIVITY_SUBJECT = rf"(?:(?:the )?(?:(?:task|activity|job) )?act-5a-\d+|it|{ACTI
 _ARGUMENT = re.compile(rf"\b(?:{ACTIVITY_NOUN}|it|its)\b")
 
 
-def shift_task_limit(text: str) -> str:
+def shift_task_limit(text: str, *, prior_crew=False) -> str:
     """A named shift alone cannot identify the task or crew within it."""
     words = text.lower()
-    if (SHIFT_POINT.search(words) and not re.search(r"\bact-5a-\d+\b", words)
+    if ((prior_crew or SHIFT_POINT.search(words)) and not re.search(r"\bact-5a-\d+\b", words)
             and re.search(r"\b(?:hours?|hrs?|people|workers?|persons?|staff|headcount|how many)\b", words)
             and re.search(r"\b(?:this|that|the|a|an|same|selected) (?:same |selected )?(?:task|activity|crew)\b"
                           r"(?! (?:hours?|hrs?)\b)", words)):

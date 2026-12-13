@@ -362,7 +362,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
                                       previous_status=signal_follow and any(
                                           condition(c)[0] == "status" for c in previous.where)):
         out.warn(message)
-    elif message := shift_task_limit(q.question):
+    elif message := shift_task_limit(q.question, prior_crew=prior_source == "coverage"):
         out.warn(message)
     elif needs_list(q.question, last):
         out.warn("Which list do you mean? Ask for one list first, then ask about those records.")

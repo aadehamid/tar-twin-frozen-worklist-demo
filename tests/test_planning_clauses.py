@@ -250,3 +250,159 @@ def test_changing_the_trade_reuses_the_job_selection(question, first):
 def test_a_count_across_a_punctuation_boundary_is_still_a_count(question, prompt):
     response = question(prompt)
     assert [len(t["records"]) for t in response["tables"]] == [20, 23]
+
+
+@pytest.mark.parametrize("first", [
+    "How many people are assigned to ACT-5A-210 on shift 26?",
+    "Which activity has the most worker hours on shift 24?",
+    "Which area has the fewest people on shift 26?",
+    "How many people work in 510-B on shift 26?",
+    "How many pipefitters are working on shift 26?",
+])
+@pytest.mark.parametrize("command", [
+    "how many people work on shift 26?", "which activity has the most people on shift 26?",
+    "what is the headcount on shift 26?", "how many worker hours on shift 26?",
+    "which activity has the fewest worker hours on shift 26?", "how many people on shift 26 by area?",
+])
+def test_a_complete_crew_question_stands_on_its_own_after_and(question, first, command):
+    prior = question(first)
+    assert prior["tables"] and prior["tables"][0]["title"] == "Crew shifts"
+    fresh = question(command)
+    assert fresh["tables"] and len(members(fresh)) == 8
+    again = question("And " + command, prior)
+    assert again["tables"] == fresh["tables"] and again["facts"] == fresh["facts"]
+
+
+@pytest.mark.parametrize("unit", ["people", "worker hours"])
+@pytest.mark.parametrize("edit,suffix", [
+    ("What about all activities on shift 26?", ""),
+    ("What about all tasks?", ""),
+    ("What about all activities on that shift?", ""),
+    ("What about the whole shift?", ""),
+    ("What about by activity?", " by activity"),
+    ("What about {unit} by activity on that shift?", " by activity"),
+    ("And {unit} by task on shift 26?", " by activity"),
+])
+def test_a_request_for_all_activities_releases_the_previous_task(question, unit, edit, suffix):
+    prior = question(f"How many {unit} are assigned to ACT-5A-210 on shift 26?")
+    assert len(members(prior)) == 1
+    result = question(edit.format(unit=unit), prior)
+    fresh = question(f"How many {unit} work on shift 26{suffix}?")
+    assert len(members(fresh)) == 8
+    assert result["tables"] == fresh["tables"] and result["facts"] == fresh["facts"]
+    assert "Activity = ACT-5A-210" not in said(result)
+
+
+@pytest.mark.parametrize("source", [
+    "Show mandatory jobs and list optional jobs",
+    "How many jobs are mandatory and how many are optional?",
+    "Show optional jobs and list mandatory jobs",
+])
+@pytest.mark.parametrize("direct", [
+    "What are the high-risk jobs?", "What are the mandatory jobs?", "What are the high risk work requests?",
+    "What are the high-risk jobs in area 510-B?",
+])
+def test_a_named_subject_after_two_lists_starts_a_new_lookup(question, source, direct):
+    prior = question(source)
+    assert len(prior["tables"]) == 2
+    expected = question(direct)
+    actual = question(direct, prior)
+    assert expected["tables"] and actual["tables"] == expected["tables"]
+    assert expected["facts"] == actual["facts"]
+
+
+@pytest.mark.parametrize("prompt", [
+    "What are optional?", "Which have high risk?", "How many are mandatory?",
+    "And how many are optional?", "What are those jobs?", "Which of them have high risk?",
+])
+def test_a_bare_predicate_is_still_ambiguous(question, prompt):
+    prior = question("Show mandatory jobs and list optional jobs")
+    response = question(prompt, prior)
+    withheld(response)
+    assert "list" in response["limit"].lower()
+
+
+@pytest.mark.parametrize("sep", [": ", ":", " — ", " – "])
+@pytest.mark.parametrize("scope,command,sizes", [
+    ("Shift 26", "how many people are assigned?", [8]),
+    ("In 510-B", "how many jobs are mandatory and how many are optional?", [13, 19]),
+    ("For jobs over 500 hours", "how many are mandatory and how many are optional?", [43, 59]),
+])
+def test_punctuation_after_a_scope_does_not_create_a_command(question, scope, command, sizes, sep):
+    expected = question(scope + ", " + command)
+    assert [len(t["records"]) for t in expected["tables"]] == sizes
+    result = question(scope + sep + command)
+    assert result["tables"] == expected["tables"] and result["facts"] == expected["facts"]
+
+
+@pytest.mark.parametrize("sep", [": ", ":", " — "])
+def test_a_colon_between_commands_still_separates_them(question, sep):
+    prior = question("Show the top 3 jobs by cost")
+    reply = question(f"Which of those jobs are optional{sep}count how many of those are mandatory", prior)
+    withheld(reply)
+    assert "first" in reply["limit"] and "those" in reply["limit"]
+
+
+def test_a_total_cannot_inherit_the_only_assigned_task_from_a_model(online):
+    client, _, model = online
+    prior = ask(client, "How many people are assigned to ACT-5A-210 on shift 26?", **PACK)
+    model["topic"] = "analysis"
+    model["proposal"] = {"reads": [{"source": "coverage", "op": "sum", "measure": "people",
+                                    "where": ["activity=ACT-5A-210", "shift=26"]}]}
+    for edit in ("What about all activities on shift 26?", "And how many people work on shift 26?"):
+        answer = ask(client, edit, turn=prior["turn"], use_live_ai=True, **PACK)
+        assert answer["tables"][0]["rows"] == [["Crew shifts", "96"]]
+        assert len(members(answer)) == 8
+
+
+@pytest.mark.parametrize("edit,control", [
+    ("What about all the activities on shift 26?", "How many people work on shift 26?"),
+    ("And the total staff for shift 26?", "How many people work on shift 26?"),
+    ("What about the shift total?", "How many people work on shift 26?"),
+    ("What about the total for shift 26?", "How many people work on shift 26?"),
+    ("What about all hours on shift 26?", "How many worker hours on shift 26?"),
+    ("What about shift 26 in 510-B?", "How many people work in 510-B on shift 26?"),
+    ("What about area 510-C on that shift?", "How many people work in 510-C on shift 26?"),
+    ("What about the total number of people assigned across all activities on shift 26?",
+     "How many people work on shift 26?"),
+])
+def test_an_explicit_shift_or_area_total_replaces_a_single_task(question, edit, control):
+    prior = question("How many people are assigned to ACT-5A-210 on shift 26?")
+    result = question(edit, prior)
+    direct = question(control)
+    assert direct["tables"] and result["tables"] == direct["tables"]
+    assert result["facts"] == direct["facts"]
+
+
+@pytest.mark.parametrize("edit", [
+    "What about all shifts?", "What about all shifts for ACT-5A-200?",
+    "What about people on all shifts?", "And how many worker hours are assigned to that activity?",
+    "And how many worker hours are assigned to the task?",
+])
+def test_a_previous_shift_cannot_fill_an_unresolved_selection(question, edit):
+    prior = question("How many people are assigned to ACT-5A-210 on shift 26?")
+    withheld(question(edit, prior))
+
+
+def test_a_breakdown_of_area_staffing_stays_within_the_area(question):
+    prior = question("How many people work in 510-B on shift 26?")
+    prompt = "How many people by activity in 510-B on shift 26?"
+    breakdown = question("What about by activity?", prior)
+    assert members(prior) == members(breakdown)
+    assert breakdown["tables"] == question(prompt)["tables"]
+
+
+@pytest.mark.parametrize("edit,direct", [
+    ("What about 510-B?", "Which activity has the most people in 510-B on shift 26?"),
+    ("What about 510-B on shift 26?", "Which activity has the most people in 510-B on shift 26?"),
+    ("What about area 510-C on that shift?", "Which activity has the most people in 510-C on shift 26?"),
+    ("What about the fewest people in 510-B on shift 26?", "Which activity has the fewest people in 510-B on shift 26?"),
+    ("What about the total in 510-B on shift 26?", "How many people work in 510-B on shift 26?"),
+    ("What about ACT-5A-210?", "How many people are assigned to ACT-5A-210 on shift 26?"),
+])
+def test_a_new_area_keeps_the_ranking_unless_a_total_is_requested(question, edit, direct):
+    prior = question("Which activity has the most people on shift 26?")
+    result = question(edit, prior)
+    fresh = question(direct)
+    assert result["tables"] == fresh["tables"] and fresh["tables"]
+    assert result["facts"] == fresh["facts"]
