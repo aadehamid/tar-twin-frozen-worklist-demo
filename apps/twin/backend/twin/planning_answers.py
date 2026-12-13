@@ -80,6 +80,15 @@ SHIFT_SERIES = re.compile(
     rf"\b{_SHIFT_NUMBER}(?:{_SHIFT_LINK}{_SHIFT_NUMBER})+\s+(?:night|day|shift)s?\b"
     rf"|\bshifts?\s*{_SHIFT_NUMBER}{_SHIFT_LINK}{_SHIFT_NUMBER}\b", re.I
 )
+# Check the whole time phrase before any reader extracts a single number.
+# "From 510-A on shift 6" identifies a point. "From shift 6" names a boundary.
+_SHIFT_POINT = r"(?:this shift|shift\s*#?\s*\d+)\b"
+_SHIFT_RANGE = re.compile(
+    rf"(?:\b(?:before|after|from|since|until|through|by|following|prior to|earlier than|later than)\s+"
+    rf"|[<>≤≥]=?\s*)(?:the )?{_SHIFT_POINT}"
+    rf"|\b{_SHIFT_POINT}\s*(?:\+|(?:and|or) (?:later|earlier|after|before|beyond)\b|onwards?\b)"
+    r"|\bshift\s*[<>≤≥]", re.I
+)
 _OTHER_DATE = re.compile(
     rf"\b(?:\d{{1,2}}(?:ST|ND|RD|TH)?[\s-]+(?:OF\s+)?{_MONTH}|{_MONTH}\.?[\s-]+\d{{1,4}}(?:ST|ND|RD|TH)?)\b"
     r"|(?<![\w-])\d{1,4}[./-]\d{1,2}[./-]\d{1,4}(?!\d)"
@@ -125,6 +134,8 @@ def outside_date(text: str, month: str, at: str) -> bool:
 
 def unclear_shift(text: str) -> bool:
     """Only a single shift N can override the displayed shift. Reject ambiguous references before routing."""
+    if _SHIFT_RANGE.search(text):
+        return True
     # A relative shift and a numbered turnaround day describe two anchors.
     # The briefing only compares the panel shift to its immediate successor.
     if (re.search(r"\b(?:shift|handover|hand over|rotation)\b", text, re.I)

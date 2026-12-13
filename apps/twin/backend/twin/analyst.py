@@ -105,15 +105,14 @@ def _tool(e, out, key, tag, shift, last):
         else:
             out.warn("The draft register cannot establish field requirements or approval. "
                      "Check with Operations. Ask “Which activities have permit checks?” for the published links.")
-    elif key == "unsupported" and re.search(r"\bcapacity\b", e.q.question, re.I):
+    elif key == "unsupported" and re.fullmatch(
+            r"(?:how many|what are the total|show(?: the)?(?: total)?) (?:trade |craft )?hours "
+            r"(?:(?:are|for) (?:the )?)?(?:(?:trades?|crafts?) )?(?:over|above|exceeding) (?:the )?capacity[.?!]?",
+            e.q.question, re.I):
         out.warn("The work list reports required hours and shortfall hours separately for each trade. "
                  "Choose one measure for the selected event.")
         out.follow = ["What are the total required hours for trades over capacity?",
                       "What are the total shortfall hours for trades over capacity?"]
-    elif key == "unsupported" and re.search(r"\bdestinations?\b", e.q.question, re.I):
-        out.warn("The intake identifies the work area and the group that submitted the request. "
-                 "It has no receiving team.")
-        out.follow = ["Count work requests by area", "Count work requests by originator group"]
     elif key == "unsupported":
         out.warn("I could not verify this from the issued records. Name a measure, job, area or scenario.")
     elif key == "timing":
@@ -286,6 +285,13 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
                    r"can (?:we|i) (?:start work|restart)|can work (?:begin|start))\b", q.question.lower()):
         out.warn("Operations must confirm release. Planning records cannot establish safe field conditions. "
                  "Ask about planned permits or the pre-startup safety review.")
+    elif re.search(r"\bdestinations?\b", q.question, re.I):
+        if re.search(r"\b(?:tickets?|jobs?|requests?|notifications?|submissions?|intake|incoming work)\b", q.question, re.I):
+            out.warn("The intake identifies the work area and the group that submitted the request. "
+                     "It has no receiving team.")
+            out.follow = ["Count work requests by area", "Count work requests by originator group"]
+        else:
+            out.warn("I cannot verify a destination from these records.")
     elif _field_status(q.question):
         out.warn("The schedule describes planned work. It cannot confirm field progress or approval. "
                  "Ask “Which shift reviews are pending?” for the issued review records.")

@@ -259,6 +259,8 @@ def test_preceding_modifier_belongs_to_the_next_record(site, noun, other, qualif
     reference = ask(site, f"Which {noun} {verb} {other} {link} {qualifier}?")
     assert reference["tables"]
     prefixed = ask(site, f"Which {noun} {verb} {qualifier} {other}?")
+    if noun == "permits" and qualifier == "510-C":
+        assert "LOTO-5A-ENV02" in records(prefixed)
     assert [set(t["records"]) for t in prefixed["tables"]] == [set(t["records"]) for t in reference["tables"]]
 
 
@@ -348,3 +350,51 @@ def test_request_match_question_uses_match_status(site):
     waiting = ask(site, "Which jobs still need an equipment match?")
     assert len(records(waiting)) == 54
     assert records(waiting) == records(ask(site, "List unmatched work requests"))
+
+
+@pytest.mark.parametrize("query", [
+    "Which successors of ACT-5A-010 are scheduled after shift 30?",
+    "Which predecessors of ACT-5A-260 work before shift 20?",
+    "Which successors of ACT-5A-010 are scheduled from shift 30?",
+    "Which predecessors of ACT-5A-260 are scheduled by shift #20?",
+    "Which successors of ACT-5A-010 work > shift 30?",
+    "Who works before shift 30?",
+    "Who works from this shift?",
+    "Who works on shift 30 or later?",
+])
+def test_shift_range_is_not_one_shift(site, query):
+    withheld(ask(site, query))
+
+
+@pytest.mark.parametrize("query,column", [
+    ("For ACT-5A-140, which tasks depend on it?", "predecessor"),
+    ("ACT-5A-140: what depends on it?", "predecessor"),
+    ("For ACT-5A-140, what depends on this activity?", "predecessor"),
+    ("For ACT-5A-140, which tasks does it depend on?", "successor"),
+    ("What does ACT-5A-140 depend on?", "successor"),
+])
+def test_anchor_position_does_not_reverse_a_dependency(site, query, column):
+    network = json.loads((ROOT / "data/upstream/unit5a-network.json").read_text())
+    expected = {(r["predecessor"], r["successor"]) for r in network["links"] if r[column] == "ACT-5A-140"}
+    assert expected and {tuple(row[:2]) for row in ask(site, query)["tables"][0]["rows"]} == expected
+
+
+@pytest.mark.parametrize("query", [
+    "Can we defer 3 jobs to free capacity?",
+    "Which activities have the most spare capacity?",
+    "What is the destination of the orders?",
+    "What is the delivery destination?",
+])
+def test_cannot_offer_an_unrelated_breakdown(site, query):
+    answer = ask(site, query)
+    withheld(answer)
+    assert not answer["follow_ups"]
+    assert "originat" not in answer["limit"] and "shortfall" not in answer["limit"]
+
+
+def test_shift_boundary_and_area_can_use_the_same_preposition(site):
+    for wording in ("Which successors of ACT-5A-010 are from 510-A?",
+                    "Which successors of ACT-5A-010 are from 510-A on shift 6?"):
+        rows = ask(site, wording)["tables"][0]["rows"]
+        assert [r[:2] for r in rows] == [["ACT-5A-010", "ACT-5A-020"]]
+    withheld(ask(site, "Which successors of ACT-5A-010 are scheduled from shift 6?"))

@@ -120,9 +120,14 @@ def path(e, out: Result, previous, tag):
     before = bool(re.search(r"\bpredecessors?\b", text))
     after = bool(re.search(r"\bsuccessors?\b", text))
     relation = re.search(r"\bdepends? on\b", text)
-    if relation and not (before or after) and (anchor := re.search(r"\b(?:act-5a-\d+|it)\b", text)):
-        before = anchor.start() < relation.start()
-        after = not before
+    if relation and not (before or after):
+        # In "For X, what depends on it?" the object of "on" repeats X.
+        # In "What does X depend on?" X is the subject instead.
+        anchor = r"\b(?:act-5a-\d+|it|(?:this|that) (?:task|activity))\b"
+        after = bool(re.search(anchor, text[relation.end():]))
+        before = not after and bool(re.search(anchor, text[:relation.start()]))
+        if not (before or after):
+            raise EvidenceUnavailable("Name the activity that you want to trace.")
     if re.fullmatch(r"(?:show |list )?(?:the )?(?:predecessors?|successors?|dependencies)[.!?]?", text):
         key = previous.get("activity")
     dependency = re.search(r"\bdependenc(?:y|ies)\b", text)

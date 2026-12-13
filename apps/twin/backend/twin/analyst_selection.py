@@ -97,9 +97,9 @@ _PLAN_WORDS = frozenset("""
 
 _LINK_WORDS = frozenset("""
     a an the what which where when how who is are do does show list give me us tell get find please all any
-    just only tasks task activity activities direct directly depend depends on before after dependency dependencies
+    just only tasks task activity activities direct directly depend depends on dependency dependencies
     predecessors successors successor predecessor and with for of it its that this to in area zone equipment
-    tags tag at from by within works working work shift shifts day night days nights non planned scheduled
+    tags tag at from by during within works working work shift shifts day night days nights non planned scheduled
 """.split())
 
 
