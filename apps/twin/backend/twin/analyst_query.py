@@ -72,13 +72,14 @@ class Read(BaseModel):
     def follow(self, prior: Read):
         self._within = prior._within
         self._link_after = prior._link_after
-        if prior._leading_groups and prior.by:
-            # Apply the group calculation to the same authorized source again,
-            # before filtering its members. Never retain earlier response rows.
+        if prior.by and (prior._leading_groups or prior._explicit_rank):
+            # Replay the comparison before applying any new filter. A named
+            # number selects exactly those groups, a superlative keeps ties.
             if len(self._within) >= 5:
                 raise InvalidRead
-            self._within += (Ranking(tuple(prior.where), prior.measure, prior.order == "desc", 1,
-                                     by=prior.by, op=prior.op),)
+            self._within += (Ranking(tuple(prior.where), prior.measure, prior.order == "desc",
+                                     prior.limit if prior._explicit_rank else 1,
+                                     include_ties=prior._leading_groups, by=prior.by, op=prior.op),)
         elif prior._explicit_rank:
             if prior.op != "list" or len(self._within) >= 5:
                 raise InvalidRead
@@ -108,12 +109,15 @@ class Plan(BaseModel):
                 raise InvalidRead
             op = prior.op if prior.op != "list" else "sum" if prior.measure else "count"
             read = Read(source=prior.source, op=op, by=dimension, measure=prior.measure, where=prior.where,
-                        order=prior.order, limit=prior.limit)
-            if replace or prior._explicit_rank and prior.by:
+                        order=prior.order)
+            if replace and prior.by:
+                read.limit = prior.limit
                 # Keep the same comparison of all groups, including order and display limit.
                 read._within, read._explicit_rank = prior._within, prior._explicit_rank
                 read._leading_groups = prior._leading_groups
             else:
+                if not prior.by:
+                    read.limit = prior.limit
                 read.follow(prior)
             reads.append(read)
         return Plan(reads=reads)
@@ -282,13 +286,19 @@ def _ranked_selection(data, selected, steps, context):
         population = matching_rows(data, rank.where, selected)
         order = "highest" if rank.descending else "lowest"
         if rank.by:
-            stats, leaders = _group_stats(population, rank, rank.descending)
-            selected = [r for r in population if r[rank.by] in leaders]
+            stats, tied = _group_stats(population, rank, rank.descending)
+            groups = tied if rank.include_ties else [key for key, _ in stats[:rank.limit]]
+            selected = [r for r in population if r[rank.by] in groups]
             if stats:
                 metric = name(rank.measure).lower() if rank.measure else "count"
                 if rank.op in ("sum", "avg"):
                     metric = ("total " if rank.op == "sum" else "average ") + metric
-                context.append(f"{order.capitalize()} {metric} by {name(rank.by).lower()} · {show(stats[0][1], rank.measure)}")
+                labels = ", ".join(show(key, rank.by) for key in groups[:4])
+                if len(groups) > 4:
+                    labels += f" and {len(groups) - 4} more"
+                if rank.include_ties or len(groups) == 1:
+                    labels += f" at {show(stats[0][1], rank.measure)}"
+                context.append(f"{order.capitalize()} {metric} by {name(rank.by).lower()} · {labels}")
             continue
         ranked = _ordered(population, rank.measure, rank.descending)
         if rank.include_ties and ranked:
@@ -384,6 +394,8 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
         return []
     reverse = read.order == "desc"
     if read.op == "list":
+        job_detail = (read.source == "work" and read.measure and read._within
+                      and read._within[-1].include_ties and not read._within[-1].by)
         fields = list(data.display)
         if read.measure:
             if read.source == "signals":
@@ -391,7 +403,7 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
                 fields = ["instrument", "tag", "excursion_hours", "status"]
             elif read.source == "trades":
                 fields = ["trade", "hours", "capacity", "headroom" if read.measure == "headroom" else "gap"]
-            elif read.source == "work" and read._within and read._within[-1].include_ties:
+            elif job_detail:
                 fields = ["id", read.measure, "area", "tag"]
             elif read.source != "loading":
                 fields = list(dict.fromkeys(["id", read.measure, *fields]))[:4]
@@ -419,7 +431,7 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
             noun = "scheduled activity"
         if count == 1 and read.source == "work" and not read.link:
             noun = "active request"
-        if read.source == "work" and read.measure and read._within and read._within[-1].include_ties:
+        if job_detail:
             unit = " h" if read.measure == "hours" else ""
             labels = [f"{job} · {amount}{unit} · {area} · {tag}" for job, amount, area, tag in rows[:3]]
             if count > len(labels):
@@ -447,7 +459,7 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
             extreme = "highest" if reverse else "lowest"
             answer = f"{data.title} · {caption.lower()} {overall}. "
             if len(leaders) == 1:
-                if leaders[0] is not None:
+                if leaders[0] is not None and (not read._explicit_rank or len(rows) == 1):
                     result.focus = f"{read.by}={show(leaders[0])}"
                 answer += f"{rows[0][0]} has the {extreme} value at {rows[0][1]}."
             else:
@@ -457,6 +469,10 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
                 names = ", ".join(labels[:-1]) + " and " + labels[-1]
                 answer += f"{names} share the {extreme} value at {rows[0][1]}."
             basis += f" · {caption} by {name(read.by).lower()} · {len(stats)} groups"
+            if read._explicit_rank and len(rows) < len(stats):
+                answer += f" The overall figure covers all {len(stats)} groups. A breakdown uses the {len(rows)} shown."
+                if stats[read.limit - 1][1] == stats[read.limit][1]:
+                    basis += " · Ties at the cutoff are ordered by group name"
         else:
             rows = [[data.title, overall]]
             answer = f"{data.title} · {caption.lower()} {overall}."

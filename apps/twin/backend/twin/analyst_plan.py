@@ -320,10 +320,11 @@ _GROUP_END = re.compile(r"\b(?:by|per|across|each|every) " + _DIMENSION.pattern 
 _GROUP_REF = re.compile(
     r"\b(?:that (?:same )?|the same |this (?=area|zone))(?:(?:piece of |unit )(?=equipment|tag))?"
     + _DIMENSION.pattern)
-# A work-list question about "it" requires one prior referent. A task's
-# predecessor or a change to a trial uses its own reference reader.
+# "That job" identifies a record, "that area" names a group and a bare
+# "that" stands for a single referent. Keep their readers separate.
 _JOB_REF = re.compile(
-    r"\b(?:it|its|that 1|(?:that|this)(?=[.!?]*$)|(?:for|on|in|does|did|has|to|is|was) that)\b")
+    r"\b(?:it|its|that 1|(?:that|this)(?=[.!?]*$)|"
+    r"(?:does|did|will|can|would) (?:that|this)(?= (?:cover|include|contain|have|need|require|represent)\b))\b")
 _GROUP_COMMAND = re.compile(
     r"^(?:please )?(?:(?:can|could|would) you (?:please )?)?"
     r"(?:(?:show|give|tell|find|identify|display|name|list|select|get)(?: me| us)?|"
@@ -982,12 +983,23 @@ def _event_trade_filters(text):
     return clauses
 
 
+def _job_subject(text):
+    # A ranked job already displays its ID, area and tag. In "where is it?"
+    # the pronoun belongs to that job. "In it" still selects a prior group.
+    job = _RECORD["work"].search(text)
+    if not job or not _EXTREME.search(text) or not _VALUE.search(text):
+        return text
+    tail = re.sub(r",? (?:and )?(?:where is it|(?:what|which) (?:area|zone|tag) is it(?: in| on)?|"
+                  r"(?:what is )?its (?:area|zone|tag))(?=[.!?]*$)", "", text[job.end():])
+    return text[:job.end()] + tail
+
+
 def _follow_up(text):
     # "How many are there?" asks for a population. "How many hours there?" points at a group.
     reference = re.sub(r"\b(?:is|are|was|were|will|would|could|should) (?:not |still )?there\b", "", text)
     reference = re.sub(r"\b(?:if|when) there (?:is|are|was|were)\b", "", reference)
     group = bool(re.search(r"\b(there|that group)\b", reference) or _GROUP_REF.search(reference)
-                 or _JOB_REF.search(reference) and re.search(rf"\b(?:{_RECORD_NOUN['work']})\b", text))
+                 or _JOB_REF.search(_job_subject(reference)) and re.search(rf"\b(?:{_RECORD_NOUN['work']})\b", text))
     previous = group or bool(re.search(
         r"^(?:and )?(?:only|just|what about|how about|instead)\b|"
         r"\b(those|them|their|these|ones|instead|break (?:that|it) down|of that|same group)\b", reference))
@@ -1297,7 +1309,7 @@ def _register_clauses(text, sources, tag):
 
 
 def propose_local(q, last: Context, tag: str | None):
-    text = normalized(q.question)
+    text = _job_subject(normalized(q.question))
     if last.plan and last.plan.subject.source == "work":
         first_cutoff = next(bounds(text), None)
         if first_cutoff and text[:first_cutoff[0].start()].strip() == "how many":

@@ -422,3 +422,79 @@ def test_a_tie_on_hours_can_have_different_costs(question, site):
     for k, v in values.items():
         assert k in finding and v in finding
     assert members(question("How many of those?", result)) == set(values)
+
+
+@pytest.mark.parametrize("prompt", [
+    "Break that down by equipment", "Show those figures by equipment", "Group that by equipment",
+    "What about by equipment?", "How about by equipment?", "Show the same total by tag",
+])
+def test_ranked_areas_limit_members_before_regrouping(question, site, prompt):
+    first = question("Show the top 3 areas by direct hours")
+    assert first["tables"][0]["rows"] == [["510-B", "28,508"], ["510-C", "26,464"], ["510-A", "13,904"]]
+    selected = [r for r in jobs(site) if r["area"] in {"510-B", "510-C", "510-A"}]
+    assert len(selected) == 117 and sum(r["estimate_hours"] for r in selected) == 68876
+    answer = question(prompt, first)
+    assert members(answer) == {r["request_id"] for r in selected}
+    assert "68,876" in answer["facts"][0]["text"]
+    by_equipment = Counter()
+    for row in selected:
+        by_equipment[row["resolved_tag"] or "Unknown"] += row["estimate_hours"]
+    expected = sorted(by_equipment.items(), key=lambda pair: (-pair[1], pair[0]))[:8]
+    assert answer["tables"][0]["rows"] == [[tag, f"{hours:,}"] for tag, hours in expected]
+    assert members(question("How many of those are mandatory?", answer)) == {
+        r["request_id"] for r in selected if r["mandatory"]}
+
+
+def test_ranked_areas_respect_order_ties_and_exclusions(question, site):
+    # 510-E and 510-G tie at the cutoff. A fixed-size list uses the same
+    # secondary order for display and replay, even when filters follow.
+    first = question("Show the top 4 areas by direct hours")
+    assert first["tables"][0]["rows"][-1] == ["510-E", "12,500"]
+    chosen = [r for r in jobs(site) if r["area"] in {"510-A", "510-B", "510-C", "510-E"}]
+    assert members(question("How many of those?", first)) == {r["request_id"] for r in chosen}
+    assert members(question("How many of those hours are for mandatory jobs?", first)) == {
+        r["request_id"] for r in chosen if r["mandatory"]}
+    withheld(question("How many jobs in that area?", first))
+
+
+def test_bottom_one_and_least_keep_the_same_members_unless_replaced(question, site):
+    natural = question("Which area has the least direct hours for mandatory jobs?")
+    ranked = question("Show the bottom 1 area by direct hours for mandatory jobs")
+    expected = {r["request_id"] for r in jobs(site) if r["area"] == "510-G" and r["mandatory"]}
+    reference = question("What about by risk?", natural)
+    answer = question("What about by risk?", ranked)
+    assert members(answer) == members(reference) == expected
+    assert answer["tables"][0]["rows"] == reference["tables"][0]["rows"]
+    assert "3,840" in answer["facts"][0]["text"]
+    switched = question("What about by risk instead?", ranked)
+    assert len(members(switched)) == 87 and switched["tables"][0]["rows"] == [["Medium", "624"]]
+
+
+@pytest.mark.parametrize("prompt", [
+    "Which job has the most hours and what area is it in?",
+    "Which job has the most hours, and where is it?",
+    "Which job has the most hours and its area?",
+    "Show me the most expensive work request and its area",
+])
+def test_job_in_same_question_does_not_inherit_a_previous_area(question, site, prompt):
+    field = "estimate_cost_usd" if "expensive" in prompt else "estimate_hours"
+    highest = max(jobs(site), key=lambda row: row[field])
+    assert highest["area"] == "510-B" and highest["estimate_hours"] == 1764
+    prior = question("Which area has the most jobs?")
+    assert prior["tables"][0]["rows"][0] == ["510-C", "46"]
+    reference = question(prompt)
+    assert members(reference) == {highest["request_id"]}
+    assert question(prompt, prior)["tables"] == reference["tables"]
+    scoped = question("Which job has the most hours in it?", prior)
+    assert members(scoped) == {"WR-5A-0171"} and "1,188" in said(scoped)
+    linked = question("Which job in that area has the most hours and where is it?", prior)
+    assert members(linked) == members(scoped)
+
+
+def test_record_reference_does_not_invent_a_group(question):
+    original = question("What did ACT-2025-04 take?")
+    for noun in ("that job", "this job", "that same job"):
+        answer = question(f"What did {noun} cost?", original)
+        assert members(answer) == {"ACT-2025-04"} and "$196,000" in said(answer)
+    for prompt in ("How many jobs on that machine?", "How many jobs for that unit?"):
+        withheld(question(prompt))
