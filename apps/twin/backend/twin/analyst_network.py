@@ -120,11 +120,17 @@ def path(e, out: Result, previous, tag):
     before = bool(re.search(r"\bpredecessors?\b", text))
     after = bool(re.search(r"\bsuccessors?\b", text))
     relation = re.search(r"\bdepends? on\b", text)
-    if relation and not (before or after):
+    if relation:
         # In "For X, what depends on it?" the object of "on" repeats X.
-        # In "What does X depend on?" X is the subject instead.
+        # A pronoun in a different clause cannot supply that object.
         anchor = r"\b(?:act-5a-\d+|it|(?:this|that) (?:task|activity))\b"
-        after = bool(re.search(anchor, text[relation.end():]))
+        tail = text[relation.end():].strip()
+        target = re.match(rf"(?:the )?(?:(?:task|activity) )?{anchor}", tail)
+        if (before or after or re.search(r"\bdepends? on\b", tail)
+                or re.search(anchor, tail[target.end():] if target else tail)
+                or re.search(r"\b(?:and|then) (?:who|what|how|which|when|where|show|list)\b", text)):
+            raise EvidenceUnavailable("Ask about one dependency at a time.")
+        after = bool(target)
         before = not after and bool(re.search(anchor, text[:relation.start()]))
         if not (before or after):
             raise EvidenceUnavailable("Name the activity that you want to trace.")

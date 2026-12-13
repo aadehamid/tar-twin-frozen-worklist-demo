@@ -361,6 +361,16 @@ def test_request_match_question_uses_match_status(site):
     "Who works before shift 30?",
     "Who works from this shift?",
     "Who works on shift 30 or later?",
+    "Who is working past shift 30?",
+    "How many people work up to shift 30?",
+    "Who works beyond shift 30?",
+    "Who works till shift 30?",
+    "Who works until the end of shift 30?",
+    "Who works on shift 30 and above?",
+    "How many people work past shift 30?",
+    "How many people work beyond shift 30?",
+    "How many people work until the end of shift 30?",
+    "How many people work on shift 30 and above?",
 ])
 def test_shift_range_is_not_one_shift(site, query):
     withheld(ask(site, query))
@@ -390,6 +400,15 @@ def test_cannot_offer_an_unrelated_breakdown(site, query):
     withheld(answer)
     assert not answer["follow_ups"]
     assert "originat" not in answer["limit"] and "shortfall" not in answer["limit"]
+
+
+@pytest.mark.parametrize("query", [
+    "What does ACT-5A-140 depend on, and who works on it?",
+    "What does ACT-5A-140 depend on in the area where it works?",
+    "What does ACT-5A-140 depend on and what depends on it?",
+])
+def test_another_clause_cannot_reverse_the_dependency(site, query):
+    withheld(ask(site, query))
 
 
 def test_shift_boundary_and_area_can_use_the_same_preposition(site):
