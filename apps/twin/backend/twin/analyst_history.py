@@ -22,7 +22,7 @@ _TERMS = frozenset("""
     take took long duration last elapsed save saved lose lost time its
     largest smallest highest lowest least most minimum maximum min max average mean avg
 """.split())
-_LABOR_UNIT = re.compile(r"\b(?:person|man|worker|labou?r|craft)[\s‐‑–-]?(?:hours?|hrs?)\b", re.I)
+_LABOR_UNIT = re.compile(r"\b(?:person|man|work(?:er|ing)?|labou?r|craft)[\s‐‑–-]?(?:hours?|hrs?)\b", re.I)
 
 
 def standard_units(text: str) -> str:
@@ -64,15 +64,22 @@ def single_reference(text: str) -> bool:
 
 
 DIMENSIONS = {"kind": r"types?|class(?:es)?|kinds?", "tag": r"equipment|tags?|assets?", "cause": r"causes?"}
-_GROUP_END = re.compile(
-    r"\b(?:by|per|across|each|every) (?:primary )?(?:" + "|".join(DIMENSIONS.values()) + r")"
-    r"(?: instead)?,?(?: please)?[?.!]*$", re.I)
+_GROUP = r"\b(?:by|per|across|each|every) (?:primary )?(?:" + "|".join(DIMENSIONS.values()) + r")\b"
+_GROUP_END = re.compile(_GROUP + r"(?: instead)?,?(?: please)?[?.!]*$", re.I)
+# A change to presentation cannot clear the prior selection or its measures.
+_TABLE_FORM = re.compile(
+    r",?\s*\b(?:as|in) (?:a |the )?(?:simple )?(?:table(?: format)?|tabular (?:form|format))\b,?", re.I)
+
+
+def without_table_form(text: str) -> str:
+    return re.sub(r" +(?=[?.!])", "", " ".join(_TABLE_FORM.sub(" ", text).split()))
+
 # These words describe the operation or point to the previous result.
 # A new amount, filter, rank or unit has to go through the full reader.
 _GROUP_WORDS = frozenset("""
     and what how about can could would you please now instead just is are do look like
     group grouped grouping split show give me us break broken breaking down out breakdown
-    it them those that this these same the a
+    it them those that this these same the a for
     job jobs task tasks activities records rows results comparison amounts totals
     i see use return display provide present repeat previous prior original again
     numbers figures values data stats statistics result calculation calculations
@@ -113,6 +120,7 @@ def refers_to_history(text: str, previous: Read | None) -> bool:
         return False
     if CURRENT_RECORD.search(text) or PAST_JOB.search(text) or scope_cost_case(text):
         return False
+    text = without_table_form(text)
     # The cause may precede or follow the question about its consequences.
     # An explicit activity in that clause supplies a new subject in either order.
     premise = delay_premise(text.lower())
@@ -124,8 +132,8 @@ def refers_to_history(text: str, previous: Read | None) -> bool:
         return True
     # Resolve the subject before the grouping dimension. A new qualifier
     # may fail validation, but cannot start an unrelated equipment count.
-    grouping = _GROUP_END.search(text)
-    if grouping and re.search(r"\b(?:same|those|these|their|previous result)\b", text[:grouping.start()], re.I):
+    grouping = re.search(_GROUP, text, re.I)
+    if grouping and re.search(r"\b(?:same|those|these|their|previous results?)\b", text[:grouping.start()], re.I):
         return True
     pointer = re.search(r"\b(?:those|them|their|they|these|of that|that (?:job|task|activity)|that(?= (?:in 2025|cost|take))|it|its)\b", text, re.I)
     if not pointer:

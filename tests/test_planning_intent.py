@@ -1,0 +1,196 @@
+"""A request keeps its subject, scope, units and time even when the proposed read is plausible."""
+import pytest
+
+from test_planning_meaning import withheld
+from test_planning_subjects import evidence
+from test_turnaround_questions import PACK, ask, online, online_app, said, site
+
+RANKED = "Show the top 3 2025 overruns by cost"
+ORDER = "Show the status of PO-REF-A-2027-0101"
+
+
+@pytest.mark.parametrize("text", ["Will the spare be staged?", "Will it be staged?"])
+def test_staging_at_issue_does_not_settle_the_future(online, text):
+    client, _, model = online
+    model["topic"] = "materials"
+    for turn in (None, ""):
+        for live in (False, True):
+            answer = ask(client, text, **PACK, turn=turn, use_live_ai=live)
+            assert "future staging" in answer["limit"].lower()
+            if answer["facts"]:
+                assert "0 of 1 staged" in said(answer)
+                assert "must confirm the link" in said(answer)
+
+
+@pytest.mark.parametrize("text", [
+    "What is its need date?", "What is its staging status?", "Is that PO on time?",
+    "When is it due?", "Is it staged?", "Show the delivery date of that purchase order",
+])
+def test_an_order_status_cannot_replace_a_different_measure(online, monkeypatch, text):
+    client, calls, _ = online
+    for role in ("Planner", "TAR Manager"):
+        monkeypatch.setattr(client.app.state.erp_client, "ppc_role", role)
+        first = ask(client, ORDER, **PACK)
+        assert first["tables"][0]["records"] == ["PO-REF-A-2027-0101"]
+        for live in (False, True):
+            calls.clear()
+            out = ask(client, text, **PACK, turn=first["turn"], use_live_ai=live)
+            withheld(out)
+            assert "2028-04-05" not in said(out)
+            assert "0104" not in said(out)
+            assert not calls
+
+
+@pytest.mark.parametrize("text", [
+    "What permit covers this shift?", "Is there a permit for this shift?",
+    "What permit is linked to shift 25?",
+])
+def test_a_review_window_does_not_answer_a_permit_lookup(online, text):
+    client, calls, model = online
+    model["topic"] = "shift"
+    for live in (False, True):
+        calls.clear()
+        out = ask(client, text, **PACK, shift=25, turn=None, use_live_ai=live)
+        withheld(out)
+        assert not calls and "conversation" in out["limit"]
+    answer = ask(client, text, **PACK, shift=25)
+    if text != "What permit is linked to shift 25?":
+        assert len(answer["tables"][0]["records"]) == 5 and "draft" in said(answer)
+
+
+@pytest.mark.parametrize("question", [
+    "Show at-risk IOW excursions and purchase orders",
+    "Show backordered IOW excursions and purchase orders",
+    "List on-hand discovery risk and purchase orders",
+    "Show purchase orders and at-risk IOW excursions",
+])
+def test_a_filter_cannot_move_from_signals_or_risk_to_orders(online, question):
+    client, _, model = online
+    model["topic"] = "analysis"
+    model["proposal"] = {"reads": [{"source": "orders", "where": ["status=At Risk"]}, {"source": "signals"}]}
+    for live in (False, True):
+        withheld(ask(client, question, **PACK, use_live_ai=live))
+
+
+@pytest.mark.parametrize("request_form", [
+    "Break down the same numbers by equipment in a table",
+    "Show those results by equipment as a table, please",
+    "Group them by equipment in tabular form",
+])
+def test_formatting_preserves_the_three_ranked_records_and_variance(online, request_form):
+    client, _, model = online
+    initial = ask(client, RANKED)
+    expected = ask(client, "Break down the same numbers by equipment", turn=initial["turn"])
+    assert "$293,000" in said(expected) and "3 of 20" in said(expected)
+    model["topic"] = "analysis"
+    model["proposal"] = {"reads": [{"source": "equipment", "op": "count", "by": "tag"}]}
+    for live in (False, True):
+        out = ask(client, request_form, turn=initial["turn"], use_live_ai=live)
+        assert evidence(out) == evidence(expected), said(out)[:220]
+
+
+@pytest.mark.parametrize("unit", ["work hours", "work-hours", "working hours", "work hrs", "workhours"])
+def test_how_many_refers_to_work_hours_not_work_records(online, unit):
+    client, _, model = online
+    initial = ask(client, RANKED)
+    model["topic"] = "analysis"
+    model["proposal"] = {"reads": [{"source": "history", "op": "count"}]}
+    for live in (False, True):
+        out = ask(client, f"How many of those {unit} were spent?", turn=initial["turn"], use_live_ai=live)
+        assert "total actual hours 2,875" in said(out), said(out)[:216]
+        assert "3 of 20" in said(out)
+    rows = ask(client, "How many of those jobs?", turn=initial["turn"])
+    assert "count 3" in said(rows)
+
+
+@pytest.mark.parametrize("prefix", [
+    "What is the discovery risk for", "Show IOW excursions for", "Show the profile of",
+])
+def test_a_selected_equipment_description_is_a_reference_for_every_reader(online, prefix):
+    client, calls, model = online
+    model["topic"] = "analysis"
+    explicit = ask(client, f"{prefix} E-5101B?", **PACK)
+    assert "E-5101B" in said(explicit)
+    for live in (False, True):
+        for text in ("this heat exchanger", "the selected heat exchanger"):
+            current = ask(client, f"{prefix} {text}?", **PACK, use_live_ai=live)
+            assert evidence(current) == evidence(explicit), said(current)[:220]
+            calls.clear()
+            withheld(ask(client, f"{prefix} R-5102 and {text}?", **PACK, use_live_ai=live))
+            assert not calls
+
+
+@pytest.mark.parametrize("text", [
+    "What needs my attention?", "What are the five decisions I should escalate to management?",
+])
+def test_escalation_retains_each_required_pack_fact(site, text):
+    direct = ask(site, "Is this work pack blocked?", **PACK, shift=25)
+    assert direct["visible"] == 3
+    escalation = ask(site, text, **PACK, shift=25)
+    visible = escalation["facts"][:escalation["visible"]]
+    for row in direct["facts"][:direct["visible"]]:
+        assert any(row["text"] in f["text"] and row["source"] in f["source"] for f in visible), row["key"]
+
+
+@pytest.mark.parametrize("question", [
+    "Show at-risk purchase orders and IOW excursions",
+    "Show IOW excursions and at-risk purchase orders",
+    "Show backordered POs and IOW excursions",
+])
+def test_an_order_condition_stays_on_its_clause(site, question):
+    combined = ask(site, question)
+    assert len(combined["tables"]) == 2, said(combined)[:170]
+    orders, signals = combined["tables"]
+    assert set(orders["records"]) == {"PO-REF-A-2027-0104", "PO-REF-A-2027-0115"}
+    condition = "Status = At Risk" if "at-risk" in question else "Kitting = Backordered"
+    assert condition in orders["basis"]
+    assert signals == ask(site, "Show IOW excursions")["tables"][0]
+
+
+@pytest.mark.parametrize("text", [
+    "What is its need date?", "What is its staging status?", "Is that PO staged?",
+    "When is that order needed?",
+])
+def test_only_an_exact_issued_line_supplies_the_pack_quantity(online, text):
+    client, calls, _ = online
+    for key in ("PO-REF-A-2027-0104", "PO-REF-A-2028-0149"):
+        first = ask(client, f"Show the status of {key}", **PACK)
+        assert first["tables"][0]["records"] == [key]
+        for live in (False, True):
+            calls.clear()
+            out = ask(client, text, **PACK, turn=first["turn"], use_live_ai=live)
+            assert not calls
+            if key == "PO-REF-A-2027-0104":
+                assert "PO-REF-A-2027-0104" in said(out)
+                assert "0 of 1 staged" in said(out) and "needed May 17" in said(out)
+                assert "must confirm the link" in said(out)
+            else:
+                withheld(out)
+                assert "May 17" not in said(out)
+
+
+@pytest.mark.parametrize("description", [
+    "the heat exchanger on screen", "the selected exchanger", "this piece of equipment", "this HX",
+])
+def test_a_selected_asset_can_never_turn_into_a_site_count(site, description):
+    for prefix in ("Show discovery risk for", "Show IOW excursions for", "Show the profile of"):
+        expected = ask(site, f"{prefix} E-5101B", **PACK)
+        selected = ask(site, f"{prefix} {description}", **PACK)
+        assert evidence(selected) == evidence(expected), said(selected)[:178]
+        withheld(ask(site, f"{prefix} {description} and R-5102", **PACK))
+
+
+@pytest.mark.parametrize("description", [
+    "this cooler", "this pump", "the selected charge heater", "this vessel", "this unknown machine",
+])
+def test_a_wrong_plant_class_cannot_read_the_selected_exchanger_or_all_equipment(site, description):
+    for prefix in ("Show discovery risk for", "Show IOW excursions for", "Show the profile of"):
+        withheld(ask(site, f"{prefix} {description}", **PACK))
+
+
+def test_presentation_words_do_not_grant_unrequested_rows_or_hide_a_filter(site):
+    first = ask(site, RANKED)
+    for change in ("for contractors only", "in a table of overtime", "for shift 25"):
+        withheld(ask(site, f"Break down the same numbers by equipment {change}", turn=first["turn"]))
+    for text in ("How many of those overtime hours were spent?", "How many of those person-days were spent?"):
+        withheld(ask(site, text, turn=first["turn"]))

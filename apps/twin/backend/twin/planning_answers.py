@@ -15,9 +15,9 @@ from twin.matcher import (
     store_validated_ai_cache,
 )
 from twin.planning_evidence import Brief, PlanningQuestion
-from twin.planning_materials import supply_limit
+from twin.planning_materials import STAGING_OUTLOOK, supply_limit
 from twin.planning_subject import (
-    CURRENT_RECORD, actual_spend, implicit_budget, past_event, prior_price, scope_cost_case, scope_cut_case,
+    CURRENT_RECORD, SELECTED_TAG, actual_spend, implicit_budget, past_event, prior_price, scope_cost_case, scope_cut_case,
     targeted_repairs, unresolved_cost, work_added,
 )
 from twin.planning_quantities import SHIFT_POINT, quantity_starts
@@ -472,6 +472,13 @@ def readiness_limit(text: str, shift: int, *, brief_only=False) -> str:
     # selection-only route. Another number must pass the date checks.
     request = re.sub(rf" at (?:the )?(?:this shift|shift\s*#?\s*{shift})$", "", request)
     request = re.sub(r"\bblocked by (?:the |a )?(?:supplier|vendor|spare|materials?)\b", "blocked", request)
+    # The displayed spare can show issued quantities with an explicit
+    # forecast limit. A bare pronoun cannot establish what will be staged.
+    if STAGING_OUTLOOK.fullmatch(request):
+        return ""
+    if (re.search(r"\b(?:stag(?:ed|ing)|kitted|stocked|on hand|in stock)\b", request)
+            and re.search(r"\b(?:will|would|can|could|going to|future|might|before|after)\b", request)):
+        return "Issued quantities cannot establish future staging. Ask for the current spare status."
     if problem := supply_limit(request, brief_only=brief_only):
         return problem
     condition = re.search(r"\b(?:when|if|after|before|by|at|until)\b", request)
@@ -754,9 +761,12 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
     pack_limit = pack_limit or missing or ("" if bound_pack else readiness_limit(question, q.shift, brief_only=True))
     shift_summary = re.fullmatch(
         r"(?:show (?:the )?(?:area )?review status for|which crew is on) this shift[.?!]*", question, re.I)
+    if not bound_pack and SELECTED_TAG.search(question) and re.search(
+            r"\b(?:discovery|iow|signals?|excursions?|profile|overview|telemetry)\b", question, re.I):
+        pack_limit = "Start a conversation to look up records for the selected equipment."
     if not bound_pack and not shift_summary and re.search(
-            r"\b(?:permits|rosters?|assignments|pos|that shift)\b|"
-            r"\b(?:list|which|show|count|all|each)\b.*\b(?:permit|crews?|reviews?|orders?)\b", question, re.I):
+            r"\b(?:permits?|rosters?|assignments?|pos|that shift)\b|"
+            r"\b(?:list|which|show|count|all|each)\b.*\b(?:crews?|reviews?|orders?)\b", question, re.I):
         pack_limit = "This view can show a brief. Start a conversation to read or filter a register."
     if (pack_limit or requested not in (None, "selected", "this", q.scenario) or targeted_repairs(question)
             or scope_cut_case(question) or other_history or historical_budget(question) or budget_approval(question)

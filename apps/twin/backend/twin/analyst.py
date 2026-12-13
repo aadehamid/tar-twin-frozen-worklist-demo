@@ -15,7 +15,7 @@ from pydantic import ValidationError
 from twin import analyst_history as history
 from twin import analyst_briefs as briefs, analyst_network as network, analyst_scenarios as trials, planning_answers as simple
 from twin.analyst_plan import (
-    Context, INSTRUCTIONS, INSTRUMENT, SELECTED_TAG, TOOLS, equipment_charge, propose_local, proposes_trial, validate_plan,
+    Context, INSTRUCTIONS, INSTRUMENT, TOOLS, equipment_charge, propose_local, proposes_trial, validate_plan,
     without_groupings,
 )
 from twin.analyst_query import MAX_CONDITIONS, InvalidRead, Plan, Read, Result, matching_rows, query
@@ -23,7 +23,7 @@ from twin.analyst_sources import Evidence, FIELDS
 from twin.observable import EvidenceUnavailable
 from twin.planning_evidence import pack_brief, scope_brief
 from twin.planning_materials import ORDERS, order_reference
-from twin.planning_subject import CURRENT_RECORD, roster_subject
+from twin.planning_subject import CURRENT_RECORD, SELECTED_TAG, asset_mismatch, roster_subject
 from twin.synthetic_input import require_synthetic_input
 
 _SCHEMA = {
@@ -293,11 +293,17 @@ def _reference(q, last: Context):
         if 1 <= number <= 56:
             return q.model_copy(update={"shift": number}), ""
     if last.plan and any(r.source == "orders" for r in last.plan.reads):
-        points, lookup = order_reference(q.question)
-        if points:
+        if lookup := order_reference(q.question):
             key = last.assumptions.get("order_id")
-            if not key or len(last.plan.reads) != 1 or not lookup:
+            if not key or len(last.plan.reads) != 1:
                 return q, "Name one purchase order and ask for its issued status or kitting state."
+            if lookup == "requirement":
+                # Require this exact PO to appear in the pack evidence. The
+                # selected equipment may have another order for another item.
+                return q.model_copy(update={"question": f"Check staging for {key}"}), ""
+            if lookup == "unknown":
+                return q, ("The order shows stock, kitting and a supplier promise. Check the matching work pack "
+                           "for staging and the step need date. For a timing comparison, name the deadline.")
             return q.model_copy(update={"question": f"Show the status of {key}"}), ""
     return q, ""
 
@@ -325,12 +331,13 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     historical = history.refers_to_history(q.question, previous)
     if q.expected_snapshot and q.expected_snapshot != e.comparison.get("snapshot"):
         raise HTTPException(409, "The work list changed. Refresh the preview before asking again.")
-    tags = {row["tag"] for row in e.equipment}
+    classes = {row["tag"]: row["equipment_class"] for row in e.equipment}
+    tags = set(classes)
     refs = simple._references(q.question)
     # The panel supplies another reference, never a fallback for an
     # explicit one. Resolve the whole set before any reader or model runs.
     selected = refs & tags
-    if SELECTED_TAG.search(q.question.lower()):
+    if SELECTED_TAG.search(q.question):
         selected.add(q.tag)
     tag = next(iter(selected)) if len(selected) == 1 else None
     match = re.search(r"\bshift\s*#?\s*(\d+)", q.question.lower())
@@ -344,6 +351,8 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     areas = set(re.findall(r"\b\d{3}-[A-Z]\b", q.question.upper()))
     if len(selected) > 1 or len(ids) > 1 and not re.search(r"\b(defer|cut|drop|remove|exclude)\b", q.question.lower()):
         out.warn("Choose one equipment tag or request for a lookup. Name several requests only for a scope trial.")
+    elif asset_mismatch(q.question, classes.get(q.tag)):
+        out.warn("The selected equipment does not match that description. Name one equipment tag.")
     elif reference_limit or pack_limit:
         out.warn(reference_limit or pack_limit)
     elif _blocked(q, at, tags) or missing_job or not areas <= {r["area"] for r in e.equipment}:
@@ -467,6 +476,9 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
             if not simple._pin_sources(out.brief, refs - {q.tag, q.request_id}):
                 topic = "unknown"
                 out = Result()
+                if q.question.startswith("Check staging for "):
+                    out.warn("The selected pack has no visible staging requirement for that order. "
+                             "Its supplier promise cannot establish the step need date.")
             elif live and decision != "fallback" and len(out.brief.facts) >= 2 and simple.chat_ready(cfg):
                 live_access = access()
                 if live_access == "available":

@@ -11,9 +11,9 @@ from twin.analyst_query import ADDITIVE, MAX_CONDITIONS, InvalidRead, Plan, Read
 from twin.analyst_scenarios import EVENT_DURATION, TRADE, changes_finish, delay_correction, normalized
 from twin.analyst_sources import FIELDS
 from twin.planning_answers import PRIOR_EVENT, opening_lesson
-from twin.planning_materials import BUNDLE_ITEM, ORDERS, order_filters, selected_material
+from twin.planning_materials import BUNDLE_ITEM, ORDERS, has_order_condition, order_filters, selected_material
 from twin.planning_subject import (
-    ACTIVITY_SUBJECT, PAST_JOB, activity_argument, prior_price, scope_cost_case, scope_cut_case, scope_repair_case,
+    ACTIVITY_SUBJECT, PAST_JOB, SELECTED_TAG, activity_argument, prior_price, scope_cost_case, scope_cut_case, scope_repair_case,
     targeted_repairs, unknown_margin, work_added,
 )
 from twin.planning_quantities import DELAY_VERB, OPERATORS, bounds
@@ -284,8 +284,8 @@ _TABLES = {
     "orders": ORDERS,
     "history": r"2025|overruns?|actuals|prior cycles?|recurring|last \d+ turnarounds?|previous turnarounds|"
                r"(?:last|prior|previous) (?:event|outage|turnaround)",
-    "signals": rf"iow|excursions?|telemetry|operating (?:windows?|conditions?|limits?)|signals?|{INSTRUMENT.lower()}",
-    "risk": r"discovery (?:risks?|probabilit\w*)|likely is discovery|probability of discovery|likelihood of (?:finding )?(?:additional|extra) work",
+    "signals": rf"iow(?: excursions?)?|excursions?|telemetry|operating (?:windows?|conditions?|limits?)|signals?|{INSTRUMENT.lower()}",
+    "risk": r"discovery (?:risks?|probabilit\w*)|likely is discovery|(?:risk|probability) of discovery|likelihood of (?:finding )?(?:additional|extra) work",
     "repairs": r"(?:temporary |open )?repairs?|tr-510-\d+",
     "handback": r"handbacks?|pssr|startup readiness",
     "logistics": r"logistics|cranes?|laydown|exclusion zones?",
@@ -693,6 +693,8 @@ def _time_condition(text, fields, current):
 
 def _filters(text, source, tag, q):
     fields = FIELDS[source].split()
+    if source in {"signals", "risk"} and has_order_condition(text):
+        raise InvalidRead
     if re.search(r"\b(?:headroom|capacity)\b", text) and source not in {"trades", "overload"}:
         raise InvalidRead
     where, remainder = _thresholds(text, fields, source)
@@ -889,7 +891,6 @@ def _table_read(q, text, source, tag, last, *, link=""):
     return read, prev
 
 
-SELECTED_TAG = re.compile(r"\b(?:the )?(?:this|current|selected) (?:equipment|asset|unit tag|exchanger|vessel|tag)\b")
 _ACTIVITY = re.compile(r"\b(?:activit(?:y|ies)|tasks?|act-5a-\d+)\b")
 _PERMIT = re.compile(rf"\b(?:{_TABLES['permits']})\b")
 
@@ -979,7 +980,8 @@ def _permit_links(q, text, tag, last):
 
 def _history_plan(q, text, last, tag):
     """Keep every measure on the same authorized selection, including a ranked subset."""
-    text = history.standard_units(re.sub(r",(?= please[?.!]*$)", "", text))
+    text = history.without_table_form(history.standard_units(text))
+    text = re.sub(r",(?= please[?.!]*$)", "", text)
     prior = last.plan.subject if last.plan else None
     if not history.refers_to_history(text, prior) and not (
             prior and prior.source == "history" and not PAST_JOB.search(text) and _follow_up(text)[0]):
@@ -1045,6 +1047,29 @@ def _prior_event(q, text, last, tag):
     if re.search(r"\b(?:it|its|that|they|them|their|those|these)\b", text) and not tag and not PAST_JOB.search(text):
         raise InvalidRead
     return _history_plan(q, text, last, tag)
+
+
+def _register_clauses(text, sources, tag):
+    """Bind any order predicate to its own noun before interpreting the other tables."""
+    if "orders" not in sources or len(sources) == 1:
+        return dict.fromkeys(sources, text)
+    # Bare table names may accompany the register. If the ownership of a
+    # qualifier is uncertain, ask for distinct questions rather than moving it.
+    if tag or set(sources) - {"orders", "signals", "risk"}:
+        raise InvalidRead
+    clauses = {}
+    for part in re.split(r"\s+and\s+", text.rstrip(" !?.")):
+        names = [s for s in sources if re.search(rf"\b(?:{_TABLES[s]})\b", part)]
+        if len(names) != 1 or names[0] in clauses:
+            raise InvalidRead
+        name = names[0]
+        if name != "orders" and not re.fullmatch(
+                rf"(?:(?:please )?(?:show|list)(?: me)? )?(?:(?:the|all) )?(?:{_TABLES[name]})", part):
+            raise InvalidRead
+        clauses[name] = part
+    if set(clauses) != set(sources):
+        raise InvalidRead
+    return clauses
 
 
 def propose_local(q, last: Context, tag: str | None):
@@ -1210,8 +1235,9 @@ def propose_local(q, last: Context, tag: str | None):
                                "hours" in text and any(re.search(rf"\b(?:{p})\b", text) for p in TRADE.values())):
         sources = ["labor"]
     reads = []
+    clauses = _register_clauses(text, sources, tag)
     for source in sources[:5]:
-        read, prev = _table_read(q, text, source, tag, last)
+        read, prev = _table_read(q, clauses[source], source, tag, last)
         if prev and prev.link:
             # A semi-join is part of the population. Replay its chain against the
             # current evidence, never store the earlier result rows in the turn.

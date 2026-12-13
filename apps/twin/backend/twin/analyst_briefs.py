@@ -156,7 +156,7 @@ def decisions(e: Evidence, out: Result):
         tag = order["equipment_tag"]
         q = e.q.model_copy(update={"tag": tag, "request_id": None})
         pack = pack_brief(q, e.package(tag), e.schedule, "pack", e.erp["historical_actuals_2025"])
-        checks = [r for r in pack.facts if r["key"] in pack.required and r["key"].startswith(("method_", "spare_"))]
+        checks = [r for r in pack.facts if r["key"] in pack.required]
         if checks:
             out.fact(f"{tag} · " + " ".join(r["text"] for r in checks), " · ".join(r["source"] for r in checks))
         out.warn(pack.limit)

@@ -6,6 +6,37 @@ import re
 CURRENT_RECORD = re.compile(r"\b(?:act-5a-\d+|wr-5a-\d+|2028|current)\b", re.I)
 PAST_JOB = re.compile(r"\bact-2025-\d+\b", re.I)
 
+# Match the whole equipment reference, including the two-word names people
+# use for an issued class. "This shift" and "this job" are different subjects.
+_ASSET_KINDS = {
+    "exchanger": r"(?:heat[ -])?exchanger|hx",
+    "vessel": r"(?:pressure[ -])?vessel",
+    "air_cooler": r"(?:air[ -])?cooler|fin[ -]fan",
+    "heater": r"(?:(?:charge|fired)[ -])?heater",
+    "pump": r"pump", "reactor": r"reactor", "compressor": r"compressor",
+    "column": r"column", "filter": r"filter", "turbine": r"turbine",
+}
+_ASSET = r"(?:(?:piece of )?equipment|asset|unit tag|tag|" + "|".join(_ASSET_KINDS.values()) + ")"
+SELECTED_TAG = re.compile(
+    rf"\b(?:the )?(?:(?:this|current|selected|displayed|on[ -]screen) ({_ASSET})|"
+    rf"({_ASSET}) (?:on (?:the )?screen|shown here))\b", re.I)
+
+
+def asset_mismatch(text: str, selected_class: str | None) -> bool:
+    """Reject an incompatible or unresolved selection before reading every tag by default."""
+    for match in SELECTED_TAG.finditer(text):
+        name = match[1] or match[2]
+        if not selected_class or any(
+                k != selected_class and re.fullmatch(pattern, name, re.I) for k, pattern in _ASSET_KINDS.items()):
+            return True
+    if not re.search(r"\b(?:discovery|excursions?|iow|signals?|telemetry|profile|overview|tell me about)\b", text, re.I):
+        return False
+    rest = SELECTED_TAG.sub(" ", text)
+    return bool(re.search(
+        r"\b(?:this|selected|displayed|on[ -]screen) (?!shift|turnaround|event|year|month|cycle|outage|plan|option)"
+        r"\w+|\bon (?:the )?screen\b", rest, re.I))
+
+
 # "That task" carries the subject into another shift. "The task on
 # shift 24" supplies a selection. Leave verbs and elapsed amounts for
 # the timing and delay readers to interpret in their own clauses.

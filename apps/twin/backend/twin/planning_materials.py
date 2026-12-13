@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from typing import Literal
 
 from twin.analyst_query import InvalidRead
 
@@ -16,32 +17,44 @@ _SUPPLY = re.compile(
 _SELECTED = r"(?:(?:the|a|our|that|this|selected|required) )?(?:spare(?: part)?|part|material|bundle|purchase order|po)"
 _STATE = r"(?:(?:currently|already|still) )?(?:ready|available|blocked|on hand|in stock|staged|kitted|on time)"
 _STATUS = r"(?:status|kitting(?: status)?|staging(?: status)?|promise|promised date|need date|delivery date)"
+STAGING_OUTLOOK = re.compile(rf"will {_SELECTED} be staged")
 _SELECTED_QUERY = re.compile(
-    rf"is {_SELECTED} {_STATE}|will {_SELECTED} be staged|do we have {_SELECTED}|"
+    rf"is {_SELECTED} {_STATE}|do we have {_SELECTED}|check staging for {ORDER_ID}|"
     rf"(?:what is|show(?: me)?|check) (?:the )?{_STATUS} (?:of|for|on) {_SELECTED}|"
     rf"when is {_SELECTED} (?:promised|needed|due)|what is {_SELECTED}'s {_STATUS}")
 
 
 def selected_material(text: str) -> bool:
-    return bool(_SELECTED_QUERY.fullmatch(text))
+    return bool(_SELECTED_QUERY.fullmatch(text) or STAGING_OUTLOOK.fullmatch(text))
 
 
-def order_reference(text: str) -> tuple[bool, bool]:
-    """Identify a singular pointer, then check that the entire request asks for status."""
+def order_reference(text: str) -> Literal["register", "requirement", "unknown"] | None:
+    """Determine which evidence can answer a singular order reference."""
     text = re.sub(r"\bwhat['’]s\b", "what is", text.lower()).strip(" ?!.")
     # A named record or pack component has its own source. The displayed
     # spare can belong to a different asset from the previous order.
     if re.search(rf"\b(?:{ORDER_ID}|spare|bundle|part|material)\b", text):
-        return False, False
+        return None
     pointer = r"(?:(?:the|that|this) (?:purchase order|po|order|item)|it)"
     refers = re.search(rf"\b(?:{pointer}|its)\b", text)
     if not refers:
-        return False, False
+        return None
+    requirement = r"(?:staging(?: status)?|staged quantity|(?:step )?need date)"
+    if re.fullmatch(
+            rf"is {pointer} staged|when is {pointer} needed|"
+            rf"(?:what is|show(?: me)?|check) (?:its {requirement}|(?:the )?{requirement} (?:of|for|on) {pointer})",
+            text):
+        return "requirement"
+    # Only ask for fields in the issued order row. The pack owns physical
+    # staging and its need date. Neither a due date nor a timing comparison
+    # is interchangeable with the supplier's promise.
+    field = r"(?:status|kitting(?: status)?|promise|promised date)"
+    state = r"(?:ready|on hand|in stock|kitted|back[ -]?ordered|in transit|at risk)"
     status = re.fullmatch(
-        rf"is {pointer} (?:{_STATE}|back[ -]?ordered|in transit|at risk)|"
-        rf"(?:(?:what is|show(?: me)?|check|how about) )?(?:its {_STATUS}|(?:the )?{_STATUS} (?:of|for|on) {pointer})|"
-        rf"when is {pointer} (?:promised|due)|(?:what|how) about {pointer}", text)
-    return True, bool(status)
+        rf"is {pointer} (?:(?:currently|already|still) )?{state}|"
+        rf"(?:(?:what is|show(?: me)?|check|how about) )?(?:its {field}|(?:the )?{field} (?:of|for|on) {pointer})|"
+        rf"when is {pointer} promised|(?:what|how) about {pointer}", text)
+    return "register" if status else "unknown"
 
 
 def supply_limit(text: str, *, brief_only: bool) -> str:
@@ -94,6 +107,10 @@ _REQUEST = frozenset("""
 """.split())
 
 
+def has_order_condition(text: str) -> bool:
+    return any(re.search(rf"\b(?:{phrase})\b", text) for phrase, _ in _PREDICATES)
+
+
 def order_filters(text: str, tag: str | None) -> list[str]:
     """Compile the complete selection. An unrecognized qualifier cannot become an all-orders read."""
     text = re.sub(r"\bwhat['’]s\b", "what is", text)
@@ -105,9 +122,6 @@ def order_filters(text: str, tag: str | None) -> list[str]:
     # All issued purchase orders belong to the plan. The same qualifier
     # on a date or on a shipment would describe a different request.
     text = re.sub(r"\bplanned (?=purchase orders?\b)", "", text)
-    # A separate table requested in the same question is not an order condition.
-    other = r"(?:discovery risk|iow excursions?)"
-    text = re.sub(rf"\b(?:and {other}|{other} and)\b", " ", text)
     # Only a lead-time ranking can consume an arrival verb. A promise
     # neither proves receipt nor defines the set of orders still due.
     text = re.sub(r"\b(?:takes? (?:the )?)?(?:longest|shortest) to (?:arrive|deliver)\b", " ", text)
