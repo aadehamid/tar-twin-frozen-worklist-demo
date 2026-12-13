@@ -52,6 +52,10 @@ def observation_limit(text: str, *, follow=False, previous_events=False, previou
         individual = re.search(
             r"\b(?:longest|shortest|average|single|individual|duration of (?:an?|the)) "
             r"(?:(?:iow|recorded|continuous|single) )*(?:excursions?|events?)\b(?! (?:hours?|hrs?)\b)", text, re.I)
+        if (re.search(r"\b(?:readings?|values?)\b", text, re.I)
+                and (rank or re.search(r"\b(?:minimum|maximum|average|mean|avg|total|sum|min|max)\b", text, re.I))):
+            return ("PPC gives the latest reading and its unit for each signal. "
+                    "It cannot establish a past extreme or compare readings in different units.")
         # Authorize a count at a severity only for identified streams.
         # An unknown counted noun must not silently become a stream count.
         streams = re.search(

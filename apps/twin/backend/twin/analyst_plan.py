@@ -322,7 +322,8 @@ _GROUP_REF = re.compile(
     + _DIMENSION.pattern)
 # A work-list question about "it" requires one prior referent. A task's
 # predecessor or a change to a trial uses its own reference reader.
-_JOB_REF = re.compile(r"\b(?:it|its|that 1)\b")  # normalized() writes “one” as 1.
+_JOB_REF = re.compile(
+    r"\b(?:it|its|that 1|(?:that|this)(?=[.!?]*$)|(?:for|on|in|does|did|has|to|is|was) that)\b")
 _GROUP_COMMAND = re.compile(
     r"^(?:please )?(?:(?:can|could|would) you (?:please )?)?"
     r"(?:(?:show|give|tell|find|identify|display|name|list|select|get)(?: me| us)?|"
@@ -441,47 +442,70 @@ def equipment_charge(text):
 # those jobs cost over $500" the counted noun is jobs, even though dollars follow.
 _QUANTITY = re.compile(
     r"\b(?:how many|number of|count) (?:of )?(?:(?:those|these|their|the|our|all|total|job|work request|"
-    r"estimated|direct|trade|craft|planned|actual|crew|gap|shortfall|required|available|shortage|"
+    r"active|estimated|direct|trade|craft|planned|actual|crew|gap|shortfall|required|available|shortage|"
     r"mandatory|optional|labor|labour) )*(?P<unit>hours?|dollars?)\b")
-_WORK_NOUN = re.compile(
-    r"\b(?:(?P<records>requests|jobs|tickets|notifications|submissions)|(?P<hours>hours?|effort)|"
-    r"(?P<cost>dollars?)|(?P<predicate>costs?|expensive|price|spend|for|with|where|that|have|has|are|need|require))\b")
-
-
-def _work_quantity(text, grouped):
-    """Read the target before a condition can introduce a second unit."""
-    count = re.search(r"\b(?:how many|number of|count)\b", text)
-    cue = count or grouped and _EXTREME.search(text)
-    if not cue or not (noun := _WORK_NOUN.search(text, cue.end())):
-        return ""
-    if noun.lastgroup == "records" or count and noun.lastgroup in {"hours", "cost"}:
-        return noun.lastgroup
-    return ""
-
-
 _RECORD = {
     "work": re.compile(r"\b(?:(?:work )?request|job|ticket|notification|submission)\b"),
     "activities": re.compile(r"\b(?:task|activity)\b"),
 }
+_VALUE = re.compile(
+    r"\b(?:(?P<float_hours>float(?: hours?)?|hours? of float)|(?P<hours>hours?|effort)|"
+    r"(?P<cost>costs?|expensive|dollars?|price|spend)|(?P<score>score|ript))\b")
 
 
-def _record_extreme(text, source):
-    """Rank a single job before displaying its area or equipment.
-
-    In “most job hours” the noun names the measure. In “most expensive
-    job” the noun names the record whose attributes the planner wants.
-    """
-    if source not in _RECORD or not _EXTREME.search(text) or _RANK.search(text):
-        return False
-    if re.search(r"\b(?:average|mean|avg|each|per|every|number of|count|how many)\b", text):
-        return False
-    return any(not _SORT_FIELD.match(text, record.end() + 1) for record in _RECORD[source].finditer(text))
+@dataclass(frozen=True)
+class _Target:
+    """A result unit and a record selection are independent of the row filters."""
+    words: str
+    unit: str = ""
+    rank_on: str = ""
+    display: str = ""
 
 
-def _aggregation(text, source, prev, by, *, history_field=None):
-    # An input predicate can have a different unit from the result.
-    # "Total hours for jobs costing over $100" sums hours, never dollars.
-    output = _output_words(text)
+def _target(text, source):
+    # _thresholds validates the comparison against the original text. Remove
+    # its operands here, even if they were the only numbers in the question.
+    words = text
+    for match, amount, field in bounds(text):
+        if amount:
+            start = field.start() if field else match.start()
+            words = words[:start] + " " * (amount.end() - start) + words[amount.end():]
+    # A count names a unit only in its own noun phrase.
+    unit = ""
+    if quantity := _QUANTITY.search(text):
+        unit = "hours" if quantity["unit"].startswith("hour") else "cost"
+    if (not _VALUE.search(words) and not _EXTREME.search(words)
+            and not re.search(r"\b(?:how many|number of|count)\b", words)):
+        # A list or sum can name its sole measure in the condition itself,
+        # for example "total hours above 100".
+        words = text
+    base = _Target(words, unit)
+    if source not in _RECORD or _RANK.search(words):
+        return base
+    extreme = _EXTREME.search(words)
+    record = _RECORD[source].search(words)
+    if not record or not extreme or re.search(r"\b(?:average|mean|avg|each|per|every)\b", words):
+        return base
+    # A compound unit like "most job hours" describes a group measure.
+    # "Which job costs the most?" and "the most expensive job" select a row.
+    if (extreme.end() < record.start() and _SORT_FIELD.match(words, record.end() + 1)
+            and not _VALUE.search(words, extreme.end(), record.start())
+            and re.search(r"\b(?:which|what) " + _DIMENSION.pattern, words)):
+        return base
+    values = list(_VALUE.finditer(words))
+    if not values or len({v.lastgroup for v in values}) > 2:
+        raise InvalidRead
+    # Resolve the ranking first. A different unit outside the ranking
+    # describes the attribute to show, as in the cost of the longest job.
+    ranked = next((v for v in values if v.start() >= extreme.end()), values[-1])
+    other = {v.lastgroup for v in values if v.lastgroup != ranked.lastgroup}
+    display = other.pop() if other else ranked.lastgroup
+    return _Target(words, unit, ranked.lastgroup, display)
+
+
+def _aggregation(text, source, prev, by, *, target=None, history_field=None):
+    target = target or _target(text, source)
+    output = target.words
     measure = ""
     if re.search(r"cost|dollar|spend|expensive|price|overspent", output):
         measure = "cost"
@@ -529,14 +553,13 @@ def _aggregation(text, source, prev, by, *, history_field=None):
     if not 1 <= limit <= 30 or (rank and _RANK.search(text, rank.end())):
         raise InvalidRead
     order = "asc" if re.search(r"(?<!at )\b(lowest|smallest|fewest|least|bottom|shortest|minimum|earliest)\b", text) else "desc"
-    quantity = _QUANTITY.search(output)
-    hours_requested = bool(quantity and quantity["unit"].startswith("hour"))
-    work_unit = _work_quantity(text, by) if source == "work" else ""
-    if work_unit in {"hours", "cost"}:
-        measure = work_unit
-    # A unit alone cannot change a named measure such as schedule float.
-    elif quantity and not measure and source in {"labor", "setups", "activities", "coverage"}:
-        measure = "hours" if hours_requested else "cost"
+    if target.rank_on:
+        if by:
+            raise InvalidRead
+        return dict(op="list", by="", measure=target.display, order=order, limit=limit)
+    hours_requested = target.unit == "hours"
+    if source in {"work", "labor", "setups", "activities", "coverage"} and target.unit and measure != "float_hours":
+        measure = target.unit
     if source == "signals" and re.search(
             r"\b(?:how many|number of|count) (?:cumulative )?(?:iow )?(?:excursion )?(?:hours?|hrs?)\b", output):
         hours_requested = True
@@ -580,9 +603,7 @@ def _aggregation(text, source, prev, by, *, history_field=None):
         if by:
             raise InvalidRead
         op = "list"
-    elif work_unit == "records":
-        op, measure = "count", ""
-    elif (hours_requested or work_unit in {"hours", "cost"}
+    elif (hours_requested or source == "work" and target.unit == "cost"
           or source == "coverage" and re.search(r"\b(?:how many|total|sum|how much)\b", text)):
         op = "sum"
     elif re.search(r"\b(?:how many|number of|count)\b", text):
@@ -630,17 +651,6 @@ def _aggregation(text, source, prev, by, *, history_field=None):
 
 
 _HOUR_UNITS = {"hours", "hour", "h", "hrs"}
-
-
-def _output_words(text):
-    words = text
-    for match, amount, field in bounds(text):
-        if amount:
-            start = field.start() if field else match.start()
-            # Preserve positions for any later predicates.
-            words = words[:start] + " " * (amount.end() - start) + words[amount.end():]
-    # A single measure can also be the subject, e.g. "total hours above 100".
-    return words if re.search(r"cost|dollar|spend|expensive|price|overspent|hour|effort|score|ript", words) else text
 
 
 def _thresholds(text, fields, source):
@@ -977,7 +987,7 @@ def _follow_up(text):
     reference = re.sub(r"\b(?:is|are|was|were|will|would|could|should) (?:not |still )?there\b", "", text)
     reference = re.sub(r"\b(?:if|when) there (?:is|are|was|were)\b", "", reference)
     group = bool(re.search(r"\b(there|that group)\b", reference) or _GROUP_REF.search(reference)
-                 or _JOB_REF.search(reference) and re.search(rf"\b(?:{_TABLES['work']})\b", text))
+                 or _JOB_REF.search(reference) and re.search(rf"\b(?:{_RECORD_NOUN['work']})\b", text))
     previous = group or bool(re.search(
         r"^(?:and )?(?:only|just|what about|how about|instead)\b|"
         r"\b(those|them|their|these|ones|instead|break (?:that|it) down|of that|same group)\b", reference))
@@ -1013,7 +1023,7 @@ def _replacement(text):
             and not re.search(r"\b(?:those|these|them|their|ones|of that)\b", text))
 
 
-def _selection(q, text, source, tag, last, *, history_prior=None):
+def _selection(q, text, source, tag, last, *, history_prior=None, row=False):
     """Only the server determines which records qualify, even on a model-only table choice."""
     reuse, leading_group = _follow_up(text)
     # History resolves references before removing comparison words.
@@ -1029,7 +1039,7 @@ def _selection(q, text, source, tag, last, *, history_prior=None):
             raise InvalidRead
         text = _GROUP_REF.sub(" ", text)
     by, qualifiers = _dimension(text, source)
-    if by and _record_extreme(text, source):
+    if by and row:
         if source != "work" or by not in {"area", "tag"} or re.search(r"\bby\b", text):
             raise InvalidRead
         by = ""
@@ -1056,12 +1066,13 @@ def _table_read(q, text, source, tag, last, *, link=""):
         # Resolve trade and scenario wording first. Only these registers
         # use a labor unit, and it is the same unit in filters and outputs.
         text = re.sub(r"\bhrs?\b", "hours", history.standard_units(text))
-    filters, prev, by = _selection(q, text, source, tag, last)
+    target = _target(text, source)
+    filters, prev, by = _selection(q, text, source, tag, last, row=bool(target.rank_on))
     if (source == "risk" and not by and not _RANK.search(text) and not tag
             and re.search(r"\b(?:what|which|where)\b.*\b(?:highest|lowest|maximum|minimum|most|least)\b", text)):
         by = "tag"
     read = Read(source=source, where=filters, link=link or (prev.link if prev else ""),
-                **_aggregation(text, source, prev, by))
+                **_aggregation(text, source, prev, by, target=target))
     read._explicit_rank = bool(_RANK.search(text))
     if source == "signals":
         read._events_requested = event_subject(text)
@@ -1077,11 +1088,8 @@ def _table_read(q, text, source, tag, last, *, link=""):
             read._explicit_rank |= prev._explicit_rank and read.op == "list"
         else:
             read.follow(prev)
-    if _record_extreme(text, source):
-        if not read.measure or read.by:
-            raise InvalidRead
-        read.op = "list"
-        read.keep_extreme(read.order == "desc")
+    if target.rank_on:
+        read.keep_extreme(read.order == "desc", target.rank_on)
     return read, prev
 
 
@@ -1290,6 +1298,12 @@ def _register_clauses(text, sources, tag):
 
 def propose_local(q, last: Context, tag: str | None):
     text = normalized(q.question)
+    if last.plan and last.plan.subject.source == "work":
+        first_cutoff = next(bounds(text), None)
+        if first_cutoff and text[:first_cutoff[0].start()].strip() == "how many":
+            # An omitted noun in "How many over 500 hours?" refers to
+            # the jobs just shown. A new work request needs its own noun.
+            text = "how many of those " + text[first_cutoff[0].start():]
     # Ranking and population checks must use the same superlative.
     if re.search(rf"\b(?:{_TABLES['risk']})\b", text):
         text = re.sub(r"\bgreatest\b", "highest", text)
@@ -1533,14 +1547,15 @@ def validate_plan(plan, q, tag, last, local):
             source = "labor" if re.search(r"\b(?:labor|trade|craft) hours\b", text) else "work"
             if read.source != source or re.search(r"\band (?:count|how many|show|list|rank)\b", text):
                 raise InvalidRead
-            filters, previous, by = _selection(q, text, source, tag, last)
+            expected, previous = _table_read(q, text, source, tag, last)
             if previous:
                 raise InvalidRead
-            expected = Read(source=source, where=filters, **_aggregation(text, source, None, by))
-            read._explicit_rank = bool(_RANK.search(text))
         # The model may identify a table. It cannot change the calculation or
         # narrow the display, even when the requested operation is a plain list.
         if (sorted(read.where) != sorted(expected.where)
                 or read.model_dump(exclude={"where"}) != expected.model_dump(exclude={"where"})):
             raise InvalidRead
+        if not candidates:
+            # Preserve the same server-only ranking and tie selection.
+            plan.reads[i] = expected
     return local or plan

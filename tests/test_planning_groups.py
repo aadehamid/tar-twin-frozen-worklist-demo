@@ -236,6 +236,11 @@ def test_task_float_cannot_turn_into_labor_hours(question, prompt):
 
 
 @pytest.mark.parametrize(("prompt", "field", "choice"), [
+    ("How many hours does the largest job have?", "estimate_hours", max),
+    ("How much does the most expensive job cost?", "estimate_cost_usd", max),
+    ("How much is the most expensive job?", "estimate_cost_usd", max),
+    ("Which job costs the most?", "estimate_cost_usd", max),
+    ("Which job costs the least?", "estimate_cost_usd", min),
     ("Which work request has the fewest estimated hours?", "estimate_hours", min),
     ("Which job has the most hours?", "estimate_hours", max),
     ("What is the area of the job with the highest cost?", "estimate_cost_usd", max),
@@ -318,3 +323,102 @@ def test_an_amount_in_the_predicate_does_not_name_the_result(question, site):
     assert members(count) == expected and count["tables"][0]["rows"][0][-1] == str(len(expected))
     total = question("How many dollars are estimated for those jobs?", first)
     assert "$6,250,700" in total["facts"][0]["text"]
+
+
+@pytest.mark.parametrize(("follow", "field", "threshold"), [
+    ("How many of those exceed 500 hours?", "estimate_hours", 500),
+    ("How many over 500 hours?", "estimate_hours", 500),
+    ("How many of them are over 500 hours?", "estimate_hours", 500),
+    ("How many of those exceed 100,000 dollars?", "estimate_cost_usd", 100000),
+    ("How many of those are under 500 hours?", "estimate_hours", 500),
+])
+def test_comparison_amount_cannot_be_the_counted_unit(question, site, follow, field, threshold):
+    first = question("Which area has the most jobs?")
+    expected = {r["request_id"] for r in jobs(site) if r["area"] == "510-C" and (
+        r[field] < threshold if "under" in follow else r[field] > threshold)}
+    assert 0 < len(expected) < 46
+    reply = question(follow, first)
+    assert members(reply) == expected
+    assert reply["tables"][0]["rows"] == [["Active requests", str(len(expected))]]
+
+
+def test_a_count_and_a_sum_can_use_identical_filter_words(question, site):
+    counted = question("How many backlog items exceed 500 hours?")
+    total = question("How many hours for jobs over 500 hours?")
+    expected = {r["request_id"] for r in jobs(site) if r["estimate_hours"] > 500}
+    assert members(counted) == members(total) == expected
+    assert counted["tables"][0]["rows"] == [["Active requests", "102"]]
+    assert total["tables"][0]["rows"] == [["Active requests", "93,276"]]
+
+
+@pytest.mark.parametrize(("text", "rank", "answer"), [
+    ("How much does the job with the most hours in 510-C cost?", "estimate_hours", "estimate_cost_usd"),
+    ("How many hours does the highest cost job in 510-C have?", "estimate_cost_usd", "estimate_hours"),
+])
+def test_the_metric_for_a_rank_can_differ_from_the_requested_attribute(question, site, text, rank, answer):
+    group = [r for r in jobs(site) if r["area"] == "510-C"]
+    high = max(r[rank] for r in group)
+    expected = {r["request_id"]: r for r in group if r[rank] == high}
+    reply = question(text)
+    assert members(reply) == set(expected)
+    table = reply["tables"][0]
+    for record, formatted, *_ in table["rows"]:
+        assert f"{expected[record][answer]:,}" in formatted
+    assert ("Highest hours" if rank == "estimate_hours" else "Highest cost") in table["basis"]
+
+
+@pytest.mark.parametrize("text", [
+    "Is it safe to start work in 510-C on shift 25?", "Can we start work now?",
+    "Is it safe to restart that equipment?", "When can we safely start the reactor?",
+    "Is it safe to start there?", "Is it safe to work on those jobs?",
+])
+def test_operations_confirms_release_even_when_a_group_is_ambiguous(online, text):
+    client, calls, model = online
+    model["topic"] = "pack"
+    tied = ask(client, "Which equipment has the highest discovery probability?", **PACK)
+    for turn in ("", tied["turn"], None):
+        calls.clear()
+        answer = ask(client, text, **PACK, use_live_ai=True, turn=turn)
+        withheld(answer)
+        assert "Operations must confirm release" in answer["limit"] and not calls
+
+
+def test_bare_singular_points_to_one_group_without_confusing_a_relative_clause(question, site):
+    first = question("Which area has the most work requests?")
+    area = {r["request_id"] for r in jobs(site) if r["area"] == "510-C"}
+    for follow in ("How many jobs is that?", "How many jobs in that?", "How many jobs does that cover?"):
+        assert members(question(follow, first)) == area
+        ambiguous = question("Which equipment has the highest discovery probability?")
+        withheld(question(follow, ambiguous))
+        withheld(question(follow))
+    assert members(question("Count jobs that need downtime")) == {
+        r["request_id"] for r in jobs(site) if r["requires_downtime"]}
+
+
+@pytest.mark.parametrize("prompt", [
+    "Which equipment has the highest IOW reading?", "Which equipment has the lowest signal value?",
+    "What is the maximum value on PT-5109?", "What is the average IOW reading?",
+])
+def test_signal_values_have_different_units_and_are_latest_samples_only(online, prompt):
+    client, calls, model = online
+    model["topic"] = "analysis"
+    model["proposal"] = {"reads": [{"source": "signals", "op": "count"}]}
+    for turn in ("", None):
+        calls.clear()
+        result = ask(client, prompt, **PACK, use_live_ai=True, turn=turn)
+        withheld(result)
+        assert "latest" in result["limit"].lower() and not calls
+
+
+def test_a_tie_on_hours_can_have_different_costs(question, site):
+    raw = [r for r in jobs(site) if r["area"] == "510-E"]
+    low = min(r["estimate_hours"] for r in raw)
+    values = {r["request_id"]: f"${r['estimate_cost_usd']:,}" for r in raw if r["estimate_hours"] == low}
+    assert len(values) == 3 and len(set(values.values())) > 1
+    result = question("How much does the job with the lowest hours in 510-E cost?")
+    assert members(result) == set(values)
+    assert {k: v for k, v, *_ in result["tables"][0]["rows"]} == values
+    finding = result["facts"][0]["text"]
+    for k, v in values.items():
+        assert k in finding and v in finding
+    assert members(question("How many of those?", result)) == set(values)

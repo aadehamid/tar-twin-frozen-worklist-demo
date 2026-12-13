@@ -59,14 +59,14 @@ class Read(BaseModel):
     _single_record: bool = PrivateAttr(False)
     _events_requested: bool = PrivateAttr(False)
 
-    def keep_extreme(self, descending: bool):
+    def keep_extreme(self, descending: bool, measure: str):
         """Retain the extremum as a filter so subsequent reads also include all ties."""
-        if len(self._within) >= 5 or not self.measure:
+        if len(self._within) >= 5 or not measure:
             raise InvalidRead
-        self._within += (Ranking(tuple(self.where), self.measure, descending, 1, include_ties=True),)
+        self._within += (Ranking(tuple(self.where), measure, descending, 1, include_ties=True),)
 
     def count_extreme(self):
-        self.keep_extreme(self.op == "max")
+        self.keep_extreme(self.op == "max", self.measure)
         self.measure, self.op = "", "count"
 
     def follow(self, prior: Read):
@@ -277,6 +277,8 @@ def _group_stats(rows, read: Read | Ranking, descending):
 
 def _ranked_selection(data, selected, steps, context):
     for rank in steps:
+        if rank.measure and rank.measure not in data.numeric:
+            raise InvalidRead
         population = matching_rows(data, rank.where, selected)
         order = "highest" if rank.descending else "lowest"
         if rank.by:
@@ -417,6 +419,12 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
             noun = "scheduled activity"
         if count == 1 and read.source == "work" and not read.link:
             noun = "active request"
+        if read.source == "work" and read.measure and read._within and read._within[-1].include_ties:
+            unit = " h" if read.measure == "hours" else ""
+            labels = [f"{job} · {amount}{unit} · {area} · {tag}" for job, amount, area, tag in rows[:3]]
+            if count > len(labels):
+                labels.append(f"{count - len(labels)} more")
+            first = ". ".join(labels)
         answer = f"{count:,} {noun} matched. {first}."
     else:
         metric = {"sum": "Total", "avg": "Average", "max": "Maximum", "min": "Minimum", "count": "Count"}[read.op]

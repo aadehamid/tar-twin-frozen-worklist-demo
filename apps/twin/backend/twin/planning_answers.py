@@ -494,6 +494,15 @@ def asks_for_forecast(text: str) -> bool:
         text, re.I))
 
 
+def field_release_limit(text: str) -> str:
+    """Only Operations can authorize startup, even after a reference to earlier work."""
+    if re.search(r"\b(?:safe(?:ly)? to (?:start|restart|work)|safely (?:start|restart)|"
+                 r"can (?:we|i) (?:start work|restart)|can work (?:begin|start))\b", text, re.I):
+        return ("Operations must confirm release. Planning records cannot establish safe field conditions. "
+                "Ask about planned permits or the pre-startup safety review.")
+    return ""
+
+
 def unnamed_hour_gap(text: str, *, delivery=False) -> bool:
     """A unit of time cannot identify the source of a difference."""
     if re.search(r"\b(?:trades?|crafts?|capacity|headroom|staffing|float|2025|actuals?|last opening|prior event|"
@@ -767,7 +776,7 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
         pack_limit = "Start a conversation to look up the selected work request."
     if asset_mismatch(question, equipment.get(q.tag)):
         pack_limit = "The selected equipment does not match that description. Name one equipment tag."
-    pack_limit = observation_limit(question) or pack_limit
+    pack_limit = field_release_limit(question) or observation_limit(question) or pack_limit
     if (pack_limit or requested not in (None, "selected", "this", q.scenario) or targeted_repairs(question)
             or scope_cut_case(question) or other_history or historical_budget(question) or budget_approval(question)
             or historical_elapsed_time(question) or needs_progress(question)

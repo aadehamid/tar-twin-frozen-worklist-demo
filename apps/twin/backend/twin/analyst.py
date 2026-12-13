@@ -354,10 +354,12 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     missing_job = ids and not ids <= {r["request_id"] for r in e.snapshot["items"]}
     areas = set(re.findall(r"\b\d{3}-[A-Z]\b", q.question.upper()))
     signal_follow = signal_follow_up(q.question, previous)
-    if message := observation_limit(q.question, follow=signal_follow,
-                                    previous_events=signal_follow and previous._events_requested,
-                                    previous_status=signal_follow and any(
-                                        condition(c)[0] == "status" for c in previous.where)):
+    if message := simple.field_release_limit(q.question):
+        out.warn(message)
+    elif message := observation_limit(q.question, follow=signal_follow,
+                                      previous_events=signal_follow and previous._events_requested,
+                                      previous_status=signal_follow and any(
+                                          condition(c)[0] == "status" for c in previous.where)):
         out.warn(message)
     elif needs_group(q.question, last):
         out.warn("I need a specific group for that question. Name the area, tag or group you mean.")
@@ -379,10 +381,6 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     elif len(areas) > 1:
         out.warn("To compare locations, group the result by area or ask about one area at a time.")
         out.follow = ["Count work requests by area", "Count mandatory work requests by area"]
-    elif re.search(r"\b(?:safe(?:ly)? to (?:start|restart|work)|safely (?:start|restart)|"
-                   r"can (?:we|i) (?:start work|restart)|can work (?:begin|start))\b", q.question.lower()):
-        out.warn("Operations must confirm release. Planning records cannot establish safe field conditions. "
-                 "Ask about planned permits or the pre-startup safety review.")
     elif re.search(r"\bdestinations?\b", q.question, re.I):
         if re.search(r"\b(?:tickets?|jobs?|requests?|notifications?|submissions?|intake|incoming work)\b", q.question, re.I):
             out.warn("The intake identifies the work area and the group that submitted the request. "
