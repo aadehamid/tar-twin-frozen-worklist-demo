@@ -13,7 +13,7 @@ from twin.analyst_sources import FIELDS
 from twin.planning_answers import PRIOR_EVENT, opening_lesson
 from twin.planning_subject import (
     ACTIVITY_SUBJECT, PAST_JOB, activity_argument, prior_price, scope_cost_case, scope_cut_case, scope_repair_case,
-    targeted_repairs,
+    targeted_repairs, work_added,
 )
 from twin.planning_quantities import DELAY_VERB, OPERATORS, bounds
 from twin.unit5a_cpm import rotation
@@ -110,9 +110,9 @@ class Context:
         if re.search(r"\b(?:how many|how much|which|who|when|where|why|what (?:is|are|does|can|could)|"
                      r"count|show|list|compare|rank|summari[sz]e|explain)\b", text):
             return False
-        # A complete roster inquiry can stand alone. A fragment such
+        # A complete shift lookup can stand alone. A fragment such
         # as "I mean the crew on shift 26" is still a correction.
-        if _ROSTER_LABEL.fullmatch(text):
+        if _ROSTER_LABEL.fullmatch(text) or _TASK_LABEL.fullmatch(text):
             return False
         # A group can qualify a crew count ("two scaffold setup crews")
         # or be a new subject in its own right ("scaffold setups").
@@ -125,7 +125,13 @@ class Context:
                     or re.fullmatch(r"(?:\w+ )?(?:about |just |only )?\d+[.?!]*", text))
 
 
-_ROSTER_LABEL = re.compile(r"shift\s*#?\s*\d+ (?:crews?|roster|crew assignments?)[?.!]*")
+def _shift_label(subject: str) -> re.Pattern:
+    shift = r"shift\s*#?\s*\d+"
+    return re.compile(rf"(?:{shift} {subject}|{subject} (?:on|for) {shift})[?.!]*")
+
+
+_ROSTER_LABEL = _shift_label(r"(?:crews?|(?:crew )?roster|crew assignments?)")
+_TASK_LABEL = _shift_label(r"(?:tasks?|activit(?:y|ies))")
 
 
 def _trial_action(text):
@@ -185,7 +191,8 @@ def _special(text, last):
         return "huddle"
     if re.search(r"\b(what should (?:we|i) do next|what needs (?:my|our) attention|management decide|management need|escalat\w*|decisions|priorities|top issues|red flags|decision brief|steering committee)\b", text):
         return "decisions"
-    if re.search(r"(since (?:the )?freeze|frozen (?:scope|list)|scope growth|scope creep|freeze status|are we frozen)", text):
+    if work_added(text) or re.search(
+            r"(since (?:the )?freeze|frozen (?:scope|list)|scope growth|scope creep|freeze status|are we frozen)", text):
         return "freeze"
     if _trial_action(text) and re.search(r"\bcrews?\b", text):
         return "staffing"

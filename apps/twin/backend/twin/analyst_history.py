@@ -138,6 +138,12 @@ def unclear_event(text: str, previous: Read | None) -> bool:
     """A request for current needs must name its event after a lookback."""
     if not previous or previous.source != "history":
         return False
+    # "That turnaround" points back. "This turnaround" could be the
+    # current selection or the event just discussed. Ask before pricing it.
+    if (re.search(r"\bthis (?:turnaround|outage|event)\b", text, re.I)
+            and not PRIOR_EVENT.search(text) and not CURRENT_RECORD.search(text)
+            and _event_words(text) & _PAST and asks_for_amount(text.lower())):
+        return True
     if case := scope_cost_case(text):
         # A job may have its own original plan. Only the current list
         # offers a budget comparison for an option called Original.

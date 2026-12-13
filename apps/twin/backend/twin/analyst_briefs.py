@@ -8,6 +8,7 @@ from twin.analyst_sources import Evidence, HISTORY_NOTE, SCHEDULE_NOTE
 from twin.analyst_scenarios import OPTIONS, _scope_source, _scope_warning
 from twin.observable import EvidenceUnavailable
 from twin.planning_evidence import pack_brief, shift_brief
+from twin.planning_subject import work_added
 
 
 def asset(e: Evidence, out: Result, tag: str):
@@ -67,7 +68,7 @@ def freeze(e: Evidence, out: Result):
         event freeze frozen full growth has have hours how ids in is job jobs list many much new of original
         our overall request requests scope see seen since status the to total we were what whole work added
         after from now this any was show please me""".split())
-    if words - neutral:
+    if words - neutral and not work_added(text):
         raise EvidenceUnavailable("The freeze comparison covers the full work list. "
                                   "Check changes for a subset or an approval separately.")
     added = {r["request_id"] for r in e.active} - {r["request_id"] for r in base["items"]}

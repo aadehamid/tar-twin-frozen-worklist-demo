@@ -457,10 +457,10 @@ def test_past_event_money_never_uses_the_current_estimate(site, question):
     prior = ask(site, "What was the actual cost in 2025?")
     for turn in (None, "", prior["turn"]):
         answer = ask(site, question, turn=turn)
-        assert not answer["facts"] or (
-            turn == prior["turn"] and "budget" not in question and "current" not in question
-            and "$2,346,700" in said(answer) and "$20,777,520" not in said(answer)
-        ), said(answer)[:200]
+        if turn == prior["turn"] and question == "How much did the turnaround cost?":
+            assert "$2,346,700" in said(answer) and "$20,777,520" not in said(answer)
+        else:
+            withheld(answer)
 
 
 @pytest.mark.parametrize("question", ["Will the pack be ready at startup?", "Will this pack be ready for startup?",
@@ -481,3 +481,62 @@ def test_a_model_cannot_turn_the_selected_pack_into_another_summary(online, topi
             assert ref["facts"] and actual["facts"] == ref["facts"]
             assert actual["topic"] == "pack"
     assert not any(kind == "plan" for kind, _ in calls)
+
+
+@pytest.mark.parametrize("text,kind", [
+    ("Crews on shift 26?", "crews"), ("Shift 26 crew roster", "crews"),
+    ("Crew for shift 26?", "crews"), ("Roster on shift 26", "crews"),
+    ("Tasks on shift 26?", "tasks"), ("Shift 26 activities", "tasks"),
+    ("Activities for shift 26", "tasks"), ("Shift 26 tasks?", "tasks"),
+])
+def test_shift_lookup_after_decline_is_not_a_correction(site, text, kind):
+    trial = ask(site, "What if we lose a crew tonight?")
+    withheld(trial)
+    reference = ask(site, f"Which {kind} are on shift 26?")
+    assert len(reference["tables"][0]["records"]) == 8
+    for turn in ("", trial["turn"]):
+        assert evidence(ask(site, text, turn=turn)) == evidence(reference)
+
+
+@pytest.mark.parametrize("question", [
+    "Is this pack ready at startup?", "Is this pack going to be ready?",
+    "Is this pack still blocked at handback?", "Is the package ready for restart?",
+    "Is this pack ready by the test?", "Is this pack going to be blocked?",
+])
+def test_pack_milestone_is_not_an_issued_observation(online, question):
+    client, calls, _ = online
+    for turn in ("", None):
+        withheld(ask(client, question, **PACK, turn=turn, use_live_ai=True))
+    assert not calls
+
+
+@pytest.mark.parametrize("noun", ["turnaround", "outage", "event"])
+def test_event_estimate_and_actual_are_different_reads(site, noun):
+    prior = ask(site, "What was the actual cost in 2025?")
+    for turn in ("", None):
+        for adjective in ("estimated", "planned"):
+            price = ask(site, f"What was the {adjective} cost of this {noun}?", turn=turn)
+            assert "$20,777,520" in said(price) and "$2,346,700" not in said(price)
+    for query in ("What did this {} cost?", "What was the estimated cost of this {}?",
+                  "What was the actual cost of this {}?"):
+        answer = ask(site, query.format(noun), turn=prior["turn"])
+        withheld(answer)
+        assert "Which event" in answer["limit"]
+    assert "$2,346,700" in said(ask(site, f"What did that {noun} cost?", turn=prior["turn"]))
+
+
+def test_work_added_needs_a_frozen_list_instead_of_a_price(site):
+    answer = ask(site, "How much work was added for this turnaround?")
+    withheld(answer)
+    assert "no baseline" in answer["limit"].lower()
+
+
+
+@pytest.mark.parametrize("question", [
+    "How much more than planned did this turnaround cost?",
+    "Did this turnaround cost more than planned?",
+    "What did this turnaround cost compared to the estimated cost?",
+])
+def test_past_variance_cannot_use_an_estimate_alone(site, question):
+    for turn in (None, ""):
+        withheld(ask(site, question, turn=turn))

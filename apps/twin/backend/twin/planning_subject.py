@@ -192,9 +192,21 @@ def scope_cost_case(text: str) -> str | None:
     return key
 
 
+def work_added(text: str) -> bool:
+    return bool(re.fullmatch(
+        r"how much work (?:was|has been) added (?:for|to) (?:this|the current) (?:turnaround|event|outage)[.?!]*",
+        text.strip(), re.I))
+
+
 def past_event(text: str) -> bool:
     words = set(re.findall(r"\w+", text.lower()))
-    return bool(words & {"did", "was", "were"} and words & {"turnaround", "outage", "event"})
+    # Only a complete estimate question can use the planning brief.
+    # A comparison with that estimate would still need an actual.
+    if re.fullmatch(r"what was (?:the )?(?:total )?(?:estimate|(?:estimated|planned) cost) (?:for|of) "
+                    r"(?:this|the(?: current| selected| 2028)?) (?:turnaround|outage|event)", _clean(text)):
+        return False
+    return bool(words & {"did", "was", "were"} and words & {"turnaround", "outage", "event"}
+                and words & {"cost", "costs", "price", "spend", "spent", "budget", "estimate"})
 
 
 def unresolved_cost(text: str) -> bool:

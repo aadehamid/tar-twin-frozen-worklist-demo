@@ -17,7 +17,7 @@ from twin.matcher import (
 from twin.planning_evidence import Brief, PlanningQuestion
 from twin.planning_subject import (
     CURRENT_RECORD, actual_spend, implicit_budget, past_event, prior_price, scope_cost_case, scope_cut_case,
-    targeted_repairs, unresolved_cost,
+    targeted_repairs, unresolved_cost, work_added,
 )
 from twin.planning_quantities import SHIFT_POINT, quantity_starts
 from twin.synthetic_input import require_synthetic_input
@@ -366,6 +366,8 @@ def pack_observation(q: PlanningQuestion) -> tuple[PlanningQuestion, str]:
     # separate event or a duration describes another state of the job.
     premise = re.sub(r"\bbefore (?:this |the )?(?:work |job )?pack(?:age)? is ready[.!?]*$", "", text, flags=re.I)
     if (re.search(r"\b(?:will|would)\b.*\bbe (?:ready|blocked)\b", premise, re.I)
+            or re.search(r"\b(?:going to|(?:at|for|by) (?:the )?(?:start[ -]?up|hand[ -]?back|restart|isolation|test))\b",
+                         premise, re.I)
             or re.search(r"\b(?:before|after|when|once|until|by the time|following|upon|since|beyond|future|soon|"
                   r"if(?! not\b)|suppose|assume|rotations?|cut[ -]?off|later|earlier)\b", premise, re.I)
             or re.search(rf"(?<![\w./]){_DURATION}|\b(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|months?)\b"
@@ -535,7 +537,8 @@ def _outside_selection(q: PlanningQuestion, at: str, references: set[str], equip
     allowed = {q.shift + 1} if handover_question(text) else {q.shift}
     scenarios = {"REFILL": "refill", "MANDATORY ONLY": "mandatory", "LEAVE SPACE OPEN": "hold",
                  "KEEP REVIEW ITEMS": "protect"}
-    return (unresolved_cost(text) or actual_spend(text) or outside_date(text, q.as_of_month, at)
+    return (work_added(text) or unresolved_cost(text) or actual_spend(text)
+            or outside_date(text, q.as_of_month, at)
             or unclear_shift(text) or unsupported_handover(q, at)
             or unbound_rotation(text) or resolve_relative_shift(q) != q
             or any(re.search(rf"\b{name}\b", text) and q.scenario != scenario for name, scenario in scenarios.items())
