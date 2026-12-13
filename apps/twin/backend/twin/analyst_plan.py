@@ -14,8 +14,8 @@ from twin.planning_answers import PRIOR_EVENT, opening_lesson
 from twin.planning_materials import BUNDLE_ITEM, ORDERS, has_order_condition, order_filters, selected_material
 from twin.planning_subject import (
     ACTIVITY_SUBJECT, INSTRUMENT, PAST_JOB, SCAFFOLD_USE, SELECTED_REQUEST, SELECTED_TAG, activity_argument, prior_price, scope_cost_case,
-    event_subject, excursion_presence, repeats_signal_count, scaffold_job_cost, scope_cut_case, scope_repair_case, targeted_repairs,
-    unknown_margin, unresolved_asset, work_added,
+    event_subject, excursion_presence, question_boundaries, repeats_signal_count, scaffold_job_cost, scope_cut_case,
+    scope_repair_case, targeted_repairs, unknown_margin, unresolved_asset, work_added,
 )
 from twin.planning_quantities import DELAY_VERB, OPERATORS, SHIFT_POINT, bounds
 from twin.unit5a_cpm import rotation
@@ -344,7 +344,7 @@ _SORT_FIELD = re.compile(
     r"(?:hours?|effort|costs?|dollars?|spend|price|score|ript|float|probability|weeks?|time|people|gap)\b")
 # Match the whole name. "Cost center" is neither a cost measure nor a supported dimension.
 _AFTER_FIELD = re.compile(
-    r"\s*(?:[.!?]?$|(?:in|not in|for|on|outside|from|with|without|instead|of|where|within|please|by|"
+    r"\s*(?:" + history.GROUP_SUFFIX + r"|(?:in|not in|for|on|outside|from|with|without|instead|of|where|within|please|by|"
     r"are|is|have|has|had|need|needs|require|requires|that|which|exceed|exceeds|do|does|was|were)\b)")
 _RECORD_NOUN = {
     "work": r"(?:work )?requests?|jobs?|tickets?|notifications?|submissions?",
@@ -475,7 +475,9 @@ def _regroup(q, text, last, tag):
     if presentation or filters:
         if not previous or previous.source not in FIELDS:
             raise InvalidRead
-        if group.lastgroup not in FIELDS[previous.source].split():
+        # Use the same complete field check as a fresh question. A
+        # filter reader cannot decide what to do with a second axis.
+        if _dimension(words, previous.source)[0] != group.lastgroup:
             raise InvalidRead
         return last.plan.regroup(group.lastgroup, replace=not filters and _replace_groups(words), filters=filters)
     if same:
@@ -1031,6 +1033,8 @@ def _filters(text, source, tag, q):
                 text, matches = re.subn(rf"\b(?:{pattern})\b", " ", text)
                 if matches:
                     where.append("trade=" + trade)
+            if sum(c.startswith("trade=") for c in where) > 1:
+                raise InvalidRead
         where.extend(intake_filters(text, fields))
     else:
         selection, rest = separate_selection(text)
@@ -1208,6 +1212,25 @@ def signal_follow_up(question, previous):
         r"^(?:(?:which|what|who) (?:1 )?(?:had|has|have)|how many (?:critical|standard|informational) events?)\b", text))
 
 
+def multiple_dimensions(question):
+    text = normalized(question)
+    for group in _GROUPING.finditer(text):
+        between = re.match(r"\s*(?:,\s*|(?:and|then|&)\s+)(?:by |per |each )?", text[group.end():])
+        if between and _DIMENSION.match(text, group.end() + between.end()):
+            return True
+    return False
+
+
+def needs_list(question, last):
+    """Never let the order of two earlier lists resolve a reference."""
+    if not last.plan or not last.plan.has_distinct_lists():
+        return False
+    text = normalized(question)
+    return _follow_up(text)[0] or bool(re.search(
+        r"\b(?:they|previous list|prior list)\b|"
+        r"^(?:which|what|how many) (?:1 )?(?:of them|has|costs?|needs?|requires?|are|have)\b", text))
+
+
 def needs_group(question, last):
     text = _job_subject(normalized(question))
     if not _follow_up(text)[1]:
@@ -1277,6 +1300,24 @@ def _selection(q, text, source, tag, last, *, history_prior=None, row=False):
     return list(dict.fromkeys(filters)), previous, by
 
 
+_CRAFT = re.compile(r"\b(?:" + "|".join(f"(?P<{key}>{alias})" for key, alias in TRADE.items()) + r")\b")
+
+
+def _named_crafts(text):
+    """A coordinated list before 'hours' names alternatives on single-craft lines."""
+    matches = list(_CRAFT.finditer(text))
+    if len(matches) < 2:
+        return text, ()
+    names = tuple(m.lastgroup for m in matches)
+    if len(set(names)) != len(names) or not re.match(r"\s+hours?\b", text[matches[-1].end():]):
+        raise InvalidRead
+    for left, right in zip(matches, matches[1:]):
+        join = text[left.end():right.start()].strip()
+        if not re.fullmatch(r"(?:hours?\s*)?(?:,|,?\s*(?:and|&))", join):
+            raise InvalidRead
+    return (text[:matches[0].start()] + text[matches[-1].end():].lstrip()), names
+
+
 def _table_read(q, text, source, tag, last, *, link=""):
     """Compile rank, prior membership and filters once, including for joins."""
     if source in {"work", "labor", "setups", "activities", "coverage"}:
@@ -1290,6 +1331,9 @@ def _table_read(q, text, source, tag, last, *, link=""):
                 raise InvalidRead  # Name the groups or the records to rank.
             noun = "jobs" if source == "work" else "activities"
             text = "which of those " + noun + " " + text[member.end():]
+    crafts = ()
+    if source == "labor":
+        text, crafts = _named_crafts(text)
     quantity = text
     if source == "setups":
         quantity = re.sub(r"\b(?:shared )?scaffold(?:ing)? (?:setup )?(?=hours?\b)", "", quantity)
@@ -1300,11 +1344,18 @@ def _table_read(q, text, source, tag, last, *, link=""):
             quantity = re.sub(rf"\b(?:{pattern}) (?=hours?\b)", "", quantity)
     target = _target(quantity, source)
     filters, prev, by = _selection(q, text, source, tag, last, row=bool(target.rank_on))
+    if crafts:
+        if by not in ("", "trade") or prev or target.rank_on:
+            raise InvalidRead
+        by = "trade"
+        filters.append("trade in " + ",".join(crafts))
     if (source == "risk" and not by and not _RANK.search(text) and not tag
             and re.search(r"\b(?:what|which|where)\b.*\b(?:highest|lowest|maximum|minimum|most|least)\b", text)):
         by = "tag"
     read = Read(source=source, where=filters, link=link or (prev.link if prev else ""),
                 **_aggregation(text, source, prev, by, target=target))
+    if crafts and (read.op != "sum" or read.measure != "hours"):
+        raise InvalidRead
     read._explicit_rank = bool(_RANK.search(text))
     if _PRIOR_JOB.search(text):
         if source != "work" or not prev or prev.op != "list" or last.shown != 1:
@@ -1322,8 +1373,14 @@ def _table_read(q, text, source, tag, last, *, link=""):
     _rank_groups(read, text)
     if prev:
         if _replacement(text):
-            if prev._within or prev.link and filters != prev.where:
+            if prev._within:
                 raise InvalidRead
+            if prev.link and filters != prev.where:
+                # Changing craft does not change which jobs supplied
+                # the linked lines. Replay the original job selection.
+                changes = {condition(c)[0] for c in set(filters) ^ set(prev.where)}
+                if source != "labor" or prev.link != "request" or changes != {"trade"}:
+                    raise InvalidRead
             read._explicit_rank |= prev._explicit_rank and read.op == "list"
             if read._explicit_rank and not _VALUE.search(target.words):
                 read._rank_by = prev._rank_by
@@ -1545,28 +1602,52 @@ def _craft_hours(text):
             "hours" in text and any(re.search(rf"\b(?:{p})\b", text) for p in TRADE.values()))
 
 
-def _shift_demand(q, text, tag):
-    """Use assignments for demand on a shift, estimates for ranking whole activities."""
-    if not SHIFT_POINT.search(text) or _PERMIT.search(text):
+def _allocated_hours(text):
+    return history.standard_units(text) != text or re.search(
+        r"\b(?:assigned|allocated)\b|\b(?:crew|worker|staffed|shift|scheduled|planned)[ -](?:hours?|hrs?)\b|"
+        r"\b(?:hours?|hrs?) (?:are |is )?(?:scheduled|planned)\b", text)
+
+
+def _assignment_change(q, text, last, tag):
+    """Read an edit to a crew total before treating an activity ID as a new table."""
+    if not last.plan or len(last.plan.reads) != 1:
+        return None
+    prior = last.plan.subject
+    if prior.source != "coverage" or prior.op != "sum" or not any(c.startswith("shift=") for c in prior.where):
+        return None
+    fragment = re.sub(r"^(?:and (?:(?:what|how) about )?|(?:what|how) about )", "", text)
+    fragment = re.sub(r" instead(?=[?.!]*$)", "", fragment)
+    if fragment == text and not re.fullmatch(r"(?:act-5a-\d+|shift ?\d+)[.!?]*", text):
+        return None
+    # These requests change the subject. Leave them to the appropriate
+    # calendar, estimate, permit, roster or scenario reader.
+    if re.search(r"\b(?:float|costs?|permits?|crews|starts?|ends?|finish\w*|predecessors?|successors?|"
+                 r"delays?|slip\w*|when|who|why|if)\b", fragment):
+        return None
+    if re.search(r"\b(?:estimates?|estimated)\b", fragment) and not _allocated_hours(fragment):
+        return None
+    return _shift_demand(q, fragment, tag, prior)
+
+
+def _shift_demand(q, text, tag, prior=None):
+    """Compile a fresh or revised request for staffing from the same assignment fields."""
+    if (not prior and not SHIFT_POINT.search(text)) or _PERMIT.search(text):
         return None
     text = re.sub(r"\b(act-5a-\d+)['’]s\b", r"\1", text)
     text = re.sub(r"\bhours? assigned to it\b", "assigned hours", text)
     words = re.sub(r"\bhrs?\b", "hours", history.standard_units(text))
     hours = re.search(r"\bhours?\b", words)
     people = shift_staff(words)
-    if not (hours or people):
+    if not (hours or people) and not (prior and (SHIFT_POINT.search(words) or _ACTIVITY.search(words))):
         return None
-    if people and hours:
+    if (people and hours) or (prior and (prior.link or prior._within)):
         raise InvalidRead
-    if _ACTIVITY.search(text) and hours:
-        # An explicit estimate or an unqualified “activity with the
-        # most hours” ranks scheduled tasks by their full estimate.
-        allocation = (history.standard_units(text) != text or re.search(
-            r"\bassigned\b|\b(?:crew|worker|staffed|shift|scheduled|planned)[ -](?:hours?|hrs?)\b|"
-            r"\b(?:hours?|hrs?) (?:are |is )?(?:scheduled|planned)\b", text))
-        if (re.search(r"\b(?:float|estimated|estimate)\b", words)
-                or not allocation and (_EXTREME.search(words) or _RANK.search(words)
-                                       or re.search(r"\b(?:how many|count) (?:activities|tasks)\b", words))):
+    # “Estimated” can describe either register. An explicit allocation
+    # names the worker hours on this shift. A bare estimate or unqualified
+    # activity ranking uses the full activity, unless the turn chose crews.
+    if not prior and _ACTIVITY.search(text) and hours and not _allocated_hours(text):
+        if (re.search(r"\b(?:float|estimated|estimate)\b", words) or _EXTREME.search(words) or _RANK.search(words)
+                or re.search(r"\b(?:how many|count) (?:activities|tasks)\b", words)):
             return None
     if _follow_up(words)[0]:
         raise InvalidRead
@@ -1580,26 +1661,42 @@ def _shift_demand(q, text, tag):
         if by or n != 1:
             raise InvalidRead
         by = "activity"
-    if by not in {"", "activity", "area", "trade"} or not by and _EXTREME.search(words):
+    if by not in {"", "activity", "area", "trade"}:
         raise InvalidRead
     if re.search(r"\bcritical\b", qualifiers):
         raise InvalidRead
     validate_shift_demand(qualifiers, tag)
     where = _filters(qualifiers, "coverage", tag, q)
-    if not any(c.startswith("shift=") for c in where):
+    order = "asc" if _LOW.search(words) else "desc"
+    measure = "hours" if hours else "people"
+    if prior:
+        changed = {condition(c)[0] for c in where}
+        if "shift" in changed:
+            changed.update(("rotation", "day"))
+        where.extend(c for c in prior.where if condition(c)[0] not in changed)
+        where.sort(key=lambda c: c.startswith("shift="))
+        if not by and prior.by not in changed:
+            by = prior.by
+        if not hours and not people:
+            measure = prior.measure
+        if not _EXTREME.search(words):
+            order = prior.order
+    if not any(c.startswith("shift=") for c in where) or (not by and _EXTREME.search(words)):
         raise InvalidRead
-    read = Read(source="coverage", op="sum", measure="hours" if hours else "people",
-                where=where, by=by, order="asc" if _LOW.search(words) else "desc")
+    read = Read(source="coverage", op="sum", measure=measure, where=where, by=by, order=order)
     _rank_groups(read, words)
+    if prior and by and prior._leading_groups:
+        read._leading_groups = True
     return Plan(reads=[read])
 
 
-# Separate the subject from the predicate. Conditions before and
-# after the noun belong to the subject, including relative clauses
-# such as “jobs that are high risk”.
+# Keep the whole noun phrase, including coordinated relative clauses
+# such as “jobs that are high risk and have over 800 hours”. The
+# predicate of this count starts at the first independent verb.
 _COUNT_SUBJECT = re.compile(
     rf"^how many (?P<subject>.*?\b(?:{_RECORD_NOUN['work']})\b.*?) "
-    r"(?<!that )(?<!which )(?=(?:are|have|need|require|do)\b)")
+    r"(?<!that )(?<!which )(?<!and )(?<!but )(?<!also )(?=(?:are|have|need|require|do)\b)")
+_OMITTED_SUBJECT = re.compile(r"how many (?=(?:are|have|need|require|do)\b)")
 
 
 def _resolve_default(read, shared, part, q):
@@ -1639,12 +1736,6 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
     shared = re.sub(r"^among ", "for ", scope[0]) if scope else ""
     if scope:
         parts[0] = parts[0][scope.end():]
-    elif (not _follow_up(parts[0])[0] and all(re.match(r"how many (?:are|have|need|require)\b", p) for p in parts[1:])):
-        # In “how many high-risk jobs are mandatory and how many
-        # are optional?”, the subject includes the risk tier.
-        if counted := _COUNT_SUBJECT.match(parts[0]):
-            shared = "for " + counted["subject"] + ", "
-            parts[0] = "how many " + parts[0][counted.end():]
     # In "which of those jobs ... and which ...", both questions
     # start from the displayed jobs. In "show jobs ... and how many
     # of those ...", only the second refers back, to the first clause.
@@ -1652,15 +1743,21 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
     if prior and (not last.plan or len(last.plan.reads) != 1):
         raise InvalidRead
     repeated = prior and any(_REFERRED_ROWS.search(p) for p in parts[1:])
+    # Bind each count when we reach it. A later named group must
+    # never change what an earlier question was counting.
     combined = []
+    subject = ""
     for part in parts:
-        original = part
+        inherited = ""
+        if not prior and (counted := _COUNT_SUBJECT.match(part)):
+            subject = counted["subject"]
         location = shared
         context = last if prior or not combined else Context(plan=Plan(reads=combined))
         source = context.plan.subject.source if context.plan and (prior or combined) else ""
         if combined:
-            if source == "work" and re.match(r"how many (?:are|have|need|require)\b", part):
-                part = part.replace("how many ", "how many work requests ", 1)
+            if source == "work" and _OMITTED_SUBJECT.match(part):
+                inherited = subject
+                part = "how many " + (subject or "work requests") + " " + part[len("how many "):]
                 if not shared and not re.search(r"\b510-[a-z]\b", part):
                     location = separate_selection(parts[0])[0].location + " "
             if prior and not _follow_up(location + part)[0]:
@@ -1682,7 +1779,11 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
         if prior and (len(plan.reads) != 1 or plan.subject.source != source or plan.subject.link):
             raise InvalidRead
         if not prior and not _follow_up(prompt)[0] and plan.subject.source == "work":
-            _resolve_default(plan.subject, shared, original if combined else "", q)
+            _resolve_default(plan.subject, shared, part if combined else "", q)
+            if inherited:
+                # A conflicting predicate does not introduce a new
+                # subject. Don't turn it into an empty intersection.
+                _resolve_default(plan.subject, inherited, "", q)
         combined.extend(plan.reads)
     if comparison or repeated:
         # A filter or an earlier ranking on just one side can change
@@ -1693,8 +1794,11 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
 
 
 def propose_local(q, last: Context, tag: str | None):
-    text = excursion_presence(_job_subject(normalized(q.question)))
+    text = excursion_presence(_job_subject(question_boundaries(normalized(q.question))))
     text = scaffold_job_cost(text)
+    if last.plan and last.plan.subject.source == "labor" and re.fullmatch(
+            rf"and (?:{_CRAFT.pattern}) (?:hours?|hrs?)[.!?]*", text):
+        text = "what about " + text[4:]
     if last.plan and last.plan.subject.source == "work":
         first_cutoff = next(bounds(text), None)
         if first_cutoff and text[:first_cutoff[0].start()].strip() == "how many":
@@ -1752,6 +1856,8 @@ def propose_local(q, last: Context, tag: str | None):
     # Decide whether to simulate a change on the original wording.
     # Only a request about published records can turn a comparison
     # such as "finish late" into a filter on recorded finish slip.
+    if changed := _assignment_change(q, text, last, tag):
+        return changed
     special = _special(text, last)
     if special:
         if _follow_up(text)[1]:

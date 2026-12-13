@@ -85,13 +85,23 @@ def _nested_order(clause: str) -> bool:
                         r"(?:costs?|needs?|requires?|have|has|are|is|do|does)\b)", after)
 
 
+# Identify new commands before punctuation can be discarded as filler.
+# A comma after a leading area or filter is still part of that command.
+_COMMAND = r"(?:how many|how much|what|which|count|sum|list|show|rank|group|give|find|break|split|compare)"
+_NEXT_COMMAND = re.compile(rf"(?:[;:.!?；]+|\s+[–—/]\s+)\s*(?:(?:and(?: then)?|then)\s+)?(?={_COMMAND}\b)")
+
+
+def question_boundaries(text: str) -> str:
+    return _NEXT_COMMAND.sub(" then ", text)
+
+
 def nested_rank_limit(text: str) -> str:
     """Disambiguate nested selections before either route chooses any rows."""
-    text = " ".join(text.lower().split())
+    text = question_boundaries(" ".join(text.lower().split()))
     # A second “those” can refer to the original selection or the
     # result of the preceding question. Only parallel totals and
     # extremes can be compared after proving they use the same rows.
-    command = r"(?:how many|how much|what|which|count|sum|list|show|rank|group|give|find)"
+    command = _COMMAND
     reference = re.compile(r"\b(?:those|these|them|their|they|the " + _SIZE + r" (?:jobs|requests|activities|tasks))\b")
     split = rf"(?:,?\s+(?:and(?: then)?|then)|,)\s+(?={command}\b)"
     for boundary in re.finditer(split, text):

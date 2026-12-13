@@ -16,7 +16,7 @@ from twin import analyst_history as history
 from twin import analyst_briefs as briefs, analyst_network as network, analyst_scenarios as trials, planning_answers as simple
 from twin.analyst_plan import (
     Context, INSTRUCTIONS, TOOLS, equipment_charge, propose_local, proposes_trial, validate_plan,
-    needs_group, signal_follow_up, without_groupings,
+    multiple_dimensions, needs_group, needs_list, signal_follow_up, without_groupings,
 )
 from twin.analyst_query import MAX_CONDITIONS, InvalidRead, Plan, Read, Result, condition, matching_rows, query
 from twin.analyst_sources import Evidence, FIELDS
@@ -84,7 +84,8 @@ def _plan(q, last, local, choice, cfg, tag):
         description = read.model_dump()
         # The model sees the shape of a filter. Its value may identify a
         # record from an earlier answer or a selection the user never typed.
-        description["where"] = [field + op + "?" for field, op, _ in map(condition, read.where)]
+        description["where"] = [field + (" in " if op == "in" else op) + "?"
+                                for field, op, _ in map(condition, read.where)]
         return description
 
     request = {
@@ -363,6 +364,10 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         out.warn(message)
     elif message := shift_task_limit(q.question):
         out.warn(message)
+    elif needs_list(q.question, last):
+        out.warn("Which list do you mean? Ask for one list first, then ask about those records.")
+    elif multiple_dimensions(q.question):
+        out.warn("Choose one grouping per question. For example, ask for hours by area or by equipment.")
     elif needs_group(q.question, last):
         out.warn("I need a specific group for that question. Name the area, tag or group you mean.")
     elif len(selected) > 1 or len(ids) > 1 and not re.search(r"\b(defer|cut|drop|remove|exclude)\b", q.question.lower()):
@@ -524,6 +529,10 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
             "roster", "coverage", "activities", "permits", "reviews", "loading"}):
         if match or re.search(r"\bthis shift\b", q.question, re.I):
             point = shift
+        elif plan and len(plan.reads) == 1 and plan.subject.source == "coverage":
+            points = [int(c.split("=")[1]) for c in plan.subject.where if re.fullmatch(r"shift=\d+", c)]
+            if len(points) == 1:
+                point = points[0]
     shown = 0
     if plan and len(plan.reads) == len(out.tables) == 1:
         # The first page of an ordinary list is not a selected subset.

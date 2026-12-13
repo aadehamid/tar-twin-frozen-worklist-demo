@@ -89,7 +89,7 @@ _SHIFT_WORDS = frozenset("""
     a an the is are do does has have can could will would me you we our
     many much how which what show list count number tell please give find
     total all any there for by per each of from to with as at on in within this during
-    need needs needed require requires required planned plan assigned scheduled schedule published issued
+    need needs needed require requires required planned plan assigned allocated scheduled schedule published issued estimated
     work working works activities activity task tasks shift shifts day night days nights
     area zone equipment asset tag trade craft sum hour hours labor labour effort
     most fewest largest least smallest biggest lowest highest minimum maximum

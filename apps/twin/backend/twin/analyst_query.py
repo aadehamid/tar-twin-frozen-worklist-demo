@@ -111,6 +111,15 @@ class Plan(BaseModel):
             return self.reads[-2]
         return self.reads[-1]
 
+    def has_distinct_lists(self) -> bool:
+        """Successive joins produce one selection. Independent tables may not."""
+        if all(r.link for r in self.reads[1:]):
+            return False
+        first = self.reads[0]
+        return any(r.link or r.source != first.source or set(r.where) != set(first.where)
+                   or r._within != first._within or r._leading_groups or r._explicit_rank
+                   for r in self.reads)
+
     def regroup(self, dimension: str, *, replace=False, filters=()) -> Plan:
         """Reapply every measure to the same members using the new grouping."""
         subject = self.subject
@@ -200,6 +209,10 @@ def name(key):
 
 
 def condition(text: str) -> tuple[str, str, str]:
+    # The planner may select several named crafts. Store that set
+    # as one condition so all other filters still intersect it.
+    if group := re.fullmatch(r"(trade) (in) ([a-z_]{1,24}(?:,[a-z_]{1,24}){1,7})", text):
+        return group.groups()
     match = re.fullmatch(r"([a-z_]{1,24})\s*(>=|<=|!=|=|>|<|~)\s*([a-zA-Z0-9][a-zA-Z0-9 ,&./_+-]{0,74}|-\d+(?:\.\d+)?)", text)
     if not match:
         raise InvalidRead
@@ -213,6 +226,9 @@ def _norm(value):
 def _predicate(data: Dataset, key, op, value):
     if key not in data.rows[0]:
         raise InvalidRead
+    if key == "trade" and op == "in":
+        trades = frozenset(value.split(","))
+        return lambda row: row[key] in trades
     if key in data.numeric or key == "shift":
         if not re.fullmatch(r"-?\d{1,12}(\.\d{1,4})?", value) or op == "~":
             raise InvalidRead
@@ -402,7 +418,15 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
         key, op, value = condition(clause)
         if read.source == "permits" and key == "activity" and op == "=":
             selected = [dict(row, activity=[value]) for row in selected]
-        context.append(f"{name(key)} {op} {show(value)}")
+        if op == "in":
+            choices = value.split(",")
+            context.append(f"{name(key)} in {show(choices)}")
+            present = {r[key] for r in selected}
+            missing = [trade for trade in choices if trade not in present]
+            if missing and read.source == "labor" and read.by == "trade":
+                result.warn(f"No recorded hours for {show(missing)} in this selection.")
+        else:
+            context.append(f"{name(key)} {op} {show(value)}")
     reverse = read.order == "desc"
     if read.op == "list" and read.sort_field:
         selected = _ordered(selected, read.sort_field, reverse)
@@ -530,6 +554,12 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
                     labels.append(f"{len(leaders) - len(labels)} more")
                 names = ", ".join(labels[:-1]) + " and " + labels[-1]
                 answer += f"{names} share the {extreme} value at {rows[0][1]}."
+            if (read.source == "labor" and read.by == "trade" and read.op == "sum"
+                    and any(c.startswith("trade in ") for c in read.where)):
+                # The question asks for each craft's estimate, even
+                # when two are tied or another has no recorded hours.
+                answer = f"The named crafts account for {overall} job hours. " + " · ".join(
+                    f"{trade} {amount} h" for trade, amount in rows) + "."
             shown = f"showing {len(rows)} of " if len(rows) < len(stats) else ""
             basis += f" · {caption} by {name(read.by).lower()} · {shown}{len(stats)} groups"
             if read._explicit_rank and len(rows) < len(stats):
