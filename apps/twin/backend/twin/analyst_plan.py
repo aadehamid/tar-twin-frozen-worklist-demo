@@ -521,6 +521,9 @@ def _aggregation(text, source, prev, by, *, history_field=None):
     if op == "count" and any(_SORT_FIELD.match(text, cue.end()) for cue in re.finditer(r"\bby ", text)):
         # No grouping buckets were specified for this numeric field.
         raise InvalidRead
+    if source == "orders" and rank and not measure and not by:
+        # A register's issue order is not a ranking.
+        raise InvalidRead
     if rank and op != "list" and not by:
         # Filtering a ranked set needs a separate follow-up. Never aggregate all rows.
         raise InvalidRead
@@ -601,7 +604,7 @@ def _thresholds(text, fields, source):
                        "", _RANK.sub("", remainder))
         if any(c.isdigit() or category(c) == "Sc" for c in other):
             raise InvalidRead
-    return clauses
+    return clauses, remainder
 
 
 def _control_filters(text, source, tag):
@@ -691,7 +694,7 @@ def _filters(text, source, tag, q):
     fields = FIELDS[source].split()
     if re.search(r"\b(?:headroom|capacity)\b", text) and source not in {"trades", "overload"}:
         raise InvalidRead
-    where = _thresholds(text, fields, source)
+    where, remainder = _thresholds(text, fields, source)
     if source in {"work", "labor"}:
         if re.search(r"\brepairs?\b", text):
             if source != "work" or re.search(r"\btr-510-\d+\b", text):
@@ -764,7 +767,11 @@ def _filters(text, source, tag, q):
     elif source == "trades":
         where.extend(_event_trade_filters(text))
     elif source == "orders":
-        where.extend(order_filters(text, tag))
+        # Check only the words still unaccounted for. The cutoff, ranking
+        # and selected asset are each validated independently.
+        if tag:
+            remainder = SELECTED_TAG.sub(" ", remainder)
+        where.extend(order_filters(_RANK.sub(" ", remainder), tag))
     return where
 
 

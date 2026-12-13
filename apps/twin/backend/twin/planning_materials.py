@@ -27,7 +27,11 @@ def selected_material(text: str) -> bool:
 def order_reference(text: str) -> tuple[bool, bool]:
     """Identify a singular pointer, then check that the entire request asks for status."""
     text = re.sub(r"\bwhat['’]s\b", "what is", text.lower()).strip(" ?!.")
-    pointer = r"(?:(?:the|that|this) (?:purchase order|po|order|item|spare)|it)"
+    # A named record or pack component has its own source. The displayed
+    # spare can belong to a different asset from the previous order.
+    if re.search(rf"\b(?:{ORDER_ID}|spare|bundle|part|material)\b", text):
+        return False, False
+    pointer = r"(?:(?:the|that|this) (?:purchase order|po|order|item)|it)"
     refers = re.search(rf"\b(?:{pointer}|its)\b", text)
     if not refers:
         return False, False
@@ -80,21 +84,28 @@ _PREDICATES = (
 _REQUEST = frozenset("""
     which how many what are there is the a an our any of all please show give me us tell
     list count number total sum orders order purchase po pos supplier items item with have has
-    those them ones these their that only and currently still now do we for to instead
-    about just status kitting promised promise date due eta lead time weeks longest shortest
-    takes take arrive deliver by days slack most least
+    those them ones these their that only and do we for instead
+    about just status kitting average mean avg
 """.split())
 
 
 def order_filters(text: str, tag: str | None) -> list[str]:
     """Compile the complete selection. An unrecognized qualifier cannot become an all-orders read."""
+    text = re.sub(r"\bwhat['’]s\b", "what is", text)
     if re.search(r"\b(?:or|not|no|without|except)\b", text):
         raise InvalidRead
     if tag:
         text = re.sub(rf"\b{re.escape(tag.lower())}\b", " ", text)
     text = re.sub(rf"\b{ORDER_ID}\b", " ", text)
     # A separate table requested in the same question is not an order condition.
-    text = re.sub(r"\band (?:discovery risk|iow excursions?)\b", " ", text)
+    other = r"(?:discovery risk|iow excursions?)"
+    text = re.sub(rf"\b(?:and {other}|{other} and)\b", " ", text)
+    # Only a lead-time ranking can consume an arrival verb. A promise
+    # neither proves receipt nor defines the set of orders still due.
+    text = re.sub(r"\b(?:takes? (?:the )?)?(?:longest|shortest) to (?:arrive|deliver)\b", " ", text)
+    text = re.sub(r"\b(?:by )?(?:(?:longest|shortest) )?lead (?:time|weeks?)\b", " ", text)
+    text = re.sub(r"\b(?:currently|still|now) (?=(?:on hand|in transit|at risk|backordered|kitted)\b)", "", text)
+    text = re.sub(r"\b(?:promise(?:d)? date|eta) (?:of|for)\b", " ", text)
     filters = []
     for phrase, clause in _PREDICATES:
         text, matches = re.subn(rf"\b(?:{phrase})\b", " ", text)

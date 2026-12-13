@@ -924,7 +924,7 @@ def create_app(
             work = pack_brief(body, pack, schedule, "pack" if topic == "brief" else topic,
                               rows["historical_actuals_2025"])
             if topic == "brief":
-                return manager_brief(scope, shift_section(body, schedule), work)
+                return manager_brief(scope, shift_section(evidence.q, schedule), work)
             return work
 
         try:

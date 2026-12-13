@@ -22,7 +22,7 @@ from twin.analyst_query import MAX_CONDITIONS, InvalidRead, Plan, Read, Result, 
 from twin.analyst_sources import Evidence, FIELDS
 from twin.observable import EvidenceUnavailable
 from twin.planning_evidence import pack_brief, scope_brief
-from twin.planning_materials import order_reference
+from twin.planning_materials import ORDERS, order_reference
 from twin.planning_subject import CURRENT_RECORD, roster_subject
 from twin.synthetic_input import require_synthetic_input
 
@@ -133,6 +133,11 @@ def _tool(e, out, key, tag, shift, last):
                  "Choose one measure for the selected event.")
         out.follow = ["What are the total required hours for trades over capacity?",
                       "What are the total shortfall hours for trades over capacity?"]
+    elif key == "unsupported" and re.search(rf"\b(?:{ORDERS})\b", e.q.question, re.I):
+        out.warn("The order register shows stock status, kitting and lead time. "
+                 "A promised date does not confirm receipt. Choose a status or rank orders by lead time.")
+        out.follow = ["How many purchase orders are on hand?", "Which orders are in transit?",
+                      "Show the top 3 purchase orders by lead time"]
     elif key == "unsupported":
         out.warn("I could not verify this from the issued records. Name a measure, job, area or scenario.")
     elif key in {"compare", "omissions"}:
@@ -478,7 +483,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         plan = Plan(reads=[Read(source="history", op="sum", measure="actual_hours", where=[f"id={actual_id}"])])
     # Only a successful lookup about one shift can give "that shift" a meaning.
     point = None
-    if out.brief.facts and (topic == "shift" or plan and plan.subject.source in {
+    if out.brief.facts and (topic in {"shift", "brief"} or plan and plan.subject.source in {
             "roster", "coverage", "activities", "permits", "reviews", "loading"}):
         if match or re.search(r"\bthis shift\b", q.question, re.I):
             point = shift

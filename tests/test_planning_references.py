@@ -204,3 +204,104 @@ def test_named_order_and_shift_followups_require_the_original_conversation(onlin
         ask(client, text, **PACK, shift=24, turn=a["turn"], status=409, use_live_ai=True)
         ask(client, text, **PACK, shift=25, turn=a["turn"], status=409, as_of_month="T-3", use_live_ai=True)
     assert not calls
+
+
+@pytest.mark.parametrize("question", [
+    "Is the spare on hand?", "Is the spare ready?", "What's the status of the spare?",
+    "Is this spare ready?", "Is the spare ready, and if not, why?",
+])
+def test_asking_about_the_spare_always_reads_the_pack(online, question):
+    client, _, model = online
+    model["topic"] = "materials"
+    for start in ("Show the status of PO-REF-A-2027-0101", "Show the purchase orders"):
+        previous = ask(client, start, **PACK)
+        assert previous["tables"]
+        for live in (False, True):
+            reply = ask(client, question, turn=previous["turn"], **PACK, use_live_ai=live)
+            assert "PO-REF-A-2027-0104" in said(reply) and "0 of 1 staged" in said(reply)
+            assert "0101" not in said(reply) and not reply.get("tables")
+
+
+@pytest.mark.parametrize("question", [
+    "How many POs are still to arrive?", "Which supplier items are still to arrive?",
+    "Which purchase orders are due?", "How many POs are due now?",
+    "List purchase orders due in 5 days", "How many orders still have slack?",
+    "Which purchase orders have yet to arrive?", "How many POs have no slack?",
+    "Which supplier items are still to deliver?", "How many orders are promised today?",
+])
+def test_incomplete_delivery_proposal_cannot_mean_every_order(online, question):
+    client, _, model = online
+    model["proposal"] = {"reads": [{"source": "orders", "op": "count" if question.startswith("How") else "list"}]}
+    for live in (False, True):
+        withheld(ask(client, question, **PACK, use_live_ai=live))
+
+
+@pytest.mark.parametrize("text,ids", [
+    ("What's the status of PO-REF-A-2027-0101?", {"0101"}),
+    ("What’s the status of PO-REF-A-2027-0101?", {"0101"}),
+    ("Show the purchase orders for this equipment", {"0104", "0149"}),
+    ("Which purchase orders have more than 20 weeks of lead time?", {"0101", "0104", "0108", "0115", "0129", "0133"}),
+    ("Which purchase orders have at most 20 weeks of lead time?", {"0122", "0141", "0145", "0149"}),
+    ("Show the top 3 purchase orders by lead time", {"0101", "0104", "0115"}),
+    ("Show the bottom 2 purchase orders by lead time", {"0141", "0145"}),
+    ("Show the top 2 purchase orders in transit by lead time", {"0101", "0129"}),
+])
+def test_order_rank_cutoff_and_scope_survive_a_wider_model_read(online, text, ids):
+    client, _, model = online
+    model["proposal"] = {"reads": [{"source": "orders", "op": "list"}]}
+    for live in (False, True):
+        answer = ask(client, text, **PACK, use_live_ai=live)
+        assert len(answer["tables"]) == 1, said(answer)[:250]
+        table = answer["tables"][0]
+        # The trace includes every match. An explicit rank limits the displayed rows.
+        expected = {r["po_number"] for r in ORDERS if r["po_number"][-4:] in ids}
+        assert len(expected) == len(ids) and {row[0] for row in table["rows"]} == expected
+        assert expected <= set(table["records"])
+        if "top 3" in text:
+            assert [row[0][-4:] for row in table["rows"]] == ["0104", "0101", "0115"]
+
+
+@pytest.mark.parametrize("other", ["discovery risk", "IOW excursions"])
+def test_an_issued_order_list_can_come_first_or_last(site, other):
+    before = ask(site, "Show purchase orders and " + other)
+    after = ask(site, "Show " + other + " and purchase orders")
+    assert len(before["tables"]) == len(after["tables"]) == 2
+    assert sorted(str(t) for t in before["tables"]) == sorted(str(t) for t in after["tables"])
+
+
+def test_manager_reads_the_shift_identified_in_the_conversation(online):
+    client, _, model = online
+    model["topic"] = "brief"
+    first = ask(client, "Show the shift 26 crew roster", **PACK, shift=25)
+    for live in (False, True):
+        answer = ask(client, "Brief the turnaround manager on that shift",
+                     **PACK, shift=25, turn=first["turn"], use_live_ai=live)
+        assert "Shift 26 has 6 people" in said(answer) and "Shift 25" not in said(answer)
+        display = ask(client, "Brief the turnaround manager on this shift",
+                      **PACK, shift=25, turn=answer["turn"], use_live_ai=live)
+        assert "Shift 25 has no crew" in said(display) and "Shift 26" not in said(display)
+
+
+@pytest.mark.parametrize("question", ["Show the review status for this shift", "Which crew is on this shift?"])
+def test_a_selected_shift_brief_can_still_show_the_area_review(site, question):
+    reply = ask(site, question, **PACK, shift=25, turn=None)
+    assert "Shift 25 has no crew on the sweep" in said(reply) and not reply.get("tables")
+
+
+def test_shift_brief_keeps_the_same_referenced_shift_for_the_roster(site):
+    first = ask(site, "Show the shift 26 crew roster", **PACK, shift=25)
+    manager = ask(site, "Brief the turnaround manager on that shift", **PACK, shift=25, turn=first["turn"])
+    again = ask(site, "Show the crew for that shift", **PACK, shift=25, turn=manager["turn"])
+    assert evidence(first) == evidence(again) and first["tables"]
+
+
+def test_unverified_receipts_offer_a_stock_lookup_instead_of_a_guess(site):
+    answer = ask(site, "How many POs are still to arrive?")
+    withheld(answer)
+    assert "receipt" in answer["limit"]
+    issued = ask(site, answer["follow_ups"][0], turn=answer["turn"])
+    assert "count 6" in said(issued) and "On Hand" in said(issued)
+
+
+def test_order_rank_needs_an_explicit_quantity(site):
+    withheld(ask(site, "Show the top 3 purchase orders"))

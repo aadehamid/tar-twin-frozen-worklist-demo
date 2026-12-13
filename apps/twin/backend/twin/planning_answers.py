@@ -752,7 +752,9 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
     requested = scope_cost_case(question)
     hint, missing = brief_topic(q, bound_pack)
     pack_limit = pack_limit or missing or ("" if bound_pack else readiness_limit(question, q.shift, brief_only=True))
-    if not bound_pack and re.search(
+    shift_summary = re.fullmatch(
+        r"(?:show (?:the )?(?:area )?review status for|which crew is on) this shift[.?!]*", question, re.I)
+    if not bound_pack and not shift_summary and re.search(
             r"\b(?:permits|rosters?|assignments|pos|that shift)\b|"
             r"\b(?:list|which|show|count|all|each)\b.*\b(?:permit|crews?|reviews?|orders?)\b", question, re.I):
         pack_limit = "This view can show a brief. Start a conversation to read or filter a register."
@@ -777,6 +779,8 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
                       "To compare a different plan, change the selection first.")
     else:
         brief = read(topic)
+        if topic == "shift" and shift_summary and "crew" in question.lower():
+            brief.limit = "This brief covers the sweep only. Ask for the full crew roster in a conversation. " + brief.limit
         if not _pin_sources(brief, references):
             topic = "unknown"
             brief = Brief("No matching reference in the evidence for this selection and date. Check the ID and the view.")
