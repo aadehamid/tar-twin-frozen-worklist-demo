@@ -769,9 +769,14 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
             r"likelihood of (?:finding )?(?:additional|extra) work)\b", question, re.I):
         pack_limit = "Start a conversation to look up records for the selected equipment."
     if not bound_pack and not shift_summary and re.search(
-            r"\b(?:permits?|rosters?|assignments?|pos|that shift|scaffold(?:s|ing|ers?)?)\b|"
+            r"\b(?:permits?|rosters?|assignments?|pos|that shift)\b|"
             r"\b(?:list|which|show|count|all|each)\b.*\b(?:crews?|reviews?|orders?)\b", question, re.I):
         pack_limit = "This view can show a brief. Start a conversation to read or filter a register."
+    # The setup brief can identify remaining users after a cut.
+    # Pricing and effort need a table with the requested unit.
+    if (re.search(r"\bscaffold(?:s|ing|ers?)?\b", question, re.I)
+            and re.search(r"\b(?:costs?|prices?|charges?|hours?|hrs?|effort|dollars?|how much)\b", question, re.I)):
+        pack_limit = "Start a conversation to compare shared setups, trade hours or direct estimates."
     if request_lookup(question):
         pack_limit = "Start a conversation to look up the selected work request."
     if asset_mismatch(question, equipment.get(q.tag)):

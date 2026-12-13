@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import re
 
+from twin.planning_quantities import SHIFT_POINT
+
 CURRENT_RECORD = re.compile(r"\b(?:act-5a-\d+|wr-5a-\d+|2028|current)\b", re.I)
 PAST_JOB = re.compile(r"\bact-2025-\d+\b", re.I)
 
@@ -313,6 +315,18 @@ ACTIVITY_NOUN = (rf"(?:(?:(?:this|that)(?: same)?|(?:the )?same) {_ACTIVITY}|the
                  r"(?! (?:on|in|at|with|that|which|where|for shift|scheduled (?:on|for) shift)\b))")
 ACTIVITY_SUBJECT = rf"(?:(?:the )?(?:(?:task|activity|job) )?act-5a-\d+|it|{ACTIVITY_NOUN})"
 _ARGUMENT = re.compile(rf"\b(?:{ACTIVITY_NOUN}|it|its)\b")
+
+
+def shift_task_limit(text: str) -> str:
+    """A named shift alone cannot identify the task or crew within it."""
+    words = text.lower()
+    if (SHIFT_POINT.search(words) and not re.search(r"\bact-5a-\d+\b", words)
+            and re.search(r"\b(?:hours?|hrs?|people|workers?|persons?|staff|headcount|how many)\b", words)
+            and re.search(r"\b(?:this|that|the|a|an|same|selected) (?:same |selected )?(?:task|activity|crew)\b"
+                          r"(?! (?:hours?|hrs?)\b)", words)):
+        return ("Which task do you mean? Include its activity ID, "
+                "or ask for the total across all activities on the shift.")
+    return ""
 
 
 def activity_argument(text: str) -> re.Match | None:

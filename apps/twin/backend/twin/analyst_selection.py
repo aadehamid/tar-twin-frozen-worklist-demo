@@ -106,7 +106,10 @@ def validate_shift_demand(text, tag):
     """After resolving the grouping, every other qualifier must identify crew rows."""
     if tag:
         text = text.replace(tag.lower(), " ")
-    if len(re.findall(r"\bact-5a-\d+\b", text)) > 1:
+    tasks = re.findall(r"\bact-5a-\d+\b", text)
+    # The only free singulars left after consuming the grouping are
+    # unit modifiers (“activity hours”) and labels on an issued ID.
+    if len(tasks) > 1 or not tasks and re.search(r"\b(?:activity|task|crew)\b(?![ -]hours?\b)", text):
         raise InvalidRead
     text = SHIFT_POINT.sub(" ", re.sub(r"\bact-5a-\d+\b", " ", text))
     _, text = separate_selection(text)

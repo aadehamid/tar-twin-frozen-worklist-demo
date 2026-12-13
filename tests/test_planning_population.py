@@ -282,3 +282,101 @@ def test_a_model_cannot_replace_shift_work_with_a_task_estimate(online, prompt):
     assert result["explanation"] == "fallback"
     assert result["facts"] == baseline["facts"] and result["tables"] == baseline["tables"]
     assert result["tables"][0]["title"] == "Crew shifts"
+
+
+@pytest.mark.parametrize("prompt", [
+    "How many people are working on this task on shift 26?",
+    "How many worker hours does the activity need on shift 26?",
+    "How many people are assigned to a task on shift 26?",
+    "How many hours for that task on shift 26?",
+    "What is the headcount for this activity on shift 26?",
+])
+def test_a_numbered_shift_does_not_identify_a_single_task(question, prompt):
+    for previous in (None, question("Show activities on shift 26")):
+        answer = question(prompt, previous)
+        withheld(answer)
+        assert "activity ID" in answer["limit"]
+
+
+def test_a_shift_can_still_be_qualified_by_task_id_or_grouping(question):
+    answer = question("How many people are working on task ACT-5A-210 on shift 26?")
+    assert members(answer) == {"U5A-210-N1 @ 26"}
+    by_task = question("How many worker hours by activity on shift 26?")
+    assert by_task["tables"][0]["rows"][0] == ["ACT-5A-200", "192"]
+
+
+@pytest.mark.parametrize("phrase", [
+    "jobs over 500 hours", "jobs with over 500 hours", "jobs in 510-C over 500 hours",
+    "jobs with high risk", "high risk requests", "work requests outside 510-C with high risk",
+    "jobs that are high risk", "jobs with high risk over 500 hours",
+])
+def test_conditions_on_both_sides_of_the_noun_survive_in_the_second_count(question, site, phrase):
+    answer = question(f"How many {phrase} are mandatory and how many are optional?")
+    left, right = answer["tables"]
+    selected = jobs(site)
+    if "high risk" in phrase:
+        selected = [row for row in selected if row["rbi_tier"] == "High"]
+    if "over 500" in phrase:
+        selected = [row for row in selected if row["estimate_hours"] > 500]
+    if "510-C" in phrase:
+        selected = [row for row in selected if (row["area"] == "510-C") == ("outside" not in phrase)]
+    for table, required in ((left, True), (right, False)):
+        assert set(table["records"]) == {r["request_id"] for r in selected if bool(r["mandatory"]) == required}
+
+
+@pytest.mark.parametrize("first,second", [
+    ("over 500 hours", "under 500 hours"), ("over 1000 hours", "over 500 hours"),
+    ("at least 1000 hours", "at most 500 hours"), ("under 200 hours", "over 500 hours"),
+    ("over 500 hours", "under 800 hours"),
+])
+def test_a_second_named_job_population_sets_its_own_bound(question, site, first, second):
+    answer = question(f"For jobs {first}, how many are high risk and how many jobs {second} are high risk?")
+    high = [row for row in jobs(site) if row["rbi_tier"] == "High"]
+    for label, table in zip((first, second), answer["tables"], strict=True):
+        op, number = label.removesuffix(" hours").rsplit(" ", 1)
+        limit = int(number)
+        eligible = {"over": lambda x: x > limit, "under": lambda x: x < limit,
+                    "at least": lambda x: x >= limit, "at most": lambda x: x <= limit}[op]
+        expected = {row["request_id"] for row in high if eligible(row["estimate_hours"])}
+        assert set(table["records"]) == expected and expected
+
+
+def test_empty_result_explains_only_the_requested_threshold(question, site):
+    high = [row for row in jobs(site) if row["rbi_tier"] == "High"]
+    assert len(high) == 103 and min(row["estimate_hours"] for row in high) == 152
+    response = question("For jobs over 500 hours, how many are high risk and how many jobs under 100 hours are high risk?")
+    first, empty = response["facts"]
+    assert "count 74" in first["text"]
+    assert "No matching records" in empty["text"] and "Hours < 100" in empty["text"]
+    assert "Hours > 500" not in empty["text"]
+
+
+@pytest.mark.parametrize("negative", ["not high risk", "that are not high risk"])
+def test_second_subject_replaces_a_negative_condition(question, site, negative):
+    original, named = question(
+        f"For jobs {negative}, how many are mandatory and how many high-risk jobs are mandatory?")["tables"]
+    assert (len(original["records"]), len(named["records"])) == (23, 64)
+    assert set(original["records"]).isdisjoint(named["records"])
+    assert set(original["records"] + named["records"]) == {r["request_id"] for r in jobs(site) if r["mandatory"]}
+
+
+@pytest.mark.parametrize("prompt", [
+    "For jobs over 500 hours, how many are high risk and how many are under 100 hours?",
+    "For jobs over 500 hours, how many are high risk and how many jobs under 400 hours and over 200 hours are high risk?",
+])
+def test_competing_limits_without_one_explicit_replacement_need_clarification(question, prompt):
+    withheld(question(prompt))
+
+
+def test_hours_that_still_need_a_tag_are_not_the_winning_piece_of_equipment(question):
+    first = question("Show the top 3 areas by direct hours")
+    result = question("Break down their mandatory jobs by equipment", first)
+    assert result["tables"][0]["rows"][0] == ["Unknown", "11,852"]
+    assert "without a confirmed equipment tag" in result["facts"][0]["text"]
+    assert "showing 8 of 29 groups" in result["tables"][0]["basis"]
+
+
+def test_grouped_shift_demands_show_the_requested_value_first(question):
+    result = question("Which activity has the most worker hours on shift 26?")
+    assert result["facts"][0]["text"].startswith("ACT-5A-200 has the most worker hours, 192 of 1,152.")
+    assert "12 planned hours per shift" in result["limit"]

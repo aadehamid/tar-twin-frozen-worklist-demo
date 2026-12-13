@@ -515,14 +515,23 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
             if len(leaders) == 1:
                 if leaders[0] is not None and (not read._explicit_rank or len(rows) == 1):
                     result.focus = f"{read.by}={show(leaders[0])}"
-                answer += f"{rows[0][0]} has the {extreme} value at {rows[0][1]}."
+                if read.source == "work" and read.by == "tag" and rows[0][0] == "Unknown" and read.op == "sum":
+                    unit = " h" if read.measure == "hours" else ""
+                    answer += f"Jobs without a confirmed equipment tag account for {rows[0][1]}{unit}."
+                elif read.source == "coverage" and read._leading_groups and read.op == "sum":
+                    quantity = "worker hours" if read.measure == "hours" else "people"
+                    direction = "most" if reverse else "fewest"
+                    answer = f"{rows[0][0]} has the {direction} {quantity}, {rows[0][1]} of {overall}."
+                else:
+                    answer += f"{rows[0][0]} has the {extreme} value at {rows[0][1]}."
             else:
                 labels = [show(k, read.by) for k in leaders[:3]]
                 if len(leaders) > len(labels):
                     labels.append(f"{len(leaders) - len(labels)} more")
                 names = ", ".join(labels[:-1]) + " and " + labels[-1]
                 answer += f"{names} share the {extreme} value at {rows[0][1]}."
-            basis += f" · {caption} by {name(read.by).lower()} · {len(stats)} groups"
+            shown = f"showing {len(rows)} of " if len(rows) < len(stats) else ""
+            basis += f" · {caption} by {name(read.by).lower()} · {shown}{len(stats)} groups"
             if read._explicit_rank and len(rows) < len(stats):
                 answer += f" The overall figure covers all {len(stats)} groups. A breakdown uses the {len(rows)} shown."
                 if stats[read.limit - 1][1] == stats[read.limit][1]:

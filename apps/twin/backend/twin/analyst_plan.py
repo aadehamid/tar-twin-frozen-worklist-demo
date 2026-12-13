@@ -1594,26 +1594,35 @@ def _shift_demand(q, text, tag):
     return Plan(reads=[read])
 
 
-def _resolve_default(read, shared, part):
-    """An explicit job population can replace a conflicting leading default only."""
-    # Check the predicates in this sentence, before any selection from
-    # another turn. Intersecting a prior result can legitimately give zero.
-    values = {}
-    conflicts = set()
-    for field, op, value in map(condition, read.where):
-        if op == "=" and values.setdefault(field, value) != value:
-            conflicts.add(field)
-    if not conflicts:
+# Separate the subject from the predicate. Conditions before and
+# after the noun belong to the subject, including relative clauses
+# such as “jobs that are high risk”.
+_COUNT_SUBJECT = re.compile(
+    rf"^how many (?P<subject>.*?\b(?:{_RECORD_NOUN['work']})\b.*?) "
+    r"(?<!that )(?<!which )(?=(?:are|have|need|require|do)\b)")
+
+
+def _resolve_default(read, shared, part, q):
+    """A new subject overrides one default per field, irrespective of the operator."""
+    if not shared:
         return
-    if read.link or read._within or not shared or not re.search(rf"\b(?:{_RECORD_NOUN['work']})\b", part):
-        raise InvalidRead
-    fields = FIELDS["work"].split()
-    defaults = set(intake_filters(shared, fields))
-    explicit = set(intake_filters(part, fields))
-    for field in conflicts:
-        inherited = {c for c in defaults if c.startswith(field + "=")}
-        named = {c for c in explicit if c.startswith(field + "=")}
-        if len(inherited) != 1 or len(named) != 1 or inherited == named:
+    fields = [condition(c)[0] for c in read.where]
+    repeated = {field for field in fields if fields.count(field) > 1}
+    if not repeated:
+        return
+    # Distinguish an intentional intersection within one subject
+    # from a second subject overriding a leading qualifier. A rank or
+    # a join would already have consumed the earlier condition.
+    defaults = set(_filters(shared.rstrip(" ,"), "work", None, q))
+    current = _COUNT_SUBJECT.match(part)
+    named = set(_filters(current["subject"], "work", None, q)) if current else set()
+    for field in repeated:
+        inherited = {c for c in defaults if condition(c)[0] == field}
+        stated = {c for c in read.where if condition(c)[0] == field} - inherited
+        if not inherited or not stated:
+            continue
+        if (read.link or read._within or len(inherited) != 1 or len(stated) != 1
+                or {c for c in named if condition(c)[0] == field} != stated):
             raise InvalidRead
         read.where = [c for c in read.where if c not in inherited]
 
@@ -1633,10 +1642,8 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
     elif (not _follow_up(parts[0])[0] and all(re.match(r"how many (?:are|have|need|require)\b", p) for p in parts[1:])):
         # In “how many high-risk jobs are mandatory and how many
         # are optional?”, the subject includes the risk tier.
-        counted = re.match(rf"how many (.*?\b(?:{_RECORD_NOUN['work']})\b(?: (?:in|outside) (?:area )?510-[a-z])?) "
-                           r"(?=(?:are|have|need|require)\b)", parts[0])
-        if counted:
-            shared = "for " + counted[1] + ", "
+        if counted := _COUNT_SUBJECT.match(parts[0]):
+            shared = "for " + counted["subject"] + ", "
             parts[0] = "how many " + parts[0][counted.end():]
     # In "which of those jobs ... and which ...", both questions
     # start from the displayed jobs. In "show jobs ... and how many
@@ -1675,7 +1682,7 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
         if prior and (len(plan.reads) != 1 or plan.subject.source != source or plan.subject.link):
             raise InvalidRead
         if not prior and not _follow_up(prompt)[0] and plan.subject.source == "work":
-            _resolve_default(plan.subject, shared if combined else "", original)
+            _resolve_default(plan.subject, shared, original if combined else "", q)
         combined.extend(plan.reads)
     if comparison or repeated:
         # A filter or an earlier ranking on just one side can change

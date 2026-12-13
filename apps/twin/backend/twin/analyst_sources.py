@@ -79,7 +79,8 @@ def _schedule(source, schedule):
                 for task in net["tasks"] for a in [tasks[task["activity_id"]]]
                 for s in a["scheduled_shifts"] for team in task["assignments"] if team["rotation"] == rotation(s)]
         return _rows("Crew shifts", f"{net['id']} · {ref}", rows, "crew shift trade hours",
-                     "Each row covers one team on one staffed shift. Assignments are planned. Coverage needs confirmation.",
+                     f"Each assigned person contributes {schedule['shift_hours']:g} planned hours per shift. "
+                     "Confirm actual crew coverage before work.",
                      "shift day people hours", "tag")
     if source == "activities":
         rows = [dict(id=a["activity_id"], activity=a["activity_id"], tag=a["equipment_tags"], area=a["area"],

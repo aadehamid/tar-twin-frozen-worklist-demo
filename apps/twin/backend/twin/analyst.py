@@ -25,7 +25,7 @@ from twin.planning_evidence import pack_brief, scope_brief
 from twin.planning_materials import ORDERS, order_reference
 from twin.planning_subject import (
     CURRENT_RECORD, INSTRUMENT, SELECTED_REQUEST, SELECTED_TAG, asset_mismatch, outside_unit, observation_limit, request_lookup,
-    job_duration_limit, job_measure_limit, labor_price_limit, nested_rank_limit, roster_subject,
+    job_duration_limit, job_measure_limit, labor_price_limit, nested_rank_limit, roster_subject, shift_task_limit,
 )
 from twin.synthetic_input import require_synthetic_input
 
@@ -360,6 +360,8 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
                                       previous_events=signal_follow and previous._events_requested,
                                       previous_status=signal_follow and any(
                                           condition(c)[0] == "status" for c in previous.where)):
+        out.warn(message)
+    elif message := shift_task_limit(q.question):
         out.warn(message)
     elif needs_group(q.question, last):
         out.warn("I need a specific group for that question. Name the area, tag or group you mean.")
