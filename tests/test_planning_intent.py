@@ -549,3 +549,19 @@ def test_readings_and_limits_both_include_the_instrument_unit(site):
     assert row["Limits"] == "Informational 98, standard 103, critical 107"
     assert row["Value"] == "109.4" and row["Units"] == "bar"
     assert row["Status"] == "critical exceedance"
+
+
+@pytest.mark.parametrize("question", [
+    "Where is the greatest likelihood of finding extra work on opening?",
+    "Which equipment has the greatest discovery probability?",
+    "Which equipment has the highest discovery probability?",
+])
+def test_discovery_superlatives_retain_every_joint_leader(online, question):
+    client, _, model = online
+    model["topic"] = "analysis"
+    model["proposal"] = {"reads": [{"source": "risk", "measure": "probability", "op": "max", "limit": 1}]}
+    for live in (False, True):
+        out = ask(client, question, use_live_ai=live)
+        rows = out["tables"][0]["rows"]
+        assert {tuple(row) for row in rows[:2]} == {("E-5101B", "80%"), ("H-5101", "80%")}
+        assert len(rows) > 2 and float(rows[2][-1].rstrip("%")) < 80

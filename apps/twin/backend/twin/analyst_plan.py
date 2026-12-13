@@ -1142,6 +1142,9 @@ def _register_clauses(text, sources, tag):
 
 def propose_local(q, last: Context, tag: str | None):
     text = normalized(q.question)
+    # Ranking and population checks must use the same superlative.
+    if re.search(rf"\b(?:{_TABLES['risk']})\b", text):
+        text = re.sub(r"\bgreatest\b", "highest", text)
     if re.fullmatch(r"(?:i mean(?:t)? )?(?:the )?(?:trade|craft) shortfall(?: hours?)?[.!?]*", text):
         text = "what are the total shortfall hours for trades over capacity?"
     parts = re.split(r"\s+(?:and|then)\s+(?=(?:count|sum|list|rank|show|how many|how much|group)\b)", text)
