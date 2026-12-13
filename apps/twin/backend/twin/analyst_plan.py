@@ -700,7 +700,7 @@ def _time_condition(text, fields, current):
 # filters. All subject words must be accounted for before reading rows.
 _PROJECTION_WORDS = frozenset("""
     show me us give list tell please can could you check find what which does did do how many much there are is was
-    were where has have had the of those these they their them it its and an a any as all each by per in on at for
+    were where has have had the of those these ones they their them it its and an a any as all each by per in on at for
     from with to our this that unit only just about now still current currently latest last instead same results table form
     count number total sum average mean avg maximum minimum max min highest lowest largest smallest longest shortest
     most least more fewer top bottom sort order ordered rank ranked equipment asset assets tag tags instrument instruments
@@ -882,11 +882,28 @@ def _event_trade_filters(text):
 def _follow_up(text):
     # "How many are there?" asks for a population. "How many hours there?" points at a group.
     reference = re.sub(r"\b(?:is|are|was|were|will|would|could|should) (?:not |still )?there\b", "", text)
+    reference = re.sub(r"\b(?:if|when) there (?:is|are|was|were)\b", "", reference)
     group = bool(re.search(r"\b(there|in that area|that group)\b", reference))
     previous = group or bool(re.search(
         r"^(?:and )?(?:only|just|what about|how about|instead)\b|"
         r"\b(those|them|their|these|ones|instead|break (?:that|it) down|of that|same group)\b", reference))
     return previous, group
+
+
+def needs_group(question, last):
+    text = normalized(question)
+    if not _follow_up(text)[1]:
+        return False
+    return not last.focus or ("in that area" in text and not last.focus.startswith("area="))
+
+
+def _rank_groups(read, text):
+    # "Which area has the most jobs?" asks for the leading group.
+    # "Count jobs by area" asks for every group, even if the table is sorted.
+    read._leading_groups = bool(read.by and not read._explicit_rank
+                                and re.search(r"\b(which|where|what)\b", text)
+                                and re.search(r"(?<!at )\b(most|fewest|least|highest|lowest|largest|smallest|"
+                                              r"biggest|maximum|minimum|longest|shortest)\b", text))
 
 
 def _replacement(text):
@@ -925,9 +942,13 @@ def _selection(q, text, source, tag, last, *, history_prior=None):
 def _table_read(q, text, source, tag, last, *, link=""):
     """Compile rank, prior membership and filters once, including for joins."""
     filters, prev, by = _selection(q, text, source, tag, last)
+    if (source == "risk" and not by and not _RANK.search(text) and not tag
+            and re.search(r"\b(?:what|which|where)\b.*\b(?:highest|lowest|maximum|minimum|most|least)\b", text)):
+        by = "tag"
     read = Read(source=source, where=filters, link=link or (prev.link if prev else ""),
                 **_aggregation(text, source, prev, by))
     read._explicit_rank = bool(_RANK.search(text))
+    _rank_groups(read, text)
     if prev:
         if _replacement(text):
             if prev._within or prev.link and filters != prev.where:
@@ -1043,7 +1064,7 @@ def _history_plan(q, text, last, tag):
         dimension, _ = _dimension(text, "history")
         if not dimension:
             raise InvalidRead
-        return history.regroup_history(last.plan, dimension)
+        return last.plan.regroup(dimension)
     history.require_selection(_RANK.sub(" ", text), tag)
     qualifiers, measures = history.quantities(text, last.plan if prior else None)
     filters, previous, by = _selection(q, qualifiers, "history", tag, last, history_prior=prior)
@@ -1060,6 +1081,7 @@ def _history_plan(q, text, last, tag):
         read = Read(source="history", where=filters, **spec)
         read._single_record = history.single_reference(text)
         read._explicit_rank = bool(_RANK.search(text) or read.op == "list" and read.limit == 1)
+        _rank_groups(read, text)
         if previous:
             if _replacement(text) and set(filters) != set(previous.where) and (
                     previous._within or previous._explicit_rank):
@@ -1214,6 +1236,23 @@ def propose_local(q, last: Context, tag: str | None):
     text = re.sub(r"^(how many (?:\w+ )*hours(?: of (?:\w+ ){0,2}\w+)?) do they have(?=[.?!]?$)",
                   r"\1 for them", text)
     previous = last.plan.subject if last.plan else None
+    if re.search(r"\b(?:that|the same) (?:discovery )?probability\b", text):
+        # A count at the named extreme has the same tag population as "those".
+        if not (previous and previous.source == "risk" and previous._leading_groups and previous.by == "tag"
+                and re.fullmatch(r"how many (?:(?:assets?|equipment tags?|tags?) )?(?:have|share|with|at) "
+                                 r"(?:that|the same) (?:discovery )?probability[?.!]*", text)):
+            raise InvalidRead
+        text = "how many of those?"
+    if re.search(r"\b(?:same|previous) (?:numbers|figures|results|values)\b", text) and (
+            not previous or previous.source != "history"):
+        # Changing the grouping must not change the register or the metric.
+        grouping = history.without_table_form(text)
+        if not previous or not previous.by or len(last.plan.reads) != 1 or not history.regroup(grouping):
+            raise InvalidRead
+        dimension, _ = _dimension(grouping, previous.source)
+        if not dimension:
+            raise InvalidRead
+        return last.plan.regroup(dimension)
     follow = previous and previous.source in FIELDS and _follow_up(text)[0]
     if (follow and previous.source == "trades") or re.search(r"\b(?:trades?|crafts?)\b", text):
         # A trade being short of hours is a row condition. Do not read
@@ -1290,7 +1329,7 @@ def propose_local(q, last: Context, tag: str | None):
         if re.search(r"\b(?:which|what) (?:shifts|crews|teams)\b", text):
             raise InvalidRead
         return None
-    if (follow and re.search(r"\b(?:those|these|them|their|ones)\b", text)
+    if (follow and (_follow_up(text)[1] or re.search(r"\b(?:those|these|them|their|ones)\b", text))
             and sources != [previous.source]):
         # No proven relation to a different subject. Never answer with its full table.
         raise InvalidRead

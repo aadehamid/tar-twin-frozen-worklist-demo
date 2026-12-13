@@ -16,7 +16,7 @@ from twin import analyst_history as history
 from twin import analyst_briefs as briefs, analyst_network as network, analyst_scenarios as trials, planning_answers as simple
 from twin.analyst_plan import (
     Context, INSTRUCTIONS, INSTRUMENT, TOOLS, equipment_charge, propose_local, proposes_trial, validate_plan,
-    without_groupings,
+    needs_group, without_groupings,
 )
 from twin.analyst_query import MAX_CONDITIONS, InvalidRead, Plan, Read, Result, condition, matching_rows, query
 from twin.analyst_sources import Evidence, FIELDS
@@ -355,6 +355,8 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     areas = set(re.findall(r"\b\d{3}-[A-Z]\b", q.question.upper()))
     if message := observation_limit(q.question):
         out.warn(message)
+    elif needs_group(q.question, last):
+        out.warn("I need a specific group for that question. Name the area, tag or group you mean.")
     elif len(selected) > 1 or len(ids) > 1 and not re.search(r"\b(defer|cut|drop|remove|exclude)\b", q.question.lower()):
         out.warn("Choose one equipment tag or request for a lookup. Name several requests only for a scope trial.")
     elif asset_mismatch(q.question, equipment.get(q.tag)):

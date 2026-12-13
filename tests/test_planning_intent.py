@@ -565,3 +565,93 @@ def test_discovery_superlatives_retain_every_joint_leader(online, question):
         rows = out["tables"][0]["rows"]
         assert {tuple(row) for row in rows[:2]} == {("E-5101B", "80%"), ("H-5101", "80%")}
         assert len(rows) > 2 and float(rows[2][-1].rstrip("%")) < 80
+
+
+@pytest.mark.parametrize("question,rate,leaders", [
+    ("Where is the greatest likelihood of finding extra work on opening?", "80%", {"E-5101B", "H-5101"}),
+    ("Which equipment has the lowest discovery probability?", "6%", {"D-5104", "D-5105", "D-5106"}),
+    ("What is the maximum discovery probability?", "80%", {"E-5101B", "H-5101"}),
+])
+def test_tied_groups_keep_every_leader_in_the_finding_and_follow_ups(online, question, rate, leaders):
+    client, _, model = online
+    model["topic"] = "analysis"
+    model["proposal"] = {"reads": [{"source": "risk", "op": "count", "where": ["tag=E-5101B"]}]}
+    for live in (False, True):
+        first = ask(client, question, use_live_ai=live)
+        finding = first["facts"][0]["text"]
+        assert rate in finding and all(tag in finding for tag in leaders)
+        opts = {"turn": first["turn"], "use_live_ai": live}
+        total = ask(client, "How many of those?", **opts)
+        assert total["tables"][0]["rows"][0][-1] == str(len(leaders))
+        assert set(total["tables"][0]["records"]) == leaders
+        rows = ask(client, "Which ones?", **opts)["tables"][0]
+        assert {row[0] for row in rows["rows"]} == leaders
+        repeated = ask(client, "How many of them?", use_live_ai=live, turn=total["turn"])
+        assert set(repeated["tables"][0]["records"]) == leaders
+        for unclear in ("How many there?", "What is the discovery probability there?",
+                        "Show the top 3 jobs there by hours"):
+            answer = ask(client, unclear, **opts)
+            withheld(answer)
+            assert "group" in answer["limit"].lower()
+
+
+@pytest.mark.parametrize("first,area,n", [
+    ("Which area has the most jobs?", "510-C", 46),
+    ("Which area has the fewest jobs?", "510-D", 19),
+    ("Which area has the most direct hours?", "510-B", 32),
+])
+def test_leading_group_keeps_its_members_for_a_subset(site, first, area, n):
+    # The scope register has one request per row. Count the issued members directly.
+    records = [i for i in site.app.state.sync_engine.list_scope_items("EX-DEMO") if i["area"] == area]
+    assert len(records) == n
+    lead = ask(site, first)
+    assert lead["tables"][0]["rows"][0][0] == area
+    all_matches = ask(site, "How many of those?", turn=lead["turn"])
+    assert set(all_matches["tables"][0]["records"]) == {i["request_id"] for i in records}
+    subset = ask(site, "How many of those are mandatory?", turn=lead["turn"])
+    reference = ask(site, f"Count mandatory requests in {area}")
+    assert set(subset["tables"][0]["records"]) == set(reference["tables"][0]["records"])
+    if area == "510-C":
+        assert subset["tables"][0]["rows"][0][1] == "16"
+
+
+def test_breakdown_is_not_a_request_for_the_leading_group(site):
+    all_areas = ask(site, "How many jobs are there by area?")
+    assert len(ask(site, "How many of those?", turn=all_areas["turn"])["tables"][0]["records"]) == 200
+    there = ask(site, "How many are there in that area?", turn=all_areas["turn"])
+    assert len(there["tables"][0]["records"]) == 46
+    # An area is not an automatic join to a different register.
+    withheld(ask(site, "Show the discovery risk there", turn=all_areas["turn"]))
+
+
+@pytest.mark.parametrize("first,follow", [
+    ("", "How many jobs there?"),
+    ("", "How many assets have that probability?"),
+    ("What is the average discovery probability?", "How many assets have that probability?"),
+    ("Which equipment has the highest discovery probability?", "Which tags are in that area?"),
+    ("How many jobs by area?", "How many assets have that probability?"),
+    ("Which equipment has the most requests?", "How many jobs in that area?"),
+])
+def test_missing_group_or_wrong_dimension_never_opens_an_unfiltered_table(site, first, follow):
+    turn = ask(site, first)["turn"] if first else ""
+    withheld(ask(site, follow, turn=turn))
+
+
+@pytest.mark.parametrize("question", [
+    "How many assets have that probability?", "How many have that probability?",
+    "How many equipment tags share that probability?", "How many assets have the same probability?",
+])
+def test_reference_to_the_leading_probability(site, question):
+    first = ask(site, "Which equipment has the highest discovery probability?")
+    result = ask(site, question, turn=first["turn"])
+    assert result["tables"][0]["rows"][0][-1] == "2"
+    assert set(result["tables"][0]["records"]) == {"E-5101B", "H-5101"}
+
+
+def test_regroup_after_naming_a_leader_keeps_the_original_register(site):
+    first = ask(site, "Which area has the most work requests?")
+    again = ask(site, "Show the same numbers by equipment", turn=first["turn"])
+    expected = ask(site, "Count requests in 510-C by equipment")
+    assert len(expected["tables"][0]["records"]) == 46
+    assert again["tables"][0]["rows"] == expected["tables"][0]["rows"]
+    assert set(again["tables"][0]["records"]) == set(expected["tables"][0]["records"])

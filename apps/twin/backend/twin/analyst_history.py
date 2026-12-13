@@ -97,23 +97,6 @@ def regroup(text: str) -> bool:
     return set(subject.split()) <= _GROUP_WORDS
 
 
-def regroup_history(plan: Plan, dimension: str) -> Plan:
-    """Reapply every side of the same comparison to the new groups."""
-    subject = plan.subject
-    reads = []
-    for prior in plan.reads:
-        if (prior.source != "history" or prior.where != subject.where or prior._within != subject._within
-                or prior.by != subject.by or prior.op != subject.op or prior.link
-                or len(plan.reads) > 1 and (prior.op == "list" or prior._explicit_rank)):
-            raise InvalidRead
-        op = prior.op if prior.op != "list" else "sum" if prior.measure else "count"
-        read = Read(source="history", op=op, by=dimension, measure=prior.measure, where=prior.where,
-                    order=prior.order, limit=prior.limit)
-        read.follow(prior)
-        reads.append(read)
-    return Plan(reads=reads)
-
-
 def refers_to_history(text: str, previous: Read | None) -> bool:
     """Resolve the earlier population before choosing a topical tool."""
     if not previous or previous.source != "history":
