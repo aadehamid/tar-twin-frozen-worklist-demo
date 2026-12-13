@@ -1791,3 +1791,56 @@ def test_unavailable_prior_comparison_cannot_default_to_a_net_total(site):
     cross_cycle = ask(site, "Compare the last three turnarounds for recurring failures")
     assert "one turnaround" in cross_cycle["limit"] and "three cycles" in cross_cycle["limit"]
     assert not cross_cycle["tables"]
+
+
+def test_prior_record_explanation_and_cost_stay_distinct(site):
+    for turn in ("", None):
+        prior = ask(site, "What does ACT-2025-04 mean for E-5101B?", **PACK, turn=turn)
+        assert "590" in said(prior) and "ACT-2025-04" in said(prior)
+        withheld(ask(site, "What does ACT-2025-04 mean for E-5101C?", **PACK, turn=turn))
+        withheld(ask(site, "What changed since pre-2025?", **PACK, turn=turn))
+    price = ask(site, "What did ACT-2025-04 cost?", **PACK)
+    assert "$196,000" in said(price) and records(price) == {"ACT-2025-04"}
+
+
+@pytest.mark.parametrize("question", [
+    "How many hours were approved in 2025?", "How many hours were approved for E-5101B in 2025?",
+    "What was approved in 2025?", "What was the approved labor in 2025?",
+    "How many hours were authorized for E-5101B in 2025?",
+])
+def test_actuals_are_not_an_approved_amount(online, question):
+    client, calls, _ = online
+    for turn in ("", None):
+        withheld(ask(client, question, turn=turn, use_live_ai=True))
+    assert not calls
+
+
+def test_a_rank_does_not_supply_approval(site):
+    prior = ask(site, "Show the top 3 2025 overruns by cost")
+    for q in ("Which of them were approved?", "How many hours were approved for those jobs?",
+              "How many hours were approved?"):
+        withheld(ask(site, q, turn=prior["turn"]))
+
+
+@pytest.mark.parametrize("question", [
+    "If ACT-5A-100 starts two shifts late, does it delay handback?",
+    "Which tasks use E-5101B and what permits do they need?",
+])
+def test_an_antecedent_in_the_same_question_takes_priority_after_history(site, question):
+    prior = ask(site, "Show the top 3 2025 overruns by cost")
+    expected = ask(site, question)
+    assert expected["tables"] and "2025" not in expected["limit"]
+    result = ask(site, question, turn=prior["turn"])
+    assert result["tables"] == expected["tables"] and result["facts"] == expected["facts"]
+    withheld(ask(site, "How much overtime did those crews work?", turn=prior["turn"]))
+
+
+@pytest.mark.parametrize("phrase", [
+    "from shift 26 on", "as of shift 26", "since shift 26", "beyond shift 26", "past shift 26",
+    "on or after shift 26", "on shift 26 or later", "through shift 26",
+])
+def test_finish_ranges_are_rejected_before_the_reader(online, phrase):
+    client, calls, _ = online
+    for turn in ("", None):
+        withheld(ask(client, f"Which activities finish late {phrase}?", turn=turn, shift=25, use_live_ai=True))
+    assert not calls

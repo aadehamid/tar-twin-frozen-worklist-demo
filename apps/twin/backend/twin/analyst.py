@@ -315,6 +315,8 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         out.warn("The 2025 records show planned and actual costs for individual jobs. "
                  "They do not establish an approved budget for the turnaround.")
         out.follow = ["What was the difference between planned and actual cost in 2025?"]
+    elif simple.historical_approval(q.question, following=prior_source == "history"):
+        out.warn("The 2025 job records give estimates and actuals. They cannot establish which amounts were approved.")
     elif history.unclear_event(q.question, previous):
         out.warn("Which event do you mean? Choose the 2025 job records or the 2028 work list.")
         out.follow = ["What was the planned cost in 2025?", "What is the total estimated cost of all jobs?"]

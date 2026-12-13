@@ -362,13 +362,18 @@ def unnamed_hour_gap(text: str, *, delivery=False) -> bool:
                                   r" (?:extra |additional )?hours?\b", text, re.I))
 
 
-PRIOR_EVENT = re.compile(r"\b(?:2025|(?:last|prior|previous) (?:opening|event|outage|turnaround|overhaul))\b", re.I)
+# Match an event or one of its issued IDs. A hyphenated date qualifier
+# such as pre-2025 does not name the 2025 actuals.
+PRIOR_EVENT = re.compile(
+    r"\b(?:(?<!-)2025|act-2025-\d+|tar-5a-2025|(?:last|prior|previous) (?:opening|event|outage|turnaround|overhaul))\b",
+    re.I)
 
 
 def opening_lesson(text: str) -> bool:
     """The brief explains a single opening and the recorded change to its job plan."""
     return bool(re.fullmatch(
         r"(?:what (?:has )?changed since (?:the )?(?:last|previous) turnaround|"
+        r"what does act-2025-\d+ mean for [a-z]{1,2}-\d{4}[a-z]?|"
         r"what did act-2025-\d+ take|did we fix the (?:problem|finding|issue) from 2025)[.?!]*",
         text.strip(), re.I))
 
@@ -377,6 +382,16 @@ _FUNDING = re.compile(
     r"\b(?:budget\w*|funding|appropriations?|(?:approved|authori[sz]ed|sanctioned) "
     r"(?:spend(?:ing)?|costs?|amounts?|funds?|cap|limits?|allocations?|money)|"
     r"(?:spending|cost|funding) (?:cap|limit|ceiling)|funds? (?:allocated|approved|available))\b", re.I)
+
+
+def historical_approval(text: str, *, following=False) -> bool:
+    """Job estimates and actuals cannot establish authorization."""
+    if not re.search(r"\b(?:approved|authori[sz]ed|sanctioned|approval)\b", text, re.I):
+        return False
+    if PRIOR_EVENT.search(text):
+        return True
+    return bool(following and not re.search(
+        r"\b(?:what if|2028|current|wr-5a-|act-5a-|work ?list|permits?|ptw-|loto-)\b", text, re.I))
 
 
 def historical_budget(text: str, *, following=False) -> bool:

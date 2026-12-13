@@ -16,7 +16,7 @@ _TERMS = frozenset("""
     spend spending spent overspent overspend overspending overrun overruns overage
     extra additional difference gap variance exceed exceeded hours hour hrs labor
     labour effort person use used need needed record recorded budget budgeted
-    approved take took long duration last elapsed save saved lose lost time
+    take took long duration last elapsed save saved lose lost time
 """.split())
 _HOURS = re.compile(r"\b(?:hours?|hrs?|labou?r|effort)\b")
 _COST = re.compile(r"\b(?:costs?|dollars?|money|oversp(?:end(?:ing)?|ent))\b")
@@ -44,8 +44,19 @@ _ROW_WORDS = _TERMS | frozenset("""
 
 def refers_to_history(text: str, previous: Read | None) -> bool:
     """Resolve the earlier population before choosing a topical tool."""
-    return bool(previous and previous.source == "history" and re.search(
-        r"\b(?:those|them|their|they|these|of that|that (?:job|task|activity)|it|its)\b", text, re.I))
+    if not previous or previous.source != "history":
+        return False
+    pointer = re.search(r"\b(?:those|them|their|they|these|of that|that (?:job|task|activity)|it|its)\b", text, re.I)
+    if not pointer:
+        return False
+    # "If ACT-5A-100 starts late, does it ..." and "which tasks use
+    # E-5101B and what permits do they ..." supply their own subject.
+    before = text[:pointer.start()]
+    if re.search(r"\b(?:act-5a-\d+|wr-5a-\d+|2028|current)\b", before, re.I):
+        return False
+    return not re.search(
+        r"\b(?:tasks?|activities|jobs?|crews?|permits?|requests?|[a-z]{1,2}-\d{4}[a-z]?)\b.*(?:\band\b|,)",
+        before, re.I)
 
 
 def require_selection(text: str, tag: str | None) -> None:
