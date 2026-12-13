@@ -1581,3 +1581,95 @@ def test_delay_cannot_change_the_requested_endpoint(site, change):
     withheld(ask(site, f"What if ACT-5A-100 {change}?"))
     consequence = ask(site, "Will handback slip if ACT-5A-100 starts two shifts late?")
     assert "24 h" in said(consequence)
+
+
+@pytest.mark.parametrize("question", [
+    "How many hours do we need?", "How much do we need to spend?", "What is the estimated cost?",
+    "How many do we need to plan for?", "What are our planned hours?", "How much will we spend?",
+    "How many hours do we need for those?", "What is our cost?", "How many hours will we need?",
+])
+def test_a_present_need_cannot_inherit_a_past_outcome(online, question):
+    client, calls, _ = online
+    first = ask(client, "What were actual 2025 costs?")
+    for live in (False, True):
+        result = ask(client, question, turn=first["turn"], use_live_ai=live)
+        withheld(result)
+        assert "2025" in result["limit"] and "2028" in result["limit"]
+    assert not calls
+
+
+def test_a_past_reference_or_a_named_event_supplies_the_basis(site):
+    first = ask(site, "What were actual 2025 costs?")
+    for text, amount in (("What was the estimated cost?", "$1,822,500"),
+                         ("What is the planned cost for those jobs?", "$1,822,500"),
+                         ("How many hours did we need?", "8,079"),
+                         ("What is the 2025 planned cost?", "$1,822,500"),
+                         ("What about hours?", "8,079")):
+        assert amount in said(ask(site, text, turn=first["turn"])), text
+    changed = ask(site, "How much capacity is unused?", turn=first["turn"])
+    assert "4,804" in said(changed)
+
+
+@pytest.mark.parametrize("words", [
+    "have late finishes that are on", "have a late finish that is scheduled on",
+    "have a late finish that is on", "have late finishes that are planned for",
+    "finish late on", "have a late finish that is due on",
+])
+def test_shift_attaches_to_the_action_in_its_clause(site, words):
+    for shift in (26, 31):
+        for scope in ("activities", "critical path activities"):
+            reply = ask(site, f"Which {scope} {words} shift {shift}?")
+            expected = ask(site, f"Which {scope} finish late on shift {shift}?")
+            assert reply["tables"] == expected["tables"] and reply["facts"] == expected["facts"]
+
+
+@pytest.mark.parametrize("words", ["by", "before", "after", "up to", "through"])
+def test_unresolved_finish_ranges_cannot_return_shift_members(site, words):
+    withheld(ask(site, f"Which activities finish late {words} shift 26?"))
+
+
+@pytest.mark.parametrize("change", [
+    "is two shifts late for startup", "is two shifts late for PSSR", "is two shifts late to box up",
+    "is late by two shifts for turnover", "is two shifts late on hydrotest",
+    "is delayed by two shifts for startup", "slips by two shifts at inspection",
+    "is two shifts late", "is late by two shifts", "is two shifts late getting materials",
+    "is delayed for PSSR by two shifts", "startup slips by two shifts",
+])
+def test_a_late_milestone_cannot_price_an_unstated_start(online, change):
+    client, _, _ = online
+    for live in (False, True):
+        result = ask(client, f"What if ACT-5A-100 {change}?", use_live_ai=live)
+        withheld(result)
+        assert "later start" in result["limit"]
+
+
+def test_shorthand_and_explicit_changes_have_distinct_premises(site):
+    first = ask(site, "What slips if the catalyst dump is two shifts late?")
+    withheld(first)
+    assert "later start" in first["limit"]
+    for text in ("What slips if the catalyst dump starts two shifts late?",
+                 "What if ACT-5A-100 starts two shifts later?",
+                 "What if the start of ACT-5A-100 is delayed by two shifts?",
+                 "If ACT-5A-100 slips two shifts, which activities move?",
+                 "Will handback slip if ACT-5A-100 starts two shifts late?"):
+        result = ask(site, text)
+        assert "move the start by 24 h" in said(result) and "1,979,059.40" in said(result), text
+        more = ask(site, "What about three shifts?", turn=result["turn"])
+        assert "move the start by 36 h" in said(more)
+
+
+def test_year_choice_followups_resolve_to_the_two_distinct_issues(site):
+    first = ask(site, "What were actual 2025 costs?")
+    ask_year = ask(site, "How much do we need to spend?", turn=first["turn"])
+    withheld(ask_year)
+    assert len(ask_year["follow_ups"]) == 2
+    for prompt, answer, count in zip(ask_year["follow_ups"], ("$1,822,500", "$27,975,780"), (20, 200), strict=True):
+        result = ask(site, prompt, turn=ask_year["turn"])
+        assert answer in said(result) and len(records(result)) == count
+
+
+def test_issued_finish_qualifier_preserves_the_requested_date(site):
+    expected = ask(site, "Which activities finish late on shift 31?")
+    for word in ("expected", "shown", "recorded", "set", "listed"):
+        result = ask(site, f"Which activities have a late finish {word} on shift 31?")
+        assert result["tables"] == expected["tables"]

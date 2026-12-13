@@ -126,15 +126,23 @@ def finish_comparison(text):
     start = r"(?:start(?:s|ing)?|begin(?:s|ning)?)"
     if re.search(rf"\b(?:{start} {outcome}|late[ -]{start})\b", text):
         raise InvalidRead
-    # "Finish late on shift N" specifies both a finish date and slip.
-    # "Work on shift N and finish late" binds the date to work instead.
-    # Keep the governing verb only when its own complement is a shift.
-    point = r"(?:(?:on|in|at|during|for) )?(?:the )?(?:(?:day|night) )?(?:this shift|shift\s*#?\s*\d+)\b"
-
-    qualifier = r"(?:(?:as )?(?:scheduled|planned|due|set|listed|shown|recorded|expected) )?"
+    # Keep the finish attached to a following shift, even across a relative
+    # clause. A separate action like "work on shift N" owns its own date.
+    point = re.search(r"\b(?:this shift|shift\s*#?\s*\d+)\b", text)
     late = rf"\b(?:(?:finish(?:es|ing)?|end(?:s|ing)?) {outcome}|late[ -]finish(?:es|ing)?)\b"
-    return re.sub(rf"{late}(?: {qualifier}({point}))?",
-                  lambda match: f"slipped finish {match[1]}" if match[1] else "slipped", text)
+
+    def comparison(match):
+        if not point or point.start() < match.end():
+            return "slipped"
+        between = text[match.end():point.start()]
+        if re.search(r"\b(?:works?|working|starts?|starting|begins?|beginning)\b", between):
+            return "slipped"
+        if re.search(r"\b(?:and|but|or|by|before|after|through|until|up to)\b", between):
+            raise InvalidRead
+        return "slipped finish"
+
+    clause = re.sub(late, comparison, text)
+    return re.sub(r"\bslipped finish (?:as )?(?:set|shown|recorded|expected)\b", "slipped finish", clause)
 
 
 def schedule_point(text, current):

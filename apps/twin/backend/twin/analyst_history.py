@@ -32,11 +32,29 @@ _COMPARE = re.compile(
 _PAIR = re.compile(r"\b(?:vs\.?|versus|and|compared (?:to|with)|against|minus|less)\b")
 
 
+def unclear_event(text: str, previous: Read | None) -> bool:
+    """A request for current needs must name its event after a lookback."""
+    if not previous or previous.source != "history":
+        return False
+    words = set(re.findall(r"[\w$]+", text.lower()))
+    present = {"do", "does", "is", "are", "will", "would", "should", "must", "needs", "require", "required"}
+    if words - _TERMS - present - {"jobs", "tasks", "going", "forecast", "expect", "now"}:
+        return False
+    if not words & present or words & {"did", "was", "were", "had"}:
+        return False
+    # "What is the planned cost for those jobs?" still names the old jobs.
+    # "How much do we need for those?" asks for a new quantity.
+    if (words & {"those", "these", "that", "their", "them", "they", "it"}
+            and not words & {"need", "needs", "require", "required", "will", "should", "would", "must"}):
+        return False
+    return bool(asks_for_amount(text.lower()) or words & {"many", "much", "plan", "estimate", "estimated", "planned"})
+
+
 def continues(text: str, previous: Read | None) -> bool:
     if not previous or previous.source != "history":
         return False
     words = set(re.findall(r"[\w$]+", text.lower()))
-    return bool(words <= _TERMS and words & {
+    return bool(words <= _TERMS and not unclear_event(text, previous) and words & {
         "plan", "planned", "estimate", "estimated", "expected", "actual", "actuals", "actually",
         "cost", "costs", "hours", "hour", "hrs", "effort", "spend", "spent", "overspend", "overspent",
         "difference", "gap", "variance", "budget", "budgeted", "duration", "long", "overrun",

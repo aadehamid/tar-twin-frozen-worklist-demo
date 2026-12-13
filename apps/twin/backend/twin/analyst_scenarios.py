@@ -51,13 +51,16 @@ def _one_change(text, *amounts):
         raise EvidenceUnavailable("Give one change with a single value for each assumption. Test alternatives separately.")
 
 
+_DELAY_CORRECTION = re.compile(
+    r"(?:(?:and|now|make it|how about|what if|what about) )?\d+ (?:days?|hours?|shifts?)(?: instead)?[.!?]*")
+
+
 def _later(text, previous, supplier=False):
     """A duration alone supplies no sign. Only a bare correction may inherit one."""
     if re.search(r"\b(?:earl\w*|soon\w*|short\w*|less|fewer|ahead|advance\w*|before|save\w*|bring forward|"
                  r"accelerat\w*|recover\w*|avoid\w*|prevent\w*|cut\w*|reduc\w*|instead of|rather than)\b", text):
         raise EvidenceUnavailable("This trial measures a delay. It cannot infer an earlier date or time recovered.")
-    if previous and re.fullmatch(
-            r"(?:(?:and|now|make it|how about|what if|what about) )?\d+ (?:days?|hours?|shifts?)(?: instead)?[.!?]*", text):
+    if previous and _DELAY_CORRECTION.fullmatch(text):
         return
     direction = r"late|later|delay\w*|slip\w*|postpone\w*|push(?:ed)? back"
     direction += (rf"|after (?:the )?{DELIVERY_DATE}" if supplier else r"|extra|additional|longer")
@@ -355,23 +358,45 @@ def assumed_start_delay(question):
 
 def changes_finish(text):
     """The delay model moves starts. Extending the task requires a duration assumption."""
-    # A bare delay can describe the start. Do not translate a delay at
-    # another milestone into a start change. Keep the consequence of an
-    # explicit start trial separate from its premise.
-    premise = re.split(r"\b(?:if|suppose|assume|assuming)\b", text, maxsplit=1)[-1]
-    premise = re.split(r"[,?]|\b(?:what|which|would|will|how|does|do)\b", premise, maxsplit=1)[0]
-    if (re.search(r"\b(?:act-5a-\d+|task|activity)\b", premise)
-            and re.search(r"\b(?:late|delay\w*|slip\w*)\b", premise)
-            and re.search(r"\b\d+ (?:shifts?|hours?|days?)\b", premise)
-            and re.search(r"\b(?:return\w*|back (?:in|on|to)|service|restart\w*|ready|readiness|"
-                          r"online|turnover|turn(?:ed|ing)? over|handback|hand(?:ed|ing)? (?:back|over)|"
-                          r"sign[ -]?off|releas\w*|acceptance|reinstat\w*)\b", premise)):
+    # A late activity could have started on time. Ask for the premise before
+    # considering whether a phrase like "before handback" requests progress.
+    if re.search(r"\bact-5a-\d+\b", text) and re.search(
+            r"\b(?:is|was|runs?) (?:\d+ (?:shifts?|days?|hours?) late|late (?:by )?\d+ (?:shifts?|days?|hours?))\b", text):
         return True
     return (re.search(r"\b(?:finish(?:es|ed|ing)?|end(?:s|ed|ing)?|complet(?:e[ds]?|ing|ion)|duration|"
                       r"done|clos(?:es?|ed|ing) out|wrap(?:s|ping|ped)? up|tak(?:es?|ing) longer)\b", text)
             and re.search(r"\b(?:late[rs]?|behind|slip\w*|delay\w*|move\w*|push\w*|extended|extra|more|longer)\b", text)
             and re.search(r"\b(?:if|suppose|assume|act-5a-\d+|\d+ (?:shifts?|days?|hours?) (?:late|later|longer)|"
                           r"\d+ (?:extra|more|additional) (?:shifts?|days?|hours?))\b", text))
+
+
+def _start_premise(text, task, previous):
+    """Only a delay to the activity itself or its start can move the network."""
+    if previous.get("delay_hours") and _DELAY_CORRECTION.fullmatch(text):
+        return True
+    # Bind the amount to the stated cause. A question about startup, signoff
+    # or another consequence cannot supply the start date of the activity.
+    premise = re.split(r"\b(?:if|suppose|assume|assuming)\b", text, maxsplit=1)[-1]
+    premise = re.split(r",?\s+(?:what|which|would|will|how|does)\b", premise, maxsplit=1)[0]
+    premise = premise.strip(" ,.!?")
+    key = task["activity_id"].lower()
+    if key not in premise:
+        # delayed_task already resolved exactly one activity from the issued
+        # name or the earlier question. Verify the words of the premise too.
+        names = set(re.findall(r"[\w-]+", task["name"].lower()))
+
+        def resolve_name(match):
+            words = match[0].split()
+            return key if set(words) <= names else match[0]
+
+        premise = re.sub(r"(?<=the )[\w-]+(?: [\w-]+)*?(?= (?:is|starts?|slips?|by)\b)", resolve_name, premise)
+    subject = rf"(?:(?:the |that |same )?(?:(?:activity|task) )?{key}|it|that (?:activity|task|job))"
+    target = rf"(?:{subject}|(?:the )?start of {subject}|{subject}(?:['’]s)? start|its start)"
+    amount = r"\d+ (?:days?|hours?|shifts?)"
+    moved = rf"(?:slips?|(?:is |was )?(?:delayed|postponed|pushed back))(?: by| for)? {amount}"
+    start = rf"starts? (?:{amount} (?:late|later)|(?:late|later)(?: by)? {amount})"
+    command = rf"(?:we )?(?:delay|postpone|push back) {target}(?: by| for)? {amount}"
+    return bool(re.fullmatch(rf"(?:{target} {moved}|{subject} {start}|{command})", premise))
 
 
 def delay(e: Evidence, out: Result, previous, tag=None):
@@ -398,6 +423,9 @@ def delay(e: Evidence, out: Result, previous, tag=None):
             raise EvidenceUnavailable("Name a schedule activity or specify that the entire outage moves.")
         network.exposure(out, schedule, hours, "the change")
         return
+    task = next(t for t in schedule["activities"] if t["activity_id"] == aid)
+    if not _start_premise(text, task, previous):
+        raise EvidenceUnavailable("Give a later start for the activity. A missed milestone alone cannot establish one.")
     network.delay_activity(schedule, out, aid, hours, text)
 
 

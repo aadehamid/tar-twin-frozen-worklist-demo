@@ -428,7 +428,7 @@ def test_ask_shows_isolation_and_cleared_shortages(site):
 
 
 def test_activity_names_and_follow_ups_cannot_silently_change_the_target(site):
-    reactor = ask(site, "What slips if the catalyst dump is two shifts late?")
+    reactor = ask(site, "What slips if the catalyst dump starts two shifts late?")
     assert "ACT-5A-100" in said(reactor) and "1,979,059.40" in said(reactor)
     explain = ask(site, "What are its dependencies?", turn=reactor["turn"])
     assert "ACT-5A-110" in said(explain) and "Direct dependencies" in said(explain)
