@@ -1779,6 +1779,14 @@ _COUNT_SUBJECT = re.compile(
 _OMITTED_SUBJECT = re.compile(r"how many (?=(?:are|have|need|require|do)\b)")
 
 
+def _unnamed_measure(part):
+    """Direct cost identifies a work field. It does not name a new set of jobs."""
+    if not _VALUE.search(part):
+        return False
+    subject = re.sub(r"\bdirect costs?\b", "cost", part)
+    return not any(re.search(rf"\b(?:{pattern})\b", subject) for pattern in _TABLES.values())
+
+
 def _count_scope(part, counted):
     """Carry the nearest named population, including a trailing location.
 
@@ -1841,9 +1849,19 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
     # start from the displayed jobs. In "show jobs ... and how many
     # of those ...", only the second refers back, to the first clause.
     prior = _follow_up(shared + parts[0])[0]
+    later_reference = any(_REFERRED_ROWS.search(p) for p in parts[1:])
+    repeated = prior and later_reference
+    implicit_count = (last.plan and last.plan.subject.source == "work"
+                      and any(_OMITTED_SUBJECT.match(p) for p in parts[1:]))
+    if not shared and not prior and (later_reference or implicit_count) and _unnamed_measure(parts[0]):
+        # Resolve the single reference before planning either measure,
+        # so the order of the questions cannot change the selected jobs.
+        if not last.plan or last.plan.subject.source != "work":
+            raise AmbiguousSelection
+        parts[0] = "of those, " + parts[0]
+        prior = True
     if prior and (not last.plan or len(last.plan.reads) != 1):
         raise InvalidRead
-    repeated = prior and any(_REFERRED_ROWS.search(p) for p in parts[1:])
     # Bind each count when we reach it. A later named group must
     # never change what an earlier question was counting.
     combined = []
@@ -1940,6 +1958,8 @@ def propose_local(q, last: Context, tag: str | None):
     comparison = len(_EXTREME.findall(text)) > 1
     if _EXTREME.search(text) or (_REFERRED_ROWS.search(text) and re.search(r"\btotal\b", text)):
         commands += r"|which|what"
+    elif _REFERRED_ROWS.search(text) and _VALUE.search(text):
+        commands += r"|what"
     parts = re.split(rf",?\s+(?:and|then)\s+(?=(?:{commands})\b)", text)
     if len(parts) > 1:
         return _combine_clauses(q, last, tag, parts, commands, comparison)

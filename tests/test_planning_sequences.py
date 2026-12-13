@@ -260,3 +260,56 @@ def test_the_resolved_selection_blocks_an_implicit_reference_before_ai(online, p
     answer = ask(client, prompt, turn=first["turn"], use_live_ai=True, **PACK)
     withheld(answer)
     assert "first" in answer["limit"] and not calls
+
+
+@pytest.mark.parametrize("intro", ["Show high risk jobs", "Show the top 3 jobs by cost"])
+@pytest.mark.parametrize("total,measure", [
+    ("What is the total cost", "estimate_cost_usd"),
+    ("What is the total direct cost", "estimate_cost_usd"),
+    ("Show the total estimated cost", "estimate_cost_usd"),
+    ("What are the total hours", "estimate_hours"),
+    ("What is the average direct cost", "estimate_cost_usd"),
+    ("What is the direct cost", "estimate_cost_usd"),
+    ("What are the hours", "estimate_hours"),
+])
+@pytest.mark.parametrize("separator", [" and ", "; please ", "? "])
+def test_a_later_reference_gives_the_opening_measure_its_subject(question, site, intro, total, measure, separator):
+    previous = question(intro)
+    rows = jobs(site)
+    chosen = ([r for r in rows if r["rbi_tier"] == "High"] if "risk" in intro else
+              sorted(rows, key=lambda r: (-r["estimate_cost_usd"], r["request_id"]))[:3])
+    prompt = total + separator + "how many of those are mandatory?"
+    amount, count = question(prompt, previous)["tables"]
+    assert set(amount["records"]) == {r["request_id"] for r in chosen}
+    assert set(count["records"]) == {r["request_id"] for r in chosen if r["mandatory"]}
+    if "average" not in total:
+        prefix = "$" if measure == "estimate_cost_usd" else ""
+        assert amount["rows"][0][-1] == prefix + f"{sum(r[measure] for r in chosen):,}"
+    else:
+        average = sum(r[measure] for r in chosen) / len(chosen)
+        assert float(amount["rows"][0][-1].strip("$").replace(",", "")) == pytest.approx(average, abs=0.01)
+    reverse = question("How many of those are mandatory" + separator + total.lower() + "?", previous)
+    assert reverse["tables"] == [count, amount]
+
+
+@pytest.mark.parametrize("population", ["all jobs", "jobs in 510-B", "high risk jobs"])
+def test_a_named_subject_for_the_opening_measure_replaces_the_previous_rows(question, site, population):
+    previous = question("Show the top 3 jobs by cost")
+    chosen = jobs(site)
+    if population == "jobs in 510-B":
+        chosen = [r for r in chosen if r["area"] == "510-B"]
+    elif population == "high risk jobs":
+        chosen = [r for r in chosen if r["rbi_tier"] == "High"]
+    text = f"What is the total direct cost of {population} and how many of those are mandatory?"
+    amount, count = question(text, previous)["tables"]
+    assert set(amount["records"]) == {r["request_id"] for r in chosen}
+    assert set(count["records"]) == {r["request_id"] for r in chosen if r["mandatory"]}
+
+
+@pytest.mark.parametrize("first", ["Tell me the total direct cost", "What is the total direct cost"])
+@pytest.mark.parametrize("second", ["how many are mandatory?", "how many of those are mandatory?"])
+def test_the_opening_measure_cannot_infer_all_jobs_from_a_field_name(question, first, second):
+    previous = question("Show high risk jobs")
+    amount, count = question(first + " and " + second, previous)["tables"]
+    assert len(amount["records"]) == 103 and amount["rows"][0][-1] == "$18,587,160"
+    assert len(count["records"]) == 64
