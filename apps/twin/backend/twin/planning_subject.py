@@ -63,14 +63,30 @@ _QUESTION = re.compile(
     r"how much (?:budget|headroom) (?:is left|remains|is available) (?:for|with|in) @)")
 
 
-_UNNAMED = re.compile(
-    rf"(?:how much (?:of )?(?:the |our )?budget (?:is left|remains|is available)|"
-    rf"how (?:much|far) {_RELATION} are we|are we {_RELATION})[.?!]*",
-    re.I)
+_MARGIN = re.compile(
+    rf"(?:how (?:much|far) {_RELATION} are we|are we {_RELATION}|how far off budget are we|"
+    r"what does (?:it|that|this) leave in (?:the|our) budget|"
+    r"how much remains (?:in|of|from) (?:the|our) budget|"
+    r"(?:how much (?:of )?(?:(?:the|our) )?budget|how much (?:budget )?headroom) "
+    r"(?:(?:is )?(?:left|available|remaining)|remains|do we have(?: left)?)|"
+    r"(?:how much is|what is) (?:left|available|remaining) (?:in|of|from) (?:the|our) budget|"
+    r"(?:what is|show(?: me)?|give me) (?:(?:the|our) )?"
+    r"(?:(?:remaining|available|unused) )?(?:budget(?: (?:gap|headroom|balance|remaining|left))?|"
+    r"(?:gap|balance|margin) (?:to|against|of|in) (?:(?:the|our) )?budget))")
 
 
 def implicit_budget(text: str) -> bool:
-    return bool(_UNNAMED.fullmatch(text))
+    """An unqualified budget question uses one prior case or the selected plan."""
+    request = re.sub(r"^(?:(?:can|could|would) you )?(?:please )?", "", _clean(text))
+    request = re.sub(r"\bnew budget\b", "budget", request)
+    return bool(_MARGIN.fullmatch(re.sub(r"^what['’]s\b", "what is", request)))
+
+
+def unknown_margin(text: str) -> bool:
+    """Do not price an unrecognized subset using the whole panel's margin."""
+    return bool(re.search(r"\b(?:budget|money|dollars?)\b", text, re.I)
+                and re.search(r"\b(?:remaining|left|remains|balance|gap|headroom|available|unused)\b", text, re.I)
+                and not (scope_cost_case(text) or prior_price(text)))
 
 
 _REPAIRS = r"(?:which|what|how many|list|show|count) (?:of )?(?:the )?(?:open )?(?:temporary )?repairs?(?: jobs?)?"
@@ -145,6 +161,11 @@ def actual_spend(text: str) -> bool:
     if (re.search(r"\b(?:time|longest|hours?|minutes?|days?|shifts?)\b", text)
             and not re.search(r"\b(?:costs?|dollars?|money|budget|option|scenario|plan|how much)\b|\$", text)):
         return False
+    # In “What has this event cost?” cost is a verb. Present and
+    # future estimates cannot establish an incurred charge.
+    if re.search(r"\b(?:what|how much) (?:has|have|had) .+?\bcost\b", text) and not re.search(
+            r"\b(?:planned|estimated|budgeted|expected|highest|lowest|greatest|least)\b", text):
+        return True
     if re.search(r"\b(?:cash out(?:lay|flow)s?|outlays?|bills?|billed|billing|invoic(?:es?|ed|ing)|"
                  r"disburs(?:e[ds]?|ements?)|paid|payments?|incurred)\b", text):
         return True
@@ -158,6 +179,11 @@ def actual_spend(text: str) -> bool:
 def prior_price(text: str) -> bool:
     """An elliptical price question needs a single previously priced case."""
     text = _clean(text)
+    if re.fullmatch(r"what(?: is|['’]s) (?:the|our) (?:(?:new|current|revised|total|estimated) )*"
+                    r"(?:cost|cost estimate|estimate|price)(?: now)?", text):
+        return True
+    if "its" in text.split() and implicit_budget(re.sub(r"\bits\b", "the", text)):
+        return True
     if re.fullmatch(r"(?:what (?:is|was|would be) its (?:total )?(?:estimated )?(?:cost|estimate|budget headroom)|"
                     r"how much (?:of )?its budget (?:is left|remains|is available)|"
                     r"what is (?:our |the )?budget headroom|"
@@ -205,15 +231,20 @@ def past_event(text: str) -> bool:
     if re.fullmatch(r"what was (?:the )?(?:total )?(?:estimate|(?:estimated|planned) cost) (?:for|of) "
                     r"(?:this|the(?: current| selected| 2028)?) (?:turnaround|outage|event)", _clean(text)):
         return False
-    return bool(words & {"did", "was", "were"} and words & {"turnaround", "outage", "event"}
+    return bool(words & {"did", "was", "were", "has", "have", "had"} and words & {"turnaround", "outage", "event", "shutdown", "tar"}
                 and words & {"cost", "costs", "price", "spend", "spent", "budget", "estimate"})
 
 
-def unresolved_cost(text: str) -> bool:
+def unresolved_cost(text: str, *, after_scope=False) -> bool:
     """A generic selection brief cannot stand in for an unrecognized price request."""
     if scope_cost_case(text):
         return False
     words = set(re.findall(r"\w+", text.lower()))
+    # A topical summary only knows the panel price. If a request
+    # could refer to a trial or named comparison, require a priced
+    # read or a new calculation before presenting any figures.
+    if after_scope and words & {"budget", "gap", "balance", "cost", "costs", "price", "estimate", "headroom"}:
+        return True
     # A limit, named comparison or unidentified option cannot borrow
     # the cost of the open list from the value brief.
     scope = words & {"option", "options", "scenario", "scenarios", "plan", "plans", "scope"}
@@ -226,7 +257,7 @@ def unresolved_cost(text: str) -> bool:
     pointed = pointer and words & {"budget", "price", "headroom"}
     # Without a dated history read, a past event cannot take the
     # current estimate. The history reader handles the known 2025 jobs.
-    return bool((scope or named or past_event(text)) and price or pointed or prior_price(text)
+    return bool((scope or named or past_event(text)) and price or pointed or prior_price(text) or unknown_margin(text)
                 or (words & {"did", "actual", "spent", "spend"} and "2028" in words
                     and words & {"cost", "spend", "spent"}))
 

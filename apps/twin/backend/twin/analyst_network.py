@@ -151,7 +151,7 @@ SHIFT_COUNT = re.compile(r"\b(?:count|how many|number of) (?:the )?(?:(?:schedul
 SCHEDULED_ACTIVITY = re.compile(
     rf"(?:(?:when|(?:on )?(?:which|what) shifts?|how many (?:working )?shifts?) (?:does|will|is) ({ACTIVITY_SUBJECT}) "
     r"(?:scheduled(?: (?:on|for|during))?|(?:scheduled to )?"
-    r"(?:start|finish|end|begin|work(?:ing)?|run(?:ning)?)(?: (?:on|during|in))?)|"
+    r"(?:(?P<milestone>start|finish|end|begin)|work(?:ing)?|run(?:ning)?)(?: (?:on|during|in))?)|"
     rf"how many (?:working )?shifts does ({ACTIVITY_SUBJECT}) have|"
     r"(?:(?:what|which) are the|count(?: the)?|(?:what is )?(?:the )?number of|how many) "
     rf"(?:(?:working|scheduled) )?shifts (?:are )?(?:scheduled )?(?:on|for|worked by) ({ACTIVITY_SUBJECT}))[.?!]*", re.I)
@@ -281,6 +281,8 @@ def roster(e, out: Result, previous, tag):
     key = _activity(text, previous if not tag else {})
     if re.search(r"\b(?:start|finish|end|begin)(?:s|es|ing)?\b", text):
         raise EvidenceUnavailable("The roster gives working shifts. Ask when a specific task starts or finishes.")
+    if re.search(r"\b(?:what|which|how many|list|show) (?:the )?(?:working )?shifts?\b", text):
+        raise EvidenceUnavailable("Name a scheduled activity for its working shifts, or a shift number for the crew list.")
     number, requested = _shift_selector(text, allow_rotation=bool(key or tag))
     if not key and activity_argument(text):
         raise EvidenceUnavailable("Name the activity for that crew assignment.")
@@ -540,8 +542,15 @@ def timing(e, out, shift, previous, tag):
         slip = task["slip_shifts"]
         change = ("unchanged" if not slip else
                   f"{abs(slip)} shift{'s' if abs(slip) != 1 else ''} {'later' if slip > 0 else 'earlier'}")
-        count = len(shifts)
-        workload = f"{count} working shift{'s' if count != 1 else ''}. " if SHIFT_COUNT.search(text) else ""
+        workload = ""
+        if SHIFT_COUNT.search(text):
+            # The schedule has one current start and one current finish,
+            # even when work spans several disjoint shifts.
+            if boundary := dated["milestone"]:
+                kind = "start" if boundary in ("start", "begin") else "finish"
+                workload = f"1 {kind} shift. "
+            else:
+                workload = f"{len(shifts)} working shift{'s' if len(shifts) != 1 else ''}. "
         out.fact(f"{key} is scheduled to start on shift {first} and finish on shift {last}. {workload}"
                  f"Compared with baseline shift {base_end}, the finish is {change}.", ref)
         out.table("Issued activity dates",

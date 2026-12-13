@@ -56,18 +56,28 @@ def single_reference(text: str) -> bool:
 
 
 DIMENSIONS = {"kind": r"types?|class(?:es)?|kinds?", "tag": r"equipment|tags?|assets?", "cause": r"causes?"}
-_GROUP_SUBJECT = (r"(?:(?:it|them|those|that|this|these|the same|the)(?: (?:jobs?|tasks?|activities|"
-                  r"records?|rows?|results?|comparison|amounts?|totals?))? )?")
-_GROUP = re.compile(
-    rf"(?:and )?(?:(?:what|how) about )?(?:(?:group(?:ed)?|split|show|break) {_GROUP_SUBJECT}(?:down )?)?"
-    r"(?:by|per|across|each|every) (?:primary )?(?:" + "|".join(DIMENSIONS.values()) + r")"
-    r"(?: instead)?(?: please)?[?.!]*", re.I)
+_GROUP_END = re.compile(
+    r"\b(?:by|per|across|each|every) (?:primary )?(?:" + "|".join(DIMENSIONS.values()) + r")"
+    r"(?: instead)?(?: please)?[?.!]*$", re.I)
+# These words describe the operation or point to the previous result.
+# A new amount, filter, rank or unit has to go through the full reader.
+_GROUP_WORDS = frozenset("""
+    and what how about can could would you please now instead just is are do look like
+    group grouped grouping split show give me us break broken breaking down out breakdown
+    it them those that this these same the a
+    job jobs task tasks activities records rows results comparison amounts totals
+""".split())
 
 
 def regroup(text: str) -> bool:
-    """A change to grouping alone must replay the previous measures."""
-    request = re.sub(r"^(?:(?:can|could|would) you )?(?:please[ ,]+)?", "", text, flags=re.I)
-    return bool(_GROUP.fullmatch(request))
+    """A dimension alone changes neither the calculation nor its population."""
+    text = text.strip()
+    group = _GROUP_END.search(text)
+    if not group:
+        return False
+    subject = text[:group.start()].lower().replace(",", " ")
+    subject = re.sub(r"\bwhat['’]s\b", "what is", subject)
+    return set(subject.split()) <= _GROUP_WORDS
 
 
 def regroup_history(plan: Plan, dimension: str) -> Plan:
@@ -125,7 +135,7 @@ def require_selection(text: str, tag: str | None) -> None:
 
 
 _PRESENT = {"do", "does", "is", "are", "will", "would", "should", "must", "needs", "require", "required"}
-_PAST = {"did", "was", "were", "had"}
+_PAST = {"did", "was", "were", "had", "has", "have"}
 _POINTERS = {"those", "these", "that", "their", "them", "they", "it", "its"}
 
 
@@ -140,7 +150,7 @@ def unclear_event(text: str, previous: Read | None) -> bool:
         return False
     # "That turnaround" points back. "This turnaround" could be the
     # current selection or the event just discussed. Ask before pricing it.
-    if (re.search(r"\bthis (?:turnaround|outage|event)\b", text, re.I)
+    if (re.search(r"\bthis (?:turnaround|outage|event|shutdown|tar)\b", text, re.I)
             and not PRIOR_EVENT.search(text) and not CURRENT_RECORD.search(text)
             and _event_words(text) & _PAST and asks_for_amount(text.lower())):
         return True
@@ -208,14 +218,29 @@ def asks_equipment_cost(text: str) -> bool:
     return bool(re.search(r"\bequipment\b", text))
 
 
-def counts_records(text: str) -> bool:
-    """Read the unit after the count, before any cost or hours predicate."""
+def count_unit(text: str) -> str:
+    """Identify the head noun of the quantity, before reading any predicates."""
     qty = re.search(r"\b(?:how many|number of|count)\s+", text)
     if not qty:
-        return False
-    unit = re.search(r"\b(?:jobs?|tasks?|activities|rows?|records?|items?|them|those|these|overruns?|"
-                     r"hours?|hrs?|costs?|dollars?|causes?|tags?|assets?|classes|kinds?|types?)\b", text[qty.end():])
-    return bool(unit and re.fullmatch(r"jobs?|tasks?|activities|rows?|records?|items?|them|those|these|overruns?", unit[0]))
+        return ""
+    phrase = text[qty.end():]
+    # In "those hours" the demonstrative qualifies the unit. In
+    # "those with extra hours" it stands for the selected records.
+    unit = re.match(
+        r"(?:of )?(?:(?:the|those|these|their|our) )?"
+        r"(?:(?:total|actual|planned|estimated|labor|labour|craft|variance|extra|more|additional) )*"
+        r"(hours?|hrs?|dollars?)\b", phrase)
+    if unit:
+        return "cost" if unit[1].startswith("dollar") else "hours"
+    noun = re.search(r"\b(?:jobs?|tasks?|activities|rows?|records?|items?|them|those|these|overruns?|"
+                     r"hours?|hrs?|costs?|dollars?|causes?|tags?|assets?|classes|kinds?|types?)\b", phrase)
+    if noun and re.fullmatch(r"jobs?|tasks?|activities|rows?|records?|items?|them|those|these|overruns?", noun[0]):
+        return "records"
+    return ""
+
+
+def counts_records(text: str) -> bool:
+    return count_unit(text) == "records"
 
 
 def extreme(text: str, rank: bool) -> str:
@@ -318,9 +343,11 @@ def overrun_filter(text: str, measure: str) -> str:
 
 def totals(text: str, prior: Read | None) -> bool:
     """A request for labor or cost can use a noun or a verb. Counts still count rows."""
+    unit = count_unit(text)
+    if unit:
+        return unit != "records"
     return bool(
-        re.search(r"\b(?:how many|number of) (?:(?:total|actual|planned|estimated|labor|labour|craft|variance|extra|more) )*hours?\b"
-                  r"|^what (?:was|were|is|are|did)\b|^how (?:much|far)\b|^did we\b", text)
+        re.search(r"^what (?:was|were|is|are|did)\b|^how (?:much|far)\b|^did we\b", text)
         or (prior and refers_to_history(text, prior)
             and (prior.op == "sum" or prior._explicit_rank)
             and not re.search(r"\b(?:which|list|show|how many (?:of|jobs|tasks|activities|rows)|count)\b", text))

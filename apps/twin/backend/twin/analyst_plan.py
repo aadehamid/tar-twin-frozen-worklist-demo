@@ -13,7 +13,7 @@ from twin.analyst_sources import FIELDS
 from twin.planning_answers import PRIOR_EVENT, opening_lesson
 from twin.planning_subject import (
     ACTIVITY_SUBJECT, PAST_JOB, activity_argument, prior_price, scope_cost_case, scope_cut_case, scope_repair_case,
-    targeted_repairs, work_added,
+    targeted_repairs, unknown_margin, work_added,
 )
 from twin.planning_quantities import DELAY_VERB, OPERATORS, bounds
 from twin.unit5a_cpm import rotation
@@ -107,6 +107,12 @@ class Context:
             return False
         if re.search(r"^(?:(?:sorry|actually|please)[, ]+)*(?:i mean(?:t)?|(?:make|change|set) (?:it|that))\b", text):
             return True
+        # A second clause cannot supply the first clause's missing
+        # crew. Distinguish "a crew, which shifts ...?" from "which
+        # crews are on shift 26?" by reading the subject first.
+        if re.match(r"^(?:a|an|another|the|our|this|that|some) (?:[\w-]+ )*?(?:crews?|people|technicians?)\b", text
+                    ) and not _ROSTER_LABEL.fullmatch(text):
+            return True
         if re.search(r"\b(?:how many|how much|which|who|when|where|why|what (?:is|are|does|can|could)|"
                      r"count|show|list|compare|rank|summari[sz]e|explain)\b", text):
             return False
@@ -127,7 +133,7 @@ class Context:
 
 def _shift_label(subject: str) -> re.Pattern:
     shift = r"shift\s*#?\s*\d+"
-    return re.compile(rf"(?:{shift} {subject}|{subject} (?:on|for) {shift})[?.!]*")
+    return re.compile(rf"(?:the )?(?:{shift} {subject}|{subject} (?:on|for) {shift})[?.!]*")
 
 
 _ROSTER_LABEL = _shift_label(r"(?:crews?|(?:crew )?roster|crew assignments?)")
@@ -1060,7 +1066,7 @@ def propose_local(q, last: Context, tag: str | None):
         return _one("compare")
     if scope_cut_case(q.question):
         return _one("omissions")
-    if targeted_repairs(text):
+    if targeted_repairs(text) or unknown_margin(text):
         raise InvalidRead
     if _PERMIT.search(text):
         # Resolve the noun before parsing its filters. Never turn an

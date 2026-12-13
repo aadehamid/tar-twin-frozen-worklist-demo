@@ -1,0 +1,286 @@
+"""Check that the evidence answers the request, even when the panel suggests another subject."""
+import pytest
+
+from test_planning_meaning import withheld
+from test_planning_subjects import evidence
+from test_turnaround_questions import PACK, ask, online, online_app, said, site
+
+
+@pytest.mark.parametrize("text", [
+    "Is this pack ready by mechanical completion?",
+    "Is this pack ready if not all the prerequisites are met?",
+    "What if not all the materials are ready for this work pack?",
+    "Is this pack ready at the first hold point?",
+    "Will the work package be ready come Monday?",
+    "Would this pack be ready assuming a late shipment?",
+    "How soon will this pack be ready?",
+    "Can I count on this work pack being ready in time for commissioning?",
+    "Is the pack ready through the turnaround?",
+    "Is the pack ready with only some of the spares?",
+    "What is the status of all work packs?",
+    "Which packs are ready for the outage?",
+    "Show readiness for our work packages",
+    "What is the status of each work pack?",
+    "Is every work package ready?",
+    "Which pack is ready?",
+    "Are any work packs missing materials?",
+    "What is the status of both job packs?",
+    "How many work packs remain on hold?",
+    "What is the status of the pack for H-5101?",
+])
+def test_require_one_pack_and_a_current_observation(online, text):
+    client, calls, _ = online
+    for turn in ("", None):
+        for use in (False, True):
+            withheld(ask(client, text, **PACK, turn=turn, use_live_ai=use))
+    assert not calls
+
+
+@pytest.mark.parametrize("text", [
+    "Is this pack ready, or are materials holding it up?",
+    "Are materials blocking this work pack?",
+    "Is this work package blocked by the spare?",
+    "Is the work pack for E-5101B ready?",
+    "What is the status of this package?",
+    "What is the readiness of the work package?",
+    "Can you check whether this pack is ready?",
+    "What is the current status of this work pack?",
+    "What could prevent work on this package?",
+    "Is this pack blocked? If so, what is blocking it?",
+    "Is this pack ready? If not, why not?",
+    "What do we need before this pack is ready?",
+    "Is this shift's pack ready?",
+])
+def test_bound_pack_does_not_change_with_secondary_terms_or_a_model(online, text):
+    client, calls, provider = online
+    for turn in ("", None):
+        ref = ask(client, "What could block this work pack?", **PACK, turn=turn)
+        assert ref["facts"] and "IRIS" in said(ref)
+        for live in (False, True):
+            provider["topic"] = "shift"
+            result = ask(client, text, **PACK, turn=turn, use_live_ai=live)
+            assert result["topic"] == "pack"
+            assert result["facts"] == ref["facts"], said(result)[:190]
+            assert result.get("tables", []) == ref.get("tables", [])
+    assert not any(kind == "plan" for kind, _ in calls)
+
+
+@pytest.mark.parametrize("prompt", [
+    "What has the current turnaround cost?", "What has this outage cost us so far?",
+    "How much has our outage cost to date?", "How much has this turnaround cost?",
+    "What has this event cost so far?", "What have we spent on the current turnaround?",
+    "What did this outage cost us?", "How much has the 2028 turnaround cost the business?",
+    "What has the selected event cost?", "What has the current turnaround actually cost?",
+])
+def test_current_event_has_no_spending_record(online, prompt):
+    client, calls, _ = online
+    for turn in ("", None):
+        withheld(ask(client, prompt, turn=turn, use_live_ai=True))
+    assert not calls
+
+
+@pytest.mark.parametrize("question", [
+    "What has this turnaround cost?", "How much has this outage cost?",
+    "What has this event cost us so far?", "What has this turnaround cost to date?",
+])
+def test_perfect_tense_needs_the_event_after_history(online, question):
+    client, calls, _ = online
+    past = ask(client, "What was the actual cost in 2025?")
+    for use in (False, True):
+        answer = ask(client, question, turn=past["turn"], use_live_ai=use)
+        withheld(answer)
+        assert "Which event" in answer["limit"]
+    assert not calls
+
+
+@pytest.mark.parametrize("question", [
+    "What is the remaining budget?", "What is the gap to budget?",
+    "What is our budget gap?", "What is the gap to the budget?", "What is left in the budget?",
+    "How much is left in the budget?", "How much budget is remaining?",
+    "What’s the remaining budget?", "How much is left of the budget?",
+    "What is the balance of the budget?", "What is its remaining budget?",
+    "How much headroom do we have?", "What is the budget?", "Show the remaining budget",
+])
+def test_budget_question_carries_the_trial_without_requiring_an_exact_syntax(online, question):
+    client, _, _ = online
+    first = ask(client, "What changes if the budget drops to $19 million?")
+    for live in (False, True):
+        after = ask(client, question, turn=first["turn"], use_live_ai=live)
+        assert "$19,640 under" in said(after) and "$19,000,000" in said(after)
+        assert after["tables"] == first["tables"]
+        assert "$20,777,520" not in str(after["facts"])
+
+
+@pytest.mark.parametrize("prompt", [
+    "What is the remaining budget after overtime?", "What is the remaining budget for 510-A?",
+    "What is the gap to budget for the midnight option?", "How much is left in the labor budget?",
+    "How much of the money remains for permits?",
+])
+def test_trial_cannot_substitute_a_general_estimate_for_an_unpriced_part(site, prompt):
+    prior = ask(site, "What if our budget is $19 million?")
+    withheld(ask(site, prompt, turn=prior["turn"]))
+
+
+
+RANKED = "Show the top 3 2025 overruns by cost"
+COMPARED = "What was the difference between planned and actual cost in 2025?"
+
+
+@pytest.mark.parametrize("start", [RANKED, COMPARED])
+@pytest.mark.parametrize("prompt", [
+    "Show it grouped by equipment", "Show them grouped by equipment",
+    "Can you please show that broken down by equipment?",
+    "Break those results out by equipment", "Show that split by equipment",
+    "Give me the same breakdown by equipment", "Now group it by equipment",
+    "How about breaking that down by equipment?", "Please group that by equipment instead",
+    "Could you show the results by equipment?", "Group those same jobs by equipment",
+    "Show me a breakdown by equipment", "By equipment please",
+])
+def test_regroup_replays_measures_as_well_as_ranked_rows(online, prompt, start):
+    client, _, _ = online
+    prior = ask(client, start)
+    reference = ask(client, "What about by equipment?", turn=prior["turn"])
+    assert ("$293,000" if start == RANKED else "$524,200") in said(reference)
+    assert len(reference["tables"]) == (1 if start == RANKED else 3)
+    for live in (False, True):
+        actual = ask(client, prompt, turn=prior["turn"], use_live_ai=live)
+        assert evidence(actual) == evidence(reference), said(actual)[:220]
+
+
+@pytest.mark.parametrize("prompt", [
+    "How many of those hours were spent?", "How many of these hours were used?",
+    "How many of the actual hours?", "How many of their hours did they use?",
+    "How many of those labor hours did we spend?", "How many of those hrs were used?",
+    "How many actual labor hours did those jobs take?",
+    "How many hours did they actually use?", "How many of those dollars did we spend?",
+])
+def test_a_quantity_of_hours_or_dollars_is_not_a_quantity_of_jobs(online, prompt):
+    client, _, _ = online
+    before = ask(client, RANKED)
+    ref = ask(client, "What was their actual " + ("cost?" if "dollars" in prompt else "labor effort?"),
+              turn=before["turn"])
+    assert ("$876,000" if "dollars" in prompt else "2,875") in said(ref)
+    for use in (False, True):
+        current = ask(client, prompt, turn=before["turn"], use_live_ai=use)
+        assert evidence(current) == evidence(ref), said(current)[:200]
+
+
+@pytest.mark.parametrize("prompt", [
+    "How many of those jobs?", "How many of them?", "How many of those records?",
+])
+def test_the_unit_can_still_be_a_record(site, prompt):
+    prior = ask(site, RANKED)
+    assert "count 3" in said(ask(site, prompt, turn=prior["turn"]))
+
+
+def test_duration_is_distinct_from_reported_labor_hours(site):
+    prior = ask(site, RANKED)
+    withheld(ask(site, "How many hours did those jobs take?", turn=prior["turn"]))
+
+
+@pytest.mark.parametrize("action,noun,shift", [
+    ("finish on", "finish", 28), ("start on", "start", 24),
+    ("begin in", "start", 24), ("end on", "finish", 28),
+    ("finish", "finish", 28),
+])
+def test_one_start_and_finish_for_a_task_that_works_three_shifts(online, action, noun, shift):
+    client, _, _ = online
+    prior = ask(client, "When does ACT-5A-210 start?")
+    for subject, turn in (("ACT-5A-210", ""), ("the task", prior["turn"])):
+        query = f"How many shifts does {subject} {action}?"
+        for live in (False, True):
+            answer = ask(client, query, turn=turn, use_live_ai=live)
+            assert f"1 {noun} shift" in said(answer) and f"shift {shift}" in said(answer)
+            assert "3 working shifts" not in said(answer)
+            assert "24, 26, 28" in str(answer["tables"])
+    assert "3 working shifts" in said(ask(client, "How many shifts does ACT-5A-210 work?"))
+
+
+@pytest.mark.parametrize("prompt", [
+    "A crew on the scaffold setups, which shifts does it work?",
+    "A team on the scaffold setup, which shifts does it cover?",
+    "One crew on the scaffold setups, which shifts does it work?",
+    "A scaffold crew, what shifts will it work?", "A crew on setup, who are they?",
+    "An inspection crew, which shift does it work?",
+    "The scaffold crew, which shifts do they work?",
+])
+def test_indefinite_crew_plus_consequence_is_not_the_displayed_roster(online, prompt):
+    client, calls, _ = online
+    before = ask(client, "What if we lose a crew tonight?")
+    result = ask(client, prompt, turn=before["turn"], use_live_ai=True)
+    withheld(result)
+    assert "trial" in result["limit"] and not calls
+
+
+@pytest.mark.parametrize("question", [
+    "Which shifts do scaffold crews work?", "What shifts is the inspection crew assigned to?",
+    "Which shifts is a crew on?", "A crew on the scaffold setups, which shifts does it work?",
+])
+def test_crew_to_shifts_question_does_not_default_to_the_displayed_shift(site, question):
+    withheld(ask(site, question))
+
+
+@pytest.mark.parametrize("form", [
+    "What is the breakdown by equipment?", "What's that by equipment?",
+    "What do those results look like by equipment?", "What are the totals by equipment?",
+])
+def test_a_breakdown_is_still_the_same_comparison(site, form):
+    before = ask(site, COMPARED)
+    ref = ask(site, "Group them by equipment", turn=before["turn"])
+    assert len(ref["tables"]) == 3
+    assert evidence(ask(site, form, turn=before["turn"])) == evidence(ref)
+
+
+@pytest.mark.parametrize("prompt", [
+    "Can the pack be released when the inspection is complete?", "Is this pack clear to go?",
+    "Is this pack good to go after operations signs off?", "Can we issue this pack if a hold is open?",
+    "What happens to the pack if the spare is late?", "Will this work package be available at start-up?",
+])
+def test_pack_without_status_keyword_still_cannot_answer_a_forecast_or_release(online, prompt):
+    client, calls, _ = online
+    for turn in ("", None):
+        for use in (True, False):
+            withheld(ask(client, prompt, turn=turn, use_live_ai=use, **PACK))
+    assert calls == []
+
+
+@pytest.mark.parametrize("text", [
+    "What would block this pack?", "What are the main blockers to the work pack?",
+    "What is blocking this pack at the moment?", "What is holding up this pack right now?",
+    "Is this work package missing materials?", "Is the spare holding up this pack?",
+])
+def test_an_ordinary_pack_check_survives_context_or_secondary_terms(site, text):
+    for turn in ("", None):
+        answer = ask(site, text, turn=turn, **PACK)
+        assert answer["topic"] == "pack" and "IRIS" in said(answer)
+
+
+@pytest.mark.parametrize("prompt", [
+    "How far off budget are we?", "How much remains in the budget?", "Are we within the new budget?",
+    "What is the cost?", "What is the new cost estimate?", "What is our current estimate?",
+    "What is the cost now?", "What does that leave in the budget?",
+])
+def test_a_bare_price_or_balance_means_the_last_priced_case(site, prompt):
+    trial = ask(site, "What if our budget is $19 million?")
+    assert "$19,640 under" in said(trial)
+    after = ask(site, prompt, turn=trial["turn"])
+    assert evidence(after) == evidence(trial)
+    issued = ask(site, "What is the price of the mandatory-only option?")
+    assert "$15,932,660" in said(issued)
+    assert evidence(ask(site, prompt, turn=issued["turn"])) == evidence(issued)
+
+
+@pytest.mark.parametrize("price", [
+    "Are we still under the old budget?", "What is the new budget for trades?",
+    "How does this affect the forecast cost?", "What is the cost for cranes?",
+])
+def test_unknown_price_cannot_leak_the_panel_price_after_a_trial(site, price):
+    prior = ask(site, "What if our budget is $19 million?")
+    withheld(ask(site, price, turn=prior["turn"]))
+
+
+@pytest.mark.parametrize("event", ["shutdown", "TAR"])
+def test_an_actual_for_the_current_event_is_never_an_estimate(site, event):
+    earlier = ask(site, "What was the actual cost in 2025?")
+    for turn in (None, "", earlier["turn"]):
+        withheld(ask(site, f"What did this {event} cost?", turn=turn))

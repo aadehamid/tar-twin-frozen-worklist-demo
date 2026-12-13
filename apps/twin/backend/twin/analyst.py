@@ -280,7 +280,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         require_synthetic_input(q.question)
     # Resolve once for every tool, table and date guard. Keep the panel's
     # selected shift in the conversation identity.
-    q, pack_limit = simple.pack_observation(q)
+    q, pack_limit, bound_pack = simple.pack_observation(q)
     q = e.q = simple.resolve_relative_shift(q)
     scope = _scope(e, member)
     last = threads.load(q.turn, scope)
@@ -380,14 +380,15 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         try:
             # A verified handover has its own two-shift evidence. The
             # phrase "crew on nights" must not redirect it to a roster.
-            local = None if simple.handover_question(q.question) else propose_local(q, last, tag)
+            local = None if bound_pack or simple.handover_question(q.question) else propose_local(q, last, tag)
         except (InvalidRead, ValidationError):
             local = Plan(reads=[Read(source="unsupported")])
-        hint = choice = simple._local_topic(q)
+        hint = choice = "pack" if bound_pack else simple._local_topic(q)
         direct = q.question in {"Can we free a crew?", "What can Finance count?", "What changes next shift?",
                                 "What still needs review?", "Is the spare ready?", "What changed since the last turnaround?",
                                 "Brief the turnaround manager"}
-        if not local and simple.unresolved_cost(q.question):
+        if not local and simple.unresolved_cost(
+                q.question, after_scope=prior_source in {"compare", "reprice", "omissions"}):
             choice = "unknown"
             out.warn("Choose an issued option for an estimate. The current plan has no actual spending record.")
             out.follow = ["Compare the scope options", "What was the actual cost in 2025?"]
@@ -395,7 +396,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
             choice, local = "unknown", None
             out.warn("Choose one shift by number for a brief. Check whether it is a day or night shift.")
         elif live and cfg.decision_ready:
-            choice, decision = simple._choose(q, q.question, cfg, analytical=not direct)
+            choice, decision = simple._choose(q, q.question, cfg, analytical=not direct, bound_pack=bound_pack)
         # A broad classification (e.g. "scope") is not evidence for an unfamiliar question.
         # Request an explicit read instead of showing an unrelated panel summary.
         unfamiliar = not direct and hint == "unknown" and choice != "unknown"
