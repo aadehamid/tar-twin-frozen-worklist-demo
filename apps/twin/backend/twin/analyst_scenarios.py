@@ -58,7 +58,7 @@ def _later(text, previous, supplier=False):
             r"(?:(?:and|now|make it|how about|what if|what about) )?\d+ (?:days?|hours?|shifts?)(?: instead)?[.!?]*", text):
         return
     direction = r"late|later|delay\w*|slip\w*|postpone\w*|push(?:ed)? back"
-    direction += (r"|after (?:the )?(?:promise|promised date)" if supplier else r"|extra|additional|longer")
+    direction += (r"|after (?:the )?(?:promise|promised date|need date)" if supplier else r"|extra|additional|longer")
     if not re.search(rf"\b(?:{direction})\b", text):
         raise EvidenceUnavailable("Specify one later start, supplier delay or extension of the whole outage.")
 
@@ -206,6 +206,45 @@ def _loss_rotation(text):
     return next((part for part in request.groups() if part), "both")
 
 
+def _capacity_basis(text, previous, size, shifts, trade):
+    """Bind each amount to people per crew, total people, or total crew shifts."""
+    message = "Give people per crew and shifts per crew, or mark one amount as a total across the crews."
+    people = r"\d+\s*(?:people|persons?|workers?|members?|scaffolders?)"
+    shared = r"(?:(?:in )?total(?: across (?:both |all )?crews)?|across (?:both |all )?crews|between them|combined)"
+    personal = r"(?:per crew|each)"
+    # A bare correction keeps the basis of the amount it replaces.
+    basis = previous.get("basis", "per crew")
+    if re.fullmatch(r"(?:(?:what|how) about |make it )?\d+ shifts?(?: instead)?[.!?]*", text):
+        return basis
+    if size:
+        if re.search(rf"\b(?:{people} {shared}|(?:a )?(?:total of|combined) {people})\b", text):
+            people_basis = "total people"
+        elif re.search(rf"\b(?:crews? of \d+|crew size \d+|each with \d+|{people} {personal})\b", text):
+            people_basis = "per crew"
+        else:
+            raise EvidenceUnavailable(message)
+    else:
+        people_basis = "total people" if basis == "total people" else "per crew"
+    total_shifts = (bool(re.search(rf"\b(?:\d+ shifts? {shared}|(?:total of|combined) \d+ shifts?)\b", text))
+                    if shifts else basis == "total shifts")
+    if total_shifts and people_basis == "total people":
+        raise EvidenceUnavailable(message)
+    # Consume the full quantity expressions. A stray "shared", "each",
+    # second rotation or other qualifier cannot silently change the units.
+    rest = re.sub(rf"\b(?:{people}|\d+ shifts?) (?:{shared}|{personal})\b", " ", text)
+    rest = re.sub(rf"\b(?:total of|combined) (?:{people}|\d+ shifts?)\b", " ", rest)
+    if trade:
+        rest = re.sub(rf"\b(?:{TRADE[trade]})\b", " ", rest)
+    words = set("""what if happens when will would happen suppose assume we i are is the a an
+        lose lost losing remove fewer cut without short add gain extra additional hire bring in more adding
+        crew crews of each with for over shifts shift people persons person members workers size
+        make it about how instead change to now and""".split())
+    rest = re.sub(r"\beach with\b", "with", rest)
+    if "each" in rest or set(re.findall(r"[a-z_]+", rest)) - words:
+        raise EvidenceUnavailable(message)
+    return "total shifts" if total_shifts else people_basis
+
+
 def staffing(e: Evidence, out: Result, previous, tag):
     text = normalized(e.q.question)
     supplied = [k for k, v in TRADE.items() if re.search(rf"\b(?:{v})\b", text)]
@@ -217,7 +256,8 @@ def staffing(e: Evidence, out: Result, previous, tag):
     if not size:
         size = _quantity(text, r"(?:crews? of|crew size|each with) ([\d.]+)\b", 200)
     shifts = _quantity(text, r"([\d.]+)\s+shifts?\b", 56)
-    _one_change(text, crews, size, shifts)
+    basis = _capacity_basis(text, previous, size, shifts, trade) if size or shifts else previous.get("basis", "per crew")
+    _one_change(text.replace("between them", ""), crews, size, shifts)
     crews = crews or previous.get("crews")
     size = size or previous.get("size")
     shifts = shifts or previous.get("shifts")
@@ -234,7 +274,7 @@ def staffing(e: Evidence, out: Result, previous, tag):
         if "add" not in previous:
             raise EvidenceUnavailable("Specify whether the change adds crews or reduces the number available.")
         add = previous["add"]
-    assumptions = {"crews": crews, "size": size, "shifts": shifts, "trade": trade, "add": add}
+    assumptions = {"crews": crews, "size": size, "shifts": shifts, "trade": trade, "add": add, "basis": basis}
     if not add and not shifts and not size:
         # Only a validated rotation can survive a partial question, whether
         # the user supplies the trade or the crew count on the next turn.
@@ -258,14 +298,20 @@ def staffing(e: Evidence, out: Result, previous, tag):
     schedule = e.schedule
     if not rec or not schedule["shift_hours"] or not schedule["schedule_available"]:
         raise EvidenceUnavailable("The selected trade needs issued capacity and shift length.")
-    hours = crews * size * shifts * schedule["shift_hours"]
+    if basis == "total people":
+        expression = f"{size} people across {crews} crews × {shifts} shifts"
+    elif basis == "total shifts":
+        expression = f"{size} people per crew × {shifts} crew shifts across {crews} crews"
+    else:
+        expression = f"{crews} crews × {size} people per crew × {shifts} shifts"
+    hours = (crews if basis == "per crew" else 1) * size * shifts * schedule["shift_hours"]
     capacity = rec["capacity"] + (hours if add else -hours)
     if capacity < 0:
         raise EvidenceUnavailable("The assumed loss exceeds all available hours for this trade. Check crew size and shifts.")
     gap = max(0, rec["hours"] - capacity)
     source = f"{_scope_source(e)} · {schedule['baseline_id']}"
     out.fact(f"{OPTIONS[e.q.scenario]} · {trade.replace('_', ' ')}. The gap changes from {rec['excess_hours']:,} "
-             f"to {gap:,} hours. {'Adding' if add else 'Losing'} {crews} × {size} people × {shifts} shifts × "
+             f"to {gap:,} hours. {'Adding' if add else 'Losing'} {expression} × "
              f"{schedule['shift_hours']} h changes capacity by {hours:,} h.", source)
     out.table("Staffing test", ["Event hours", "Plan", "Trial"], [
         ["Required", f"{rec['hours']:,}", f"{rec['hours']:,}"],
@@ -314,10 +360,38 @@ def delay(e: Evidence, out: Result, previous, tag=None):
     network.delay_activity(schedule, out, aid, hours, text)
 
 
+def _supply_basis(text, item, tag, previous):
+    """Resolve both the required part and the dated milestone before applying the offset."""
+    if previous and re.fullmatch(
+            r"(?:(?:and|now|make it|how about|what if|what about) )?\d+ days?(?: instead)?[.!?]*", text):
+        return previous["basis"]
+    anchor = re.compile(
+        r"\b(?:after|relative to|from|against|past|beyond) (?:the )?"
+        r"(?P<when>(?:step )?need date|promised date|(?:supplier )?promise)\b")
+    matches = list(anchor.finditer(text))
+    if len(matches) > 1:
+        raise EvidenceUnavailable("Use one reference date, either the supplier promise or the step need date.")
+    basis = "need" if matches and "need date" in matches[0]["when"] else "promise"
+    rest = anchor.sub(" ", text)
+    # A name may omit leading qualifiers such as the grade, but the
+    # supplied words must identify this issued item, in order.
+    description = item["name"].lower().removeprefix(tag.lower() + " ").split()
+    names = [" ".join(description[i:]) for i in range(len(description))]
+    names.extend([tag.lower(), item["po_number"].lower(), item["item_code"].lower()])
+    rest = re.sub(r"\b(?:" + "|".join(map(re.escape, names)) + r")\b", " ", rest)
+    rest = re.sub(r"\b\d+\s*days?\b", " ", rest)
+    neutral = set("""what if happens suppose when would happen how about the is was does will our
+        this selected required item spare part delivery material supplier purchase order for of on
+        shipment arrives arrive arrived arriving slips slip slipped late later delayed delay by it""".split())
+    if set(re.findall(r"[\w-]+", rest)) - neutral:
+        raise EvidenceUnavailable("Use the required item from this pack. Measure its delay from the supplier promise "
+                                  "or the step need date.")
+    return basis
+
+
 def supplier(e: Evidence, out: Result, previous):
     text = normalized(e.q.question)
     days = _quantity(text, r"([\d.]+)\s*days?\b", 365)
-    _one_change(text, days)
     if not days:
         raise EvidenceUnavailable("Give a delay in whole days against the supplier promise.")
     _later(text, previous.get("tag"), supplier=True)
@@ -329,22 +403,27 @@ def supplier(e: Evidence, out: Result, previous):
     orders = set(re.findall(r"\bPO-REF-A-\d+-\d+\b", text.upper()))
     if orders and orders != {r["po_number"]}:
         raise EvidenceUnavailable("No dated step requirement is available for that purchase order.")
-    if (order["equipment_tag"] != previous.get("tag", e.q.tag)
-            and order["equipment_tag"] not in text.upper() and r["po_number"] not in text.upper()):
+    tag = order["equipment_tag"]
+    if (tag != previous.get("tag", e.q.tag) and tag not in text.upper()
+            and r["po_number"] not in text.upper() and r["item_code"] not in text.upper()):
         raise EvidenceUnavailable("Name the purchase order or select the equipment with the issued step requirement.")
+    basis = _supply_basis(text, r, tag, previous)
+    _one_change(text.replace(r["name"].lower().removeprefix(tag.lower() + " "), "")
+                    .replace(r["item_code"].lower(), ""), days)
     promised, need = _parse_aware_utc(r["promise_at_utc"]), _parse_aware_utc(r["need_at_utc"])
     if not promised or not need:
         raise EvidenceUnavailable("The promise and need timestamps must both be available.")
-    out.assumptions = {"tag": order["equipment_tag"]}
-    arrival = promised + timedelta(days=days)
+    out.assumptions = {"tag": tag, "basis": basis}
+    label = "step need date" if basis == "need" else "supplier promise"
+    arrival = (need if basis == "need" else promised) + timedelta(days=days)
     slack = (need - arrival).total_seconds() / 3600
     original = (need - promised).total_seconds() / 3600
     source = f"{kit['record_id']} · {r['po_number']} · {r['step_id']}"
     out.fact(f"{order['equipment_tag']} · {r['name']}. The promise has {original:g} h before the need date. "
-             f"With {days} days of delay the trial arrival is {abs(slack):g} h {'late' if slack < 0 else 'ahead of need'}.",
+             f"At {days} days after the {label}, the trial arrival is {abs(slack):g} h {'late' if slack < 0 else 'ahead of need'}.",
              source)
     out.table("Supply timing", ["Milestone", "UTC"], [
         ["Promise", promised.strftime("%b %d, %H:%M")], ["Trial arrival", arrival.strftime("%b %d, %H:%M")],
         ["Step needs it", need.strftime("%b %d, %H:%M")]], source,
-        "Trial arrival equals the issued promise plus the assumed delay.")
+        f"Trial arrival equals the {label} plus the assumed delay.")
     out.warn("Materials must confirm physical receipt and staging. A late step does not prove a later restart.")

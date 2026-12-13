@@ -35,7 +35,18 @@ DEFAULTS = {
     "shift": "Can we use the bay this shift?",
     "pack": "What could block this work pack?",
 }
-_HANDOVER = r"handover|hand over|(?:next|following) (?:shift|crew|team)"
+_NEXT = r"(?:next|following|upcoming|coming)"
+_HANDOVER = rf"handover|hand over|{_NEXT} (?:shift|crew|team)"
+
+
+def handover_question(text: str) -> bool:
+    """A handover compares the displayed shift with its immediate successor."""
+    return bool(re.search(r"\b(?:handover|hand over)\b", text, re.I)
+                or re.search(rf"\b{_NEXT} (?:shift|crew|team)\b", text, re.I)
+                and re.search(r"\b(?:changes?|inherits?)\b", text, re.I))
+
+
+
 _TERMS = (
     ("brief", r"brief(?:ing)?|executive summary|manager summary|overall status"),
     ("handover", _HANDOVER),
@@ -97,7 +108,7 @@ _OTHER_DATE = re.compile(
     r"|(?<![\w-])(?:\d{4}[-/]\d{1,2}|\d{1,2}[-/]\d{4})\b"
     rf"|\b(?:AS OF|IN|ON|BY|SINCE|BEFORE|AFTER|DURING|OF|THROUGH|UNTIL|FOR|AT|EARLY|LATE|MID)"
     rf"(?: THE)?(?: (?:START|END|MIDDLE|BEGINNING) OF)?[ -]{_MONTH}\b"
-    rf"|\b(?!MAY\b){_MONTH}\b"
+    rf"|\b{_MONTH}\b"
     r"|(?<![\w./-])\d{1,2}/\d{1,2}(?![\w./-])"
     r"|\b(?:AT|ON|BEFORE|AFTER|BY) (?:THE )?(?:SCOPE )?FREEZE\b"
     r"|\b(?:HOURS?|DAYS?|WEEKS?|MONTHS?|YEARS?) (?:BEFORE|AFTER|PRIOR TO|AHEAD OF|FROM NOW)\b"
@@ -122,6 +133,8 @@ def outside_date(text: str, month: str, at: str) -> bool:
     # Remove only the matching day. Reject a second date, a partial named date
     # or an ambiguous numeric spelling before either answer path calls a model.
     rest = re.sub(rf"\b{re.escape(at[:10])}\b", "", text)
+    # Treat May as a month unless it introduces a modal question.
+    rest = re.sub(r"^(?:PLEASE )?MAY (?=I |WE |YOU )", "", rest)
     # A growth interval ending at the current cutoff and a simulated delivery
     # offset do not select another issue. Keep any other date in the question.
     if re.search(r"\bSCOPE (?:GROWTH|CREEP)\b", rest):
@@ -130,13 +143,32 @@ def outside_date(text: str, month: str, at: str) -> bool:
     if (re.search(r"\b(?:BUNDLE|DELIVER\w*|SPARE|SUPPLIER|PO-|PURCHASE|MATERIAL)", rest)
             and re.search(r"\bARRIV\w*\b", rest)):
         # The supplier tool parses and validates the quantity, including words.
-        rest = re.sub(r"\bDAYS? AFTER (?:THE )?(?:PROMISE|PROMISED DATE)\b", "", rest)
+        rest = re.sub(r"\bDAYS? AFTER (?:THE )?(?:PROMISE|PROMISED DATE|NEED DATE)\b", "", rest)
     return bool(_OTHER_DATE.search(SHIFT_SERIES.sub("", rest)))
+
+
+def unsupported_handover(q: PlanningQuestion, at: str) -> bool:
+    """A whole-unit handover cannot answer a subset or a different time window."""
+    if not handover_question(q.question):
+        return False
+    text = re.sub(rf"\bas (?:of|at) (?:{q.as_of_month}|{at[:10]})\b", "", q.question, flags=re.I)
+    text = re.sub(rf",\s*shift\s*#?\s*{q.shift + 1}\b", "", text, flags=re.I)
+    return not re.fullmatch(
+        rf"(?:please )?(?:what (?:will )?changes? (?:(?:in|on|for|during|at) )?(?:the )?{_NEXT} shift"
+        rf"|what (?:does|will) (?:the )?{_NEXT} (?:crew|team|shift) inherit"
+        rf"|(?:(?:show|give)(?: me)? )?(?:the )?(?:shift )?handover(?: (?:brief|summary))?)",
+        " ".join(text.strip(" .?!").split()), re.I)
 
 
 def unclear_shift(text: str) -> bool:
     """Only a single shift N can override the displayed shift. Reject ambiguous references before routing."""
     if re.search(r"\bshift\s*[<>≤≥]", text, re.I):
+        return True
+    if (re.search(r"\b(?:changes?|inherits?|handover|hand over)\b", text, re.I)
+            and re.search(r"\b(?:last|prior|previous) (?:shift|team|crew)\b", text, re.I)):
+        return True
+    if re.search(r"\b(?:\d+(?:st|nd|rd|th)|first|second|third|(?:four|fif|six|seven|eigh|nin|ten)th|"
+                 r"eleventh|twelfth|\w+teenth|twentieth|last|next|previous|following) (?:working )?day\b", text, re.I):
         return True
     for point in _SHIFT_POINT.finditer(text):
         left, right = text[:point.start()].strip(), text[point.end():].strip()
@@ -161,7 +193,7 @@ def unclear_shift(text: str) -> bool:
 
 def resolve_relative_shift(q: PlanningQuestion) -> PlanningQuestion:
     """A handover compares two shifts. Other relative requests target just one."""
-    if re.search(r"\b(?:changes?|handover|hand over|inherits?)\b", q.question, re.I):
+    if handover_question(q.question):
         return q
     offsets = {"next": 1, "following": 1, "upcoming": 1, "coming": 1,
                "previous": -1, "prior": -1, "current": 0}
@@ -173,12 +205,10 @@ def resolve_relative_shift(q: PlanningQuestion) -> PlanningQuestion:
 def _outside_selection(q: PlanningQuestion, at: str, references: set[str], equipment: set[str]) -> bool:
     text = q.question.upper()
     shifts = re.findall(r"\bSHIFT\s*#?\s*(\d+)\b", text)
-    allowed = {q.shift}
-    if q.shift < 56 and re.search(rf"\b(?:{_HANDOVER})\b", text, re.IGNORECASE):
-        allowed.add(q.shift + 1)
+    allowed = {q.shift + 1} if handover_question(text) else {q.shift}
     scenarios = {"REFILL": "refill", "MANDATORY ONLY": "mandatory", "LEAVE SPACE OPEN": "hold",
                  "KEEP REVIEW ITEMS": "protect"}
-    return (outside_date(text, q.as_of_month, at) or unclear_shift(text)
+    return (outside_date(text, q.as_of_month, at) or unclear_shift(text) or unsupported_handover(q, at)
             or resolve_relative_shift(q) != q
             or any(re.search(rf"\b{name}\b", text) and q.scenario != scenario for name, scenario in scenarios.items())
             or bool(references & equipment) or any(key.startswith("WR-") for key in references)
@@ -224,6 +254,8 @@ def _choose(q: PlanningQuestion, question: str, cfg: AiClientConfig, *, analytic
     if not choice:
         evict_decider_cache(cfg, payload)
         return _local_topic(q), "fallback"
+    if handover_question(question) and choice["choice"] != "handover":
+        return "handover", "fallback"
     return choice["choice"], "cached" if ms == 0 else "live"
 
 
@@ -269,7 +301,8 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
     # A brief cannot answer a filtered count or a trial. Keep the legacy
     # route from substituting a topical summary for a different request.
     if (_outside_selection(q, at, references, equipment) or re.search(
-            r"\b(?:how many|count(?=\s+\w)|what if we (?!refill)|(?:trade|craft)s?\b.*\b(?:capacity|headroom)|"
+            r"\b(?:how many|count(?=\s+\w)|what if (?!we refill)|(?:trade|craft)s?\b.*\b(?:capacity|headroom)|"
+            r"capacity (?:is |are )?(?:unused|to spare|left|remaining|available)|(?:work|works|working) (?:days|nights)|"
             r"(?:under|below|over|above|within|spare|unused|at) (?:the )?capacity|(?:capacity|headroom)\b.*\b(?:trades?|crafts?)|"
             r"shortfalls?|gap hours?|actual (?:start|finish)|activit(?:y|ies)|tasks?|act-5a-\d+)\b", question, re.I)):
         topic = "unknown"

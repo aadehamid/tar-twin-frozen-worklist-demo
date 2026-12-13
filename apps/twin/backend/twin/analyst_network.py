@@ -104,7 +104,7 @@ def _link_subjects(text, key, tag):
     split = direction.end() + anchor.start() if anchor else text.find(key.lower())
     if split < direction.start():
         split = len(text)
-    parts = re.split(r"\b(?:(?:that|which) )?(?:are|have|work)\b", text[split:], maxsplit=1)
+    parts = re.split(r"\b(?:(?:that|which) )?(?:are|have|work|working)\b", text[split:], maxsplit=1)
     subject = parts[0]
     neighbors = " ".join([text[:split], *parts[1:]])
     if tag and tag.lower() in neighbors:
@@ -222,6 +222,8 @@ def roster(e, out: Result, previous, tag):
     network, ref = _issue(schedule)
     text = e.q.question.lower()
     key = _activity(text, previous if not tag else {})
+    if re.search(r"\b(?:start|finish|end|begin)(?:s|es|ing)?\b", text):
+        raise EvidenceUnavailable("The roster gives working shifts. Ask when a specific task starts or finishes.")
     number, requested = _shift_selector(text, allow_rotation=bool(key or tag))
     if number is None and ("this shift" in text or not key and not tag):
         number = e.q.shift

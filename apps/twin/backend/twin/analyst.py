@@ -13,7 +13,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from twin import analyst_briefs as briefs, analyst_network as network, analyst_scenarios as trials, planning_answers as simple
-from twin.analyst_plan import Context, INSTRUCTIONS, INSTRUMENT, TOOLS, propose_local, validate_plan
+from twin.analyst_plan import Context, INSTRUCTIONS, INSTRUMENT, SELECTED_TAG, TOOLS, propose_local, validate_plan
 from twin.analyst_query import InvalidRead, Plan, Read, Result, matching_rows, query
 from twin.analyst_sources import Evidence, FIELDS
 from twin.observable import EvidenceUnavailable
@@ -78,7 +78,7 @@ def _plan(q, last, local, choice, cfg, tag):
         "candidate": {"reads": [dict(source=r.source) if r.source in TOOLS else r.model_dump()
                                  for r in local.reads]} if local else None,
     }
-    if re.search(r"\b(this|current|selected) (equipment|asset|tag|exchanger|unit tag|vessel)\b", q.question.lower()):
+    if SELECTED_TAG.search(q.question.lower()):
         request["selected_tag"] = q.tag
     if "this shift" in q.question.lower():
         request["selected_shift"] = q.shift
@@ -261,7 +261,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     refs = simple._references(q.question)
     selected = sorted(refs & tags)
     tag = selected[0] if selected else None
-    if not tag and re.search(r"\b(this|current|selected) (equipment|asset|unit tag|exchanger|vessel|tag)\b", q.question.lower()):
+    if not tag and SELECTED_TAG.search(q.question.lower()):
         tag = q.tag
     match = re.search(r"\bshift\s*#?\s*(\d+)", q.question.lower())
     shift = int(match[1]) if match else q.shift
@@ -276,6 +276,9 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         out.warn("Choose one equipment tag or request for a lookup. Name several requests only for a scope trial.")
     elif _blocked(q, at, tags) or missing_job or not areas <= {r["area"] for r in e.equipment}:
         out.warn("Ask a read-only question about one issued Unit 5A record at the selected date. No change was made.")
+    elif simple.unsupported_handover(q, at):
+        out.warn("The handover compares the whole unit with the next shift. Ask about one numbered shift for a subset.")
+        out.follow = ["What changes next shift?"]
     elif simple.unclear_shift(q.question):
         out.warn("Choose one shift using its number, for example shift 24.")
     elif len(areas) > 1:

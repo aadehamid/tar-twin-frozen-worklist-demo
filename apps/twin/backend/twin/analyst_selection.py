@@ -91,7 +91,7 @@ _PLAN_WORDS = frozenset("""
     mean avg sum estimated effort hour hours h hrs labor labour most fewest largest least
     smallest first top bottom biggest lowest highest rank group split break down more less
     than under over above below exceed exceeding across selected current listed float zero
-    late behind slipped slipping finish start path also
+    late behind slipped slipping during assigned due finish finishes finishing start starts starting begin begins beginning end ends ending path also
 """.split())
 
 
@@ -119,8 +119,10 @@ def planned_activity(text, tag, *, link=False):
 
 
 def schedule_rotation(text):
-    requested = set(re.findall(r"\b(day|night)[ -]shifts?\b", text))
-    requested.update(re.findall(r"\b(?:at|on|during) (?:the )?(day|night)s?\b(?!\s*#?\s*\d)", text))
+    # Day N is a calendar filter. A duration such as "two days" does
+    # not select a rotation. Keep every other day or night qualifier.
+    rest = re.sub(r"\b(?:day\s*#?\s*\d+|\d+\s+days?)\b", " ", text.lower())
+    requested = set(re.findall(r"\b(day|night)s?\b", rest))
     if len(requested) > 1:
         raise InvalidRead
     return next(iter(requested), None)

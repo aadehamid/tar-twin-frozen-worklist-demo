@@ -47,6 +47,9 @@ class Read(BaseModel):
     # "Of the top jobs, which use a scaffold?" ranks before the link.
     # "Top scaffold users" ranks after it. Preserve that order on replay.
     _link_after: int = PrivateAttr(0)
+    # The second table may show evidence for the first. Preserve the
+    # question's subject independently of the order the join executes.
+    _supports_previous: bool = PrivateAttr(False)
 
     def follow(self, prior: Read):
         self._within = prior._within
@@ -62,6 +65,12 @@ class Read(BaseModel):
 class Plan(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     reads: list[Read] = Field(min_length=1, max_length=5)
+
+    @property
+    def subject(self) -> Read:
+        if len(self.reads) > 1 and self.reads[-1]._supports_previous:
+            return self.reads[-2]
+        return self.reads[-1]
 
 
 @dataclass
@@ -295,6 +304,8 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
             shifts = sorted(row["shift"] for row in selected if row["people"] == peak)
             label = "shift" if len(shifts) == 1 else "shifts"
             first = f"{show(peak)} people planned on {label} {show(shifts)}"
+        if count == 1 and read.source == "activities":
+            noun = "scheduled activity"
         answer = f"{count:,} {noun} matched. {first}."
     else:
         metric = {"sum": "Total", "avg": "Average", "max": "Maximum", "min": "Minimum", "count": "Count"}[read.op]

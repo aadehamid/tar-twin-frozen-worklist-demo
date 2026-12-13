@@ -417,3 +417,132 @@ def test_shift_boundary_and_area_can_use_the_same_preposition(site):
         rows = ask(site, wording)["tables"][0]["rows"]
         assert [r[:2] for r in rows] == [["ACT-5A-010", "ACT-5A-020"]]
     withheld(ask(site, "Which successors of ACT-5A-010 are scheduled from shift 6?"))
+
+
+@pytest.mark.parametrize("when", ["throughout May", "on the 20th day", "on the twentieth day", "in mid May"])
+def test_handover_cannot_ignore_a_second_date(online, when):
+    client, calls, _ = online
+    for turn in ("", None):
+        withheld(ask(client, f"What changes next shift {when}?", shift=25, turn=turn, use_live_ai=True))
+    assert not calls
+
+
+def test_upcoming_comparison_targets_the_next_team_on_both_routes(site):
+    for turn in ("", None):
+        for word in ("upcoming", "coming", "following", "next"):
+            result = ask(site, f"What changes on the {word} shift?", shift=25, turn=turn)
+            assert result["topic"] == "handover" and "on shift 26" in said(result)
+        withheld(ask(site, "What changes on the previous shift?", shift=25, turn=turn))
+
+
+def test_day_and_night_mean_the_same_rotation_for_each_reader(site):
+    linked = ask(site, "Which successors of ACT-5A-140 work days?")
+    assert [r[1] for r in linked["tables"][0]["rows"]] == ["ACT-5A-160"]
+    for phrase in ("work days", "are working days", "work the day shift"):
+        result = ask(site, f"Which activities {phrase}?")
+        assert records(result) == records(ask(site, "Which activities work on day shifts?"))
+        assert "ACT-5A-210" not in records(result)
+    for phrase in ("working nights", "on nights", "working night shifts"):
+        withheld(ask(site, f"Show crew roster for crews {phrase}", shift=25))
+        withheld(ask(site, f"How many people are {phrase} on shift 25?", shift=25))
+        night = ask(site, f"How many people are {phrase} on shift 26?", shift=25)
+        assert records(night) == records(ask(site, "How many people are on shift 26?"))
+
+
+def test_start_and_finish_are_not_working_shift_membership(site):
+    assert "No matching" in said(ask(site, "Which tasks are planned to start on shift 25?"))
+    for word in ("finish", "end", "are scheduled to finish"):
+        result = ask(site, f"Which tasks {word} on shift 26?")
+        assert records(result) == {"ACT-5A-220"}
+    assert len(records(ask(site, "Which tasks work on shift 26?"))) == 8
+    for query in ("Which activities start and end on shift 25?", "Which crews finish on shift 26?",
+                  "Which activities finish on night shifts?"):
+        withheld(ask(site, query))
+
+
+@pytest.mark.parametrize("pattern", ["Which permits cover tasks on {}?", "Which activities need permits for {}?",
+                                    "Which permits on {} cover tasks?", "Which tasks on {} need permits?"])
+def test_selected_tag_qualifies_the_same_side_of_a_permit_link(site, pattern):
+    literal = ask(site, pattern.format("E-5101B"), **PACK)["tables"]
+    assert len(literal) == 2
+    for phrase in ("this equipment", "the selected asset", "this exchanger"):
+        assert ask(site, pattern.format(phrase), **PACK)["tables"] == literal
+
+
+def test_linked_followup_retains_subject_and_both_conditions(site):
+    first = ask(site, "How many tasks in 510-C need permits?")
+    assert len(first["tables"][0]["records"]) == 6
+    none = ask(site, "How many of those are in 510-B?", turn=first["turn"])
+    assert "No matching" in said(none) and not none["tables"]
+    some = ask(site, "Which of them are critical?", turn=first["turn"])
+    critical = records(ask(site, "Which tasks are critical?"))
+    assert set(some["tables"][0]["records"]) == critical.intersection(first["tables"][0]["records"])
+    first = ask(site, "How many permits cover tasks in 510-C?")
+    reverse = ask(site, "Which of them are in 510-B?", turn=first["turn"])
+    assert records(reverse) == {"LOTO-5A-ENV02"}
+
+
+@pytest.mark.parametrize("phrase,expected", [
+    ("How many capacity hours do the trades have?", "50,000"),
+    ("How much capacity is unused?", "4,804"),
+    ("How many hours of spare capacity are there?", "4,804"),
+    ("How many hours of capacity do we have?", "50,000"),
+])
+def test_trade_hours_never_count_categories(site, phrase, expected):
+    assert ask(site, phrase)["tables"][0]["rows"][0][1] == expected
+    withheld(ask(site, phrase, turn=None))
+
+
+def test_opposing_trade_conditions_cannot_retain_just_one_side(site):
+    for phrase in ("have spare capacity and are over capacity", "are over capacity and have headroom",
+                   "are at capacity and have unused capacity"):
+        answer = ask(site, f"How many trades {phrase}?")
+        assert not answer["tables"] and (not answer["facts"] or "No matching" in said(answer))
+
+
+@pytest.mark.parametrize("phrase", [
+    "with six people total for four shifts", "of six for four shifts total across both crews",
+    "with six people between them for four shifts", "of six for a combined four shifts",
+])
+def test_multi_crew_totals_cannot_be_multiplied_by_crew_count(site, phrase):
+    answer = ask(site, f"What if we lose two scaffolding crews {phrase}?")
+    assert "576 h" not in said(answer)
+    assert "288 h" in said(answer)
+
+
+def test_supplier_offset_requires_the_right_material_and_anchor(site):
+    answer = ask(site, "What if the tube bundle arrives 5 days late relative to the need date?", **PACK)
+    assert "May 22, 06:00" in said(answer) and "120 h late" in said(answer)
+    updated = ask(site, "What about 3 days instead?", turn=answer["turn"], **PACK)
+    assert "May 20, 06:00" in said(updated) and "72 h late" in said(updated)
+    for bad in ("the gasket delivery", "the wrong bundle", "the tube seal delivery", "a replacement pump"):
+        withheld(ask(site, f"What if {bad} arrives 5 days late?", **PACK))
+    for bad in ("the outage start", "the original installation date", "the contract date"):
+        withheld(ask(site, f"What if the tube bundle arrives 5 days late relative to {bad}?", **PACK))
+
+
+def test_missing_handover_breakdown_cannot_become_the_unit_total(online):
+    client, calls, _ = online
+    for turn in ("", None):
+        for extra in ("in area 510-C", "for the inspectors", "at 7pm", "for this equipment",
+                      "during the first week", "for the welding crew"):
+            withheld(ask(client, f"What changes on the next shift {extra}?", shift=25, turn=turn, use_live_ai=True))
+    assert not calls
+
+
+def test_asked_for_tasks_does_not_return_a_crew_roster(site):
+    answer = ask(site, "Which tasks are assigned on shift 26?")
+    assert records(answer) == records(ask(site, "Which tasks work on shift 26?"))
+    for query in ("Which tasks are due to finish on shift 26?", "Which tasks finish during shift 26?"):
+        assert records(ask(site, query)) == {"ACT-5A-220"}
+
+
+def test_trial_inputs_keep_their_basis_through_a_correction(site):
+    trial = ask(site, "What if we lose two scaffolding crews with six people total for four shifts?")
+    assert "288 h" in said(trial)
+    changed = ask(site, "What about three shifts instead?", turn=trial["turn"])
+    assert "216 h" in said(changed)
+    for phrase in ("of six each for four shifts total across both crews", "with six people total for four shifts total",
+                   "with six people for four shifts", "of six working half shifts for four shifts"):
+        answer = ask(site, f"What if we lose two scaffolding crews {phrase}?")
+        assert not answer["facts"] or "288 h" in said(answer)

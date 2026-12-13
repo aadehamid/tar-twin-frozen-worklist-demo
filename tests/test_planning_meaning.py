@@ -342,7 +342,9 @@ def test_event_anchor_is_distinct_from_another_observation_date(site):
     for anchor in ("after the promise", "after the promised date"):
         trial = ask(site, f"What if the spare bundle arrives 5 days {anchor}?", **PACK)
         assert all(t in said(trial) for t in ("78", "42", "May 17", "May 19", "PO-REF-A-2027-0104"))
-    for anchor in ("before the promise", "after the need date", "after the promise as of February 3"):
+    trial = ask(site, "What if the spare bundle arrives 5 days after the need date?", **PACK)
+    assert all(t in said(trial) for t in ("120 h late", "May 22", "step need date"))
+    for anchor in ("before the promise", "after the contract date", "after the promise as of February 3"):
         withheld(ask(site, f"What if the spare bundle arrives 5 days {anchor}?", **PACK))
 
 

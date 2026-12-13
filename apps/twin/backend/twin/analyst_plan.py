@@ -112,7 +112,7 @@ def _special(text, last):
             and re.search(r"\bcrews?\b", text)):
         return "staffing"
     if re.search(r"\b(delayed|delay|late|slip\w*|arriv\w*)\b", text) and re.search(
-            r"(bundle|deliver|spare|supplier|po-|purchase|material)", text) and re.search(r"\d+ days?", text):
+            r"(bundle|deliver|spare|supplier|po-|purchase|material|shipment|refa-u5a-mat-|arriv\w*)", text) and re.search(r"\d+ days?", text):
         return "supplier"
     if re.search(r"\b(?:early|earlier|sooner|ahead|advanced?|later)\b", text) and re.search(r"\bact-5a-\d+\b", text):
         if not re.search(r"\bstart(?:s|ing)?\b.*\blater\b", text):
@@ -149,6 +149,8 @@ def _special(text, last):
         return "path"
     if re.search(r"\b(?:hours?|people|workers?|headcount|staff)\b", text) and re.search(
             r"\b(?:shift\s*#?\s*\d+|this shift)\b", text):
+        return None
+    if re.search(r"\b(?:tasks?|activit(?:y|ies)) (?:are |is )?assigned\b", text):
         return None
     if re.search(r"\b(?:crew roster|roster|crew assignments?|assigned|crews? (?:covers?|(?:(?:are|is) )?(?:work(?:ing)?|on))|who (?:works?|is (?:working|on)))\b", text
                  ) and re.search(r"\b(?:act-5a-|shift|crews?|activities|schedule|roster)", text):
@@ -322,6 +324,15 @@ def _aggregation(text, source, prev, by):
     order = "asc" if re.search(r"\b(lowest|smallest|fewest|least|bottom|shortest|minimum|earliest)\b", text) else "desc"
     hours_requested = re.search(
         r"\b(?:how many|number of) (?:(?:estimated|direct|labor|labour|trade|craft|planned|actual|crew|gap|shortfall|required|available|shortage) )*hours\b", text)
+    if source == "trades":
+        # Resolve the quantity noun, independently of the predicates
+        # that qualify those trades. Never count trade names for hours.
+        quantity = re.search(r"\b(?:how many|number of|count) (.*)", text)
+        if quantity:
+            unit = re.search(r"\b(hours?|trades|crafts)\b", quantity[1])
+            if not unit:
+                raise InvalidRead
+            hours_requested = unit[1] in {"hour", "hours"}
     per_record = source == "work" and re.search(rf"\b(?:each|every|per) (?:{_RECORD_NOUN['work']})\b", text)
     if per_record and measure and not re.search(r"\b(?:average|mean|avg|sum|total .+ (?:for|of) every)\b", text):
         if by:
@@ -533,6 +544,27 @@ def _repair_selection(text):
     return rest, closure
 
 
+def _time_condition(text, fields, current):
+    """A task can work several shifts, but starts and finishes only once."""
+    point = re.search(r"\bshift\s*#?\s*(\d+)\b", text)
+    number = int(point[1]) if point else current if "this shift" in text else None
+    if "shift" not in fields:
+        return []
+    if not number and re.search(r"\bfinish(?:es)? late\b", text):
+        # This refers to the published slip across the event.
+        return []
+    edges = re.findall(r"\b(start\w*|begin\w*|finish\w*|ends?|ending)\b", text)
+    if not edges:
+        return [f"shift={number}"] if number else []
+    # Coverage is a crew's presence, not its clock-in time. A boundary
+    # on a pair of linked records needs an unambiguous subject.
+    if (len(edges) != 1 or not number or not {"start", "finish"} <= set(fields)
+            or _ACTIVITY.search(text) and _PERMIT.search(text)):
+        raise InvalidRead
+    field = "start" if edges[0].startswith(("start", "begin")) else "finish"
+    return [f"{field}={number}"]
+
+
 def _filters(text, source, tag, q):
     fields = FIELDS[source].split()
     where = _thresholds(text, fields, source)
@@ -573,12 +605,8 @@ def _filters(text, source, tag, q):
             where.append(f"id={record[0].upper()}")
     if source == "signals" and (instrument := re.search(rf"\b{INSTRUMENT}\b", text.upper())):
         where.append("instrument=" + instrument[0])
-    if "shift" in fields:
-        shift = re.search(r"\bshift\s*#?\s*(\d+)", text)
-        if shift:
-            where.append("shift=" + shift[1])
-        elif "this shift" in text:
-            where.append(f"shift={q.shift}")
+    time_filter = _time_condition(text, fields, q.shift)
+    where.extend(time_filter)
     if day := re.search(r"\bday\s*#?\s*(\d+)\b", text):
         if "day" not in fields:
             raise InvalidRead
@@ -587,7 +615,7 @@ def _filters(text, source, tag, q):
         if trade := schedule_trade(text):
             where.append("trade=" + trade)
         if "rotation" in fields and (turn := schedule_rotation(text)):
-            if any(rotation(int(c.split("=")[1])) != turn for c in where if c.startswith("shift=")):
+            if any(rotation(int(c.split("=")[1])) != turn for c in time_filter):
                 raise InvalidRead
             where.append("rotation=" + turn)
     if source == "setups" and "scaffold" in text:
@@ -622,7 +650,8 @@ def _filters(text, source, tag, q):
 
 
 _SPARE = re.compile(
-    r"\b(?:(?:spare|unused|remaining|available) (?:trade )?capacity|capacity (?:(?:is|are) )?(?:to spare|available|left|remaining)|headroom)\b")
+    r"\b(?:(?:spare|unused|remaining|available) (?:(?:trade|craft) )?capacity|"
+    r"capacity (?:(?:is|are) )?(?:unused|to spare|available|left|remaining)|headroom)\b")
 
 
 def _event_trade_filters(text):
@@ -639,8 +668,10 @@ def _event_trade_filters(text):
         clauses = ["gap=0"]
         if match[1] == "at":
             clauses.append("headroom=0")
-    elif _SPARE.search(text) and re.search(r"\b(?:with|has|have|which|what|how many)\b", text):
-        if not clauses:
+    # "How many hours of spare capacity" asks for a measure. "Trades
+    # with spare capacity" adds a condition, even alongside a shortfall.
+    for spare in _SPARE.finditer(text):
+        if re.search(r"\b(?:with|has|have|having|showing|and|trades|crafts)\s+$", text[:spare.start()]):
             clauses.append("headroom>0")
     names = [key for key, pattern in TRADE.items() if re.search(rf"\b(?:{pattern})\b", text)]
     if len(names) > 1:
@@ -649,9 +680,9 @@ def _event_trade_filters(text):
         clauses.append("trade=" + names[0])
         text = re.sub(rf"\b(?:{TRADE[names[0]]})\b", "", text)
     neutral = set("""a an the is are which what how who do does has have many much show list give tell me
-        please for all of each per by that with in hours hour h total sum number count most fewest least
+        please for all of each per by that with in there hours hour h total sum number count most fewest least
         lowest highest largest smallest need needs exceeding exceeds exceed over under above below at
-        trades trade crafts craft capacity limits limit cap staffing gap gaps shortfall shortfalls deficit
+        trades trade crafts craft capacity limits limit cap staffing having showing gap gaps shortfall shortfalls deficit
         shortage shortages demand workload required planned available excess headroom spare unused overload
         loaded loading within remaining left to bottleneck bottlenecks rank top bottom average more less than and those these them
         their only about instead ones still event case selected current across should we""".split())
@@ -678,7 +709,7 @@ def _replacement(text):
 def _selection(q, text, source, tag, last):
     """Only the server determines which records qualify, even on a model-only table choice."""
     reuse, leading_group = _follow_up(text)
-    prior = last.plan.reads[-1] if reuse and last.plan else None
+    prior = last.plan.subject if reuse and last.plan else None
     previous = prior if prior and prior.source == source else None
     if previous and (source == "repairs" or any(condition(f)[0] in _REPAIR_FIELDS for f in previous.where)):
         # A bare state in a register follow-up qualifies the repairs, not the
@@ -718,19 +749,24 @@ def _table_read(q, text, source, tag, last, *, link=""):
     return read, prev
 
 
+SELECTED_TAG = re.compile(r"\b(?:the )?(?:this|current|selected) (?:equipment|asset|unit tag|exchanger|vessel|tag)\b")
 _ACTIVITY = re.compile(r"\b(?:activit(?:y|ies)|tasks?|act-5a-\d+)\b")
 _PERMIT = re.compile(rf"\b(?:{_TABLES['permits']})\b")
 
 
 def _permit_links(q, text, tag, last):
     """Resolve which record the question qualifies before joining by issued activity ID."""
+    if SELECTED_TAG.search(text):
+        if not tag or tag != q.tag or tag.lower() in text:
+            raise InvalidRead
+        text = SELECTED_TAG.sub(tag.lower(), text)
     nouns = sorted([(m.start(), "activities") for m in _ACTIVITY.finditer(text)]
                    + [(m.start(), "permits") for m in _PERMIT.finditer(text)])
 
     def owner(modifier):
         """'Permits for 510-C tasks' and 'permits in 510-C' have different owners."""
         if not modifier:
-            return nouns[0][1]  # A selected tag with no literal ID.
+            raise InvalidRead
         left = [(start, key) for start, key in nouns if start < modifier.start()]
         right = [(start, key) for start, key in nouns if start >= modifier.end()]
         if not left:
@@ -772,6 +808,14 @@ def _permit_links(q, text, tag, last):
         # draft window. A shift explicitly on the permit means its window.
         read.where = [f for f in read.where if fields.get(condition(f)[0], read.source) == read.source
                       or read is permit and condition(f)[0] == "shift"]
+    # A count applies to the requested noun. The other table documents
+    # the issued link. It cannot become the subject just by appearing last.
+    permit._supports_previous = nouns[0][1] == "activities"
+    evidence = permit if permit._supports_previous else task
+    if evidence.op == "count" and not evidence.by:
+        evidence.op = "list"
+    elif evidence.op != "list" or evidence._explicit_rank:
+        raise InvalidRead
     return Plan(reads=[task, permit])
 
 
@@ -812,18 +856,20 @@ def propose_local(q, last: Context, tag: str | None):
         return _one(special)
     if re.search(r"\b(?:what (?:happens )?if|assume|suppose)\b", text):
         raise InvalidRead
-    previous = last.plan.reads[-1] if last.plan else None
+    previous = last.plan.subject if last.plan else None
     follow = previous and previous.source in FIELDS and _follow_up(text)[0]
     if not follow and re.search(r"\b(?:those|these|them|their)\b|^(?:what|how) about by\b", text):
         raise InvalidRead
     sources = [s for s, pattern in _TABLES.items() if re.search(rf"\b(?:{pattern})\b", text)]
-    if not sources and re.search(r"\b(?:capacity|headroom)\b", text) and re.search(
-            r"\b(?:trades?|crafts?|hours?)\b", text):
+    if not sources and re.search(r"\b(?:capacity|headroom)\b", text) and (
+            _SPARE.search(text) or re.search(r"\b(?:trades?|crafts?|hours?|how much|total)\b", text)):
         sources = ["trades"]
     if re.search(r"\bday\s*#?\s*\d+\b", text) and re.search(r"overload|shortage|trade|excess|cap", text):
         sources = ["overload"]
     if (re.search(r"\b(?:shift|day)\s*#?\s*\d+|\bthis shift", text)
             and re.search(r"\b(people|hours|staff|workers|headcount)\b", text) and "work" not in sources):
+        if re.search(r"\b(?:start\w*|finish\w*|begin\w*|ends?|ending)\b", text):
+            raise InvalidRead
         sources = ["coverage"]
     if "trades" in sources and set(sources) <= {"trades", "logistics"}:
         # Crane rigging is an estimate category when asking about trade hours.
@@ -909,6 +955,12 @@ def propose_local(q, last: Context, tag: str | None):
                 start -= 1
             reads.extend(last.plan.reads[start:-1])
         reads.append(read)
+        if prev and last.plan.reads[-1]._supports_previous:
+            if len(sources) != 1 or source != "activities" or _replacement(text):
+                raise InvalidRead
+            # Reapply the same permit checks to the current source. Never
+            # save response rows or allow a change of permit population.
+            reads.append(last.plan.reads[-1])
     return Plan(reads=reads)
 
 
