@@ -147,7 +147,7 @@ def finish_comparison(text):
     # date. In "tasks with late finishes are on ..." the finish
     # only describes the working tasks.
     def description(match):
-        if re.search(r"(?:['’]s?|\bwhose)(?: \w+)*\s+$", text[:match.start()]):
+        if re.search(r"(?:['’]s?|\bwhose)(?: (?:planned|scheduled|current|own))*\s+$", text[:match.start()]):
             return match[0]
         return "slipped"
 

@@ -6,11 +6,12 @@ import re
 from unicodedata import category
 
 from twin import analyst_history as history
-from twin.analyst_network import FLOAT_OPTIONS, TRIAL_FINISH
+from twin.analyst_network import FLOAT_OPTIONS, SCHEDULED_ACTIVITY, TRIAL_FINISH
 from twin.analyst_query import ADDITIVE, MAX_CONDITIONS, InvalidRead, Plan, Read, condition
 from twin.analyst_scenarios import EVENT_DURATION, TRADE, changes_finish, normalized
 from twin.analyst_sources import FIELDS
 from twin.planning_answers import PRIOR_EVENT, opening_lesson
+from twin.planning_subject import PAST_JOB, scope_cost_case
 from twin.planning_quantities import DELAY_VERB, OPERATORS, bounds
 from twin.unit5a_cpm import rotation
 from twin.analyst_selection import (
@@ -131,7 +132,7 @@ def _special(text, last):
         return "history_limit"
     if FLOAT_OPTIONS.fullmatch(text):
         return "path"
-    if TRIAL_FINISH.search(text):
+    if SCHEDULED_ACTIVITY.fullmatch(text) or TRIAL_FINISH.search(text):
         return "timing"
     if re.search(r"\b(duration of (?:the )?(?:turnaround|outage)|"
                  r"(?:outage|turnaround) (?:length|duration|dates)|how long is (?:this |the )?(?:turnaround|outage)|"
@@ -893,7 +894,7 @@ def _history_plan(q, text, last, tag):
     """Keep every measure on the same authorized selection, including a ranked subset."""
     prior = last.plan.subject if last.plan else None
     if not history.refers_to_history(text, prior) and not (
-            prior and prior.source == "history" and _follow_up(text)[0]):
+            prior and prior.source == "history" and not PAST_JOB.search(text) and _follow_up(text)[0]):
         prior = None
     if history.single_reference(text) and not prior:
         raise InvalidRead
@@ -947,7 +948,7 @@ def _prior_event(q, text, last, tag):
             tag = q.tag
         if not tag:
             raise InvalidRead
-    if re.search(r"\b(?:it|its|that|they|them|their|those|these)\b", text) and not tag:
+    if re.search(r"\b(?:it|its|that|they|them|their|those|these)\b", text) and not tag and not PAST_JOB.search(text):
         raise InvalidRead
     return _history_plan(q, text, last, tag)
 
@@ -980,6 +981,8 @@ def propose_local(q, last: Context, tag: str | None):
                 raise InvalidRead
             combined.extend(plan.reads)
         return Plan(reads=combined)
+    if scope_cost_case(text):
+        return _one("compare")
     if prior := _prior_event(q, text, last, tag):
         return prior
     # The map's capacity question refers to event trade budgets. This

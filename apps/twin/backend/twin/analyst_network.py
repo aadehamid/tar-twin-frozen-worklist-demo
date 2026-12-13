@@ -131,6 +131,12 @@ def _link_subjects(text, key, tag):
     return subject, tag, neighbors, None
 
 
+SCHEDULED_ACTIVITY = re.compile(
+    r"(?:(?:when|(?:on )?(?:which|what) shifts?) (?:does|will|is) (?:the )?(?:(?:task|activity|job) )?"
+    r"(act-5a-\d+) (?:scheduled|(?:scheduled to )?(?:start|finish|end|begin|work|working))|"
+    r"(?:what|which) are the (?:working |scheduled )?shifts for (act-5a-\d+))[.?!]*", re.I)
+
+
 FLOAT_OPTIONS = re.compile(
     r"(?:which|what) (?:scheduled )?(?:tasks|activities) (?:may|could|can|might) slip "
     r"without (?:moving|delaying|affecting) (?:the )?(?:planned )?handback[.?!]?", re.I)
@@ -254,6 +260,9 @@ def roster(e, out: Result, previous, tag):
     if re.search(r"\b(?:start|finish|end|begin)(?:s|es|ing)?\b", text):
         raise EvidenceUnavailable("The roster gives working shifts. Ask when a specific task starts or finishes.")
     number, requested = _shift_selector(text, allow_rotation=bool(key or tag))
+    if (not key and not tag and number is None
+            and re.search(r"\b(?:that (?:job|task|activity)|(?:for|to|on) it)\b", text)):
+        raise EvidenceUnavailable("Name the activity for that crew assignment.")
     if number is None and ("this shift" in text or not key and not tag):
         number = e.q.shift
     trade = schedule_trade(text)
@@ -493,7 +502,19 @@ def timing(e, out, shift, previous, tag):
 
     text = e.q.question.lower()
     ref = schedule["baseline_id"]
-    if TRIAL_FINISH.search(text):
+    if dated := SCHEDULED_ACTIVITY.fullmatch(text):
+        key = (dated[1] or dated[2]).upper()
+        task, = _select(schedule, key, tag)
+        shifts = task["scheduled_shifts"]
+        first, last = shifts[0], shifts[-1]
+        out.fact(f"{key} is scheduled to start on shift {first} and finish on shift {last}. "
+                 f"The issued plan assigns {len(shifts)} working shift{'s' if len(shifts) != 1 else ''}.", ref)
+        out.table("Issued activity dates", ["Activity", "Start (UTC)", "Finish (UTC)", "Working shifts"],
+                  [[key, at(first - 1), at(last), ", ".join(map(str, shifts))]], ref,
+                  "Only listed shifts count as working time.", [key])
+        out.assumptions = {"activity": key}
+        out.warn("These are issued dates. Actual progress is unavailable.")
+    elif TRIAL_FINISH.search(text):
         key = previous.get("activity")
         hours = previous.get("delay_hours")
         if not key or not hours:

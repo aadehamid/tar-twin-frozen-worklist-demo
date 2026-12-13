@@ -2035,6 +2035,8 @@ def test_relative_time_suffixes_cannot_reuse_the_current_observation(online):
 def test_a_directional_comparison_and_an_absolute_budget_trial_are_distinct(site):
     comparison = ask(site, "How much less was the actual cost than planned in 2025?")
     assert all(m in said(comparison) for m in ("$1,822,500", "$2,346,700", "$524,200"))
+    assert "actual minus planned" in comparison["facts"][0]["text"]
+    assert "$2,346,700 minus $1,822,500" in said(comparison)
     ask_budget = ask(site, "What if the previous budget drops to $19 million?", turn=comparison["turn"])
     assert "2025" not in ask_budget["limit"] and "$19,000,000" in said(ask_budget)
     withheld(ask(site, "How much did we go over budget?"))
@@ -2082,3 +2084,93 @@ def test_smallest_overrun_excludes_jobs_that_came_in_under_the_estimate(site):
         assert len(records(amount)) == 15 and amount["tables"][0]["rows"][0][-1] == value
     net = ask(site, "What was the cost overrun in 2025?")
     assert len(records(net)) == 20 and "$524,200" in said(net)
+
+
+@pytest.mark.parametrize("question,key,shifts", [
+    ("When does the activity ACT-5A-100 start?", "ACT-5A-100", range(8, 23)),
+    ("Which shift does the task ACT-5A-210 work?", "ACT-5A-210", [24, 26, 28]),
+    ("When is ACT-5A-210 scheduled to finish?", "ACT-5A-210", [24, 26, 28]),
+    ("What are the working shifts for ACT-5A-210?", "ACT-5A-210", [24, 26, 28]),
+])
+def test_explicit_subject_gets_issued_working_shifts_even_after_a_lookback(site, question, key, shifts):
+    previous = ask(site, "What was the actual cost in 2025?", **PACK)
+    for turn in (previous["turn"], ""):
+        answer = ask(site, question, **PACK, turn=turn)
+        assert "2025" not in answer["limit"] and key in answer["facts"][0]["text"]
+        assert records(answer) == {key}
+        assert ", ".join(map(str, shifts)) in answer["tables"][0]["rows"][0]
+    withheld(ask(site, "When did ACT-5A-210 actually start?", **PACK, turn=previous["turn"]))
+
+
+def test_explicit_subject_can_change_to_another_record_or_an_entire_event(site):
+    job = ask(site, "What did the job ACT-2025-04 cost?")
+    assert records(job) == {"ACT-2025-04"} and "$196,000" in said(job)
+    repeat = ask(site, "What did it cost in 2025?", turn=job["turn"])
+    assert records(repeat) == records(job)
+    changed = ask(site, "What did the activity ACT-2025-02 cost?", turn=job["turn"])
+    assert records(changed) == {"ACT-2025-02"} and "$412,000" in said(changed)
+    for turn in ("", job["turn"]):
+        assert len(records(ask(site, "Show me the job list for 2025", turn=turn))) == 20
+
+
+@pytest.mark.parametrize("question,name,cost,difference", [
+    ("How much under budget is the mandatory-only option?", "Mandatory only", "$15,932,660", "$6,067,340"),
+    ("Was the original option over budget?", "Original", "$21,965,120", "$34,880"),
+    ("What is the total cost of the original option?", "Original", "$21,965,120", "$34,880"),
+    ("How much under budget is Leave space open?", "Leave space open", "$20,777,520", "$1,222,480"),
+    ("How much over budget is the refill option?", "Refill to budget", "$21,970,820", "$29,180"),
+    ("Is the keep review items option over budget?", "Keep review items", "$21,246,220", "$753,780"),
+    ("How much under budget is the selected option?", "Leave space open", "$20,777,520", "$1,222,480"),
+])
+def test_explicit_subject_controls_the_estimate_and_issued_budget_difference(site, question, name, cost, difference):
+    previous = ask(site, "What was the actual cost in 2025?", **PACK)
+    for turn in ("", previous["turn"]):
+        answer = ask(site, question, **PACK, turn=turn)
+        assert "2025" not in answer["limit"]
+        assert all(word in answer["facts"][0]["text"] for word in (name, cost, difference + " under", "$22,000,000"))
+        assert len(answer["tables"][0]["rows"]) == 1
+
+
+def test_explicit_subject_never_substitutes_the_selection_or_a_historical_job_cost(online):
+    client, calls, provider = online
+    for q in ("How much under budget is the mandatory-only option?", "Was the original option over budget?"):
+        withheld(ask(client, q, turn=None, use_live_ai=True, **PACK))
+    for turn in ("", None):
+        withheld(ask(client, "Did we exceed the previous budget, and if so by how much?", turn=turn, use_live_ai=True))
+    assert not calls
+
+
+def test_explicit_subject_keeps_working_shifts_distinct_from_finish_dates(site):
+    expected = records(ask(site, "Which activities with late finishes are on shift 26?"))
+    assert len(expected) == 4
+    question = "Which of the trades' activities with late finishes are on shift 26?"
+    assert records(ask(site, question)) == expected
+    dates = ask(site, "Which activities' late finishes are on shift 26?")
+    assert "0 of 26 scheduled activities" in said(dates) and "Finish = 26" in said(dates)
+
+
+def test_explicit_subject_legacy_brief_only_prices_its_selected_case(site):
+    for turn in (None, ""):
+        selected = ask(site, "How much under budget is the selected option?", turn=turn, scenario="protect")
+        assert "$753,780 under" in selected["facts"][0]["text"]
+        answer = ask(site, "How much under budget is the mandatory-only option?", turn=turn, scenario="mandatory")
+        assert "$6,067,340 under" in answer["facts"][0]["text"]
+        withheld(ask(site, "What does the winter option cost?", turn=turn))
+    assert "$1,222,480 under" in said(ask(site, "How much over budget are we?"))
+    previous = ask(site, "What did we spend in 2025?")
+    withheld(ask(site, "How much budget is left?", turn=previous["turn"]))
+    withheld(ask(site, "What did it cost in 2028?", turn=previous["turn"]))
+    assert "$19,000,000" in said(ask(site, "If the previous budget drops to $19 million, what changes?"))
+
+
+def test_explicit_subject_carries_to_delay_dependencies_and_crews_only_while_selected(site):
+    for key in ("ACT-5A-100", "ACT-5A-210"):
+        answer = ask(site, f"When does {key} start?")
+        for follow in ("Which crews are assigned to it?", "What if it starts two shifts late?",
+                       "Which tasks depend on it?"):
+            direct = ask(site, follow.replace(" it", f" {key}"))
+            reply = ask(site, follow, turn=answer["turn"])
+            assert direct["facts"] and reply["facts"] == direct["facts"], (key, follow)
+            assert reply["tables"] == direct["tables"], (key, follow)
+    withheld(ask(site, "Which crews are assigned to it?"))
+    ask(site, "Which crews are assigned to it?", turn=answer["turn"], status=409, **PACK)

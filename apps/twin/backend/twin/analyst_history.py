@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 
 from twin.analyst_network import delay_premise
+from twin.planning_subject import CURRENT_RECORD, PAST_JOB, scope_cost_case
 from twin.analyst_query import InvalidRead, Plan, Read
 
 # Treat only a short restatement of a measure as an implicit follow-up.
@@ -45,7 +46,11 @@ _ROW_WORDS = _TERMS | frozenset("""
 
 
 def single_reference(text: str) -> bool:
-    return bool(re.search(r"\b(?:that|the|this|same) (?:same )?(?:job|activity|task)\b(?! (?:with|that|which|having|had|has))", text, re.I))
+    # "The job cost" can refer to one record. "The job list" names a population.
+    return not PAST_JOB.search(text) and bool(re.search(
+        r"\b(?:that|the|this|same) (?:same )?(?:job|activity|task)"
+        r"(?=[?.!,]|$| (?:in|at|for|on|costs?|take|use|need|spend|overrun|run|finish|start|was|did|is)\b)",
+        text, re.I))
 
 
 def regroup(text: str) -> bool:
@@ -56,6 +61,8 @@ def regroup(text: str) -> bool:
 def refers_to_history(text: str, previous: Read | None) -> bool:
     """Resolve the earlier population before choosing a topical tool."""
     if not previous or previous.source != "history":
+        return False
+    if CURRENT_RECORD.search(text) or PAST_JOB.search(text) or scope_cost_case(text):
         return False
     # The cause may precede or follow the question about its consequences.
     # An explicit activity in that clause supplies a new subject in either order.
@@ -72,8 +79,6 @@ def refers_to_history(text: str, previous: Read | None) -> bool:
     # "If ACT-5A-100 starts late, does it ..." and "which tasks use
     # E-5101B and what permits do they ..." supply their own subject.
     before = text[:pointer.start()]
-    if re.search(r"\b(?:act-5a-\d+|wr-5a-\d+|2028|current)\b", before, re.I):
-        return False
     return not re.search(
         r"\b(?:tasks?|activities|jobs?|crews?|permits?|requests?|[a-z]{1,2}-\d{4}[a-z]?)\b.*(?:\band\b|,)",
         before, re.I)
@@ -92,7 +97,7 @@ def require_selection(text: str, tag: str | None) -> None:
 
 def unclear_event(text: str, previous: Read | None) -> bool:
     """A request for current needs must name its event after a lookback."""
-    if not previous or previous.source != "history":
+    if not previous or previous.source != "history" or scope_cost_case(text):
         return False
     words = set(re.findall(r"[\w$]+", text.lower()))
     present = {"do", "does", "is", "are", "will", "would", "should", "must", "needs", "require", "required"}

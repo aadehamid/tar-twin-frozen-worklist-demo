@@ -15,6 +15,7 @@ from twin.matcher import (
     store_validated_ai_cache,
 )
 from twin.planning_evidence import Brief, PlanningQuestion
+from twin.planning_subject import CURRENT_RECORD, implicit_budget, scope_cost_case, unresolved_cost
 from twin.planning_quantities import SHIFT_POINT, quantity_starts
 from twin.synthetic_input import require_synthetic_input
 from twin.unit5a_cpm import rotation
@@ -413,9 +414,15 @@ def historical_budget(text: str, *, following=False) -> bool:
         return False
     if PRIOR_EVENT.search(text):
         return True
+    if implicit_budget(text):
+        return bool(following)
     # A trial with an absolute target can refer to the previous cap.
-    if re.search(r"\b(?:what if|if|suppose|assume|2028|current|this year|new|today|wr-5a-|act-5a-|"
-                 r"work ?list|refill|scope (?:cut|comparison|option))\b", text, re.I):
+    if CURRENT_RECORD.search(text) or scope_cost_case(text) or re.search(
+            r"^(?:if|what(?: happens)? if|suppose|assume)\b|"
+            r"\b(?:this year|new|today|work ?list|refill|scope (?:cut|comparison|option))\b",
+            text, re.I):
+        return False
+    if unresolved_cost(text):
         return False
     return bool(following or re.search(
         r"\b(?:prior|previous|past|last|historical|earlier|former|old)\b|"
@@ -475,7 +482,7 @@ def _outside_selection(q: PlanningQuestion, at: str, references: set[str], equip
     allowed = {q.shift + 1} if handover_question(text) else {q.shift}
     scenarios = {"REFILL": "refill", "MANDATORY ONLY": "mandatory", "LEAVE SPACE OPEN": "hold",
                  "KEEP REVIEW ITEMS": "protect"}
-    return (outside_date(text, q.as_of_month, at) or unclear_shift(text) or unsupported_handover(q, at)
+    return (unresolved_cost(text) or outside_date(text, q.as_of_month, at) or unclear_shift(text) or unsupported_handover(q, at)
             or unbound_rotation(text) or resolve_relative_shift(q) != q
             or any(re.search(rf"\b{name}\b", text) and q.scenario != scenario for name, scenario in scenarios.items())
             or bool(references & equipment) or any(key.startswith("WR-") for key in references)
@@ -568,7 +575,9 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
     # A brief cannot answer a filtered count or a trial. Keep the legacy
     # route from substituting a topical summary for a different request.
     other_history = PRIOR_EVENT.search(question) and not opening_lesson(question)
-    if (other_history or historical_budget(question) or historical_elapsed_time(question) or needs_progress(question)
+    requested = scope_cost_case(question)
+    if (requested not in (None, "selected", q.scenario)
+            or other_history or historical_budget(question) or historical_elapsed_time(question) or needs_progress(question)
             or asks_for_forecast(question) or unnamed_hour_gap(question)
             or _outside_selection(q, at, references, equipment) or re.search(
             r"\b(?:how many|how much\b.*\b(?:headroom|capacity)|count(?=\s+\w)|what if (?!we refill)|(?:trade|craft)s?\b.*\b(?:capacity|headroom)|"
@@ -576,6 +585,8 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
             r"(?:under|below|over|above|within|spare|unused|at) (?:the )?capacity|(?:capacity|headroom)\b.*\b(?:trades?|crafts?)|"
             r"shortfalls?|gap hours?|actual (?:start|finish)|activit(?:y|ies)|tasks?|act-5a-\d+)\b", question, re.I)):
         topic = "unknown"
+    elif requested:
+        topic = "value"
     elif live and cfg.decision_ready:
         topic, decision = _choose(q, question, cfg)
     else:

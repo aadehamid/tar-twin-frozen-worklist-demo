@@ -10,6 +10,7 @@ from pydantic import ConfigDict, Field
 
 from twin.observable import EvidenceUnavailable, _parse_aware_utc
 from twin.scope_comparison import ComparisonRequest
+from twin.planning_subject import OPTIONS, budget_statement, scope_cost_case
 
 
 class PlanningQuestion(ComparisonRequest):
@@ -86,8 +87,7 @@ def scope_brief(q: PlanningQuestion, data: dict, topic: str, items: list[dict]) 
     basis, cases = data["basis"], data["cases"]
     selected, original = cases[q.scenario], cases["original"]
     source = f"{_ref(basis)} · {q.exercise_id} · {data['snapshot'][:10]}"
-    name = {"hold": "Leave space open", "refill": "Refill to budget",
-            "protect": "Keep review items", "mandatory": "Mandatory only"}[q.scenario]
+    name = OPTIONS[q.scenario]
     brief = Brief(SCOPE_LIMIT)
     if data["snapshot_status"] == "frozen_preview":
         brief.limit = "The frozen list stays unchanged. " + brief.limit
@@ -142,8 +142,9 @@ def scope_brief(q: PlanningQuestion, data: dict, topic: str, items: list[dict]) 
                   f"Check staffing with the {basis['owner_role']}.", source)
     else:
         brief.add("capacity", "The estimate fits the listed craft limits. Verify crew commitments.", source)
-    brief.add("estimate", f"{option} costs an estimated ${selected['cost_usd']:,}, "
-              f"{_change(selected['delta_usd'])} the original. Finance needs a signed basis and actual spend.", source)
+    estimate = (budget_statement(q.scenario, selected["cost_usd"], data["budget_usd"]) if scope_cost_case(q.question)
+                else f"{option} costs an estimated ${selected['cost_usd']:,}, {_change(selected['delta_usd'])} the original.")
+    brief.add("estimate", f"{estimate} Finance needs a signed basis and actual spend.", source)
     brief.add("setups", f"{selected['setup_count']} shared setups remain. Their estimated cost is "
               f"{_change(selected['delta_shared_usd'])} the original.", source)
     board = data["register"]

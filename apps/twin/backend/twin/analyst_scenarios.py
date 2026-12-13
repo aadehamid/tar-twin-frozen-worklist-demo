@@ -12,12 +12,11 @@ from twin.analyst_selection import separate_selection
 from twin.analyst_sources import Evidence, SCOPE_NOTE
 from twin.clusters import prepare_cut_line
 from twin.planning_answers import DELIVERY_DATE
+from twin.planning_subject import OPTIONS, budget_statement, scope_cost_case
 from twin.planning_quantities import DURATION
 from twin.observable import EvidenceUnavailable, _parse_aware_utc
 
 WORDS = {s: str(i) for i, s in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
-OPTIONS = {"original": "Original", "hold": "Leave space open", "refill": "Refill to budget",
-           "protect": "Keep review items", "mandatory": "Mandatory only"}
 TRADE = {
     "scaffolder": r"scaffold\w*", "boilermaker": r"boiler\s?makers?", "pipefitter": r"pipe\s?fitters?",
     "millwright": r"millwrights?", "inspector_nde": r"inspectors?|nde", "instrument_tech": r"instrument\w*",
@@ -87,6 +86,18 @@ def _scope_warning(e, out):
 def compare(e: Evidence, out: Result):
     e.has_scope()
     doc = e.comparison
+    if requested := scope_cost_case(e.q.question):
+        key = e.q.scenario if requested == "selected" else requested
+        case = doc["cases"][key]
+        source = _scope_source(e)
+        out.fact(budget_statement(key, case["cost_usd"], doc["budget_usd"]), source)
+        out.table("Scope estimate", ["Option", "Hours", "Estimate", "Budget", "Trades over"],
+                  [[OPTIONS[key], f"{case['hours']:,}", _price(case["cost_usd"]), _price(doc["budget_usd"]),
+                    str(case["over_capacity_count"])]], source,
+                  "Includes shared setups once. A budget margin does not establish available crews.",
+                  case["included_ids"])
+        _scope_warning(e, out)
+        return
     rows = []
     for key, case in doc["cases"].items():
         rows.append([OPTIONS[key], f"{case['hours']:,}", _price(case["cost_usd"]),

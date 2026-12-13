@@ -100,7 +100,9 @@ def _plan(q, last, local, choice, cfg, tag):
 
 def _tool(e, out, key, tag, shift, last):
     previous_tool = last.plan.reads[0].source if last.plan and len(last.plan.reads) == 1 else None
-    same_activity = key in {"delay", "roster", "path"} and previous_tool in {"delay", "roster", "path", "activities"}
+    issued_activity = previous_tool == "timing" and set(last.assumptions) == {"activity"}
+    same_activity = key in {"delay", "roster", "path"} and (
+        issued_activity or previous_tool in {"delay", "roster", "path", "activities"})
     prev = last.assumptions if same_activity or previous_tool == key else {}
     if key == "unsupported" and re.search(r"\bpermits?\b", e.q.question, re.I):
         if re.search(r"\b(?:jobs?|work requests?|wr-5a-\d+)\b", e.q.question, re.I):
@@ -352,7 +354,11 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         direct = q.question in {"Can we free a crew?", "What can Finance count?", "What changes next shift?",
                                 "What still needs review?", "Is the spare ready?", "What changed since the last turnaround?",
                                 "Brief the turnaround manager"}
-        if (not local or any(r.source == "huddle" for r in local.reads)) and simple.unbound_rotation(q.question):
+        if not local and simple.unresolved_cost(q.question):
+            choice = "unknown"
+            out.warn("Choose an issued option for an estimate. The current plan has no actual spending record.")
+            out.follow = ["Compare the scope options", "What was the actual cost in 2025?"]
+        elif (not local or any(r.source == "huddle" for r in local.reads)) and simple.unbound_rotation(q.question):
             choice, local = "unknown", None
             out.warn("Choose one shift by number for a brief. Check whether it is a day or night shift.")
         elif live and cfg.decision_ready:
