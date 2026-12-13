@@ -973,3 +973,111 @@ def test_a_delivery_gap_is_not_a_trade_shortfall(online):
     assert not calls
     explicit = ask(client, "What are the total shortfall hours for trades over capacity?", turn=first["turn"], **PACK)
     assert "43,156" in said(explicit)
+
+
+@pytest.mark.parametrize("question", [
+    "What could block this work pack for 0600?",
+    "What could block this work pack at 06.30 local time?",
+    "What changes on the late shift?",
+    "What changes for the crew on nightshift?",
+    "How many days till we reach handback?",
+])
+def test_unbound_time_cannot_select_a_brief_or_a_count(online, question):
+    client, calls, _ = online
+    for turn in ("", None):
+        withheld(ask(client, question, **PACK, shift=25, turn=turn, use_live_ai=True))
+    assert not calls
+
+
+@pytest.mark.parametrize("scope", ["activities", "critical path activities"])
+def test_late_finish_keeps_its_own_boundary(site, scope):
+    late = ask(site, f"Which {scope} finish late on shift 26?")
+    assert not late["tables"] and "matching" in said(late)
+    finish = ask(site, f"Which {scope} finish late on shift 31?")
+    assert records(finish) == {"ACT-5A-110"}
+    working = ask(site, f"Which {scope} work on shift 26 and finish late?")
+    assert "ACT-5A-110" in records(working)
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_short_of_hours_filters_the_same_trades(online, enabled):
+    client, _, _ = online
+    for initial, expected in (("headroom", "No matching"), ("shortfalls", "count 6")):
+        first = ask(client, f"Which trades have {initial}?")
+        result = ask(client, "How many of those are short of hours?", turn=first["turn"], use_live_ai=enabled)
+        assert expected in said(result)
+
+
+@pytest.mark.parametrize("cause", [
+    "is 2 shifts late in completing the work",
+    "is delayed by 2 shifts in finishing the job",
+    "is 2 shifts late getting done",
+])
+def test_completion_condition_cannot_invent_a_start(site, cause):
+    withheld(ask(site, f"If ACT-5A-100 {cause}, which activities move?"))
+
+
+@pytest.mark.parametrize("noun", ["delay", "shortfall"])
+def test_time_follow_up_stays_with_the_delivery(online, noun):
+    client, calls, _ = online
+    first = ask(client, "What if the tube bundle arrives five days late?", **PACK)
+    assert "42 h late" in said(first)
+    for turn in (first["turn"], "", None):
+        withheld(ask(client, f"What is the {noun} in hours?", turn=turn, **PACK, use_live_ai=True))
+    assert not calls
+
+
+def test_later_is_not_a_replacement_offset(site):
+    first = ask(site, "What if the tube bundle arrives five days after the need date?", **PACK)
+    assert "May 22, 06:00" in said(first)
+    later = ask(site, "What if it arrives three days later?", turn=first["turn"], **PACK)
+    withheld(later)
+    assert "date" in later["limit"].lower()
+    corrected = ask(site, "What if it arrives three days late?", turn=first["turn"], **PACK)
+    assert "May 20, 06:00" in said(corrected)
+
+
+@pytest.mark.parametrize("fragment", ["Make that two crews", "Two scaffolding crews"])
+def test_unresolved_trial_cannot_start_an_unrelated_brief(online, fragment):
+    client, calls, _ = online
+    trial = ask(client, "What if we lose a crew tonight?", use_live_ai=True)
+    withheld(trial)
+    withheld(ask(client, fragment, turn=trial["turn"], use_live_ai=True))
+    assert not calls
+
+
+@pytest.mark.parametrize("question", [
+    "What could block this work pack as of T-0 0600h?",
+    "What could block this work pack for 600?",
+    "What changes on the late crew?",
+    "What changes for the crew on swing?",
+    "How many shifts away is handback?",
+    "How many days are we from handback?",
+])
+def test_bare_times_and_elapsed_units_never_substitute_a_panel(online, question):
+    client, calls, _ = online
+    for turn in ("", None):
+        withheld(ask(client, question, turn=turn, use_live_ai=True, **PACK, shift=25))
+    assert not calls
+
+
+def test_slip_condition_with_a_date_and_a_completion(site):
+    for wording in ("have a late finish on", "finish behind schedule during", "end late on"):
+        result = ask(site, f"Which tasks {wording} shift 26?")
+        assert not result["tables"] and "matching" in said(result)
+    withheld(ask(site, "If ACT-5A-100 is late by 2 shifts in closing out the job, what changes?"))
+
+
+def test_qualifier_only_changes_to_crew_and_delivery_still_need_a_subject(online):
+    client, calls, _ = online
+    denied = ask(client, "What if we lose a crew tonight?")
+    for fragment in ("I mean 2 scaffolding crews", "Scaffolding, two crews", "How about two rigging crews?"):
+        withheld(ask(client, fragment, turn=denied["turn"], use_live_ai=True))
+    first = ask(client, "What if the tube bundle arrives five days late?", **PACK)
+    for metric in ("slack", "total shortfall", "gap", "difference"):
+        withheld(ask(client, f"What is the {metric} in hours?", **PACK, turn=first["turn"], use_live_ai=True))
+    assert not calls
+    total = ask(client, "How many total hours of shortfall are there?", **PACK, turn=first["turn"])
+    withheld(total)
+    fresh = ask(client, "How many total hours of shortfall are there?", **PACK)
+    assert "43,156" in said(fresh)

@@ -261,6 +261,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     q = e.q = simple.resolve_relative_shift(q)
     scope = _scope(e, member)
     last = threads.load(q.turn, scope)
+    prior_source = last.plan.subject.source if last.plan else None
     if q.expected_snapshot and q.expected_snapshot != e.comparison.get("snapshot"):
         raise HTTPException(409, "The work list changed. Refresh the preview before asking again.")
     tags = {row["tag"] for row in e.equipment}
@@ -307,8 +308,8 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
           and not trials.assumed_start_delay(q.question)):
         out.warn("The plan records scheduled slippage. It cannot forecast which tasks will slip.")
         out.follow = ["Which activities finish late?"]
-    elif simple.unnamed_hour_gap(q.question) and not (
-            last.plan and last.plan.subject.source == "trades"
+    elif simple.unnamed_hour_gap(q.question, delivery=prior_source == "supplier") and not (
+            prior_source == "trades"
             and re.search(r"\b(?:those|them|these|their|they)\b", q.question, re.I)):
         out.warn("Which gap do you mean? A delivery trial compares arrival with the step need date. "
                  "A trade shortfall compares required hours with available capacity.")

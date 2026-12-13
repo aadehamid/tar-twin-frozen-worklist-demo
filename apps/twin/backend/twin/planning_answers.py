@@ -102,22 +102,24 @@ _POINT_PREFIX = re.compile(
 _POINT_SUFFIX = re.compile(
     r"^(?:[?.!]*$|[,:]?\s*\b(?:in|not in|for|outside|within|on|by|at|with|that|who|which|how|what|show|list|"
     r"start|end|finish|begin|need|require|cover|huddle|briefing|roster|crews?|assignments?|activities|tasks?|permits?|"
-    r"and (?:have|are))\b)", re.I
+    r"and (?:have|are|finish(?:es)?|ends?))\b)", re.I
 )
 DELIVERY_DATE = r"(?P<when>(?:step )?need date|promised date|(?:supplier )?promise)"
 # The selector is a dated issue. No reader supports a separate observation time.
 _CLOCK = re.compile(
     r"\b(?:T-\d+|\d{4}-\d{2}-\d{2}),?\s+(?:AT\s+)?\d{1,4}(?!\w|[,-]\d)"
     r"|\b(?:TONIGHT|MORNING|AFTERNOON|EVENING|O['’ ]?CLOCK)\b"
-    r"|\b\d{1,2}[:H]\d{2}|\b(?:\d{1,2}\s*[AP]\.?M\.?|NOON|MIDNIGHT|MIDDAY|"
+    r"|\b\d{1,2}[:H]\d{2}|(?<![\w.-])0\d\.?[0-5]\d(?:HRS?|H|Z)?(?!\w)"
+    r"|\b(?:\d{1,2}\s*[AP]\.?M\.?|NOON|MIDNIGHT|MIDDAY|"
     r"\d{1,4}\s*(?:UTC|GMT|[CEPM][SD]T)|\d{4}Z)(?=\W|$)"
 )
 ISSUE_YEARS = {"2025", "2028"}
 _CLOCK_OR_YEAR = re.compile(
-    r"\b(AT|AROUND|BY|UNTIL|BEFORE|AFTER|SINCE|FROM)\s+"
+    r"\b(AT|AROUND|BY|UNTIL|TILL|BEFORE|AFTER|SINCE|FROM|FOR|ON|NEAR)\s+"
     r"(?:(?:ABOUT|AROUND|APPROX(?:IMATELY)?\.?|ROUGHLY)\s+)?"
-    r"((?:[01]\d|2[0-3])[0-5]\d|(?:[01]?\d|2[0-3])(?:\.[0-5]\d)?(?=[.?!]*$))"
-    r"(\s*(?:HOURS|HRS|H))?(?![\w-])"
+    r"((?:[01]?\d|2[0-3])[0-5]\d|(?:[01]?\d|2[0-3])\.[0-5]\d|"
+    r"(?:[01]?\d|2[0-3])(?=[.?!]*$|\s+(?:LOCAL|UTC|GMT|SHARP)\b))"
+    r"(\s*(?:HOURS|HRS|H))?(?![\w-]|[.,]\d)"
 )
 _OTHER_DATE = re.compile(
     rf"\b(?:\d{{1,2}}(?:ST|ND|RD|TH)?[\s-]+(?:OF\s+)?{_MONTH}|{_MONTH}\.?[\s-]+\d{{1,4}}(?:ST|ND|RD|TH)?)\b"
@@ -224,7 +226,8 @@ def unbound_rotation(text: str) -> bool:
 def unclear_shift(text: str) -> bool:
     """Only a single shift N can override the displayed shift. Reject ambiguous references before routing."""
     # The issue contains no rule mapping local shift names to a PPC rotation.
-    if re.search(r"\b(?:overnight|graveyard|back[ -]?shift|swing[ -]shift)\b", text, re.I):
+    if re.search(r"\b(?:overnight|graveyard|swing|(?:back|late|early|mid|split)[ -]?(?:shifts?|rotation|crews?|teams?)|"
+                 r"\w+shifts?|[b-z][ -]shifts?|shift [a-z])\b", text, re.I):
         return True
     if re.search(r"\bshift\s*[<>≤≥]", text, re.I):
         return True
@@ -294,10 +297,21 @@ def asks_for_forecast(text: str) -> bool:
         text, re.I))
 
 
-def unnamed_hour_gap(text: str) -> bool:
-    """Hours alone cannot identify a delivery gap or a labor shortfall."""
-    return bool(re.search(r"\bgaps?\b", text, re.I) and re.search(r"\b(?:hours?|hrs?)\b", text, re.I)
-                and not re.search(r"\b(?:trades?|crafts?|capacity|headroom|staffing)\b", text, re.I))
+def unnamed_hour_gap(text: str, *, delivery=False) -> bool:
+    """A unit of time cannot identify the source of a difference."""
+    if (not re.search(r"\b(?:hours?|hrs?)\b", text, re.I)
+            or re.search(r"\b(?:trades?|crafts?|capacity|headroom|staffing)\b", text, re.I)):
+        return False
+    # The event total is defined on trade hours. After an arrival trial
+    # there are two possible subjects, so require an explicit change.
+    if not delivery and re.search(r"\btotal (?:hours? of shortfall|shortfall hours?)\b", text, re.I):
+        return False
+    if re.search(r"\b(?:gaps?|shortfalls?|deficits?|shortages?|slack|buffer|cushion)\b", text, re.I):
+        return True
+    # Supplying a delay for a scenario is different from asking for its size.
+    return bool(re.search(r"\b(?:delay\w*|slip\w*|late(?:ness)?|lags?|difference)\b", text, re.I)
+                and not re.search(r"\b(?:\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
+                                  r" (?:extra |additional )?hours?\b", text, re.I))
 
 
 def needs_progress(text: str) -> bool:
@@ -305,8 +319,10 @@ def needs_progress(text: str) -> bool:
     duration = re.search(r"\b(?:time|duration|length|days?|hours?|shifts?|weeks?|long(?:er)?)\b", text, re.I)
     if not duration:
         return False
-    if re.search(r"\b(?:until|till|before|to)\s+(?:the |planned |unit |scheduled |we |can )*"
-                 r"(?:hand[ -]?back|restart|start[ -]?up|finish|completion)\b", text[duration.end():], re.I):
+    # Bind the duration to its endpoint across intervening verbs. The
+    # register can count handback envelopes but never days to the milestone.
+    endpoint = r"\b(?:hand[ -]?back|restart|start[ -]?up|finish|completion)\b"
+    if re.search(r"\b(?:until|till|before|to|from|away)\b.*" + endpoint, text[duration.end():], re.I):
         return True
     if not re.search(r"\b(?:left|remain(?:s|ing)?|to go)\b", text, re.I):
         return False

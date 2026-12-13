@@ -73,12 +73,20 @@ class Context:
 
     def missing_trial(self, question):
         """A reply to a rejected question cannot supply a missing trade or duration."""
-        if self.topic != "unknown":
+        if self.topic != "unknown" and not (self.plan and self.plan.subject.source == "unsupported"):
             return False
         text = normalized(question).strip()
-        return _trade_only(text) or bool(re.fullmatch(
-            r"(?:(?:and|now|make it|how about|what if|what about) )?\d+ "
-            r"(?:shifts?|days?|hours?|people|persons?|per crew|crews?)(?: instead)?[.!?]*", text))
+        # A bare quantity can include a craft, crew size or rotation.
+        # None of these supplies the change the previous turn lacked.
+        if re.match(r"^(?:make (?:it|that|those)|i mean(?:t)?|change (?:it|that) to)\b", text):
+            return True
+        # Consume the trade and the introductory words in either order.
+        for pattern in TRADE.values():
+            text = re.sub(rf"\b(?:{pattern})\b[,:]?", " ", text)
+        text = " ".join(text.split())
+        return bool(re.fullmatch(r"(?:crews?)?[.!?]*", text) or re.match(
+            r"^(?:(?:and|now|how about|what if|what about|instead) )?(?:\d+|an?) "
+            r"(?:[\w-]+ ){0,4}(?:shifts?|days?|hours?|people|persons?|crews?)\b", text))
 
 
 def _trade_only(text):
@@ -712,7 +720,7 @@ def _event_trade_filters(text):
         please for all of each per by that with in there hours hour h total sum number count most fewest least
         lowest highest largest smallest need needs exceeding exceeds exceed over under above below at
         trades trade crafts craft capacity limits limit cap staffing having showing gap gaps shortfall shortfalls deficit
-        short shortage shortages demand workload required planned available excess headroom spare unused overload
+        shortage shortages demand workload required planned available excess headroom spare unused overload
         deficits overloads remain remains our any positive turnaround outage shutdown
         loaded loading within remaining left to bottleneck bottlenecks rank top bottom average more less than and those these them
         their only about instead ones still event case selected current across should we""".split())
@@ -913,6 +921,11 @@ def propose_local(q, last: Context, tag: str | None):
                   r"\1 for them", text)
     previous = last.plan.subject if last.plan else None
     follow = previous and previous.source in FIELDS and _follow_up(text)[0]
+    if (follow and previous.source == "trades") or re.search(r"\b(?:trades?|crafts?)\b", text):
+        # A trade being short of hours is a row condition. Do not read
+        # "hours" in that predicate as a request to sum the trade's demand.
+        text = re.sub(r"\b(?:are|is) (?:still )?short(?: (?:of|on) hours?)?\b", "have a shortfall", text)
+        text = re.sub(r"\bhours are we short\b", "hours of shortfall", text)
     if not follow and re.search(r"\b(?:those|these|them|their)\b|^(?:what|how) about by\b", text):
         raise InvalidRead
     sources = [s for s, pattern in _TABLES.items() if re.search(rf"\b(?:{pattern})\b", text)]

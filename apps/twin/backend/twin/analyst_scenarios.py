@@ -350,7 +350,8 @@ def assumed_start_delay(question):
 
 def changes_finish(text):
     """The delay model moves starts. Extending the task requires a duration assumption."""
-    return (re.search(r"\b(?:finish(?:es|ed|ing)?|ends?|completion|completes?|duration)\b", text)
+    return (re.search(r"\b(?:finish(?:es|ed|ing)?|end(?:s|ed|ing)?|complet(?:e[ds]?|ing|ion)|duration|"
+                      r"done|clos(?:es?|ed|ing) out|wrap(?:s|ping|ped)? up)\b", text)
             and re.search(r"\b(?:late[rs]?|behind|slip\w*|delay\w*|move\w*|push\w*|extended|extra|more|longer)\b", text)
             and re.search(r"\b(?:if|suppose|assume|act-5a-\d+|\d+ (?:shifts?|days?|hours?) (?:late|later|longer)|"
                           r"\d+ (?:extra|more|additional) (?:shifts?|days?|hours?))\b", text))
@@ -394,6 +395,9 @@ def _supply_basis(text, item, tag, previous):
     matches = list(anchor.finditer(text))
     if len(matches) > 1:
         raise EvidenceUnavailable("Use one reference date, either the supplier promise or the step need date.")
+    if not matches and re.search(r"\b(?:later|more|another|additional|extra|further)\b", text):
+        raise EvidenceUnavailable("Give the total delay from the supplier promise or the step need date. "
+                                  "A further delay could start from the previous trial arrival.")
     # A correction to the same order retains its milestone. A new,
     # explicit date basis always takes precedence.
     if matches:

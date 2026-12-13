@@ -125,8 +125,18 @@ def finish_comparison(text):
     start = r"(?:start(?:s|ing)?|begin(?:s|ning)?)"
     if re.search(rf"\b(?:{start} {outcome}|late[ -]{start})\b", text):
         raise InvalidRead
+    # "Finish late on shift N" specifies both a finish date and slip.
+    # "Work on shift N and finish late" binds the date to work instead.
+    # Keep the governing verb only when its own complement is a shift.
+    point = r"(?:(?:on|in|at|during|by) )?(?:the )?(?:(?:day|night) )?(?:this shift|shift\s*#?\s*\d+)\b"
+
+    def comparison(m):
+        if re.match(" " + point, text[m.end():]):
+            return "slipped finish"
+        return "slipped"
+
     return re.sub(rf"\b(?:(?:finish(?:es|ing)?|end(?:s|ing)?) {outcome}|late[ -]finish(?:es|ing)?)\b",
-                  "slipped", text)
+                  comparison, text)
 
 
 def schedule_point(text, current):
