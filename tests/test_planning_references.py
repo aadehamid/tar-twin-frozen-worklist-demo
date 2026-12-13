@@ -419,3 +419,48 @@ def test_unavailable_order_timing_is_never_zero_even_inside_a_rank(operation):
         read.op, read.by = "count", "late"
     assert query(result, read, data) == []
     assert "outage" in result.brief.limit and not result.tables and not result.brief.facts
+
+
+@pytest.mark.parametrize("text", [
+    "Which planned purchase orders have the longest lead time?",
+    "Which purchase orders have the longest lead time?",
+    "Show the top 3 planned purchase orders by lead time",
+])
+def test_planned_orders_start_with_the_longest_issued_lead_time(online, text):
+    client, _, model = online
+    model["proposal"] = {"reads": [{"source": "orders", "op": "list"}]}
+    order = sorted(ORDERS, key=lambda po: -po["lead_time_weeks"])
+    for live in (False, True):
+        reply = ask(client, text, use_live_ai=live)
+        assert len(reply["tables"]) == 1, said(reply)[:204]
+        rows = reply["tables"][0]["rows"]
+        assert rows and rows[0][0] == "PO-REF-A-2027-0104"
+        assert [row[:2] for row in rows] == [[p["po_number"], str(p["lead_time_weeks"])] for p in order[:len(rows)]]
+
+
+@pytest.mark.parametrize("text", [
+    "What happens if the tube bundle arrives 5 days late?",
+    "What would happen if the tube bundle arrives five days late?",
+    "What if the tube bundle arrives 5 days late?",
+])
+def test_named_delay_rehearsal_still_requires_a_measured_supplier_trial(online, text):
+    client, _, model = online
+    model["topic"] = "materials"
+    for live in (False, True):
+        answer = ask(client, text, **PACK, use_live_ai=live)
+        assert "May 19" in said(answer) and "42 h late" in said(answer)
+        assert "PO-REF-A-2027-0104" in said(answer)
+        withheld(ask(client, text.replace("tube bundle", "gasket"), **PACK, use_live_ai=live))
+        withheld(ask(client, "What happens if the tube bundle arrives late?", **PACK, use_live_ai=live))
+
+
+@pytest.mark.parametrize("title,number", [("tube bundle pull", "130"), ("bundle re-insertion", "160")])
+@pytest.mark.parametrize("delay", ["2 shifts", "2 days"])
+def test_the_activity_moving_a_bundle_is_distinct_from_the_delivery(site, title, number, delay):
+    baseline = ask(site, f"What if ACT-5A-{number} starts {delay} late?")
+    assert baseline["tables"]
+    previous = ask(site, RANKED)
+    for earlier in ("", previous["turn"]):
+        for text in (f"Delay the {title} by {delay}", f"If {title} starts {delay} late, does it move handback?"):
+            answer = ask(site, text, turn=earlier)
+            assert evidence(answer) == evidence(baseline), said(answer)[:192]

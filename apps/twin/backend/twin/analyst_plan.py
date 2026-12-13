@@ -11,7 +11,7 @@ from twin.analyst_query import ADDITIVE, MAX_CONDITIONS, InvalidRead, Plan, Read
 from twin.analyst_scenarios import EVENT_DURATION, TRADE, changes_finish, delay_correction, normalized
 from twin.analyst_sources import FIELDS
 from twin.planning_answers import PRIOR_EVENT, opening_lesson
-from twin.planning_materials import ORDERS, order_filters, selected_material
+from twin.planning_materials import BUNDLE_ITEM, ORDERS, order_filters, selected_material
 from twin.planning_subject import (
     ACTIVITY_SUBJECT, PAST_JOB, activity_argument, prior_price, scope_cost_case, scope_cut_case, scope_repair_case,
     targeted_repairs, unknown_margin, work_added,
@@ -205,8 +205,9 @@ def _special(text, last):
         return "freeze"
     if _trial_action(text) and re.search(r"\bcrews?\b", text):
         return "staffing"
-    if re.search(r"\b(delayed|delay|late|slip\w*|arriv\w*)\b", text) and re.search(
-            r"(bundle|deliver|spare|supplier|po-|purchase|material|shipment|refa-u5a-mat-|arriv\w*)", text) and re.search(r"\d+ days?", text):
+    if (re.search(r"\b(delayed|delay|late|slip\w*|arriv\w*)\b", text)
+            and re.search(rf"({BUNDLE_ITEM}|deliver|spare|supplier|po-|purchase|material|shipment|refa-u5a-mat-|arriv\w*)", text)
+            and re.search(r"\d+ days?", text)):
         return "supplier"
     if re.search(r"\b(?:early|earlier|sooner|ahead|advanced?|later)\b", text) and re.search(r"\bact-5a-\d+\b", text):
         if not re.search(r"\bstart(?:s|ing)?\b.*\blater\b", text):

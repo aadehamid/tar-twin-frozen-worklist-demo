@@ -8,9 +8,11 @@ from twin.analyst_query import InvalidRead
 
 ORDER_ID = r"po-ref-a-\d+-\d+"
 ORDERS = rf"purchase orders?|supplier items?|pos|{ORDER_ID}|long[ -]lead|(?<!work )orders"
+# The schedule names two operations on the bundle. Neither names a delivery.
+BUNDLE_ITEM = r"bundle(?![ -](?:pull|re[ -]?insertion)\b)"
 _SUPPLY = re.compile(
     rf"\b(?:{ORDERS}|po|spare(?! (?:hours?|capacity|trade|craft))|spares|parts?|materials?|inventory|"
-    r"kit(?:ting)?|deliver\w*|shipment|supplier|bundle|promis\w*|arriv\w*)\b")
+    rf"kit(?:ting)?|deliver\w*|shipment|supplier|{BUNDLE_ITEM}|promis\w*|arriv\w*)\b")
 _SELECTED = r"(?:(?:the|a|our|that|this|selected|required) )?(?:spare(?: part)?|part|material|bundle|purchase order|po)"
 _STATE = r"(?:(?:currently|already|still) )?(?:ready|available|blocked|on hand|in stock|staged|kitted|on time)"
 _STATUS = r"(?:status|kitting(?: status)?|staging(?: status)?|promise|promised date|need date|delivery date)"
@@ -49,7 +51,8 @@ def supply_limit(text: str, *, brief_only: bool) -> str:
     if re.fullmatch(rf"is {ORDER_ID} on time|what does {ORDER_ID} mean for [a-z]{{1,2}}-\d{{4}}[a-z]?", text):
         # Selection-only answers must cite the exact reference on the displayed pack.
         return ""
-    if not brief_only and re.search(r"\b(?:what if|suppose|assume)\b", text) and re.search(r"\bdays?\b", text):
+    if (not brief_only and re.search(r"\b(?:what (?:(?:happens|would happen) )?if|suppose|assume)\b", text)
+            and re.search(r"\bdays?\b", text)):
         # A quantified delivery trial has its own validation against the pack.
         return ""
     if re.search(r"\b(?:if|assuming|unless|provided|would|could|will|before|until|handback|start[ -]?up|"
@@ -99,6 +102,9 @@ def order_filters(text: str, tag: str | None) -> list[str]:
     if tag:
         text = re.sub(rf"\b{re.escape(tag.lower())}\b", " ", text)
     text = re.sub(rf"\b{ORDER_ID}\b", " ", text)
+    # All issued purchase orders belong to the plan. The same qualifier
+    # on a date or on a shipment would describe a different request.
+    text = re.sub(r"\bplanned (?=purchase orders?\b)", "", text)
     # A separate table requested in the same question is not an order condition.
     other = r"(?:discovery risk|iow excursions?)"
     text = re.sub(rf"\b(?:and {other}|{other} and)\b", " ", text)
