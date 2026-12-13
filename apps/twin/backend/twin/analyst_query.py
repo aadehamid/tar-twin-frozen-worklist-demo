@@ -256,6 +256,19 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
             or (read.op == "count" and read.measure)):
         raise InvalidRead
 
+    if read.source == "orders":
+        # A role may see the orders without the calendar. Filtering out
+        # unknown comparisons would turn missing evidence into a false zero.
+        needed = {read.by}
+        for step in (*read._within, read):
+            needed.add(step.measure)
+            needed.update(condition(clause)[0] for clause in step.where)
+        timing = needed & {"late", "slack_days"}
+        if timing and any(row.get(key) is None for row in data.rows for key in timing):
+            result.warn("I need the issued outage start and supplier promises to check timing. "
+                        "Some dates are unavailable for this role or issue.")
+            return []
+
     single_shift = any(re.fullmatch(r"shift=\d+", clause) for clause in read.where)
     can_count_people = read.measure == "people" and read.source == "coverage" and single_shift
     trade_capacity = read.source == "trades" and read.measure == "capacity"

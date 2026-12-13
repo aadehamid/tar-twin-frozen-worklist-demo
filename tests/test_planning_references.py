@@ -362,3 +362,60 @@ def test_stock_and_orders_have_different_populations(site):
     assert "count 6" in said(issued) and "On Hand" in said(issued)
     register = ask(site, "How many purchase orders do we have?")
     assert "count 10" in said(register)
+
+
+@pytest.mark.parametrize("text", [
+    "Which orders are due after the outage start?",
+    "How many POs are promised after the TAR start?",
+    "Which purchase orders are late?",
+    "List the late POs for this equipment",
+])
+def test_late_orders_need_a_visible_calendar_even_when_the_orders_are_visible(online, monkeypatch, text):
+    client, _, model = online
+    monkeypatch.setattr(client.app.state.erp_client, "ppc_role", "TAR Manager")
+    model["proposal"] = {"reads": [{"source": "orders", "where": ["late=yes"]}]}
+    for live in (False, True):
+        withheld(ask(client, text, **PACK, turn=None, use_live_ai=live))
+        reply = ask(client, text, **PACK, use_live_ai=live)
+        withheld(reply)
+        assert "outage" in reply["limit"] and "No matching" not in reply["limit"]
+        assert "2028-05-01" not in said(reply)
+        visible = ask(client, "Which purchase orders are backordered?", **PACK, use_live_ai=live)
+        assert set(visible["tables"][0]["records"]) == {"PO-REF-A-2027-0104", "PO-REF-A-2027-0115"}
+
+
+def test_a_single_unknown_promise_cannot_shorten_a_list_of_late_orders(site, monkeypatch):
+    erp = site.app.state.erp_client
+    journal = erp.materials_from
+
+    def incomplete(*args, **kwargs):
+        result = journal(*args, **kwargs)
+        row = next(r for r in result["purchase_orders"] if r["po_number"].endswith("0104"))
+        row["slips_past_tar_start"] = row["days_slack_to_tar_start"] = None
+        return result
+
+    monkeypatch.setattr(erp, "materials_from", incomplete)
+    withheld(ask(site, "Which orders are due after the outage start?"))
+    assert "count 2" in said(ask(site, "How many POs are backordered?"))
+
+
+@pytest.mark.parametrize("operation", ["filter", "rank", "within", "group"])
+def test_unavailable_order_timing_is_never_zero_even_inside_a_rank(operation):
+    from twin.analyst_query import Dataset, Ranking, Read, Result, query
+
+    data = Dataset("Purchase orders", "Order register", [
+        {"id": "0104", "late": None, "slack_days": None},
+        {"id": "0115", "late": True, "slack_days": -32},
+    ], ("id",), "Issued orders", ("slack_days",))
+    result = Result()
+    read = Read(source="orders")
+    if operation == "filter":
+        read.where = ["slack_days<0"]
+    elif operation == "rank":
+        read.measure = "slack_days"
+    elif operation == "within":
+        read._within = (Ranking(("late=yes",), "slack_days", False, 1),)
+    else:
+        read.op, read.by = "count", "late"
+    assert query(result, read, data) == []
+    assert "outage" in result.brief.limit and not result.tables and not result.brief.facts
