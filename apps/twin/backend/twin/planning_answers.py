@@ -133,8 +133,11 @@ def outside_date(text: str, month: str, at: str) -> bool:
     # Remove only the matching day. Reject a second date, a partial named date
     # or an ambiguous numeric spelling before either answer path calls a model.
     rest = re.sub(rf"\b{re.escape(at[:10])}\b", "", text)
-    # Treat May as a month unless it introduces a modal question.
+    # A modal verb can occur mid-question. Keep dated phrases such as
+    # "throughout May", "May 5" and "in May" intact.
     rest = re.sub(r"^(?:PLEASE )?MAY (?=I |WE |YOU )", "", rest)
+    rest = re.sub(r"\bMAY (?=(?:BE|HAVE|NEED|REQUIRE|BLOCK|AFFECT|DELAY|SLIP|START|FINISH|"
+                  r"CHANGE|EXCEED|CAUSE|COST|PREVENT|OCCUR|BEGIN|END|WORK|RUN)\b)", "", rest)
     # A growth interval ending at the current cutoff and a simulated delivery
     # offset do not select another issue. Keep any other date in the question.
     if re.search(r"\bSCOPE (?:GROWTH|CREEP)\b", rest):
@@ -154,7 +157,7 @@ def unsupported_handover(q: PlanningQuestion, at: str) -> bool:
     text = re.sub(rf"\bas (?:of|at) (?:{q.as_of_month}|{at[:10]})\b", "", q.question, flags=re.I)
     text = re.sub(rf",\s*shift\s*#?\s*{q.shift + 1}\b", "", text, flags=re.I)
     return not re.fullmatch(
-        rf"(?:please )?(?:what (?:will )?changes? (?:(?:in|on|for|during|at) )?(?:the )?{_NEXT} shift"
+        rf"(?:please )?(?:what (?:will )?changes? (?:(?:in|on|for|during|at) )?(?:the )?{_NEXT} (?:shift|crew|team)"
         rf"|what (?:does|will) (?:the )?{_NEXT} (?:crew|team|shift) inherit"
         rf"|(?:(?:show|give)(?: me)? )?(?:the )?(?:shift )?handover(?: (?:brief|summary))?)",
         " ".join(text.strip(" .?!").split()), re.I)
@@ -163,6 +166,15 @@ def unsupported_handover(q: PlanningQuestion, at: str) -> bool:
 def unclear_shift(text: str) -> bool:
     """Only a single shift N can override the displayed shift. Reject ambiguous references before routing."""
     if re.search(r"\bshift\s*[<>≤≥]", text, re.I):
+        return True
+    # A duration or a run of turnaround days is not a day/night rotation.
+    if re.search(r"\b(?:days|nights)\s*#?\s*\d|\b(?:next|previous|first|last|past|coming|following) "
+                 r"(?:\w+ ){1,3}(?:days?|nights?)\b", text, re.I):
+        return True
+    if (re.search(r"\b(?:path|predecessors?|successors?|roster|tasks?|activit(?:y|ies)|crews?)\b", text, re.I)
+            and re.search(r"\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) "
+                          r"(?:working )?(?:days?|nights?)\b", text, re.I)
+            and not re.search(r"\b(?:slips?|delay\w*|late|later)\b", text, re.I)):
         return True
     if (re.search(r"\b(?:changes?|inherits?|handover|hand over)\b", text, re.I)
             and re.search(r"\b(?:last|prior|previous) (?:shift|team|crew)\b", text, re.I)):
@@ -200,6 +212,13 @@ def resolve_relative_shift(q: PlanningQuestion) -> PlanningQuestion:
     text = re.sub(r"\b(" + "|".join(offsets) + r") shift\b",
                   lambda m: "shift " + str(q.shift + offsets[m[1].lower()]), q.question, flags=re.I)
     return q if text == q.question else q.model_copy(update={"question": text})
+
+
+def needs_progress(text: str) -> bool:
+    """A planned duration does not establish how much work remains."""
+    return bool(re.search(r"\b(?:outage|shutdown|turnaround)\b", text, re.I)
+                and re.search(r"\b(?:left|remain(?:s|ing)?)\b", text, re.I)
+                and re.search(r"\b(?:time|days?|hours?|long)\b", text, re.I))
 
 
 def _outside_selection(q: PlanningQuestion, at: str, references: set[str], equipment: set[str]) -> bool:
@@ -300,8 +319,8 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
     references = _references(question) - {q.tag, q.request_id}
     # A brief cannot answer a filtered count or a trial. Keep the legacy
     # route from substituting a topical summary for a different request.
-    if (_outside_selection(q, at, references, equipment) or re.search(
-            r"\b(?:how many|count(?=\s+\w)|what if (?!we refill)|(?:trade|craft)s?\b.*\b(?:capacity|headroom)|"
+    if (needs_progress(question) or _outside_selection(q, at, references, equipment) or re.search(
+            r"\b(?:how many|how much\b.*\b(?:headroom|capacity)|count(?=\s+\w)|what if (?!we refill)|(?:trade|craft)s?\b.*\b(?:capacity|headroom)|"
             r"capacity (?:is |are )?(?:unused|to spare|left|remaining|available)|(?:work|works|working) (?:days|nights)|"
             r"(?:under|below|over|above|within|spare|unused|at) (?:the )?capacity|(?:capacity|headroom)\b.*\b(?:trades?|crafts?)|"
             r"shortfalls?|gap hours?|actual (?:start|finish)|activit(?:y|ies)|tasks?|act-5a-\d+)\b", question, re.I)):

@@ -546,3 +546,93 @@ def test_trial_inputs_keep_their_basis_through_a_correction(site):
                    "with six people for four shifts", "of six working half shifts for four shifts"):
         answer = ask(site, f"What if we lose two scaffolding crews {phrase}?")
         assert not answer["facts"] or "288 h" in said(answer)
+
+
+def test_nights_only_excludes_an_activity_working_both_rotations(site):
+    both = records(ask(site, "Which activities work days?"))
+    nights = records(ask(site, "Which activities work nights?"))
+    assert len(both) == 25 and len(nights) == 26
+    for phrase in ("nights only", "only nights", "night shifts only"):
+        assert records(ask(site, f"Which tasks work {phrase}?")) == nights - both == {"ACT-5A-210"}
+        successors = ask(site, f"Which successors of ACT-5A-140 work {phrase}?")
+        assert [row[1] for row in successors["tables"][0]["rows"]] == ["ACT-5A-210"]
+    assert "No matching" in said(ask(site, "Which tasks work only days?"))
+
+
+def test_gap_is_a_measure_or_a_positive_condition_on_trades(site):
+    short = records(ask(site, "Which trades are over capacity?"))
+    assert len(short) == 6
+    for phrase in ("have shortfalls", "have a shortage", "with a gap", "have a shortfall"):
+        for action in ("How many", "Which"):
+            assert records(ask(site, f"{action} trades {phrase}?")) == short
+    assert "4,804" in said(ask(site, "How many trade hours do we have left?"))
+    assert "4,804" in said(ask(site, "How many unused hours of trade capacity do we have?"))
+    assert "43,156" in said(ask(site, "How many trade hours are we short?"))
+    assert "88,352" in said(ask(site, "How many hours do we need across trades?"))
+
+
+def test_no_capacity_or_progress_measure_in_a_count_of_other_records(site):
+    for question in ("How much capacity do our cranes have?", "How much time is left in the outage?",
+                     "How many hours remain in the shutdown?", "How much unused capacity do the permits have?"):
+        for turn in ("", None):
+            withheld(ask(site, question, turn=turn))
+
+
+def test_modal_may_does_not_select_a_different_month(site):
+    for turn in ("", None):
+        answer = ask(site, "What may block this work pack?", turn=turn, **PACK)
+        assert answer["facts"] and answer["topic"] == "pack"
+        withheld(ask(site, "What may block this work pack throughout May?", turn=turn, **PACK))
+    assert records(ask(site, "Which trades may be over capacity?")) == records(ask(site, "Which trades are over capacity?"))
+    future = ask(site, "Which tasks may slip?")
+    withheld(future)
+    assert "forecast" in future["limit"].lower()
+
+
+def test_followup_counts_trades_or_adds_hours_according_to_the_requested_unit(site):
+    first = ask(site, "Show trade capacity")
+    for question, expected in (("How many of those are over capacity?", "6"),
+                               ("How many of them have headroom?", "2"),
+                               ("How many capacity hours do they have?", "50,000"),
+                               ("How many of those trades are under capacity?", "2")):
+        assert ask(site, question, turn=first["turn"])["tables"][0]["rows"][0][1] == expected
+    selection = ask(site, "Which trades are under capacity?")
+    assert "No matching" in said(ask(site, "How many of them are over capacity?", turn=selection["turn"]))
+    assert "8,500" in said(ask(site, "How many capacity hours do they have?", turn=selection["turn"]))
+
+
+def test_turnaround_calendar_ranges_do_not_select_a_rotation(site):
+    for phrase in ("over the next three days", "on days 10 to 12", "over two nights",
+                   "over the next 3 days", "in the first five days"):
+        for query in ("Which critical path tasks work", "Show the roster", "Which activities work"):
+            for turn in ("", None):
+                withheld(ask(site, f"{query} {phrase}?", shift=25, turn=turn))
+    for turn in ("", None):
+        assert ask(site, "What changes for the next crew?", shift=25, turn=turn)["topic"] == "handover"
+
+
+def test_group_the_subject_and_leave_its_linked_evidence_as_details(site):
+    from collections import Counter
+    issue = json.loads((ROOT / "data/upstream/unit5a-network.json").read_text())
+    plan = json.loads((ROOT / "data/upstream/unit5a-v2/schedule/unit5a-p6-baseline.json").read_text())
+    covered = set().union(*issue["permit_checks"].values())
+    for q, index, wanted in [
+        ("Count tasks that need permits by area", 0,
+         Counter(t["area"] for t in plan["activities"] if t["activity_id"] in covered)),
+        ("Count permits for tasks by area", -1,
+         Counter(t["area"] for t in plan["permits"] if t["permit_id"] in issue["permit_checks"])),
+    ]:
+        reply = ask(site, q)
+        table = reply["tables"][index]
+        assert {k: int(n) for k, n in table["rows"]} == wanted
+        companion = reply["tables"][-1 if index == 0 else 0]
+        assert "Count" not in companion["columns"]
+        follow = ask(site, "How many are there in that area?", turn=reply["turn"])
+        assert follow["tables"][index]["rows"][0][1] == table["rows"][0][1]
+
+
+def test_crew_size_correction_preserves_per_crew_or_total(site):
+    for phrase, hours in (("of six people", 768), ("with six people total", 384)):
+        trial = ask(site, f"What if we lose two scaffolding crews {phrase} for four shifts?")
+        result = ask(site, "What about 8 people instead?", turn=trial["turn"])
+        assert f"{hours} h" in said(result)

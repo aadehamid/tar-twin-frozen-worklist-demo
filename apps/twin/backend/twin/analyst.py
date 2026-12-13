@@ -176,7 +176,10 @@ def _run(e, plan, last, tag, shift):
                 if (read.source == "permits" and not e.schedule.get("network")
                         and (read.link or any(c.startswith("activity=") for c in read.where))):
                     raise EvidenceUnavailable("The activity-to-permit links are unavailable for this issue.")
+                focus = out.focus
                 selected = query(out, read, data, selected)
+                if read._supports_previous:
+                    out.focus = focus
                 if read.source == "activities" and len(selected) == 1:
                     out.assumptions = {"activity": selected[0]["activity"]}
         except EvidenceUnavailable as exc:
@@ -295,6 +298,12 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
             out.follow = ["Count work requests by area", "Count work requests by originator group"]
         else:
             out.warn("I cannot verify a destination from these records.")
+    elif re.search(r"\b(?:may|might|could) (?:slip|run late)\b", q.question, re.I):
+        out.warn("The plan records scheduled slippage. It cannot forecast which tasks will slip.")
+        out.follow = ["Which activities finish late?"]
+    elif simple.needs_progress(q.question):
+        out.warn("Remaining time needs actual progress. The schedule gives the planned duration only.")
+        out.follow = ["How long is the outage?"]
     elif _field_status(q.question):
         out.warn("The schedule describes planned work. It cannot confirm field progress or approval. "
                  "Ask “Which shift reviews are pending?” for the issued review records.")

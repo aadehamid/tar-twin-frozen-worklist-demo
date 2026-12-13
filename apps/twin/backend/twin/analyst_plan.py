@@ -11,7 +11,8 @@ from twin.analyst_scenarios import EVENT_DURATION, TRADE, normalized
 from twin.analyst_sources import FIELDS
 from twin.unit5a_cpm import rotation
 from twin.analyst_selection import (
-    MISSING_STATUS, intake_filters, planned_activity, require_resolved, schedule_rotation, schedule_trade, separate_selection,
+    MISSING_STATUS, excluded_rotation, intake_filters, planned_activity, require_resolved, schedule_rotation,
+    schedule_trade, separate_selection,
 )
 
 TOOLS = {
@@ -195,7 +196,7 @@ _TABLES = {
     "loading": r"headcount|busiest shift|peak shift|shift load|peak demand for (?:people|staff)",
     "trades": r"(?:trade|craft)s? (?:(?:are|that|is) )?(?:over|exceed|under|below|above)|"
               r"(?:trade|craft) (?:gaps?|shortfalls?|capacity)|staffing (?:gaps?|shortage)|bottleneck|"
-              r"(?:trade|craft)s?\b.*\b(?:capacity|headroom|shortfalls?|gaps?)",
+              r"(?:trade|craft)s?\b.*\b(?:capacity|headroom|shortfalls?|shortages?|deficits?|gaps?)",
     "setups": r"shared setups?|clusters?|scaffold groups?",
     "work": r"requests?|jobs?|tickets?|notifications?|backlog|proposed match(?:es)?|work list|worklist|wr-5a-\d+|intake|scope items?|direct costs?|"
             r"(?:work|issues?) (?:has|in|have|that|with)|not been matched|no confirmed tag",
@@ -263,7 +264,7 @@ def _dimension(text, source):
             if not _AFTER_FIELD.match(text, field.end()):
                 raise InvalidRead
             if source == "trades" and field.lastgroup == "trade" and re.search(
-                    r"\b(?:over|under|exceed|below|above|capacity|headroom)\b", text):
+                    r"\b(?:over|under|exceed|below|above|capacity|headroom|shortfalls?|shortages?|deficits?|gaps?)\b", text):
                 # One row per trade. Keep capacity and demand visible together.
                 continue
             by = field.lastgroup
@@ -295,8 +296,9 @@ def _aggregation(text, source, prev, by):
             # whether the planner wants total demand or only the shortfall.
             output = re.sub(r"\b(?:under|over|below|above|exceed\w*|within|at) (?:the )?capacity\b", "", output)
             output = _SPARE.sub("headroom", output)
+            output = re.sub(r"\bhours? (?:do we have|are) left\b", "headroom", output)
             measures = [name for name, pattern in (
-                ("gap", r"gap|shortage|shortfall|deficit|overload|excess"),
+                ("gap", r"gap|shortage|shortfall|deficit|overload|excess|short"),
                 ("headroom", r"headroom|spare|unused"),
                 ("capacity", r"capacity|available"),
                 ("hours", r"required|demand|load(?:ing)?|planned"),
@@ -330,9 +332,12 @@ def _aggregation(text, source, prev, by):
         quantity = re.search(r"\b(?:how many|number of|count) (.*)", text)
         if quantity:
             unit = re.search(r"\b(hours?|trades|crafts)\b", quantity[1])
-            if not unit:
+            if unit:
+                hours_requested = unit[1] in {"hour", "hours"}
+            elif prev and re.match(r"(?:of )?(?:those|them|these|ones)\b", quantity[1]):
+                hours_requested = False
+            else:
                 raise InvalidRead
-            hours_requested = unit[1] in {"hour", "hours"}
     per_record = source == "work" and re.search(rf"\b(?:each|every|per) (?:{_RECORD_NOUN['work']})\b", text)
     if per_record and measure and not re.search(r"\b(?:average|mean|avg|sum|total .+ (?:for|of) every)\b", text):
         if by:
@@ -567,6 +572,8 @@ def _time_condition(text, fields, current):
 
 def _filters(text, source, tag, q):
     fields = FIELDS[source].split()
+    if re.search(r"\b(?:headroom|capacity)\b", text) and source not in {"trades", "overload"}:
+        raise InvalidRead
     where = _thresholds(text, fields, source)
     if source in {"work", "labor"}:
         if re.search(r"\brepairs?\b", text):
@@ -618,6 +625,8 @@ def _filters(text, source, tag, q):
             if any(rotation(int(c.split("=")[1])) != turn for c in time_filter):
                 raise InvalidRead
             where.append("rotation=" + turn)
+            if source == "activities" and (excluded := excluded_rotation(text, turn)):
+                where.append("rotation!=" + excluded)
     if source == "setups" and "scaffold" in text:
         where.append("kind=scaffold")
     elif source in {"permits", "reviews"}:
@@ -650,8 +659,9 @@ def _filters(text, source, tag, q):
 
 
 _SPARE = re.compile(
-    r"\b(?:(?:spare|unused|remaining|available) (?:(?:trade|craft) )?capacity|"
-    r"capacity (?:(?:is|are) )?(?:unused|to spare|available|left|remaining)|headroom)\b")
+    r"\b(?:(?:spare|unused|remaining|available|excess) (?:hours? of )?(?:(?:trade|craft) )?capacity|"
+    r"capacity (?:(?:is|are) )?(?:unused|to spare|available|left|remaining|remains)|headroom)\b")
+_SHORTFALL = re.compile(r"\b(?:gaps?|shortfalls?|shortages?|deficits?|overloads?)\b")
 
 
 def _event_trade_filters(text):
@@ -670,9 +680,11 @@ def _event_trade_filters(text):
             clauses.append("headroom=0")
     # "How many hours of spare capacity" asks for a measure. "Trades
     # with spare capacity" adds a condition, even alongside a shortfall.
-    for spare in _SPARE.finditer(text):
-        if re.search(r"\b(?:with|has|have|having|showing|and|trades|crafts)\s+$", text[:spare.start()]):
-            clauses.append("headroom>0")
+    for pattern, condition in ((_SPARE, "headroom>0"), (_SHORTFALL, "gap>0")):
+        for metric in pattern.finditer(text):
+            if re.search(r"\b(?:with|has|have|having|showing|and|trades|crafts) (?:an? |any |positive )?$",
+                         text[:metric.start()]):
+                clauses.append(condition)
     names = [key for key, pattern in TRADE.items() if re.search(rf"\b(?:{pattern})\b", text)]
     if len(names) > 1:
         raise InvalidRead
@@ -683,7 +695,8 @@ def _event_trade_filters(text):
         please for all of each per by that with in there hours hour h total sum number count most fewest least
         lowest highest largest smallest need needs exceeding exceeds exceed over under above below at
         trades trade crafts craft capacity limits limit cap staffing having showing gap gaps shortfall shortfalls deficit
-        shortage shortages demand workload required planned available excess headroom spare unused overload
+        short shortage shortages demand workload required planned available excess headroom spare unused overload
+        deficits overloads remains our any positive
         loaded loading within remaining left to bottleneck bottlenecks rank top bottom average more less than and those these them
         their only about instead ones still event case selected current across should we""".split())
     if set(re.findall(r"[a-z_]+", text)) - neutral:
@@ -812,8 +825,8 @@ def _permit_links(q, text, tag, last):
     # the issued link. It cannot become the subject just by appearing last.
     permit._supports_previous = nouns[0][1] == "activities"
     evidence = permit if permit._supports_previous else task
-    if evidence.op == "count" and not evidence.by:
-        evidence.op = "list"
+    if evidence.op == "count":
+        evidence.op, evidence.by = "list", ""
     elif evidence.op != "list" or evidence._explicit_rank:
         raise InvalidRead
     return Plan(reads=[task, permit])
@@ -851,11 +864,15 @@ def propose_local(q, last: Context, tag: str | None):
         if not re.fullmatch(r"(?:which|what) crews (?:are over|exceed) (?:the )?capacity[.?!]?", text):
             raise InvalidRead
         text = "which trades are over capacity?"
+    text = re.sub(r"\bmay be (?=(?:over|under|above|below|at|within) capacity\b)", "are ", text)
     special = _special(text, last)
     if special:
         return _one(special)
     if re.search(r"\b(?:what (?:happens )?if|assume|suppose)\b", text):
         raise InvalidRead
+    # Here the pronoun has no antecedent in the question. "Which tasks
+    # use X and what permits do they need?" has its own subject.
+    text = re.sub(r"^(how many (?:\w+ )*hours) do they have(?=[.?!]?$)", r"\1 for them", text)
     previous = last.plan.subject if last.plan else None
     follow = previous and previous.source in FIELDS and _follow_up(text)[0]
     if not follow and re.search(r"\b(?:those|these|them|their)\b|^(?:what|how) about by\b", text):

@@ -5,7 +5,9 @@ from decimal import Decimal
 import re
 
 from twin.analyst_query import Result
-from twin.analyst_selection import planned_activity, schedule_rotation, schedule_selection, schedule_trade, separate_selection
+from twin.analyst_selection import (
+    excluded_rotation, planned_activity, schedule_rotation, schedule_selection, schedule_trade, separate_selection,
+)
 from twin.observable import EvidenceUnavailable
 from twin.unit5a_cpm import rotation, simulate, solve
 
@@ -75,6 +77,9 @@ def _matches_work(task, text, current=None):
     number = int(match[1]) if match else current if "this shift" in text else None
     if number and turn and rotation(number) != turn:
         raise EvidenceUnavailable(f"Shift {number} is a {rotation(number)} shift. Check the shift number.")
+    excluded = excluded_rotation(text, turn)
+    if excluded and any(rotation(s) == excluded for s in task["scheduled_shifts"]):
+        return False
     return (not trade or task["primary_craft"] == trade) and any(
         (not number or number == s) and (not turn or rotation(s) == turn) for s in task["scheduled_shifts"])
 
@@ -104,7 +109,7 @@ def _link_subjects(text, key, tag):
     split = direction.end() + anchor.start() if anchor else text.find(key.lower())
     if split < direction.start():
         split = len(text)
-    parts = re.split(r"\b(?:(?:that|which) )?(?:are|have|work|working)\b", text[split:], maxsplit=1)
+    parts = re.split(r"\b(?:(?:that|which) )?(?=(?:are|have|work|working)\b)", text[split:], maxsplit=1)
     subject = parts[0]
     neighbors = " ".join([text[:split], *parts[1:]])
     if tag and tag.lower() in neighbors:
@@ -392,7 +397,10 @@ def crew_loss(schedule, out: Result, trade, crews, text, tag, pattern):
     key = task["activity_id"]
     if _activity(text, {}) not in (None, key):
         raise EvidenceUnavailable("The named task has no issued productivity assumption for this trade.")
-    _check_target(schedule, key, re.sub(r"\bwithout (?=\d+ )", "", text), tag)
+    # The loss can apply only at night on a task with both rotations.
+    # The validated loss pattern already owns that qualifier.
+    scope = re.sub(r"\b(?:without (?=\d+ )|only\b)", "", text)
+    _check_target(schedule, key, scope, tag)
     base = solve(network, schedule)
     trial = {}
     try:

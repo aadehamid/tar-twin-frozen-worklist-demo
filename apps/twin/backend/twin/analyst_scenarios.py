@@ -214,7 +214,8 @@ def _capacity_basis(text, previous, size, shifts, trade):
     personal = r"(?:per crew|each)"
     # A bare correction keeps the basis of the amount it replaces.
     basis = previous.get("basis", "per crew")
-    if re.fullmatch(r"(?:(?:what|how) about |make it )?\d+ shifts?(?: instead)?[.!?]*", text):
+    if (re.fullmatch(r"(?:(?:what|how) about |make it )?\d+ (?:shifts?|people|persons?|workers?)(?: instead)?[.!?]*", text)
+            and (shifts and previous.get("shifts") or size and previous.get("size"))):
         return basis
     if size:
         if re.search(rf"\b(?:{people} {shared}|(?:a )?(?:total of|combined) {people})\b", text):

@@ -119,13 +119,27 @@ def planned_activity(text, tag, *, link=False):
 
 
 def schedule_rotation(text):
-    # Day N is a calendar filter. A duration such as "two days" does
-    # not select a rotation. Keep every other day or night qualifier.
+    # A point on the calendar and an elapsed delay are not rotations.
     rest = re.sub(r"\b(?:day\s*#?\s*\d+|\d+\s+days?)\b", " ", text.lower())
-    requested = set(re.findall(r"\b(day|night)s?\b", rest))
+    requested = set()
+    for word in re.finditer(r"\b(day|night)s?\b", rest):
+        if (not re.match(r"[ -](?:shifts?|rotation)\b", rest[word.end():])
+                and not re.search(r"\b(?:work|works|working|on|at|during|every|each|only) (?:the )?$",
+                                  rest[:word.start()])):
+            raise InvalidRead
+        requested.add(word[1])
     if len(requested) > 1:
         raise InvalidRead
     return next(iter(requested), None)
+
+
+def excluded_rotation(text, requested):
+    """Working nights may include days. Working nights only excludes them."""
+    if requested and re.search(
+            r"\b(?:only (?:work(?:s|ing)? )?(?:on )?(?:day|night)s?|"
+            r"(?:day|night)s?(?:[ -]shifts?)? only)\b", text):
+        return "day" if requested == "night" else "night"
+    return None
 
 
 def schedule_selection(text):
