@@ -57,6 +57,7 @@ class Read(BaseModel):
     # question's subject independently of the order the join executes.
     _supports_previous: bool = PrivateAttr(False)
     _single_record: bool = PrivateAttr(False)
+    _events_requested: bool = PrivateAttr(False)
 
     def count_extreme(self):
         """Retain the extremum as a filter so subsequent reads also include all ties."""
@@ -93,7 +94,7 @@ class Plan(BaseModel):
             return self.reads[-2]
         return self.reads[-1]
 
-    def regroup(self, dimension: str) -> Plan:
+    def regroup(self, dimension: str, *, replace=False) -> Plan:
         """Reapply every measure to the same members using the new grouping."""
         subject = self.subject
         reads = []
@@ -105,7 +106,12 @@ class Plan(BaseModel):
             op = prior.op if prior.op != "list" else "sum" if prior.measure else "count"
             read = Read(source=prior.source, op=op, by=dimension, measure=prior.measure, where=prior.where,
                         order=prior.order, limit=prior.limit)
-            read.follow(prior)
+            if replace or prior._explicit_rank and prior.by:
+                # Keep the same comparison of all groups, including order and display limit.
+                read._within, read._explicit_rank = prior._within, prior._explicit_rank
+                read._leading_groups = prior._leading_groups
+            else:
+                read.follow(prior)
             reads.append(read)
         return Plan(reads=reads)
 
@@ -351,7 +357,7 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
     if read.source == "signals" and (read.by == "status" or any(
             condition(clause)[0] == "status" for clause in read.where)):
         result.warn("This selection uses the latest status. Cumulative hours cover all severities.")
-        if signal_hours:
+        if read.measure == "excursion_hours":
             return []
     if signal_hours and count > 1:
         result.warn("Excursion hours on different signals can overlap. Name one instrument or list the hours by signal.")
@@ -443,6 +449,8 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
     if read.source == "signals" and read.op == "count":
         affected = sum(row["excursion_hours"] > 0 for row in selected)
         population = "signal" if count == 1 else "signals"
+        if read._events_requested:
+            answer = "PPC cannot count separate excursions. " + answer
         answer += f" {affected} of {count} {population} recorded time outside the operating limits."
     if context:
         answer += " " + " · ".join(context) + "."

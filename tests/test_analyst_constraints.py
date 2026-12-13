@@ -68,7 +68,7 @@ def test_group_change_keeps_order_count_and_measure(site):
     for phrase, n in (("Which area has the least direct hours for mandatory jobs?", 3),
                       ("Show the bottom 2 areas by direct hours for mandatory jobs", 2)):
         first = ask(site, phrase)
-        answer = ask(site, "What about by risk?", turn=first["turn"])
+        answer = ask(site, "What about by risk instead?", turn=first["turn"])
         rows = answer["tables"][0]["rows"]
         assert len(rows) == n and rows[0] == ["Medium", "624"]
         assert len(records(answer)) == 87

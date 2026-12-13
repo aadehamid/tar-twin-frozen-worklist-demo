@@ -13,8 +13,8 @@ from twin.analyst_sources import FIELDS
 from twin.planning_answers import PRIOR_EVENT, opening_lesson
 from twin.planning_materials import BUNDLE_ITEM, ORDERS, has_order_condition, order_filters, selected_material
 from twin.planning_subject import (
-    ACTIVITY_SUBJECT, PAST_JOB, SELECTED_REQUEST, SELECTED_TAG, activity_argument, prior_price, scope_cost_case,
-    scope_cut_case, scope_repair_case, targeted_repairs, unknown_margin, unresolved_asset, work_added,
+    ACTIVITY_SUBJECT, INSTRUMENT, PAST_JOB, SELECTED_REQUEST, SELECTED_TAG, activity_argument, prior_price, scope_cost_case,
+    event_subject, scope_cut_case, scope_repair_case, targeted_repairs, unknown_margin, unresolved_asset, work_added,
 )
 from twin.planning_quantities import DELAY_VERB, OPERATORS, bounds
 from twin.unit5a_cpm import rotation
@@ -276,7 +276,6 @@ def _special(text, last):
     return None
 
 
-INSTRUMENT = r"(?:TT|PT|FT|FI|AT|AI)-\d{4}[A-Z]?"
 _TABLES = {
     "conflicts": r"conflicts?|clashes?|simops(?!-5a-)",
     "reviews": r"simops-5a-\d+|shift reviews?",
@@ -286,7 +285,7 @@ _TABLES = {
     "history": r"2025|overruns?|actuals|prior cycles?|recurring|last \d+ turnarounds?|previous turnarounds|"
                r"(?:last|prior|previous) (?:event|outage|turnaround)",
     "signals": rf"iow(?: excursions?)?|excursions?|telemetry|operating (?:windows?|conditions?|limits?)|signals?|{INSTRUMENT.lower()}",
-    "risk": r"discovery (?:risks?|probabilit\w*)|likely is discovery|(?:risk|probability) of discovery|likelihood of (?:finding )?(?:additional|extra) work",
+    "risk": r"discovery (?:risks?|probabilit\w*|likelihood)|likely is discovery|(?:risk|probability|likelihood) of discovery|likelihood of (?:finding )?(?:additional|extra) work",
     "repairs": r"(?:temporary |open )?repairs?|tr-510-\d+",
     "handback": r"handbacks?|pssr|startup readiness",
     "logistics": r"logistics|cranes?|laydown|exclusion zones?",
@@ -315,6 +314,19 @@ _DIMENSIONS = {
 }
 _DIMENSION = re.compile(r"(?:primary )?(?:" + "|".join(
     f"(?P<{key}>{word})" for key, word in _DIMENSIONS.items()) + r")\b")
+_EXTREME = re.compile(
+    r"(?<!at )\b(most|fewest|least|highest|lowest|largest|smallest|biggest|maximum|minimum|longest|shortest)\b")
+_GROUP_END = re.compile(r"\b(?:by|per|across|each|every) " + _DIMENSION.pattern + history.GROUP_SUFFIX)
+_GROUP_REF = re.compile(
+    r"\b(?:that (?:same )?|the same |this (?=area|zone))(?:(?:piece of |unit )(?=equipment|tag))?"
+    + _DIMENSION.pattern)
+# A work-list question about "it" requires one prior referent. A task's
+# predecessor or a change to a trial uses its own reference reader.
+_JOB_REF = re.compile(r"\b(?:(?:for|on|in|does|did|has|to) it|its (?:jobs?|(?:work )?requests?)|that 1)\b")
+_GROUP_COMMAND = re.compile(
+    r"^(?:please )?(?:(?:can|could|would) you (?:please )?)?"
+    r"(?:(?:show|give|tell|find|identify|display|name|list|select|get)(?: me| us)?|"
+    r"(?:which|what)(?: is| are|['’]s)?) (?:the )?(?=" + _DIMENSION.pattern + r")")
 _SORT_FIELD = re.compile(
     r"(?:(?:estimated|direct|labor|labour|craft|planned|actual|total|ript|lead|excursion) )*"
     r"(?:hours?|effort|costs?|dollars?|spend|price|score|ript|float|probability|weeks?|time|people|gap)\b")
@@ -323,6 +335,36 @@ _AFTER_FIELD = re.compile(
     r"\s*(?:[.!?]?$|(?:in|not in|for|on|outside|from|with|without|instead|of|where|within|please|by|"
     r"are|is|have|has|had|need|needs|require|requires|that|which|exceed|exceeds|do|does|was|were)\b)")
 _RECORD_NOUN = {"work": r"(?:work )?requests?|jobs?|tickets?|notifications?|submissions?", "loading": r"shifts?"}
+
+
+def _group_question(text):
+    """A request for the group with an extreme value has one reading in both forms."""
+    text = re.sub(r"\bpiece of equipment\b", "equipment", text)
+    if not _EXTREME.search(text) or _RANK.search(text):
+        return text
+    return _GROUP_COMMAND.sub("which ", text)
+
+
+def _regroup(text, last):
+    """Changing a dimension replays the prior calculation before choosing a new register."""
+    previous = last.plan.subject if last.plan else None
+    if previous and previous.source == "history":
+        return None  # The history reader also handles paired measures and job wording.
+    words = history.without_table_form(text)
+    group = _GROUP_END.search(words)
+    if group and history.group_instruction(words[:group.start()]):
+        if not previous or previous.source not in FIELDS or len(last.plan.reads) != 1:
+            raise InvalidRead
+        if group.lastgroup not in FIELDS[previous.source].split():
+            raise InvalidRead
+        # "By risk instead" replaces the original grouping. "Break that down"
+        # applies to its members, including every tied leader.
+        replace = bool(re.search(r"\binstead\b", words) and not re.search(
+            r"\b(?:that|those|these|them|it|same|previous|prior)\b", words))
+        return last.plan.regroup(group.lastgroup, replace=replace)
+    if re.search(r"\b(?:same|previous) (?:numbers|figures|results|values|totals?)\b", words):
+        raise InvalidRead
+    return None
 
 
 def without_groupings(text: str) -> str:
@@ -394,6 +436,17 @@ def equipment_charge(text):
     return history.asks_equipment_cost(wording)
 
 
+# A quantity names its unit before any selection condition. In "how many of
+# those jobs cost over $500" the counted noun is jobs, even though dollars follow.
+_QUANTITY = re.compile(
+    r"\b(?:how many|number of|count|fewest) (?:of )?(?:(?:those|these|their|the|our|all|total|"
+    r"estimated|direct|trade|craft|planned|actual|crew|gap|shortfall|required|available|shortage|"
+    r"mandatory|optional|labor|labour) )*(?P<unit>hours?|dollars?)\b")
+_GROUP_RECORDS = re.compile(
+    r"(?<!at )\b(?:most|fewest|least) (?:(?:active|high risk|low risk|mandatory|optional|confirmed|unmatched) )*"
+    rf"(?:{_RECORD_NOUN['work']})\b")
+
+
 def _aggregation(text, source, prev, by, *, history_field=None):
     # An input predicate can have a different unit from the result.
     # "Total hours for jobs costing over $100" sums hours, never dollars.
@@ -445,8 +498,11 @@ def _aggregation(text, source, prev, by, *, history_field=None):
     if not 1 <= limit <= 30 or (rank and _RANK.search(text, rank.end())):
         raise InvalidRead
     order = "asc" if re.search(r"\b(lowest|smallest|fewest|least|bottom|shortest|minimum|earliest)\b", text) else "desc"
-    hours_requested = re.search(
-        r"\b(?:how many|number of) (?:(?:estimated|direct|labor|labour|trade|craft|planned|actual|crew|gap|shortfall|required|available|shortage) )*hours\b", text)
+    quantity = _QUANTITY.search(output)
+    hours_requested = bool(quantity and quantity["unit"].startswith("hour"))
+    amount = quantity and source in {"work", "labor", "setups", "activities", "coverage"}
+    if amount:
+        measure = "hours" if hours_requested else "cost"
     if source == "signals" and re.search(
             r"\b(?:how many|number of|count) (?:cumulative )?(?:iow )?(?:excursion )?(?:hours?|hrs?)\b", output):
         hours_requested = True
@@ -490,7 +546,9 @@ def _aggregation(text, source, prev, by, *, history_field=None):
         if by:
             raise InvalidRead
         op = "list"
-    elif hours_requested or (source == "coverage" and re.search(r"\b(?:how many|total|sum|how much)\b", text)):
+    elif source == "work" and by and _GROUP_RECORDS.search(text):
+        op, measure = "count", ""
+    elif hours_requested or amount or source == "coverage" and re.search(r"\b(?:how many|total|sum|how much)\b", text):
         op = "sum"
     elif re.search(r"\b(?:how many|number of|count|fewest)\b", text):
         op, measure = "count", ""
@@ -883,18 +941,28 @@ def _follow_up(text):
     # "How many are there?" asks for a population. "How many hours there?" points at a group.
     reference = re.sub(r"\b(?:is|are|was|were|will|would|could|should) (?:not |still )?there\b", "", text)
     reference = re.sub(r"\b(?:if|when) there (?:is|are|was|were)\b", "", reference)
-    group = bool(re.search(r"\b(there|in that area|that group)\b", reference))
+    group = bool(re.search(r"\b(there|that group)\b", reference) or _GROUP_REF.search(reference)
+                 or _JOB_REF.search(reference) and re.search(rf"\b(?:{_TABLES['work']})\b", text))
     previous = group or bool(re.search(
         r"^(?:and )?(?:only|just|what about|how about|instead)\b|"
         r"\b(those|them|their|these|ones|instead|break (?:that|it) down|of that|same group)\b", reference))
     return previous, group
 
 
+def signal_follow_up(question, previous):
+    if not previous or previous.source != "signals":
+        return False
+    text = normalized(question)
+    return bool(_follow_up(text)[0] or re.match(
+        r"^(?:(?:which|what|who) (?:1 )?(?:had|has|have)|how many (?:critical|standard|informational) events?)\b", text))
+
+
 def needs_group(question, last):
     text = normalized(question)
     if not _follow_up(text)[1]:
         return False
-    return not last.focus or ("in that area" in text and not last.focus.startswith("area="))
+    return (not last.plan or not last.focus
+            or any(match.lastgroup != last.focus.partition("=")[0] for match in _GROUP_REF.finditer(text)))
 
 
 def _rank_groups(read, text):
@@ -902,8 +970,7 @@ def _rank_groups(read, text):
     # "Count jobs by area" asks for every group, even if the table is sorted.
     read._leading_groups = bool(read.by and not read._explicit_rank
                                 and re.search(r"\b(which|where|what)\b", text)
-                                and re.search(r"(?<!at )\b(most|fewest|least|highest|lowest|largest|smallest|"
-                                              r"biggest|maximum|minimum|longest|shortest)\b", text))
+                                and _EXTREME.search(text))
 
 
 def _replacement(text):
@@ -922,10 +989,15 @@ def _selection(q, text, source, tag, last, *, history_prior=None):
         # work request's match status or a second, unrelated register.
         text = re.sub(rf"^((?:what about|how about|only|just) (?:{_REPAIR_STATE}))(?=(?: instead)?[.!?]?$)",
                       r"\1 temporary repairs", text)
+    if leading_group:
+        if not previous or not last.focus:
+            raise InvalidRead
+        text = _GROUP_REF.sub(" ", text)
     by, qualifiers = _dimension(text, source)
     filters = _filters(qualifiers, source, tag, q)
     if by == "tag" and source == "work" and re.search(
-            r"\bwhich (?:equipment|tags?|assets?) (?:has|have) the (?:most|largest|biggest)\b", text):
+            r"\bwhich (?:equipment(?: tags?)?|tags?|assets?) (?:with|has|have|that has|that have) "
+            r"(?:the )?(?:most|fewest|least|largest|biggest|smallest|highest|lowest)\b", text):
         filters.append("match=accepted")
     if previous:
         # A subset intersects every existing condition, even on the same field.
@@ -941,6 +1013,10 @@ def _selection(q, text, source, tag, last, *, history_prior=None):
 
 def _table_read(q, text, source, tag, last, *, link=""):
     """Compile rank, prior membership and filters once, including for joins."""
+    if source in {"work", "labor", "setups", "activities", "coverage"}:
+        # Resolve trade and scenario wording first. Only these registers
+        # use a labor unit, and it is the same unit in filters and outputs.
+        text = re.sub(r"\bhrs?\b", "hours", history.standard_units(text))
     filters, prev, by = _selection(q, text, source, tag, last)
     if (source == "risk" and not by and not _RANK.search(text) and not tag
             and re.search(r"\b(?:what|which|where)\b.*\b(?:highest|lowest|maximum|minimum|most|least)\b", text)):
@@ -948,6 +1024,12 @@ def _table_read(q, text, source, tag, last, *, link=""):
     read = Read(source=source, where=filters, link=link or (prev.link if prev else ""),
                 **_aggregation(text, source, prev, by))
     read._explicit_rank = bool(_RANK.search(text))
+    if source == "signals":
+        read._events_requested = event_subject(text)
+        if any(condition(c)[0] == "status" for c in filters) and "hour" not in text:
+            # A latest-state lookup has no elapsed-time measure.
+            if read.op == "list" or by and not _EXTREME.search(text):
+                read.op, read.measure = ("count" if by else "list"), ""
     _rank_groups(read, text)
     if prev:
         if _replacement(text):
@@ -1212,6 +1294,9 @@ def propose_local(q, last: Context, tag: str | None):
         text = re.sub(r"\bassigned to (?=(?:(?:activity|task) )?act-5a-\d+\b)", "linked to ", text)
     if selected_material(text.rstrip("!?. ")):
         return None
+    text = _group_question(text)
+    if regrouped := _regroup(text, last):
+        return regrouped
     if prior := _prior_event(q, text, last, tag):
         return prior
     # The map's capacity question refers to event trade budgets. This
@@ -1226,6 +1311,8 @@ def propose_local(q, last: Context, tag: str | None):
     # such as "finish late" into a filter on recorded finish slip.
     special = _special(text, last)
     if special:
+        if _follow_up(text)[1]:
+            raise InvalidRead
         return _one(special)
     if re.search(r"\b(?:tasks?|activit(?:y|ies)|critical path)\b", text):
         text = finish_comparison(text)
@@ -1243,16 +1330,6 @@ def propose_local(q, last: Context, tag: str | None):
                                  r"(?:that|the same) (?:discovery )?probability[?.!]*", text)):
             raise InvalidRead
         text = "how many of those?"
-    if re.search(r"\b(?:same|previous) (?:numbers|figures|results|values)\b", text) and (
-            not previous or previous.source != "history"):
-        # Changing the grouping must not change the register or the metric.
-        grouping = history.without_table_form(text)
-        if not previous or not previous.by or len(last.plan.reads) != 1 or not history.regroup(grouping):
-            raise InvalidRead
-        dimension, _ = _dimension(grouping, previous.source)
-        if not dimension:
-            raise InvalidRead
-        return last.plan.regroup(dimension)
     follow = previous and previous.source in FIELDS and _follow_up(text)[0]
     if (follow and previous.source == "trades") or re.search(r"\b(?:trades?|crafts?)\b", text):
         # A trade being short of hours is a row condition. Do not read
@@ -1320,6 +1397,8 @@ def propose_local(q, last: Context, tag: str | None):
         return _one("asset")
     if not sources and follow:
         sources = [previous.source]
+    if not sources and re.search(r"\bwork[- ]?hours?\b", text) and not re.search(r"\bsubmissions?\b", text):
+        sources = ["work"]
     if not sources and re.search(r"\b(tag|equipment|asset)s?\b", text) and not tag:
         sources = ["equipment"]
     if not sources and re.search(r"\b(?:areas?|trades?|crafts?|mandatory|optional|direct)\b", text) and "hours" in text:

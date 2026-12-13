@@ -63,9 +63,10 @@ def single_reference(text: str) -> bool:
         text, re.I))
 
 
-DIMENSIONS = {"kind": r"types?|class(?:es)?|kinds?", "tag": r"equipment|tags?|assets?", "cause": r"causes?"}
+DIMENSIONS = {"kind": r"types?|class(?:es)?|kinds?", "tag": r"equipment(?: tags?)?|tags?|assets?", "cause": r"causes?"}
 _GROUP = r"\b(?:by|per|across|each|every) (?:primary )?(?:" + "|".join(DIMENSIONS.values()) + r")\b"
-_GROUP_END = re.compile(_GROUP + r"(?: instead)?,?(?: please)?[?.!]*$", re.I)
+GROUP_SUFFIX = r"(?: instead)?,?(?: please)?[?.!]*$"
+_GROUP_END = re.compile(_GROUP + GROUP_SUFFIX, re.I)
 # A change to presentation cannot clear the prior selection or its measures.
 _TABLE_FORM = re.compile(
     r",?\s*\b(?:as|in) (?:a |the )?(?:simple )?(?:table(?: format)?|tabular (?:form|format))\b,?", re.I)
@@ -80,7 +81,7 @@ _GROUP_WORDS = frozenset("""
     and what how about can could would you please now instead just is are do look like
     group grouped grouping split show give me us break broken breaking down out breakdown
     it them those that this these same the a for
-    job jobs task tasks activities records rows results comparison amounts totals
+    records rows results comparison amounts total totals
     i see use return display provide present repeat previous prior original again
     numbers figures values data stats statistics result calculation calculations
 """.split())
@@ -92,9 +93,17 @@ def regroup(text: str) -> bool:
     group = _GROUP_END.search(text)
     if not group:
         return False
-    subject = text[:group.start()].lower().replace(",", " ")
+    return group_instruction(text[:group.start()], jobs=True)
+
+
+def group_instruction(prefix: str, *, jobs=False) -> bool:
+    """Consume only presentation words. A named population needs its own reader."""
+    subject = prefix.lower().replace(",", " ")
     subject = re.sub(r"\bwhat['’]s\b", "what is", subject)
-    return set(subject.split()) <= _GROUP_WORDS
+    words = set(subject.split())
+    if jobs:
+        words.difference_update(("job", "jobs", "task", "tasks", "activities"))
+    return words <= _GROUP_WORDS
 
 
 def refers_to_history(text: str, previous: Read | None) -> bool:

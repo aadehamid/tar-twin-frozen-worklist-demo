@@ -29,18 +29,36 @@ TABLE_LIMIT = "Name the table field or repeat the condition to apply. For equipm
 EQUIPMENT_LIMIT = "A planning record cannot confirm equipment readiness. Ask about the work pack or its blockers."
 
 
-def observation_limit(text: str) -> str:
+INSTRUMENT = r"(?:TT|PT|FT|FI|AT|AI)-\d{4}[A-Z]?"
+_OBSERVATION = re.compile(
+    rf"\b(?:{INSTRUMENT}|iow|excursions?|telemetry|signals?|operating (?:conditions?|limits?|windows?))\b", re.I)
+_EVENT = re.compile(r"\b(?:excursions?|events?|exceedances?|breaches?|violations?|incidents?)\b", re.I)
+_OBSERVATION_LIMIT = ("PPC gives cumulative hours per signal and its latest status. "
+                      "It cannot count separate excursions, time one event or assign hours to a severity.")
+
+
+def event_subject(text: str) -> bool:
+    return bool(_EVENT.search(text) and not re.search(r"\b(?:signals?|instruments?)\b", text, re.I))
+
+
+def observation_limit(text: str, *, follow=False, previous_events=False, previous_status=False) -> str:
     """Check what the issued observations can establish before either answer route."""
-    if re.search(r"\b(?:iow|excursions?|operating (?:limits?|windows?))\b", text, re.I):
-        # The status is the latest sample. The hours cover the full period.
+    if _OBSERVATION.search(text) or follow:
         tier = re.search(r"\b(?:critical|standard|informational|severity|tier)\b", text, re.I)
-        time = re.search(r"\b(?:hours?|hrs?|duration|time|long|longest|shortest)\b", text, re.I)
-        event = re.search(r"\b(?:longest|shortest|average|single|individual|duration of (?:an?|the)) "
-                          r"(?:(?:iow|recorded|continuous|single) )*(?:excursions?|events?)\b"
-                          r"(?! (?:hours?|hrs?)\b)", text, re.I)
-        if tier and time or event:
-            return ("PPC gives cumulative hours per signal and its latest status. "
-                    "It cannot establish a single excursion duration or hours at one severity.")
+        time = re.search(r"\b(?:hours?|hrs?|duration|time|long|longest|shortest|minutes?|days?)\b", text, re.I)
+        events = _EVENT.search(text) or previous_events
+        count = re.search(r"\b(?:how many|number of|counts?|frequency|how often|times)\b", text, re.I)
+        rank = re.search(r"\b(?:most|fewest|least|highest|lowest|largest|smallest|more|fewer|top|bottom)\b", text, re.I)
+        individual = re.search(
+            r"\b(?:longest|shortest|average|single|individual|duration of (?:an?|the)) "
+            r"(?:(?:iow|recorded|continuous|single) )*(?:excursions?|events?)\b(?! (?:hours?|hrs?)\b)", text, re.I)
+        # A status can qualify streams at the last observation. A rank or
+        # count of incidents needs a time series of separate events.
+        if (individual or re.search(r"\b(?:how often|how many times|frequency|times critical)\b", text, re.I)
+                or previous_status and time
+                or tier and (time or re.search(r"\bhow much\b", text, re.I) or events and (count or rank))
+                or events and rank and not time):
+            return _OBSERVATION_LIMIT
 
     if (re.search(rf"\b(?:{_CLASS_NAMES}|{_DESCRIPTION})s\b", text, re.I)
             and re.search(r"\b(?:iow|excursions?|discovery|signals?|operating (?:conditions?|limits?|windows?))\b",

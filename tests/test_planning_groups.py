@@ -1,0 +1,224 @@
+"""Check the meaning and membership of planner answers against the issued rows."""
+from collections import Counter
+
+import pytest
+
+from test_planning_meaning import withheld
+from test_turnaround_questions import PACK, ask, online, online_app, said, site
+
+
+@pytest.fixture(params=[False, True], ids=["local", "candidate"])
+def question(online, request):
+    client, _, model = online
+    model["topic"] = "analysis"
+    model["proposal"] = {"reads": [{"source": "candidate"}]}
+
+    def submit(text, previous=None):
+        turn = previous["turn"] if previous else ""
+        return ask(client, text, **PACK, turn=turn, use_live_ai=request.param)
+
+    return submit
+
+
+def jobs(site):
+    rows = site.app.state.sync_engine.list_scope_items("EX-DEMO")
+    assert len(rows) == 200
+    return rows
+
+
+def members(answer):
+    assert len(answer["tables"]) == 1, said(answer)[:240]
+    return set(answer["tables"][0]["records"])
+
+
+@pytest.mark.parametrize("wording", [
+    "How many work hours are estimated for all work requests?",
+    "How many person-hours are estimated for the work list?",
+    "How many manhours for all jobs?",
+    "Number of estimated labour hours for work requests",
+    "Count the estimated work hours for all requests",
+    "How many of the direct hours for work requests are mandatory?",
+])
+def test_counted_unit_is_not_the_number_of_requests(question, site, wording):
+    selection = [r for r in jobs(site) if "mandatory" not in wording or r["mandatory"]]
+    expected = sum(r["estimate_hours"] for r in selection)
+    assert expected == (52132 if "mandatory" in wording else 118500)
+    result = question(wording)
+    assert members(result) == {r["request_id"] for r in selection}
+    assert result["tables"][0]["rows"] == [["Active requests", f"{expected:,}"]]
+    assert "total hours" in result["facts"][0]["text"].lower()
+
+
+def test_subset_can_ask_for_hours_or_for_the_jobs_that_meet_an_hours_condition(question, site):
+    first = question("Which area has the most direct hours?")
+    group = [r for r in jobs(site) if r["area"] == "510-B"]
+    assert len(group) == 32 and sum(r["estimate_hours"] for r in group) == 28508
+    selected = [r for r in group if r["mandatory"]]
+    assert len(selected) == 13 and sum(r["estimate_hours"] for r in selected) == 14852
+    for unit in ("hours", "direct hours", "work hours", "person-hrs"):
+        answer = question(f"How many of those {unit} are for mandatory jobs?", first)
+        assert members(answer) == {r["request_id"] for r in selected}
+        assert answer["tables"][0]["rows"][0][-1] == "14,852"
+    above = {r["request_id"] for r in group if r["estimate_hours"] > 500}
+    assert 0 < len(above) < 32
+    count = question("How many of those jobs have over 500 hours?", first)
+    assert members(count) == above and count["tables"][0]["rows"][0][-1] == str(len(above))
+
+
+@pytest.mark.parametrize(("request_text", "area", "metric", "value"), [
+    ("Which area has the fewest direct hours?", "510-D", "Total hours", "12,288"),
+    ("Show the area with the most jobs", "510-C", "Count", "46"),
+    ("Please show me the area with the most direct hours", "510-B", "Total hours", "28,508"),
+    ("Give me the zone with the fewest work hours for jobs", "510-D", "Total hours", "12,288"),
+    ("Which is the area with the highest direct hours?", "510-B", "Total hours", "28,508"),
+    ("Find the area that has the fewest requests.", "510-D", "Count", "19"),
+])
+def test_commands_and_questions_select_the_same_group(question, site, request_text, area, metric, value):
+    first = question(request_text)
+    table = first["tables"][0]
+    assert table["columns"] == ["Area", metric] and table["rows"][0] == [area, value]
+    expected = {r["request_id"] for r in jobs(site) if r["area"] == area}
+    follow = question("How many of those?", first)
+    assert members(follow) == expected and follow["tables"][0]["rows"][0][-1] == str(len(expected))
+
+
+@pytest.mark.parametrize("start", [
+    "Show the equipment with the highest discovery probability.",
+    "Please identify the assets with the greatest discovery probability",
+    "Which equipment has the highest discovery probability?",
+    "Tell me the equipment tags with the highest discovery risk",
+])
+def test_ranking_a_group_includes_all_ties_and_no_unrelated_jobs(question, start):
+    first = question(start)
+    leaders = {"E-5101B", "H-5101"}
+    assert all(t in first["facts"][0]["text"] for t in leaders | {"80%"})
+    assert members(question("How many of those?", first)) == leaders
+    for subject in ("equipment", "tag", "piece of equipment", "equipment tag", "asset", "area"):
+        other = question(f"How many work requests are for that {subject}?", first)
+        withheld(other)
+        assert "group" in other["limit"].lower()
+
+
+@pytest.mark.parametrize("subject", ["area", "zone", "equipment", "tag", "asset", "equipment tag"])
+def test_a_singular_reference_needs_a_matching_group_even_when_a_pack_is_selected(question, site, subject):
+    area = subject in ("area", "zone")
+    first = question("Which area has the most jobs?" if area else "Which equipment has the most work requests?")
+    prompt = f"How many mandatory jobs for that {subject}?"
+    subset = question(prompt, first)
+    expected = {r["request_id"] for r in jobs(site) if r["mandatory"] and (
+        r["area"] == "510-C" if area else r["resolved_tag"] == "C-5101" and r["match_status"] == "accepted")}
+    assert expected and members(subset) == expected
+    withheld(question(prompt))
+    withheld(question(prompt, question("How many jobs by risk?")))
+
+
+@pytest.mark.parametrize("follow", [
+    "Break down the same total by equipment", "Break that down by equipment",
+    "What about by equipment?", "Show those figures by equipment, please.",
+    "How about by tag?", "Group that by equipment in a table", "By equipment?",
+])
+def test_group_change_keeps_the_hours_and_the_winning_population(question, site, follow):
+    first = question("Which area has the most direct hours?")
+    group = [r for r in jobs(site) if r["area"] == "510-B"]
+    expected = Counter()
+    for job in group:
+        expected[job["resolved_tag"] or "Unknown"] += job["estimate_hours"]
+    after = question(follow, first)
+    assert members(after) == {r["request_id"] for r in group}
+    table = after["tables"][0]
+    assert table["columns"][-1] == "Total hours"
+    assert "28,508" in after["facts"][0]["text"] and sum(expected.values()) == 28508
+    assert [(tag, int(h.replace(",", ""))) for tag, h in table["rows"]] == sorted(
+        expected.items(), key=lambda pair: (-pair[1], pair[0]))[:8]
+
+
+def test_regroup_keeps_minimum_and_all_tied_rows(question):
+    low = question("Which equipment has the lowest discovery probability?")
+    after = question("What about by equipment?", low)
+    assert members(after) == {"D-5104", "D-5105", "D-5106"}
+    assert {row[-1] for row in after["tables"][0]["rows"]} == {"6%"}
+    assert "minimum probability 6%" in after["facts"][0]["text"].lower()
+
+
+@pytest.mark.parametrize("prompt", [
+    "How many critical excursions were recorded?",
+    "Which equipment has the most critical IOW excursions?",
+    "How much time was critical on PT-5109?",
+    "How many standard IOW events were there?", "Which signal has the fewest excursions?",
+    "What was the duration of a critical excursion?", "How many times was PT-5109 critical?",
+    "Count critical excursions on this equipment", "Show the equipment with the most IOW events",
+])
+def test_event_and_severity_measures_are_unavailable_before_any_call(online, prompt):
+    client, calls, model = online
+    model["topic"] = "analysis"
+    model["proposal"] = {"reads": [{"source": "signals", "op": "count"}]}
+    for turn in ("", None):
+        calls.clear()
+        refused = ask(client, prompt, **PACK, turn=turn, use_live_ai=True)
+        withheld(refused)
+        assert "cumulative" in refused["limit"].lower() and not calls
+
+
+def test_monitoring_counts_name_the_observation_and_distinguish_unknown_events(question):
+    current = question("How many IOW signals are critical?")
+    assert current["tables"][0]["rows"] == [["Operating signals", "3"]]
+    assert "latest status" in current["limit"].lower()
+    events = question("How many IOW excursions were recorded?")
+    assert "separate excursions" in events["facts"][0]["text"].lower()
+    assert "8 of 11 signals" in said(events)
+    withheld(question("How many critical ones?", events))
+    withheld(question("Which had the most?", events))
+    withheld(question("How many hours were critical?", current))
+    assert "730" in said(question("How many cumulative IOW excursion hours for PT-5109?"))
+
+
+def test_replacing_a_dimension_and_breaking_down_its_leader_use_distinct_populations(question, site):
+    initial = question("Which area has the least direct hours for mandatory jobs?")
+    group = [r for r in jobs(site) if r["mandatory"] and r["area"] == "510-G"]
+    follow = question("What about by risk?", initial)
+    assert members(follow) == {r["request_id"] for r in group}
+    assert sum(r["estimate_hours"] for r in group) == 3840 and "3,840" in follow["facts"][0]["text"]
+    other = question("What about by risk instead?", initial)
+    assert members(other) == {r["request_id"] for r in jobs(site) if r["mandatory"]}
+    assert other["tables"][0]["rows"][0] == ["Medium", "624"]
+
+
+@pytest.mark.parametrize(("prompt", "field", "threshold"), [
+    ("Which area has the most jobs with more than 500 hours?", "estimate_hours", 500),
+    ("Show the area with the most jobs costing over $100,000", "estimate_cost_usd", 100000),
+    ("Which area has the fewest requests over 500 hours?", "estimate_hours", 500),
+])
+def test_rank_job_count_uses_measure_only_for_the_filter(question, site, prompt, field, threshold):
+    selected = [r for r in jobs(site) if r[field] > threshold]
+    counts = Counter(r["area"] for r in selected)
+    best = (min if "fewest" in prompt else max)(counts.values())
+    leaders = {area for area, n in counts.items() if n == best}
+    first = question(prompt)
+    assert members(first) == {r["request_id"] for r in selected}
+    assert first["tables"][0]["columns"] == ["Area", "Count"]
+    assert first["tables"][0]["rows"][0][-1] == str(best)
+    assert members(question("How many of those?", first)) == {
+        r["request_id"] for r in selected if r["area"] in leaders}
+
+
+def test_pronouns_cannot_reset_the_selection(question, site):
+    tied = question("Show me the equipment with the greatest discovery likelihood.")
+    assert members(question("How many of those?", tied)) == {"E-5101B", "H-5101"}
+    for prompt in ("How many jobs on it?", "How many work requests does it have?", "How many jobs on that one?"):
+        withheld(question(prompt, tied))
+    first = question("Which area has the most jobs?")
+    group = {r["request_id"] for r in jobs(site) if r["area"] == "510-C"}
+    for prompt in ("How many jobs in it?", "How many for the same area?", "What is the direct cost for this area?"):
+        assert members(question(prompt, first)) == group
+
+
+def test_a_related_signal_question_cannot_change_the_metric_or_switch_to_trades(question):
+    first = question("Which equipment has the most IOW excursion hours?")
+    withheld(question("How much of that was critical?", first))
+    status = question("Which equipment has critical IOW excursions?")
+    withheld(question("Which one has the most hours?", status))
+    signals = question("Show critical IOW excursions")
+    withheld(question("How many critical ones?", signals))
+    withheld(question("How many critical events?", signals))
+    selected = question("How many signals have IOW excursions?")
+    assert question("How many critical ones?", selected)["tables"][0]["rows"][0][-1] == "3"

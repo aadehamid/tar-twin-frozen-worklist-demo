@@ -15,8 +15,8 @@ from pydantic import ValidationError
 from twin import analyst_history as history
 from twin import analyst_briefs as briefs, analyst_network as network, analyst_scenarios as trials, planning_answers as simple
 from twin.analyst_plan import (
-    Context, INSTRUCTIONS, INSTRUMENT, TOOLS, equipment_charge, propose_local, proposes_trial, validate_plan,
-    needs_group, without_groupings,
+    Context, INSTRUCTIONS, TOOLS, equipment_charge, propose_local, proposes_trial, validate_plan,
+    needs_group, signal_follow_up, without_groupings,
 )
 from twin.analyst_query import MAX_CONDITIONS, InvalidRead, Plan, Read, Result, condition, matching_rows, query
 from twin.analyst_sources import Evidence, FIELDS
@@ -24,7 +24,7 @@ from twin.observable import EvidenceUnavailable
 from twin.planning_evidence import pack_brief, scope_brief
 from twin.planning_materials import ORDERS, order_reference
 from twin.planning_subject import (
-    CURRENT_RECORD, SELECTED_REQUEST, SELECTED_TAG, asset_mismatch, outside_unit, observation_limit, request_lookup,
+    CURRENT_RECORD, INSTRUMENT, SELECTED_REQUEST, SELECTED_TAG, asset_mismatch, outside_unit, observation_limit, request_lookup,
     roster_subject,
 )
 from twin.synthetic_input import require_synthetic_input
@@ -353,7 +353,11 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     ids = set(re.findall(r"\bWR-5A-\d+\b", q.question.upper()))
     missing_job = ids and not ids <= {r["request_id"] for r in e.snapshot["items"]}
     areas = set(re.findall(r"\b\d{3}-[A-Z]\b", q.question.upper()))
-    if message := observation_limit(q.question):
+    signal_follow = signal_follow_up(q.question, previous)
+    if message := observation_limit(q.question, follow=signal_follow,
+                                    previous_events=signal_follow and previous._events_requested,
+                                    previous_status=signal_follow and any(
+                                        condition(c)[0] == "status" for c in previous.where)):
         out.warn(message)
     elif needs_group(q.question, last):
         out.warn("I need a specific group for that question. Name the area, tag or group you mean.")
