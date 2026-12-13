@@ -87,7 +87,8 @@ class Context:
             return False
         if re.search(r"^(?:(?:sorry|actually|please)[, ]+)*(?:i mean(?:t)?|(?:make|change|set) (?:it|that))\b", text):
             return True
-        if re.search(r"\b(?:how many|how much|which|who|when|where|why|what (?:is|are|does|can|could)|"
+        if re.search(r"\b(?:setups?|groups?|work ?list|work packs?|jobs?|permits?|hours? (?:by|per)|"
+                     r"how many|how much|which|who|when|where|why|what (?:is|are|does|can|could)|"
                      r"count|show|list|compare|rank|summari[sz]e|explain)\b", text):
             return False
         return bool(re.search(r"\b(?:crews?|people|persons?|shifts?|days?|hours?|rotations?|nights?|"
@@ -393,7 +394,12 @@ def _aggregation(text, source, prev, by, *, history_field=None):
     if statistic:
         if not measure:
             raise InvalidRead
-        op = statistic
+        if statistic == "row":
+            if by:
+                raise InvalidRead
+            op, limit = "list", 1
+        else:
+            op = statistic
     elif per_record and measure and not re.search(r"\b(?:average|mean|avg|sum|total .+ (?:for|of) every)\b", text):
         if by:
             raise InvalidRead
@@ -590,6 +596,8 @@ def _repair_selection(text):
 
 def _time_condition(text, fields, current):
     if "shift" not in fields:
+        if re.search(r"\b(?:this shift|shift\s*#?\s*\d+)\b", text):
+            raise InvalidRead
         return []
     field, number = schedule_point(text, current)
     # A crew's working shift does not establish when its activity starts.
@@ -884,26 +892,34 @@ def _permit_links(q, text, tag, last):
 def _history_plan(q, text, last, tag):
     """Keep every measure on the same authorized selection, including a ranked subset."""
     prior = last.plan.subject if last.plan else None
-    if not history.refers_to_history(text, prior):
+    if not history.refers_to_history(text, prior) and not (
+            prior and prior.source == "history" and _follow_up(text)[0]):
         prior = None
-    if re.search(r"\bthat (?:job|activity|task)\b", text) and not prior:
+    if history.single_reference(text) and not prior:
         raise InvalidRead
     history.require_selection(_RANK.sub(" ", text), tag)
     qualifiers, measures = history.quantities(text, last.plan if prior else None)
     filters, previous, by = _selection(q, qualifiers, "history", tag, last, history_prior=prior)
+    regroup = by and previous and history.regroup(text)
+    if regroup:
+        # Reuse the measured quantity when changing only the grouping.
+        # A ranked cost overrun is a variance, not the whole job cost.
+        measures = [previous.measure]
     if overrun := history.overrun_filter(text, measures[0]):
         if overrun not in filters:
             filters.append(overrun)
     reads = []
     for measure in measures:
         spec = _aggregation(text, "history", previous, by, history_field=measure)
+        if regroup and previous.op != "list":
+            spec["op"] = previous.op
         if len(measures) > 1 and spec["op"] not in {"sum", "avg"}:
             if spec["op"] != "list" or _RANK.search(text) or re.search(r"\b(?:jobs|which|list)\b", text):
                 raise InvalidRead
             spec["op"] = "sum"
         read = Read(source="history", where=filters, **spec)
-        read._single_record = bool(re.search(r"\bthat (?:job|activity|task)\b", text))
-        read._explicit_rank = bool(_RANK.search(text))
+        read._single_record = history.single_reference(text)
+        read._explicit_rank = bool(_RANK.search(text) or read.op == "list" and read.limit == 1)
         if previous:
             if _replacement(text) and set(filters) != set(previous.where) and (
                     previous._within or previous._explicit_rank):

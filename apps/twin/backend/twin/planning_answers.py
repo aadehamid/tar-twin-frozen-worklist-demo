@@ -130,7 +130,7 @@ _RELATIVE = re.compile(
     r"|\b(?:WITHIN|IN|NEXT|PAST|LAST|AFTER|BEFORE|OVER THE NEXT)"
     r"(?: (?:THE|ANOTHER|AROUND|APPROX(?:IMATELY)?\.?|ABOUT|ONLY|JUST|ROUGHLY|UNDER|OVER|EXACTLY|ALMOST|NEARLY)){0,3} "
     + _DURATION)
-_FROM_NOW = re.compile(rf"(?<![\w./]){_DURATION}(?: OR SO)? (LATER|EARLIER|HENCE|AGO|AHEAD)\b")
+_FROM_NOW = re.compile(rf"(?<![\w./]){_DURATION}(?: OR SO)? (LATER|EARLIER|HENCE|AGO|AHEAD|OUT|AWAY|DOWN THE (?:ROAD|LINE))\b")
 _COMPACT_TIME = re.compile(
     r"(?<![\w$.,-])((?:[01]?\d|2[0-3])\.?[0-5]\d)(\s*(?:HOURS?|HRS?|H))?(?![\w-]|[,.]\d)")
 _TIME_PREFIX = re.compile(
@@ -143,6 +143,14 @@ _SHORT_HOUR = re.compile(
 
 def _requests_time(text: str) -> bool:
     if _CLOCK.search(text) or _RELATIVE.search(text):
+        return True
+    # A pack blocker is a point-in-time brief. A duration in that
+    # question has no quantity field. A supplier trial has one.
+    if (re.search(r"\b(?:PACKS?|HUDDLE|BRIEF)\b", text)
+            and re.search(r"\b(?:BLOCK\w*|HOLD UP|READY|READINESS)\b", text)
+            and not re.search(r"\b(?:ARRIV\w*|START\w*)\b", text)
+            and re.search(r"\b(?:SECONDS?|SECS?|MINUTES?|MINS?|HOURS?|HRS?|DAYS?|WEEKS?|MONTHS?|"
+                          r"SOON|NEAR FUTURE)\b|(?<![$\w])\d+(?:H(?:RS?)?|M(?:INS?)?)\b", text)):
         return True
     # An explicit start or supplier arrival can supply a trial offset.
     for offset in _FROM_NOW.finditer(text):
@@ -403,12 +411,16 @@ def historical_budget(text: str, *, following=False) -> bool:
     """The cost of work in a plan does not establish the approved event budget."""
     if not _FUNDING.search(text):
         return False
-    # A fresh trial or a named current work list is a new subject.
-    if re.search(r"\b(?:prior|previous|past|last|historical|earlier|former|old)\b", text, re.I):
+    if PRIOR_EVENT.search(text):
         return True
-    return bool(PRIOR_EVENT.search(text) or following and not re.search(
-        r"\b(?:what if|suppose|assume|2028|current|this year|new|today|wr-5a-|act-5a-|"
-        r"work ?list|refill|scope (?:cut|comparison|option))\b", text, re.I))
+    # A trial with an absolute target can refer to the previous cap.
+    if re.search(r"\b(?:what if|if|suppose|assume|2028|current|this year|new|today|wr-5a-|act-5a-|"
+                 r"work ?list|refill|scope (?:cut|comparison|option))\b", text, re.I):
+        return False
+    return bool(following or re.search(
+        r"\b(?:prior|previous|past|last|historical|earlier|former|old)\b|"
+        r"\b(?:how (?:much|far)|did|were|was)\b.*\b(?:above|over|under|below|exceed\w*) (?:the |our )?budget\b",
+        text, re.I))
 
 
 def historical_elapsed_time(text: str, *, following=False) -> bool:

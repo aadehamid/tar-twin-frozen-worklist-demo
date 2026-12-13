@@ -1977,3 +1977,108 @@ def test_incomplete_staffing_changes_remain_corrections_across_modifiers(online)
     assert not calls
     fresh = "Show the shared scaffolding setups"
     assert ask(client, fresh, turn=refused["turn"])["facts"] == ask(client, fresh)["facts"]
+
+
+def test_delay_command_and_named_cause_choose_the_same_activity(site):
+    example = ask(site, "What if ACT-5A-100 starts two shifts late?")
+    assert "ACT-5A-100" in said(example)
+    for q in ("Delay the catalyst dump by 2 shifts", "Delay catalyst dump by two shifts",
+              "If we postpone the catalyst dump by 2 shifts, what happens to handback?",
+              "What if we delay the start of the catalyst dump by two shifts?"):
+        trial = ask(site, q)
+        assert trial["facts"] == example["facts"] and trial["tables"] == example["tables"], q
+
+
+def test_job_extreme_names_the_row_and_preserves_it_in_followups(site):
+    for question, key, amount in (
+        ("What job had the highest actual cost in 2025?", "ACT-2025-02", "$412,000"),
+        ("Show the 2025 job with the highest actual cost", "ACT-2025-02", "$412,000"),
+        ("Which 2025 job had the lowest actual cost?", "ACT-2025-17", "$33,100"),
+    ):
+        job = ask(site, question)
+        assert key in job["facts"][0]["text"] and amount in said(job)
+        follow = ask(site, "How much did the job cost?", turn=job["turn"])
+        assert records(follow) == {key} and amount in said(follow)
+    first = ask(site, "What did ACT-2025-04 take?")
+    assert records(ask(site, "How much did the job cost?", turn=first["turn"])) == {"ACT-2025-04"}
+
+
+def test_regroup_a_lookback_without_widening_the_selection_or_switching_measures(site):
+    ranked = ask(site, "Show the top 3 2025 overruns by cost")
+    subset = {row[0] for row in ranked["tables"][0]["rows"]}
+    for question in ("What about by cause?", "How about by tag?", "By cause instead?"):
+        grouped = ask(site, question, turn=ranked["turn"])
+        assert records(grouped) == subset and "$293,000" in said(grouped), question
+    mean = ask(site, "What was the average planned cost for those jobs?", turn=ranked["turn"])
+    again = ask(site, "What about by cause?", turn=mean["turn"])
+    assert records(again) == subset and "Average planned cost" in said(again)
+
+
+def test_possessive_finish_date_has_its_own_subject(site):
+    for scope in ("activities", "critical path activities"):
+        for shift in (26, 31):
+            direct = ask(site, f"Which {scope} finish late on shift {shift}?")
+            for mark in ("'", "’"):
+                question = f"Which {scope}{mark} late finishes are on shift {shift}?"
+                dates = ask(site, question)
+                assert dates["tables"] == direct["tables"] and dates["facts"] == direct["facts"], question
+
+
+def test_relative_time_suffixes_cannot_reuse_the_current_observation(online):
+    client, calls, _ = online
+    for window in ("an hour out", "an hour down the line", "two hours down the road", "a day or so away"):
+        for turn in (None, ""):
+            withheld(ask(client, f"What could block this work pack {window}?", **PACK, turn=turn, use_live_ai=True))
+    assert not calls
+
+
+def test_a_directional_comparison_and_an_absolute_budget_trial_are_distinct(site):
+    comparison = ask(site, "How much less was the actual cost than planned in 2025?")
+    assert all(m in said(comparison) for m in ("$1,822,500", "$2,346,700", "$524,200"))
+    ask_budget = ask(site, "What if the previous budget drops to $19 million?", turn=comparison["turn"])
+    assert "2025" not in ask_budget["limit"] and "$19,000,000" in said(ask_budget)
+    withheld(ask(site, "How much did we go over budget?"))
+    withheld(ask(site, "How much over budget were we last time?"))
+
+
+def test_independent_grouping_after_a_failed_crew_change(site):
+    refused = ask(site, "What if we lose a crew tonight?")
+    for new in ("Hours by trade", "Scaffold setups", "What are the shared scaffolding setups?"):
+        answer = ask(site, new, turn=refused["turn"])
+        fresh = ask(site, new)
+        assert fresh["tables"] and answer["tables"] == fresh["tables"] and answer["facts"] == fresh["facts"], new
+    # Setups have no working calendar. A request for just one shift cannot use every setup.
+    for turn in ("", refused["turn"]):
+        answer = ask(site, "Scaffold setups on shift 26", turn=turn)
+        withheld(answer)
+        assert "trial" not in answer["limit"]
+
+
+def test_time_units_on_pack_blockers_need_a_dated_issue(online):
+    client, calls, _ = online
+    for expression in ("two hours into the shift", "30 minutes from the cutoff", "in 30m",
+                       "in the near future", "within one working day"):
+        for turn in ("", None):
+            withheld(ask(client, f"What could block this work pack {expression}?", **PACK,
+                         turn=turn, use_live_ai=True))
+    assert not calls
+
+
+def test_single_job_pronouns_and_subsets_have_stable_antecedents(site):
+    job = ask(site, "What did ACT-2025-04 take?")
+    for pronoun in ("this job", "the same job", "that same job"):
+        answer = ask(site, f"What did {pronoun} cost?", turn=job["turn"])
+        assert records(answer) == {"ACT-2025-04"} and "$196,000" in said(answer)
+    ranked = ask(site, "Show the top 3 2025 overruns by cost")
+    low = ask(site, "What was the lowest actual cost among those jobs?", turn=ranked["turn"])
+    assert len(records(low)) == 3 and "$196,000" in said(low)
+    q = "Would it change handback if the catalyst dump starts 2 shifts late?"
+    assert ask(site, q, turn=ranked["turn"])["facts"] == ask(site, q)["facts"]
+
+
+def test_smallest_overrun_excludes_jobs_that_came_in_under_the_estimate(site):
+    for unit, value in (("cost", "$4,600"), ("hours", "15")):
+        amount = ask(site, f"What was the smallest overrun in {unit} in 2025?")
+        assert len(records(amount)) == 15 and amount["tables"][0]["rows"][0][-1] == value
+    net = ask(site, "What was the cost overrun in 2025?")
+    assert len(records(net)) == 20 and "$524,200" in said(net)

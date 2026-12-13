@@ -143,7 +143,15 @@ def finish_comparison(text):
     # to the finish. A separating comma does not change the subject.
     predicate = rf"(?:is|are|works?|working|{start}|{finish})"
     text = re.sub(rf"\b(?:recorded|shown|expected) (?={late})", "", text)
-    text = re.sub(rf"{late}(?=,? +{predicate}\b)", "slipped", text)
+    # In "tasks' late finishes are on ..." the finishes own the
+    # date. In "tasks with late finishes are on ..." the finish
+    # only describes the working tasks.
+    def description(match):
+        if re.search(r"(?:['’]s?|\bwhose)(?: \w+)*\s+$", text[:match.start()]):
+            return match[0]
+        return "slipped"
+
+    text = re.sub(rf"{late}(?=,? +{predicate}\b)", description, text)
     if re.search(rf"\b(?:{start} {outcome}|late[ -]{start})\b", text):
         raise InvalidRead
     point = _shift_anchor(text)

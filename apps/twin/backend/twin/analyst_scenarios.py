@@ -120,6 +120,8 @@ def _budget(text):
     # Only price a complete target. "A reduction of $2M" and "a budget
     # of $2M" have identical amounts and different meanings.
     target = (text[:amount.start()].strip() + " AMOUNT " + text[amount.end():].strip()).strip(" .?!")
+    if re.match(r"^(?:what(?: happens)? if|if|suppose|assume) ", target):
+        target = re.sub(r"\b(?:prior|previous|old) (?=budget (?:drops|falls|rises|changes) to AMOUNT)", "", target)
     if (any(category(c) == "Sc" and c != "$" for c in text)
             or not re.fullmatch(
                 r"(?:(?:what(?: happens)? if|if|suppose|assume|set|test|try|use|with) )?"
@@ -384,10 +386,16 @@ def _start_premise(text, task, previous):
         names = set(re.findall(r"[\w-]+", task["name"].lower()))
 
         def resolve_name(match):
-            words = match[0].split()
-            return key if set(words) <= names else match[0]
+            if set(match["name"].split()) <= names:
+                return match["prefix"] + key
+            return match[0]
 
-        premise = re.sub(r"(?:^|(?<=the ))(?!the )[\w-]+(?: [\w-]+)*?(?= (?:is|starts?|slips?|by)\b)", resolve_name, premise)
+        # Preserve the command and any start qualifier. Only the noun
+        # between the command and its offset can identify the activity.
+        premise = re.sub(
+            r"^(?P<prefix>(?:(?:we )?(?:delay|postpone|push back) )?(?:(?:the )?start of )?"
+            r"(?:the )?(?:(?:activity|task) )?)(?P<name>[\w-]+(?: [\w-]+)*?)"
+            r"(?= (?:is|starts?|slips?|by|for)\b)", resolve_name, premise)
     subject = rf"(?:(?:the |that |same )?(?:(?:activity|task) )?{key}|it|that (?:activity|task|job))"
     target = rf"(?:{subject}|(?:the )?start of {subject}|{subject}(?:['’]s)? start|its start)"
     amount = r"\d+ (?:days?|hours?|shifts?)"

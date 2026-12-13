@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 
+from twin.analyst_network import delay_premise
 from twin.analyst_query import InvalidRead, Plan, Read
 
 # Treat only a short restatement of a measure as an implicit follow-up.
@@ -39,15 +40,31 @@ _ROW_WORDS = _TERMS | frozenset("""
     are have has was does that these i can see me show find list give count
     all any total average mean avg top highest biggest largest lowest most
     group grouped split each by tag tags equipment asset assets class classes
-    kind kinds type types cause causes please during us number
+    kind kinds type types cause causes please during us number same this among
 """.split())
+
+
+def single_reference(text: str) -> bool:
+    return bool(re.search(r"\b(?:that|the|this|same) (?:same )?(?:job|activity|task)\b(?! (?:with|that|which|having|had|has))", text, re.I))
+
+
+def regroup(text: str) -> bool:
+    return bool(re.fullmatch(r"(?:(?:what|how) about )?(?:group(?:ed)? )?by "
+                             r"(?:cause|tag|asset|class|kind|type)s?(?: instead)?[?.!]*", text, re.I))
 
 
 def refers_to_history(text: str, previous: Read | None) -> bool:
     """Resolve the earlier population before choosing a topical tool."""
     if not previous or previous.source != "history":
         return False
-    if continues(text, previous):
+    # The cause may precede or follow the question about its consequences.
+    # An explicit activity in that clause supplies a new subject in either order.
+    if re.search(r"\b(?:if|suppose|assum(?:e|ing))\b", text, re.I):
+        premise = delay_premise(text.lower())
+        if (re.search(r"\b(?:start\w*|slip\w*|delay\w*|arriv\w*|postpone\w*)\b", premise)
+                and not re.search(r"\b(?:it|its|they|them|their|that|those|these)\b", premise)):
+            return False
+    if continues(text, previous) or single_reference(text) or regroup(text):
         return True
     pointer = re.search(r"\b(?:those|them|their|they|these|of that|that (?:job|task|activity)|that(?= (?:in 2025|cost|take))|it|its)\b", text, re.I)
     if not pointer:
@@ -55,11 +72,6 @@ def refers_to_history(text: str, previous: Read | None) -> bool:
     # "If ACT-5A-100 starts late, does it ..." and "which tasks use
     # E-5101B and what permits do they ..." supply their own subject.
     before = text[:pointer.start()]
-    # A conditional with its own subject introduces a trial. The scenario
-    # reader resolves the subject against issued names and verifies the premise.
-    if re.search(r"\b(?:if|suppose|assum(?:e|ing))\b.+\b(?:start\w*|slip\w*|delay\w*|arriv\w*)\b",
-                 before, re.I):
-        return False
     if re.search(r"\b(?:act-5a-\d+|wr-5a-\d+|2028|current)\b", before, re.I):
         return False
     return not re.search(
@@ -104,6 +116,7 @@ def continues(text: str, previous: Read | None) -> bool:
         "plan", "planned", "estimate", "estimated", "expected", "actual", "actuals", "actually",
         "cost", "costs", "hours", "hour", "hrs", "effort", "spend", "spent", "overspend", "overspent",
         "difference", "gap", "variance", "budget", "budgeted", "duration", "long", "overrun",
+        "lowest", "highest", "largest", "smallest", "minimum", "maximum", "average", "mean",
     })
 
 
@@ -128,6 +141,10 @@ def extreme(text: str, rank: bool) -> str:
         return ""
     if low and high or re.search(r"\b(?:average|avg|mean)\b", text):
         raise InvalidRead
+    if not rank and re.search(
+            r"\b(?:what|which|show|find|list) (?:me )?(?:the )?(?:2025 )?(?:job|task|activity)\b|"
+            r"\b(?:job|task|activity) (?:had|has|with)\b", text):
+        return "row"
     if rank or re.search(r"\b(?:which|list|rank)\b", text):
         return ""
     return "min" if low else "max"
@@ -162,7 +179,7 @@ def quantities(text: str, prior: Plan | None) -> tuple[str, list[str]]:
             return text, [f"{b}_{unit}" for b in bases]
     # Subtraction is directional. Both operands must specify a basis.
     # Preserve the shared unit and use a single signed statistic.
-    if minus := re.search(r"\b(?:minus|less(?! than))\b", text):
+    if minus := re.search(r"\b(?:minus|less(?= (?:the |our )?(?:plan(?:ned)?|estimate[ds]?|actuals?)\b))\b", text):
         if not unit or not planned or not actual or delta or len(re.findall(
                 r"\b(?:minus|less)\b", text)) != 1:
             raise InvalidRead
@@ -203,8 +220,10 @@ def quantities(text: str, prior: Plan | None) -> tuple[str, list[str]]:
 
 def overrun_filter(text: str, measure: str) -> str:
     """A job with an overrun is a subset. A net event variance includes all jobs."""
-    if not _OVER.search(text) or not re.search(
-            r"\b(?:jobs?|tasks?|activities|which|list|show|how many (?!hours?))\b", text):
+    if not _OVER.search(text):
+        return ""
+    if not (extreme(text, False) or re.search(
+            r"\b(?:jobs?|tasks?|activities|which|list|show|how many (?!hours?))\b", text)):
         return ""
     unit = measure.partition("_")[2]
     if not unit:
