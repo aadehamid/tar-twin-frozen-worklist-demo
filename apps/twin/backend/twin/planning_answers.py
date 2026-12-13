@@ -99,7 +99,7 @@ SHIFT_SERIES = re.compile(
 )
 _POINT_PREFIX = re.compile(
     r"\b(?:on|in|during|for|at|about|assigned to|allocated to|work|works|working|cover|covers|covering|"
-    r"scheduled|planned|show|list|give me|is|are|does|will|when|changes?|next shift,)$", re.I
+    r"scheduled|planned|show|show me|list|give me|is|are|does|will|when|changes?|next shift,)$", re.I
 )
 _POINT_SUFFIX = re.compile(
     r"^(?:[?.!]*$|[,:]?\s*\b(?:in|not in|for|outside|within|on|by|at|with|that|who|which|how|what|show|list|"
@@ -313,7 +313,8 @@ def unclear_shift(text: str) -> bool:
         return True
     for point in points:
         left, right = text[:point.start()].strip(), text[point.end():].strip()
-        if (left and not _POINT_PREFIX.search(left)) or not _POINT_SUFFIX.match(right):
+        roster = left.lower() in {"which", "what"} and re.match(r"(?:crews?|roster|assignments?)\b", right, re.I)
+        if (left and not roster and not _POINT_PREFIX.search(left)) or not _POINT_SUFFIX.match(right):
             return True
     # A relative shift and a numbered turnaround day describe two anchors.
     # The briefing only compares the panel shift to its immediate successor.
@@ -336,8 +337,8 @@ _PACK = re.compile(r"\b(?:work[ -]?)?pack(?:age)?(s?)\b", re.I)
 _PACK_SHIFT = re.compile(
     r"\b(?:(?:on|in|for|at|during) (?:the )?(?:shift\s*#?\s*(\d+)|(?:this|current|selected|displayed) shift)"
     r"|this shift)(?:['’]s)?\b", re.I)
-_PACK_BOUNDARY = ("The selected pack shows planning evidence at the issue date. "
-                  "It cannot establish readiness at a different time or after a change.")
+_PACK_BOUNDARY = ("I can check the selected pack’s documents and blockers at the issue date. "
+                  "I cannot verify this request from that record.")
 _ONE_PACK = "Select one equipment pack. The issue has no shift-wide list of blocked packs."
 
 # Only a request about one issued pack can use the issue-date brief.
@@ -366,19 +367,32 @@ _PACK_QUESTION = re.compile(
     rf"(?:do we have|are there) (?:any )?blockers? (?:for|on|with) {_PACK_SUBJECT})")
 
 
-def pack_observation(q: PlanningQuestion) -> tuple[PlanningQuestion, str, bool]:
-    """Bind a current readiness request before inferring a topic on either route."""
+# These are the records the single-pack brief can actually show.
+_PACK_FIELD = (r"(?:current |issued )?(?:revision|drawing|sheet|pid|procedure|work order|order|"
+               r"standards?|inspection method|method)(?: number| id)?")
+_PACK_LOOKUP = re.compile(
+    rf"(?:(?:show(?: me)?|open|review|check|summari[sz]e|may i see|tell me about) )?{_PACK_SUBJECT}|"
+    rf"what does {_PACK_SUBJECT} (?:contain|say|show|include)|"
+    rf"(?:(?:what (?:is|are)|show(?: me)?|give me|check) )?(?:the )?"
+    rf"(?:{_PACK_SUBJECT}(?:'s)? {_PACK_FIELD}|{_PACK_FIELD} (?:of|on|in|for) {_PACK_SUBJECT})|"
+    rf"(?:what|which) {_PACK_FIELD} (?:(?:applies|apply) to|(?:is|are) (?:on|in|for)) {_PACK_SUBJECT}|"
+    rf"(?:what|which) {_PACK_FIELD} is {_PACK_SUBJECT} on")
+
+
+def pack_observation(q: PlanningQuestion, prior_topic="") -> tuple[PlanningQuestion, str, bool]:
+    """Bind one issued pack before inferring a topic on either route."""
     text = q.question
     packs = list(_PACK.finditer(text))
     if not packs:
-        return q, "", False
-    if len(packs) != 1 or packs[0][1] or re.search(
+        # "Will it be ready?" has the same evidence boundary as the
+        # selected pack. A task, supply item or other prior topic does not.
+        if ((prior_topic or q.panel) != "pack"
+                or not re.search(r"\b(?:it|its|this|that)\b", text, re.I)
+                or not re.search(r"\b(?:ready|readiness|status|block\w*|complete|on track|held up)\b", text, re.I)):
+            return q, "", False
+    elif len(packs) != 1 or packs[0][1] or re.search(
             r"\b(?:each|every|any|which|both|all) (?:of (?:the|our) )?(?:work |job )?pack(?:age)?\b", text, re.I):
         return q, _ONE_PACK, False
-    if not re.search(r"\b(?:block\w*|stop\w*|hold\w*|prevent\w*|ready|readiness|status|stuck|held up|waiting|"
-                     r"missing|clear\w*|good to go|available|releas\w*|issu(?:e|ing)|if|when|after|before)\b",
-                     text, re.I):
-        return q, "", False
 
     # A shift may qualify the pack, the predicate or the entire question.
     if re.search(r"\bshifts?\b", text, re.I):
@@ -389,6 +403,8 @@ def pack_observation(q: PlanningQuestion) -> tuple[PlanningQuestion, str, bool]:
                          text[qualifier.end():].lstrip(", ")).split())
 
     request = _PACK.sub("@", text.lower().replace("’", "'"))
+    if not packs:
+        request = re.sub(r"\b(?:it|its|this|that)\b", lambda m: "@'s" if m[0] == "its" else "@", request, count=1)
     if q.tag:
         tag = re.escape(q.tag.lower())
         request = re.sub(rf"@ (?:for|on) {tag}\b|\b{tag}(?:'s)? @", "@", request)
@@ -396,7 +412,7 @@ def pack_observation(q: PlanningQuestion) -> tuple[PlanningQuestion, str, bool]:
     request = " ".join(re.sub(r"[,?!.]+", " ", request).split())
     request = re.sub(r"^(?:(?:can|could|would) you )?(?:please )?(?:check (?:if|whether) )?", "", request)
     request = re.sub(r"(?: please)?(?: right now| now| at the moment)?$", "", request)
-    if not _PACK_QUESTION.fullmatch(request):
+    if not (_PACK_QUESTION.fullmatch(request) or _PACK_LOOKUP.fullmatch(request)):
         return q, _PACK_BOUNDARY, False
     return q.model_copy(update={"question": text}), "", True
 

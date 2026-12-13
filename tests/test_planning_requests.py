@@ -284,3 +284,118 @@ def test_an_actual_for_the_current_event_is_never_an_estimate(site, event):
     earlier = ask(site, "What was the actual cost in 2025?")
     for turn in (None, "", earlier["turn"]):
         withheld(ask(site, f"What did this {event} cost?", turn=turn))
+
+
+@pytest.mark.parametrize("prompt,number", [
+    ("Show the shift 26 crew roster", 26), ("List the shift 24 crew assignments", 24),
+    ("Show shift #24 crews", 24), ("Show me the shift 26 roster", 26),
+    ("Which shift 24 crews are assigned?", 24),
+])
+def test_numbered_roster_is_not_a_reverse_shift_lookup(online, prompt, number):
+    client, _, _ = online
+    expected = ask(client, f"Crews on shift {number}?", shift=23)
+    assert expected["tables"] and f"shift {number}" in said(expected).lower()
+    for live in (False, True):
+        result = ask(client, prompt, shift=23, use_live_ai=live)
+        assert evidence(result) == evidence(expected), said(result)[:175]
+
+
+@pytest.mark.parametrize("prompt", [
+    "Will this pack be complete by mechanical completion?",
+    "Is this pack on track for start-up?",
+    "Does this pack have everything it needs for handback?",
+    "Can this work package meet the deadline?",
+    "How much does this pack cost?", "What is the cost of this pack?",
+    "What will this pack's revision be at handback?",
+    "Which standards will apply to this work pack next year?",
+    "Will this work pack be signed by lunch?",
+])
+def test_an_unknown_pack_request_does_not_get_a_topic_summary(online, prompt):
+    client, calls, _ = online
+    for turn in (None, ""):
+        withheld(ask(client, prompt, **PACK, turn=turn, use_live_ai=True))
+    assert not calls
+
+
+@pytest.mark.parametrize("question,key", [
+    ("What is the revision of this pack?", "revision"),
+    ("What is this work pack's drawing number?", "drawing"),
+    ("Which procedure applies to this work package?", "procedure"),
+    ("Which standards apply to this work pack?", "standards"),
+    ("Show me the drawing for the selected pack", "drawing"),
+    ("What revision is this pack on?", "revision"),
+    ("What is the inspection method for this package?", "method"),
+    ("May I see this pack?", "method"),
+])
+def test_the_issued_pack_documents_remain_available(online, question, key):
+    client, _, proposal = online
+    proposal["topic"] = "shift"
+    for turn in (None, ""):
+        for live in (False, True):
+            response = ask(client, question, **PACK, turn=turn, use_live_ai=live)
+            assert response["topic"] == "pack"
+            assert response["facts"][0]["key"].startswith(key)
+
+
+@pytest.mark.parametrize("question", [
+    "What is the current cost estimate?", "What's the estimated cost?",
+    "What is the cost estimate?", "What is our cost?", "What is the total estimated cost?",
+])
+def test_an_unqualified_estimate_needs_the_event_only_after_a_lookback(online, question):
+    client, _, proposal = online
+    proposal["topic"] = "shift"
+    history = ask(client, "What was the actual cost in 2025?")
+    trial = ask(client, "What changes if the budget drops to $19 million?")
+    for live in (False, True):
+        for turn in (None, ""):
+            answer = ask(client, question, turn=turn, use_live_ai=live)
+            assert "$20,777,520" in said(answer), said(answer)[:175]
+        ambiguous = ask(client, question, turn=history["turn"], use_live_ai=live)
+        withheld(ambiguous)
+        assert "Which event" in ambiguous["limit"]
+        priced = ask(client, question, turn=trial["turn"], use_live_ai=live)
+        assert evidence(priced) == evidence(trial)
+
+
+@pytest.mark.parametrize("question", [
+    "What has the biggest cost?", "What has changed in the cost estimate?",
+    "What is the largest cost?", "What has the lowest cost?", "What changed in the budget?",
+])
+def test_a_cost_comparison_without_a_subject_is_not_a_bill_or_a_whole_panel_price(site, question):
+    from twin.planning_subject import actual_spend
+    assert not actual_spend(question)
+    for turn in (None, ""):
+        answer = ask(site, question, turn=turn)
+        withheld(answer)
+        assert "actual spending" not in answer["limit"]
+
+
+def test_a_dated_maximum_is_still_available_and_to_date_is_not_an_estimate(site):
+    assert "$412,000" in said(ask(site, "What has the biggest cost in 2025?"))
+    for turn in (None, ""):
+        for text in ("What is the cost to date?", "What has it cost us so far?",
+                     "What has our shutdown cost?", "What is the cost so far?"):
+            withheld(ask(site, text, turn=turn))
+
+
+@pytest.mark.parametrize("prompt", [
+    "Will it be ready by mechanical completion?", "Will it be complete by handback?",
+    "Is it on track for start-up?", "Is it ready if not all prerequisites are met?",
+    "Will this be ready tomorrow?", "What would block it at shift end?",
+    "When will it be ready?", "What will its status be at handback?",
+])
+def test_pack_boundary_holds_if_a_follow_up_leaves_the_noun_out(online, prompt):
+    client, calls, _ = online
+    prior = ask(client, "What is the status of this pack?", **PACK)
+    for turn in (None, "", prior["turn"]):
+        withheld(ask(client, prompt, **PACK, turn=turn, use_live_ai=True))
+    assert not calls
+
+
+def test_pack_reference_carries_the_evidence_but_not_an_unrelated_activity(site):
+    answer = ask(site, "Is this pack ready?", **PACK)
+    for follow in ("Is it ready?", "What is blocking it?", "What is its status?"):
+        current = ask(site, follow, **PACK, turn=answer["turn"])
+        assert current["facts"] == answer["facts"] and "IRIS" in said(current)
+    task = ask(site, "When does ACT-5A-210 start?", **PACK)
+    assert "shift 28" in said(ask(site, "When does it finish?", **PACK, turn=task["turn"])).lower()

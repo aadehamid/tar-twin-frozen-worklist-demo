@@ -14,7 +14,8 @@ from twin.analyst_sources import Evidence, SCOPE_NOTE
 from twin.clusters import prepare_cut_line
 from twin.planning_answers import DELIVERY_DATE
 from twin.planning_subject import (
-    ACTIVITY_NOUN, OPTIONS, budget_statement, implicit_budget, prior_price, scope_cost_case, scope_cut_case, scope_repair_case,
+    ACTIVITY_NOUN, OPTIONS, budget_statement, implicit_budget, implicit_estimate, prior_price, scope_cost_case,
+    scope_cut_case, scope_repair_case,
 )
 from twin.planning_quantities import DURATION
 from twin.observable import EvidenceUnavailable, _parse_aware_utc
@@ -133,7 +134,7 @@ def compare(e: Evidence, out: Result, previous: dict | None, *, cuts=False):
     if not requested and prior_price(e.q.question):
         requested = "that"
     if requested:
-        if requested in {"this", "that"} or implicit_budget(e.q.question):
+        if requested in {"this", "that"} or implicit_budget(e.q.question) or implicit_estimate(e.q.question):
             prior = previous or {}
             if trial := prior.get("scope_trial"):
                 reprice(e, out, trial, report=report)

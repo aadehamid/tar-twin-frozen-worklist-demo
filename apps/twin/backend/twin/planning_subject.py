@@ -163,8 +163,9 @@ def actual_spend(text: str) -> bool:
         return False
     # In “What has this event cost?” cost is a verb. Present and
     # future estimates cannot establish an incurred charge.
-    if re.search(r"\b(?:what|how much) (?:has|have|had) .+?\bcost\b", text) and not re.search(
-            r"\b(?:planned|estimated|budgeted|expected|highest|lowest|greatest|least)\b", text):
+    if re.search(r"\b(?:what|how much) (?:has|have|had) (?:it|this|that|these|they|we|"
+                 r"(?:the |this |our |that )?(?:(?:current|selected|2028) )?(?:turnaround|outage|event|shutdown|tar)) "
+                 r"(?:actually )?cost\b(?! estimate)|\bcosts? (?:to date|so far)\b", text):
         return True
     if re.search(r"\b(?:cash out(?:lay|flow)s?|outlays?|bills?|billed|billing|invoic(?:es?|ed|ing)|"
                  r"disburs(?:e[ds]?|ements?)|paid|payments?|incurred)\b", text):
@@ -176,12 +177,15 @@ def actual_spend(text: str) -> bool:
         r"\b(?:costs?|money|budget|dollars?|expenses?|charges?|amounts?|how much)\b", text))
 
 
+def implicit_estimate(text: str) -> bool:
+    """Use one priced case, or the panel's selection when no case preceded it."""
+    return bool(re.fullmatch(r"what(?: is|['’]s) (?:the|our) (?:(?:new|current|revised|total|estimated) )*"
+                             r"(?:cost|cost estimate|estimate|price)(?: now)?", _clean(text)))
+
+
 def prior_price(text: str) -> bool:
-    """An elliptical price question needs a single previously priced case."""
+    """A pronoun needs a single previously priced case."""
     text = _clean(text)
-    if re.fullmatch(r"what(?: is|['’]s) (?:the|our) (?:(?:new|current|revised|total|estimated) )*"
-                    r"(?:cost|cost estimate|estimate|price)(?: now)?", text):
-        return True
     if "its" in text.split() and implicit_budget(re.sub(r"\bits\b", "the", text)):
         return True
     if re.fullmatch(r"(?:what (?:is|was|would be) its (?:total )?(?:estimated )?(?:cost|estimate|budget headroom)|"
@@ -195,7 +199,7 @@ def prior_price(text: str) -> bool:
 def scope_cost_case(text: str) -> str | None:
     """Accept one complete question. A trial or a comparison needs its own calculation."""
     text = _clean(text)
-    if implicit_budget(text):
+    if implicit_budget(text) or implicit_estimate(text):
         return "selected"
     # An explicit event names the issued scenario. A pronoun without
     # the noun may refer to a different budget in the prior answer.
@@ -249,6 +253,11 @@ def unresolved_cost(text: str, *, after_scope=False) -> bool:
     # the cost of the open list from the value brief.
     scope = words & {"option", "options", "scenario", "scenarios", "plan", "plans", "scope"}
     price = words & {"cost", "costs", "estimate", "price", "budget", "much", "cheaper", "expensive", "costlier"}
+    # Even without a named case, a comparison needs a population or a baseline.
+    if price - {"much"} and (words & {"biggest", "largest", "smallest", "highest", "lowest", "greatest", "least",
+                                      "maximum", "minimum", "changed", "difference", "delta"}
+                             or re.search(r"\b(?:what|how much) (?:has|have|had)\b", text, re.I)):
+        return True
     # Once a case or earlier price is requested, the generic value
     # brief cannot answer it. Only the full price or trial reader can.
     named = re.search(r"\b(?:keep review items|leave space open|mandatory[- ]only|original (?:scope|plan))\b", text, re.I)

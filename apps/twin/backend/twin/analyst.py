@@ -280,10 +280,10 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         require_synthetic_input(q.question)
     # Resolve once for every tool, table and date guard. Keep the panel's
     # selected shift in the conversation identity.
-    q, pack_limit, bound_pack = simple.pack_observation(q)
-    q = e.q = simple.resolve_relative_shift(q)
     scope = _scope(e, member)
     last = threads.load(q.turn, scope)
+    q, pack_limit, bound_pack = simple.pack_observation(q, last.topic)
+    q = e.q = simple.resolve_relative_shift(q)
     incomplete = last.missing_trial(q.question)
     previous = last.plan.subject if last.plan else None
     prior_source = previous.source if previous else None
@@ -390,7 +390,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         if not local and simple.unresolved_cost(
                 q.question, after_scope=prior_source in {"compare", "reprice", "omissions"}):
             choice = "unknown"
-            out.warn("Choose an issued option for an estimate. The current plan has no actual spending record.")
+            out.warn("Name a scope option for an estimate, or choose the records you want to compare.")
             out.follow = ["Compare the scope options", "What was the actual cost in 2025?"]
         elif (not local or any(r.source == "huddle" for r in local.reads)) and simple.unbound_rotation(q.question):
             choice, local = "unknown", None

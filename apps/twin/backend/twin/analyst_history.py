@@ -5,7 +5,7 @@ import re
 
 from twin.analyst_network import delay_premise
 from twin.planning_answers import PRIOR_EVENT
-from twin.planning_subject import activity_argument, CURRENT_RECORD, PAST_JOB, scope_cost_case
+from twin.planning_subject import activity_argument, CURRENT_RECORD, PAST_JOB, implicit_estimate, scope_cost_case
 from twin.analyst_query import InvalidRead, Plan, Read
 
 # Treat only a short restatement of a measure as an implicit follow-up.
@@ -153,6 +153,8 @@ def unclear_event(text: str, previous: Read | None) -> bool:
     if (re.search(r"\bthis (?:turnaround|outage|event|shutdown|tar)\b", text, re.I)
             and not PRIOR_EVENT.search(text) and not CURRENT_RECORD.search(text)
             and _event_words(text) & _PAST and asks_for_amount(text.lower())):
+        return True
+    if implicit_estimate(text):
         return True
     if case := scope_cost_case(text):
         # A job may have its own original plan. Only the current list

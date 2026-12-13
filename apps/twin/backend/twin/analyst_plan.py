@@ -133,7 +133,8 @@ class Context:
 
 def _shift_label(subject: str) -> re.Pattern:
     shift = r"shift\s*#?\s*\d+"
-    return re.compile(rf"(?:the )?(?:{shift} {subject}|{subject} (?:on|for) {shift})[?.!]*")
+    return re.compile(rf"(?:(?:show|show me|list|give me) )?(?:the )?"
+                      rf"(?:{shift} {subject}|{subject} (?:on|for) {shift})[?.!]*")
 
 
 _ROSTER_LABEL = _shift_label(r"(?:crews?|(?:crew )?roster|crew assignments?)")

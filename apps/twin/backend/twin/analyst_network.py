@@ -10,6 +10,7 @@ from twin.analyst_selection import (
     separate_selection,
 )
 from twin.observable import EvidenceUnavailable
+from twin.planning_quantities import SHIFT_POINT
 from twin.planning_subject import ACTIVITY_NOUN, ACTIVITY_SUBJECT, activity_argument, roster_subject
 from twin.unit5a_cpm import rotation, simulate, solve
 
@@ -281,7 +282,9 @@ def roster(e, out: Result, previous, tag):
     key = _activity(text, previous if not tag else {})
     if re.search(r"\b(?:start|finish|end|begin)(?:s|es|ing)?\b", text):
         raise EvidenceUnavailable("The roster gives working shifts. Ask when a specific task starts or finishes.")
-    if re.search(r"\b(?:what|which|how many|list|show) (?:the )?(?:working )?shifts?\b", text):
+    # "Show the shift 26 crew roster" has a date. Only a remaining
+    # shift noun asks for the inverse mapping from crews to dates.
+    if re.search(r"\b(?:what|which|how many|list|show) (?:the )?(?:working )?shifts?\b", SHIFT_POINT.sub(" ", text)):
         raise EvidenceUnavailable("Name a scheduled activity for its working shifts, or a shift number for the crew list.")
     number, requested = _shift_selector(text, allow_rotation=bool(key or tag))
     if not key and activity_argument(text):
