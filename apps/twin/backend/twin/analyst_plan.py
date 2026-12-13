@@ -6,13 +6,13 @@ import re
 from unicodedata import category
 
 from twin.analyst_network import FLOAT_OPTIONS, TRIAL_FINISH
-from twin.analyst_query import ADDITIVE, InvalidRead, Plan, Read, condition
+from twin.analyst_query import ADDITIVE, MAX_CONDITIONS, InvalidRead, Plan, Read, condition
 from twin.analyst_scenarios import EVENT_DURATION, TRADE, normalized
 from twin.analyst_sources import FIELDS
 from twin.unit5a_cpm import rotation
 from twin.analyst_selection import (
     MISSING_STATUS, excluded_rotation, intake_filters, planned_activity, require_resolved, schedule_rotation,
-    schedule_trade, separate_selection,
+    schedule_point, schedule_trade, separate_selection,
 )
 
 TOOLS = {
@@ -70,6 +70,19 @@ class Context:
     focus: str = ""
     assumptions: dict = field(default_factory=dict)
     topic: str = ""
+
+    def missing_trial(self, question):
+        """A reply to a rejected question cannot supply a missing trade or duration."""
+        if self.topic != "unknown":
+            return False
+        text = normalized(question).strip()
+        return _trade_only(text) or bool(re.fullmatch(
+            r"(?:(?:and|now|make it|how about|what if|what about) )?\d+ "
+            r"(?:shifts?|days?|hours?|people|persons?|per crew|crews?)(?: instead)?[.!?]*", text))
+
+
+def _trade_only(text):
+    return any(re.fullmatch(rf"(?:{pattern})(?: crews?)?[.!?]*", text) for pattern in TRADE.values())
 
 
 def _one(key):
@@ -171,8 +184,7 @@ def _special(text, last):
         return "discovery"
     if re.search(r"(last opening|prior opening|last time|act-2025-|last overhaul)", text):
         return "lessons"
-    if last.plan and last.plan.reads[0].source == "staffing" and any(
-            re.fullmatch(rf"(?:{pattern})(?: crews?)?[.!?]?", text) for pattern in TRADE.values()):
+    if last.plan and last.plan.reads[0].source == "staffing" and _trade_only(text):
         return "staffing"
     if last.plan and re.search(r"\d+\s*(?:shifts?|days?|hours?|people|persons?|per crew|crews?)\b", text):
         key = last.plan.reads[0].source
@@ -335,10 +347,13 @@ def _aggregation(text, source, prev, by):
         # that qualify those trades. Never count trade names for hours.
         quantity = re.search(r"\b(?:how many|number of|count) (.*)", text)
         if quantity:
-            unit = re.search(r"\b(hours?|trades|crafts)\b", quantity[1])
+            # "Of those" refers to the last set of trades. A unit
+            # after "have" describes the filter, never the count.
+            subject = re.split(r"\b(?:have|has|with|having|that|which|are|do|for)\b", quantity[1], maxsplit=1)[0]
+            unit = re.search(r"\b(hours?|trades|crafts)\b", subject)
             if unit:
                 hours_requested = unit[1] in {"hour", "hours"}
-            elif prev and re.match(r"(?:of )?(?:those|them|these|ones)\b", quantity[1]):
+            elif prev and re.match(r"(?:of )?(?:those|them|these|ones)\b", subject):
                 hours_requested = False
             else:
                 raise InvalidRead
@@ -554,24 +569,14 @@ def _repair_selection(text):
 
 
 def _time_condition(text, fields, current):
-    """A task can work several shifts, but starts and finishes only once."""
-    point = re.search(r"\bshift\s*#?\s*(\d+)\b", text)
-    number = int(point[1]) if point else current if "this shift" in text else None
     if "shift" not in fields:
         return []
-    if not number and re.search(r"\bfinish(?:es)? late\b", text):
-        # This refers to the published slip across the event.
-        return []
-    edges = re.findall(r"\b(start\w*|begin\w*|finish\w*|ends?|ending)\b", text)
-    if not edges:
-        return [f"shift={number}"] if number else []
-    # Coverage is a crew's presence, not its clock-in time. A boundary
-    # on a pair of linked records needs an unambiguous subject.
-    if (len(edges) != 1 or not number or not {"start", "finish"} <= set(fields)
-            or _ACTIVITY.search(text) and _PERMIT.search(text)):
+    field, number = schedule_point(text, current)
+    # A crew's working shift does not establish when its activity starts.
+    # A boundary on a linked pair needs an unambiguous subject.
+    if field not in fields or field != "shift" and _ACTIVITY.search(text) and _PERMIT.search(text):
         raise InvalidRead
-    field = "start" if edges[0].startswith(("start", "begin")) else "finish"
-    return [f"{field}={number}"]
+    return [f"{field}={number}"] if number else []
 
 
 def _filters(text, source, tag, q):
@@ -771,6 +776,22 @@ _ACTIVITY = re.compile(r"\b(?:activit(?:y|ies)|tasks?|act-5a-\d+)\b")
 _PERMIT = re.compile(rf"\b(?:{_TABLES['permits']})\b")
 
 
+def _permit_window(task, permit):
+    """Check each requested work shift against the linked permit, including after a follow-up."""
+    where = list(permit.where)
+    for clause in task.where:
+        field, op, value = condition(clause)
+        if field in {"shift", "start", "finish"}:
+            if op != "=":
+                raise InvalidRead
+            if f"shift={value}" not in where:
+                where.append(f"shift={value}")
+    if len(where) > MAX_CONDITIONS:
+        raise InvalidRead
+    # A different follow-up can still reference the original unfiltered turn.
+    return permit.model_copy(update={"where": where})
+
+
 def _permit_links(q, text, tag, last):
     """Resolve which record the question qualifies before joining by issued activity ID."""
     if SELECTED_TAG.search(text):
@@ -823,8 +844,7 @@ def _permit_links(q, text, tag, last):
     for read in (task, permit):
         # A shift on the task requires both a scheduled work shift and a
         # draft window. A shift explicitly on the permit means its window.
-        read.where = [f for f in read.where if fields.get(condition(f)[0], read.source) == read.source
-                      or read is permit and condition(f)[0] == "shift"]
+        read.where = [f for f in read.where if fields.get(condition(f)[0], read.source) == read.source]
     # A count applies to the requested noun. The other table documents
     # the issued link. It cannot become the subject just by appearing last.
     permit._supports_previous = nouns[0][1] == "activities"
@@ -833,7 +853,7 @@ def _permit_links(q, text, tag, last):
         evidence.op, evidence.by = "list", ""
     elif evidence.op != "list" or evidence._explicit_rank:
         raise InvalidRead
-    return Plan(reads=[task, permit])
+    return Plan(reads=[task, _permit_window(task, permit)])
 
 
 def propose_local(q, last: Context, tag: str | None):
@@ -981,7 +1001,7 @@ def propose_local(q, last: Context, tag: str | None):
                 raise InvalidRead
             # Reapply the same permit checks to the current source. Never
             # save response rows or allow a change of permit population.
-            reads.append(last.plan.reads[-1])
+            reads.append(_permit_window(read, last.plan.reads[-1]))
     return Plan(reads=reads)
 
 

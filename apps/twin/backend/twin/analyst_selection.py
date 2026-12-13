@@ -100,6 +100,7 @@ _LINK_WORDS = frozenset("""
     just only tasks task activity activities direct directly depend depends on dependency dependencies
     predecessors successors successor predecessor and with for of it its that this to in area zone equipment
     tags tag at from by during within works working work shift shifts day night days nights non planned scheduled
+    start starts starting begin begins beginning finish finishes finishing end ends ending
 """.split())
 
 
@@ -116,6 +117,21 @@ def planned_activity(text, tag, *, link=False):
             raise InvalidRead
     if set(re.findall(r"[a-z_]+", text)) - (_LINK_WORDS if link else _PLAN_WORDS):
         raise InvalidRead
+
+
+def schedule_point(text, current):
+    """The point qualifies work, its first shift or its last shift on every schedule reader."""
+    match = re.search(r"\bshift\s*#?\s*(\d+)\b", text)
+    number = int(match[1]) if match else current if "this shift" in text else None
+    # A late finish is a comparison with the issued baseline. Only a
+    # separate boundary in the question can select the start or end.
+    clause = re.sub(r"\b(?:finish(?:es|ing)? late|late finish(?:es)?)\b", "", text)
+    edges = re.findall(r"\b(start\w*|begin\w*|finish\w*|ends?|ending)\b", clause)
+    if not edges:
+        return "shift", number
+    if len(edges) != 1 or not number:
+        raise InvalidRead
+    return ("start" if edges[0].startswith(("start", "begin")) else "finish"), number
 
 
 def schedule_rotation(text):

@@ -11,6 +11,7 @@ from twin.analyst_query import Result
 from twin.analyst_selection import separate_selection
 from twin.analyst_sources import Evidence, SCOPE_NOTE
 from twin.clusters import prepare_cut_line
+from twin.planning_answers import DELIVERY_DATE
 from twin.observable import EvidenceUnavailable, _parse_aware_utc
 
 WORDS = {s: str(i) for i, s in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
@@ -58,7 +59,7 @@ def _later(text, previous, supplier=False):
             r"(?:(?:and|now|make it|how about|what if|what about) )?\d+ (?:days?|hours?|shifts?)(?: instead)?[.!?]*", text):
         return
     direction = r"late|later|delay\w*|slip\w*|postpone\w*|push(?:ed)? back"
-    direction += (r"|after (?:the )?(?:promise|promised date|need date)" if supplier else r"|extra|additional|longer")
+    direction += (rf"|after (?:the )?{DELIVERY_DATE}" if supplier else r"|extra|additional|longer")
     if not re.search(rf"\b(?:{direction})\b", text):
         raise EvidenceUnavailable("Specify one later start, supplier delay or extension of the whole outage.")
 
@@ -368,11 +369,18 @@ def _supply_basis(text, item, tag, previous):
         return previous["basis"]
     anchor = re.compile(
         r"\b(?:after|relative to|from|against|past|beyond) (?:the )?"
-        r"(?P<when>(?:step )?need date|promised date|(?:supplier )?promise)\b")
+        rf"{DELIVERY_DATE}\b")
     matches = list(anchor.finditer(text))
     if len(matches) > 1:
         raise EvidenceUnavailable("Use one reference date, either the supplier promise or the step need date.")
-    basis = "need" if matches and "need date" in matches[0]["when"] else "promise"
+    # A correction to the same order retains its milestone. A new,
+    # explicit date basis always takes precedence.
+    if matches:
+        basis = "need" if "need date" in matches[0]["when"] else "promise"
+    elif previous.get("tag") == tag and re.search(r"\b(?:it|that|this|instead|same|now)\b", text):
+        basis = previous["basis"]
+    else:
+        basis = "promise"
     rest = anchor.sub(" ", text)
     # A name may omit leading qualifiers such as the grade, but the
     # supplied words must identify this issued item, in order.
@@ -383,7 +391,7 @@ def _supply_basis(text, item, tag, previous):
     rest = re.sub(r"\b\d+\s*days?\b", " ", rest)
     neutral = set("""what if happens suppose when would happen how about the is was does will our
         this selected required item spare part delivery material supplier purchase order for of on
-        shipment arrives arrive arrived arriving slips slip slipped late later delayed delay by it""".split())
+        shipment arrives arrive arrived arriving slips slip slipped late later delayed delay by it that instead same now""".split())
     if set(re.findall(r"[\w-]+", rest)) - neutral:
         raise EvidenceUnavailable("Use the required item from this pack. Measure its delay from the supplier promise "
                                   "or the step need date.")

@@ -100,8 +100,16 @@ _POINT_PREFIX = re.compile(
     r"scheduled|planned|show|list|give me|is|are|does|will|when|changes?|next shift,)$", re.I
 )
 _POINT_SUFFIX = re.compile(
-    r"^(?:[?.!]*$|[,:]?\s*\b(?:in|not in|for|outside|within|on|by|at|with|who|which|how|what|show|list|"
-    r"start|end|finish|begin|huddle|briefing|roster|crews?|assignments?|activities|tasks?|permits?)\b)", re.I
+    r"^(?:[?.!]*$|[,:]?\s*\b(?:in|not in|for|outside|within|on|by|at|with|that|who|which|how|what|show|list|"
+    r"start|end|finish|begin|need|require|cover|huddle|briefing|roster|crews?|assignments?|activities|tasks?|permits?)\b)", re.I
+)
+DELIVERY_DATE = r"(?P<when>(?:step )?need date|promised date|(?:supplier )?promise)"
+# The selector is a dated issue. No reader supports a separate observation time.
+_CLOCK = re.compile(
+    r"\b(?:T-\d+|\d{4}-\d{2}-\d{2}),?\s+(?:AT\s+)?\d{1,4}(?!\w|[,-]\d)"
+    r"|\b(?:TONIGHT|MORNING|AFTERNOON|EVENING)\b|"
+    r"\b\d{1,2}:\d{2}|\b(?:\d{1,2}\s*[AP]\.?M\.?|NOON|MIDNIGHT|MIDDAY|"
+    r"\d{1,4}\s*(?:UTC|GMT|[CEPM][SD]T)|\d{4}Z|AT [0-2]\d[0-5]\d\s*(?:HOURS|HRS))(?=\W|$)"
 )
 _OTHER_DATE = re.compile(
     rf"\b(?:\d{{1,2}}(?:ST|ND|RD|TH)?[\s-]+(?:OF\s+)?{_MONTH}|{_MONTH}\.?[\s-]+\d{{1,4}}(?:ST|ND|RD|TH)?)\b"
@@ -142,6 +150,8 @@ def _may_is_month(text: str) -> bool:
 def outside_date(text: str, month: str, at: str) -> bool:
     """Only an exact ISO day or a T-label identifies the selected evidence cutoff."""
     text = text.upper()
+    if _CLOCK.search(text):
+        return True
     # A planning label must be literal. A partial or spoken label is still
     # a selection, never a reason to use the open panel's evidence instead.
     if re.search(r"\bT\s*(?:MINUS\b|[−–]\s*|-\s+(?=\w)|-(?=[A-Z])| (?=\d))", text):
@@ -160,10 +170,10 @@ def outside_date(text: str, month: str, at: str) -> bool:
     if re.search(r"\bSCOPE (?:GROWTH|CREEP)\b", rest):
         # Leave AFTER in place so "two days after" still selects another date.
         rest = re.sub(r"\bAFTER (?:THE )?(?:SCOPE )?FREEZE\b", "AFTER", rest)
-    if (re.search(r"\b(?:BUNDLE|DELIVER\w*|SPARE|SUPPLIER|PO-|PURCHASE|MATERIAL)", rest)
-            and re.search(r"\bARRIV\w*\b", rest)):
-        # The supplier tool parses and validates the quantity, including words.
-        rest = re.sub(r"\bDAYS? AFTER (?:THE )?(?:PROMISE|PROMISED DATE|NEED DATE)\b", "", rest)
+    if re.search(r"\bARRIV\w*\b", rest):
+        # A follow-up can name the milestone without repeating the part.
+        # The supplier trial validates the item and quantity separately.
+        rest = re.sub(rf"\bdays? after (?:the )?{DELIVERY_DATE}\b", "", rest, flags=re.I)
     return bool(_OTHER_DATE.search(SHIFT_SERIES.sub("", rest))) or _may_is_month(rest)
 
 
@@ -184,6 +194,19 @@ def unsupported_handover(q: PlanningQuestion, at: str) -> bool:
         " ".join(text.strip(" .?!").split()), re.I)
 
 
+def unbound_rotation(text: str) -> bool:
+    """A brief covers one numbered shift. Roster and activity reads can select a whole rotation."""
+    if handover_question(text):
+        return False  # The two-shift reader checks the incoming rotation.
+    turns = set(re.findall(r"\b(day|night)[ -](?:shifts?|rotation|crews?|huddle|brief|roster)\b", text.lower()))
+    if re.search(r"\bnights?\b", text, re.I):
+        turns.add("night")
+    if re.search(r"\b(?:on|work|working) days\b|\bby day\b", text, re.I):
+        turns.add("day")
+    number = re.search(r"\bshift\s*#?\s*(\d+)\b", text, re.I)
+    return bool(turns and (not number or turns != {rotation(int(number[1]))}))
+
+
 def unclear_shift(text: str) -> bool:
     """Only a single shift N can override the displayed shift. Reject ambiguous references before routing."""
     if re.search(r"\bshift\s*[<>≤≥]", text, re.I):
@@ -200,9 +223,14 @@ def unclear_shift(text: str) -> bool:
     if length:
         if re.search(r"\b(?:next|previous|first|last|past|coming|following)\s*$", text[:length.start()], re.I):
             return True
-        if (re.search(r"\b(?:path|predecessors?|successors?|roster|tasks?|activit(?:y|ies)|crews?)\b", text, re.I)
-                and not re.search(r"\b(?:slips?|delay\w*|late|later)\b", text, re.I)):
-            return True
+        # Treat a duration as an offset only in its own clause. A late
+        # finish elsewhere in the question cannot turn it into a rotation.
+        if re.search(r"\b(?:path|predecessors?|successors?|roster|tasks?|activit(?:y|ies)|crews?)\b", text, re.I):
+            before, after = text[:length.start()], text[length.end():]
+            offset = (re.search(r"\b(?:slips?|delay\w*|late|later)(?: by)?\s*$", before, re.I)
+                      or re.match(r"\s+(?:late|later)\b", after, re.I))
+            if not offset:
+                return True
     if (re.search(r"\b(?:changes?|inherits?|handover|hand over)\b", text, re.I)
             and re.search(r"\b(?:last|prior|previous) (?:shift|team|crew)\b", text, re.I)):
         return True
@@ -241,16 +269,28 @@ def resolve_relative_shift(q: PlanningQuestion) -> PlanningQuestion:
     return q if text == q.question else q.model_copy(update={"question": text})
 
 
+def asks_for_forecast(text: str) -> bool:
+    """A published finish slip cannot predict which activity will slip."""
+    return bool(re.search(
+        r"\b(?:may|might|could|will|likely to|expected to)\s+(?:still )?"
+        r"(?:slip|(?:finish|end|run|complete|be) late|be delayed)\b", text, re.I))
+
+
 def needs_progress(text: str) -> bool:
     """A planned duration does not establish how much work remains."""
+    if re.search(r"\b(?:time|days?|hours?|shifts?|weeks?|long)\b.*\b(?:until|till|before|to)\s+"
+                 r"(?:the |planned |unit |scheduled )*(?:hand[ -]?back|restart|start[ -]?up|finish|completion)\b", text, re.I):
+        return True
     if not (re.search(r"\b(?:left|remain(?:s|ing)?)\b", text, re.I)
-            and re.search(r"\b(?:time|days?|hours?|long)\b", text, re.I)):
+            and re.search(r"\b(?:time|days?|hours?|long|shifts?|weeks?)\b", text, re.I)):
         return False
     # "Hours of headroom" names a measure. "Hours remaining for trades
     # with headroom" only filters the trades and still needs progress.
+    subject = re.split(r"\b(?:how many|how much|what|show|list)\b", text, maxsplit=1, flags=re.I)[-1]
+    subject = re.split(r"\b(?:for|with|having|that|which|across|among|from|by|in)\b", subject, maxsplit=1, flags=re.I)[0]
     measure = r"(?:headroom|capacity|shortfalls?|gaps?|unused|spare)"
     if re.search(rf"\b(?:{measure} (?:(?:trade|craft) )?hours?|hours? of (?:(?:trade|craft) )?{measure})\b",
-                 text, re.I):
+                 subject, re.I):
         return False
     # An unqualified question about hours we have asks for spare capacity.
     return not (re.search(r"\b(?:trade|craft) hours do we have left[.?!]?$", text, re.I)
@@ -264,7 +304,7 @@ def _outside_selection(q: PlanningQuestion, at: str, references: set[str], equip
     scenarios = {"REFILL": "refill", "MANDATORY ONLY": "mandatory", "LEAVE SPACE OPEN": "hold",
                  "KEEP REVIEW ITEMS": "protect"}
     return (outside_date(text, q.as_of_month, at) or unclear_shift(text) or unsupported_handover(q, at)
-            or resolve_relative_shift(q) != q
+            or unbound_rotation(text) or resolve_relative_shift(q) != q
             or any(re.search(rf"\b{name}\b", text) and q.scenario != scenario for name, scenario in scenarios.items())
             or bool(references & equipment) or any(key.startswith("WR-") for key in references)
             or any(int(n) not in allowed for n in shifts)
@@ -355,7 +395,8 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
     references = _references(question) - {q.tag, q.request_id}
     # A brief cannot answer a filtered count or a trial. Keep the legacy
     # route from substituting a topical summary for a different request.
-    if (needs_progress(question) or _outside_selection(q, at, references, equipment) or re.search(
+    if (needs_progress(question) or asks_for_forecast(question)
+            or _outside_selection(q, at, references, equipment) or re.search(
             r"\b(?:how many|how much\b.*\b(?:headroom|capacity)|count(?=\s+\w)|what if (?!we refill)|(?:trade|craft)s?\b.*\b(?:capacity|headroom)|"
             r"capacity (?:is |are )?(?:unused|to spare|left|remaining|available)|(?:work|works|working) (?:days|nights)|"
             r"(?:under|below|over|above|within|spare|unused|at) (?:the )?capacity|(?:capacity|headroom)\b.*\b(?:trades?|crafts?)|"

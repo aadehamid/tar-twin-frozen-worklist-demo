@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from twin import analyst_briefs as briefs, analyst_network as network, analyst_scenarios as trials, planning_answers as simple
 from twin.analyst_plan import Context, INSTRUCTIONS, INSTRUMENT, SELECTED_TAG, TOOLS, propose_local, validate_plan
-from twin.analyst_query import InvalidRead, Plan, Read, Result, matching_rows, query
+from twin.analyst_query import MAX_CONDITIONS, InvalidRead, Plan, Read, Result, matching_rows, query
 from twin.analyst_sources import Evidence, FIELDS
 from twin.observable import EvidenceUnavailable
 from twin.planning_evidence import pack_brief, scope_brief
@@ -32,7 +32,7 @@ _SCHEMA = {
                 "source": {"type": "string", "enum": list(FIELDS)},
                 "op": {"type": "string", "enum": ["list", "count", "sum", "avg", "min", "max"]},
                 "measure": {"type": "string"}, "by": {"type": "string"},
-                "where": {"type": "array", "items": {"type": "string"}, "maxItems": 7},
+                "where": {"type": "array", "items": {"type": "string"}, "maxItems": MAX_CONDITIONS},
                 "order": {"type": "string", "enum": ["asc", "desc"]},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 30},
                 "link": {"type": "string", "enum": ["", "activity", "request", "area", "tag"]},
@@ -165,7 +165,7 @@ def _run(e, plan, last, tag, shift):
                         and following.link == "activity"):
                     if not e.schedule.get("network"):
                         raise EvidenceUnavailable("The activity-to-permit links are unavailable for this issue.")
-                    if any(c.startswith("shift=") for c in read.where):
+                    if any(c.startswith(("shift=", "start=", "finish=")) for c in read.where):
                         out.warn("This selection requires scheduled work and a matching draft permit window on that shift.")
                     # A task qualifies only if at least one requested permit checks it.
                     permits = matching_rows(e.dataset("permits"), following.where)
@@ -279,6 +279,8 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         out.warn("Choose one equipment tag or request for a lookup. Name several requests only for a scope trial.")
     elif _blocked(q, at, tags) or missing_job or not areas <= {r["area"] for r in e.equipment}:
         out.warn("Ask a read-only question about one issued Unit 5A record at the selected date. No change was made.")
+    elif last.missing_trial(q.question):
+        out.warn("The previous question did not establish a trial. Restate the change, amount and duration together.")
     elif simple.unsupported_handover(q, at):
         out.warn("The handover compares the whole unit with the next shift. Ask about one numbered shift for a subset.")
         out.follow = ["What changes next shift?"]
@@ -298,8 +300,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
             out.follow = ["Count work requests by area", "Count work requests by originator group"]
         else:
             out.warn("I cannot verify a destination from these records.")
-    elif (re.search(r"\b(?:may|might|could) (?:slip|run late)\b", q.question, re.I)
-          and not network.FLOAT_OPTIONS.fullmatch(q.question)):
+    elif simple.asks_for_forecast(q.question) and not network.FLOAT_OPTIONS.fullmatch(q.question):
         out.warn("The plan records scheduled slippage. It cannot forecast which tasks will slip.")
         out.follow = ["Which activities finish late?"]
     elif simple.needs_progress(q.question):
@@ -321,7 +322,10 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         direct = q.question in {"Can we free a crew?", "What can Finance count?", "What changes next shift?",
                                 "What still needs review?", "Is the spare ready?", "What changed since the last turnaround?",
                                 "Brief the turnaround manager"}
-        if live and cfg.decision_ready:
+        if (not local or any(r.source == "huddle" for r in local.reads)) and simple.unbound_rotation(q.question):
+            choice, local = "unknown", None
+            out.warn("Choose one shift by number for a brief. Check whether it is a day or night shift.")
+        elif live and cfg.decision_ready:
             choice, decision = simple._choose(q, q.question, cfg, analytical=not direct)
         # A broad classification (e.g. "scope") is not evidence for an unfamiliar question.
         # Request an explicit read instead of showing an unrelated panel summary.

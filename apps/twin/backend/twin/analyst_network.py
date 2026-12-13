@@ -6,7 +6,8 @@ import re
 
 from twin.analyst_query import Result
 from twin.analyst_selection import (
-    excluded_rotation, planned_activity, schedule_rotation, schedule_selection, schedule_trade, separate_selection,
+    excluded_rotation, planned_activity, schedule_point, schedule_rotation, schedule_selection, schedule_trade,
+    separate_selection,
 )
 from twin.observable import EvidenceUnavailable
 from twin.unit5a_cpm import rotation, simulate, solve
@@ -71,10 +72,15 @@ def _matches_work(task, text, current=None):
     text = text.lower()
     trade = schedule_trade(text)
     turn = schedule_rotation(text)
-    match = re.search(r"\bshift\s*#?\s*(\d+)", text)
     if "this shift" in text and current is None:
         raise EvidenceUnavailable("Give the shift number for that activity.")
-    number = int(match[1]) if match else current if "this shift" in text else None
+    # A delay or a trial finish can mention "start" or "finish" without
+    # asking for an activity on a particular shift.
+    field, number = "shift", None
+    if turn or re.search(r"\b(?:shift\s*#?\s*\d+|this shift)\b", text):
+        field, number = schedule_point(text, current)
+    if field != "shift" and task[f"current_{field}_shift"] != number:
+        return False
     if number and turn and rotation(number) != turn:
         raise EvidenceUnavailable(f"Shift {number} is a {rotation(number)} shift. Check the shift number.")
     excluded = excluded_rotation(text, turn)
@@ -109,7 +115,8 @@ def _link_subjects(text, key, tag):
     split = direction.end() + anchor.start() if anchor else text.find(key.lower())
     if split < direction.start():
         split = len(text)
-    parts = re.split(r"\b(?:(?:that|which) )?(?=(?:are|have|work|working)\b)", text[split:], maxsplit=1)
+    parts = re.split(r"\b(?:(?:that|which) )?(?=(?:are|have|work|working|start|begin|finish|end)\b)",
+                     text[split:], maxsplit=1)
     subject = parts[0]
     neighbors = " ".join([text[:split], *parts[1:]])
     if tag and tag.lower() in neighbors:

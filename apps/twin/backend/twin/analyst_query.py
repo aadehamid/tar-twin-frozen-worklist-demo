@@ -12,6 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 from twin.planning_evidence import Brief
 
 
+MAX_CONDITIONS = 7
+
 # A number can be ranked without being additive. Never total dates, rates, scores or percentages.
 ADDITIVE = frozenset({"hours", "cost", "gap", "headroom", "excess", "planned_hours", "actual_hours",
                       "variance_hours", "planned_cost", "actual_cost", "variance_cost"})
@@ -35,7 +37,7 @@ class Read(BaseModel):
     op: Literal["list", "count", "sum", "avg", "max", "min"] = "list"
     measure: str = Field(default="", pattern=r"^[a-z_]{0,24}$")
     by: str = Field(default="", pattern=r"^[a-z_]{0,24}$")
-    where: list[str] = Field(default_factory=list, max_length=7)
+    where: list[str] = Field(default_factory=list, max_length=MAX_CONDITIONS)
     limit: int = Field(default=8, ge=1, le=30)
     order: Literal["asc", "desc"] = "desc"
     # Semi-join against matching keys of the preceding read, without duplicating its rows.

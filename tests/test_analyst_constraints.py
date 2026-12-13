@@ -711,3 +711,130 @@ def test_unused_capacity_and_rotations_still_have_explicit_measures(site):
     for rotation in ("day", "night"):
         actual = records(ask(site, f"Which tasks are planned for the {rotation} shift?"))
         assert actual == records(ask(site, f"Which tasks work {rotation}s?"))
+
+
+@pytest.mark.parametrize("question", [
+    "What could block this work pack as of 2028-04-01 at 12:00?",
+    "What could block this work pack as of T-0 at noon?",
+    "What could block this work pack as of 2028-04-01, 3 pm?",
+    "What changes on the night shift?",
+    "What changes on the night shift 25?",
+    "What changes on shift 25 at night?",
+    "What changes at night?",
+    "Show a night shift huddle",
+    "What is planned on night shift?",
+    "What could block this work pack as of 2028-04-01 1200?",
+    "What could block this work pack as of T-0, at 1500?",
+    "What could block this work pack as of T-0 this morning?",
+    "List 13-day tasks that finish late",
+    "How many hours remain in the turnaround for trades with unused capacity hours?",
+    "How many days until handback?",
+    "How many shifts to handback?",
+    "Which tasks could finish late?",
+])
+def test_unverified_time_or_forecast_is_withheld_on_both_routes(online, question):
+    client, calls, _ = online
+    for turn in ("", None):
+        withheld(ask(client, question, **PACK, shift=25, turn=turn, use_live_ai=True))
+    assert not calls
+
+
+def test_path_filters_bind_to_the_requested_edge_not_shift_membership(site):
+    for edge, number in (("finish", 26), ("start", 25)):
+        query = f"Which critical path tasks {edge} on shift {number}?"
+        answer = ask(site, query)
+        assert not answer["tables"] and "0 matching activities" in said(answer)
+        working = ask(site, f"Which critical path tasks work on shift {number}?")
+        assert records(working) == {"ACT-5A-110"}
+    for edge, number in (("finish", 31), ("start", 23)):
+        query = f"Which critical path tasks {edge} on shift {number}?"
+        assert "ACT-5A-110" in records(ask(site, query))
+    withheld(ask(site, "Which critical path tasks finish on nights?"))
+
+
+@pytest.mark.parametrize("wording", [
+    "with late finishes work on", "finish late and work on", "on shift 26 that finish late",
+])
+def test_slip_predicate_does_not_own_the_shift_number(site, wording):
+    suffix = "" if "shift" in wording else " shift 26"
+    result = ask(site, f"Which activities {wording}{suffix}?")
+    assert records(result) == {f"ACT-5A-{n}" for n in (110, 140, 180, 200)}
+
+
+def test_neighbor_start_and_finish_use_the_neighbor_calendar(site):
+    for verb, number in (("start", 24), ("finish", 28)):
+        result = ask(site, f"Which successors of ACT-5A-140 {verb} on shift {number}?")
+        assert [r[1] for r in result["tables"][0]["rows"]] == ["ACT-5A-210"]
+        none = ask(site, f"Which successors of ACT-5A-140 {verb} on shift 26?")
+        assert "No matching" in said(none) and not none["tables"]
+
+
+@pytest.mark.parametrize("metric,count,total", [("shortfall", "6", "43,156"), ("headroom", "2", "4,804")])
+def test_count_the_previous_trades_before_reading_their_hours(site, metric, count, total):
+    first = ask(site, f"Which trades have {metric} hours?")
+    assert len(records(first)) == int(count)
+    for subject in ("of those", "of them", "of those trades"):
+        count_answer = ask(site, f"How many {subject} have {metric} hours?", turn=first["turn"])
+        assert count_answer["tables"][0]["rows"][0][1] == count
+    sum_answer = ask(site, f"How many {metric} hours do those have?", turn=first["turn"])
+    assert sum_answer["tables"][0]["rows"][0][1] == total
+
+
+def test_permit_window_rechecked_for_a_shift_added_in_a_follow_up(site, monkeypatch):
+    from twin.analyst_sources import Evidence
+    original = Evidence.dataset
+
+    def narrow_window(self, source):
+        data = original(self, source)
+        if source == "activities":
+            row, = [r for r in data.rows if r["activity"] == "ACT-5A-140"]
+            data.rows = [dict(row, shift=[24, 25], start=24, finish=25)]
+        elif source == "permits":
+            row, = [r for r in data.rows if r["id"] == "PTW-5A-001"]
+            data.rows = [dict(row, activity=["ACT-5A-140"], shift=[24], start=24, finish=24)]
+        return data
+
+    monkeypatch.setattr(Evidence, "dataset", narrow_window)
+    prior = ask(site, "Which tasks in 510-C need hot work permits?")
+    assert records(prior) == {"PTW-5A-001"}
+    for shift in (25, 24):
+        fresh = ask(site, f"Which tasks in 510-C on shift {shift} need hot work permits?")
+        replay = ask(site, f"Which of those work on shift {shift}?", turn=prior["turn"])
+        if shift == 25:
+            for answer in (replay, fresh):
+                assert not answer["tables"] and "No matching" in said(answer)
+        else:
+            assert records(fresh) == records(replay) == {"PTW-5A-001"}
+            assert "matching draft permit window" in replay["limit"]
+
+
+def test_supplier_pronoun_carries_only_the_selected_reference_date(site):
+    first = ask(site, "What if the tube bundle arrives five days after the need date?", **PACK)
+    late = ask(site, "What if it arrives three days late?", turn=first["turn"], **PACK)
+    assert "May 20, 06:00" in said(late) and "72 h late" in said(late)
+    explicit = ask(site, "What if it arrives three days after the promise?", turn=late["turn"], **PACK)
+    assert "May 17, 00:00" in said(explicit) and "6 h ahead of need" in said(explicit)
+    changed = ask(site, "What if it arrives two days late?", turn=explicit["turn"], **PACK)
+    assert "May 16, 00:00" in said(changed) and "30 h ahead of need" in said(changed)
+    for basis, expected in (("step need date", "May 20, 06:00"), ("supplier promise", "May 17, 00:00")):
+        assert expected in said(ask(site, f"What if it arrives three days after the {basis}?", turn=late["turn"], **PACK))
+    withheld(ask(site, "What if the wrong bundle arrives three days late?", turn=late["turn"], **PACK))
+
+
+def test_numbered_brief_accepts_the_matching_rotation(site):
+    for turn in ("", None):
+        numbered = ask(site, "What changes on shift 25?", **PACK, shift=25, turn=turn)
+        explicit = ask(site, "What changes on the day shift 25?", **PACK, shift=25, turn=turn)
+        assert numbered["facts"] and numbered["facts"] == explicit["facts"]
+
+
+def test_unanswered_trial_cannot_make_a_short_correction_a_new_brief(online):
+    client, calls, _ = online
+    for change, clarification in (("two crews tonight", "Scaffolding"), ("a scaffolding crew at 12:00", "two crews"),
+                                  ("two crews this evening", "4 shifts")):
+        attempt = ask(client, f"What if we lose {change}?", use_live_ai=True)
+        withheld(attempt)
+        withheld(ask(client, clarification, turn=attempt["turn"], use_live_ai=True))
+        assert not calls
+        fresh = ask(client, "What if we lose two scaffolding crews on nights only?", turn=attempt["turn"])
+        assert "night rotation" in said(fresh) and "57" in said(fresh)
