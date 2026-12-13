@@ -142,7 +142,7 @@ def scope_brief(q: PlanningQuestion, data: dict, topic: str, items: list[dict]) 
                   f"Check staffing with the {basis['owner_role']}.", source)
     else:
         brief.add("capacity", "The estimate fits the listed craft limits. Verify crew commitments.", source)
-    estimate = (budget_statement(q.scenario, selected["cost_usd"], data["budget_usd"]) if scope_cost_case(q.question)
+    estimate = (budget_statement(q.scenario, data) if scope_cost_case(q.question)
                 else f"{option} costs an estimated ${selected['cost_usd']:,}, {_change(selected['delta_usd'])} the original.")
     brief.add("estimate", f"{estimate} Finance needs a signed basis and actual spend.", source)
     brief.add("setups", f"{selected['setup_count']} shared setups remain. Their estimated cost is "

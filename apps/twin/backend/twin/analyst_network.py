@@ -506,11 +506,18 @@ def timing(e, out, shift, previous, tag):
         key = (dated[1] or dated[2]).upper()
         task, = _select(schedule, key, tag)
         shifts = task["scheduled_shifts"]
-        first, last = shifts[0], shifts[-1]
+        first, last = task["current_start_shift"], task["current_finish_shift"]
+        base_start, base_end = task["baseline_start_shift"], task["baseline_finish_shift"]
+        slip = task["slip_shifts"]
+        change = ("unchanged" if not slip else
+                  f"{abs(slip)} shift{'s' if abs(slip) != 1 else ''} {'later' if slip > 0 else 'earlier'}")
         out.fact(f"{key} is scheduled to start on shift {first} and finish on shift {last}. "
-                 f"The issued plan assigns {len(shifts)} working shift{'s' if len(shifts) != 1 else ''}.", ref)
-        out.table("Issued activity dates", ["Activity", "Start (UTC)", "Finish (UTC)", "Working shifts"],
-                  [[key, at(first - 1), at(last), ", ".join(map(str, shifts))]], ref,
+                 f"Compared with baseline shift {base_end}, the finish is {change}.", ref)
+        out.table("Issued activity dates",
+                  ["Activity", "Baseline shifts", "Current shifts", "Finish change (shifts)",
+                   "Current start (UTC)", "Current finish (UTC)", "Working shifts"],
+                  [[key, f"{base_start}–{base_end}", f"{first}–{last}", f"{slip:+d}",
+                    at(first - 1), at(last), ", ".join(map(str, shifts))]], ref,
                   "Only listed shifts count as working time.", [key])
         out.assumptions = {"activity": key}
         out.warn("These are issued dates. Actual progress is unavailable.")

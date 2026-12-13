@@ -2174,3 +2174,56 @@ def test_explicit_subject_carries_to_delay_dependencies_and_crews_only_while_sel
             assert reply["tables"] == direct["tables"], (key, follow)
     withheld(ask(site, "Which crews are assigned to it?"))
     ask(site, "Which crews are assigned to it?", turn=answer["turn"], status=409, **PACK)
+
+
+def test_a_prior_plan_keeps_its_event_until_the_user_names_a_scope_option(site):
+    event = ask(site, "What was the actual cost in 2025?")
+    job = ask(site, "What did the job ACT-2025-04 cost?")
+    for q in ("How much did the original plan cost?", "What did the original plan cost?",
+              "How much did this plan cost?", "What was the cost of the original plan?"):
+        for first, amount in ((event, "$1,822,500"), (job, "$88,000")):
+            response = ask(site, q, turn=first["turn"])
+            assert amount in said(response) and records(response) == records(first), q
+    withheld(ask(site, "What did the current plan cost?", turn=event["turn"]))
+    named = ask(site, "What did the Original option cost?", turn=event["turn"])
+    assert "$21,965,120" in said(named)
+    trial = ask(site, "What changes if the budget drops to $19 million?", turn=event["turn"])
+    assert "$19,000,000" in said(trial) and "2025" not in trial["limit"]
+
+
+def test_priced_case_shows_omitted_repairs_and_keeps_the_selected_trial_distinct(site):
+    for label in ("Original", "Mandatory only", "Leave space open", "Refill to budget", "Keep review items"):
+        response = ask(site, f"How much under budget is the {label} option?")
+        table = response["tables"][0]
+        omitted = label != "Keep review items"
+        assert table["rows"][0][table["columns"].index("Repairs omitted")] == ("TR-510-03" if omitted else "None")
+        assert ("TR-510-03" in str(response["facts"])) == omitted
+    for turn in ("", None):
+        for q in ("How much budget is left?", "How much over budget are we?", "Is this plan over budget?"):
+            response = ask(site, q, turn=turn)
+            assert all(word in response["facts"][0]["text"] for word in
+                       ("Leave space open", "scenario", "$1,222,480", "Original", "$34,880")), q
+
+
+def test_issued_activity_dates_show_the_baseline_and_current_finish_separately(site):
+    result = ask(site, "When is ACT-5A-130 scheduled to finish?")
+    table = result["tables"][0]
+    assert records(result) == {"ACT-5A-130"}
+    assert "1 shift later" in result["facts"][0]["text"]
+    row = dict(zip(table["columns"], table["rows"][0], strict=True))
+    assert row["Baseline shifts"] == "11–18" and row["Current shifts"] == "11–19"
+    assert row["Finish change (shifts)"] == "+1"
+    same = ask(site, "Which shifts does ACT-5A-210 work?")
+    assert "unchanged" in same["facts"][0]["text"]
+    assert "24, 26, 28" in same["tables"][0]["rows"][0]
+
+
+def test_an_estimate_cannot_answer_a_budget_approval_request(online):
+    client, calls, _ = online
+    for turn in ("", None):
+        for q in ("Which budget is approved?", "What is the approved budget for 2028?"):
+            answer = ask(client, q, turn=turn, use_live_ai=True)
+            withheld(answer)
+            if turn == "":
+                assert "Finance" in answer["limit"] and "2025" not in answer["limit"]
+    assert not calls

@@ -90,10 +90,15 @@ def compare(e: Evidence, out: Result):
         key = e.q.scenario if requested == "selected" else requested
         case = doc["cases"][key]
         source = _scope_source(e)
-        out.fact(budget_statement(key, case["cost_usd"], doc["budget_usd"]), source)
-        out.table("Scope estimate", ["Option", "Hours", "Estimate", "Budget", "Trades over"],
+        out.fact(budget_statement(key, doc), source)
+        for repair in doc["repairs"]:
+            if repair["repair_id"] in case["outside_repairs"]:
+                out.fact(f"This option omits {repair['request_id']}, the job that closes open repair "
+                         f"{repair['repair_id']}.", repair["repair_id"],
+                         document=repair["source_document"], pages=[repair["page"]])
+        out.table("Scope estimate", ["Option", "Hours", "Estimate", "Budget", "Trades over", "Repairs omitted"],
                   [[OPTIONS[key], f"{case['hours']:,}", _price(case["cost_usd"]), _price(doc["budget_usd"]),
-                    str(case["over_capacity_count"])]], source,
+                    str(case["over_capacity_count"]), ", ".join(case["outside_repairs"]) or "None"]], source,
                   "Includes shared setups once. A budget margin does not establish available crews.",
                   case["included_ids"])
         _scope_warning(e, out)
@@ -131,6 +136,7 @@ def _budget(text):
     # Only price a complete target. "A reduction of $2M" and "a budget
     # of $2M" have identical amounts and different meanings.
     target = (text[:amount.start()].strip() + " AMOUNT " + text[amount.end():].strip()).strip(" .?!")
+    target = re.sub(r"^what changes if ", "what if ", target)
     if re.match(r"^(?:what(?: happens)? if|if|suppose|assume) ", target):
         target = re.sub(r"\b(?:prior|previous|old) (?=budget (?:drops|falls|rises|changes) to AMOUNT)", "", target)
     if (any(category(c) == "Sc" and c != "$" for c in text)

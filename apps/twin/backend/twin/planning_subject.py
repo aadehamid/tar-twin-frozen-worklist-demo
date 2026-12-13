@@ -44,6 +44,11 @@ def scope_cost_case(text: str) -> str | None:
     # A bare "this" can refer to equipment, a job or the prior answer.
     if key == "selected" and match[0].endswith(match[1]):
         return None
+    # After a lookback, "what did the original plan cost?" asks for
+    # that event's estimate. "The Original option" selects the scope case.
+    if (match[1] in {"original", "current", "this"} and re.search(r"\b(?:did|was)\b", text)
+            and not match[0].endswith(("option", "scenario"))):
+        return None
     return key
 
 
@@ -57,7 +62,15 @@ def unresolved_cost(text: str) -> bool:
                     and words & {"cost", "spend", "spent"}))
 
 
-def budget_statement(key: str, estimate: int, budget: int) -> str:
-    remaining = budget - estimate
-    relation = "on" if not remaining else f"${abs(remaining):,} {'under' if remaining > 0 else 'over'}"
-    return f"{OPTIONS[key]} is estimated at ${estimate:,}, {relation} the ${budget:,} budget."
+def budget_statement(key: str, comparison: dict) -> str:
+    """Price the requested case and identify the reference list when showing a trial."""
+    budget = comparison["budget_usd"]
+
+    def amount(case: str) -> str:
+        estimate = comparison["cases"][case]["cost_usd"]
+        remaining = budget - estimate
+        relation = "on" if not remaining else f"${abs(remaining):,} {'under' if remaining > 0 else 'over'}"
+        label = "Original" if case == "original" else f"The “{OPTIONS[case]}” scenario"
+        return f"{label} is estimated at ${estimate:,}, {relation} the ${budget:,} budget."
+
+    return amount(key) if key == "original" else f"{amount(key)} {amount('original')}"

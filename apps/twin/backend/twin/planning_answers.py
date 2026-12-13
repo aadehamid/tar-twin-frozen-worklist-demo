@@ -398,6 +398,11 @@ _FUNDING = re.compile(
     r"(?:spending|cost|funding) (?:cap|limit|ceiling)|funds? (?:allocated|approved|available))\b", re.I)
 
 
+def budget_approval(text: str) -> bool:
+    return bool(re.search(r"\bbudgets?\b", text, re.I)
+                and re.search(r"\b(?:approved|authori[sz]ed|sanctioned|approval)\b", text, re.I))
+
+
 def historical_approval(text: str, *, following=False) -> bool:
     """Job estimates and actuals cannot establish authorization."""
     if not re.search(r"\b(?:approved|authori[sz]ed|sanctioned|approval)\b", text, re.I):
@@ -418,7 +423,7 @@ def historical_budget(text: str, *, following=False) -> bool:
         return bool(following)
     # A trial with an absolute target can refer to the previous cap.
     if CURRENT_RECORD.search(text) or scope_cost_case(text) or re.search(
-            r"^(?:if|what(?: happens)? if|suppose|assume)\b|"
+            r"^(?:if|what(?: happens| changes)? if|suppose|assume)\b|"
             r"\b(?:this year|new|today|work ?list|refill|scope (?:cut|comparison|option))\b",
             text, re.I):
         return False
@@ -577,7 +582,8 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
     other_history = PRIOR_EVENT.search(question) and not opening_lesson(question)
     requested = scope_cost_case(question)
     if (requested not in (None, "selected", q.scenario)
-            or other_history or historical_budget(question) or historical_elapsed_time(question) or needs_progress(question)
+            or other_history or historical_budget(question) or budget_approval(question)
+            or historical_elapsed_time(question) or needs_progress(question)
             or asks_for_forecast(question) or unnamed_hour_gap(question)
             or _outside_selection(q, at, references, equipment) or re.search(
             r"\b(?:how many|how much\b.*\b(?:headroom|capacity)|count(?=\s+\w)|what if (?!we refill)|(?:trade|craft)s?\b.*\b(?:capacity|headroom)|"

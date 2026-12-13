@@ -117,6 +117,8 @@ def continues(text: str, previous: Read | None) -> bool:
     if not previous or previous.source != "history":
         return False
     words = set(re.findall(r"[\w$]+", text.lower()))
+    if re.search(r"\bthis plan\b", text, re.I):
+        words.discard("this")
     return bool(words <= _TERMS and not unclear_event(text, previous) and words & {
         "plan", "planned", "estimate", "estimated", "expected", "actual", "actuals", "actually",
         "cost", "costs", "hours", "hour", "hrs", "effort", "spend", "spent", "overspend", "overspent",

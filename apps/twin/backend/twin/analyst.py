@@ -317,6 +317,8 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         out.warn("The 2025 records show planned and actual costs for individual jobs. "
                  "They do not establish an approved budget for the turnaround.")
         out.follow = ["What was the difference between planned and actual cost in 2025?"]
+    elif simple.budget_approval(q.question):
+        out.warn("The scope comparison uses a planning budget. Check the signed approval with Finance.")
     elif simple.historical_approval(q.question, following=prior_source == "history"):
         out.warn("The 2025 job records give estimates and actuals. They cannot establish which amounts were approved.")
     elif (historical or simple.PRIOR_EVENT.search(q.question)) and history.asks_labor_cost(q.question):
