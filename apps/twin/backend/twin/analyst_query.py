@@ -59,11 +59,14 @@ class Read(BaseModel):
     _single_record: bool = PrivateAttr(False)
     _events_requested: bool = PrivateAttr(False)
 
-    def count_extreme(self):
+    def keep_extreme(self, descending: bool):
         """Retain the extremum as a filter so subsequent reads also include all ties."""
         if len(self._within) >= 5 or not self.measure:
             raise InvalidRead
-        self._within += (Ranking(tuple(self.where), self.measure, self.op == "max", 1, include_ties=True),)
+        self._within += (Ranking(tuple(self.where), self.measure, descending, 1, include_ties=True),)
+
+    def count_extreme(self):
+        self.keep_extreme(self.op == "max")
         self.measure, self.op = "", "count"
 
     def follow(self, prior: Read):
@@ -291,7 +294,7 @@ def _ranked_selection(data, selected, steps, context):
             if amount is None:
                 raise InvalidRead
             selected = [row for row in ranked if row[rank.measure] == amount]
-            context.append(f"{order} {name(rank.measure).lower()} {show(amount, rank.measure)}")
+            context.append(f"{order.capitalize()} {name(rank.measure).lower()} {show(amount, rank.measure)}")
             continue
         included = {row["id"] for row in ranked[:rank.limit]}
         selected = [row for row in selected if row["id"] in included]
@@ -386,6 +389,8 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
                 fields = ["instrument", "tag", "excursion_hours", "status"]
             elif read.source == "trades":
                 fields = ["trade", "hours", "capacity", "headroom" if read.measure == "headroom" else "gap"]
+            elif read.source == "work" and read._within and read._within[-1].include_ties:
+                fields = ["id", read.measure, "area", "tag"]
             elif read.source != "loading":
                 fields = list(dict.fromkeys(["id", read.measure, *fields]))[:4]
             selected = _ordered(selected, read.measure, reverse)
@@ -410,6 +415,8 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
             first = f"{show(peak)} people planned on {label} {show(shifts)}"
         if count == 1 and read.source == "activities":
             noun = "scheduled activity"
+        if count == 1 and read.source == "work" and not read.link:
+            noun = "active request"
         answer = f"{count:,} {noun} matched. {first}."
     else:
         metric = {"sum": "Total", "avg": "Average", "max": "Maximum", "min": "Minimum", "count": "Count"}[read.op]

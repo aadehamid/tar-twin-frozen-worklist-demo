@@ -322,11 +322,12 @@ _GROUP_REF = re.compile(
     + _DIMENSION.pattern)
 # A work-list question about "it" requires one prior referent. A task's
 # predecessor or a change to a trial uses its own reference reader.
-_JOB_REF = re.compile(r"\b(?:(?:for|on|in|does|did|has|to) it|its (?:jobs?|(?:work )?requests?)|that 1)\b")
+_JOB_REF = re.compile(r"\b(?:it|its|that 1)\b")  # normalized() writes “one” as 1.
 _GROUP_COMMAND = re.compile(
     r"^(?:please )?(?:(?:can|could|would) you (?:please )?)?"
     r"(?:(?:show|give|tell|find|identify|display|name|list|select|get)(?: me| us)?|"
-    r"(?:which|what)(?: is| are|['’]s)?) (?:the )?(?=" + _DIMENSION.pattern + r")")
+    r"(?:which|what)(?: is| are|['’]s)?) (?:the )?(?=" + _DIMENSION.pattern
+    + r" (?:that |which )?(?:with|has|have|had|needs?|requires?)\b)")
 _SORT_FIELD = re.compile(
     r"(?:(?:estimated|direct|labor|labour|craft|planned|actual|total|ript|lead|excursion) )*"
     r"(?:hours?|effort|costs?|dollars?|spend|price|score|ript|float|probability|weeks?|time|people|gap)\b")
@@ -439,12 +440,42 @@ def equipment_charge(text):
 # A quantity names its unit before any selection condition. In "how many of
 # those jobs cost over $500" the counted noun is jobs, even though dollars follow.
 _QUANTITY = re.compile(
-    r"\b(?:how many|number of|count|fewest) (?:of )?(?:(?:those|these|their|the|our|all|total|"
+    r"\b(?:how many|number of|count) (?:of )?(?:(?:those|these|their|the|our|all|total|job|work request|"
     r"estimated|direct|trade|craft|planned|actual|crew|gap|shortfall|required|available|shortage|"
     r"mandatory|optional|labor|labour) )*(?P<unit>hours?|dollars?)\b")
-_GROUP_RECORDS = re.compile(
-    r"(?<!at )\b(?:most|fewest|least) (?:(?:active|high risk|low risk|mandatory|optional|confirmed|unmatched) )*"
-    rf"(?:{_RECORD_NOUN['work']})\b")
+_WORK_NOUN = re.compile(
+    r"\b(?:(?P<records>requests|jobs|tickets|notifications|submissions)|(?P<hours>hours?|effort)|"
+    r"(?P<cost>dollars?)|(?P<predicate>costs?|expensive|price|spend|for|with|where|that|have|has|are|need|require))\b")
+
+
+def _work_quantity(text, grouped):
+    """Read the target before a condition can introduce a second unit."""
+    count = re.search(r"\b(?:how many|number of|count)\b", text)
+    cue = count or grouped and _EXTREME.search(text)
+    if not cue or not (noun := _WORK_NOUN.search(text, cue.end())):
+        return ""
+    if noun.lastgroup == "records" or count and noun.lastgroup in {"hours", "cost"}:
+        return noun.lastgroup
+    return ""
+
+
+_RECORD = {
+    "work": re.compile(r"\b(?:(?:work )?request|job|ticket|notification|submission)\b"),
+    "activities": re.compile(r"\b(?:task|activity)\b"),
+}
+
+
+def _record_extreme(text, source):
+    """Rank a single job before displaying its area or equipment.
+
+    In “most job hours” the noun names the measure. In “most expensive
+    job” the noun names the record whose attributes the planner wants.
+    """
+    if source not in _RECORD or not _EXTREME.search(text) or _RANK.search(text):
+        return False
+    if re.search(r"\b(?:average|mean|avg|each|per|every|number of|count|how many)\b", text):
+        return False
+    return any(not _SORT_FIELD.match(text, record.end() + 1) for record in _RECORD[source].finditer(text))
 
 
 def _aggregation(text, source, prev, by, *, history_field=None):
@@ -497,11 +528,14 @@ def _aggregation(text, source, prev, by, *, history_field=None):
     limit = int(rank[1] or rank[2]) if rank else 8
     if not 1 <= limit <= 30 or (rank and _RANK.search(text, rank.end())):
         raise InvalidRead
-    order = "asc" if re.search(r"\b(lowest|smallest|fewest|least|bottom|shortest|minimum|earliest)\b", text) else "desc"
+    order = "asc" if re.search(r"(?<!at )\b(lowest|smallest|fewest|least|bottom|shortest|minimum|earliest)\b", text) else "desc"
     quantity = _QUANTITY.search(output)
     hours_requested = bool(quantity and quantity["unit"].startswith("hour"))
-    amount = quantity and source in {"work", "labor", "setups", "activities", "coverage"}
-    if amount:
+    work_unit = _work_quantity(text, by) if source == "work" else ""
+    if work_unit in {"hours", "cost"}:
+        measure = work_unit
+    # A unit alone cannot change a named measure such as schedule float.
+    elif quantity and not measure and source in {"labor", "setups", "activities", "coverage"}:
         measure = "hours" if hours_requested else "cost"
     if source == "signals" and re.search(
             r"\b(?:how many|number of|count) (?:cumulative )?(?:iow )?(?:excursion )?(?:hours?|hrs?)\b", output):
@@ -546,11 +580,12 @@ def _aggregation(text, source, prev, by, *, history_field=None):
         if by:
             raise InvalidRead
         op = "list"
-    elif source == "work" and by and _GROUP_RECORDS.search(text):
+    elif work_unit == "records":
         op, measure = "count", ""
-    elif hours_requested or amount or source == "coverage" and re.search(r"\b(?:how many|total|sum|how much)\b", text):
+    elif (hours_requested or work_unit in {"hours", "cost"}
+          or source == "coverage" and re.search(r"\b(?:how many|total|sum|how much)\b", text)):
         op = "sum"
-    elif re.search(r"\b(?:how many|number of|count|fewest)\b", text):
+    elif re.search(r"\b(?:how many|number of|count)\b", text):
         op, measure = "count", ""
     elif re.search(r"\b(average|mean|avg)\b", text):
         op = "avg"
@@ -579,7 +614,7 @@ def _aggregation(text, source, prev, by, *, history_field=None):
     if prev and (_replacement(text) or re.match(r"^(?:and )?(?:only|just|exclude)\b", text)):
         if not rank:
             limit = prev.limit
-        if not re.search(r"\b(?:lowest|smallest|fewest|least|bottom|shortest|minimum|earliest|"
+        if not re.search(r"(?<!at )\b(?:lowest|smallest|fewest|least|bottom|shortest|minimum|earliest|"
                          r"highest|largest|most|top|biggest|latest|maximum|longest)\b", text):
             order = prev.order
     if op == "count" and any(_SORT_FIELD.match(text, cue.end()) for cue in re.finditer(r"\bby ", text)):
@@ -994,6 +1029,10 @@ def _selection(q, text, source, tag, last, *, history_prior=None):
             raise InvalidRead
         text = _GROUP_REF.sub(" ", text)
     by, qualifiers = _dimension(text, source)
+    if by and _record_extreme(text, source):
+        if source != "work" or by not in {"area", "tag"} or re.search(r"\bby\b", text):
+            raise InvalidRead
+        by = ""
     filters = _filters(qualifiers, source, tag, q)
     if by == "tag" and source == "work" and re.search(
             r"\bwhich (?:equipment(?: tags?)?|tags?|assets?) (?:with|has|have|that has|that have) "
@@ -1038,6 +1077,11 @@ def _table_read(q, text, source, tag, last, *, link=""):
             read._explicit_rank |= prev._explicit_rank and read.op == "list"
         else:
             read.follow(prev)
+    if _record_extreme(text, source):
+        if not read.measure or read.by:
+            raise InvalidRead
+        read.op = "list"
+        read.keep_extreme(read.order == "desc")
     return read, prev
 
 

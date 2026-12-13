@@ -38,7 +38,7 @@ _OBSERVATION_LIMIT = ("PPC gives cumulative hours per signal and its latest stat
 
 
 def event_subject(text: str) -> bool:
-    return bool(_EVENT.search(text) and not re.search(r"\b(?:signals?|instruments?)\b", text, re.I))
+    return bool(_EVENT.search(text) and not re.search(r"\b(?:signals?|instruments?|hours?|hrs?)\b", text, re.I))
 
 
 def observation_limit(text: str, *, follow=False, previous_events=False, previous_status=False) -> str:
@@ -52,11 +52,18 @@ def observation_limit(text: str, *, follow=False, previous_events=False, previou
         individual = re.search(
             r"\b(?:longest|shortest|average|single|individual|duration of (?:an?|the)) "
             r"(?:(?:iow|recorded|continuous|single) )*(?:excursions?|events?)\b(?! (?:hours?|hrs?)\b)", text, re.I)
-        # A status can qualify streams at the last observation. A rank or
-        # count of incidents needs a time series of separate events.
+        # Authorize a count at a severity only for identified streams.
+        # An unknown counted noun must not silently become a stream count.
+        streams = re.search(
+            r"\b(?:how many|number of|counts?|most|fewest|least) (?:of )?"
+            r"(?:(?:the|those|all|these|current|critical|standard|informational|iow|operating) )*"
+            r"(?:signals?|instruments?|streams?)\b", text, re.I)
+        counted_streams = streams or follow and re.search(
+            r"\bhow many (?:of )?(?:critical )?(?:ones|them|those|these)\b", text, re.I)
         if (individual or re.search(r"\b(?:how often|how many times|frequency|times critical)\b", text, re.I)
                 or previous_status and time
-                or tier and (time or re.search(r"\bhow much\b", text, re.I) or events and (count or rank))
+                or tier and (time or re.search(r"\bhow much\b", text, re.I)
+                             or (count or rank) and (events or not counted_streams))
                 or events and rank and not time):
             return _OBSERVATION_LIMIT
 

@@ -496,7 +496,7 @@ def asks_for_forecast(text: str) -> bool:
 
 def unnamed_hour_gap(text: str, *, delivery=False) -> bool:
     """A unit of time cannot identify the source of a difference."""
-    if re.search(r"\b(?:trades?|crafts?|capacity|headroom|staffing|2025|actuals?|last opening|prior event|"
+    if re.search(r"\b(?:trades?|crafts?|capacity|headroom|staffing|float|2025|actuals?|last opening|prior event|"
                  r"previous turnaround)\b", text, re.I):
         return False
     hours = re.search(r"\b(?:hours?|hrs?)\b", text, re.I)

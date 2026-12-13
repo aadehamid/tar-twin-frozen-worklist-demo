@@ -37,6 +37,7 @@ def members(answer):
     "How many manhours for all jobs?",
     "Number of estimated labour hours for work requests",
     "Count the estimated work hours for all requests",
+    "How many of the active work hours are for mandatory jobs?",
     "How many of the direct hours for work requests are mandatory?",
 ])
 def test_counted_unit_is_not_the_number_of_requests(question, site, wording):
@@ -222,3 +223,98 @@ def test_a_related_signal_question_cannot_change_the_metric_or_switch_to_trades(
     withheld(question("How many critical events?", signals))
     selected = question("How many signals have IOW excursions?")
     assert question("How many critical ones?", selected)["tables"][0]["rows"][0][-1] == "3"
+
+
+@pytest.mark.parametrize("prompt", [
+    "How many hours of float do tasks have?", "How many hours of float do the late tasks have?",
+    "How many hours of float do the scheduled activities have?",
+])
+def test_task_float_cannot_turn_into_labor_hours(question, prompt):
+    reply = question(prompt)
+    withheld(reply)
+    assert "cannot add" in reply["limit"].lower()
+
+
+@pytest.mark.parametrize(("prompt", "field", "choice"), [
+    ("Which work request has the fewest estimated hours?", "estimate_hours", min),
+    ("Which job has the most hours?", "estimate_hours", max),
+    ("What is the area of the job with the highest cost?", "estimate_cost_usd", max),
+    ("Which area has the highest cost job?", "estimate_cost_usd", max),
+    ("Show the equipment for the job with the most hours", "estimate_hours", max),
+    ("Which equipment is on the job with the most hours?", "estimate_hours", max),
+    ("Which area has the most expensive job?", "estimate_cost_usd", max),
+    ("Which area has the job with the fewest hours?", "estimate_hours", min),
+])
+def test_extreme_job_and_its_attributes_belong_to_the_same_issued_row(question, site, prompt, field, choice):
+    raw = jobs(site)
+    value = choice(r[field] for r in raw)
+    expected = {r["request_id"]: r for r in raw if r[field] == value}
+    reply = question(prompt)
+    assert members(reply) == set(expected)
+    table = reply["tables"][0]
+    for row in table["rows"]:
+        data = dict(zip(table["columns"], row, strict=True))
+        job = expected[data["Record"]]
+        assert (data["Area"], data["Equipment"]) == (job["area"], job["resolved_tag"] or "Unknown")
+        assert f"{value:,}" in row[1]
+    assert members(question("How many of those?", reply)) == set(expected)
+
+
+@pytest.mark.parametrize(("metric", "area", "total"), [
+    ("most job hours", "510-B", "28,508"), ("fewest job hours", "510-D", "12,288"),
+    ("most work request hours", "510-B", "28,508"), ("least job hours", "510-D", "12,288"),
+])
+def test_job_can_qualify_the_unit_without_changing_it_to_a_count(question, metric, area, total):
+    first = question(f"Which area has the {metric}?")
+    assert first["tables"][0]["rows"][0] == [area, total]
+
+
+@pytest.mark.parametrize("wording", ["involve it", "reference it", "use it", "need it", "cover it"])
+def test_work_request_verbs_cannot_reset_an_unresolved_pronoun(online, wording):
+    client, calls, model = online
+    model["topic"] = "analysis"
+    model["proposal"] = {"reads": [{"source": "work", "op": "count"}]}
+    prior = ask(client, "Which equipment has the highest discovery probability?", **PACK)
+    calls.clear()
+    reply = ask(client, f"How many work requests {wording}?", **PACK, turn=prior["turn"], use_live_ai=True)
+    withheld(reply)
+    assert "group" in reply["limit"].lower() and not calls
+
+
+@pytest.mark.parametrize("noun", ["episodes", "alarms", "readings", "alerts", "breaches", "occurrences"])
+def test_tier_count_requires_positive_evidence_of_signal_selection(online, noun):
+    client, calls, _ = online
+    for turn in (None, ""):
+        calls.clear()
+        out = ask(client, f"How many critical IOW {noun} were recorded?", turn=turn, **PACK, use_live_ai=True)
+        withheld(out)
+        assert "cumulative" in out["limit"].lower() and not calls
+
+
+@pytest.mark.parametrize("prefix", ["most", "fewest"])
+@pytest.mark.parametrize(("qualifier", "key"), [
+    ("", None), ("high-risk ", "rbi_tier"), ("critical ", "critical_path"),
+])
+def test_thresholds_cannot_choose_the_sort_direction_or_result_unit(question, site, prefix, qualifier, key):
+    raw = jobs(site)
+    group = [r for r in raw if r["estimate_hours"] >= 500 and (
+        not key or r[key] == ("High" if key == "rbi_tier" else True))]
+    result = question(f"Which area has the {prefix} {qualifier}jobs with at least 500 hours?")
+    assert members(result) == {r["request_id"] for r in group}
+    counts = Counter(r["area"] for r in group)
+    best = (max if prefix == "most" else min)(counts.values())
+    first = result["tables"][0]
+    assert first["columns"] == ["Area", "Count"] and int(first["rows"][0][-1]) == best
+    assert members(question("How many of those?", result)) == {
+        r["request_id"] for r in group if counts[r["area"]] == best}
+
+
+def test_an_amount_in_the_predicate_does_not_name_the_result(question, site):
+    first = question("Which area has the most jobs?")
+    group = [i for i in jobs(site) if i["area"] == "510-C"]
+    expected = {i["request_id"] for i in group if i["estimate_cost_usd"] > 100000}
+    assert 0 < len(expected) < len(group)
+    count = question("How many of those cost over $100,000?", first)
+    assert members(count) == expected and count["tables"][0]["rows"][0][-1] == str(len(expected))
+    total = question("How many dollars are estimated for those jobs?", first)
+    assert "$6,250,700" in total["facts"][0]["text"]
