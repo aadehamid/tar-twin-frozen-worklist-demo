@@ -14,7 +14,7 @@ from twin.planning_answers import PRIOR_EVENT, opening_lesson
 from twin.planning_materials import BUNDLE_ITEM, ORDERS, has_order_condition, order_filters, selected_material
 from twin.planning_subject import (
     ACTIVITY_SUBJECT, INSTRUMENT, PAST_JOB, SCAFFOLD_USE, SELECTED_REQUEST, SELECTED_TAG, activity_argument, prior_price, scope_cost_case,
-    event_subject, excursion_presence, repeats_signal_count, scope_cut_case, scope_repair_case, targeted_repairs,
+    event_subject, excursion_presence, repeats_signal_count, scaffold_job_cost, scope_cut_case, scope_repair_case, targeted_repairs,
     unknown_margin, unresolved_asset, work_added,
 )
 from twin.planning_quantities import DELAY_VERB, OPERATORS, SHIFT_POINT, bounds
@@ -985,7 +985,7 @@ def _signal_filter(rest, where):
     # Only a verb whose subject is a signal states a condition.
     # “Show excursions for PT-5111” can still display a zero reading.
     rest = re.sub(r"\b((?:signals?|streams?|instruments?|those|these|them) )"
-                  r"(?:show|shows|showed|experienced|reported|saw)\b", r"\1recorded", rest)
+                  r"(?:shows?|showed|experienced|reported|saw)\b(?!\s+status\b)", r"\1recorded", rest)
     if match := _EXCURSION_CONDITION.search(rest):
         where.append("excursion_hours=0" if match["negative"] else "excursion_hours>0")
         rest = rest[:match.start()] + " " + rest[match.end():]
@@ -1519,8 +1519,61 @@ def _register_clauses(text, sources, tag):
     return clauses
 
 
+def _combine_clauses(q, last, tag, parts, commands, comparison):
+    """Resolve parallel questions against the same list. Follow an explicit chain in order."""
+    if len(parts) > 5:
+        raise InvalidRead
+    # A leading qualifier belongs to every clause. It can include both
+    # a location and a reference to a list from the previous turn.
+    parts[0] = _numbered_members(parts[0], last) or parts[0]
+    scope = re.match(rf"^(?:in|for|on|within|outside|during|among|from|of|at) "
+                     rf"[^,?!.]+?,?\s+(?=(?:{commands})\b)", parts[0])
+    shared = re.sub(r"^among ", "for ", scope[0]) if scope else ""
+    if scope:
+        parts[0] = parts[0][scope.end():]
+    # In "which of those jobs ... and which ...", both questions
+    # start from the displayed jobs. In "show jobs ... and how many
+    # of those ...", only the second refers back, to the first clause.
+    prior = _follow_up(shared + parts[0])[0]
+    if prior and (not last.plan or len(last.plan.reads) != 1):
+        raise InvalidRead
+    combined = []
+    for part in parts:
+        location = shared
+        context = last if prior or not combined else Context(plan=Plan(reads=combined))
+        source = context.plan.subject.source if context.plan and (prior or combined) else ""
+        if combined:
+            if source == "work" and re.match(r"how many (?:are|have|need|require)\b", part):
+                part = part.replace("how many ", "how many work requests ", 1)
+                if not shared and not re.search(r"\b510-[a-z]\b", part):
+                    location = separate_selection(parts[0])[0].location + " "
+            if prior and not _follow_up(location + part)[0]:
+                location = "of those, " + location
+        if comparison and source in {"work", "activities"}:
+            subject = "job" if source == "work" else "activity"
+            part = re.sub(r"^(which|what) (?:1 )?(?=(?:has|costs?|needs?)\b)", rf"\1 {subject} ", part)
+        part = (location + part).strip()
+        plan = propose_local(q.model_copy(update={"question": part}), context, tag)
+        if not plan or len(combined) + len(plan.reads) > 5:
+            raise InvalidRead
+        if prior and (len(plan.reads) != 1 or plan.subject.source != source or plan.subject.link):
+            raise InvalidRead
+        combined.extend(plan.reads)
+    if comparison:
+        # A filter or an earlier ranking on just one side can change
+        # the winner. Compare the inputs before selecting each winner.
+        if any(r.link or r.comparison_base() != combined[0].comparison_base() for r in combined):
+            raise InvalidRead
+    return Plan(reads=combined)
+
+
 def propose_local(q, last: Context, tag: str | None):
     text = excursion_presence(_job_subject(normalized(q.question)))
+    text = scaffold_job_cost(text)
+    # Shift headcount includes all scheduled tasks. Never strip a
+    # task-specific qualifier, which would turn a subset into the total.
+    text = re.sub(r"^(how many (?:people|workers) are working) on (?:tasks|activities) "
+                  r"(?=on shift \d+[?.!]*$)", r"\1 ", text)
     if last.plan and last.plan.subject.source == "work":
         first_cutoff = next(bounds(text), None)
         if first_cutoff and text[:first_cutoff[0].start()].strip() == "how many":
@@ -1534,48 +1587,14 @@ def propose_local(q, last: Context, tag: str | None):
         text = "what are the total shortfall hours for trades over capacity?"
     commands = r"count|sum|list|rank|show|how many|how much|group"
     comparison = len(_EXTREME.findall(text)) > 1
-    if _EXTREME.search(text):
+    if _EXTREME.search(text) or (_REFERRED_ROWS.search(text) and re.search(r"\btotal\b", text)):
         commands += r"|which|what"
+    # “Of those, how many are mandatory, how many are optional?”
+    # The first comma ends a qualifier. The second starts a new count.
+    text = re.sub(r"\b(how many [^,?!]+),\s+(?=how many\b)", r"\1 and ", text)
     parts = re.split(rf",?\s+(?:and|then)\s+(?=(?:{commands})\b)", text)
     if len(parts) > 1:
-        # “For optional jobs, …” and “on shift 26, …” constrain every
-        # clause. Pass the entire qualifier to each reader so it validates
-        # the same filters against that register or declines the question.
-        if len(parts) > 5:
-            raise InvalidRead
-        scope = re.match(rf"^(?:in|for|on|within|outside|during|among|from|of|at) "
-                         rf"[^,?!.]+?,?\s+(?=(?:{commands})\b)", parts[0])
-        shared = re.sub(r"^among ", "for ", scope[0]) if scope else ""
-        if scope:
-            parts[0] = parts[0][scope.end():]
-        combined = []
-        for part in parts:
-            location = shared
-            if combined:
-                source = combined[-1].source
-                if source == "work" and re.match(r"how many (?:are|have|need|require)\b", part):
-                    part = part.replace("how many ", "how many work requests ", 1)
-                    if not shared and not re.search(r"\b510-[a-z]\b", part):
-                        location = separate_selection(parts[0])[0].location + " "
-                if comparison and source in {"work", "activities"}:
-                    subject = "job" if source == "work" else "activity"
-                    part = re.sub(r"^(which|what) (?=(?:has|costs?|needs?)\b)", rf"\1 {subject} ", part)
-            part = (location + part).strip()
-            # "Of those" refers to the preceding clause in this question.
-            # Nested reads cannot silently attach to an earlier conversation.
-            context = Context(plan=Plan(reads=combined)) if combined else last
-            plan = propose_local(q.model_copy(update={"question": part}), context, tag)
-            if not plan or len(combined) + len(plan.reads) > 5:
-                raise InvalidRead
-            combined.extend(plan.reads)
-        if comparison and len(combined) > 1:
-            # A filter inside just one side can refer to either or both
-            # extrema. Require a shared prefix or matching populations.
-            first = combined[0]
-            if any(r.source != first.source or set(r.where) != set(first.where) or r.link
-                   for r in combined):
-                raise InvalidRead
-        return Plan(reads=combined)
+        return _combine_clauses(q, last, tag, parts, commands, comparison)
     prior_scope = last.plan and last.plan.subject.source in {"compare", "reprice", "omissions"}
     if scope_cost_case(q.question) or scope_repair_case(q.question) or prior_scope and prior_price(q.question):
         return _one("compare")

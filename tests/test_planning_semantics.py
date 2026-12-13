@@ -259,3 +259,118 @@ def test_a_signal_predicate_cannot_disappear_from_the_count(question, predicate,
     assert len(members(result)) == (8 if positive else 3)
     assert result["tables"] == question("How many IOW signals " + (
         "had an excursion?" if positive else "had no excursions?"))["tables"]
+
+
+@pytest.mark.parametrize("prompt", [
+    "For those jobs, which has the most hours and which has the lowest cost?",
+    "Which of those jobs has the most hours and which has the lowest cost?",
+    "Which of those jobs has the most hours and which of those jobs has the lowest cost?",
+    "For these jobs, which job has the most hours and which job has the lowest cost?",
+    "Of those, which has the most hours and which has the lowest cost?",
+    "Among those jobs which has the most hours and which has the lowest cost?",
+    "Which of them has the most hours and which one has the lowest cost?",
+    "Which of the three jobs has the most hours and which has the lowest cost?",
+    "Which of those three jobs has the most hours and which job has the lowest cost?",
+])
+@pytest.mark.parametrize("scope", ["", " in 510-C"])
+def test_parallel_extremes_both_use_the_displayed_selection(question, site, prompt, scope):
+    rows = [job for job in jobs(site) if not scope or job["area"] == "510-C"]
+    selected = sorted(rows, key=lambda r: (-r["estimate_cost_usd"], r["request_id"]))[:3]
+    first = question("Show the top 3 jobs by cost" + scope)
+    assert {r["request_id"] for r in selected} == {row[0] for row in first["tables"][0]["rows"]}
+    high, low = question(prompt, first)["tables"]
+    assert set(high["records"]) == winning_ids(selected, "estimate_hours", max, "request_id")
+    assert set(low["records"]) == winning_ids(selected, "estimate_cost_usd", min, "request_id")
+    if not scope:
+        assert high["records"] == ["WR-5A-0152"] and low["records"] == ["WR-5A-0012"]
+
+
+@pytest.mark.parametrize("prompt", [
+    "Of those, how many are mandatory and how many are optional?",
+    "For those jobs, how many are mandatory and how many are optional?",
+    "How many of those jobs are mandatory and how many are optional?",
+    "How many of the three jobs are mandatory and how many are optional?",
+    "Of them, how many are mandatory and how many are optional?",
+    "Of these, how many are mandatory and how many are optional?",
+])
+def test_parallel_counts_partition_one_selection(question, site, prompt):
+    selected = sorted(jobs(site), key=lambda r: (-r["estimate_cost_usd"], r["request_id"]))[:3]
+    first = question("Show the top 3 jobs by cost")
+    for reverse in (False, True):
+        text = prompt.replace("mandatory", "other").replace("optional", "mandatory").replace(
+            "other", "optional") if reverse else prompt
+        tables = question(text, first)["tables"]
+        assert len(tables) == 2
+        for table, required in zip(tables, (not reverse, reverse)):
+            assert set(table["records"]) == {r["request_id"] for r in selected if bool(r["mandatory"]) == required}
+            assert table["rows"][0][-1] == ("2" if required else "1")
+
+
+@pytest.mark.parametrize("prompt", [
+    "For those activities, which has the most hours and which has the least float?",
+    "Which of these activities has the most hours and which has the least float?",
+    "Which of those has the most hours and which activity has the least float?",
+])
+def test_parallel_rankings_reuse_the_same_scheduled_activities(question, site, prompt):
+    activities = site.app.state.schedule_client.get_schedule_and_simops()["activities"]
+    selected = sorted(activities, key=lambda r: (-r["estimated_manhours"], r["activity_id"]))[:5]
+    prior = question("Show the top 5 activities by hours")
+    hours, slack = question(prompt, prior)["tables"]
+    assert set(hours["records"]) == winning_ids(selected, "estimated_manhours", max, "activity_id")
+    assert set(slack["records"]) == winning_ids(selected, "total_float_hours", min, "activity_id")
+
+
+def test_an_explicit_chain_still_narrows_the_first_answer(question, site):
+    original = question("Show the top 3 jobs by cost")
+    result = question("How many jobs in 510-C are high risk and how many of those are mandatory?", original)
+    group = [r for r in jobs(site) if r["area"] == "510-C" and r["rbi_tier"] == "High"]
+    risk, mandatory = result["tables"]
+    assert set(risk["records"]) == {r["request_id"] for r in group}
+    assert set(mandatory["records"]) == {r["request_id"] for r in group if r["mandatory"]}
+
+
+@pytest.mark.parametrize("prompt", [
+    "Of those jobs, what are the total hours and what is the total cost?",
+    "What are the total hours for those jobs and what is their total cost?",
+    "How many of those jobs are mandatory and what is the total cost of those jobs?",
+    "Of those, how many are mandatory, how many are optional?",
+])
+def test_two_quantities_cannot_collapse_into_one_table(question, site, prompt):
+    group = sorted(jobs(site), key=lambda r: (-r["estimate_cost_usd"], r["request_id"]))[:3]
+    first = question("Show the top 3 jobs by cost")
+    left, right = question(prompt, first)["tables"]
+    assert set(left["records"]) == {r["request_id"] for r in group if "mandatory" not in prompt or r["mandatory"]}
+    assert set(right["records"]) == {r["request_id"] for r in group if "optional" not in prompt or not r["mandatory"]}
+    if "hours" in prompt:
+        assert f'{sum(r["estimate_hours"] for r in group):,}' in str(left["rows"])
+    if "cost" in prompt:
+        assert "$1,246,320" in str(right["rows"])
+
+
+def test_a_present_status_and_a_shift_headcount_keep_their_units(question):
+    signals = question("Which IOW signals show critical status?")
+    assert len(members(signals)) == 3
+    assert members(signals) == members(question("Which IOW signals are critical?"))
+    coverage = question("How many people are working on tasks on shift 26?")
+    assert coverage["tables"] == question("How many people are working on shift 26?")["tables"]
+    assert "total people 96" in said(coverage)
+    withheld(question("How many people are working on critical tasks on shift 26?"))
+
+
+def test_the_two_directions_in_a_float_ranking_offer_a_concrete_way_forward(question):
+    answer = question("Show the top 5 activities with the least float")
+    withheld(answer)
+    assert "bottom" in answer["limit"] and "float" in answer["limit"]
+    assert question("Show the bottom 5 activities by float")["tables"] == question(
+        "Show the five activities with the least float")["tables"]
+
+
+@pytest.mark.parametrize("prompt", [
+    "What do jobs needing scaffolding cost?", "What do jobs that need scaffolding cost?",
+    "How much do jobs requiring a scaffold cost?",
+])
+def test_the_cost_of_whole_jobs_is_separate_from_a_scaffold_charge(question, site, prompt):
+    table = question(prompt)["tables"][-1]
+    rows = [r for r in jobs(site) if r["request_id"] in table["records"]]
+    assert len(rows) == 74
+    assert f'${sum(r["estimate_cost_usd"] for r in rows):,}' in str(table["rows"])

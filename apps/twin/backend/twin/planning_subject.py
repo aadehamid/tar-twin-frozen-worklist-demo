@@ -89,6 +89,9 @@ def nested_rank_limit(text: str) -> str:
     for clause in re.split(r"\s+(?:and|then) (?=which |what |how many |show |list |rank )", text):
         if _nested_order(clause):
             noun = "activities" if re.search(r"\b(?:activit(?:y|ies)|tasks?)\b", clause) else "jobs"
+            if noun == "activities" and re.search(r"\btop \w+ (?:activities|tasks) with the (?:least|lowest) float\b", clause):
+                return ("Choose the direction first. For the least float, ask for the bottom activities by float "
+                        "and specify how many you want. Then ask about those activities.")
             return (f"Ask for the ranked list first. Then use “those {noun}” to ask about that list. "
                     "This keeps the comparison within the rows you chose.")
     return ""
@@ -99,8 +102,18 @@ SCAFFOLD_USE = re.compile(
     r"scaffold(?:s|ing)?\b(?! (?:setup )?(?:costs?|prices?|charges?|hours?)\b)", re.I)
 
 
+def scaffold_job_cost(text: str) -> str:
+    """In 'what do jobs needing scaffolding cost?', cost is the verb, not a setup charge."""
+    if re.fullmatch(r"(?:what|how much) do (?:the )?(?:jobs|(?:work )?requests) "
+                    r"(?:(?:that )?(?:use|require|need)|using|requiring|needing) (?:a )?scaffold(?:s|ing)? cost[?.!]*",
+                    text, re.I):
+        return "what is the total direct cost of jobs that require scaffolding?"
+    return text
+
+
 def scaffold_price_limit(text: str) -> str:
     """A shared setup charge has no allocation to a subset of the jobs."""
+    text = scaffold_job_cost(text)
     if not re.search(r"\b(?:costs?|prices?|dollars?|spend|how much|charges?|fees?)\b", text, re.I):
         return ""
     # A reference to jobs using a scaffold can qualify their direct

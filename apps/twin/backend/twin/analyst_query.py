@@ -59,6 +59,7 @@ class Read(BaseModel):
     _single_record: bool = PrivateAttr(False)
     _events_requested: bool = PrivateAttr(False)
     _rank_by: str = PrivateAttr("")
+    _own_extreme: bool = PrivateAttr(False)
 
     @property
     def sort_field(self) -> str:
@@ -69,6 +70,12 @@ class Read(BaseModel):
         if len(self._within) >= 5 or not measure:
             raise InvalidRead
         self._within += (Ranking(tuple(self.where), measure, descending, 1, include_ties=True),)
+        self._own_extreme = True
+
+    def comparison_base(self):
+        """Keep prior rankings, excluding only this clause's final extremum."""
+        ranks = self._within[:-1] if self._own_extreme else self._within
+        return self.source, frozenset(self.where), ranks, self._link_after
 
     def count_extreme(self):
         self.keep_extreme(self.op == "max", self.measure)
