@@ -58,7 +58,7 @@ _TERMS = (
     ("handover", _HANDOVER),
     ("lesson", (r"lessons?|lookback|last turnaround|prior (job|cycle|event)|previous|outcome|history|"
                r"act-\d{4}-\d+|(?:problem|finding|issue) (?:from|in) \d{4}")),
-    ("materials", r"spares?|parts?|materials?|staged|staging|promised?|supplier|delivery|kitting|inventory|po-|purchase order"),
+    ("materials", r"spares?|parts?|materials?|staged|staging|promised?|supplier|delivery|kitting|inventory|po|purchase order"),
     ("value", r"book|budget|costs?|finance|sav(e|ing)s?|money|dollars?|value|cash|margin|spend|outage|downtime"),
     ("shift", r"shifts?|permit|clearance|sweep|radiography|overlap|bay|simops|area review|clash"),
     ("setups", r"setups?|scaffolds?|scaffolding|isolation groups?|cranes?|rigging"),
@@ -74,7 +74,8 @@ def _references(text: str) -> set[str]:
     """Keep full identifiers, including multi-part sheet numbers. Ignore dates and ordinary hyphenated words."""
     normalized = re.sub(r"\bAPI (?=\d)", "API-", text.upper())
     tokens = re.findall(r"(?<![\w-])(?:[A-Z0-9]+-)+[A-Z0-9]+(?![\w-])", normalized)
-    return {t for t in tokens if re.search(r"\d", t) and re.search("[A-Z]", t) and not re.fullmatch(r"T-\d+", t)}
+    return {t for t in tokens if re.search(r"\d", t) and re.search("[A-Z]", t)
+            and not re.fullmatch(r"T-\d+|(?:PRE|MID|POST|EARLY|LATE)-\d{4}", t)}
 
 
 def _pin_sources(brief: Brief, references: set[str]) -> bool:
@@ -99,7 +100,7 @@ SHIFT_SERIES = re.compile(
 )
 _POINT_PREFIX = re.compile(
     r"\b(?:on|in|during|for|at|about|assigned to|allocated to|work|works|working|cover|covers|covering|"
-    r"scheduled|planned|show|show me|list|give me|is|are|does|will|when|changes?|next shift,)$", re.I
+    r"scheduled|planned|show|show me|list|give me|is|are|does|will|when|changes?|blocking|next shift,)$", re.I
 )
 _POINT_SUFFIX = re.compile(
     r"^(?:[?.!]*$|[,:]?\s*\b(?:in|not in|for|outside|within|on|by|at|with|that|who|which|how|what|show|list|"
@@ -379,18 +380,55 @@ _PACK_LOOKUP = re.compile(
     rf"(?:what|which) {_PACK_FIELD} is {_PACK_SUBJECT} on")
 
 
+# Some questions name the record directly. The order, standards and
+# sheet identifiers still have to match the retrieved facts in _pin_sources.
+_DOCUMENT_LOOKUP = re.compile(
+    rf"(?:(?:what is|what are|show(?: me)?|check) )?(?:the )?{_PACK_FIELD}|"
+    rf"(?:what|which) {_PACK_FIELD} (?:(?:is|are) (?:on|in) the (?:work )?order|"
+    r"does the (?:work )?order (?:cite|reference|specify))|"
+    r"does (?:the )?drawing [\w-]+ match(?: the (?:work )?order)?|"
+    r"does api[ -]\d+ apply|what does api[ -]\d+ mean|(?:which|what) standards? apply|"
+    r"is the inspection method agreed|do we use (?:iris or eddy current|eddy current or iris)|"
+    r"(?:what is|who owns) the hold point|is the work order in sync|"
+    r"(?:which|what) work order covers this equipment")
+
+
+def _pack_request(text: str) -> str:
+    request = re.sub(r"\b(what|why)'s\b", r"\1 is", text.lower().replace("’", "'"))
+    request = " ".join(re.sub(r"[,?!.]+", " ", request).split())
+    request = re.sub(r"^(?:(?:can|could|would) you )?(?:please )?(?:check (?:if|whether) )?", "", request)
+    return re.sub(r"(?: please)?(?: right now| now| at the moment)?$", "", request)
+
+
+def _implicit_pack(q: PlanningQuestion, prior_topic: str) -> bool:
+    """A pronoun can grant a pack read only when the whole request fits."""
+    if not q.question:
+        return q.panel == "pack"
+    request = _pack_request(q.question)
+    if q.tag:
+        request = re.sub(rf" (?:for|on) {re.escape(q.tag.lower())}$", "", request)
+    if _DOCUMENT_LOOKUP.fullmatch(request):
+        return True
+    topic = q.panel if prior_topic in {"", "unknown"} else prior_topic
+    if topic != "pack":
+        return False
+    if re.fullmatch(r"who (?:needs to|must|should|can|will) sign off|what (?:is blocking us|could block release)", request):
+        return True
+    # "Is that spare ready?" must still reach the materials reader.
+    # A partial match can neither claim the pack nor veto another subject.
+    request = re.sub(r"\b(?:it|its|this|that)\b", lambda m: "@'s" if m[0] == "its" else "@", request, count=1)
+    return bool(_PACK_QUESTION.fullmatch(request) or _PACK_LOOKUP.fullmatch(request))
+
+
 def pack_observation(q: PlanningQuestion, prior_topic="") -> tuple[PlanningQuestion, str, bool]:
     """Bind one issued pack before inferring a topic on either route."""
     text = q.question
     packs = list(_PACK.finditer(text))
     if not packs:
-        # "Will it be ready?" has the same evidence boundary as the
-        # selected pack. A task, supply item or other prior topic does not.
-        if ((prior_topic or q.panel) != "pack"
-                or not re.search(r"\b(?:it|its|this|that)\b", text, re.I)
-                or not re.search(r"\b(?:ready|readiness|status|block\w*|complete|on track|held up)\b", text, re.I)):
-            return q, "", False
-    elif len(packs) != 1 or packs[0][1] or re.search(
+        if _implicit_pack(q, prior_topic):
+            return q, "", True
+        return q, "", False
+    if len(packs) != 1 or packs[0][1] or re.search(
             r"\b(?:each|every|any|which|both|all) (?:of (?:the|our) )?(?:work |job )?pack(?:age)?\b", text, re.I):
         return q, _ONE_PACK, False
 
@@ -402,16 +440,10 @@ def pack_observation(q: PlanningQuestion, prior_topic="") -> tuple[PlanningQuest
         text = " ".join((text[:qualifier.start()].rstrip() + " " +
                          text[qualifier.end():].lstrip(", ")).split())
 
-    request = _PACK.sub("@", text.lower().replace("’", "'"))
-    if not packs:
-        request = re.sub(r"\b(?:it|its|this|that)\b", lambda m: "@'s" if m[0] == "its" else "@", request, count=1)
+    request = _PACK.sub("@", _pack_request(text))
     if q.tag:
         tag = re.escape(q.tag.lower())
         request = re.sub(rf"@ (?:for|on) {tag}\b|\b{tag}(?:'s)? @", "@", request)
-    request = re.sub(r"\b(what|why)'s\b", r"\1 is", request)
-    request = " ".join(re.sub(r"[,?!.]+", " ", request).split())
-    request = re.sub(r"^(?:(?:can|could|would) you )?(?:please )?(?:check (?:if|whether) )?", "", request)
-    request = re.sub(r"(?: please)?(?: right now| now| at the moment)?$", "", request)
     if not (_PACK_QUESTION.fullmatch(request) or _PACK_LOOKUP.fullmatch(request)):
         return q, _PACK_BOUNDARY, False
     return q.model_copy(update={"question": text}), "", True
@@ -426,6 +458,15 @@ def resolve_relative_shift(q: PlanningQuestion) -> PlanningQuestion:
     text = re.sub(r"\b(" + "|".join(offsets) + r") shift\b",
                   lambda m: "shift " + str(q.shift + offsets[m[1].lower()]), q.question, flags=re.I)
     return q if text == q.question else q.model_copy(update={"question": text})
+
+
+def readiness_limit(text: str) -> str:
+    """A future state is not a lookup of the issued handback, shift or material records."""
+    if (re.search(r"\bon track\b", text, re.I)
+            or re.search(r"\b(?:ready|readiness|status|block(?:ed|ing)?|be (?:complete|agreed|approved))\b", text, re.I)
+            and re.search(r"\b(?:will|would|when|going to|if|after|before|by|at|until)\b", text, re.I)):
+        return "The issued records cannot establish readiness at a different time or after a change."
+    return ""
 
 
 def asks_for_forecast(text: str) -> bool:
@@ -603,10 +644,20 @@ def _local_topic(q: PlanningQuestion) -> str:
     return "unknown"
 
 
+def brief_topic(q: PlanningQuestion, bound_pack: bool) -> tuple[str, str]:
+    """The panel and classifier propose a topic. Only a verified request can open the pack."""
+    if bound_pack:
+        return "pack", ""
+    hint = _local_topic(q)
+    if hint == "pack":
+        return "unknown", _PACK_BOUNDARY
+    return hint, ""
+
+
 def _choose(q: PlanningQuestion, question: str, cfg: AiClientConfig, *,
             analytical: bool = False, bound_pack: bool = False) -> tuple[str, str]:
     topics = TOPICS
-    hint = "pack" if bound_pack else _local_topic(q)
+    hint, _ = brief_topic(q, bound_pack)
     if analytical:
         topics = {**TOPICS, "analysis": (
             "Any turnaround data, quantities, history, scenario, comparisons, follow-ups, other records, "
@@ -628,7 +679,7 @@ def _choose(q: PlanningQuestion, question: str, cfg: AiClientConfig, *,
     if not choice:
         evict_decider_cache(cfg, payload)
         return hint, "fallback"
-    if bound_pack and choice["choice"] != "pack":
+    if (choice["choice"] == "pack") != bound_pack:
         return hint, "fallback"
     if handover_question(question) and choice["choice"] != "handover":
         return "handover", "fallback"
@@ -679,6 +730,8 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
     # route from substituting a topical summary for a different request.
     other_history = PRIOR_EVENT.search(question) and not opening_lesson(question)
     requested = scope_cost_case(question)
+    hint, missing = brief_topic(q, bound_pack)
+    pack_limit = pack_limit or missing or ("" if bound_pack else readiness_limit(question))
     if (pack_limit or requested not in (None, "selected", "this", q.scenario) or targeted_repairs(question)
             or scope_cut_case(question) or other_history or historical_budget(question) or budget_approval(question)
             or historical_elapsed_time(question) or needs_progress(question)
@@ -694,7 +747,7 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
     elif live and cfg.decision_ready:
         topic, decision = _choose(q, question, cfg, bound_pack=bound_pack)
     else:
-        topic = "pack" if bound_pack else _local_topic(q)
+        topic = hint
     if topic == "unknown":
         brief = Brief(pack_limit or "Ask about this equipment, request, scenario, date or shift. "
                       "To compare a different plan, change the selection first.")

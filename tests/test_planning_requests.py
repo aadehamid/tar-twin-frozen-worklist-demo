@@ -351,8 +351,11 @@ def test_an_unqualified_estimate_needs_the_event_only_after_a_lookback(online, q
             answer = ask(client, question, turn=turn, use_live_ai=live)
             assert "$20,777,520" in said(answer), said(answer)[:175]
         ambiguous = ask(client, question, turn=history["turn"], use_live_ai=live)
-        withheld(ambiguous)
-        assert "Which event" in ambiguous["limit"]
+        if "current" in question:
+            assert "$20,777,520" in said(ambiguous)
+        else:
+            withheld(ambiguous)
+            assert "Which event" in ambiguous["limit"]
         priced = ask(client, question, turn=trial["turn"], use_live_ai=live)
         assert evidence(priced) == evidence(trial)
 
@@ -399,3 +402,68 @@ def test_pack_reference_carries_the_evidence_but_not_an_unrelated_activity(site)
         assert current["facts"] == answer["facts"] and "IRIS" in said(current)
     task = ask(site, "When does ACT-5A-210 start?", **PACK)
     assert "shift 28" in said(ask(site, "When does it finish?", **PACK, turn=task["turn"])).lower()
+
+
+@pytest.mark.parametrize("prompt", [
+    "Will we be ready for handback?", "Will everything be ready by start-up?",
+    "Will the job be ready by handback?", "When will we be ready?",
+    "Will the inspection be ready by Monday?", "When was the last inspection?",
+    "Will the inspection method be agreed by handback?",
+    "When will the drawing be approved?", "Will the order be complete for startup?",
+])
+def test_implicit_readiness_cannot_take_the_panel_brief(online, prompt):
+    client, calls, provider = online
+    provider["topic"] = "pack"
+    for turn in (None, ""):
+        for live in (False, True):
+            withheld(ask(client, prompt, **PACK, turn=turn, use_live_ai=live))
+    assert not calls
+
+
+def test_implicit_readiness_after_a_refusal_cannot_bypass_it(online):
+    client, calls, provider = online
+    provider["topic"] = "pack"
+    prior = ask(client, "Will this pack be ready by handback?", **PACK)
+    withheld(prior)
+    for text in ("Will it be ready by handback?", "Will it be ready by mechanical completion?",
+                 "When will it be ready?", "Will everything be ready for handback?"):
+        reply = ask(client, text, **PACK, turn=prior["turn"], use_live_ai=True)
+        withheld(reply)
+        prior = reply
+    assert not calls
+
+
+@pytest.mark.parametrize("text,topic,expected", [
+    ("Is this spare ready?", "materials", "PO-REF-A-2027-0104"),
+    ("Is that spare ready?", "materials", "PO-REF-A-2027-0104"),
+    ("What is the status of this PO?", "materials", "PO-REF-A-2027-0104"),
+    ("What is blocking this shift?", "shift", "510-C"),
+    ("Is the spare on hand?", "materials", "Alloy 825"),
+])
+def test_a_named_subject_does_not_permit_redirection_to_pack(online, text, topic, expected):
+    client, _, model = online
+    model["topic"] = "pack"
+    prior = ask(client, "Is this pack ready?", **PACK, shift=25)
+    for turn in (None, "", prior["turn"]):
+        for live in (False, True):
+            reply = ask(client, text, shift=25, **PACK, turn=turn, use_live_ai=live)
+            assert reply["topic"] == topic, said(reply)[:170]
+            assert expected in str(reply["facts"][0]), said(reply)[:180]
+
+
+@pytest.mark.parametrize("text,key", [
+    ("Which procedure is on the order?", "procedure"),
+    ("Which drawing does the order reference?", "drawing"),
+    ("What is the inspection method?", "method"),
+    ("Is the inspection method agreed?", "method"),
+    ("What is the current revision?", "revision"),
+    ("What is the drawing number?", "drawing"),
+    ("Does API-510 apply?", "standards"),
+    ("Which standards apply?", "standards"),
+    ("What could block release?", "method"),
+    ("What is blocking us?", "method"),
+])
+def test_reviewed_document_lookups_without_a_pack_noun(site, text, key):
+    for turn in (None, ""):
+        reply = ask(site, text, turn=turn, **PACK)
+        assert reply["topic"] == "pack" and reply["facts"][0]["key"].startswith(key)

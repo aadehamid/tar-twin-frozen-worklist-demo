@@ -155,7 +155,7 @@ def unclear_event(text: str, previous: Read | None) -> bool:
             and _event_words(text) & _PAST and asks_for_amount(text.lower())):
         return True
     if implicit_estimate(text):
-        return True
+        return not CURRENT_RECORD.search(text)
     if case := scope_cost_case(text):
         # A job may have its own original plan. Only the current list
         # offers a budget comparison for an option called Original.

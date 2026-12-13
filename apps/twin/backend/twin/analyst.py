@@ -368,6 +368,8 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     elif trials.changes_finish(trials.normalized(q.question)):
         out.warn("Give a later start for the activity. The trial keeps its duration fixed. "
                  "A later finish alone does not tell me whether it started late or took longer.")
+    elif not bound_pack and (missing := simple.readiness_limit(q.question)):
+        out.warn(missing)
     elif simple.needs_progress(q.question):
         out.warn("Remaining time needs actual progress. The schedule gives the planned duration only.")
         out.follow = ["How long is the outage?"]
@@ -383,11 +385,18 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
             local = None if bound_pack or simple.handover_question(q.question) else propose_local(q, last, tag)
         except (InvalidRead, ValidationError):
             local = Plan(reads=[Read(source="unsupported")])
-        hint = choice = "pack" if bound_pack else simple._local_topic(q)
+        hint, missing = simple.brief_topic(q, bound_pack)
+        choice = hint
         direct = q.question in {"Can we free a crew?", "What can Finance count?", "What changes next shift?",
                                 "What still needs review?", "Is the spare ready?", "What changed since the last turnaround?",
                                 "Brief the turnaround manager"}
-        if not local and simple.unresolved_cost(
+        quantitative = not direct and re.search(
+            r"\b(how many|count|number of|longest|shortest|rank|average)\b", q.question.lower())
+        # A count of inspection submissions can still use a validated table
+        # read. The word inspection alone cannot open an equipment pack.
+        if not local and missing and not quantitative:
+            out.warn(missing)
+        elif not local and simple.unresolved_cost(
                 q.question, after_scope=prior_source in {"compare", "reprice", "omissions"}):
             choice = "unknown"
             out.warn("Name a scope option for an estimate, or choose the records you want to compare.")
@@ -400,8 +409,6 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         # A broad classification (e.g. "scope") is not evidence for an unfamiliar question.
         # Request an explicit read instead of showing an unrelated panel summary.
         unfamiliar = not direct and hint == "unknown" and choice != "unknown"
-        quantitative = not direct and re.search(
-            r"\b(how many|count|number of|longest|shortest|rank|average)\b", q.question.lower())
         if local or choice == "analysis" or unfamiliar or quantitative:
             plan = local
             if live and decision in {"live", "cached"} and simple.chat_ready(cfg):
