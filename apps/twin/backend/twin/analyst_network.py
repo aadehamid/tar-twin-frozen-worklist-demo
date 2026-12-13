@@ -7,7 +7,6 @@ import re
 from twin.analyst_query import Result
 from twin.analyst_selection import schedule_rotation, schedule_selection, schedule_trade
 from twin.observable import EvidenceUnavailable
-from twin.schedule_simops import detect_simops_clashes
 from twin.unit5a_cpm import rotation, simulate, solve
 
 LIMIT = ("PPC planning assumptions. The Lead Scheduler must confirm dates and crews. "
@@ -150,11 +149,7 @@ def path(e, out: Result, previous, tag):
     out.warn(LIMIT)
 
 
-def roster(e, out: Result, previous, tag):
-    schedule = e.schedule
-    network, ref = _issue(schedule)
-    text = e.q.question.lower()
-    key = _activity(text, previous if not tag else {})
+def _shift_selector(text, *, allow_rotation=False):
     shift = re.search(r"\bshift\s*#?\s*(\d+)\b", text)
     # A number left after resolving the named identifiers could be another
     # shift. Never substitute the displayed shift for an unrecognized one.
@@ -162,14 +157,24 @@ def roster(e, out: Result, previous, tag):
     remainder = re.sub(r"\b(?:act-5a-\d+|510-[a-z]|[a-z]{1,2}-\d{4}[a-z]?|5a|t-\d+|\d{4}-\d{2}-\d{2})\b", "", remainder)
     if re.search(r"\d", remainder):
         raise EvidenceUnavailable("Name one shift using its number, for example shift 24.")
-    number = int(shift[1]) if shift else e.q.shift if "this shift" in text or (not key and not tag) else None
+    number = int(shift[1]) if shift else None
     requested = schedule_rotation(text)
+    if requested and not number and not allow_rotation:
+        raise EvidenceUnavailable("Give a shift number or an activity to see that rotation.")
+    if requested and number and rotation(number) != requested:
+        raise EvidenceUnavailable(f"Shift {number} is a {rotation(number)} shift. Check the shift number.")
+    return number, requested
+
+
+def roster(e, out: Result, previous, tag):
+    schedule = e.schedule
+    network, ref = _issue(schedule)
+    text = e.q.question.lower()
+    key = _activity(text, previous if not tag else {})
+    number, requested = _shift_selector(text, allow_rotation=bool(key or tag))
+    if number is None and ("this shift" in text or not key and not tag):
+        number = e.q.shift
     trade = schedule_trade(text)
-    if requested:
-        if not shift and not key and not tag:
-            raise EvidenceUnavailable("Give a shift number or an activity to see that rotation.")
-        if shift and rotation(number) != requested:
-            raise EvidenceUnavailable(f"Shift {number} is a {rotation(number)} shift. Check the shift number.")
     selected = _select(schedule, key, tag)
     selection = schedule_selection(text)
     selected = [a for a in selected if selection.matches(a, a["is_critical"])]
@@ -226,22 +231,32 @@ def exposure(out, schedule, hours, reason):
     out.warn("Illustrative lost margin only. The schedule does not establish the restart change.")
 
 
-def _clashes(schedule, trial):
-    def overlaps(rows, staffed):
-        return {(tuple(r["involved_ids"]), r["area"], s) for r in rows
-                for s in range(r["overlap_start_shift"], r["overlap_end_shift"] + 1)
-                if all(s in staffed[key] for key in r["involved_ids"] if key in staffed)}
+def _new_area_overlaps(schedule, network, trial):
+    """Screen each new working shift against fixed neighboring windows.
 
-    changed = []
-    for task in schedule["activities"]:
-        window = trial[task["activity_id"]]
-        changed.append({**task, "current_start_shift": window.first, "current_finish_shift": window.last,
-                        "scheduled_shifts": list(window.load)})
-    fresh = detect_simops_clashes(activities=changed, permits=schedule["permits"],
-                                  logistics=schedule["logistics_objects"], reviews=schedule["shift_reviews"])
-    original = {a["activity_id"]: a["scheduled_shifts"] for a in schedule["activities"]}
-    return sorted(overlaps(fresh, {k: w.load for k, w in trial.items()})
-                  - overlaps(schedule["simops_clashes"], original))
+    Assigned resources and permit checks have their own expiry review.
+    The plan's hazard-specific clash rules answer a different question.
+    """
+    windows = [(obj["object_id"], obj.get("affected_areas") or [obj["area"]],
+                obj["active_start_shift"], obj["active_end_shift"]) for obj in schedule["logistics_objects"]]
+    windows.extend((p["permit_id"], [p["area"]], p["start_shift"], p["end_shift"]) for p in schedule["permits"])
+    assigned = {t["activity_id"]: set(t["resources"]) for t in network["tasks"]}
+    for permit, tasks in network["permit_checks"].items():
+        for key in tasks:
+            assigned[key].add(permit)
+
+    rows = []
+    for activity in schedule["activities"]:
+        key, area = activity["activity_id"], activity["area"]
+        added = sorted(set(trial[key].load).difference(activity["scheduled_shifts"]))
+        if not added:
+            continue
+        for record, areas, start, end in windows:
+            if area in areas and record not in assigned[key]:
+                shifts = [str(shift) for shift in added if start <= shift <= end]
+                if shifts:
+                    rows.append([key, record, area, ", ".join(shifts)])
+    return rows
 
 
 def _checks(out, schedule, network, result, ref):
@@ -267,11 +282,12 @@ def _checks(out, schedule, network, result, ref):
         out.table("Changes in staffing shortages", ["Day", "Trade", "Plan", "Trial"], changes, ref,
                   "Unfilled person-shifts across both rotations. Zero means the shortage clears. "
                   "Outside the event, capacity is unknown.")
-    extra = _clashes(schedule, trial)
+    extra = _new_area_overlaps(schedule, network, trial)
     if extra:
-        out.table("New overlaps to review", ["Records", "Area", "Shift"],
-                  [[", ".join(ids), area, str(shift)] for ids, area, shift in extra[:10]], ref,
-                  f"First {min(10, len(extra))} of {len(extra)} new pairs by shift against fixed logistics and permits.")
+        out.table("New overlaps to review", ["Activity", "Fixed record", "Area", "Added shifts"], extra, ref,
+                  "New working shifts in a logistics area or a draft permit’s area during its fixed window. "
+                  "Excludes assigned resources and required permits. An overlap alone cannot establish a physical clash.",
+                  [key for row in extra for key in row[:2]])
     open_gaps = sum(g["unfilled"] > 0 for g in gaps)
     out.warn(f"{len(prior)} daily trade limits already exceeded. {open_gaps} in the trial within the issued window. "
              "No automatic reallocation, permit extension or clearance.")
@@ -349,20 +365,25 @@ TRIAL_FINISH = re.compile(r"\b(?:new|trial|proposed) finish\b|^when will (.+?) (
 
 def _finish_target(schedule, network, text, prior, tag):
     """An unnamed finish inherits the trial. A named finish must resolve independently."""
+    # A trial lookup only selects an output. It cannot introduce a new
+    # intervention or turn a planned handback date into a restart claim.
     match = TRIAL_FINISH.search(text)
-    target = match[1] or re.split(r"\b(?:new|trial|proposed) finish(?: date| time)?\s+(?:of|for)\s+", text)[-1]
-    if re.search(r"\b(?:and|or|versus|vs)\b|[,/&]", target):
-        raise EvidenceUnavailable("Name one activity for the proposed finish.")
-    if re.fullmatch(r"(?:the )?(?:handback|handoff|restart)(?: date| time)?[.!?]*", target):
-        return network["handback_activity"]
-    explicit = _activity(text, {})
-    if explicit:
-        if re.search(r"\b(?:handback|handoff|restart)\b", target):
-            raise EvidenceUnavailable("Name one activity for the proposed finish.")
-        return explicit
-    if re.fullmatch(r"(?:show(?: me)? |what(?: is|['’]s) |give me )?(?:the |its )?(?:new|trial|proposed) finish"
-                    r"(?: date| time)?(?: for (?:it|that activity|that task))?[.!?]?", text) and not tag:
+    target = match[1]
+    if not target:
+        lookup = re.fullmatch(
+            r"(?:show(?: me)? |what(?: is|['’]s) |give me )?(?:the |its )?(?:new|trial|proposed) finish"
+            r"(?: date| time)?(?: (?:of|for) (.+?))?[.!?]*", text)
+        if not lookup:
+            raise EvidenceUnavailable("Ask about the previous trial or give a new start delay separately.")
+        target = lookup[1] or ""
+    if not tag and target in {"", "it", "that task", "that activity"}:
         return prior
+    if re.fullmatch(r"(?:the )?(?:handback|handoff)(?: date| time)?", target):
+        return network["handback_activity"]
+    if re.fullmatch(r"(?:(?:task|activity) )?act-5a-\d+", target):
+        return _activity(target, {})
+    if re.search(r"\b(?:and|or|if|after|before|restart|shift|shifts|hours?|days?|delay\w*)\b|[,/&]", target):
+        raise EvidenceUnavailable("Name one activity for the previous trial. Test another delay separately.")
     words = set(re.findall(r"[a-z0-9]+", target)) - {"the", "activity", "task", "job"}
     rows = [r["activity_id"] for r in _select(schedule, None, tag)
             if words and words <= set(re.findall(r"[a-z0-9]+", r["name"].lower()))]
@@ -404,6 +425,10 @@ def timing(e, out, shift, previous, tag):
     elif "shift" in text and "duration" not in text:
         if "remain" in text:
             raise EvidenceUnavailable("Remaining work needs actual progress. This view has the issued plan only.")
+        specified, _ = _shift_selector(text)
+        if specified is None and not re.search(r"\b(?:this|the selected) shift\b", text):
+            raise EvidenceUnavailable("Name one shift using its number, for example shift 24.")
+        shift = specified or shift
         out.fact(f"Shift {shift} runs from {at(shift - 1)} to {at(shift)}.", ref)
     else:
         n = schedule["total_shifts"]

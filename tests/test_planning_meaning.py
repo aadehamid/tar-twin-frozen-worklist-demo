@@ -208,3 +208,121 @@ def test_live_read_cannot_widen_a_ranked_set_or_change_a_unit(online):
     assert response["tables"][0]["rows"][0][1] == "93,276"
     cfg["proposal"] = {"reads": [{"source": "permits", "op": "list"}]}
     withheld(ask(client, "List cold-work permits", use_live_ai=True))
+
+
+def test_replacement_repeats_the_rank_and_subset_keeps_the_rows(site):
+    def top(area="510-C", end="top", size=3, by="hours"):
+        return ask(site, f"Show the {end} {size} jobs in {area} by {by}")
+    first = top()
+    for question, expected in (("What about 510-B instead?", top(area="510-B")),
+                               ("How about the bottom 3?", top(end="bottom")),
+                               ("What about by cost?", top(by="cost")),
+                               ("What about the bottom 5 by cost in 510-A?", top("510-A", "bottom", 5, "cost"))):
+        replacement = ask(site, question, turn=first["turn"])
+        assert replacement["tables"] == expected["tables"], question
+        visible = {r[0] for r in expected["tables"][0]["rows"]}
+        another = ask(site, "What are their total hours?", turn=replacement["turn"])
+        assert set(another["tables"][0]["records"]) == visible
+    subset = ask(site, "How many of those are in 510-B?", turn=first["turn"])
+    assert not subset["tables"] and "No matching" in said(subset)
+
+
+def test_finish_uses_one_existing_trial_and_makes_no_claim_about_restart(site):
+    slip = ask(site, "What if ACT-5A-100 slips by 1 shift?")
+    for text in ("What is the new finish if ACT-5A-140 slips by 2 shifts?",
+                 "What is the new finish for ACT-5A-140 if it slips 3 shifts?",
+                 "What is the new finish for ACT-5A-140 after another delay?",
+                 "What is the new finish for restart?"):
+        withheld(ask(site, text, turn=slip["turn"]))
+    assert "ACT-5A-100" in said(ask(site, "When will it finish now?", turn=slip["turn"]))
+
+
+def test_review_status_and_permit_requirement_are_different_questions(site):
+    for state in ("open", "pending", "outstanding"):
+        for text in (f"How many shift reviews are {state}?", f"Which {state} shift reviews are there?"):
+            row = ask(site, text)
+            assert row["tables"][0]["records"] == ["SIMOPS-5A-01"] and "review required" in said(row)
+    for text in ("Which activities need an approved permit?", "Which activities require issued permits?",
+                 "Which activities need a permit that is approved?"):
+        withheld(ask(site, text))
+    assert "No matching" in said(ask(site, "Which activities have an approved permit?"))
+    assert "No matching" in said(ask(site, "How many shift reviews are approved?"))
+
+
+def test_incomplete_calendar_selector_cannot_fall_back_to_a_different_shift(site):
+    for text in ("When does the night shift start?", "What time does the day 13 night shift start?",
+                 "When does shift six start?", "Who works shift six?", "Who works shift twenty six?",
+                 "What date does shift twenty-six end?", "Which activities are on shift eleven?",
+                 "What time does night shift 25 start?", "When does day shift 26 end?",
+                 "What time does shift 26 on day 11 start?"):
+        withheld(ask(site, text, shift=25))
+    assert "Shift 26 runs" in said(ask(site, "What time does night shift 26 start?", shift=25))
+    assert "Shift 25 runs" in said(ask(site, "When does this shift end?", shift=25))
+
+
+def test_the_repair_register_filters_jobs_by_request_id_and_state(site):
+    register = ask(site, "List temporary repairs")
+    active = {r[1] for r in register["tables"][0]["rows"] if r[3] == "no"}
+    assert len(active) == 8
+    for text in ("How many jobs have temporary repairs?", "Which jobs have unresolved temporary repairs?",
+                 "How many jobs have temporary repairs that are open?", "Which requests have open repairs?"):
+        result = ask(site, text)
+        table, = result["tables"]
+        assert set(table["records"]) == active and "Match =" not in said(result)
+    for text in ("Which jobs have closed temporary repairs?", "How many temporary repairs are closed?"):
+        result = ask(site, text)
+        assert not result["tables"] and "No matching" in said(result)
+    withheld(ask(site, "How many jobs have permits?"))
+    withheld(ask(site, "How many jobs have late purchase orders?"))
+
+
+def test_release_milestones_are_not_observation_dates(online):
+    client, calls, _ = online
+    for phrase in ("at freeze", "at the freeze", "a week before the outage", "two days before shutdown"):
+        withheld(ask(client, f"How many jobs were mandatory {phrase}?", use_live_ai=True))
+    assert not calls
+
+
+def test_late_activity_filter_and_hour_threshold_are_not_delay_trials(site):
+    assert ask(site, "Which activities finish late?")["tables"] == ask(site, "Which activities are late?")["tables"]
+    filtered = ask(site, "How many jobs need more than 400 hours to complete?")
+    assert len(filtered["tables"][0]["records"]) == 105
+
+
+def test_replacing_repair_status_and_rejecting_other_job_statuses(site):
+    for subject in ("jobs with open temporary repairs", "open temporary repairs"):
+        start = ask(site, f"How many {subject} are there?")
+        assert len(start["tables"][-1]["records"]) == 8
+        answer = ask(site, "What about closed instead?", turn=start["turn"])
+        assert "No matching" in said(answer)
+        if subject.startswith("jobs"):
+            assert "Open repair =" not in said(answer)
+    for text in ("Which jobs need approval?", "How many jobs are open?", "Which jobs have expired repairs?",
+                 "Which temporary repairs have expired?", "Which shifts have crews?"):
+        withheld(ask(site, text))
+    assert ask(site, "Which tasks need permits?")["tables"] == ask(site, "Which activities need permits?")["tables"]
+
+
+@pytest.mark.parametrize("delay,crane,hot_work", [(2, "30", "30"), (5, "30, 32, 34", "30, 32"),
+                                                (6, "30, 32, 34", "30, 32")])
+def test_trial_compares_only_added_working_shifts_with_fixed_neighbors(site, delay, crane, hot_work):
+    result = ask(site, f"What if ACT-5A-140 slips by {delay} shifts?")
+    extra, = (t for t in result["tables"] if t["title"] == "New overlaps to review")
+    assert "physical clash" in extra["basis"] and "assigned" in extra["basis"]
+    sweep = {record: shifts for aid, record, area, shifts in extra["rows"]
+             if aid == "ACT-5A-210" and area == "510-C"}
+    assert sweep == {"CR-5A-01": crane, "PTW-5A-001": hot_work, "SCF-5A-01": crane, "LAY-5A-01": crane}
+    assert all(record != "CR-5A-01" for aid, record, *_ in extra["rows"] if aid == "ACT-5A-160")
+    assert all(record != "PTW-5A-001" for aid, record, *_ in extra["rows"] if aid == "ACT-5A-140")
+    assert set(extra["records"]) == {key for row in extra["rows"] for key in row[:2]}
+
+
+def test_draft_checks_are_not_field_requirements_or_authority(site):
+    denied = ask(site, "Which activities need an approved permit?")
+    withheld(denied)
+    assert "Operations" in denied["limit"] and "draft" in denied["limit"].lower()
+    links = ask(site, "Which activities have permit checks?")
+    activities, permits = links["tables"]
+    assert len(activities["records"]) == 16 and len(permits["records"]) == 7
+    assert "in this answer" in permits["basis"]
+    assert "missing link" in links["limit"].lower()

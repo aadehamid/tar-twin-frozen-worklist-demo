@@ -99,7 +99,10 @@ def _tool(e, out, key, tag, shift, last):
     previous_tool = last.plan.reads[0].source if last.plan and len(last.plan.reads) == 1 else None
     same_activity = key in {"delay", "roster", "path"} and previous_tool in {"delay", "roster", "path", "activities"}
     prev = last.assumptions if same_activity or previous_tool == key else {}
-    if key == "unsupported":
+    if key == "unsupported" and re.search(r"\bpermits?\b", e.q.question, re.I):
+        out.warn("The draft register cannot establish field requirements or approval. "
+                 "Check with Operations. Ask “Which activities have permit checks?” for the published links.")
+    elif key == "unsupported":
         out.warn("I could not verify this from the issued records. Name a measure, job, area or scenario.")
     elif key == "timing":
         network.timing(e, out, shift, last.assumptions, tag)
@@ -144,13 +147,8 @@ def _run(e, plan, last, tag, shift):
                 selected = None
             else:
                 data = e.dataset(read.source)
-                if read.source == "work" and any(f.startswith("open_repair=") for f in read.where):
-                    # The register requires its own dated grant. An absent register
-                    # is different from a register with no open repairs for this job.
-                    repairs = e.dataset("repairs")
-                    requests = {r["request"] for r in repairs.rows if not r["closed"]}
-                    data.rows = [dict(r, open_repair=r["request"] in requests) for r in data.rows]
-                    data.source += " · " + repairs.source
+                if read.source == "work" and any("_repair=" in f for f in read.where):
+                    e.attach_repairs(data)
                 following = plan.reads[i + 1] if i + 1 < len(plan.reads) else None
                 if (read.source == "activities" and following and following.source == "permits"
                         and following.link == "activity"):

@@ -86,6 +86,8 @@ _OTHER_DATE = re.compile(
     r"|(?<![\w-])(?:\d{4}[-/]\d{1,2}|\d{1,2}[-/]\d{4})\b"
     rf"|\b(?:AS OF|IN|ON|BY|SINCE|BEFORE|AFTER|DURING|MONTH OF) {_MONTH}\b"
     r"|(?<![\w./-])\d{1,2}/\d{1,2}(?![\w./-])"
+    r"|\b(?:AT|ON|BEFORE|AFTER|BY) (?:THE )?(?:SCOPE )?FREEZE\b"
+    r"|\b(?:HOURS?|DAYS?|WEEKS?|MONTHS?|YEARS?) (?:BEFORE|AFTER|PRIOR TO|AHEAD OF|FROM NOW)\b"
     r"|\b(?:YESTERDAY|TODAY|TOMORROW|AGO|(?:LAST|NEXT|PREVIOUS|THIS) "
     r"(?:WEEK|MONTH|YEAR|QUARTER|MONDAY|TUESDAY|WEDNESDAY|THURSDAY|FRIDAY|SATURDAY|SUNDAY))\b"
 )
@@ -109,7 +111,9 @@ def outside_date(text: str, month: str, at: str) -> bool:
 def unclear_shift(text: str) -> bool:
     """Only a single shift N can override the displayed shift. Reject ambiguous references before routing."""
     return bool(SHIFT_SERIES.search(text) or re.search(
-        r"\b(?:next|following|last|previous|prior) (?:\d+|\w+) shifts\b|"
+        r"\bshifts? (?:number )?(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+        r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty)\b|"
+        r"\b(?:next|following|last|previous|prior) \w+ shifts\b|"
         r"\b(?:\d+(?:st|nd|rd|th)|first|second|third|last|fourth|fifth|sixth|seventh|eighth|ninth|tenth)"
         r"\s+(?:(?:night|day)\s+)?shifts?\b|\bshifts\s*#?\s*\d+|\bshift\s*#?\s*\d+[a-z]", text, re.I))
 

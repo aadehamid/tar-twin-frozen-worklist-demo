@@ -19,7 +19,7 @@ HISTORY_NOTE = "The issued history covers one turnaround in 2025. It cannot esta
 
 # The model receives only these field names. Each row is independently projected below.
 FIELDS = {
-    "work": "id request tag area kind driver group match proposed risk mandatory downtime critical status score hours cost open_repair",
+    "work": "id request tag area kind driver group match proposed risk mandatory downtime critical status score hours cost has_repair open_repair closed_repair",
     "labor": "id request tag area trade hours mandatory",
     "equipment": "id tag area kind sheet envelope description design_barg operating_barg temperature_c",
     "connections": "id origin tag direction line sheet",
@@ -85,7 +85,8 @@ def _schedule(source, schedule):
         note = "Draft windows describe the plan only. Operations must verify actual permit status."
         if network:
             ref += " · " + network["id"]
-            note += " Activities include all required checks. Area and tag describe the originating permit."
+            note += (" The links cover the published checks. A missing link does not waive a permit. "
+                     "Area and tag describe the originating permit.")
         else:
             note += " Only originating activities are available. Additional permit dependencies are unknown."
         rows = [dict(id=p["permit_id"], activity=links.get(p["permit_id"], [p["activity_id"]]),
@@ -255,8 +256,20 @@ class Evidence:
                      proposed=i["match_status"] == "needs_review" and i.get("proposal") is not None,
                      risk=i["rbi_tier"], mandatory=i["mandatory"], downtime=i["requires_downtime"],
                      critical=i["critical_path"], status=i["status"], score=i["ript_score"], hours=i["estimate_hours"],
-                     cost=i["estimate_cost_usd"], open_repair=None) for i in self.active]
+                     cost=i["estimate_cost_usd"], has_repair=None, open_repair=None, closed_repair=None) for i in self.active]
         return _rows("Active requests", key, rows, "id hours area tag", INTAKE_NOTE, "hours cost score")
+
+    def attach_repairs(self, data):
+        # The register needs its own dated grant. Absence of the register
+        # cannot establish that a request has no open repairs.
+        register = self.dataset("repairs")
+        opened = {r["request"] for r in register.rows if r["closed"] is False}
+        closed = {r["request"] for r in register.rows if r["closed"] is True}
+        for item in data.rows:
+            item["open_repair"] = item["request"] in opened
+            item["closed_repair"] = item["request"] in closed
+            item["has_repair"] = item["open_repair"] or item["closed_repair"]
+        data.source += " · " + register.source
 
     def _records(self, source):
         if source == "repairs":

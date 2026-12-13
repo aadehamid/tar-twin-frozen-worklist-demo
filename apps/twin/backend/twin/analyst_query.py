@@ -219,7 +219,7 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
             raise InvalidRead
         keys = {v for row in prior for v in _link_values(row, read.link)}
         selected = [row for row in selected if keys & _link_values(row, read.link)]
-        context.append(f"same {read.link} as the preceding selection")
+        context.append(f"linked by {read.link} to the preceding table in this answer")
         if read.link == "activity" and read.source == "permits":
             selected = [dict(row, activity=[a for a in row["activity"] if a in keys]) for row in selected]
             if result.tables:

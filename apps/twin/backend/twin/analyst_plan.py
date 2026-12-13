@@ -118,7 +118,9 @@ def _special(text, last):
         if not re.search(r"\bstart(?:s|ing)?\b.*\blater\b", text):
             return "unsupported"
     if (re.search(r"\b(?:finish(?:es|ed|ing)?|ends?|completion|completes?|duration)\b", text)
-            and re.search(r"\b(?:late[rs]?|slip\w*|delay\w*|move\w*|push\w*|extended|extra|more|longer)\b", text)):
+            and re.search(r"\b(?:late[rs]?|slip\w*|delay\w*|move\w*|push\w*|extended|extra|more|longer)\b", text)
+            and re.search(r"\b(?:if|suppose|assume|act-5a-\d+|\d+ (?:shifts?|days?|hours?) (?:late|later|longer)|"
+                          r"\d+ (?:extra|more|additional) (?:shifts?|days?|hours?))\b", text)):
         return "unsupported"
     if re.search(r"\b(?:takes?|runs?) .*\b(?:longer|less time|extra|additional|more)\b", text) and "last opening" not in text:
         # A task taking longer during the outage does not imply a later start or restart.
@@ -250,7 +252,20 @@ def _aggregation(text, source, prev):
         op = ("count" if not measure else "sum" if measure in ADDITIVE
               else "min" if order == "asc" else "max")
     elif prev and re.match(r"^(?:only|just|exclude|and only|what about|how about|instead)\b", text):
-        op, measure, by, limit, order = prev.op, prev.measure, prev.by, prev.limit, prev.order
+        # Reuse unstated parts only. "Bottom 5 by cost" replaces all three
+        # choices, while an area switch keeps the ranking and changes the rows.
+        if rank and prev.op != "list" and not prev.by:
+            op = "list"
+        else:
+            op, by = prev.op, prev.by
+        if not measure:
+            measure = prev.measure
+        elif op == "count":
+            raise InvalidRead
+        if not rank:
+            limit = prev.limit
+            if not re.search(r"\b(?:lowest|fewest|least|bottom|highest|most|top)\b", text):
+                order = prev.order
     else:
         op = "list"
     if rank and op != "list" and not by:
@@ -358,6 +373,7 @@ def _control_filters(text, source, tag):
     if tag:
         rest = rest.replace(tag.lower(), " ")
     conditions = []
+    drafts = 0
     if source == "permits":
         for pattern, kind in ((r"(?:loto[ -])?isolation|loto", "loto_isolation"),
                               (r"hot[ -]work", "hot_work"), (r"heavy[ -]lift", "heavy_lift"),
@@ -373,8 +389,18 @@ def _control_filters(text, source, tag):
         rest, required = re.subn(r"\b(?:(?:requiring|require|need|needs) review|review[ _-]required)\b", " ", rest)
         if required:
             conditions.append("status=review_required")
-    for state in re.findall(r"\b(open|closed|approved|issued|cancelled|canceled|denied|expired|pending|rejected)\b", rest):
-        conditions.append("status=" + state)
+    states = re.findall(r"\b(open|closed|approved|issued|cancelled|canceled|denied|expired|pending|outstanding|rejected)\b", rest)
+    if source == "permits" and (states or drafts) and re.search(r"\b(?:need\w*|requir\w*|must|should)\b", text):
+        # A requirement to secure approval cannot be inferred from the
+        # current approval status on a draft.
+        raise InvalidRead
+    for state in states:
+        if source == "reviews" and state in {"open", "pending", "outstanding"}:
+            conditions.append("status=review_required")
+        elif state == "outstanding":
+            raise InvalidRead
+        else:
+            conditions.append("status=" + state)
         rest = re.sub(rf"\b{state}\b", " ", rest)
     # Only neutral wording can remain once the identifiers, filters and
     # known types are consumed. For example "cold work" is not hot work.
@@ -383,19 +409,47 @@ def _control_filters(text, source, tag):
         for by per each of from that to about with as at on in within this those these their them ones
         use uses need needs needed require requires required apply applies cover covering associated linked
         published plan planned scheduled baseline shift shifts area zone tag activity activities task tasks
-        equipment status type types kind records permit permits reviews review window windows start finish end""".split())
+        equipment status type types kind records permit permits checks reviews review window windows start finish end""".split())
     if set(re.findall(r"[a-z_]+", rest)) - allowed:
         raise InvalidRead
     return conditions
+
+
+_REPAIR_STATE = r"open|unresolved|outstanding|closed|resolved"
+_REPAIR_FIELDS = {"open_repair", "closed_repair", "has_repair"}
+_MISSING_STATUS = re.compile(r"\b(?:expired|overdue|approved|approval|rejected|denied|cancelled|canceled|pending|waived)\b")
+
+
+def _repair_selection(text):
+    """Attach a condition to the register before reading request qualifiers."""
+    pattern = (rf"\b(?:({_REPAIR_STATE}) )?(?:temporary )?repairs?\b"
+               rf"(?: (?:that )?(?:are|is|remain|remains) (?:still )?({_REPAIR_STATE})\b)?")
+    matches = list(re.finditer(pattern, text))
+    if len(matches) != 1 or _MISSING_STATUS.search(text):
+        raise InvalidRead
+    match, = matches
+    if match[1] and match[2]:
+        raise InvalidRead
+    state = match[1] or match[2]
+    rest = text[:match.start()] + " " + text[match.end():]
+    if re.search(r"\b(?:open|closed|outstanding|resolved)\b", rest):
+        raise InvalidRead
+    closure = None if not state else state in {"closed", "resolved"}
+    return rest, closure
 
 
 def _filters(text, source, tag, q):
     fields = FIELDS[source].split()
     where = _thresholds(text, fields, source)
     if source in {"work", "labor"}:
+        if re.search(r"\brepairs?\b", text):
+            if source != "work" or re.search(r"\btr-510-\d+\b", text):
+                raise InvalidRead
+            text, closed = _repair_selection(text)
+            where.append({None: "has_repair=yes", True: "closed_repair=yes", False: "open_repair=yes"}[closed])
+        if _MISSING_STATUS.search(text) or re.search(r"\b(?:open|closed|outstanding|resolved)\b", text):
+            raise InvalidRead
         where.extend(intake_filters(text, fields))
-        if source == "work" and re.search(r"\bopen (?:temporary )?repairs?\b", text):
-            where.append("open_repair=yes")
     else:
         selection, rest = separate_selection(text)
         if source == "activities":
@@ -453,8 +507,10 @@ def _filters(text, source, tag, q):
         where.append("variance_cost>0")
     elif source == "connections" and (("upstream" in text) != ("downstream" in text)):
         where.append("direction=" + ("upstream" if "upstream" in text else "downstream"))
-    elif source == "repairs" and "open" in text:
-        where.append("closed=no")
+    elif source == "repairs" and re.search(r"\brepairs?\b", text):
+        _, closed = _repair_selection(text)
+        if closed is not None:
+            where.append("closed=yes" if closed else "closed=no")
     elif source == "handback" and "waiting" in text:
         where.append("status=evidence_incomplete")
     elif source == "trades" and not any(a for _, a, _ in _bounds(text)) and ("over" in text or "exceed" in text):
@@ -479,18 +535,28 @@ def _follow_up(text):
     return previous, group
 
 
+def _replacement(text):
+    return (re.search(r"\b(?:what about|how about|instead)\b", text)
+            and not re.search(r"\b(?:those|these|them|their|ones|of that)\b", text))
+
+
 def _selection(q, text, source, tag, last):
     """Only the server determines which records qualify, even on a model-only table choice."""
-    filters = _filters(text, source, tag, q)
     reuse, leading_group = _follow_up(text)
     prior = last.plan.reads[-1] if reuse and last.plan else None
     previous = prior if prior and prior.source == source else None
+    if previous and (source == "repairs" or any(condition(f)[0] in _REPAIR_FIELDS for f in previous.where)):
+        # A bare state in a register follow-up qualifies the repairs, not the
+        # work request's match status or a second, unrelated register.
+        text = re.sub(rf"^((?:what about|how about|only|just) (?:{_REPAIR_STATE}))(?=(?: instead)?[.!?]?$)",
+                      r"\1 temporary repairs", text)
+    filters = _filters(text, source, tag, q)
     if previous:
         # A subset intersects every existing condition, even on the same field.
         # Only an explicit replacement can switch an earlier condition.
-        replace = (re.search(r"\b(?:what about|how about|instead)\b", text)
-                   and not re.search(r"\b(?:those|these|them|their|ones)\b", text))
-        specified = {condition(f)[0] for f in filters} if replace else set()
+        specified = {condition(f)[0] for f in filters} if _replacement(text) else set()
+        if specified & _REPAIR_FIELDS:
+            specified.update(_REPAIR_FIELDS)
         filters += [f for f in previous.where if condition(f)[0] not in specified]
         if leading_group and last.focus and condition(last.focus)[0] not in specified:
             filters.append(last.focus)
@@ -534,11 +600,14 @@ def propose_local(q, last: Context, tag: str | None):
     if (re.search(r"\b(?:shift|day)\s*#?\s*\d+|\bthis shift", text)
             and re.search(r"\b(people|hours|staff|workers|headcount)\b", text) and "work" not in sources):
         sources = ["coverage"]
-    if ("repairs" in sources and ("work" in sources or follow and previous.source in {"work", "setups"})
-            and re.search(r"\bopen (?:temporary )?repairs?\b", text)):
-        if not set(sources) <= {"repairs", "work"}:
+    if "repairs" in sources and ("work" in sources or follow and previous.source in {"work", "setups"}):
+        if not set(sources) <= {"repairs", "work"} or not re.search(r"\brepairs?\b", text):
             raise InvalidRead
         sources = ["work"]
+    if "work" in sources and set(sources) - {"work", "setups", "history"}:
+        # A direct relation to a permit or an order needs its own issue.
+        # Two event-wide totals do not answer a question about related jobs.
+        raise InvalidRead
     if follow and previous.source == "setups" and sources == ["work"]:
         # The first table listed groups. A question about those jobs needs their member IDs.
         return Plan(reads=[previous, Read(source="work", link="request", where=_filters(text, "work", tag, q),
@@ -566,6 +635,8 @@ def propose_local(q, last: Context, tag: str | None):
         event_total = re.search(r"\b(?:trade|craft)s?\b", text) and not re.search(r"\b(?:mandatory|optional|direct|area)\b", text)
         sources = ["trades" if event_total else "work"]
     if not sources:
+        if re.search(r"\b(?:which|what) (?:shifts|crews|teams)\b", text):
+            raise InvalidRead
         return None
     if (follow and re.search(r"\b(?:those|these|them|their|ones)\b", text)
             and sources != [previous.source]):
@@ -575,7 +646,10 @@ def propose_local(q, last: Context, tag: str | None):
     # request an independent activity list. A named review has its own issue ID.
     if "reviews" in sources and re.search(r"\bsimops-5a-\d+\b", text):
         sources = ["reviews"]
-    if set(sources) == {"activities", "permits"} and not re.search(r"\bactivit(?:y|ies)\b", text):
+    activity_noun = re.search(r"\b(?:activit(?:y|ies)|tasks?)\b", text)
+    if sources == ["permits"] and activity_noun:
+        sources = ["activities", "permits"]
+    if set(sources) == {"activities", "permits"} and not activity_noun:
         sources = ["permits"]
     if "work" in sources and ("activities" in sources or re.search(r"\b(?:day|shift)\s*#?\s*\d+|\b(?:at night|night shift)\b", text)):
         raise InvalidRead
@@ -598,10 +672,15 @@ def propose_local(q, last: Context, tag: str | None):
                     **_aggregation(text, source, prev))
         read._explicit_rank = bool(_RANK.search(text))
         if prev:
-            read.follow(prev)
+            if _replacement(text):
+                if prev._within or prev.link and filters != prev.where:
+                    raise InvalidRead
+                read._explicit_rank |= prev._explicit_rank and read.op == "list"
+            else:
+                read.follow(prev)
         reads.append(read)
     # Co-occurrence in the same area or on the same equipment does not prove a permit link.
-    if len(reads) == 2 and set(sources) == {"activities", "permits"} and "activit" in text:
+    if len(reads) == 2 and set(sources) == {"activities", "permits"} and activity_noun:
         task = next(r for r in reads if r.source == "activities")
         permit = next(r for r in reads if r.source == "permits")
         # Area and equipment here describe the task. A boundary permit may
