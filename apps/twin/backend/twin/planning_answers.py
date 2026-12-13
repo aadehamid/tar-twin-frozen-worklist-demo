@@ -16,8 +16,8 @@ from twin.matcher import (
 )
 from twin.planning_evidence import Brief, PlanningQuestion
 from twin.planning_subject import (
-    CURRENT_RECORD, actual_spend, implicit_budget, prior_price, scope_cost_case, scope_cut_case, targeted_repairs,
-    unresolved_cost,
+    CURRENT_RECORD, actual_spend, implicit_budget, past_event, prior_price, scope_cost_case, scope_cut_case,
+    targeted_repairs, unresolved_cost,
 )
 from twin.planning_quantities import SHIFT_POINT, quantity_starts
 from twin.synthetic_input import require_synthetic_input
@@ -148,22 +148,13 @@ _SHORT_HOUR = re.compile(
 def _requests_time(text: str) -> bool:
     if _CLOCK.search(text) or _RELATIVE.search(text):
         return True
-    # A dated brief has a selected observation, no within-shift
-    # resolution and no delay assumption. Remove only an exact shift
-    # selection here. Its number is checked against the panel separately.
-    brief = re.search(r"\b(?:PACKS?|PACKAGES?|HUDDLE|BRIEF)\b", text)
-    if brief and re.search(r"\b(?:BY|UNTIL|THROUGH|(?:START|END|BEGINNING|MIDDLE|CLOSE) OF) "
-                           r"(?:(?:THE|THIS|THAT) )?(?:(?:DAY|NIGHT) )?SHIFT\b", text):
-        return True
-    if brief and re.search(r"\b(?:BLOCK\w*|HOLD UP|READY|READINESS)\b", text):
-        # A huddle can request another numbered shift. Pack readiness
-        # has only the displayed observation, resolved by displayed_pack.
-        rest = text if brief[0].startswith("PACK") else re.sub(r"\bSHIFT\s*#?\s*\d+\b", "", text)
-        delivery = re.search(r"\bARRIV\w* \w+ DAYS? (?:LATE|LATER)\b", rest)
-        if (re.search(r"\b(?:SHIFTS?|ROTATIONS?|CUT[ -]?OFF|SOON|FUTURE|SINCE|BEYOND)\b", rest)
-                or not delivery and (re.search(rf"(?<![\w./]){_DURATION}", rest)
-                    or re.search(r"\b(?:SECONDS?|SECS?|MINUTES?|MINS?|HOURS?|HRS?|DAYS?|WEEKS?|MONTHS?|"
-                                 r"LATER|EARLIER|IF(?! NOT\b)|SUPPOSE|ASSUME)\b|(?<![$\w])\d+(?:H(?:RS?)?|M(?:INS?)?)\b", rest))):
+    # A huddle can target another shift. Pack questions have their
+    # own evidence boundary, shared by both routes in pack_observation.
+    if (re.search(r"\b(?:HUDDLE|BRIEF)\b", text)
+            and re.search(r"\b(?:BLOCK\w*|HOLD UP|READY|READINESS)\b", text)):
+        rest = re.sub(r"\bSHIFT\s*#?\s*\d+\b", "", text)
+        if re.search(rf"\b(?:SHIFTS?|ROTATIONS?|CUT[ -]?OFF|SOON|FUTURE|BEFORE|AFTER|SINCE|BEYOND)\b"
+                     rf"|(?<![\w./]){_DURATION}", rest):
             return True
     # An explicit start or supplier arrival can supply a trial offset.
     for offset in _FROM_NOW.finditer(text):
@@ -341,16 +332,46 @@ def unclear_shift(text: str) -> bool:
         r"\s+(?:(?:night|day)\s+)?shifts?\b|\bshifts\s*#?\s*\d+|\bshift\s*#?\s*\d+[a-z]", text, re.I))
 
 
-def displayed_pack(q: PlanningQuestion) -> PlanningQuestion:
-    """A trailing reference to the open shift leaves the pack as the subject."""
-    if not re.search(r"\b(?:pack|package)\b", q.question, re.I):
-        return q
-    if len(re.findall(r"\bshifts?\b", q.question, re.I)) != 1:
-        return q
-    text = re.sub(r"\b(pack|package|ready|blocked|blocking|it) (?:(?:on|in|for|during|at) )?"
-                  rf"(?:(?:this|(?:the )?(?:current|selected|displayed)) shift|shift\s*#?\s*{q.shift})(?=[?.!]*$)",
-                  r"\1", q.question, flags=re.I)
-    return q if text == q.question else q.model_copy(update={"question": text})
+_PACK_READINESS = re.compile(r"\b(?:block\w*|stop\w*|hold up|prevent\w*|ready|readiness|status)\b", re.I)
+_PACK_SHIFT = re.compile(
+    r"\b(?:(?:on|in|for|at|during) (?:the )?(?:shift\s*#?\s*(\d+)|(?:this|current|selected|displayed) shift)"
+    r"|this shift)\b", re.I)
+_PACK_BOUNDARY = ("The selected pack shows planning evidence at the issue date. "
+                  "It cannot establish readiness at a different time or after a change.")
+
+
+def pack_observation(q: PlanningQuestion) -> tuple[PlanningQuestion, str]:
+    """Bind one pack and its observation before choosing a topic or sending a question."""
+    text = q.question
+    pack = re.search(r"\b(?:pack|package)(s?)\b", text, re.I)
+    if not pack:
+        return q, ""
+    if pack[1] and re.search(r"\b(?:block\w*|ready|readiness|hold|waiting|stuck|available)\b", text, re.I):
+        return q, "Select one equipment pack. The issue has no shift-wide list of blocked packs."
+    if not _PACK_READINESS.search(text):
+        return q, ""
+
+    # A shift can qualify the noun, the predicate or the entire
+    # question. Validate the whole selection before removing it.
+    shifts = list(re.finditer(r"\bshifts?\b", text, re.I))
+    if shifts:
+        qualifier = _PACK_SHIFT.search(text)
+        if (len(shifts) != 1 or not qualifier or qualifier[1] and int(qualifier[1]) != q.shift
+                or re.match(r"\s*(?:[-/–—]|\b(?:to|or|through|until|and) #?\d)", text[qualifier.end():], re.I)):
+            return q, _PACK_BOUNDARY
+        text = " ".join((text[:qualifier.start()].rstrip() + " " +
+                         text[qualifier.end():].lstrip(", ")).split())
+
+    # Asking for prerequisites describes the current blockers. A
+    # separate event or a duration describes another state of the job.
+    premise = re.sub(r"\bbefore (?:this |the )?(?:work |job )?pack(?:age)? is ready[.!?]*$", "", text, flags=re.I)
+    if (re.search(r"\b(?:will|would)\b.*\bbe (?:ready|blocked)\b", premise, re.I)
+            or re.search(r"\b(?:before|after|when|once|until|by the time|following|upon|since|beyond|future|soon|"
+                  r"if(?! not\b)|suppose|assume|rotations?|cut[ -]?off|later|earlier)\b", premise, re.I)
+            or re.search(rf"(?<![\w./]){_DURATION}|\b(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|months?)\b"
+                         r"|(?<![$\w])\d+(?:h(?:rs?)?|m(?:ins?)?)\b", premise, re.I)):
+        return q, _PACK_BOUNDARY
+    return (q if text == q.question else q.model_copy(update={"question": text})), ""
 
 
 def resolve_relative_shift(q: PlanningQuestion) -> PlanningQuestion:
@@ -451,6 +472,9 @@ def historical_budget(text: str, *, following=False) -> bool:
             r"\b(?:this year|new|today|work ?list|refill|scope (?:cut|comparison|option))\b",
             text, re.I):
         return False
+    if following and past_event(text):
+        # A lookback can establish past spending but not a budget.
+        return True
     if unresolved_cost(text):
         return False
     return bool(following or re.search(
@@ -558,6 +582,11 @@ def _choose(q: PlanningQuestion, question: str, cfg: AiClientConfig, *, analytic
     if not choice:
         evict_decider_cache(cfg, payload)
         return _local_topic(q), "fallback"
+    # A model can select statements within a bound pack. It cannot
+    # replace that pack with shift loading or a different calculation.
+    if (choice["choice"] not in {"pack", "unknown"} and _PACK_READINESS.search(question)
+            and re.search(r"\bpack(?:age)?\b", question, re.I) and _local_topic(q) == "pack"):
+        return "pack", "fallback"
     if handover_question(question) and choice["choice"] != "handover":
         return "handover", "fallback"
     return choice["choice"], "cached" if ms == 0 else "live"
@@ -595,7 +624,7 @@ def _compose(question: str, topic: str, brief: Brief, cfg: AiClientConfig) -> st
 
 def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipment: set[str],
            cfg: AiClientConfig, access: Callable[[], str]) -> dict:
-    q = displayed_pack(q)
+    q, pack_limit = pack_observation(q)
     question = q.question or DEFAULTS[q.panel]
     live_access = access()
     live = q.use_live_ai and live_access == "available"
@@ -607,7 +636,7 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
     # route from substituting a topical summary for a different request.
     other_history = PRIOR_EVENT.search(question) and not opening_lesson(question)
     requested = scope_cost_case(question)
-    if (requested not in (None, "selected", "this", q.scenario) or targeted_repairs(question)
+    if (pack_limit or requested not in (None, "selected", "this", q.scenario) or targeted_repairs(question)
             or scope_cut_case(question) or other_history or historical_budget(question) or budget_approval(question)
             or historical_elapsed_time(question) or needs_progress(question)
             or asks_for_forecast(question) or unnamed_hour_gap(question)
@@ -624,7 +653,8 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
     else:
         topic = _local_topic(q)
     if topic == "unknown":
-        brief = Brief("Ask about this equipment, request, scenario, date or shift. To compare a different plan, change the selection first.")
+        brief = Brief(pack_limit or "Ask about this equipment, request, scenario, date or shift. "
+                      "To compare a different plan, change the selection first.")
     else:
         brief = read(topic)
         if not _pin_sources(brief, references):

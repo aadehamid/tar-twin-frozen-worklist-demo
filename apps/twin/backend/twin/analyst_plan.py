@@ -102,8 +102,6 @@ class Context:
         if re.search(r"\b\d+\b(?: [\w-]+){0,5} (?:crews?|teams?|people|persons?|specialists?|technicians?)\b", quantity
                      ) and not _trial_action(text):
             return True
-        if quantity != text:
-            return False  # A numbered shift can supply its own roster.
         if (_trial_action(text) or re.search(
                 r"\b(?:act-5a-|wr-5a-|arriv\w*|slip\w*|delay\w*|start\w*)\b", text)):
             return False
@@ -111,6 +109,10 @@ class Context:
             return True
         if re.search(r"\b(?:how many|how much|which|who|when|where|why|what (?:is|are|does|can|could)|"
                      r"count|show|list|compare|rank|summari[sz]e|explain)\b", text):
+            return False
+        # A complete roster inquiry can stand alone. A fragment such
+        # as "I mean the crew on shift 26" is still a correction.
+        if _ROSTER_LABEL.fullmatch(text):
             return False
         # A group can qualify a crew count ("two scaffold setup crews")
         # or be a new subject in its own right ("scaffold setups").
@@ -121,6 +123,9 @@ class Context:
         return bool(re.search(r"\b(?:shifts?|days?|hours?|rotations?|nights?|rigging)\b", text)
                     or any(re.search(rf"\b(?:{pattern})\b", text) for pattern in TRADE.values())
                     or re.fullmatch(r"(?:\w+ )?(?:about |just |only )?\d+[.?!]*", text))
+
+
+_ROSTER_LABEL = re.compile(r"shift\s*#?\s*\d+ (?:crews?|roster|crew assignments?)[?.!]*")
 
 
 def _trial_action(text):
@@ -229,7 +234,7 @@ def _special(text, last):
     if owner := re.search(r"\bcrews? (does|did|will) (.+?) have\b", text):
         # An unidentified owner cannot stand for everyone on that shift.
         return "roster" if owner[1] != "did" and re.fullmatch(ACTIVITY_SUBJECT, owner[2]) else "unsupported"
-    if (re.fullmatch(r"shift\s*#?\s*\d+ crews?[?.!]*", text)
+    if (_ROSTER_LABEL.fullmatch(text)
             or re.search(r"\b(?:day|night)[ -](?:crews?|roster|assignments?)\b", text)):
         return "roster"
     if re.search(r"\b(?:crew roster|roster|crew assignments?|assigned|crews? (?:covers?|(?:(?:are|is) )?(?:work(?:ing)?|on))|who (?:works?|is (?:working|on)))\b", text

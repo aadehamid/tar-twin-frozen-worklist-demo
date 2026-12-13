@@ -280,7 +280,8 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         require_synthetic_input(q.question)
     # Resolve once for every tool, table and date guard. Keep the panel's
     # selected shift in the conversation identity.
-    q = e.q = simple.resolve_relative_shift(simple.displayed_pack(q))
+    q, pack_limit = simple.pack_observation(q)
+    q = e.q = simple.resolve_relative_shift(q)
     scope = _scope(e, member)
     last = threads.load(q.turn, scope)
     incomplete = last.missing_trial(q.question)
@@ -306,6 +307,8 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     areas = set(re.findall(r"\b\d{3}-[A-Z]\b", q.question.upper()))
     if len(selected) > 1 or len(ids) > 1 and not re.search(r"\b(defer|cut|drop|remove|exclude)\b", q.question.lower()):
         out.warn("Choose one equipment tag or request for a lookup. Name several requests only for a scope trial.")
+    elif pack_limit:
+        out.warn(pack_limit)
     elif _blocked(q, at, tags) or missing_job or not areas <= {r["area"] for r in e.equipment}:
         out.warn("Ask a read-only question about one issued Unit 5A record at the selected date. No change was made.")
     elif incomplete:

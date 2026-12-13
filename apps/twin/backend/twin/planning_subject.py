@@ -171,6 +171,12 @@ def scope_cost_case(text: str) -> str | None:
     text = _clean(text)
     if implicit_budget(text):
         return "selected"
+    # An explicit event names the issued scenario. A pronoun without
+    # the noun may refer to a different budget in the prior answer.
+    event = re.sub(r"\b(?:this|the(?: current| selected| 2028)?) (?:turnaround|outage|event)\b", "@", text)
+    if (event != text and "budget" in text and not re.search(r"\b(?:did|was)\b", text)
+            and (_QUESTION.fullmatch(event) or re.fullmatch(r"what is (?:the budget for @|@['’]s budget)", event))):
+        return "selected"
     match = _CASE.search(text)
     if not match or not _QUESTION.fullmatch(text[:match.start()] + "@" + text[match.end():]):
         return None
@@ -186,6 +192,11 @@ def scope_cost_case(text: str) -> str | None:
     return key
 
 
+def past_event(text: str) -> bool:
+    words = set(re.findall(r"\w+", text.lower()))
+    return bool(words & {"did", "was", "were"} and words & {"turnaround", "outage", "event"})
+
+
 def unresolved_cost(text: str) -> bool:
     """A generic selection brief cannot stand in for an unrecognized price request."""
     if scope_cost_case(text):
@@ -198,8 +209,12 @@ def unresolved_cost(text: str) -> bool:
     # Once a case or earlier price is requested, the generic value
     # brief cannot answer it. Only the full price or trial reader can.
     named = re.search(r"\b(?:keep review items|leave space open|mandatory[- ]only|original (?:scope|plan))\b", text, re.I)
-    pointed = bool(words & {"it", "its", "that", "this"} and words & {"budget", "price", "headroom"})
-    return bool((scope or named) and price or pointed or prior_price(text)
+    pointer = words & {"it", "its", "that"} or re.search(
+        r"\bthis (?:(?:go|goes) )?(?:above|below|over|under|within|exceed|budget|trial)\b", text, re.I)
+    pointed = pointer and words & {"budget", "price", "headroom"}
+    # Without a dated history read, a past event cannot take the
+    # current estimate. The history reader handles the known 2025 jobs.
+    return bool((scope or named or past_event(text)) and price or pointed or prior_price(text)
                 or (words & {"did", "actual", "spent", "spend"} and "2028" in words
                     and words & {"cost", "spend", "spent"}))
 

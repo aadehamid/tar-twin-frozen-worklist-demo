@@ -380,3 +380,104 @@ def test_displayed_number_does_not_replace_a_pack_with_the_shift_brief(site, qua
         answer = ask(site, f"What could block this pack {qualifier}?", **PACK, turn=turn, shift=25)
         assert ref["facts"] and answer["facts"] == ref["facts"]
         withheld(ask(site, f"What could block this pack {qualifier}?", **PACK, turn=turn, shift=24))
+
+
+@pytest.mark.parametrize("form", [
+    "Is the work pack for shift 25 ready?", "Is this pack during shift #25 ready?",
+    "For the current shift, is this work pack blocked?", "On shift 25, what could block this pack?",
+    "Is the work package on the selected shift ready?",
+])
+def test_the_selected_shift_is_a_qualifier_wherever_it_occurs(site, form):
+    for turn in ("", None):
+        ref = ask(site, "What could block this work pack?", **PACK, turn=turn, shift=25)
+        actual = ask(site, form, **PACK, turn=turn, shift=25)
+        assert ref["facts"] and actual["facts"] == ref["facts"]
+        if "25" in form:
+            withheld(ask(site, form, **PACK, turn=turn, shift=24))
+
+
+@pytest.mark.parametrize("form", [
+    "Which packs are blocked on shift 25?", "Which work packs are blocked?",
+    "List the blocked job packages for the selected shift",
+])
+def test_a_single_pack_cannot_establish_a_roster_of_blocked_packs(online, form):
+    client, calls, _ = online
+    for turn in ("", None):
+        answer = ask(client, form, **PACK, turn=turn, shift=25, use_live_ai=True)
+        withheld(answer)
+        assert "one" in answer["limit"].lower() and "pack" in answer["limit"].lower()
+    assert not calls
+
+
+@pytest.mark.parametrize("form", [
+    "Will this pack be ready after the spare arrives?", "Is this pack ready before startup?",
+    "What could block this pack after isolation?", "What will block this pack once the crane arrives?",
+    "Is this pack ready when the inspection ends?", "Is this work pack ready by shift 25?",
+])
+def test_a_different_observation_cannot_use_the_present_pack_or_another_brief(online, form):
+    client, calls, _ = online
+    for turn in ("", None):
+        withheld(ask(client, form, **PACK, turn=turn, shift=25, use_live_ai=True))
+    assert not calls
+
+
+@pytest.mark.parametrize("prompt", [
+    "What is the budget for this turnaround?", "Is this turnaround over budget?",
+    "How much under budget is the current outage?", "What is this turnaround's budget?",
+])
+def test_an_explicit_turnaround_budget_means_the_issued_event(site, prompt):
+    trial = ask(site, "What changes if the budget drops to $19 million?", **PACK)
+    for turn in (None, "", trial["turn"]):
+        answer = ask(site, prompt, **PACK, turn=turn)
+        assert answer["facts"] and "$22,000,000" in said(answer)
+        assert "$20,777,520" in said(answer) and "$19,640" not in said(answer)
+
+
+@pytest.mark.parametrize("prompt", [
+    "I mean the crew on shift 26", "Make it shift 26", "Actually, I meant shift 26",
+    "Change that to shift 26", "I mean the scaffold crews on shift 26, who are they?",
+])
+def test_a_correction_needs_a_complete_premise_even_with_a_shift(online, prompt):
+    client, calls, _ = online
+    first = ask(client, "What if we lose a crew tonight?")
+    next_answer = ask(client, prompt, turn=first["turn"], use_live_ai=True)
+    withheld(next_answer)
+    assert "trial" in next_answer["limit"] and not calls
+    ref = ask(client, "Which crews are on shift 26?")
+    resumed = ask(client, "Shift 26 crews?", turn=next_answer["turn"])
+    assert ref["tables"] and evidence(resumed) == evidence(ref)
+
+
+@pytest.mark.parametrize("question", [
+    "What did this turnaround cost?", "How much did the turnaround cost?",
+    "What was the cost of this turnaround?", "Was this turnaround over budget?",
+    "What was the budget for this turnaround?", "How much did the current outage cost?",
+])
+def test_past_event_money_never_uses_the_current_estimate(site, question):
+    prior = ask(site, "What was the actual cost in 2025?")
+    for turn in (None, "", prior["turn"]):
+        answer = ask(site, question, turn=turn)
+        assert not answer["facts"] or (
+            turn == prior["turn"] and "budget" not in question and "current" not in question
+            and "$2,346,700" in said(answer) and "$20,777,520" not in said(answer)
+        ), said(answer)[:200]
+
+
+@pytest.mark.parametrize("question", ["Will the pack be ready at startup?", "Will this pack be ready for startup?",
+                                     "Will this pack be ready in time for the next test?"])
+def test_forecast_of_pack_readiness_has_no_issued_observation(site, question):
+    for turn in (None, ""):
+        withheld(ask(site, question, turn=turn, **PACK))
+
+
+@pytest.mark.parametrize("topic", ["analysis", "shift", "value"])
+def test_a_model_cannot_turn_the_selected_pack_into_another_summary(online, topic):
+    client, calls, provider = online
+    provider["topic"] = topic
+    for turn in ("", None):
+        for text in ("For the current shift, is this work pack blocked?", "Is the work pack for shift 25 ready?"):
+            ref = ask(client, text, **PACK, turn=turn, shift=25)
+            actual = ask(client, text, **PACK, turn=turn, shift=25, use_live_ai=True)
+            assert ref["facts"] and actual["facts"] == ref["facts"]
+            assert actual["topic"] == "pack"
+    assert not any(kind == "plan" for kind, _ in calls)
