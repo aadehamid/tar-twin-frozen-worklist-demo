@@ -80,18 +80,20 @@ class Context:
         if not self.declined_trial:
             return False
         text = normalized(question).strip()
-        # With no trial to amend, keep short corrections local. A complete
-        # request with its own action or subject starts a fresh question.
-        if re.search(r"\b(?:act-5a-|wr-5a-|what if we|how many|which|who|count|show|list|"
-                     r"lose|lost|add|hire|remove|arriv\w*|slip\w*|delay\w*|start\w*)\b", text):
+        # A refused trial provides no direction or duration. Recognize the
+        # missing premise by the subject of the fragment, not every modifier.
+        if (_trial_action(text) or re.search(
+                r"\b(?:act-5a-|wr-5a-|arriv\w*|slip\w*|delay\w*|start\w*)\b", text)):
             return False
-        for pattern in TRADE.values():
-            text = re.sub(rf"\b(?:{pattern})\b", " trade ", text)
-        return all(re.fullmatch(r"\d+|an?|shifts?|days?|hours?|crews?|people|persons?|per|of|trade|"
-                                r"rotation|nights?|rigging|specialists?|technicians?|sorry|actually|"
-                                r"the|our|on|for|please|i|mean|meant|make|change|set|it|that|to|"
-                                r"what|if|how|about|instead|and|then|just|only", token)
-                   for token in re.findall(r"\w+", text))
+        if re.search(r"^(?:(?:sorry|actually|please)[, ]+)*(?:i mean(?:t)?|(?:make|change|set) (?:it|that))\b", text):
+            return True
+        if re.search(r"\b(?:how many|how much|which|who|when|where|why|what (?:is|are|does|can|could)|"
+                     r"count|show|list|compare|rank|summari[sz]e|explain)\b", text):
+            return False
+        return bool(re.search(r"\b(?:crews?|people|persons?|shifts?|days?|hours?|rotations?|nights?|"
+                              r"rigging|specialists?|technicians?)\b", text)
+                    or any(re.search(rf"\b(?:{pattern})\b", text) for pattern in TRADE.values())
+                    or re.fullmatch(r"(?:\w+ )?(?:about |just |only )?\d+[.?!]*", text))
 
 
 def _trial_action(text):
@@ -201,8 +203,6 @@ def _special(text, last):
         return "compare"
     if re.search(r"\bp(?:10|50|80|90)\b|(?:discovery|found work).*(?:allowance|contingency|reserve)", text):
         return "discovery"
-    if "last time" in text:
-        return "lessons"
     if last.plan and last.plan.reads[0].source == "staffing" and _trade_only(text):
         return "staffing"
     if last.plan and re.search(r"\d+\s*(?:shifts?|days?|hours?|people|persons?|per crew|crews?)\b", text):
@@ -364,7 +364,9 @@ def _aggregation(text, source, prev, by, *, history_field=None):
     order = "asc" if re.search(r"\b(lowest|smallest|fewest|least|bottom|shortest|minimum|earliest)\b", text) else "desc"
     hours_requested = re.search(
         r"\b(?:how many|number of) (?:(?:estimated|direct|labor|labour|trade|craft|planned|actual|crew|gap|shortfall|required|available|shortage) )*hours\b", text)
+    statistic = ""
     if source == "history":
+        statistic = history.extreme(text, bool(rank))
         hours_requested = (measure and not rank and not re.search(r"\b(?:average|mean|avg)\b", text)
                            and history.totals(text, prev))
     if source == "trades":
@@ -388,7 +390,11 @@ def _aggregation(text, source, prev, by, *, history_field=None):
             else:
                 raise InvalidRead
     per_record = source == "work" and re.search(rf"\b(?:each|every|per) (?:{_RECORD_NOUN['work']})\b", text)
-    if per_record and measure and not re.search(r"\b(?:average|mean|avg|sum|total .+ (?:for|of) every)\b", text):
+    if statistic:
+        if not measure:
+            raise InvalidRead
+        op = statistic
+    elif per_record and measure and not re.search(r"\b(?:average|mean|avg|sum|total .+ (?:for|of) every)\b", text):
         if by:
             raise InvalidRead
         op = "list"
@@ -746,12 +752,11 @@ def _replacement(text):
             and not re.search(r"\b(?:those|these|them|their|ones|of that)\b", text))
 
 
-def _selection(q, text, source, tag, last):
+def _selection(q, text, source, tag, last, *, history_prior=None):
     """Only the server determines which records qualify, even on a model-only table choice."""
     reuse, leading_group = _follow_up(text)
-    if source == "history" and last.plan and history.continues(text, last.plan.subject):
-        reuse = True
-    prior = last.plan.subject if reuse and last.plan else None
+    # History resolves references before removing comparison words.
+    prior = history_prior if source == "history" else last.plan.subject if reuse and last.plan else None
     previous = prior if prior and prior.source == source else None
     if previous and (source == "repairs" or any(condition(f)[0] in _REPAIR_FIELDS for f in previous.where)):
         # A bare state in a register follow-up qualifies the repairs, not the
@@ -879,11 +884,13 @@ def _permit_links(q, text, tag, last):
 def _history_plan(q, text, last, tag):
     """Keep every measure on the same authorized selection, including a ranked subset."""
     prior = last.plan.subject if last.plan else None
-    if prior and not (history.continues(text, prior) or _follow_up(text)[0] and prior.source == "history"):
+    if not history.refers_to_history(text, prior):
         prior = None
+    if re.search(r"\bthat (?:job|activity|task)\b", text) and not prior:
+        raise InvalidRead
     history.require_selection(_RANK.sub(" ", text), tag)
     qualifiers, measures = history.quantities(text, last.plan if prior else None)
-    filters, previous, by = _selection(q, qualifiers, "history", tag, last)
+    filters, previous, by = _selection(q, qualifiers, "history", tag, last, history_prior=prior)
     if overrun := history.overrun_filter(text, measures[0]):
         if overrun not in filters:
             filters.append(overrun)
@@ -895,6 +902,7 @@ def _history_plan(q, text, last, tag):
                 raise InvalidRead
             spec["op"] = "sum"
         read = Read(source="history", where=filters, **spec)
+        read._single_record = bool(re.search(r"\bthat (?:job|activity|task)\b", text))
         read._explicit_rank = bool(_RANK.search(text))
         if previous:
             if _replacement(text) and set(filters) != set(previous.where) and (
@@ -1036,7 +1044,7 @@ def propose_local(q, last: Context, tag: str | None):
         sources = ["setups"]
     prior_work = follow and previous.source == "history"
     if ("history" in sources or prior_work and set(sources) <= {"activities", "work"}
-            or not sources and history.continues(text, previous)):
+            or not sources and history.refers_to_history(text, previous)):
         if set(sources) - {"history", "activities", "work"}:
             raise InvalidRead
         return _history_plan(q, text, last, tag)

@@ -28,7 +28,7 @@ FIELDS = {
     "setups": "id kind area tag request hours cost",
     "repairs": "id request tag condition closed",
     "orders": "id tag item status kitting long_lead weeks slack_days late promise feasibility",
-    "history": "id tag kind bucket cause failure planned_hours actual_hours variance_hours planned_cost actual_cost variance_cost",
+    "history": "id tag kind bucket cause failure planned_hours actual_hours variance_hours balance_hours planned_cost actual_cost variance_cost balance_cost",
     "signals": "id tag instrument metric units value status excursion_hours tier",
     "risk": "id tag kind failure status excursion_hours probability",
     "activities": "id activity tag area name trade critical hours people shift rotation start finish slip float_hours",
@@ -295,10 +295,12 @@ class Evidence:
                          cause=r["variance_cause"], failure=r["iso14224_failure_mode"], planned_hours=r["planned_hours"],
                          actual_hours=r["actual_hours"], variance_hours=r["actual_hours"] - r["planned_hours"],
                          planned_cost=r["planned_cost_usd"], actual_cost=r["actual_cost_usd"],
-                         variance_cost=r["actual_cost_usd"] - r["planned_cost_usd"])
+                         variance_cost=r["actual_cost_usd"] - r["planned_cost_usd"],
+                         balance_cost=r["planned_cost_usd"] - r["actual_cost_usd"],
+                         balance_hours=r["planned_hours"] - r["actual_hours"])
                     for r in self.erp["historical_actuals_2025"]]
             return _rows("Prior work", "PPC · TAR-5A-2025 actuals", rows, "id tag variance_hours cause", HISTORY_NOTE,
-                         "planned_hours actual_hours variance_hours planned_cost actual_cost variance_cost")
+                         "planned_hours actual_hours variance_hours balance_hours planned_cost actual_cost variance_cost balance_cost")
         if source == "signals":
             rows = [dict(id=r["stream_id"], tag=r["equipment_tag"], instrument=r["instrument_tag"], metric=r["metric_name"],
                          units=r["unit"], value=r["latest_value_as_of"], status=r["latest_iow_status_as_of"],

@@ -122,11 +122,15 @@ _INTERVAL = (r"(?:\d+(?:[./]\d+)?[¼½¾]?|[¼½¾]|\.\d+|AN?|HALF|QUARTERS?|COU
 _DURATION = (rf"{_INTERVAL}(?:[ -]{_INTERVAL}){{0,5}}[ -]?"
              r"(?:SECONDS?|SECS?|MINUTES?|MINS?|HOURS?|HRS?|H|SHIFTS?|DAYS?|WEEKS?|MONTHS?)\b")
 _RELATIVE = re.compile(
-    r"\b(?:NEXT|PAST|LAST) (?:MINUTES?|HOURS?|HRS?|DAYS?|WEEKS?|MONTHS?)\b"
+    r"\b(?:NEXT|PAST|LAST|COMING|PREVIOUS|THIS) (?:SECONDS?|MINUTES?|HOURS?|HRS?|DAYS?|WEEKS?|MONTHS?)\b"
+    r"|\b(?:FROM NOW|FROM TODAY|EOD|COB|CLOSE OF BUSINESS|END OF BUSINESS|"
+    r"(?:(?:TOP|BOTTOM|END|START|BEGINNING|REST|CLOSE) OF (?:THE |THIS )?|"
+    r"(?:WITHIN|BEFORE|AFTER|BY|DURING|IN|OVER|UNTIL) (?:THE|ANOTHER|ONE MORE)) ?"
+    r"(?:SECOND|MINUTE|HOUR|DAY|WEEK|MONTH))\b(?!\s*(?:#?\s*\d|(?:SHIFT|ROTATION)\b))"
     r"|\b(?:WITHIN|IN|NEXT|PAST|LAST|AFTER|BEFORE|OVER THE NEXT)"
     r"(?: (?:THE|ANOTHER|AROUND|APPROX(?:IMATELY)?\.?|ABOUT|ONLY|JUST|ROUGHLY|UNDER|OVER|EXACTLY|ALMOST|NEARLY)){0,3} "
     + _DURATION)
-_FROM_NOW = re.compile(rf"(?<![\w./]){_DURATION} (LATER|EARLIER|FROM NOW|HENCE|AGO|FROM TODAY|AHEAD)\b")
+_FROM_NOW = re.compile(rf"(?<![\w./]){_DURATION}(?: OR SO)? (LATER|EARLIER|HENCE|AGO|AHEAD)\b")
 _COMPACT_TIME = re.compile(
     r"(?<![\w$.,-])((?:[01]?\d|2[0-3])\.?[0-5]\d)(\s*(?:HOURS?|HRS?|H))?(?![\w-]|[,.]\d)")
 _TIME_PREFIX = re.compile(
@@ -365,7 +369,8 @@ def unnamed_hour_gap(text: str, *, delivery=False) -> bool:
 # Match an event or one of its issued IDs. A hyphenated date qualifier
 # such as pre-2025 does not name the 2025 actuals.
 PRIOR_EVENT = re.compile(
-    r"\b(?:(?<!-)2025|act-2025-\d+|tar-5a-2025|(?:last|prior|previous) (?:opening|event|outage|turnaround|overhaul))\b",
+    r"\b(?:(?<!-)2025|act-2025-\d+|tar-5a-2025|last time|"
+    r"(?:last|prior|previous|most recent) (?:opening|event|outage|turnaround|overhaul|cycle|shutdown|tar))\b",
     re.I)
 
 
@@ -399,6 +404,8 @@ def historical_budget(text: str, *, following=False) -> bool:
     if not _FUNDING.search(text):
         return False
     # A fresh trial or a named current work list is a new subject.
+    if re.search(r"\b(?:prior|previous|past|last|historical|earlier|former|old)\b", text, re.I):
+        return True
     return bool(PRIOR_EVENT.search(text) or following and not re.search(
         r"\b(?:what if|suppose|assume|2028|current|this year|new|today|wr-5a-|act-5a-|"
         r"work ?list|refill|scope (?:cut|comparison|option))\b", text, re.I))
@@ -414,7 +421,7 @@ def historical_elapsed_time(text: str, *, following=False) -> bool:
     # A turnaround can consume many labor hours during a single shift.
     return bool(re.search(r"\b(?:hours?|hrs?)\b", text, re.I)
                 and not re.search(r"\b(?:labor|labour|craft|person|worker)\b", text, re.I)
-                and re.search(r"\b(?:take|took|last|lasted|run|ran)\b(?! (?:opening|event|turnaround|outage|overhaul|time))", text, re.I))
+                and re.search(r"\b(?:take|took|last|lasted|run|ran)\b(?! (?:opening|event|turnaround|outage|overhaul|time|cycle|shutdown|tar))", text, re.I))
 
 
 def needs_progress(text: str) -> bool:
@@ -430,7 +437,10 @@ def needs_progress(text: str) -> bool:
                  r".*\b(?:until|till|before|to the end|to complete)\b", text, re.I):
         return True
     endpoint = r"\b(?:hand[ -]?back|restart|start[ -]?up|finish|completion)\b"
-    if re.search(r"\b(?:until|till|before|to|from|away)\b.*" + endpoint, text[duration.end():], re.I):
+    # "What happens to handback?" asks about a consequence. A duration
+    # in the premise of that question does not ask for time remaining.
+    tail = re.sub(r"\bwhat (?:would )?happens? to\b", "", text[duration.end():], flags=re.I)
+    if re.search(r"\b(?:until|till|before|to|from|away)\b.*" + endpoint, tail, re.I):
         return True
     if not re.search(r"\b(?:left|remain(?:s|ing)?|to go)\b", text, re.I):
         return False

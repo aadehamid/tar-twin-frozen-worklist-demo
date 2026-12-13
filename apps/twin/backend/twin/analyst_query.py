@@ -16,7 +16,7 @@ MAX_CONDITIONS = 7
 
 # A number can be ranked without being additive. Never total dates, rates, scores or percentages.
 ADDITIVE = frozenset({"hours", "cost", "gap", "headroom", "excess", "planned_hours", "actual_hours",
-                      "variance_hours", "planned_cost", "actual_cost", "variance_cost"})
+                      "variance_hours", "balance_hours", "planned_cost", "actual_cost", "variance_cost", "balance_cost"})
 
 
 class InvalidRead(ValueError):
@@ -52,6 +52,7 @@ class Read(BaseModel):
     # The second table may show evidence for the first. Preserve the
     # question's subject independently of the order the join executes.
     _supports_previous: bool = PrivateAttr(False)
+    _single_record: bool = PrivateAttr(False)
 
     def follow(self, prior: Read):
         self._within = prior._within
@@ -109,6 +110,8 @@ class Result:
 
 def number(value, *, money=False) -> str:
     n = Decimal(str(value))
+    if money and n < 0:
+        return "-" + number(-n, money=True)
     return ("$" if money else "") + (f"{n:,.0f}" if n == n.to_integral() else f"{n:,.2f}".rstrip("0"))
 
 
@@ -129,6 +132,9 @@ def show(value, key="") -> str:
 def name(key):
     return {"id": "Record", "tag": "Equipment", "cost": "Cost (USD)", "match": "Tag status",
             "proposed": "Pending proposal",
+            "balance_cost": "Planned minus actual cost", "balance_hours": "Planned minus actual hours",
+            "variance_cost": "Cost variance (actual minus planned)",
+            "variance_hours": "Hours variance (actual minus planned)",
             "hours": "Hours", "gap": "Gap (h)", "headroom": "Headroom (h)", "by": "Group"}.get(key, key.replace("_", " ").capitalize())
 
 
@@ -256,6 +262,8 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
                 context.append(result.tables[-1]["basis"])
     selected = _ranked_selection(data, selected, read._within[read._link_after:], context)
     selected = matching_rows(data, read.where, selected)
+    if read._single_record and len(selected) != 1:
+        raise InvalidRead
     for clause in read.where:
         key, op, value = condition(clause)
         if read.source == "permits" and key == "activity" and op == "=":
@@ -317,6 +325,12 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
             result.warn(f"Missing values for {name(read.measure).lower()}. The total is unavailable.")
             return []
         overall = show(total, read.measure)
+        if read.source == "history" and read.op == "sum" and read.measure.startswith(("variance_", "balance_")):
+            # Show the two inputs in subtraction order on the same selection.
+            unit = read.measure.partition("_")[2]
+            sides = ("actual", "planned") if read.measure.startswith("variance_") else ("planned", "actual")
+            amounts = [_stat(selected, read.model_copy(update={"measure": f"{side}_{unit}"})) for side in sides]
+            basis += " · " + " minus ".join(show(value, read.measure) for value in amounts)
         columns = [name(read.by) if read.by else "Population", caption]
         if read.by:
             groups = defaultdict(list)

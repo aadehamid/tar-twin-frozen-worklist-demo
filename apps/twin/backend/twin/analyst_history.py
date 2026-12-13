@@ -16,7 +16,8 @@ _TERMS = frozenset("""
     spend spending spent overspent overspend overspending overrun overruns overage
     extra additional difference gap variance exceed exceeded hours hour hrs labor
     labour effort person use used need needed record recorded budget budgeted
-    take took long duration last elapsed save saved lose lost time
+    take took long duration last elapsed save saved lose lost time its
+    largest smallest highest lowest least most minimum maximum min max average mean avg
 """.split())
 _HOURS = re.compile(r"\b(?:hours?|hrs?|labou?r|effort)\b")
 _COST = re.compile(r"\b(?:costs?|dollars?|money|oversp(?:end(?:ing)?|ent))\b")
@@ -46,12 +47,19 @@ def refers_to_history(text: str, previous: Read | None) -> bool:
     """Resolve the earlier population before choosing a topical tool."""
     if not previous or previous.source != "history":
         return False
-    pointer = re.search(r"\b(?:those|them|their|they|these|of that|that (?:job|task|activity)|it|its)\b", text, re.I)
+    if continues(text, previous):
+        return True
+    pointer = re.search(r"\b(?:those|them|their|they|these|of that|that (?:job|task|activity)|that(?= (?:in 2025|cost|take))|it|its)\b", text, re.I)
     if not pointer:
         return False
     # "If ACT-5A-100 starts late, does it ..." and "which tasks use
     # E-5101B and what permits do they ..." supply their own subject.
     before = text[:pointer.start()]
+    # A conditional with its own subject introduces a trial. The scenario
+    # reader resolves the subject against issued names and verifies the premise.
+    if re.search(r"\b(?:if|suppose|assum(?:e|ing))\b.+\b(?:start\w*|slip\w*|delay\w*|arriv\w*)\b",
+                 before, re.I):
+        return False
     if re.search(r"\b(?:act-5a-\d+|wr-5a-\d+|2028|current)\b", before, re.I):
         return False
     return not re.search(
@@ -103,6 +111,28 @@ def asks_for_amount(text: str) -> bool:
     return bool(_COST.search(text) or _SPEND.search(text) or _HOURS.search(text))
 
 
+def asks_labor_cost(text: str) -> bool:
+    """Actuals include whole-job cost and labor hours. Labor charges are unavailable."""
+    text = text.lower()
+    if not re.search(r"\b(?:labou?r|effort|craft|personnel|staffing|manpower|wages?|payroll)\b", text):
+        return False
+    return bool(_COST.search(text) or _SPEND.search(text) and (
+        not re.search(r"\b(?:hours?|hrs?)\b", text) or re.search(r"\bhow much\b", text)))
+
+
+def extreme(text: str, rank: bool) -> str:
+    """A named ranking selects records. A scalar extreme summarizes the selection."""
+    low = re.search(r"\b(?:min(?:imum)?|lowest|smallest|least)\b", text)
+    high = re.search(r"\b(?:max(?:imum)?|highest|largest|biggest|most)\b", text)
+    if not low and not high:
+        return ""
+    if low and high or re.search(r"\b(?:average|avg|mean)\b", text):
+        raise InvalidRead
+    if rank or re.search(r"\b(?:which|list|rank)\b", text):
+        return ""
+    return "min" if low else "max"
+
+
 def quantities(text: str, prior: Plan | None) -> tuple[str, list[str]]:
     """Return selection wording and the issued columns to compare, keeping units separate."""
     if re.search(r"\b(?:2028|current|wr-5a-|act-5a-|requests?|tickets?|notifications?|work ?list|"
@@ -114,7 +144,7 @@ def quantities(text: str, prior: Plan | None) -> tuple[str, list[str]]:
     hours = _HOURS.search(text)
     money = _COST.search(text)
     spending = _SPEND.search(text)
-    if hours and money:
+    if hours and money or asks_labor_cost(text):
         raise InvalidRead
     # "Hours spent" is labor. A bare "how many did we spend?" needs its antecedent.
     unit = "hours" if hours else "cost" if money else prior_unit
@@ -127,9 +157,22 @@ def quantities(text: str, prior: Plan | None) -> tuple[str, list[str]]:
     if prior and re.fullmatch(r"(?:and )?(?:(?:what|how) about )?(?:costs?|hours?)(?: instead)?[.?!]?", text):
         # When just the unit changes, preserve all sides of a comparison.
         bases = [r.measure.partition("_")[0] for r in prior.reads]
-        if (len(set(bases)) == len(bases) and all(b in {"planned", "actual", "variance"} for b in bases)
+        if (len(set(bases)) == len(bases) and all(b in {"planned", "actual", "variance", "balance"} for b in bases)
                 and all(r.source == "history" and r.where == previous.where for r in prior.reads)):
             return text, [f"{b}_{unit}" for b in bases]
+    # Subtraction is directional. Both operands must specify a basis.
+    # Preserve the shared unit and use a single signed statistic.
+    if minus := re.search(r"\b(?:minus|less(?! than))\b", text):
+        if not unit or not planned or not actual or delta or len(re.findall(
+                r"\b(?:minus|less)\b", text)) != 1:
+            raise InvalidRead
+        if planned.start() < minus.start() < actual.start():
+            basis = "balance"
+        elif actual.start() < minus.start() < planned.start():
+            basis = "variance"
+        else:
+            raise InvalidRead
+        return text[:minus.start()] + "difference" + text[minus.end():], [f"{basis}_{unit}"]
     if not unit:
         if any((planned, actual, comparison, delta)) or "how much" in text:
             raise InvalidRead
@@ -144,7 +187,7 @@ def quantities(text: str, prior: Plan | None) -> tuple[str, list[str]]:
         bases = ["planned", "actual"]
         if comparison:
             bases.insert(0, "variance")
-        elif delta or re.search(r"\b(?:minus|less)\b", text):
+        elif delta:
             bases.append("variance")
         return _COMPARE.sub("variance", text), [f"{b}_{unit}" for b in bases]
     if planned and actual:
@@ -174,5 +217,7 @@ def totals(text: str, prior: Read | None) -> bool:
     return bool(
         re.search(r"\b(?:how many|number of) (?:(?:total|actual|planned|estimated|labor|labour|craft|variance|extra|more) )*hours?\b"
                   r"|^what (?:was|were|is|are|did)\b|^how (?:much|far)\b|^did we\b", text)
-        or (prior and continues(text, prior) and (prior.op == "sum" or prior._explicit_rank))
+        or (prior and refers_to_history(text, prior)
+            and (prior.op == "sum" or prior._explicit_rank)
+            and not re.search(r"\b(?:which|list|show|how many (?:of|jobs|tasks|activities|rows)|count)\b", text))
     )

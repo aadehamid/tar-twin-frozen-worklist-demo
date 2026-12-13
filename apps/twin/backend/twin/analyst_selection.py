@@ -138,9 +138,12 @@ def finish_comparison(text):
     # Resolve an activity description before assigning the date. In
     # "tasks with late finishes are on shift N", the tasks are on shift.
     # In "have late finishes that are on shift N", it is the finishes.
-    modifier = rf"\b(?:with (?:a )?|(?:that|which) (?:(?:have|has) (?:a )?)?){late}"
+    # A finite verb directly after the description starts the activity
+    # predicate. A relative clause ("finishes that are ...") stays attached
+    # to the finish. A separating comma does not change the subject.
     predicate = rf"(?:is|are|works?|working|{start}|{finish})"
-    text = re.sub(rf"{modifier}(?= {predicate}\b)", "slipped", text)
+    text = re.sub(rf"\b(?:recorded|shown|expected) (?={late})", "", text)
+    text = re.sub(rf"{late}(?=,? +{predicate}\b)", "slipped", text)
     if re.search(rf"\b(?:{start} {outcome}|late[ -]{start})\b", text):
         raise InvalidRead
     point = _shift_anchor(text)

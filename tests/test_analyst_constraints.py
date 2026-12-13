@@ -1869,3 +1869,111 @@ def test_a_late_finish_can_qualify_the_activity_instead_of_the_date(site, scope,
 def test_single_date_cannot_select_between_two_actions(site):
     for phrase in ("finish late or end on", "with late finishes start or finish on", "work or finish on"):
         withheld(ask(site, f"Which tasks {phrase} shift 26?"))
+
+
+def test_relative_windows_and_previous_funding_stay_local_on_both_routes(online):
+    client, calls, _ = online
+    for turn in (None, ""):
+        for when in ("within the hour", "an hour or so from now", "by the end of this day",
+                     "in the coming hour", "half an hour or so later", "within this week",
+                     "by end of day", "by close of business", "at the top of the hour", "in another hour"):
+            withheld(ask(client, f"What could block this work pack {when}?", **PACK, turn=turn, use_live_ai=True))
+        for when in ("last time", "last cycle", "in the previous cycle", "on the last shutdown"):
+            withheld(ask(client, f"How much did we go over budget {when}?", **PACK, turn=turn, use_live_ai=True))
+    assert not calls
+
+
+def test_job_pronouns_reuse_one_issued_record_even_with_a_year(site):
+    prior = ask(site, "What did ACT-2025-04 take?")
+    for question, amount in (("What did that job cost?", "$196,000"), ("What did it cost in 2025?", "$196,000"),
+                             ("How about its estimated cost?", "$88,000"), ("What were its actual hours?", "590"),
+                             ("What did it cost?", "$196,000"), ("What did that activity cost?", "$196,000")):
+        result = ask(site, question, turn=prior["turn"])
+        assert records(result) == {"ACT-2025-04"} and amount in said(result), question
+    fresh = ask(site, "What was the actual cost in 2025?", turn=prior["turn"])
+    assert len(records(fresh)) == 20 and "$2,346,700" in said(fresh)
+    many = ask(site, "Show the top 3 2025 overruns by cost")
+    withheld(ask(site, "What did that job cost?", turn=many["turn"]))
+
+
+def test_extremes_use_the_whole_selected_population_but_never_its_sum(site):
+    prior = ask(site, "Show the top 3 2025 overruns by cost")
+    subset = {r[0] for r in prior["tables"][0]["rows"]}
+    for adjective, statistic, full, part in (("lowest", "Minimum", "$33,100", "$196,000"),
+                                            ("minimum", "Minimum", "$33,100", "$196,000"),
+                                            ("highest", "Maximum", "$412,000", "$412,000"),
+                                            ("maximum", "Maximum", "$412,000", "$412,000"),
+                                            ("average", "Average", "$117,335", "$292,000")):
+        query = f"What was the {adjective} actual cost"
+        event = ask(site, query + " in 2025?")
+        assert len(records(event)) == 20 and statistic in said(event) and full in said(event), adjective
+        for suffix in (" for those jobs?", "?"):
+            group = ask(site, query + suffix, turn=prior["turn"])
+            assert records(group) == subset and statistic in said(group) and part in said(group), adjective
+    rank = ask(site, "Show the lowest 2 actual costs in 2025")
+    assert [r[0] for r in rank["tables"][0]["rows"]] == ["ACT-2025-17", "ACT-2025-16"]
+    withheld(ask(site, "What were the lowest and highest actual costs in 2025?"))
+
+
+def test_signed_history_respects_operand_order_units_and_rank(site):
+    prior = ask(site, "Show the top 3 2025 overruns by cost")
+    for unit, amount in (("cost", "$524,200"), ("hours", "1,454")):
+        for left, right, sign in (("planned", "actual", "-"), ("actual", "planned", "")):
+            result = ask(site, f"What was {left} {unit} minus {right} {unit} in 2025?")
+            assert len(result["tables"]) == 1 and len(records(result)) == 20
+            assert sign + amount in said(result) and (("-" + amount) in said(result)) == bool(sign)
+    result = ask(site, "What was planned cost minus actual cost for those jobs?", turn=prior["turn"])
+    assert len(records(result)) == 3 and "-$293,000" in said(result)
+    inverse = ask(site, "What was actual cost minus planned cost for those jobs?", turn=result["turn"])
+    assert records(inverse) == records(result) and "$293,000" in said(inverse) and "-$" not in said(inverse)
+    withheld(ask(site, "What was planned cost minus actual hours in 2025?"))
+
+
+def test_spending_on_labor_is_not_hours_and_hours_spent_are_not_money(online):
+    client, calls, _ = online
+    for question in ("How much did we spend on labor in 2025?", "How much was spent on labour in 2025?",
+                     "What was our 2025 labor spending?", "How much did we spend on effort last time?",
+                     "How much did we spend on labor hours in 2025?"):
+        for turn in (None, ""):
+            withheld(ask(client, question, use_live_ai=True, turn=turn))
+    assert not calls
+    for text in ("How many labor hours did we spend in 2025?", "What were the actual hours spent in 2025?"):
+        assert "8,079" in said(ask(client, text))
+
+
+def test_modified_finish_description_leaves_work_on_the_requested_shift(site):
+    for scope in ("activities", "critical path activities"):
+        expected = ask(site, f"Which {scope} work on shift 26 and finish late?")
+        assert len(records(expected)) == (4 if scope == "activities" else 1)
+        for attribute in (" with scheduled late finishes", ", with late finishes,", " with a recorded late finish",
+                          " that have scheduled late finishes", ", which finish late,"):
+            result = ask(site, f"Which {scope}{attribute} are on shift 26?")
+            assert result["tables"] == expected["tables"], attribute
+        finish = ask(site, f"Which {scope} have late finishes that are on shift 26?")
+        assert "No matching" in said(finish)
+
+
+def test_issued_activity_title_can_introduce_its_own_pronoun_after_history(site):
+    earlier = ask(site, "Show the top 3 2025 overruns by cost")
+    for q in ("If the catalyst dump starts two shifts late, what does it change?",
+              "If catalyst dump starts 2 shifts late, does it move handback?",
+              "If the catalyst dump starts two shifts late, what happens to handback?"):
+        fresh = ask(site, q)
+        assert "ACT-5A-100" in said(fresh) and "58" in said(fresh)
+        result = ask(site, q, turn=earlier["turn"])
+        assert result["facts"] == fresh["facts"] and result["tables"] == fresh["tables"]
+    withheld(ask(site, "If it starts two shifts late, what does it change?", turn=earlier["turn"]))
+
+
+def test_incomplete_staffing_changes_remain_corrections_across_modifiers(online):
+    client, calls, _ = online
+    refused = ask(client, "What if we lose a crew tonight?")
+    for text in ("I meant two scaffold crews for both rotations", "Change it to two crews from scaffolding",
+                 "Two scaffolding crews on both rotations please", "Actually I meant the two scaffold crews on site",
+                 "Two crews from the scaffolding trade", "Make it two scaffold crews for the whole event"):
+        response = ask(client, text, turn=refused["turn"], use_live_ai=True)
+        withheld(response)
+        assert "trial" in response["limit"]
+    assert not calls
+    fresh = "Show the shared scaffolding setups"
+    assert ask(client, fresh, turn=refused["turn"])["facts"] == ask(client, fresh)["facts"]

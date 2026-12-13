@@ -32,6 +32,13 @@ def _activity(text, prior):
     return next(iter(ids), prior.get("activity") if follow else None)
 
 
+def delay_premise(text):
+    """Name the affected activity from the cause, separately from its consequences."""
+    premise = re.split(r"\b(?:if|suppose|assume|assuming)\b", text, maxsplit=1)[-1]
+    premise = re.split(r",?\s+(?:what|which|would|will|how|does|can)\b", premise, maxsplit=1)[0]
+    return premise.strip(" ,.!?")
+
+
 def delayed_task(schedule, text, prior, tag):
     """Require the named work to identify one issued activity before moving dates."""
     key = _activity(text, prior)
@@ -45,7 +52,7 @@ def delayed_task(schedule, text, prior, tag):
         return set(re.findall(r"[a-z]{3,}", s.lower())) - {
             "unit", "area", "critical", "path", "night", "shift", "the", "and", "via", "for",
         }
-    terms = words(text) & set().union(*(words(row["name"]) for row in schedule["activities"]))
+    terms = words(delay_premise(text)) & set().union(*(words(row["name"]) for row in schedule["activities"]))
     if terms:
         rows = [row for row in rows if terms <= words(row["name"])]
     if len(rows) == 1 and (terms or tag):

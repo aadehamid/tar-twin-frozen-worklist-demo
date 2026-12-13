@@ -264,7 +264,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     incomplete = last.missing_trial(q.question)
     previous = last.plan.subject if last.plan else None
     prior_source = previous.source if previous else None
-    historical = history.continues(q.question, previous) or history.refers_to_history(q.question, previous)
+    historical = history.refers_to_history(q.question, previous)
     if q.expected_snapshot and q.expected_snapshot != e.comparison.get("snapshot"):
         raise HTTPException(409, "The work list changed. Refresh the preview before asking again.")
     tags = {row["tag"] for row in e.equipment}
@@ -317,6 +317,8 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         out.follow = ["What was the difference between planned and actual cost in 2025?"]
     elif simple.historical_approval(q.question, following=prior_source == "history"):
         out.warn("The 2025 job records give estimates and actuals. They cannot establish which amounts were approved.")
+    elif (historical or simple.PRIOR_EVENT.search(q.question)) and history.asks_labor_cost(q.question):
+        out.warn("The 2025 records give labor hours and whole-job cost. There is no separate charge for labor.")
     elif history.unclear_event(q.question, previous):
         out.warn("Which event do you mean? Choose the 2025 job records or the 2028 work list.")
         out.follow = ["What was the planned cost in 2025?", "What is the total estimated cost of all jobs?"]

@@ -376,9 +376,7 @@ def _start_premise(text, task, previous):
         return True
     # Bind the amount to the stated cause. A question about startup, signoff
     # or another consequence cannot supply the start date of the activity.
-    premise = re.split(r"\b(?:if|suppose|assume|assuming)\b", text, maxsplit=1)[-1]
-    premise = re.split(r",?\s+(?:what|which|would|will|how|does)\b", premise, maxsplit=1)[0]
-    premise = premise.strip(" ,.!?")
+    premise = network.delay_premise(text)
     key = task["activity_id"].lower()
     if key not in premise:
         # delayed_task already resolved exactly one activity from the issued
@@ -389,7 +387,7 @@ def _start_premise(text, task, previous):
             words = match[0].split()
             return key if set(words) <= names else match[0]
 
-        premise = re.sub(r"(?<=the )[\w-]+(?: [\w-]+)*?(?= (?:is|starts?|slips?|by)\b)", resolve_name, premise)
+        premise = re.sub(r"(?:^|(?<=the ))(?!the )[\w-]+(?: [\w-]+)*?(?= (?:is|starts?|slips?|by)\b)", resolve_name, premise)
     subject = rf"(?:(?:the |that |same )?(?:(?:activity|task) )?{key}|it|that (?:activity|task|job))"
     target = rf"(?:{subject}|(?:the )?start of {subject}|{subject}(?:['’]s)? start|its start)"
     amount = r"\d+ (?:days?|hours?|shifts?)"
