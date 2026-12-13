@@ -174,8 +174,16 @@ def test_predecessor_and_successor_questions_follow_only_the_requested_direction
 
 
 def test_each_request_evaluates_one_population_and_one_intervention(site):
+    # A total over exactly the requested leaders is now supported.
+    # No other qualifying records can contribute to the amount.
+    first = ask(site, "What is the total cost of the top 3 jobs by hours?")
+    jobs = site.app.state.sync_engine.list_scope_items("EX-DEMO")
+    leaders = sorted(jobs, key=lambda row: (-row["estimate_hours"], row["request_id"]))[:3]
+    assert first["tables"][0]["records"] == [r["request_id"] for r in leaders]
+    assert sum(r["estimate_cost_usd"] for r in leaders) == 1_202_540
+    assert "$1,202,540" in first["facts"][0]["text"]
     for question in ("How many of the 10 most expensive work requests are mandatory?",
-                     "What is the total cost of the top 3 jobs by hours?",
+                     "What is the average cost of the top 3 jobs by hours?",
                      "Rank the top 35 jobs by cost", "List the top 0 jobs by cost",
                      "Show the next two shifts", "Which activities need excavation permits?",
                      "List shift reviews that have been waived",

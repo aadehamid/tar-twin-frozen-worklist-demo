@@ -25,7 +25,7 @@ from twin.planning_evidence import pack_brief, scope_brief
 from twin.planning_materials import ORDERS, order_reference
 from twin.planning_subject import (
     CURRENT_RECORD, INSTRUMENT, SELECTED_REQUEST, SELECTED_TAG, asset_mismatch, outside_unit, observation_limit, request_lookup,
-    roster_subject,
+    labor_price_limit, roster_subject,
 )
 from twin.synthetic_input import require_synthetic_input
 
@@ -402,6 +402,8 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         out.warn("The 2025 job records give estimates and actuals. They cannot establish which amounts were approved.")
     elif (historical or simple.PRIOR_EVENT.search(q.question)) and history.asks_labor_cost(q.question):
         out.warn("The 2025 records give labor hours and whole-job cost. There is no separate charge for labor.")
+    elif message := labor_price_limit(q.question):
+        out.warn(message)
     elif CURRENT_RECORD.search(q.question) and equipment_charge(q.question):
         out.warn("The 2028 estimates cover work requests. The plan has no separate equipment charge.")
     elif (historical or simple.PRIOR_EVENT.search(q.question) or prior_source == "history") and equipment_charge(q.question):

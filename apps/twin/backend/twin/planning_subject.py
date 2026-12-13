@@ -37,6 +37,18 @@ _OBSERVATION_LIMIT = ("PPC gives cumulative hours per signal and its latest stat
                       "It cannot count separate excursions, time one event or assign hours to a severity.")
 
 
+def labor_price_limit(text: str) -> str:
+    """Whole-job prices cannot be allocated to labor without a separate estimate."""
+    # In “cost of the jobs with the most labor hours” the word labor
+    # specifies a measure of effort. It does not qualify the price.
+    request = re.sub(r"\b(?:labou?r|craft|personnel|manpower)[ -](?:hours?|hrs?|effort)\b", "hours", text.lower())
+    if (re.search(r"\b(?:labou?r|craft|personnel|manpower|wages?|payroll)\b", request)
+            and re.search(r"\b(?:costs?|prices?|dollars?|spend|spent|charges?)\b", request)):
+        return ("This view gives labor hours and direct estimates without a separate labor charge. "
+                "Ask for direct cost or labor hours by area.")
+    return ""
+
+
 def event_subject(text: str) -> bool:
     return bool(_EVENT.search(text) and not re.search(r"\b(?:signals?|instruments?|hours?|hrs?)\b", text, re.I))
 

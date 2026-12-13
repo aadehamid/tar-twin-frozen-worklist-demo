@@ -322,6 +322,25 @@ def _ranked_selection(data, selected, steps, context):
     return selected
 
 
+def _rank_summary(read, selected):
+    """Report the selected value and how we chose the rows. The table gives the detail."""
+    n = len(selected)
+    single, plural = ("job", "jobs") if read.source == "work" else ("activity", "activities")
+    item = single if n == 1 else f"{n} {plural}"
+    labels = {"hours": "hours", "cost": "estimated direct cost", "score": "RIPT score", "float_hours": "float"}
+    high = read.order == "desc"
+    direction = ("most" if high else "fewest") if read.sort_field == "hours" else ("highest" if high else "lowest")
+    scope = f"the {item} with the {direction} {labels[read.sort_field]}"
+    if read.measure in ADDITIVE:
+        total = _stat(selected, read.model_copy(update={"op": "sum"}))
+        if total is None:
+            raise InvalidRead
+        unit = "in estimated direct costs" if read.measure == "cost" else "estimated hours"
+        return f"{show(total, read.measure)} {unit} for {scope}."
+    # Float and risk scores cannot be summed.
+    return f"{'RIPT scores' if read.measure == 'score' else 'Float in hours'} for {scope}."
+
+
 def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = None) -> list[dict]:
     """Select first, calculate over the entire selection, then limit only the display."""
     if not data.rows:
@@ -380,12 +399,12 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
     reverse = read.order == "desc"
     if read.op == "list" and read.sort_field:
         selected = _ordered(selected, read.sort_field, reverse)
+        if (read._explicit_rank and len(selected) > read.limit
+                and selected[read.limit - 1][read.sort_field] == selected[read.limit][read.sort_field]):
+            context.append("Ties at the cutoff are ordered by record ID")
         if read._rank_by:
             # The requested value describes the ranked rows only. Use
             # those same rows for the subtotal, citations and any join.
-            if (len(selected) > read.limit
-                    and selected[read.limit - 1][read.sort_field] == selected[read.limit][read.sort_field]):
-                context.append("Ties at the cutoff are ordered by record ID")
             selected = selected[:read.limit]
     count = len(selected)
     if read.source == "signals" and (read.by == "status" or any(
@@ -450,14 +469,6 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
             noun = "scheduled activity"
         if count == 1 and read.source == "work" and not read.link:
             noun = "active request"
-        if read._rank_by:
-            direction = "highest" if reverse else "lowest"
-            first = f"{direction.capitalize()} {name(read.sort_field).lower()} · {first}"
-            if read.measure in ADDITIVE:
-                total = _stat(selected, read.model_copy(update={"op": "sum"}))
-                if total is None:
-                    raise InvalidRead
-                first = f"Total {name(read.measure).lower()} {show(total, read.measure)}. {first}"
         if job_detail:
             unit = " h" if read.measure == "hours" else ""
             labels = [f"{job} · {amount}{unit} · {area} · {tag}" for job, amount, area, tag in rows[:3]]
@@ -465,6 +476,12 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
                 labels.append(f"{count - len(labels)} more")
             first = ". ".join(labels)
         answer = f"{count:,} {noun} matched. {first}."
+        if read._rank_by:
+            answer = _rank_summary(read, selected)
+        elif read._explicit_rank and read.measure and read.source in {"work", "activities"}:
+            order = "highest" if reverse else "lowest"
+            measure = "direct cost" if read.measure == "cost" else name(read.measure).lower()
+            answer = f"Showing {len(rows)} of {count} {noun} with the {order} {measure}. {first}."
     else:
         metric = {"sum": "Total", "avg": "Average", "max": "Maximum", "min": "Minimum", "count": "Count"}[read.op]
         caption = f"{metric} {name(read.measure).lower()}" if read.measure else metric
@@ -508,8 +525,12 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
         affected = sum(row["excursion_hours"] > 0 for row in selected)
         population = "signal" if count == 1 else "signals"
         if read._events_requested:
-            answer = "PPC cannot count separate excursions. " + answer
-        answer += f" {affected} of {count} {population} recorded time outside the operating limits."
+            answer = "PPC cannot count separate excursions."
+        if read._events_requested and count == 1:
+            answer += (" The signal recorded time outside the operating limits." if affected
+                       else " The signal recorded no time outside the operating limits.")
+        else:
+            answer += f" {affected} of {count} {population} recorded time outside the operating limits."
     if context:
         answer += " " + " · ".join(context) + "."
     result.fact(answer, data.source)

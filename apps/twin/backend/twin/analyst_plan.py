@@ -14,9 +14,10 @@ from twin.planning_answers import PRIOR_EVENT, opening_lesson
 from twin.planning_materials import BUNDLE_ITEM, ORDERS, has_order_condition, order_filters, selected_material
 from twin.planning_subject import (
     ACTIVITY_SUBJECT, INSTRUMENT, PAST_JOB, SELECTED_REQUEST, SELECTED_TAG, activity_argument, prior_price, scope_cost_case,
-    event_subject, excursion_presence, repeats_signal_count, scope_cut_case, scope_repair_case, targeted_repairs, unknown_margin, unresolved_asset, work_added,
+    event_subject, excursion_presence, repeats_signal_count, scope_cut_case, scope_repair_case, targeted_repairs,
+    unknown_margin, unresolved_asset, work_added,
 )
-from twin.planning_quantities import DELAY_VERB, OPERATORS, bounds
+from twin.planning_quantities import DELAY_VERB, OPERATORS, SHIFT_POINT, bounds
 from twin.unit5a_cpm import rotation
 from twin.analyst_selection import (
     MISSING_STATUS, excluded_rotation, finish_comparison, intake_filters, planned_activity, require_resolved, schedule_rotation,
@@ -231,6 +232,7 @@ def _special(text, last):
         return "unsupported"
     if "critical path" in text and (
             re.search(r"\b(?:late|behind|slipped|slipping)\b", finish_comparison(text))
+            or last.plan and last.plan.subject.source == "activities" and _follow_up(text)[0]
             or _ACTIVITY.search(text) and (_RANK.search(text) or _EXTREME.search(text)) and _VALUE.search(text)):
         return None
     # A dependency needs a scheduled task. Scope requests can depend on
@@ -304,7 +306,8 @@ _TABLES = {
 }
 
 
-_RANK = re.compile(r"\b(?:top|bottom|first|largest|biggest|highest|lowest) (\d+)\b|\b(\d+) (?:biggest|largest|highest|lowest|most)\b")
+_RANK = re.compile(r"\b(?:top|bottom|first|largest|biggest|highest|lowest) (\d+)\b|"
+                   r"\b(\d+) (?:biggest|largest|smallest|highest|lowest|most|fewest|least)\b")
 
 
 _DIMENSIONS = {
@@ -345,6 +348,24 @@ _RECORD_NOUN = {
     "activities": r"activit(?:y|ies)|tasks?",
     "loading": r"shifts?",
 }
+
+
+_NAMED_SIZE = re.compile(
+    rf"\b(?:which|what|show|list|rank|the|give me|find|of|for) (?P<size>\d+) "
+    rf"(?=(?:(?:mandatory|optional|critical|noncritical|scheduled|active) )*"
+    rf"(?:{_RECORD_NOUN['work']}|{_RECORD_NOUN['activities']}|areas?|zones?)\b)")
+
+
+def _numbered_rank(text):
+    """Read “the five jobs with the most hours” as a bounded rank, once per clause."""
+    match = _NAMED_SIZE.search(text)
+    if not match:
+        return text
+    if (_RANK.search(text) or _NAMED_SIZE.search(text, match.end())
+            or not (_EXTREME.search(text) or re.search(r"\bby " + _SORT_FIELD.pattern, text))):
+        raise InvalidRead
+    start = match.start("size")
+    return text[:start] + "top " + text[start:]
 
 
 def _group_question(text):
@@ -518,12 +539,16 @@ def _target(text, source):
             return base
         # In "the cost of the top three jobs by hours", hours choose the
         # jobs and cost is read from them. Without a sort key, ask again.
-        if re.search(r"\b(?:total|sum|count|number of|average|mean|avg)\b", words):
+        if re.search(r"\b(?:count|number of|average|mean|avg)\b", words):
             raise InvalidRead
         labels = {v.lastgroup for v in values if re.search(
             r"\bby (?:(?:direct|estimated|planned|labor|total) )*$", words[:v.start()])}
         if not labels and record:
             labels = {v.lastgroup for v in values if rank.end() <= v.start() < record.start()}
+            if not labels and extremes:
+                # “Cost of the three jobs with the most hours.” The
+                # requested attribute precedes the ranked noun phrase.
+                labels = {v.lastgroup for v in values if v.start() > record.end()}
         if len(labels) != 1:
             raise InvalidRead
         key = labels.pop()
@@ -602,6 +627,11 @@ def _aggregation(text, source, prev, by, *, target=None, history_field=None):
     if not 1 <= limit <= 30 or (rank and _RANK.search(text, rank.end())):
         raise InvalidRead
     order = "asc" if re.search(r"(?<!at )\b(lowest|smallest|fewest|least|bottom|shortest|minimum|earliest)\b", text) else "desc"
+    if by and rank and source in _RECORD and not _DIMENSION.match(text, rank.end() + 1):
+        # The number in "top three jobs by hours for each area" applies
+        # to records in each group, not to the number of groups to show.
+        if re.search(rf"\b(?:{_RECORD_NOUN[source]})\b", text[rank.end():]):
+            raise InvalidRead
     if target.rank_on:
         if by:
             raise InvalidRead
@@ -757,6 +787,12 @@ def _thresholds(text, fields, source):
         symbol = {"≥": ">=", "≤": "<="}.get(symbol, symbol)
         clauses.append(f"{key}{symbol or OPERATORS[phrase]}{n.replace(',', '')}")
         remainder = remainder[:match.start()] + " " * (amount.end() - match.start()) + remainder[amount.end():]
+    if source == "activities":
+        # "Shift 26 activities" identifies a point in the schedule.
+        # It neither limits the result to 26 nor supplies an unused size.
+        rest = _RANK.sub(" ", SHIFT_POINT.sub(" ", remainder))
+        if re.search(rf"(?<![-\w])\d+ (?:of (?:those|these)|{_RECORD_NOUN['activities']})\b", rest):
+            raise InvalidRead
     if source in {"work", "labor", "trades"}:
         # Consume every number. Unrecognized amounts must not disappear just
         # because the question lacks a comparator, e.g. "cost EUR100".
@@ -1165,6 +1201,13 @@ def _table_read(q, text, source, tag, last, *, link=""):
         # Resolve trade and scenario wording first. Only these registers
         # use a labor unit, and it is the same unit in filters and outputs.
         text = re.sub(r"\bhrs?\b", "hours", history.standard_units(text))
+    if source in _RECORD and last.plan and last.plan.subject.source == source and _EXTREME.search(text):
+        member = re.match(r"^(?:which|what) of (?:those|these|them) (?=(?:has|have|needs?|costs?|requires?)\b)", text)
+        if member:
+            if last.plan.subject.by:
+                raise InvalidRead  # Name the groups or the records to rank.
+            noun = "jobs" if source == "work" else "activities"
+            text = "which of those " + noun + " " + text[member.end():]
     target = _target(text, source)
     filters, prev, by = _selection(q, text, source, tag, last, row=bool(target.rank_on))
     if (source == "risk" and not by and not _RANK.search(text) and not tag
@@ -1418,7 +1461,7 @@ def propose_local(q, last: Context, tag: str | None):
         text = "what are the total shortfall hours for trades over capacity?"
     commands = r"count|sum|list|rank|show|how many|how much|group"
     if len(_EXTREME.findall(text)) > 1:
-        commands += r"|(?:which|what) (?:(?:work )?requests?|jobs?|tasks?|activit(?:y|ies))"
+        commands += r"|(?:which|what) (?:(?:the )?\d+ )?(?:(?:work )?requests?|jobs?|tasks?|activit(?:y|ies))"
     parts = re.split(rf",?\s+(?:and|then)\s+(?=(?:{commands})\b)", text)
     if len(parts) > 1:
         # Two counts are independent. A single count with both conditions is their intersection.
@@ -1467,6 +1510,8 @@ def propose_local(q, last: Context, tag: str | None):
         return regrouped
     if prior := _prior_event(q, text, last, tag):
         return prior
+    # In "which 2025 job", 2025 names the issued history, not a limit.
+    text = _numbered_rank(text)
     # The map's capacity question refers to event trade budgets. This
     # evidence cannot identify an overloaded crew, rotation or area.
     if re.search(r"\bcrews? (?:are over|is over|exceeds?) (?:the )?capacity\b", text):
@@ -1529,6 +1574,16 @@ def propose_local(q, last: Context, tag: str | None):
         # A direct relation to a permit or an order needs its own issue.
         # Two event-wide totals do not answer a question about related jobs.
         raise InvalidRead
+    # The shared charge belongs to each setup once. Only a separate
+    # request for the jobs using it can return those jobs' direct costs.
+    if (re.search(r"\b(?:scaffolds?|scaffolding)\b", text)
+            and re.search(r"\b(?:costs?|prices?|dollars?|spend|how much)\b", text)
+            and not re.search(r"\b(?:use|uses|using|need|needs|require|requires|with) (?:a |the )?(?:shared )?"
+                              r"scaffold(?:s|ing)?\b(?! costs?\b)", text)):
+        if (set(sources) - {"setups"} or follow and previous.source != "setups"
+                or re.search(r"\b(?:mandatory|optional|labor|labour|materials?|direct|each job|per job)\b", text)):
+            raise InvalidRead
+        sources = ["setups"]
     scaffold = re.search(r"\bscaffolds?(?:ing)?\b", text) and re.search(
         r"\b(jobs?|requests?|tickets?|shared|setups?|groups?)\b", text)
     if (follow and previous.source == "setups" and sources == ["work"]
@@ -1572,7 +1627,7 @@ def propose_local(q, last: Context, tag: str | None):
     if (not sources and re.search(r"\b(?:areas?|zones?)\b", text) and re.search(r"\b(?:costs?|dollars?|prices?)\b", text)
             and (_RANK.search(text) or _EXTREME.search(text) or _GROUP_END.search(text))):
         sources = ["work"]
-    if not sources and re.search(r"\b(?:areas?|trades?|crafts?|mandatory|optional|direct)\b", text) and "hours" in text:
+    if not sources and re.search(r"\b(?:areas?|zones?|trades?|crafts?|mandatory|optional|direct)\b", text) and "hours" in text:
         event_total = re.search(r"\b(?:trade|craft)s?\b", text) and not re.search(r"\b(?:mandatory|optional|direct|area)\b", text)
         sources = ["trades" if event_total else "work"]
     if not sources:

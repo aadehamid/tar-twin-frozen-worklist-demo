@@ -34,7 +34,14 @@ def test_rank_and_display_are_distinct_on_every_turn(question, site, prompt, key
         assert fields["Hours"] == f"{job['estimate_hours']:,}"
         assert fields["Cost (USD)"] == f"${job['estimate_cost_usd']:,}"
     display = f"{cost:,}" if key == "estimate_hours" else f"{hours:,}"
-    assert display in answer["facts"][0]["text"]
+    fact = answer["facts"][0]["text"]
+    assert display in fact
+    if key == "estimate_hours":
+        assert "in estimated direct costs" in fact
+        assert ("most hours" if sign < 0 else "fewest hours") in fact
+    else:
+        assert "estimated hours" in fact
+        assert ("highest estimated direct cost" if sign < 0 else "lowest estimated direct cost") in fact
     for text, amount in (("What are their total hours?", f"{hours:,}"), ("What is their total cost?", f"{cost:,}")):
         follow = question(text, answer)
         assert members(follow) == ids and amount in said(follow)
@@ -216,7 +223,7 @@ def test_event_recount_repeats_the_limit_and_never_enables_status_counts(questio
     first = question("Show IOW excursions for the selected exchanger")
     recount = question("How many of those?", first)
     assert members(recount) == members(first)
-    assert "cannot count separate excursions" in recount["facts"][0]["text"]
+    assert recount["facts"][0]["text"].startswith("PPC cannot count separate excursions. The signal recorded time")
     assert "E-5101B" in said(recount)
     withheld(question("By status?", recount))
     withheld(question("How many of those were critical?", recount))
@@ -224,3 +231,131 @@ def test_event_recount_repeats_the_limit_and_never_enables_status_counts(questio
     expected = question("How many IOW signals recorded an excursion by status?")
     assert len(members(signals)) == 8 and signals["tables"] == expected["tables"]
     assert "latest status" in signals["limit"].lower()
+
+
+@pytest.mark.parametrize("text,measure,number,direction", [
+    ("Which 3 jobs have the most hours?", "estimate_hours", 3, -1),
+    ("Which three jobs have the most direct hours?", "estimate_hours", 3, -1),
+    ("Show the 5 jobs with the highest cost", "estimate_cost_usd", 5, -1),
+    ("Which two work requests cost the least?", "estimate_cost_usd", 2, 1),
+    ("Show the 4 jobs with the fewest hours", "estimate_hours", 4, 1),
+    ("Which five requests have the lowest estimated cost?", "estimate_cost_usd", 5, 1),
+])
+def test_number_before_a_record_noun_sets_the_requested_size(question, site, text, measure, number, direction):
+    ordered = sorted(jobs(site), key=lambda r: (direction * r[measure], r["request_id"]))[:number]
+    answer = question(text)
+    expected = [r["request_id"] for r in ordered]
+    assert [row[0] for row in answer["tables"][0]["rows"]] == expected
+    count = question("How many of those?", answer)
+    assert members(count) == set(expected)
+    assert f"count {number}." in said(count)
+
+
+@pytest.mark.parametrize("text,measure,number,direction", [
+    ("Which 5 activities have the least float?", "total_float_hours", 5, 1),
+    ("Which five tasks have the least float?", "total_float_hours", 5, 1),
+    ("Show the two activities with the most float", "total_float_hours", 2, -1),
+    ("Which 3 activities have the fewest hours?", "estimated_manhours", 3, 1),
+    ("Show the 3 highest planned hours activities", "estimated_manhours", 3, -1),
+])
+def test_fixed_number_of_activities_uses_id_at_a_tied_cutoff(question, site, text, measure, number, direction):
+    activities = site.app.state.schedule_client.get_schedule_and_simops()["activities"]
+    ranking = sorted(activities, key=lambda r: (direction * r[measure], r["activity_id"]))
+    answer = question(text)
+    expected = [r["activity_id"] for r in ranking[:number]]
+    assert [row[0] for row in answer["tables"][0]["rows"]] == expected
+    assert f"Showing {number} of {len(activities)}" in answer["facts"][0]["text"]
+    if ranking[number - 1][measure] == ranking[number][measure]:
+        assert "Ties at the cutoff" in answer["tables"][0]["basis"]
+    count = question("How many of those?", answer)
+    assert members(count) == set(expected) and f"count {number}." in said(count)
+
+
+@pytest.mark.parametrize("prompt", [
+    "What is the cost of the 3 jobs with the most hours in 510-C?",
+    "What is the total cost of the three jobs with the most direct hours in 510-C?",
+    "What is the total cost of the top 3 jobs by hours in 510-C?",
+    "Show the price of the three work requests in 510-C with the highest hours",
+    "What is the total cost of the top 3 jobs by labor hours in 510-C?",
+])
+def test_named_total_is_only_over_the_ranked_members(question, prompt):
+    result = question(prompt)
+    assert members(result) == {"WR-5A-0171", "WR-5A-0147", "WR-5A-0029"}
+    assert "$809,720" in result["facts"][0]["text"]
+    assert "3,332" in said(question("What are their total hours?", result))
+
+
+@pytest.mark.parametrize("prompt", [
+    "Which area has the highest scaffold cost?",
+    "Which area has the highest scaffolding cost?",
+    "What is the total scaffold cost by area?",
+    "Show the top 3 areas by cost for scaffolding",
+])
+def test_shared_scaffold_cost_compares_the_issued_setups_not_the_jobs(question, site, prompt):
+    from twin.clusters import compute_clusters_and_duplicates, in_scope
+
+    active = [r for r in jobs(site) if in_scope(r)]
+    shared = compute_clusters_and_duplicates(scope_items=active, scenario_dir=site.app.state.scenario_dir)
+    scaffolds = shared["scaffold_clusters"]
+    totals = Counter()
+    for setup in scaffolds:
+        totals[setup["area"]] += setup["shared_cost_usd"]
+    result = question(prompt)
+    assert members(result) == {g["id"] for g in scaffolds}
+    tab = result["tables"][0]
+    assert tab["title"] == "Shared setups" and "Kind = scaffold" in tab["basis"]
+    expected = sorted(totals.items(), key=lambda x: (-x[1], x[0]))
+    assert tab["rows"] == [[area, f"${value:,}"] for area, value in expected[:3 if "top" in prompt else 8]]
+    assert f"${sum(totals.values()):,}" in result["facts"][0]["text"]
+
+
+@pytest.mark.parametrize("prompt", [
+    "Which zone has the highest labor cost?", "Which area has the highest labour costs?",
+    "What is the total labor cost of mandatory jobs?", "How much do we spend on labor by area?",
+    "Which area has the highest labor cost for jobs?", "Which zone has the highest craft cost?",
+    "What is the cost of labor for the top five jobs by hours?",
+])
+def test_the_source_has_effort_but_no_labor_price(online, prompt):
+    client, calls, _ = online
+    for live in (False, True):
+        for turn in ("", None):
+            answer = ask(client, prompt, **PACK, turn=turn, use_live_ai=live)
+            withheld(answer)
+            assert "labor hours" in answer["limit"].lower()
+            assert not calls
+
+
+@pytest.mark.parametrize("prompt", [
+    "Show 0 activities with the least float", "Show the 31 activities with the least float",
+    "Which tasks have the 5 least hours and 2 most float?",
+    "Which jobs have the highest scaffolding cost?", "Which area has the highest scaffold cost for jobs?",
+    "What is the cost of scaffolding for mandatory jobs?", "How many 3 jobs have the most hours?",
+])
+def test_unsupported_size_or_charge_never_becomes_an_unrelated_ranking(question, prompt):
+    withheld(question(prompt))
+
+
+def test_the_critical_path_as_a_condition_preserves_the_named_activities(question, site):
+    activities = site.app.state.schedule_client.get_schedule_and_simops()["activities"]
+    for direction, label in ((1, "least"), (-1, "most")):
+        ordered = sorted(activities, key=lambda r: (direction * r["total_float_hours"], r["activity_id"]))[:5]
+        first = question(f"Which five activities have the {label} float?")
+        members_on_path = {r["activity_id"] for r in ordered if r["is_critical"]}
+        answer = question("How many of those are on the critical path?", first)
+        if members_on_path:
+            assert members(answer) == members_on_path
+            assert f"count {len(members_on_path)}." in said(answer)
+        else:
+            assert "No matching records" in said(answer) and not answer["tables"]
+        most = max(r["estimated_manhours"] for r in ordered)
+        follow = question("Which of those needs the most hours?", first)
+        assert members(follow) == {r["activity_id"] for r in ordered if r["estimated_manhours"] == most}
+
+
+@pytest.mark.parametrize("question_text", [
+    "Show the three work requests with the highest cost by area",
+    "Show the 3 activities with the fewest hours per area",
+    "Show the top three jobs by hours for every area",
+])
+def test_a_numbered_record_rank_is_not_a_ranking_of_groups(question, question_text):
+    withheld(question(question_text))
