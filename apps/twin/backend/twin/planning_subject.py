@@ -84,8 +84,19 @@ def _nested_order(clause: str) -> bool:
 
 
 def nested_rank_limit(text: str) -> str:
-    """Give the same help for a selection inside a ranking on both routes."""
+    """Disambiguate nested selections before either route chooses any rows."""
     text = " ".join(text.lower().split())
+    # “Of those, how many … and how many of those …” has two
+    # possible antecedents. A parallel count without the second
+    # reference can still use the same list for both questions.
+    clauses = re.split(r"(?:\s+(?:and|then)|,)\s+(?=(?:how many|how much|what|which|count|sum|list|show)\b)", text)
+    reference = re.compile(r"\b(?:those|these|them|their|they|the " + _SIZE + r" (?:jobs|requests|activities|tasks))\b")
+    for index, clause in enumerate(clauses[:-1]):
+        if (re.search(r"\b(?:how many|count)\b", clause)
+                and reference.search(" ".join(clauses[:index + 1]))
+                and any(reference.search(part) for part in clauses[index + 1:])):
+            return ("Ask the first count on its own. Then use “of those” to narrow that result "
+                    "or name the original list to count it again.")
     for clause in re.split(r"\s+(?:and|then) (?=which |what |how many |show |list |rank )", text):
         if _nested_order(clause):
             noun = "activities" if re.search(r"\b(?:activit(?:y|ies)|tasks?)\b", clause) else "jobs"

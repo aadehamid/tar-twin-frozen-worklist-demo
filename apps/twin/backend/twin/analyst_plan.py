@@ -1550,8 +1550,15 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
             if prior and not _follow_up(location + part)[0]:
                 location = "of those, " + location
         if comparison and source in {"work", "activities"}:
-            subject = "job" if source == "work" else "activity"
-            part = re.sub(r"^(which|what) (?:1 )?(?=(?:has|costs?|needs?)\b)", rf"\1 {subject} ", part)
+            # The register holds jobs even when the planner is comparing
+            # area totals. Inherit the unit of the first comparison.
+            omitted = re.match(r"^(which|what) (?:1 )?(?=(?:has|costs?|needs?)\b)", part)
+            if omitted:
+                group = combined[0].by if combined else context.plan.subject.by
+                if group and not re.fullmatch(_DIMENSIONS.get(group, ""), group):
+                    raise InvalidRead
+                subject = group or ("job" if source == "work" else "activity")
+                part = f"{omitted[1]} {subject} " + part[omitted.end():]
         part = (location + part).strip()
         plan = propose_local(q.model_copy(update={"question": part}), context, tag)
         if not plan or len(combined) + len(plan.reads) > 5:

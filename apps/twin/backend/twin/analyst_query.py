@@ -75,7 +75,7 @@ class Read(BaseModel):
     def comparison_base(self):
         """Keep prior rankings, excluding only this clause's final extremum."""
         ranks = self._within[:-1] if self._own_extreme else self._within
-        return self.source, frozenset(self.where), ranks, self._link_after
+        return self.source, self.by, self.op, frozenset(self.where), ranks, self._link_after
 
     def count_extreme(self):
         self.keep_extreme(self.op == "max", self.measure)

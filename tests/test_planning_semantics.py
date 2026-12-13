@@ -332,7 +332,7 @@ def test_an_explicit_chain_still_narrows_the_first_answer(question, site):
 @pytest.mark.parametrize("prompt", [
     "Of those jobs, what are the total hours and what is the total cost?",
     "What are the total hours for those jobs and what is their total cost?",
-    "How many of those jobs are mandatory and what is the total cost of those jobs?",
+    "Of those jobs, how many are mandatory and what is the total cost?",
     "Of those, how many are mandatory, how many are optional?",
 ])
 def test_two_quantities_cannot_collapse_into_one_table(question, site, prompt):
@@ -374,3 +374,70 @@ def test_the_cost_of_whole_jobs_is_separate_from_a_scaffold_charge(question, sit
     rows = [r for r in jobs(site) if r["request_id"] in table["records"]]
     assert len(rows) == 74
     assert f'${sum(r["estimate_cost_usd"] for r in rows):,}' in str(table["rows"])
+
+
+@pytest.mark.parametrize("population", ["", "For optional jobs, "])
+@pytest.mark.parametrize("prompt,left,right", [
+    ("Which area has the highest cost and which has the lowest cost?", "cost", "cost"),
+    ("Which area has the most hours and which has the fewest hours?", "hours", "hours"),
+    ("Which area has the most hours and which has the lowest cost?", "hours", "cost"),
+    ("Which zone has the most hours and which has the lowest cost?", "hours", "cost"),
+    ("Which area has the most hours and which area has the lowest cost?", "hours", "cost"),
+])
+def test_two_area_rankings_keep_both_area_totals(question, site, population, prompt, left, right):
+    selection = [r for r in jobs(site) if not population or not r["mandatory"]]
+    answer = question(population + prompt)
+    first, second = answer["tables"]
+    for table, measure, choose in ((first, left, max), (second, right, min)):
+        sums = Counter()
+        for row in selection:
+            sums[row["area"]] += row["estimate_hours" if measure == "hours" else "estimate_cost_usd"]
+        assert len(sums) == 7 and "by area" in table["basis"]
+        assert {k: int(v.replace(",", "").lstrip("$")) for k, v in table["rows"]} == sums
+        assert table["rows"][0][0] == choose(sums, key=sums.get)
+
+
+def test_the_previous_area_ranking_is_not_a_job_ranking(question, site):
+    prior = question("Show the top 3 areas by direct hours")
+    hours, costs = question("Of those areas, which has the most hours and which has the lowest cost?", prior)["tables"]
+    totals = Counter()
+    for row in jobs(site):
+        totals[row["area"]] += row["estimate_hours"]
+    areas = {name for name, _ in totals.most_common(3)}
+    for table in (hours, costs):
+        assert {r[0] for r in table["rows"]} == areas
+    assert hours["rows"][0][0] == "510-B"
+    assert costs["rows"][0][0] == min(areas, key=lambda a: sum(
+        row["estimate_cost_usd"] for row in jobs(site) if row["area"] == a))
+
+
+@pytest.mark.parametrize("text", [
+    "Which area has the highest cost and which has the lowest average cost?",
+    "Which area has the most hours and which job has the lowest cost?",
+    "Which area has the most jobs and which has the fewest hours?",
+])
+def test_an_ambiguous_change_of_group_or_operation_needs_separate_questions(question, text):
+    withheld(question(text))
+
+
+@pytest.mark.parametrize("prompt", [
+    "Of those, how many are high risk and how many of those are mandatory?",
+    "Of those, how many are optional and how many of those are mandatory?",
+    "Of these, how many are mandatory and how many of them are optional?",
+    "For those jobs, how many are high risk and how many of these are mandatory?",
+    "Of those, how many are optional and how much do those jobs cost?",
+    "How many of those jobs are mandatory and what is the total cost of those jobs?",
+    "How many of those jobs are mandatory and how many of them have over 500 hours?",
+])
+def test_a_second_reference_after_a_count_needs_two_steps(question, prompt):
+    prior = question("Show the top 3 jobs by cost")
+    result = question(prompt, prior)
+    withheld(result)
+    assert "first" in result["limit"] and "those" in result["limit"]
+
+
+def test_a_count_in_the_next_turn_uses_the_selected_subset(question):
+    prior = question("Show the top 3 jobs by cost")
+    selected = question("Of those jobs, how many are optional?", prior)
+    assert members(selected) == {"WR-5A-0012"}
+    assert members(question("How many of those have over 500 hours?", selected)) == members(selected)
