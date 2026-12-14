@@ -1180,6 +1180,7 @@ _JOB_DETAIL = re.compile(
 
 
 def _job_subject(text):
+    text = re.sub(r"\b(?:the )?(?:entire|full|whole) work ?list\b", "all work requests", text)
     detail = _JOB_DETAIL.search(text)
     if not detail:
         return text
@@ -1699,7 +1700,7 @@ def _crew_selection(prior, where, by, words, resets):
         replace.update(("rotation", "day"))
     if whole or stated & location or "area" in resets:
         replace.update(location)
-    if whole or all_staff or (total and (stated & location or shift_staff(words))):
+    if whole or all_staff or (total and stated & location):
         replace.add("trade")
     where.extend(c for c in prior.where if condition(c)[0] not in replace)
     # Use the same order as a direct read, including the basis line.
@@ -1776,7 +1777,27 @@ def _shift_demand(q, text, tag, prior=None):
 _COUNT_SUBJECT = re.compile(
     rf"^how many (?P<subject>.*?\b(?:{_RECORD_NOUN['work']})\b.*?) "
     r"(?<!that )(?<!which )(?<!and )(?<!but )(?<!also )(?=(?:are|have|need|require|do)\b)")
-_OMITTED_SUBJECT = re.compile(r"how many (?=(?:are|have|need|require|do)\b)")
+
+
+def _implicit_count(part):
+    """A predicate or threshold immediately after 'how many' has no named subject."""
+    if not part.startswith("how many "):
+        return False
+    predicate = part[len("how many "):]
+    if re.match(r"(?:are|have|need|require|do|cost)\b", predicate):
+        return True
+    cutoff = next(bounds(predicate), None)
+    return bool(cutoff and cutoff[0].start() == 0)
+
+
+def _named_jobs(part):
+    """A new population needs a noun. Direct cost is a field, not a population."""
+    return re.search(rf"\b(?:{_TABLES['work']})\b", re.sub(r"\bdirect costs?\b", "cost", part))
+
+
+_JOB_MEASURE = re.compile(
+    r"(?:what(?: is| are|['’]s)|how much(?: is| are)?|show|sum|give me) "
+    r"(?:the )?(?:(?:total|combined|estimated|direct|average|mean|planned) )*(?:costs?|hours?)[?.!]*")
 
 
 def _unnamed_measure(part):
@@ -1851,9 +1872,12 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
     prior = _follow_up(shared + parts[0])[0]
     later_reference = any(_REFERRED_ROWS.search(p) for p in parts[1:])
     repeated = prior and later_reference
-    implicit_count = (last.plan and last.plan.subject.source == "work"
-                      and any(_OMITTED_SUBJECT.match(p) for p in parts[1:]))
-    if not shared and not prior and (later_reference or implicit_count) and _unnamed_measure(parts[0]):
+    work = last.plan and last.plan.subject.source == "work"
+    later_count = work and any(_implicit_count(p) for p in parts[1:])
+    if not shared and not prior and work and _implicit_count(parts[0]):
+        parts[0] = "how many of those " + parts[0][len("how many "):]
+        prior = True
+    if not shared and not prior and (later_reference or later_count) and _unnamed_measure(parts[0]):
         # Resolve the single reference before planning either measure,
         # so the order of the questions cannot change the selected jobs.
         if not last.plan or last.plan.subject.source != "work":
@@ -1870,23 +1894,35 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
     for part in parts:
         inherited = ""
         location = shared
+        referenced = _follow_up(part)[0]
+        if prior and combined and not comparison and not referenced and _named_jobs(part):
+            # "Those" in a count points to the displayed rows. A later
+            # command naming its own jobs starts a separate selection.
+            prior = False
+            if _follow_up(shared)[0]:
+                location = shared = ""
         context = last if prior or not combined else Context(plan=Plan(reads=combined))
         source = context.plan.subject.source if context.plan and (prior or combined) else ""
-        omitted_count = _OMITTED_SUBJECT.match(part)
+        omitted_count = _implicit_count(part)
+        omitted_measure = not (comparison or omitted_count or referenced) and _unnamed_measure(part)
         counted = _COUNT_SUBJECT.match(part)
-        referenced = _follow_up(part)[0]
         if not prior and counted and not referenced:
             subject, selection = _count_scope(part, counted), None
         if combined:
             # Every measure selects records, even if it displays a
             # single total. Sibling counts use the same named subject
             # or replay the same selection, including any ranking.
-            if selection and (omitted_count or referenced):
+            if selection and (omitted_count or omitted_measure or referenced):
                 if selection.has_distinct_lists():
-                    raise InvalidRead
+                    raise AmbiguousSelection
                 context, location = Context(plan=selection), ""
                 if omitted_count:
-                    part = "how many of those " + part[omitted_count.end():]
+                    part = "how many of those " + part[len("how many "):]
+                elif omitted_measure:
+                    location = "of those, "
+            elif subject and omitted_measure:
+                inherited = subject
+                location += "for " + subject + ", "
             elif source == "work" and omitted_count:
                 inherited = subject
                 part = "how many " + (subject or "work requests") + " " + part[len("how many "):]
@@ -1927,7 +1963,7 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
             # A derived list replaces the list it was drawn from. Its
             # own read already records any earlier filters and ranks.
             subject, selection = "", plan
-        elif not prior and not (counted or omitted_count or referenced):
+        elif not prior and not (counted or omitted_count or referenced or selection and omitted_measure):
             subject, selection = "", Plan(reads=combined)
     if comparison or repeated:
         # A filter or an earlier ranking on just one side can change
@@ -1943,12 +1979,6 @@ def propose_local(q, last: Context, tag: str | None):
     if last.plan and last.plan.subject.source == "labor" and re.fullmatch(
             rf"and (?:{_CRAFT.pattern}) (?:hours?|hrs?)[.!?]*", text):
         text = "what about " + text[4:]
-    if last.plan and last.plan.subject.source == "work":
-        first_cutoff = next(bounds(text), None)
-        if first_cutoff and text[:first_cutoff[0].start()].strip() == "how many":
-            # An omitted noun in "How many over 500 hours?" refers to
-            # the jobs just shown. A new work request needs its own noun.
-            text = "how many of those " + text[first_cutoff[0].start():]
     # Ranking and population checks must use the same superlative.
     if re.search(rf"\b(?:{_TABLES['risk']})\b", text):
         text = re.sub(r"\bgreatest\b", "highest", text)
@@ -1958,11 +1988,24 @@ def propose_local(q, last: Context, tag: str | None):
     comparison = len(_EXTREME.findall(text)) > 1
     if _EXTREME.search(text) or (_REFERRED_ROWS.search(text) and re.search(r"\btotal\b", text)):
         commands += r"|which|what"
-    elif _REFERRED_ROWS.search(text) and _VALUE.search(text):
+    elif _VALUE.search(text) and (_REFERRED_ROWS.search(text) or _named_jobs(text)
+                                  or last.plan and last.plan.subject.source == "work"):
         commands += r"|what"
     parts = re.split(rf",?\s+(?:and|then)\s+(?=(?:{commands})\b)", text)
     if len(parts) > 1:
         return _combine_clauses(q, last, tag, parts, commands, comparison)
+    if last.plan and last.plan.subject.source == "work":
+        # Bind a bare measure before the generic event-price reader
+        # can interpret it as a question about a scope option.
+        count = _implicit_count(text)
+        if count or _JOB_MEASURE.fullmatch(text):
+            if last.plan.has_distinct_lists():
+                raise AmbiguousSelection
+            if count:
+                text = "how many of those " + text[len("how many "):]
+            else:
+                text = "of those, " + text
+                q = q.model_copy(update={"question": text})
     prior_scope = last.plan and last.plan.subject.source in {"compare", "reprice", "omissions"}
     if scope_cost_case(q.question) or scope_repair_case(q.question) or prior_scope and prior_price(q.question):
         return _one("compare")
