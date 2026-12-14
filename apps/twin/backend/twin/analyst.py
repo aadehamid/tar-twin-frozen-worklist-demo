@@ -424,6 +424,9 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     # trial cannot lend its direction to the next question.
     declined = (not out.assumptions and not out.brief.facts
                 and (proposes_trial(q.question) or incomplete))
+    # Keep the actually executed plan for validated_plan telemetry before
+    # substituting a follow-up Context plan for single-opening actual_id lookups.
+    executed_plan = plan
     # A follow-up about money after a single opening belongs to that exact
     # issued record. Recheck access and read the fields again on the next turn.
     if actual_id := out.assumptions.get("actual_id"):
@@ -446,7 +449,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         if plan.subject._explicit_rank or (plan.subject.op == "list" and len(table["records"]) == len(table["rows"])):
             shown = len(table["rows"])
     context = Context(plan, out.focus, out.assumptions, topic, declined_trial=declined, shift=point, shown=shown)
-    emitted_plan = _serialize_plan(plan) if (plan and (out.brief.facts or out.tables)) else None
+    emitted_plan = _serialize_plan(executed_plan) if (executed_plan and (out.brief.facts or out.tables)) else None
     return {"topic": topic, "turn": threads.save(scope, context), "as_of_utc": at,
             "live_access": live_access, "decision": decision, "explanation": explanation,
             "limit": out.brief.limit, "facts": out.brief.facts, "visible": out.brief.present(),

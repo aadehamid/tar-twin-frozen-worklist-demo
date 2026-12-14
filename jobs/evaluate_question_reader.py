@@ -193,8 +193,18 @@ def _has_oracle(case: dict[str, Any]) -> bool:
     )
 
 
+_TABLE_TO_LABEL = {
+    "work": "Work", "activities": "Activity", "labor": "Labor", "trades": "Trade",
+    "equipment": "Equipment", "connections": "Connection", "relief": "Relief",
+    "setups": "Setup", "repairs": "Repair", "orders": "Order", "history": "History",
+    "signals": "Signal", "risk": "Risk", "permits": "Permit", "logistics": "Logistics",
+    "conflicts": "Conflict", "reviews": "Review", "loading": "Loading",
+    "coverage": "Coverage", "overload": "Overload", "handback": "Handback",
+}
+
+
 def _plan_matches_case(plan_meta: Any, case: dict[str, Any], *, require_expectations: bool = True) -> tuple[bool, str]:
-    """Check whether a validated_plan dict matches the case's plan expectations."""
+    """Check whether a validated_plan dict matches the case's plan expectations across all reads."""
     wants_plan = any(
         case.get(k)
         for k in (
@@ -203,6 +213,7 @@ def _plan_matches_case(plan_meta: Any, case: dict[str, Any], *, require_expectat
             "expected_measure",
             "expected_by",
             "expected_where_must_include",
+            "expected_cypher_labels",
             "expected_route",
         )
     )
@@ -213,30 +224,55 @@ def _plan_matches_case(plan_meta: Any, case: dict[str, Any], *, require_expectat
     if not isinstance(plan_meta, dict):
         return False, "missing_validated_plan"
 
-    # Support either table plans (reads=[...]) or tool/cypher plans (route + tool/source)
-    reads = plan_meta.get("reads") or []
-    first_read = reads[0] if reads and isinstance(reads[0], dict) else plan_meta
-    if case.get("expected_source"):
-        got_source = first_read.get("source") or plan_meta.get("tool") or plan_meta.get("route")
-        if got_source != case["expected_source"]:
+    got_route = str(plan_meta.get("route") or "")
+    reads = [r for r in (plan_meta.get("reads") or []) if isinstance(r, dict)]
+    cypher_text = str(plan_meta.get("cypher") or "")
+
+    # Cypher-route validation: verify required node labels appear in the executed query.
+    if got_route == "cypher":
+        if case.get("expected_route") == "tool":
+            return False, "wrong_route_cypher_expected_tool"
+        req_labels = list(case.get("expected_cypher_labels") or [])
+        if not req_labels and (exp_src := case.get("expected_source")) in _TABLE_TO_LABEL:
+            req_labels = [_TABLE_TO_LABEL[exp_src]]
+        if not cypher_text:
+            return False, "missing_cypher_query"
+        for lbl in req_labels:
+            if f":{lbl}" not in cypher_text:
+                return False, f"missing_cypher_label_{lbl}"
+        return True, "ok"
+
+    # If the case explicitly requires Cypher cross-table labels, a non-Cypher route fails unless expected_source matches.
+    if case.get("expected_cypher_labels") and not case.get("expected_source"):
+        return False, f"wrong_route_{got_route or 'table'}_expected_cypher"
+
+    if not reads:
+        # Tool route without reads array
+        got_source = plan_meta.get("tool") or plan_meta.get("source") or got_route
+        if case.get("expected_source") and got_source != case["expected_source"]:
             return False, f"wrong_source_{got_source}_expected_{case['expected_source']}"
-    elif case.get("expected_route"):
-        got_route = plan_meta.get("route") or ("table" if reads else "")
-        # A table or cypher route can both accurately answer multi-column or computed table queries
-        allowed_routes = {case["expected_route"]}
-        if case["expected_route"] == "table":
-            allowed_routes.add("cypher")
-        if got_route not in allowed_routes:
+        if case.get("expected_route") and got_route != case["expected_route"]:
             return False, f"wrong_route_{got_route}_expected_{case['expected_route']}"
-    if case.get("expected_op") and first_read.get("op") != case["expected_op"]:
-        return False, f"wrong_op_{first_read.get('op')}_expected_{case['expected_op']}"
-    if case.get("expected_measure") and first_read.get("measure") != case["expected_measure"]:
-        return False, f"wrong_measure_{first_read.get('measure')}_expected_{case['expected_measure']}"
-    if case.get("expected_by") and first_read.get("by") != case["expected_by"]:
-        return False, f"wrong_by_{first_read.get('by')}_expected_{case['expected_by']}"
+        return True, "ok"
+
+    # Check all reads in the plan (not only reads[0]): every expected constraint must be satisfied
+    # by a matching read in the plan, and no single-read mismatch can slip through.
+    sources = {r.get("source") for r in reads}
+    ops = {r.get("op") for r in reads}
+    measures = {r.get("measure") for r in reads}
+    bys = {r.get("by") for r in reads}
+    all_where = {clause for r in reads for clause in (r.get("where") or [])}
+
+    if case.get("expected_source") and case["expected_source"] not in sources:
+        return False, f"wrong_source_{sorted(sources)}_expected_{case['expected_source']}"
+    if case.get("expected_op") and case["expected_op"] not in ops:
+        return False, f"wrong_op_{sorted(ops)}_expected_{case['expected_op']}"
+    if case.get("expected_measure") and case["expected_measure"] not in measures:
+        return False, f"wrong_measure_{sorted(measures)}_expected_{case['expected_measure']}"
+    if case.get("expected_by") and case["expected_by"] not in bys:
+        return False, f"wrong_by_{sorted(bys)}_expected_{case['expected_by']}"
     if must_where := case.get("expected_where_must_include"):
-        got_where = set(first_read.get("where") or [])
-        missing = [clause for clause in must_where if clause not in got_where]
+        missing = [clause for clause in must_where if clause not in all_where]
         if missing:
             return False, f"missing_where_{missing}"
     return True, "ok"
@@ -469,6 +505,7 @@ def run_evaluation(
 
         spend: dict[str, Any] = {"calls": 0, "usd": 0.0, "models": Counter(), "aborted": ""}
         orig_post = httpx.post
+        orig_client_request = httpx.Client.request
 
         def guarded_post(url, *args, **kwargs):
             if spend["calls"] >= max_calls:
@@ -506,13 +543,23 @@ def run_evaluation(
         def offline_guard_post(url, *args, **kwargs):
             raise AssertionError(f"Unexpected network call in local offline mode: {url}")
 
+        def offline_guard_client_request(self, method, url, *args, **kwargs):
+            # Allow Starlette/FastAPI TestClient local ASGI requests (testserver), block all external URLs.
+            url_str = str(url)
+            if url_str.startswith(("http://testserver", "https://testserver", "/")):
+                return orig_client_request(self, method, url, *args, **kwargs)
+            raise AssertionError(f"Unexpected external HTTP client call in local offline mode: {method} {url_str}")
+
         httpx.post = guarded_post if use_live else offline_guard_post
+        if not use_live:
+            httpx.Client.request = offline_guard_client_request  # type: ignore[method-assign]
 
         app = create_app(scenario_dir=REPO_ROOT / "data" / "scenario", auth_mode="local")
         app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
 
         records: list[dict[str, Any]] = []
         latencies_ms: list[float] = []
+        explanations = Counter()
         aborted_reason = ""
         try:
             with TestClient(app) as client:
@@ -523,6 +570,7 @@ def run_evaluation(
                             raise BudgetExceeded(spend["aborted"])
                         turn_id = ""
                         turn_answers: list[dict[str, Any]] = []
+                        turn_exps: list[str] = []
                         for prompt in case["turns"]:
                             if spend["aborted"]:
                                 raise BudgetExceeded(spend["aborted"])
@@ -543,9 +591,13 @@ def run_evaluation(
                                 raise BudgetExceeded(spend["aborted"])
                             if r.status_code != 200:
                                 turn_answers.append({"facts": [], "tables": [], "limit": f"HTTP {r.status_code}"})
+                                turn_exps.append("http_error")
                                 break
                             ans = r.json()
                             turn_answers.append(ans)
+                            exp = str(ans.get("explanation") or "")
+                            turn_exps.append(exp)
+                            explanations[exp] += 1
                             turn_id = ans.get("turn", "")
                         grade, detail = grade_case_outcome(case, turn_answers, require_plan=check_plan)
                         records.append({
@@ -557,14 +609,18 @@ def run_evaluation(
                             "expected_route": case.get("expected_route", ""),
                             "grade": grade,
                             "detail": detail,
+                            "explanations": turn_exps,
                             "final_limit": (turn_answers[-1].get("limit") or "")[:180] if turn_answers else "",
                         })
         except BudgetExceeded as exc:
             aborted_reason = str(exc)
         finally:
             httpx.post = orig_post
+            httpx.Client.request = orig_client_request  # type: ignore[method-assign]
 
     gate_summary = evaluate_gates(records)
+    fallback_turns = int(explanations.get("fallback", 0))
+    cached_turns = int(explanations.get("cached", 0))
     release_eligible = (
         mode == "live"
         and check_plan
@@ -572,6 +628,9 @@ def run_evaluation(
         and smoke == 0
         and not aborted_reason
         and set(selected_keys) == set(SUITE_FILES)
+        and spend["calls"] > 0
+        and fallback_turns == 0
+        and cached_turns == 0
     )
     lat_sorted = sorted(latencies_ms)
     latency = {
@@ -589,6 +648,7 @@ def run_evaluation(
         "passed": bool(gate_summary["gates_passed"] and release_eligible),
         "heldout_sha256": verify_sealed_heldout() if "4" in selected_keys else None,
         "aborted_reason": aborted_reason,
+        "explanations": dict(explanations),
         "spend": {"calls": spend["calls"], "usd": round(spend["usd"], 6), "models": dict(spend["models"])},
         "latency": latency,
         **gate_summary,

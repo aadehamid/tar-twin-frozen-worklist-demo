@@ -31,6 +31,13 @@ def test_all_four_suites_load_pin_digest_in_doc_and_have_oracles() -> None:
     assert by_suite["suite2_multiturn"] == 10
     assert by_suite["suite3_boundary"] == 25
     assert by_suite["suite4_heldout"] == ev.HELDOUT_COUNT == 160
+    # Every Suite 4 answer case must pin source+op, named tool, or Cypher labels.
+    for c in cases:
+        if c["suite"] == "suite4_heldout" and c["expected_outcome"] == "answer":
+            has_table = bool(c.get("expected_source") and c.get("expected_op"))
+            has_tool = bool(c.get("expected_route") == "tool" and c.get("expected_source"))
+            has_cypher = bool(c.get("expected_cypher_labels"))
+            assert has_table or has_tool or has_cypher, f"{c['id']} lacks deep plan oracle"
 
 
 def test_sealed_heldout_detects_tampering_and_doc_mismatch(tmp_path: Path) -> None:
@@ -222,6 +229,43 @@ def test_real_api_response_emits_validated_plan_and_passes_plan_grading() -> Non
     report = ev.run_evaluation(suite="1,2,3", mode="local", repeats=1, require_plan=True)
     assert report["metrics"]["wrong"] == 0, report["wrong_cases"]
     assert report["by_suite"]["suite1_single_turn"]["correct"] >= 30
+
+
+def test_history_tool_reports_executed_tool_plan_not_context_override() -> None:
+    with ev._isolated_eval_env(use_live=False, model_override=None):
+        from fastapi.testclient import TestClient
+        from twin.app import create_app
+
+        app = create_app(scenario_dir=REPO_ROOT / "data" / "scenario", auth_mode="local")
+        app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
+        with TestClient(app) as client:
+            r = client.post(
+                "/api/v1/planning/answer",
+                json={
+                    "tag": "R-5101",
+                    "request_id": "WR-5A-0147",
+                    "panel": "pack",
+                    "as_of_month": "T-0",
+                    "shift": 25,
+                    "turn": "",
+                    "question": "Why did the last opening on R-5101 take longer than expected?",
+                    "use_live_ai": False,
+                },
+            )
+            assert r.status_code == 200
+            ans = r.json()
+            vp = ans.get("validated_plan")
+            assert vp is not None
+            assert vp["route"] == "tool"
+            assert vp["reads"][0]["source"] == "lessons"
+
+
+def test_live_mode_with_zero_calls_or_fallback_is_not_release_eligible() -> None:
+    # Unconfigured live mode makes 0 provider calls and must never report release_eligible=True.
+    report = ev.run_evaluation(suite="3", mode="live", repeats=3)
+    assert report["spend"]["calls"] == 0
+    assert report["release_eligible"] is False
+    assert report["passed"] is False
 
 
 def test_local_baseline_runs_offline_restores_env_and_is_not_release_passed() -> None:
