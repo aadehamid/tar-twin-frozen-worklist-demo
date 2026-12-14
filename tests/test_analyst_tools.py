@@ -459,8 +459,13 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
         "What if ACT-5A-100 starts at least 2 shifts late?",
         "What if ACT-5A-100 does not start 2 shifts late?",
         "What if ACT-5A-100 doesn't start 2 shifts late?",
+        "What if ACT-5A-100 doesn\u2019t start 2 shifts late?",
         "What if ACT-5A-100 starts up to 2 shifts late?",
         "What if ACT-5A-100 starts between 2 and 3 shifts late?",
+        "What if ACT-5A-100 starts 2 to 3 shifts late?",
+        "What if ACT-5A-100 starts 2-3 shifts late?",
+        "What if ACT-5A-100 starts over 2 shifts late?",
+        "What if ACT-5A-100 starts nearly 2 shifts late?",
     ):
         amt = 3 if "3" in hedged_q else 2
         with pytest.raises(InvalidRead, match="exact positive trial assumption"):
@@ -471,7 +476,7 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
                 evidence=_ev(app_bundle, hedged_q),
                 last=Context(),
             )
-    with pytest.raises(InvalidRead, match="exact positive trial assumption"):
+    with pytest.raises(HardGuardError):
         validate_tool_call(
             "reprice",
             {"budget_usd": 2500000},
@@ -479,9 +484,19 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
             evidence=_ev(app_bundle, "Reprice scope to 90 percent of $2.5M"),
             last=Context(),
         )
-    # Earlier / recovery direction MUST be refused
+    with pytest.raises(InvalidRead, match="exact positive trial assumption"):
+        validate_tool_call(
+            "reprice",
+            {"budget_usd": 2500000},
+            question="Reprice scope at nearly $2.5M with 10 percent contingency",
+            evidence=_ev(app_bundle, "Reprice scope at nearly $2.5M with 10 percent contingency"),
+            last=Context(),
+        )
+    # Earlier / early / forward / advance direction MUST be refused on delay & supplier
     for earlier_q in (
         "What if ACT-5A-100 starts 2 shifts earlier?",
+        "What if ACT-5A-100 starts 2 shifts early?",
+        "What if ACT-5A-100 is pulled forward by 2 shifts?",
         "What if ACT-5A-100 starts 2 shifts late instead of on time?",
     ):
         with pytest.raises(InvalidRead, match="later starts or arrivals only"):
@@ -492,9 +507,17 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
                 evidence=_ev(app_bundle, earlier_q),
                 last=Context(),
             )
-    # Absolute shift position ("starts on shift 12") MUST NOT bind as a 12-shift delay amount
-    q_pos = "What if ACT-5A-100 starts on shift 12 instead?"
-    with pytest.raises(InvalidRead, match="not grounded|later starts"):
+    with pytest.raises(InvalidRead, match="later starts or arrivals only"):
+        validate_tool_call(
+            "supplier",
+            {"order_id": "PO-REF-A-2027-0122", "amount": 2, "unit": "week"},
+            question="What if PO-REF-A-2027-0122 arrives 2 weeks early?",
+            evidence=_ev(app_bundle, "What if PO-REF-A-2027-0122 arrives 2 weeks early?"),
+            last=Context(),
+        )
+    # Absolute shift position ("starts on shift 12", no "instead") MUST fail grounding via shift_index
+    q_pos = "What if ACT-5A-100 starts on shift 12?"
+    with pytest.raises(InvalidRead, match="not grounded"):
         validate_tool_call(
             "delay",
             {"activity": "ACT-5A-100", "amount": 12, "unit": "shift"},
@@ -502,19 +525,52 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
             evidence=_ev(app_bundle, q_pos),
             last=Context(),
         )
-    # Outage overrun/duration phrasing MUST be refused under D23
-    for overrun_q in (
-        "What if the turnaround runs 2 shifts late?",
-        "What if the turnaround takes 2 shifts longer?",
+    # Compound unit ("2 day shifts") MUST bind to shift, NEVER day
+    q_day_shift = "Push ACT-5A-100 start back 2 day shifts"
+    with pytest.raises(InvalidRead, match="not grounded"):
+        validate_tool_call(
+            "delay",
+            {"activity": "ACT-5A-100", "amount": 2, "unit": "day"},
+            question=q_day_shift,
+            evidence=_ev(app_bundle, q_day_shift),
+            last=Context(),
+        )
+    # D23 finish/completion/handback/overrun phrasing MUST fail specifically on the start-delay rule
+    for finish_q, f_args in (
+        ("Delay the turnaround completion by 2 shifts", {"amount": 2, "unit": "shift"}),
+        ("Push the shutdown finish back 2 shifts", {"amount": 2, "unit": "shift"}),
+        ("Push the turnaround handback back 2 shifts", {"amount": 2, "unit": "shift"}),
+        ("What if ACT-5A-100 runs 2 shifts longer?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
     ):
-        with pytest.raises(InvalidRead, match="start delay|Whole-outage"):
-            validate_tool_call(
-                "delay",
-                {"amount": 2, "unit": "shift"},
-                question=overrun_q,
-                evidence=_ev(app_bundle, overrun_q),
-                last=Context(),
-            )
+        with pytest.raises(InvalidRead, match="start delay"):
+            validate_tool_call("delay", f_args, question=finish_q, evidence=_ev(app_bundle, finish_q), last=Context())
+    # Lookup negation/relation guards on roster and timing
+    with pytest.raises(InvalidRead, match="negations or before/after"):
+        validate_tool_call(
+            "roster",
+            {"shift": 26},
+            question="Which crews are not on shift 26?",
+            evidence=_ev(app_bundle, "Which crews are not on shift 26?"),
+            last=Context(),
+        )
+    with pytest.raises(InvalidRead, match="negations or before/after"):
+        validate_tool_call(
+            "timing",
+            {"shift_start": 10},
+            question="Which activities run after shift 10?",
+            evidence=_ev(app_bundle, "Which activities run after shift 10?"),
+            last=Context(),
+        )
+    # Supplier reverse grounding refuses ungrounded PO when question names neither PO nor tag
+    q_ungrounded_po = "What if the catalyst order arrives 2 weeks late?"
+    with pytest.raises(InvalidRead, match="not named or grounded|not uniquely identified"):
+        validate_tool_call(
+            "supplier",
+            {"order_id": "PO-REF-A-2027-0122", "amount": 2, "unit": "week"},
+            question=q_ungrounded_po,
+            evidence=_ev(app_bundle, q_ungrounded_po),
+            last=Context(),
+        )
 
     # Context words ("Unit 5A", "turnaround") and dropped equipment tags MUST NOT pass whole-outage delay
     q_ctx = "Delay the Unit 5A catalyst unload start by 2 shifts"

@@ -264,27 +264,36 @@ _TOOL_OUTAGE_WORDS = re.compile(
     re.I,
 )
 _TOOL_EARLIER_RE = re.compile(
-    r"\b(?:earlier|ahead|sooner|faster|speed\s+up|accelerat\w*|recover\w*|"
-    r"shorten\w*|shorter|pull\s+forward|instead\s+of|rather\s+than)\b",
+    r"\b(?:early|earlier|ahead|before|in\s+advance|sooner|faster|speed\s+up|"
+    r"accelerat\w*|advance\w*|recover\w*|shorten\w*|shorter|"
+    r"(?:pull|bring|brought|move)\w*\s+(?:[a-z]+\s+)?(?:forward|up|in)|"
+    r"instead\s+of|rather\s+than)\b",
     re.I,
 )
 _TOOL_QUALIFIER_RE = re.compile(
     r"\b(?:not|never|no|except|unless|at\s+least|at\s+most|up\s+to|"
-    r"more\s+than|less\s+than|fewer\s+than|about|around|roughly|approximately|"
-    r"plus|minus|or|either|between|maybe|perhaps|percent|half|quarter|"
+    r"more\s+than|less\s+than|fewer\s+than|over|under|within|nearly|almost|"
+    r"about|around|roughly|approximately|plus|minus|or|either|between|"
+    r"maybe|perhaps|percent|half|quarter|"
     r"dont|doesnt|didnt|isnt|arent|wasnt|werent|wont|cant|hasnt|havent|wouldnt|shouldnt)\b|"
-    r"\b[a-z]+n't\b|[±%<>+]",
+    r"\b[a-z]+n['\u2019\u02bc]t\b|\b\d+\s*(?:to|-|\u2013)\s*\d+\b|[±%<>+]",
+    re.I,
+)
+_LOOKUP_NEG_OR_REL_RE = re.compile(
+    r"\b(?:not|never|no|except|excluding|without|after|before|until|since|prior\s+to|"
+    r"dont|doesnt|didnt|isnt|arent|wasnt|werent|wont|cant|hasnt|havent)\b|"
+    r"\b[a-z]+n['\u2019\u02bc]t\b",
     re.I,
 )
 _TOTAL_PEOPLE_RE = re.compile(
     r"\b(?:\d+\s*(?:people|persons?|workers?|members?)\s+"
-    r"(?:in\s+total|total|altogether|combined|across\s+(?:both|all)\s+crews|between\s+them)|"
+    r"(?:in\s+total|total|altogether|combined|across\s+(?:both|all)\s+crews)|"
     r"(?:total\s+of|combined)\s+\d+\s*(?:people|persons?|workers?|members?))\b",
     re.I,
 )
 _TOTAL_SHIFTS_RE = re.compile(
     r"\b(?:\d+\s*shifts?\s+"
-    r"(?:in\s+total|total|altogether|combined|across\s+(?:both|all)\s+crews|between\s+them)|"
+    r"(?:in\s+total|total|altogether|combined|across\s+(?:both|all)\s+crews)|"
     r"(?:total\s+of|combined)\s+\d+\s*shifts?)\b",
     re.I,
 )
@@ -294,7 +303,8 @@ _TOOL_QUANT_RE = re.compile(
     r"\bshifts?\s*#?\s*(?P<sw1>\d+)\s*(?:to|through|-|\u2013)\s*(?P<sw2>\d+)\b|"
     r"\bshift\s*#?\s*(?P<snum>\d+)\b|"
     r"(?P<qn>\d[\d,]*(?:\.\d+)?)\s+(?:(?:full|extra|additional|more|fewer)\s+)?"
-    r"(?:(?:[a-z_]+\s+){0,2}?)(?P<qunit>hours?|hrs?|h\b|shifts?|days?|weeks?|people|persons?|workers?|members?|crews?|usd|dollars?)\b|"
+    r"(?:(?:[a-z_]+\s+){0,2}?)(?P<qunit>hours?|hrs?|h\b|shifts?|days?|weeks?|people|persons?|workers?|members?|crews?|usd|dollars?)\b"
+    r"(?!\s+(?:hours?|hrs?|shifts?|days?|weeks?|people|persons?|workers?|members?|crews?)\b)|"
     r"(?P<qn_tight>\d[\d,]*(?:\.\d+)?)(?P<qunit_tight>h)\b)",
     re.I,
 )
@@ -347,15 +357,22 @@ def _verify_tool_grounding(tool_name: str, args: BaseModel, question: str, evide
     """Verify every explicit ID, qualifier, basis, rotation, and numeric quantity/unit binds between question and args."""
     norm_q = trials.normalized(question)
 
-    # 0. Reject hedged, bounded, percentage, or negated premises on numeric trial tools,
-    #    and reject earlier/recovery/instead-of direction on delay & supplier slip trials.
+    # 0. Reject hedged, bounded, percentage, or negated premises on numeric trial tools (on ID-stripped text
+    #    so digits inside PO-REF-A-2027-0122 never match numeric ranges), reject earlier/recovery direction on
+    #    delay & supplier trials, and reject negated/relational bounds on roster/timing lookups.
+    cleaned_q = _TOOL_ID_STRIP.sub(" ", norm_q)
     if isinstance(args, (DelayArgs, StaffingArgs, SupplierArgs, RepriceArgs, OmissionsArgs)):
-        if _TOOL_QUALIFIER_RE.search(norm_q):
+        if _TOOL_QUALIFIER_RE.search(cleaned_q):
             raise InvalidRead(
                 "Give one exact positive trial assumption without negations, bounds, ranges, or percentages."
             )
+    if isinstance(args, (RosterArgs, TimingArgs)):
+        if _LOOKUP_NEG_OR_REL_RE.search(cleaned_q):
+            raise InvalidRead(
+                "Roster and timing lookups require positive shift or window filters without negations or before/after bounds."
+            )
     if isinstance(args, (DelayArgs, SupplierArgs)):
-        if _TOOL_EARLIER_RE.search(norm_q):
+        if _TOOL_EARLIER_RE.search(cleaned_q):
             raise InvalidRead("Delay and supplier trials model later starts or arrivals only, not earlier recovery.")
 
     # 1. Bidirectional ID grounding.
@@ -398,6 +415,31 @@ def _verify_tool_grounding(tool_name: str, args: BaseModel, question: str, evide
             raise InvalidRead("Test one purchase order at a time.")
         if getattr(args, "order_id", None) != po_ids[0]:
             raise InvalidRead(f"Purchase order {po_ids[0]} in question must match tool order_id argument.")
+    elif isinstance(args, SupplierArgs) and not re.findall(r"\b[A-Z]{1,2}-5\d{3}[A-Z]?\b", question.upper()):
+        # Reverse grounding for supplier tool when neither PO ID nor equipment tag appears in the question:
+        # require the target order/tag to uniquely match order item words in the question.
+        orders = evidence.dataset("orders").rows
+        q_words = set(re.findall(r"[a-z]{4,}", norm_q)) - {
+            "what", "order", "orders", "supplier", "vendor", "arrives", "arrive", "late", "later",
+            "delay", "delayed", "slip", "slips", "days", "weeks", "week", "promise", "delivery",
+        }
+        overlaps: list[tuple[int, dict[str, Any]]] = []
+        for o in orders:
+            item_words = set(re.findall(r"[a-z]{4,}", str(o.get("item", "")).lower()))
+            ov = len(q_words & item_words)
+            if ov > 0:
+                overlaps.append((ov, o))
+        if not overlaps:
+            raise InvalidRead("Supplier target is not named or grounded in the question.")
+        best_score = max(s for s, _ in overlaps)
+        best_orders = [o for s, o in overlaps if s == best_score]
+        if args.order_id:
+            if len(best_orders) != 1 or best_orders[0]["id"] != args.order_id:
+                raise InvalidRead(f"Purchase order {args.order_id} is not uniquely identified by the question.")
+        elif args.tag:
+            best_tags = {o["tag"] for o in best_orders}
+            if len(best_tags) != 1 or next(iter(best_tags)) != args.tag:
+                raise InvalidRead(f"Equipment {args.tag} supplier order is not uniquely identified by the question.")
     actual_ids = sorted(set(re.findall(r"\bACT-2025-\d+\b", question.upper())))
     if actual_ids:
         if len(actual_ids) > 1 or getattr(args, "actual_id", None) != actual_ids[0]:
@@ -506,26 +548,26 @@ def validate_tool_call(
     if refusal := domain_impossibility_guard(question, source=guard_source, allow_or_clarify=False):
         raise HardGuardError(refusal)
 
-    _verify_tool_grounding(tool_name, args, question, evidence)
-
-    # Server-side domain & entity existence validation
+    # Server-side equipment existence check before grounding so unknown tags (e.g. X-9999) fail with a clear message.
     valid_tags = {row["tag"] for row in evidence.dataset("equipment").rows if row.get("tag")}
     if hasattr(args, "tag") and getattr(args, "tag"):
         t = getattr(args, "tag")
         if t not in valid_tags:
             raise InvalidRead(f"Unknown equipment tag: {t!r}")
 
+    _verify_tool_grounding(tool_name, args, question, evidence)
+
     shift_hours: int | None = None
 
     if isinstance(args, DelayArgs):
-        # D23: delay trials apply strictly to explicit start delays, never finish/return-to-service targets.
+        # D23: delay trials apply strictly to explicit start delays, never finish, handback, completion, or overrun targets.
         norm_q = trials.normalized(question)
         finish_premise = (
             bool(trials.changes_finish(norm_q))
             or bool(re.search(
-                r"\b(?:late to (?:finish|complete|return to service|hand ?back)|"
-                r"return to service\b.*\blate|finish(?:es)?\b.*\blate|"
-                r"(?:outage|turnaround|shutdown)\s+(?:runs?|takes?)\b|\blonger\b)\b",
+                r"\b(?:finish\w*|complet\w*|end(?:s|ed|ing)?|hand\s*back|"
+                r"return\s+to\s+service|restart\w*|startup|start\s*up|"
+                r"overrun\w*|extend\w*|longer|(?:outage|turnaround|shutdown)\s+(?:runs?|takes?))\b",
                 norm_q,
                 re.I,
             ))
