@@ -841,6 +841,134 @@ def disjunctive_spans(text: str) -> list[tuple[int, int]]:
     return spans
 
 
+_OR_LEAD_STRIP = re.compile(
+    r"^(?:(?:are|is|were|was|in|on|for|of|with|as|the|an?|area|status|risk|trade|craft|"
+    r"kind|type|tier|group|driver|shift|kitting|severity|sheet|rotation)\s+){0,3}",
+    re.I,
+)
+_OR_TRAIL_STRIP = re.compile(
+    r"(?:\s+(?:risk|tier|status|area|trade|craft|kind|type|shift|group|driver|kitting|severity|rotation|jobs?|orders?|permits?|activities|tasks?|equipment))+$",
+    re.I,
+)
+
+
+def _value_cue_pattern(field: str, value: str) -> str:
+    val_low = value.strip().lower()
+    cue = _CATEGORICAL_VALUE_CUES.get((field, val_low))
+    if cue:
+        return cue
+    camel_split = re.sub(r"([a-z])([A-Z])", r"\1 \2", value.strip()).lower()
+    plain = camel_split.replace("_", " ").replace("-", " ")
+    escaped = re.escape(plain).replace(r"\ ", r"[- ]?")
+    return rf"(?<![A-Za-z0-9_-]){escaped}s?(?![A-Za-z0-9_-])"
+
+
+def _match_value_at_end(text: str, cues: list[tuple[str, str]]) -> tuple[str, int] | None:
+    """Match a field value cue at the end of `text`, returning (canonical_lower_value, start_index)."""
+    trimmed = text.rstrip(" ,;:")
+    stripped = _OR_TRAIL_STRIP.sub("", trimmed).rstrip(" ,;:")
+    candidates = (trimmed, stripped) if stripped != trimmed else (trimmed,)
+    best: tuple[str, int] | None = None
+    for cand in candidates:
+        for val_key, pat in cues:
+            for m in re.finditer(pat, cand, re.I):
+                if m.end() == len(cand):
+                    if best is None or m.start() < best[1]:
+                        best = (val_key, m.start())
+        if best is not None:
+            return best
+    return None
+
+
+def _match_value_at_start(text: str, cues: list[tuple[str, str]]) -> tuple[str, int] | None:
+    """Match a field value cue at the start of `text`, returning (canonical_lower_value, end_index)."""
+    trimmed = text.lstrip(" ,;:")
+    no_verb = re.sub(r"^(?:(?:are|is|were|was|the|an?)\s+){1,2}", "", trimmed, flags=re.I)
+    stripped = _OR_LEAD_STRIP.sub("", trimmed)
+    candidates = tuple(dict.fromkeys((trimmed, no_verb, stripped)))
+    best: tuple[str, int] | None = None
+    for cand in candidates:
+        for val_key, pat in cues:
+            m = re.match(pat, cand, re.I)
+            if m is not None:
+                if best is None or m.end() > best[1]:
+                    best = (val_key, m.end())
+        if best is not None:
+            return best
+    return None
+
+
+def extract_cypher_in_lists(cypher: str) -> list[tuple[str, list[str]]]:
+    """Extract positive `alias.field IN [...]` lists from a Cypher query (ignoring negated NOT ... IN)."""
+    out: list[tuple[str, list[str]]] = []
+    for m in re.finditer(r"\b[A-Za-z_]\w*\.([A-Za-z_]\w*)\s+IN\s*\[([^\]]*)\]", cypher, re.I):
+        prefix = cypher[max(0, m.start() - 12):m.start()].upper()
+        if re.search(r"\bNOT\s*\(?\s*$", prefix):
+            continue
+        field = m.group(1).lower()
+        raw_items = m.group(2)
+        vals = [
+            (im.group(1) if im.group(1) is not None else im.group(2) if im.group(2) is not None else im.group(3)).strip()
+            for im in re.finditer(r"'([^']*)'|\"([^\"]*)\"|(-?\d+(?:\.\d+)?)", raw_items)
+        ]
+        if vals:
+            out.append((field, vals))
+    return out
+
+
+def disjunction_covered_by_in(question: str, in_lists: list[tuple[str, list[str]]]) -> bool:
+    """Return True only when every disjunctive 'or' in `question` is covered by one field's multi-value IN list."""
+    q_low = re.sub(r"\s+", " ", question.lower())
+    masked = _OR_IDIOMS.sub(lambda m: " " * len(m.group(0)), q_low)
+    or_matches = list(re.finditer(r"\bor\b", masked))
+    if not or_matches:
+        return False
+
+    prepared: list[tuple[str, list[tuple[str, str]]]] = []
+    for field, raw_vals in in_lists:
+        dedup: list[str] = []
+        seen: set[str] = set()
+        for rv in raw_vals:
+            cleaned = rv.strip()
+            low = cleaned.lower()
+            if cleaned and low not in seen:
+                seen.add(low)
+                dedup.append(cleaned)
+        if len(dedup) < 2:
+            continue
+        cues = [(v.lower(), _value_cue_pattern(field.lower(), v)) for v in dedup]
+        prepared.append((field.lower(), cues))
+    if not prepared:
+        return False
+
+    for m_or in or_matches:
+        left_raw = masked[:m_or.start()]
+        right_raw = masked[m_or.end():]
+        covered = False
+        for _field, cues in prepared:
+            l_hit = _match_value_at_end(left_raw, cues)
+            r_hit = _match_value_at_start(right_raw, cues)
+            if not (l_hit and r_hit) or l_hit[0] == r_hit[0]:
+                continue
+            # Also verify every comma-separated sibling leading into the left disjunct is in this IN list
+            # (e.g. "At Risk, Ordered, or In Transit" cannot drop "At Risk").
+            prefix = left_raw.rstrip(" ,;:")[:l_hit[1]].rstrip()
+            siblings_ok = True
+            while prefix.endswith(","):
+                prefix_before_comma = prefix[:-1].rstrip()
+                sib_hit = _match_value_at_end(prefix_before_comma, cues)
+                if sib_hit is None:
+                    siblings_ok = False
+                    break
+                prefix = prefix_before_comma[:sib_hit[1]].rstrip()
+            if siblings_ok:
+                covered = True
+                break
+        if not covered:
+            return False
+    return True
+
+
 def _is_categorical_grounded(
     field: str,
     norm_val: str,
@@ -2036,9 +2164,9 @@ def _validate_read_semantics(
             tr.source == "activities"
             and tr.measure in {"hours", "people"}
             and re.search(
-                r"\b(?:(?:scheduled|assigned)\s+(?:to\s+\S+\s+)?on\s+shift\s*#?\s*\d+|"
-                r"(?:worker|activity)\s+hours\b[^?]*\bon\s+shift\s*#?\s*\d+|"
-                r"people\s+(?:are\s+)?assigned\b[^?]*\bon\s+shift\s*#?\s*\d+)\b",
+                r"\b(?:(?:scheduled|assigned)\s+(?:to\s+\S+\s+)?on\s+(?:shift\s*#?\s*\d+|this\s+shift)|"
+                r"(?:worker|activity)\s+hours\b[^?]*\bon\s+(?:shift\s*#?\s*\d+|this\s+shift)|"
+                r"people\s+(?:are\s+)?assigned\b[^?]*\bon\s+(?:shift\s*#?\s*\d+|this\s+shift))\b",
                 q_low,
             )
         ):
@@ -2064,16 +2192,27 @@ def _validate_read_semantics(
     ):
         raise InvalidRead(f"Selected equipment reference must filter tag={tag}")
 
-    # Measure unit alignment: hours vs cost (strip numeric filter thresholds and planned-overrun predicates).
-    measure_text = re.sub(
-        r"\b(?:(?:(?:a|the)\s+)?(?:costs?|hours?|manhours?|budget|spend)\s+)?"
-        r"(?:over|above|exceed(?:s|ed|ing)?|more\s+than|greater\s+than|higher\s+than|"
+    # Measure unit alignment: hours vs cost (strip numeric filter thresholds and planned-overrun predicates;
+    # keep a leading unit word before the threshold unless another unit word still remains outside it).
+    _unit_word_re = re.compile(r"\b(?:hours?|manhours?|costs?|budget|dollars?|spend|spent)\b|\$")
+    _thresh_only = re.sub(
+        r"\b(?:over|above|exceed(?:s|ed|ing)?|more\s+than|greater\s+than|higher\s+than|"
         r"under|below|less\s+than|fewer\s+than|lower\s+than|at\s+least|at\s+most)\s+"
         r"(?:\$?\s*\d[\d,]*(?:\.\d+)?\s*(?:k|m|million|thousand)?\s*(?:hours?|hrs?|usd|dollars?)?|"
         r"(?:the\s+)?(?:planned|estimated|baseline|actual)\s+(?:hours?|manhours?|costs?|budget))\b",
-        " ",
+        " __THRESH__ ",
         q_low,
     )
+
+    def _drop_lead_unit(m: re.Match[str]) -> str:
+        outside = _thresh_only[:m.start()] + " " + _thresh_only[m.end():]
+        return " " if _unit_word_re.search(outside) else m.group("lead")
+
+    measure_text = re.sub(
+        r"\b(?P<lead>(?:(?:a|the)\s+)?(?:costs?|hours?|manhours?|budget|spend)\s+)__THRESH__",
+        _drop_lead_unit,
+        _thresh_only,
+    ).replace("__THRESH__", " ")
     if tr.op in {"sum", "avg", "max", "min"} and tr.measure:
         asks_hours = bool(re.search(r"\b(?:hours?|manhours?)\b", measure_text))
         asks_cost = bool(re.search(r"\b(?:costs?|budget|dollars?|spend|spent|\$)\b", measure_text))
@@ -2231,8 +2370,15 @@ def validate_typed_plan(
         allow_or_clarify and re.search(r"\bor\b", _OR_IDIOMS.sub(" ", question.lower()))
     )
     # Check domain impossibility guard against every read's source.
-    # Allow same-field `in` list filters (e.g. status in Ordered,In Transit) without triggering the disjunction refusal.
-    has_same_field_in = any(f.op == "in" for tr in typed_plan.reads for f in tr.where)
+    # Allow same-field multi-value `in` list filters (e.g. status in Ordered,In Transit) ONLY when one field's
+    # IN list covers every disjunctive 'or' operand in the question (never a 1-branch drop or cross-field 'or').
+    table_in_lists = [
+        (f.field, [p.strip() for p in str(f.value).split(",") if p.strip()])
+        for tr in typed_plan.reads
+        for f in tr.where
+        if f.op == "in"
+    ]
+    has_same_field_in = disjunction_covered_by_in(question, table_in_lists)
     for tr in typed_plan.reads:
         if refusal := domain_impossibility_guard(
             question, source=tr.source, allow_or_clarify=(has_disjunction or has_same_field_in)
@@ -2433,6 +2579,17 @@ def validate_typed_plan(
             and not any(condition(c)[0] == "match" for c in clauses)
         ):
             clauses.append("match=accepted")
+        # Bind selected panel shift server-side for "this shift" questions so the panel shift ID is never sent to the LLM.
+        if (
+            "shift" in allowed
+            and tr.by != "shift"
+            and re.search(r"\bthis\s+shift\b", q_low)
+            and not re.search(r"\bshift\s*#?\s*\d+\b", q_low)
+            and not any(condition(c)[0] == "shift" for c in clauses)
+            and isinstance(getattr(getattr(evidence, "q", None), "shift", None), int)
+            and 1 <= evidence.q.shift <= 56
+        ):
+            clauses.append(f"shift={evidence.q.shift}")
 
         _validate_read_semantics(
             tr,

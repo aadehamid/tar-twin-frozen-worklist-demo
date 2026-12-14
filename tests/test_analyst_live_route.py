@@ -1734,3 +1734,111 @@ def test_live_route_cypher_match_prop_shift_in_list_runtime_error_and_compare_de
     state["envelopes"] = [{"action": "execute", "route": "tool", "tool_name": "compare", "tool_args": {"option": "hold"}}]
     unav = _ask(client, "Summarize the hold option", use_live_ai=True)
     assert not unav["facts"] and "not issued" in unav["limit"].lower()
+
+
+def test_pr96_disjunction_in_unknown_qualifier_and_selected_shift_privacy(live_env):
+    """Enforce full same-field IN disjunction coverage, unknown-qualifier blocking, and zero shift-ID leakage."""
+    client, state = live_env
+
+    # 1. One-branch IN, dropped 3rd branch, cross-field OR, and tool bypass must NOT release held disjunction refusal.
+    for q_or, bad_env in (
+        (
+            "Which orders are Ordered or In Transit?",
+            {"action": "execute", "route": "table", "table_plan": {"reads": [{"source": "orders", "op": "list", "where": [{"field": "status", "op": "in", "value": "In Transit"}]}]}},
+        ),
+        (
+            "Which orders are Ordered or In Transit?",
+            {"action": "execute", "route": "cypher", "cypher": "MATCH (o:Order) WHERE o.status IN ['In Transit'] RETURN o.id AS id LIMIT 20"},
+        ),
+        (
+            "Which orders are Ordered or In Transit?",
+            {"action": "execute", "route": "cypher", "cypher": "MATCH (o:Order) WHERE o.status IN ['In Transit', 'In Transit'] RETURN o.id AS id LIMIT 20"},
+        ),
+        (
+            "Which orders are At Risk, Ordered, or In Transit?",
+            {"action": "execute", "route": "cypher", "cypher": "MATCH (o:Order) WHERE o.status IN ['Ordered', 'In Transit'] RETURN o.id AS id LIMIT 20"},
+        ),
+        (
+            "Which jobs are mandatory or high risk?",
+            {"action": "execute", "route": "cypher", "cypher": "MATCH (w:Work) WHERE w.risk IN ['High', 'Medium-High'] RETURN w.id AS id LIMIT 20"},
+        ),
+        (
+            "Compare the hold or refill scope options",
+            {"action": "execute", "route": "tool", "tool_name": "compare", "tool_args": {"option": "hold"}},
+        ),
+    ):
+        state["envelopes"] = [bad_env]
+        res = _ask(client, q_or, use_live_ai=True)
+        assert not res["facts"] and not res["tables"], (q_or, bad_env, res)
+        assert "or" in res["limit"].lower(), (q_or, res)
+
+    # 2. Unknown qualifiers ("purple-status jobs", "pump signals", unbound "pump risks") are rejected even when grouped or filtered.
+    for q_unk, unk_env in (
+        (
+            "How many purple-status jobs?",
+            {"action": "execute", "route": "table", "table_plan": {"reads": [{"source": "work", "op": "count"}]}},
+        ),
+        (
+            "How many purple-status jobs by area?",
+            {"action": "execute", "route": "table", "table_plan": {"reads": [{"source": "work", "op": "count", "by": "area"}]}},
+        ),
+        (
+            "How many mandatory purple-status jobs?",
+            {"action": "execute", "route": "table", "table_plan": {"reads": [{"source": "work", "op": "count", "where": [{"field": "mandatory", "op": "=", "value": "yes"}]}]}},
+        ),
+        (
+            "How many pump signals?",
+            {"action": "execute", "route": "table", "table_plan": {"reads": [{"source": "signals", "op": "count"}]}},
+        ),
+        (
+            "How many critical pump signals by status?",
+            {"action": "execute", "route": "table", "table_plan": {"reads": [{"source": "signals", "op": "count", "by": "status"}]}},
+        ),
+        (
+            "How many pump risks?",
+            {"action": "execute", "route": "table", "table_plan": {"reads": [{"source": "risk", "op": "count"}]}},
+        ),
+    ):
+        state["envelopes"] = [unk_env]
+        res = _ask(client, q_unk, use_live_ai=True)
+        assert res["explanation"] != "live", (q_unk, res)
+
+    # Binding kind=pump on risk IS grounded and executes live.
+    state["envelopes"] = [{
+        "action": "execute",
+        "route": "table",
+        "table_plan": {"reads": [{"source": "risk", "op": "count", "where": [{"field": "kind", "op": "=", "value": "pump"}]}]},
+    }]
+    pump_risk_ok = _ask(client, "How many pump risks?", use_live_ai=True)
+    assert pump_risk_ok["explanation"] == "live" and pump_risk_ok["facts"], pump_risk_ok
+
+    # 3. Privacy: "this shift" sends selected_shift=true (never the panel shift integer) and binds q.shift server-side.
+    state["calls"].clear()
+    state["envelopes"] = [{"action": "execute", "route": "tool", "tool_name": "huddle", "tool_args": {}}]
+    hud = _ask(client, "Give me the huddle brief for this shift", use_live_ai=True, shift=25)
+    assert hud["explanation"] == "live" and "shift 25" in _said(hud).lower(), hud
+    chat_calls = [kw for kind, kw in state["calls"] if kind == "chat"]
+    assert len(chat_calls) == 1
+    sent_payload = json.loads(chat_calls[0]["user_prompt"])
+    assert sent_payload.get("selected_shift") is True
+    assert "25" not in chat_calls[0]["user_prompt"]
+
+    # Table "this shift" binds shift=25 server-side (enabling single-shift people sum on coverage).
+    state["calls"].clear()
+    state["envelopes"] = [{
+        "action": "execute",
+        "route": "table",
+        "table_plan": {"reads": [{"source": "coverage", "op": "sum", "measure": "people"}]},
+    }]
+    cov = _ask(client, "How many people are assigned on this shift?", use_live_ai=True, shift=25)
+    assert cov["explanation"] == "live" and cov["facts"], cov
+    assert "shift=25" in (cov["validated_plan"]["reads"][0]["where"] or [])
+    cov_calls = [kw for kind, kw in state["calls"] if kind == "chat"]
+    assert len(cov_calls) == 1 and json.loads(cov_calls[0]["user_prompt"]).get("selected_shift") is True
+    assert "25" not in cov_calls[0]["user_prompt"]
+
+    # Roster "this shift" binds shift=25 server-side and catches day/night mismatch cleanly.
+    state["calls"].clear()
+    state["envelopes"] = [{"action": "execute", "route": "tool", "tool_name": "roster", "tool_args": {"rotation": "night"}}]
+    mismatch = _ask(client, "Show the night roster for this shift", use_live_ai=True, shift=25)
+    assert not mismatch["facts"] and "day shift" in mismatch["limit"].lower(), mismatch

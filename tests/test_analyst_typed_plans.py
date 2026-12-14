@@ -1599,3 +1599,97 @@ def test_filter_coercion_link_normalization_and_duplicate_read_rejection(evidenc
     )
     with pytest.raises(InvalidRead, match="Duplicate read"):
         validate_typed_plan(dup, "How many work requests are there?", evidence=evidence, last=Context(), tag=None)
+
+
+def test_measure_unit_strip_preserves_asked_unit_and_in_disjunction_coverage(evidence) -> None:
+    from twin.analyst_guards import HardGuardError
+
+    # Asking total cost over 500 hours MUST still reject sum(hours) and accept sum(cost).
+    with pytest.raises(InvalidRead, match="Cost question cannot aggregate hours"):
+        validate_typed_plan(
+            TypedTablePlan(reads=[TypedRead(source="work", op="sum", measure="hours", where=[Filter(field="hours", op=">", value=500)])]),
+            "What is the total cost over 500 hours?",
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+    validate_typed_plan(
+        TypedTablePlan(reads=[TypedRead(source="work", op="sum", measure="cost", where=[Filter(field="hours", op=">", value=500)])]),
+        "What is the total cost over 500 hours?",
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
+    # Multi-threshold question with one leading unit word keeps that asked unit word.
+    with pytest.raises(InvalidRead, match="Cost question cannot aggregate hours"):
+        validate_typed_plan(
+            TypedTablePlan(
+                reads=[
+                    TypedRead(
+                        source="work",
+                        op="sum",
+                        measure="hours",
+                        where=[Filter(field="hours", op=">", value=500), Filter(field="hours", op="<", value=1000)],
+                    )
+                ]
+            ),
+            "What is the total cost over 500 hours and under 1000 hours?",
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+    # Asking total hours over $500 MUST still reject sum(cost) and accept sum(hours).
+    with pytest.raises(InvalidRead, match="Hours question cannot aggregate cost"):
+        validate_typed_plan(
+            TypedTablePlan(reads=[TypedRead(source="work", op="sum", measure="cost", where=[Filter(field="cost", op=">", value=500)])]),
+            "What are the total hours over $500?",
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+    validate_typed_plan(
+        TypedTablePlan(reads=[TypedRead(source="work", op="sum", measure="hours", where=[Filter(field="cost", op=">", value=500)])]),
+        "What are the total hours over $500?",
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
+    # When another unit word remains ("total hours ... with a cost over $100,000"), the filter's leading unit word is stripped.
+    with pytest.raises(InvalidRead, match="Hours question cannot aggregate cost"):
+        validate_typed_plan(
+            TypedTablePlan(reads=[TypedRead(source="work", op="sum", measure="cost", where=[Filter(field="cost", op=">", value=100000)])]),
+            "What are the total hours for jobs with a cost over $100,000?",
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+    validate_typed_plan(
+        TypedTablePlan(reads=[TypedRead(source="work", op="sum", measure="hours", where=[Filter(field="cost", op=">", value=100000)])]),
+        "What are the total hours for jobs with a cost over $100,000?",
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
+
+    # Disjunctive 'or' on table plans: 1-branch IN, dropped 3rd branch, and cross-field OR must all fail closed.
+    for q_bad, src_bad, flt_bad in (
+        ("Which orders are Ordered or In Transit?", "orders", Filter(field="status", op="in", value="In Transit")),
+        ("Which orders are At Risk, Ordered, or In Transit?", "orders", Filter(field="status", op="in", value="Ordered,In Transit")),
+        ("Which jobs are mandatory or high risk?", "work", Filter(field="risk", op="in", value="High,Medium-High")),
+    ):
+        with pytest.raises(HardGuardError):
+            validate_typed_plan(
+                TypedTablePlan(reads=[TypedRead(source=src_bad, op="list", where=[flt_bad])]),
+                q_bad,
+                evidence=evidence,
+                last=Context(),
+                tag=None,
+            )
+    # Complete same-field multi-value IN covers all disjuncts and passes.
+    validate_typed_plan(
+        TypedTablePlan(reads=[TypedRead(source="orders", op="list", where=[Filter(field="status", op="in", value="At Risk,Ordered,In Transit")])]),
+        "Which orders are At Risk, Ordered, or In Transit?",
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )

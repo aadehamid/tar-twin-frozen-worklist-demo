@@ -67,6 +67,8 @@ from twin.analyst_schema import (
     _unit_compatible,
     canonical_plan,
     disjunctive_spans,
+    disjunction_covered_by_in,
+    extract_cypher_in_lists,
     negated_areas,
     render_plan_sentence,
     token_polarity,
@@ -246,7 +248,8 @@ def _d25_system_prompt() -> str:
             "use 'same_population' for 'of those'/'of them' narrowing or direct follow-up measures when has_prior_basis is false; "
             "when prior has has_prior_basis=true (the previous turn narrowed a ranked set, e.g. 'How many of those are optional?'), "
             "use 'prior_basis' for a bare sibling measure like 'How many direct hours?' or 'What is the total cost?' to measure the base ranked set; "
-            "use 'replace_filter' for 'instead'; use 'leading_group' for 'which of all N areas' or when prior has focus_field set (e.g. 'in that area', 'on that equipment', even across tables). Never invent earlier filter values."
+            "use 'replace_filter' for 'instead'; use 'leading_group' for 'which of all N areas' or when prior has focus_field set (e.g. 'in that area', 'on that equipment', even across tables). "
+            "When selected_shift is true ('this shift'), omit the shift filter or shift argument and the server binds the selected panel shift automatically. Never invent earlier filter values."
         ),
         schema_prompt_summary(),
         cypher_schema_prompt(),
@@ -333,7 +336,7 @@ def _plan_envelope(
     if SELECTED_TAG.search(q.question.lower()):
         request["selected_tag"] = True
     if "this shift" in q.question.lower():
-        request["selected_shift"] = q.shift
+        request["selected_shift"] = True
     if retry_error:
         request["previous_validation_error"] = retry_error
     prompt = json.dumps(request, ensure_ascii=False)
@@ -1687,12 +1690,36 @@ def _live_read(
                     and not model_plan.reads[0].by
                     and not model_plan.reads[0]._explicit_rank
                 )
+                has_bound_tag = any(condition(c)[0] == "tag" for r in model_plan.reads for c in r.where)
+                has_equipment_join = any(r.source == "equipment" for r in model_plan.reads)
+                _equip_noun_in_q = bool(
+                    re.search(
+                        r"\b(?:pipes?|pumps?|exchangers?|compressors?|vessels?|drums?|columns?|heaters?|reactors?|filters?|flanges?|tanks?|boilers?|motors?|valves?)\b",
+                        e.q.question,
+                        re.I,
+                    )
+                )
+                unbound_equip_noun = _equip_noun_in_q and not has_equipment_join and (
+                    any(
+                        r.source == "signals" and not any(condition(c)[0] == "tag" for c in r.where)
+                        for r in model_plan.reads
+                    )
+                    or any(
+                        r.source == "risk"
+                        and r.by != "kind"
+                        and not any(condition(c)[0] in {"kind", "tag"} for c in r.where)
+                        for r in model_plan.reads
+                    )
+                )
                 has_unknown_qualifier = (
                     bool(
                         re.search(
-                            r"\b(?!high-risk|medium-risk|low-risk|medium-high|long-lead|non-critical|non-mandatory|"
+                            r"\b(?!high-risk|medium-risk|low-risk|medium-high|long-lead|short-lead|non-critical|non-mandatory|"
                             r"on-hand|in-transit|at-risk|hot-work|confined-space|heavy-lift|fixed-equipment|"
                             r"work-at-height|day-shift|night-shift|tie-in|no-refill|mandatory-only|"
+                            r"(?:highest|lowest|largest|smallest|longest|shortest|top|bottom|zero|positive|negative|"
+                            r"most|least|direct|total|planned|actual|estimated|man|craft|labor|trade|shift)-"
+                            r"(?:hours?|costs?|float|risk|score|lead|slip|slack|gap|headroom|excess|duration|people|shifts?)|"
                             r"510-[a-z]|wr-5a|act-5a|ptw-5a|tr-510|po-ref|env-510|psv-\d+)"
                             r"[a-z]+-[a-z]+\s+(?:jobs?|work|requests?|tasks?|activit(?:y|ies)|orders?|permits?)\b",
                             e.q.question,
@@ -1702,20 +1729,23 @@ def _live_read(
                     or bool(
                         re.search(
                             r"\b(?:this|that|the\s+selected|the\s+current)\s+"
-                            r"(?:assembly|unit\s+section|skid|package\s+unit|loop|column|filter|tower)|"
+                            r"(?:assembly|unit\s+section|skid|package\s+unit|loop)|"
                             r"\bthe\s+item\s+I\s+selected\b",
                             e.q.question,
                             re.I,
                         )
                     )
-                    or bool(
-                        re.search(
-                            r"\b(?:pipes?|pumps?|exchangers?|compressors?|vessels?|drums?|columns?|heaters?|reactors?|filters?|flanges?|tanks?|boilers?|motors?|valves?)\b",
-                            e.q.question,
-                            re.I,
+                    or (
+                        not has_bound_tag
+                        and bool(
+                            re.search(
+                                r"\b(?:this|that|the\s+selected|the\s+current)\s+(?:column|filter|tower)\b",
+                                e.q.question,
+                                re.I,
+                            )
                         )
-                        and model_plan.reads[0].source in {"signals", "risk"}
                     )
+                    or unbound_equip_noun
                     or (
                         _expected_avg_measure is not None
                         and len(model_plan.reads) == 1
@@ -1724,6 +1754,8 @@ def _live_read(
                         and model_plan.reads[0].measure != _expected_avg_measure
                     )
                 )
+                if has_unknown_qualifier:
+                    raise InvalidRead("Question contains an unmodeled qualifier or equipment filter not bound in the plan.")
                 if local_rejected and not is_explicit_activity_avg and all(
                     not r.where and not r.by and not r._explicit_rank and not (r.op == "list" and r.measure)
                     for r in model_plan.reads
@@ -1773,7 +1805,7 @@ def _live_read(
                 return model_plan, model_result, ("cached" if cached else "live"), reading, emitted, {}
 
             if envelope.route == "cypher" and envelope.cypher:
-                has_cypher_in = bool(re.search(r"\bIN\s*\[", envelope.cypher, re.I))
+                has_cypher_in = disjunction_covered_by_in(e.q.question, extract_cypher_in_lists(envelope.cypher))
                 if refusal := domain_impossibility_guard(e.q.question, source=None, allow_or_clarify=has_cypher_in):
                     raise HardGuardError(refusal)
                 pre_validated = validate_turnaround_cypher(envelope.cypher)
@@ -2198,18 +2230,21 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
                             out.follow = list(exc.refusal.follow)
             if pending_disjunction is not None and not clarification_choices:
                 # A held disjunction refusal is released ONLY when the planner returns validated
-                # clarification options OR executes a grounded same-field IN [...] union (never a one-branch drop).
+                # clarification options OR executes a grounded same-field multi-value IN [...] union covering every disjunct.
                 resolved_by_in = False
                 if explanation in {"live", "cached"} and emitted_plan:
                     if emitted_plan.get("route") == "table":
-                        resolved_by_in = any(
-                            any(" in " in c.lower() for c in (r.get("where") or []))
-                            for r in (emitted_plan.get("reads") or [])
-                        )
+                        table_in_lists = []
+                        for r in emitted_plan.get("reads") or []:
+                            for c in r.get("where") or []:
+                                fld, op, val = condition(c)
+                                if op == "in":
+                                    table_in_lists.append((fld, [p.strip() for p in val.split(",") if p.strip()]))
+                        resolved_by_in = disjunction_covered_by_in(q.question, table_in_lists)
                     elif emitted_plan.get("route") == "cypher":
-                        resolved_by_in = bool(re.search(r"\bIN\s*\[", str(emitted_plan.get("cypher") or ""), re.I))
-                    elif emitted_plan.get("route") == "tool":
-                        resolved_by_in = emitted_plan.get("tool") in {"compare", "omissions", "path", "asset", "lessons"}
+                        resolved_by_in = disjunction_covered_by_in(
+                            q.question, extract_cypher_in_lists(str(emitted_plan.get("cypher") or ""))
+                        )
                 if not resolved_by_in:
                     plan, out, explanation, reading, emitted_plan, clarification_choices = (
                         None, Result(), "refused", "", None, {}

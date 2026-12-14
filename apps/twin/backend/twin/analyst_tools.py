@@ -202,7 +202,7 @@ class AssetArgs(BaseModel):
 
 class HuddleArgs(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    shift: int = Field(ge=1, le=56)
+    shift: int | None = Field(default=None, ge=1, le=56)
 
 
 class LessonsArgs(BaseModel):
@@ -720,7 +720,8 @@ def _verify_tool_grounding(
         if args.shift_end is not None and args.shift_end != args.shift_start:
             arg_quants.append((float(args.shift_end), "shift_index"))
     elif isinstance(args, HuddleArgs):
-        arg_quants.append((float(args.shift), "shift_index"))
+        if args.shift is not None:
+            arg_quants.append((float(args.shift), "shift_index"))
 
     include_indef = isinstance(args, (DelayArgs, SupplierArgs, StaffingArgs))
     quant_text = norm_q
@@ -1084,6 +1085,19 @@ def validate_tool_call(
 
     elif isinstance(args, (PathArgs, RosterArgs, TimingArgs)):
         schedule = _require_schedule(evidence)
+        uses_selected_shift = bool(
+            re.search(r"\bthis\s+shift\b", question, re.I)
+            and not re.search(r"\bshift\s*#?\s*\d+\b", question, re.I)
+        )
+        panel_shift = (
+            evidence.q.shift
+            if isinstance(getattr(evidence.q, "shift", None), int) and 1 <= evidence.q.shift <= 56
+            else None
+        )
+        if isinstance(args, RosterArgs) and args.shift is None and uses_selected_shift and panel_shift is not None:
+            args = args.model_copy(update={"shift": panel_shift})
+        elif isinstance(args, TimingArgs) and args.shift_start is None and uses_selected_shift and panel_shift is not None:
+            args = args.model_copy(update={"shift_start": panel_shift, "shift_end": panel_shift})
         if getattr(args, "activity", None):
             valid_acts = {a["activity_id"] for a in schedule.get("activities", [])}
             if args.activity not in valid_acts:
@@ -1101,6 +1115,15 @@ def validate_tool_call(
 
     elif isinstance(args, HuddleArgs):
         _require_schedule(evidence)
+        if args.shift is None:
+            panel_shift = (
+                evidence.q.shift
+                if isinstance(getattr(evidence.q, "shift", None), int) and 1 <= evidence.q.shift <= 56
+                else None
+            )
+            if panel_shift is None:
+                raise InvalidRead("Huddle requires a shift number or a selected panel shift.")
+            args = args.model_copy(update={"shift": panel_shift})
 
     elif isinstance(args, LessonsArgs):
         actuals = evidence.erp.get("historical_actuals_2025", [])
@@ -1641,7 +1664,7 @@ def execute_typed_tool(
     elif isinstance(args, AssetArgs):
         briefs.asset(e, out, args.tag)
     elif isinstance(args, HuddleArgs):
-        briefs.huddle(e, out, args.shift)
+        briefs.huddle(e, out, args.shift if args.shift is not None else e.q.shift)
     elif isinstance(args, LessonsArgs):
         _run_lessons(e, out, args)
     else:
@@ -1668,5 +1691,5 @@ def tool_schema_prompt() -> str:
         "- path: {activity?: '<activity_id>', tag?: '<equipment_tag>', direction?: 'all'|'predecessors'|'successors'}. Critical path and direct links.",
         "- roster: {shift?: 1..56, trade?: boilermaker|inspector|millwright|operator|pipefitter|scaffolder|welder, rotation?: 'day'|'night', activity?, tag?}. Shift crew roster.",
         "- timing: {activity?, tag?, trade?: boilermaker|inspector|millwright|operator|pipefitter|scaffolder|welder, area?, shift_start?: 1..56, shift_end?: 1..56}. Activity timing, exact working shifts, and float.",
-        "- asset: {tag} | huddle: {shift} | lessons: {tag?, actual_id?} | decisions: {} | resources: {} | safety_review: {} | freeze: {} | discovery: {}.",
+        "- asset: {tag} | huddle: {shift?} (omit shift when selected_shift is true) | lessons: {tag?, actual_id?} | decisions: {} | resources: {} | safety_review: {} | freeze: {} | discovery: {}.",
     ])
