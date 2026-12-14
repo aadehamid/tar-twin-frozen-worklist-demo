@@ -99,6 +99,12 @@ class StaffingArgs(BaseModel):
     rotation: Literal["", "day", "night", "both"] = ""
     basis: Literal["per crew", "total people", "total shifts"] = "per crew"
 
+    @model_validator(mode="after")
+    def _paired_capacity_fields(self) -> StaffingArgs:
+        if (self.shifts is not None) != (self.crew_size is not None):
+            raise ValueError("Provide both crew_size and shifts together for an event-capacity staffing trial.")
+        return self
+
 
 class SupplierArgs(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
@@ -609,10 +615,13 @@ def _verify_tool_grounding(tool_name: str, args: BaseModel, question: str, evide
     elif isinstance(args, HuddleArgs):
         arg_quants.append((float(args.shift), "shift_index"))
 
-    include_indef = isinstance(args, (DelayArgs, SupplierArgs)) or (
-        isinstance(args, StaffingArgs) and args.shifts is not None
-    )
-    q_quants = _extract_tool_quantities(norm_q, include_indefinite=include_indef)
+    include_indef = isinstance(args, (DelayArgs, SupplierArgs, StaffingArgs))
+    quant_text = norm_q
+    if isinstance(args, StaffingArgs) and args.shifts is None and args.rotation in {"day", "night"}:
+        # Exempt only bare rotation location wording ("on/during a day/night shift"), never duration wording
+        # ("for a single night shift", "for a night shift", "for 1 night shift").
+        quant_text = re.sub(rf"\b(?:on|during)\s+a\s+{args.rotation}\s+shift\b", " ", quant_text, flags=re.I)
+    q_quants = _extract_tool_quantities(quant_text, include_indefinite=include_indef)
     # Match one-to-one between question quantities and argument quantities (for parameterized tools),
     # and fail closed if any bare digit remains outside IDs and matched quantities (e.g. "shift 26 and 27").
     if isinstance(args, (DelayArgs, StaffingArgs, SupplierArgs, RepriceArgs, OmissionsArgs, RosterArgs, TimingArgs, HuddleArgs)):

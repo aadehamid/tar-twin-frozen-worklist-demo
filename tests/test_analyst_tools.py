@@ -712,7 +712,37 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
     )
     sr_out = Result()
     execute_typed_tool(ev_st_rot, sr_out, sr_call, last=Context())
-    assert sr_out.brief.facts or sr_out.brief.limit
+    assert sr_out.assumptions == {"trade": "scaffolder", "crews": 2, "add": False, "rotation": "night"}
+    assert "night rotation" in " ".join(f["text"] for f in sr_out.brief.facts).lower()
+    assert "need crew size" not in sr_out.brief.limit.lower()
+
+    # One-shift crew loss ("for a single night shift" or "for 1 night shift") MUST NEVER run as loss-until-completion
+    q_one_loss = "What if we lose 2 scaffolder crews for a single night shift?"
+    with pytest.raises(InvalidRead, match="was dropped from staffing"):
+        validate_tool_call(
+            "staffing",
+            {"trade": "scaffolder", "direction": "lose", "crews": 2, "rotation": "night"},
+            question=q_one_loss,
+            evidence=_ev(app_bundle, q_one_loss),
+            last=Context(),
+        )
+    with pytest.raises(ValidationError, match="both crew_size and shifts"):
+        validate_tool_call(
+            "staffing",
+            {"trade": "scaffolder", "direction": "lose", "crews": 2, "rotation": "night", "shifts": 1},
+            question=q_one_loss,
+            evidence=_ev(app_bundle, q_one_loss),
+            last=Context(),
+        )
+    q_one_digit_loss = "What if we lose 2 scaffolder crews for 1 night shift?"
+    with pytest.raises(ValidationError, match="both crew_size and shifts"):
+        validate_tool_call(
+            "staffing",
+            {"trade": "scaffolder", "direction": "lose", "crews": 2, "rotation": "night", "shifts": 1},
+            question=q_one_digit_loss,
+            evidence=_ev(app_bundle, q_one_digit_loss),
+            last=Context(),
+        )
     # Supplier reverse grounding refuses ungrounded PO when question names neither PO nor tag
     q_ungrounded_po = "What if the catalyst order arrives 2 weeks late?"
     with pytest.raises(InvalidRead, match="not named or grounded|not uniquely identified"):
