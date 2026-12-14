@@ -1,6 +1,6 @@
 # Question reader
 
-This document describes how the Twin reads a planner's free-form question and answers it from the issued records. [D25](decisions.md) records the decision. Hamid's words are in the [answers file](answers/2026-12-13-question-reader.md). Gemini Neon reviewed an earlier version of this design on 2026-12-13 and returned FIX with nine findings. This version includes them.
+This document describes how the Twin reads a planner's free-form question and answers it from the issued records. [D25](decisions.md) records the decision, and Hamid's words are in the [answers file](answers/2026-12-13-question-reader.md). On 2026-12-13, Gemini Neon reviewed proposal version 1 and returned FIX with nine findings. Those nine findings were folded into proposal version 2, which Hamid approved ("Approve as written"). Hamid then expanded phase 1 in two follow-up answers to include backend text-to-Cypher on a scoped Relate graph and typed scenario tool arguments. The table-plan sections below match approved version 2; the implementation details for the Cypher route and scenario tools are agent choices to be verified in PR 5 and PR 6.
 
 ## Why the reader is changing
 
@@ -74,15 +74,15 @@ These are bounded changes to `Read` and `query()`.
 
 ### Read-only Cypher
 
-A Cypher plan is one query string with named parameters. The server builds the graph and enforces these rules before it runs the query:
+A Cypher plan is one query string with named parameters. The server builds a private native Relate directory and enforces these rules before it runs the query:
 
-- **The graph holds only what this reader may see.** The server projects the 21 record tables into an in-memory Relate graph for the reader's role, selected date and exercise epoch. The projection reuses the same dated, role-filtered `Evidence` the table route uses. Nothing the role cannot read is in the graph, so a query cannot reach it.
+- **The graph holds only what this reader may see.** The server projects the 21 record tables into a private native Relate directory on disk (via the native `relate` CLI, as `scripts/twin_graph.py` does) for the reader's role, selected date and exercise epoch. The projection reuses the same dated, role-filtered `Evidence` the table route uses. Nothing the role cannot read is in the graph, so a query cannot reach it.
 - **The schema is fixed.** One labeled node type per table, properties named as in `FIELDS`, and relationships for the existing joins (tag, area, activity, request). The model gets this schema, not the data.
-- **The query is parsed before it runs.** Only reading clauses are allowed: `MATCH`, `OPTIONAL MATCH`, `WHERE`, `WITH`, `RETURN`, `ORDER BY`, `SKIP`, `LIMIT`, `UNWIND` over parameters, and aggregation functions. Writing clauses, procedure calls, `LOAD CSV` and unknown labels or properties are refused. The parser choice is part of the Cypher PR.
-- **Each run is bounded.** The graph opens read-only. Each statement has a timeout and a row cap. Relate's graph size limit applies.
+- **The query reuses and extends the existing read-only validator.** The repository already has `explorer.validate_readonly_cypher` (`apps/twin/backend/twin/explorer.py`) for the browser Explore bar (`/api/v1/explore/adhoc-cypher`). The backend route reuses `validate_readonly_cypher` (which allows only `MATCH`, `OPTIONAL MATCH`, `WHERE`, `WITH`, `RETURN`, `ORDER BY`, `SKIP`, `LIMIT` and refuses writes, DDL, `UNWIND`, `UNION`, `range()`, `db.*`, comments, semicolons and backticks) and adds schema validation against the fixed node labels, relationship types and property names.
+- **Each run is bounded.** After seeding the private directory once per `(role, date, epoch)`, every query opens that directory with `relate query --read-only --timeout ... --max-rows ... --logical-graph-size-limit ...` (PR 5 verifies this native `--read-only` open in tests; unlike the in-browser WASM `:memory:` store in D4, a seeded native directory can be opened read-only).
 - **The answer is computed by Relate, not the model.** The server renders the returned rows as a table and describes the query in plain words from its parsed form.
 
-The browser graph panel keeps its named queries under D4. This route runs in the backend only.
+The browser graph panel keeps its existing named queries (`relateQueries.ts`) and validated ad-hoc Cypher (`/api/v1/explore/adhoc-cypher`) unchanged. This route runs in the backend over all 21 `FIELDS` tables.
 
 ### Scenario tool calls
 
@@ -114,9 +114,9 @@ The regex reader stays for guests and sessions without live access and stops gro
 
 ## Models and settings
 
-The decision model keeps classifying questions for briefs and off-topic rejection, as D16 says. Its latency is measured, and a later decision settles whether it stays in front of the planner.
+The decision model keeps classifying questions for briefs and off-topic rejection in `planning_answers._choose` (D16 itself governs the equipment tag matcher). Its latency is measured, and a later decision settles whether it stays in front of the planner.
 
-The planner starts with a stronger model than the current configured one, within the $20 spending ceiling. The model is not chosen yet. The 100-question smoke run compares a short list before the full evaluation. Model names stay in environment configuration and evaluation reports, not in this document.
+The planner starts with a stronger model than the current configured one, within the cumulative $20 paid-usage ceiling approved for the Unit 5A run (about $1.89 was spent through validation 21, leaving about $18 across smoke runs and evaluation; the per-run cap is set via `--max-usd` in the evaluation script). The model is not chosen yet. The 100-question smoke run compares a short list before the full evaluation. Model names stay in environment configuration and evaluation reports, not in this document.
 
 Planner calls use temperature 0, configurable reasoning effort and an output cap of 1,200 to 1,500 tokens. A truncated reply is refused.
 
