@@ -1724,8 +1724,53 @@ def _check_unknown_qualifiers(
 
         eq_aliases = sorted(set(re.findall(r"\(\s*(\w+)\s*:\s*Equipment\b", mandatory_cyp)))
         all_eq_aliases = set(re.findall(r"\(\s*(\w+)\s*:\s*Equipment\b", norm_cyp))
-        ret_m = re.search(r"\bRETURN\b(.*)", norm_cyp, re.I)
-        ret_clause = ret_m.group(1) if ret_m else ""
+
+        def _mask_cypher_strings(text: str) -> str:
+            chars = list(text)
+            in_q: str | None = None
+            i = 0
+            while i < len(chars):
+                ch = chars[i]
+                if in_q is not None:
+                    chars[i] = " "
+                    if ch == "\\" and i + 1 < len(chars):
+                        chars[i + 1] = " "
+                        i += 2
+                        continue
+                    if ch == in_q:
+                        in_q = None
+                elif ch in {"'", '"'}:
+                    in_q = ch
+                    chars[i] = " "
+                i += 1
+            return "".join(chars)
+
+        def _depth_at_positions(masked: str) -> list[int]:
+            depths: list[int] = []
+            d = 0
+            for ch in masked:
+                depths.append(d)
+                if ch in "([{":
+                    d += 1
+                elif ch in ")]}":
+                    d = max(0, d - 1)
+            return depths
+
+        masked_cyp = _mask_cypher_strings(norm_cyp)
+        cyp_depths = _depth_at_positions(masked_cyp)
+        top_clauses = [
+            m
+            for m in re.finditer(
+                r"(?i)\b(?:OPTIONAL MATCH|MATCH|(?<!STARTS )(?<!ENDS )WITH|WHERE|ORDER BY|LIMIT|SKIP|RETURN)\b",
+                masked_cyp,
+            )
+            if cyp_depths[m.start()] == 0
+        ]
+        ret_clause = ""
+        for cm in top_clauses:
+            if cm.group(0).upper() == "RETURN":
+                ret_clause = masked_cyp[cm.end():]
+                break
         agg_fn_re = re.compile(r"\b(?:count|sum|avg|min|max|size|collect)\s*\(", re.I)
 
         def _agg_uses_alias(text: str, aliases: set[str]) -> bool:
@@ -1745,17 +1790,15 @@ def _check_unknown_qualifiers(
                     return True
             return False
 
-        # Propagate Equipment aliases across WITH renames (ignoring STARTS/ENDS WITH, cutting ORDER BY/LIMIT/SKIP)
-        # and flag WITH aggregates referencing any original or renamed Equipment alias.
         def _split_top_commas(text: str) -> list[str]:
             parts: list[str] = []
             buf: list[str] = []
             depth = 0
             for ch in text:
-                if ch == "(":
+                if ch in "([{":
                     depth += 1
                     buf.append(ch)
-                elif ch == ")":
+                elif ch in ")]}":
                     depth = max(0, depth - 1)
                     buf.append(ch)
                 elif ch == "," and depth == 0:
@@ -1768,12 +1811,11 @@ def _check_unknown_qualifiers(
             return parts
 
         eq_agg_in_with = False
-        for wm in re.finditer(
-            r"(?i)(?<!\bSTARTS\s)(?<!\bENDS\s)\bWITH\b(.*?)"
-            r"(?=\b(?:OPTIONAL MATCH|MATCH|WITH|WHERE|ORDER\s+BY|LIMIT|SKIP|RETURN)\b|$)",
-            norm_cyp,
-        ):
-            with_body = wm.group(1)
+        for idx_cl, cm in enumerate(top_clauses):
+            if cm.group(0).upper() != "WITH":
+                continue
+            body_end = top_clauses[idx_cl + 1].start() if idx_cl + 1 < len(top_clauses) else len(masked_cyp)
+            with_body = masked_cyp[cm.end():body_end]
             changed = True
             while changed:
                 changed = False

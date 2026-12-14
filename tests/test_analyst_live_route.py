@@ -2163,6 +2163,38 @@ def test_pr96_disjunction_in_unknown_qualifier_and_selected_shift_privacy(live_e
                 "cypher": "MATCH (e:Equipment {kind: 'pump'})<-[:ON_EQUIPMENT]-(r:Risk {kind: 'pump'}) WITH e AS equip, r, count(equip) AS n ORDER BY n RETURN r.kind AS kind, n LIMIT 10",
             },
         ),
+        (
+            "How many pump risks?",
+            {
+                "action": "execute",
+                "route": "cypher",
+                "cypher": "MATCH (e:Equipment {kind: 'pump'})<-[:ON_EQUIPMENT]-(r:Risk {kind: 'pump'}) WITH e.tag STARTS WITH 'P' AS pfx, count(e) AS n, r RETURN r.kind AS kind, n LIMIT 10",
+            },
+        ),
+        (
+            "How many pump risks?",
+            {
+                "action": "execute",
+                "route": "cypher",
+                "cypher": "MATCH (e:Equipment {kind: 'pump'})<-[:ON_EQUIPMENT]-(r:Risk {kind: 'pump'}) WITH 'ORDER BY' AS lbl, e AS equip, r RETURN r.kind AS kind, count(equip) AS total LIMIT 10",
+            },
+        ),
+        (
+            "How many pump risks?",
+            {
+                "action": "execute",
+                "route": "cypher",
+                "cypher": "MATCH (e:Equipment {kind: 'pump'})<-[:ON_EQUIPMENT]-(r:Risk {kind: 'pump'}) WITH e.tag + ',x' AS equip, r RETURN r.kind AS kind, count(equip) AS total LIMIT 10",
+            },
+        ),
+        (
+            "How many pump risks?",
+            {
+                "action": "execute",
+                "route": "cypher",
+                "cypher": "MATCH (e:Equipment {kind: 'pump'})<-[:ON_EQUIPMENT]-(r:Risk {kind: 'pump'}) WITH {tag: e, kind: 'pump'} AS equip, r RETURN r.kind AS kind, count(equip) AS total LIMIT 10",
+            },
+        ),
     ):
         state["envelopes"] = [bad_wr_env]
         res_wr = _ask(client, q_wr, use_live_ai=True)
