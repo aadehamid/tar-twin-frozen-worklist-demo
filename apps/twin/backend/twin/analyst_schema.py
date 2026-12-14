@@ -752,11 +752,12 @@ def _validate_grounded_numbers(
             if any(s <= m.start() < e for s, e in matched_comp_spans):
                 continue
             # Do not mistake a row-limit phrase like "up to 5 jobs" for a numeric <= filter,
-            # EXCEPT when a numeric field hint precedes "up to" (e.g. "score up to 12 ...").
+            # EXCEPT when a numeric field hint precedes "up to" within the same clause (e.g. "score up to 12 ...").
             if m.group(0).lower().startswith("up to") and not m.group("curr") and not m.group("unit"):
+                same_clause = re.split(r"[,;.?]", cleaned[:m.start()])[-1]
                 if (
                     _ROW_NOUN_FOLLOW.match(cleaned[m.end():])
-                    and _nearest_field_hint(cleaned[:m.start()], all_num_fields) is None
+                    and _nearest_field_hint(same_clause, all_num_fields) is None
                 ):
                     continue
             # Apply the 4-word negation/exclusion window to EVERY match unless it starts with _NEG_PREFIX.
@@ -838,22 +839,50 @@ def _validate_grounded_numbers(
     for m in _ROW_LIMIT_PHRASE.finditer(cleaned):
         if any(s <= m.start() < e for s, e in matched_comp_spans):
             continue
-        if _nearest_field_hint(cleaned[:m.start()], all_num_fields) is not None and m.group(0).lower().startswith("up to"):
+        same_clause = re.split(r"[,;.?]", cleaned[:m.start()])[-1]
+        if _nearest_field_hint(same_clause, all_num_fields) is not None and m.group(0).lower().startswith("up to"):
             continue
         n = int(m.group("n"))
         if n not in plan_limits:
             raise InvalidRead(f"Grounded row limit {n} is missing from plan")
         row_limit_spans.append((m.start(), m.end()))
 
-    # 5. Bare numbers (e.g. "shift 25", "score above 12") must bind one-to-one without reusing filter indices.
-    # Mask spans already validated by Step 4 comparators, _UNIT_QUANTITY, _RANK_LIMIT, and _ROW_LIMIT_PHRASE.
+    # 5. Consume remaining non-comparator unit quantities AND bare numbers one-to-one without reusing filter indices.
     chars = list(cleaned)
     for s, e in matched_comp_spans + row_limit_spans:
         for i in range(s, min(e, len(chars))):
             chars[i] = " "
     masked = "".join(chars)
-    remaining = _RANK_LIMIT.sub(" ", _UNIT_QUANTITY.sub(" ", masked))
     bare_consumed = set(consumed_filter_idxs)
+    unit_spans: list[tuple[int, int]] = []
+    for m in _UNIT_QUANTITY.finditer(masked):
+        if m.group("currency"):
+            val = _parse_float(m.group("cnum"), m.group("cmult"))
+            unit = "$"
+        elif m.group("mnum"):
+            mult = m.group("mmult") or m.group("mmult_tight")
+            val = _parse_float(m.group("mnum"), mult)
+            unit = m.group("munit") or "$"
+        else:
+            val = _parse_float(m.group("num"))
+            unit = m.group("unit")
+        match_idx = next(
+            (
+                idx
+                for idx, (fld, _, fval) in enumerate(plan_filter_nums)
+                if idx not in bare_consumed and abs(fval - val) < 1e-4 and _unit_compatible(unit, fld)
+            ),
+            None,
+        )
+        if match_idx is not None:
+            bare_consumed.add(match_idx)
+        elif not (abs(val - round(val)) < 1e-6 and int(round(val)) in plan_sizes):
+            raise InvalidRead(f"Grounded quantity {val} {unit} was dropped from plan")
+        unit_spans.append((m.start(), m.end()))
+    for s, e in unit_spans:
+        for i in range(s, min(e, len(chars))):
+            chars[i] = " "
+    remaining = _RANK_LIMIT.sub(" ", "".join(chars))
     for m in _BARE_NUMBER.finditer(remaining):
         val = _parse_float(m.group(0))
         question_filter_vals.append(val)
