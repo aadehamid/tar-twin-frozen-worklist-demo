@@ -399,3 +399,95 @@ def test_staffing_roster_unknown_tool_and_extra_args(app_bundle) -> None:
             evidence=_ev(app_bundle, q_d),
             last=Context(),
         )
+
+
+def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(app_bundle) -> None:
+    # Wrong amount ("two shifts" vs amount=3) MUST be refused
+    q_wrong_amt = "Push the start of ACT-5A-100 back by two shifts"
+    with pytest.raises(InvalidRead, match="not grounded"):
+        validate_tool_call(
+            "delay",
+            {"activity": "ACT-5A-100", "amount": 3, "unit": "shift"},
+            question=q_wrong_amt,
+            evidence=_ev(app_bundle, q_wrong_amt),
+            last=Context(),
+        )
+
+    # Dropping named ACT-5A-170 into a whole-outage delay MUST be refused
+    q_drop_act = "What if ACT-5A-170 starts 1 shift late?"
+    with pytest.raises(InvalidRead, match="ACT-5A-170"):
+        validate_tool_call(
+            "delay",
+            {"amount": 1, "unit": "shift"},
+            question=q_drop_act,
+            evidence=_ev(app_bundle, q_drop_act),
+            last=Context(),
+        )
+
+    # Whole-outage delay without outage wording MUST be refused
+    q_no_outage = "Delay start by 2 shifts"
+    with pytest.raises(InvalidRead, match="Whole-outage"):
+        validate_tool_call(
+            "delay",
+            {"amount": 2, "unit": "shift"},
+            question=q_no_outage,
+            evidence=_ev(app_bundle, q_no_outage),
+            last=Context(),
+        )
+
+    # Multi-change delay ("ACT-5A-100 by 2 shifts and ACT-5A-110 by 1 shift") MUST be refused
+    q_multi = "Delay ACT-5A-100 by 2 shifts and ACT-5A-110 by 1 shift"
+    with pytest.raises(InvalidRead, match="one scheduled activity"):
+        validate_tool_call(
+            "delay",
+            {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"},
+            question=q_multi,
+            evidence=_ev(app_bundle, q_multi),
+            last=Context(),
+        )
+
+
+def test_staffing_event_only_trades_and_total_people_basis_arithmetic(app_bundle) -> None:
+    # Event-only trades allowed in _EVENT_TRADE_SET MUST NOT be blocked by schedule coverage guard
+    for trade, q in (
+        ("instrument_tech", "Add one instrument tech crew of 4 people for 5 shifts"),
+        ("crane_rigging", "Add two rigging crews of 5 people for 4 shifts"),
+        ("catalyst_specialist", "Add one catalyst crew of 6 people for 3 shifts"),
+    ):
+        ev = _ev(app_bundle, q)
+        crews = 2 if "two" in q else 1
+        size = 4 if trade == "instrument_tech" else (5 if trade == "crane_rigging" else 6)
+        shifts = 5 if trade == "instrument_tech" else (4 if trade == "crane_rigging" else 3)
+        call = validate_tool_call(
+            "staffing",
+            {"trade": trade, "direction": "add", "crews": crews, "crew_size": size, "shifts": shifts},
+            question=q,
+            evidence=ev,
+            last=Context(),
+        )
+        out = Result()
+        execute_typed_tool(ev, out, call, last=Context())
+        assert out.tables and out.brief.facts
+
+    # basis="total people" reports exact arithmetic expression (6 people across 2 crews x 5 shifts x 12 h = 360 h)
+    q_tot = "Add 2 scaffolder crews with 6 people total for 5 shifts"
+    ev_tot = _ev(app_bundle, q_tot)
+    tot_call = validate_tool_call(
+        "staffing",
+        {
+            "trade": "scaffolder",
+            "direction": "add",
+            "crews": 2,
+            "crew_size": 6,
+            "shifts": 5,
+            "basis": "total people",
+        },
+        question=q_tot,
+        evidence=ev_tot,
+        last=Context(),
+    )
+    tot_out = Result()
+    execute_typed_tool(ev_tot, tot_out, tot_call, last=Context())
+    facts_text = " ".join(f["text"] for f in tot_out.brief.facts)
+    assert "6 people across 2 crews × 5 shifts × 12 h changes capacity by 360 h" in facts_text
+    assert "scheduled activities for this primary trade" in facts_text

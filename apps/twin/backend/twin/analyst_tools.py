@@ -252,6 +252,144 @@ def _require_schedule(evidence: Evidence) -> dict[str, Any]:
     return schedule
 
 
+_TOOL_ID_STRIP = re.compile(
+    r"\b(?:WR-5A-\d+|ACT-5A-\d+|ACT-2025-\d+|PO-REF-A-\d+-\d+|510-[A-G]|"
+    r"[A-Z]{1,2}-5\d{3}[A-Z]?|unit\s+5a|5a|2025|2027|2028)\b",
+    re.I,
+)
+_TOOL_OUTAGE_WORDS = re.compile(
+    r"\b(?:outage|turnaround|shutdown|handback|unit\s+5a|whole\s+(?:event|plan|schedule))\b",
+    re.I,
+)
+_TOOL_QUANT_RE = re.compile(
+    r"(?:(?P<curr>\$)\s*(?P<cn>\d[\d,]*(?:\.\d+)?)\s*(?P<cmult>k|m|million|thousand)?(?:\b|(?=\s|$|[.,?!]))|"
+    r"(?P<mn>\d[\d,]*(?:\.\d+)?)(?:\s*(?P<mmult>k|million|thousand)|(?P<mmult_t>m))(?:\s+(?:dollars?|usd))?(?:\b|(?=\s|$|[.,?!]))|"
+    r"\bshift\s*#?\s*(?P<snum>\d+)\b|"
+    r"(?P<qn>\d[\d,]*(?:\.\d+)?)\s+(?:(?:full|extra|additional|more|fewer)\s+)?"
+    r"(?:(?:[a-z_]+\s+){0,2}?)(?P<qunit>hours?|hrs?|h\b|shifts?|days?|weeks?|people|persons?|workers?|members?|crews?|usd|dollars?)\b|"
+    r"(?P<qn_tight>\d[\d,]*(?:\.\d+)?)(?P<qunit_tight>h)\b)",
+    re.I,
+)
+
+
+def _norm_tool_unit(raw: str) -> str:
+    u = raw.lower()
+    if u in {"$", "usd", "dollar", "dollars"}:
+        return "$"
+    if u in {"h", "hr", "hrs", "hour", "hours"}:
+        return "hour"
+    if u in {"shift", "shifts"}:
+        return "shift"
+    if u in {"day", "days"}:
+        return "day"
+    if u in {"week", "weeks"}:
+        return "week"
+    if u in {"people", "person", "persons", "worker", "workers", "member", "members"}:
+        return "people"
+    if u in {"crew", "crews"}:
+        return "crew"
+    return u
+
+
+def _extract_tool_quantities(norm_q: str) -> list[tuple[float, str]]:
+    cleaned = _TOOL_ID_STRIP.sub(" ", norm_q)
+    out: list[tuple[float, str]] = []
+    mult_map = {"k": 1_000.0, "thousand": 1_000.0, "m": 1_000_000.0, "million": 1_000_000.0}
+    for m in _TOOL_QUANT_RE.finditer(cleaned):
+        if m.group("curr"):
+            n = float(m.group("cn").replace(",", "")) * mult_map.get((m.group("cmult") or "").lower(), 1.0)
+            out.append((n, "$"))
+        elif m.group("mn"):
+            mult = (m.group("mmult") or m.group("mmult_t") or "").lower()
+            n = float(m.group("mn").replace(",", "")) * mult_map.get(mult, 1.0)
+            out.append((n, "$"))
+        elif m.group("snum"):
+            out.append((float(m.group("snum")), "shift"))
+        elif m.group("qn"):
+            out.append((float(m.group("qn").replace(",", "")), _norm_tool_unit(m.group("qunit"))))
+        elif m.group("qn_tight"):
+            out.append((float(m.group("qn_tight").replace(",", "")), "hour"))
+    return out
+
+
+def _verify_tool_grounding(tool_name: str, args: BaseModel, question: str) -> None:
+    """Verify every explicit ID and numeric quantity/unit in the question binds to tool args, and vice versa."""
+    norm_q = trials.normalized(question)
+
+    # 1. Explicit ID grounding (every explicit ID in question must match the tool's argument).
+    act_ids = sorted(set(re.findall(r"\bACT-5A-\d+\b", question.upper())))
+    if act_ids:
+        if len(act_ids) > 1:
+            raise InvalidRead("Test or inspect one scheduled activity at a time.")
+        arg_act = getattr(args, "activity", None)
+        if arg_act != act_ids[0]:
+            raise InvalidRead(f"Activity ID {act_ids[0]} named in question must match tool activity argument.")
+    wr_ids = sorted(set(re.findall(r"\bWR-5A-\d+\b", question.upper())))
+    if wr_ids:
+        arg_wrs = set(getattr(args, "remove_ids", []))
+        if set(wr_ids) != arg_wrs:
+            raise InvalidRead(f"Work request IDs {wr_ids} in question must match tool remove_ids argument.")
+    po_ids = sorted(set(re.findall(r"\bPO-REF-A-\d+-\d+\b", question.upper())))
+    if po_ids:
+        if len(po_ids) > 1:
+            raise InvalidRead("Test one purchase order at a time.")
+        if getattr(args, "order_id", None) != po_ids[0]:
+            raise InvalidRead(f"Purchase order {po_ids[0]} in question must match tool order_id argument.")
+    actual_ids = sorted(set(re.findall(r"\bACT-2025-\d+\b", question.upper())))
+    if actual_ids:
+        if len(actual_ids) > 1 or getattr(args, "actual_id", None) != actual_ids[0]:
+            raise InvalidRead(f"Historical actual ID {actual_ids} in question must match tool actual_id argument.")
+    tag_ids = sorted(set(re.findall(r"\b[A-Z]{1,2}-5\d{3}[A-Z]?\b", question.upper())))
+    if tag_ids and hasattr(args, "tag"):
+        if len(tag_ids) > 1 or getattr(args, "tag", None) != tag_ids[0]:
+            raise InvalidRead(f"Equipment tag {tag_ids} in question must match tool tag argument.")
+
+    # 2. Whole-outage delay requires explicit outage wording when activity is omitted.
+    if isinstance(args, DelayArgs) and args.activity is None:
+        if not _TOOL_OUTAGE_WORDS.search(norm_q):
+            raise InvalidRead("Whole-outage delay requires explicit outage wording or a named activity ID.")
+
+    # 3. Bidirectional quantity & unit grounding for numeric tools.
+    arg_quants: list[tuple[float, str]] = []
+    if isinstance(args, DelayArgs):
+        arg_quants.append((float(args.amount), args.unit))
+    elif isinstance(args, StaffingArgs):
+        arg_quants.append((float(args.crews), "crew"))
+        if args.crew_size is not None:
+            arg_quants.append((float(args.crew_size), "people"))
+        if args.shifts is not None:
+            arg_quants.append((float(args.shifts), "shift"))
+    elif isinstance(args, SupplierArgs):
+        arg_quants.append((float(args.amount), args.unit))
+    elif isinstance(args, (RepriceArgs, OmissionsArgs)):
+        if args.budget_usd is not None:
+            arg_quants.append((float(args.budget_usd), "$"))
+    elif isinstance(args, RosterArgs):
+        if args.shift is not None:
+            arg_quants.append((float(args.shift), "shift"))
+    elif isinstance(args, TimingArgs):
+        if args.shift_start is not None:
+            arg_quants.append((float(args.shift_start), "shift"))
+        if args.shift_end is not None and args.shift_end != args.shift_start:
+            arg_quants.append((float(args.shift_end), "shift"))
+    elif isinstance(args, HuddleArgs):
+        arg_quants.append((float(args.shift), "shift"))
+
+    q_quants = _extract_tool_quantities(norm_q)
+    # Match one-to-one between question quantities and argument quantities (for parameterized tools).
+    if isinstance(args, (DelayArgs, StaffingArgs, SupplierArgs, RepriceArgs, OmissionsArgs, RosterArgs, TimingArgs, HuddleArgs)):
+        remaining_q = list(q_quants)
+        for aval, aunit in arg_quants:
+            idx = next((i for i, (qv, qu) in enumerate(remaining_q) if qu == aunit and abs(qv - aval) < 1e-4), None)
+            if idx is None:
+                raise InvalidRead(f"Tool argument {aval:g} {aunit} is not grounded in the question.")
+            remaining_q.pop(idx)
+        if remaining_q:
+            raise InvalidRead(
+                f"Question quantity {remaining_q[0][0]:g} {remaining_q[0][1]} was dropped from {tool_name} arguments."
+            )
+
+
 def validate_tool_call(
     tool_name: str,
     raw_args: dict[str, Any] | None,
@@ -266,13 +404,17 @@ def validate_tool_call(
     if tool_name not in TYPED_TOOLS:
         raise InvalidRead(f"Unknown tool: {tool_name!r}")
 
-    guard_source = _TOOL_GUARD_SOURCE.get(tool_name)
-    if refusal := domain_impossibility_guard(question, source=guard_source, allow_or_clarify=True):
-        if refusal.code != "disjunction":
-            raise HardGuardError(refusal)
-
     model_cls = TYPED_TOOLS[tool_name]
     args = model_cls.model_validate(raw_args or {})
+
+    # Choose guard source after parsing args so event-capacity staffing uses "work" instead of "coverage".
+    guard_source = _TOOL_GUARD_SOURCE.get(tool_name)
+    if isinstance(args, StaffingArgs):
+        guard_source = "work" if (args.crew_size and args.shifts) else "coverage"
+    if refusal := domain_impossibility_guard(question, source=guard_source, allow_or_clarify=False):
+        raise HardGuardError(refusal)
+
+    _verify_tool_grounding(tool_name, args, question)
 
     # Server-side domain & entity existence validation
     valid_tags = {row["tag"] for row in evidence.dataset("equipment").rows if row.get("tag")}
@@ -463,6 +605,12 @@ def _run_staffing(e: Evidence, out: Result, args: StaffingArgs, question: str) -
     rec = case["crafts"].get(args.trade)
     if not rec:
         raise EvidenceUnavailable(f"No issued event capacity is recorded for trade {args.trade!r}.")
+    if args.basis == "total people":
+        expression = f"{args.crew_size} people across {args.crews} crews × {args.shifts} shifts"
+    elif args.basis == "total shifts":
+        expression = f"{args.crew_size} people per crew × {args.shifts} crew shifts across {args.crews} crews"
+    else:
+        expression = f"{args.crews} crews × {args.crew_size} people per crew × {args.shifts} shifts"
     hours = (args.crews if args.basis == "per crew" else 1) * args.crew_size * args.shifts * step
     capacity = rec["capacity"] + (hours if add else -hours)
     if capacity < 0:
@@ -472,7 +620,7 @@ def _run_staffing(e: Evidence, out: Result, args: StaffingArgs, question: str) -
     verb = "Adding" if add else "Losing"
     out.fact(
         f"{OPTIONS[e.q.scenario]} · {args.trade.replace('_', ' ')}. The gap changes from {rec['excess_hours']:,} "
-        f"to {gap:,} hours. {verb} {args.crews} crew(s) × {args.crew_size} people × {args.shifts} shifts × "
+        f"to {gap:,} hours. {verb} {expression} × "
         f"{step} h changes capacity by {hours:,} h.",
         source,
     )
@@ -487,6 +635,16 @@ def _run_staffing(e: Evidence, out: Result, args: StaffingArgs, question: str) -
         source,
         "The assumed hours change event capacity only. Scope and shift assignments stay fixed.",
     )
+    mapping = next((c["daily_trade"] for c in e.comparison["basis"]["crafts"] if c["craft"] == args.trade), None)
+    if mapping:
+        tasks = [a for a in schedule["activities"] if a["primary_craft"] == mapping]
+        critical = [a["activity_id"] for a in tasks if a["is_critical"]]
+        if tasks:
+            out.fact(
+                f"Check {len(tasks)} scheduled activities for this primary trade. "
+                + ("Critical activities include " + ", ".join(critical) + "." if critical else "None is marked critical."),
+                source,
+            )
     out.assumptions = {
         "trade": args.trade, "crews": args.crews, "size": args.crew_size,
         "shifts": args.shifts, "add": add, "basis": args.basis,
@@ -813,6 +971,9 @@ def execute_typed_tool(
     """Execute a validated typed tool call directly against the calculation engines and return its reading."""
     if call.question != e.q.question:
         raise InvalidRead("Validated tool call question does not match the active evidence request.")
+    expected_cls = TYPED_TOOLS.get(call.tool_name)
+    if expected_cls is None or not isinstance(call.args, expected_cls):
+        raise InvalidRead(f"Tool call arguments do not match tool {call.tool_name!r}.")
     name, args = call.tool_name, call.args
     if isinstance(args, DelayArgs):
         schedule = _require_schedule(e)
