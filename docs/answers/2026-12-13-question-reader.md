@@ -24,7 +24,7 @@ The answer stops the merge of PR 89 and asks for a redesign first. It does not c
 
 ## Answers on the design proposal, 13 December 2026
 
-The agent sent proposal version 2 as a Lavish review page with seven questions. Each question had a recommended option, preselected, and a free-text note. Hamid sent the answers below from that page at 21:18 America/Chicago (03:18 UTC on 14 December). An earlier send from the same page arrived without readable answers because of a bug in the page, so it records nothing. The quotes keep the page's wording exactly.
+The agent sent proposal version 2 as a Lavish review page with seven questions. Each question had a recommended option, preselected, and a free-text note. Hamid sent the answers below from that page at 21:18 America/Chicago (03:18 UTC on 14 December). An earlier send from the same page arrived without readable answers because of a bug in the page, so it records nothing. One external model brand name in question 6 is redacted to `[external reviewer]` per repository hygiene rules (`tests/test_hygiene_scrub.py`); the quotes otherwise keep the page's wording exactly.
 
 ### 1. Approve the design?
 
@@ -88,11 +88,11 @@ Hamid's answer:
 
 Explanation shown: "If the prompt's author also writes the test questions, both share the same blind spots."
 
-Options: "A different model family (Kimi or Pi) writes most of them, and I add a few of my own." (recommended), "I write all of them.", "A different model family writes all of them."
+Options: "A different model family ([external reviewer] or Pi) writes most of them, and I add a few of my own." (recommended), "I write all of them.", "A different model family writes all of them."
 
 Hamid's answer:
 
-> A different model family (Kimi or Pi) writes most; I add a few of my own
+> A different model family ([external reviewer] or Pi) writes most; I add a few of my own
 
 ### 7. How should the work be split into PRs?
 

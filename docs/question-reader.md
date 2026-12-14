@@ -1,6 +1,6 @@
 # Question reader
 
-This document describes how the Twin reads a planner's free-form question and answers it from the issued records. [D25](decisions.md) records the decision, and Hamid's words are in the [answers file](answers/2026-12-13-question-reader.md). On 2026-12-13, Gemini Neon reviewed proposal version 1 and returned FIX with nine findings. Those nine findings were folded into proposal version 2, which Hamid approved ("Approve as written"). Hamid then expanded phase 1 in two follow-up answers to include backend text-to-Cypher on a scoped Relate graph and typed scenario tool arguments. The table-plan sections below match approved version 2; the implementation details for the Cypher route and scenario tools are agent choices to be verified in PR 5 and PR 6.
+This document describes how the Twin reads a planner's free-form question and answers it from the issued records. [D25](decisions.md) records the decision, and Hamid's words are in the [answers file](answers/2026-12-13-question-reader.md). On 2026-12-13, an independent cross-model reviewer reviewed proposal version 1 and returned FIX with nine findings. Those nine findings were folded into proposal version 2, which Hamid approved ("Approve as written"). Hamid then expanded phase 1 in two follow-up answers to include backend text-to-Cypher on a scoped Relate graph and typed scenario tool arguments. The table-plan sections below match approved version 2; the implementation details for the Cypher route and scenario tools are agent choices to be verified in PR 5 and PR 6.
 
 ## Why the reader is changing
 
@@ -127,7 +127,7 @@ A wrong answer that looks right is worse than a refusal. Four suites, each with 
 1. Single-turn questions from the planning tests, without duplicates.
 2. Follow-up chains of two to four turns: ranking, narrowing count, sibling measure, regrouping and replacing a filter.
 3. Boundary questions: negations, OR clauses, currencies, dates outside the issue, restricted roles, field release and prompt injection.
-4. A sealed held-out set of 150 to 200 new questions and chains, written before any prompt tuning. A different model family (Kimi or Pi) writes most of it, and Hamid adds a few. Its SHA-256 is recorded.
+4. A sealed held-out set of 150 to 200 new questions and chains, written before any prompt tuning. A different model family writes most of it, and Hamid adds a few. Its SHA-256 is recorded.
 
 Grading compares the plan or query as well as the result, because some wrong filters return the right rows by coincidence on this data.
 
