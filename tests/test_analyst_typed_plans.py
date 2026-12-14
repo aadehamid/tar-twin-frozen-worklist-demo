@@ -253,8 +253,196 @@ def test_threads_clarifications_execute_stored_plan_without_clobbering_context()
 def test_model_envelope_enforces_zero_prose_discriminated_shape() -> None:
     env = ModelEnvelope(action="unsupported", route="none")
     assert env.action == "unsupported"
+    # Unknown extra field (prose) is rejected
     with pytest.raises(ValidationError):
-        ModelEnvelope(action="execute", route="table", plans=[], extra_prose="bad")  # type: ignore[call-arg]
+        ModelEnvelope(action="unsupported", route="none", prose="hello")  # type: ignore[call-arg]
+    # Execute without matching payload is rejected
+    with pytest.raises(ValidationError):
+        ModelEnvelope(action="execute", route="table")
+    # Clarify requires 2 to 3 structured options with zero model-written prose labels
+    tp1 = TypedTablePlan(reads=[TypedRead(source="work", op="count")])
+    with pytest.raises(ValidationError):
+        ModelEnvelope(action="clarify", route="none", options=[{"route": "table", "table_plan": tp1}])  # type: ignore[list-item]
+    # Unsupported cannot carry a plan
+    with pytest.raises(ValidationError):
+        ModelEnvelope(action="unsupported", route="table", table_plan=tp1)
+
+
+def test_adversarial_stated_size_cannot_drop_shift_or_area_bounds(evidence) -> None:
+    # Trigger 1: "total hours of all 26 activities on shift 3" cannot drop shift=3 from subject_where
+    tp1 = TypedTablePlan(
+        reads=[
+            TypedRead(
+                source="activities",
+                op="sum",
+                measure="hours",
+                where=[Filter(field="shift", op="=", value=3)],
+                subject_where=[],
+                expected_subject_size=26,
+            )
+        ]
+    )
+    plan1 = validate_typed_plan(tp1, "What are the total hours of all 26 activities on shift 3?", evidence=evidence, last=Context(), tag=None)
+    with pytest.raises(SizeMismatch):
+        query(Result(), plan1.reads[0], evidence.dataset("activities"))
+
+    # Trigger 2: "Which of all 200 510-C jobs are optional?" cannot drop area=510-C from subject_where
+    tp2 = TypedTablePlan(
+        reads=[
+            TypedRead(
+                source="work",
+                op="list",
+                where=[Filter(field="area", op="=", value="510-C"), Filter(field="mandatory", op="=", value="no")],
+                subject_where=[],
+                expected_subject_size=200,
+            )
+        ]
+    )
+    plan2 = validate_typed_plan(tp2, "Which of all 200 510-C jobs are optional?", evidence=evidence, last=Context(), tag=None)
+    with pytest.raises(SizeMismatch):
+        query(Result(), plan2.reads[0], evidence.dataset("work"))
+
+
+def test_from_prior_rejects_cross_table_switch_and_renders_inherited_ranking(evidence) -> None:
+    prior_act = Read(source="activities", op="list", measure="hours", limit=3, order="desc")
+    prior_act._explicit_rank = True
+    last_act = Context(plan=Plan(reads=[prior_act]), shown=3)
+
+    bad_cross = TypedTablePlan(
+        reads=[TypedRead(source="work", op="sum", measure="cost", from_prior="regroup_leaders")]
+    )
+    with pytest.raises(InvalidRead, match="cannot switch tables"):
+        validate_typed_plan(bad_cross, "Total cost for those by area", evidence=evidence, last=last_act, tag=None)
+
+    # Inherited ranking must appear in the plain-English reading
+    prior_work = Read(source="work", op="list", measure="cost", limit=3, order="desc")
+    prior_work._explicit_rank = True
+    last_work = Context(plan=Plan(reads=[prior_work]), shown=3)
+    ok_follow = TypedTablePlan(
+        reads=[TypedRead(source="work", op="sum", measure="hours", from_prior="same_population")]
+    )
+    plan = validate_typed_plan(ok_follow, "How many hours for those jobs?", evidence=evidence, last=last_work, tag=None)
+    sentence = render_plan_sentence(plan)
+    assert "top 3" in sentence.lower() and "cost" in sentence.lower()
+
+
+def test_bare_numbers_comparator_direction_ungrounded_ids_and_work_kind_enum(evidence) -> None:
+    # Bare number ("shift 25") cannot be dropped
+    dropped_shift = TypedTablePlan(reads=[TypedRead(source="activities", op="count")])
+    with pytest.raises(InvalidRead, match="Bare number"):
+        validate_typed_plan(dropped_shift, "How many activities run on shift 25?", evidence=evidence, last=Context(), tag=None)
+
+    # Inverted comparator ("exceed 1000 hours" with hours<1000) is refused
+    inverted = TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="hours", op="<", value=1000)])])
+    with pytest.raises(InvalidRead, match="inverted"):
+        validate_typed_plan(inverted, "How many jobs exceed 1000 hours?", evidence=evidence, last=Context(), tag=None)
+
+    # Authorized but ungrounded entity ID (WR-5A-0001 not in question or context) is refused
+    fabricated = TypedTablePlan(reads=[TypedRead(source="work", op="list", where=[Filter(field="request", op="=", value="WR-5A-0001")])])
+    with pytest.raises(InvalidRead, match="Ungrounded entity"):
+        validate_typed_plan(fabricated, "Show WR-5A-0147", evidence=evidence, last=Context(), tag=None)
+
+    # Unknown work.kind enum value is refused
+    bad_kind = TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="kind", op="=", value="FakeWorkKind")])])
+    with pytest.raises(InvalidRead, match="Unknown enum"):
+        validate_typed_plan(bad_kind, "How many fake work kind jobs are there?", evidence=evidence, last=Context(), tag=None)
+
+
+def test_rank_by_generalizes_without_keyerror_and_generic_in_operator_executes(evidence) -> None:
+    # activities list ranked by people (previously crashed _rank_summary with KeyError)
+    act_tp = TypedTablePlan(
+        reads=[TypedRead(source="activities", op="list", measure="hours", rank_by="people", selection_mode="top", limit=3)]
+    )
+    act_plan = validate_typed_plan(act_tp, "Show hours for the top 3 activities by people", evidence=evidence, last=Context(), tag=None)
+    act_res = Result()
+    act_rows = query(act_res, act_plan.reads[0], evidence.dataset("activities"))
+    assert len(act_rows) == 3
+
+    # orders list ranked by weeks (orders has no "area" column; must not crash with KeyError)
+    ord_tp = TypedTablePlan(
+        reads=[TypedRead(source="orders", op="list", measure="slack_days", rank_by="weeks", selection_mode="top", limit=3)]
+    )
+    ord_plan = validate_typed_plan(ord_tp, "Show slack days for the top 3 orders by weeks", evidence=evidence, last=Context(), tag=None)
+    ord_res = Result()
+    ord_rows = query(ord_res, ord_plan.reads[0], evidence.dataset("orders"))
+    assert len(ord_rows) == 3
+
+    # Generic 'in' operator works on non-trade fields such as area
+    in_tp = TypedTablePlan(
+        reads=[TypedRead(source="work", op="count", where=[Filter(field="area", op="in", value="510-A,510-B")])]
+    )
+    in_plan = validate_typed_plan(in_tp, "How many jobs are in 510-A and 510-B?", evidence=evidence, last=Context(), tag=None)
+    in_res = Result()
+    in_rows = query(in_res, in_plan.reads[0], evidence.dataset("work"))
+    assert len(in_rows) == 71  # 39 in 510-A + 32 in 510-B
+
+
+def test_clarification_choice_id_executes_once_and_rejects_replay() -> None:
+    from fastapi.testclient import TestClient
+
+    with pytest.MonkeyPatch.context() as env:
+        for name in ("PPC_OBSERVABLE_API_URL", "PPC_ROLE", "DECISION_ENV_FILE", "DECISION_API_KEY", "DECIDER_API_KEY"):
+            env.delenv(name, raising=False)
+        env.setenv("DEMO_OPEN_ACCESS", "true")
+        app = create_app(scenario_dir=ROOT / "data/scenario", auth_mode="local")
+        app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
+        with TestClient(app) as client:
+            base = client.post(
+                "/api/v1/planning/answer",
+                json={
+                    "tag": "E-5101B",
+                    "request_id": "WR-5A-0147",
+                    "panel": "pack",
+                    "as_of_month": "T-0",
+                    "shift": 25,
+                    "turn": "",
+                    "question": "How many jobs are mandatory?",
+                    "use_live_ai": False,
+                },
+            ).json()
+            turn = base["turn"]
+            # Store a clarification plan under the active turn's exact scope
+            threads = app.state.planning_threads
+            with threads._lock:
+                _, exact_scope, _ = threads._entries[turn]
+            opt_plan = Plan(reads=[Read(source="work", op="count", where=["mandatory=no"])])
+            threads.store_clarifications(turn, exact_scope, {"opt_a": opt_plan})
+
+            picked = client.post(
+                "/api/v1/planning/answer",
+                json={
+                    "tag": "E-5101B",
+                    "request_id": "WR-5A-0147",
+                    "panel": "pack",
+                    "as_of_month": "T-0",
+                    "shift": 25,
+                    "turn": turn,
+                    "choice_id": "opt_a",
+                    "question": "optional jobs",
+                    "use_live_ai": False,
+                },
+            )
+            assert picked.status_code == 200
+            body = picked.json()
+            assert body["explanation"] == "clarified"
+            assert body["tables"][0]["rows"][0][-1] == "113"
+
+            # Replaying the consumed choice_id must return 409
+            replay = client.post(
+                "/api/v1/planning/answer",
+                json={
+                    "tag": "E-5101B",
+                    "request_id": "WR-5A-0147",
+                    "panel": "pack",
+                    "as_of_month": "T-0",
+                    "shift": 25,
+                    "turn": turn,
+                    "choice_id": "opt_a",
+                    "question": "optional jobs",
+                    "use_live_ai": False,
+                },
+            )
+            assert replay.status_code == 409
 
 
 def test_dropped_stated_subject_size_is_rejected(evidence) -> None:

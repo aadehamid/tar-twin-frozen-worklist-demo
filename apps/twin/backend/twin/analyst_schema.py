@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from twin.analyst_guards import HardGuardError, domain_impossibility_guard
 from twin.analyst_plan import Context
@@ -34,6 +34,12 @@ _EQUIP_KINDS = frozenset({
     "air_cooler", "column", "compressor", "exchanger", "filter",
     "heater", "pump", "reactor", "turbine", "vessel",
 })
+_WORK_KINDS = frozenset({
+    "AirCoolerClean", "BundlePull", "CapitalTieIn", "CatalystChangeout",
+    "GeneralCleanup", "HeaterDecoke", "InstrumentWork", "PipingInspection",
+    "PsvRecertification", "Retube", "RotatingOverhaul", "TrayInspection",
+    "ValveOverhaul", "VesselInspection",
+})
 _SHEETS = frozenset({"510-PID-001", "510-PID-002", "510-PID-003", "510-PID-004", "510-PID-005"})
 _FAILURES = frozenset({"COR", "ELP", "FOU", "NOF", "OHT", "PLU", "VIB"})
 _ROTATIONS = frozenset({"day", "night"})
@@ -41,6 +47,7 @@ _ROTATIONS = frozenset({"day", "night"})
 SCHEMA_ENUMS: dict[str, dict[str, frozenset[str]]] = {
     "work": {
         "area": _AREAS,
+        "kind": _WORK_KINDS,
         "driver": frozenset({"capital", "inspection", "operations", "regulatory", "reliability"}),
         "group": frozenset({"fixed_equipment", "inspection", "instrumentation", "operations", "projects", "rotating"}),
         "match": frozenset({"accepted", "needs_review"}),
@@ -158,7 +165,11 @@ AVERAGABLE_FIELDS = frozenset({
     "capacity", "gap", "headroom", "excess",
 })
 
-# Fields carrying entity identifiers whose values must exist in authorized evidence.
+# Fields that narrow a population scope (bounds). subject_where may never drop a bound that
+# appears in where, preventing stated-size cheating on e.g. "all 200 510-C jobs" or "all 26 activities on shift 3".
+_SCOPE_BOUND_FIELDS = frozenset({"area", "shift", "day", "tag", "id", "request", "activity", "rotation", "trade"})
+
+# Fields carrying entity identifiers whose values must exist in authorized evidence and trace to the question/context.
 ENTITY_ID_FIELDS: dict[str, frozenset[str]] = {
     "work": frozenset({"id", "request", "tag"}),
     "activities": frozenset({"id", "activity", "tag"}),
@@ -207,11 +218,6 @@ _DEICTIC_CUE = re.compile(
     r"\b(?:those|them|their|these|that subset|the same|from those|of those|among those|for those)\b",
     re.I,
 )
-_PARTITIVE_ALL = re.compile(
-    r"\b(?:which|how many|what)\s+(?:ones?\s+)?of\s+all\s+\d+\b|"
-    r"\bof\s+all\s+\d+\s+[a-z][a-z\s-]{1,30},",
-    re.I,
-)
 _ID_TOKEN = re.compile(
     r"\b(?:WR-5A-\d+|ACT-5A-\d+|ACT-2025-\d+|PO-REF-A-[\d-]+|PTW-5A-\d+|"
     r"LOTO-5A-\w+|TR-510-\d+|ENV-510-\d+|SIMOPS-(?:5A-)?\d+|IOW-5A-[\w-]+|"
@@ -229,16 +235,32 @@ _RANK_LIMIT = re.compile(
     r"\b(?:top|bottom|first|last|highest|lowest)\s+(?P<n>\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)\b",
     re.I,
 )
-_BOUND_IN_SUBJECT = re.compile(
-    r"\ball\s+(?P<n>\d+)\s+(?:[a-z_-]+\s+){0,3}?(?:in|for|on)\s+(?P<bound>510-[A-Z]|shift\s+\d+)\b",
-    re.I,
-)
 _STATED_SIZE = re.compile(
     r"\ball\s+(?P<n>\d+)\s+(?:[a-z0-9_-]+\s+){0,3}?"
     r"(?:jobs?|(?:work\s+)?requests?|tasks?|activit(?:y|ies)|orders?|permits?|"
     r"repairs?|areas?|shifts?|trades?|records?|items?|envelopes?|signals?|conflicts?|reviews?|setups?)\b",
     re.I,
 )
+_BARE_NUMBER = re.compile(r"\b\d[\d,]*(?:\.\d+)?\b")
+_DIR_GT = re.compile(
+    r"\b(?:over|above|more than|greater than|exceed(?:s|ing)?|higher than|at least)\s+\$?\s*(?P<n>\d[\d,]*(?:\.\d+)?)\b",
+    re.I,
+)
+_DIR_LT = re.compile(
+    r"\b(?:under|below|less than|fewer than|lower than|at most)\s+\$?\s*(?P<n>\d[\d,]*(?:\.\d+)?)\b",
+    re.I,
+)
+
+FromPriorMode = Literal[
+    "none",
+    "same_population",
+    "narrow",
+    "replace_filter",
+    "leading_group",
+    "prior_basis",
+    "regroup_leaders",
+    "regroup_all",
+]
 
 
 class Filter(BaseModel):
@@ -268,7 +290,7 @@ class TypedRead(BaseModel):
     limit: int = Field(default=8, ge=1, le=30)
     order: Literal["asc", "desc"] = "desc"
     link: Literal["", "tag", "area", "activity", "request"] = ""
-    from_prior: Literal["none", "same_population", "narrow", "replace_filter", "regroup"] = "none"
+    from_prior: FromPriorMode = "none"
     exclude_unmatched: bool = True
     show_all_rows: bool = False
 
@@ -286,9 +308,24 @@ class TypedTablePlan(BaseModel):
 
 
 class ClarificationDraft(BaseModel):
+    """Structured clarification candidate. Zero model prose: code renders option labels."""
+
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
-    label: str = Field(min_length=3, max_length=160)
+    route: Literal["table", "cypher", "tool"] = "table"
     table_plan: TypedTablePlan | None = None
+    cypher: str | None = Field(default=None, max_length=1200)
+    tool_name: str | None = Field(default=None, pattern=r"^[a-z_]{1,24}$")
+    tool_args: dict[str, str | int | float | bool | list[str] | list[int]] | None = None
+
+    @model_validator(mode="after")
+    def _exactly_one_payload(self) -> ClarificationDraft:
+        if self.route == "table" and (self.table_plan is None or self.cypher is not None or self.tool_name is not None):
+            raise ValueError("table clarification option requires table_plan only")
+        if self.route == "cypher" and (not self.cypher or self.table_plan is not None or self.tool_name is not None):
+            raise ValueError("cypher clarification option requires cypher only")
+        if self.route == "tool" and (not self.tool_name or self.table_plan is not None or self.cypher is not None):
+            raise ValueError("tool clarification option requires tool_name only")
+        return self
 
 
 class ModelEnvelope(BaseModel):
@@ -298,11 +335,45 @@ class ModelEnvelope(BaseModel):
     action: Literal["execute", "clarify", "unsupported"]
     route: Literal["table", "cypher", "tool", "none"] = "none"
     table_plan: TypedTablePlan | None = None
-    cypher: str | None = None
-    tool_name: str | None = None
-    tool_args: dict[str, Any] | None = None
+    cypher: str | None = Field(default=None, max_length=1200)
+    tool_name: str | None = Field(default=None, pattern=r"^[a-z_]{1,24}$")
+    tool_args: dict[str, str | int | float | bool | list[str] | list[int]] | None = None
     options: list[ClarificationDraft] | None = None
-    reason_code: str | None = None
+    reason_code: Literal[
+        "", "out_of_scope", "ambiguous", "unsupported_operation", "missing_evidence"
+    ] = ""
+
+    @model_validator(mode="after")
+    def _discriminated_shape(self) -> ModelEnvelope:
+        if self.action == "execute":
+            if self.options is not None:
+                raise ValueError("execute action must not include clarification options")
+            if self.route == "table":
+                if self.table_plan is None or self.cypher is not None or self.tool_name is not None:
+                    raise ValueError("execute route='table' requires table_plan only")
+            elif self.route == "cypher":
+                if not self.cypher or self.table_plan is not None or self.tool_name is not None:
+                    raise ValueError("execute route='cypher' requires cypher only")
+            elif self.route == "tool":
+                if not self.tool_name or self.table_plan is not None or self.cypher is not None:
+                    raise ValueError("execute route='tool' requires tool_name only")
+            else:
+                raise ValueError("execute action requires route in {'table', 'cypher', 'tool'}")
+        elif self.action == "clarify":
+            if not self.options or not (2 <= len(self.options) <= 3):
+                raise ValueError("clarify action requires 2 to 3 structured options")
+            if self.table_plan is not None or self.cypher is not None or self.tool_name is not None:
+                raise ValueError("clarify action must carry plans inside options only")
+        elif self.action == "unsupported":
+            if (
+                self.route != "none"
+                or self.table_plan is not None
+                or self.cypher is not None
+                or self.tool_name is not None
+                or self.options is not None
+            ):
+                raise ValueError("unsupported action must not carry a plan, query, tool, or options")
+        return self
 
 
 def _normalize_filter_value(source: str, f: Filter) -> str:
@@ -318,8 +389,8 @@ def _normalize_filter_value(source: str, f: Filter) -> str:
     if enums is not None:
         if f.op == "in":
             parts = [p.strip() for p in raw.split(",") if p.strip()]
-            if not parts:
-                raise InvalidRead(f"Empty 'in' list for {source}.{f.field}")
+            if len(parts) < 2 or len(parts) > 8:
+                raise InvalidRead(f"'in' list must contain 2 to 8 values for {source}.{f.field}")
             resolved = []
             lookup = {v.lower(): v for v in enums}
             for p in parts:
@@ -331,6 +402,11 @@ def _normalize_filter_value(source: str, f: Filter) -> str:
         if raw.lower() not in lookup:
             raise InvalidRead(f"Unknown enum value {raw!r} for {source}.{f.field}")
         return lookup[raw.lower()]
+    if f.op == "in":
+        parts = [p.strip() for p in raw.split(",") if p.strip()]
+        if len(parts) < 2 or len(parts) > 8:
+            raise InvalidRead(f"'in' list must contain 2 to 8 values for {source}.{f.field}")
+        return ",".join(parts)
     return raw
 
 
@@ -352,6 +428,20 @@ def _authorized_values(evidence: Any, source: str, field: str) -> set[str]:
     return vals
 
 
+def _prior_referenced_values(last: Context) -> set[str]:
+    vals: set[str] = set()
+    if last.plan:
+        for r in last.plan.reads:
+            for c in r.where:
+                _, _, v = condition(c)
+                for p in v.split(","):
+                    vals.add(p.strip().upper())
+    for v in last.assumptions.values():
+        if isinstance(v, str):
+            vals.add(v.upper())
+    return vals
+
+
 def _validate_filters(
     source: str,
     filters: list[Filter],
@@ -359,9 +449,14 @@ def _validate_filters(
     evidence: Any,
     allowed_fields: frozenset[str],
     numeric_fields: frozenset[str],
+    question: str,
+    selected_tag: str | None,
+    last: Context,
 ) -> list[str]:
     clauses: list[str] = []
     entity_fields = ENTITY_ID_FIELDS.get(source, frozenset())
+    q_upper = question.upper()
+    prior_vals = _prior_referenced_values(last)
     for f in filters:
         if f.field not in allowed_fields:
             raise InvalidRead(f"Unknown field {f.field!r} on {source}")
@@ -372,8 +467,15 @@ def _validate_filters(
             authorized = _authorized_values(evidence, source, f.field)
             candidates = [p.strip() for p in norm_val.split(",")] if f.op == "in" else [norm_val]
             for cand in candidates:
-                if cand.upper() not in authorized:
+                up = cand.upper()
+                if up not in authorized:
                     raise InvalidRead(f"Unknown {f.field} value {cand!r} on {source}")
+                # Entity IDs must trace to the user's question, the selected tag, or the prior turn.
+                in_q = up in q_upper
+                in_sel = bool(selected_tag and up == selected_tag.upper())
+                in_prior = up in prior_vals
+                if not (in_q or in_sel or in_prior):
+                    raise InvalidRead(f"Ungrounded entity identifier {cand!r} does not appear in question or context")
         if f.op == "in":
             clauses.append(f"{f.field} in {norm_val}")
         else:
@@ -414,9 +516,9 @@ def _unit_compatible(unit: str, field: str) -> bool:
 
 
 def _validate_grounded_numbers(question: str, typed_plan: TypedTablePlan) -> None:
-    """Verify numbers and units stated in the question are bound, not dropped or unit-swapped."""
+    """Verify every number, unit, stated size, and comparator direction in the question is bound."""
     cleaned = _ID_TOKEN.sub(" ", question)
-    plan_filter_nums: list[tuple[str, float]] = []
+    plan_filter_nums: list[tuple[str, str, float]] = []
     plan_limits: set[int] = set()
     plan_sizes: set[int] = set()
     for tr in typed_plan.reads:
@@ -427,7 +529,7 @@ def _validate_grounded_numbers(question: str, typed_plan: TypedTablePlan) -> Non
         for f in tr.where:
             raw = str(f.value).replace(",", "").strip()
             try:
-                plan_filter_nums.append((f.field, float(raw)))
+                plan_filter_nums.append((f.field, f.op, float(raw)))
             except ValueError:
                 pass
 
@@ -435,16 +537,16 @@ def _validate_grounded_numbers(question: str, typed_plan: TypedTablePlan) -> Non
     for m in _RANK_LIMIT.finditer(cleaned):
         tok = m.group("n").lower()
         n = _SPELLED_NUMBERS.get(tok) if tok in _SPELLED_NUMBERS else int(tok)
-        if n is not None and n not in plan_limits and not any(abs(v - n) < 1e-6 for _, v in plan_filter_nums):
+        if n is not None and n not in plan_limits and not any(abs(v - n) < 1e-6 for _, _, v in plan_filter_nums):
             raise InvalidRead(f"Grounded rank limit {n} is missing from plan")
 
-    # 1b. Stated population sizes ("all 200 jobs", "all 46 jobs in 510-C") must bind to expected_subject_size.
+    # 2. Stated population sizes ("all 200 jobs", "all 46 jobs in 510-C") must bind to expected_subject_size.
     for m in _STATED_SIZE.finditer(cleaned):
         stated_n = int(m.group("n"))
         if stated_n not in plan_sizes:
             raise InvalidRead(f"Stated population size {stated_n} must be checked via expected_subject_size")
 
-    # 2. Quantities with units ("exceed 1000 hours", "over 400 hours", "$500,000")
+    # 3. Quantities with units ("exceed 1000 hours", "over 400 hours", "$500,000")
     for m in _UNIT_QUANTITY.finditer(cleaned):
         if m.group("currency"):
             val = _parse_float(m.group("cnum"), m.group("cmult"))
@@ -454,7 +556,7 @@ def _validate_grounded_numbers(question: str, typed_plan: TypedTablePlan) -> Non
             unit = m.group("unit")
         matched_any = False
         matched_unit = False
-        for fld, fval in plan_filter_nums:
+        for fld, _, fval in plan_filter_nums:
             if abs(fval - val) < 1e-4:
                 matched_any = True
                 if _unit_compatible(unit, fld):
@@ -463,9 +565,29 @@ def _validate_grounded_numbers(question: str, typed_plan: TypedTablePlan) -> Non
         if matched_any and not matched_unit:
             raise InvalidRead(f"Unit mismatch for {val} {unit}: bound to incompatible field")
         if not matched_any:
-            # Allow shift/day counts to bind to expected_subject_size or limit when applicable
             if not (abs(val - round(val)) < 1e-6 and (int(round(val)) in plan_sizes or int(round(val)) in plan_limits)):
                 raise InvalidRead(f"Grounded quantity {val} {unit} was dropped from plan")
+
+    # 4. Comparator direction checks ("exceed 1000" cannot bind as <=/<; "under 500" cannot bind as >=/>)
+    for m in _DIR_GT.finditer(cleaned):
+        val = _parse_float(m.group("n"))
+        for _, op, fval in plan_filter_nums:
+            if abs(fval - val) < 1e-4 and op in {"<", "<="}:
+                raise InvalidRead(f"Comparator direction inverted for > {val}: got {op}")
+    for m in _DIR_LT.finditer(cleaned):
+        val = _parse_float(m.group("n"))
+        for _, op, fval in plan_filter_nums:
+            if abs(fval - val) < 1e-4 and op in {">", ">="}:
+                raise InvalidRead(f"Comparator direction inverted for < {val}: got {op}")
+
+    # 5. Bare numbers (e.g. "shift 25", "score above 12") must not be silently dropped.
+    for m in _BARE_NUMBER.finditer(cleaned):
+        val = _parse_float(m.group(0))
+        in_filters = any(abs(fval - val) < 1e-4 for _, _, fval in plan_filter_nums)
+        int_val = int(round(val)) if abs(val - round(val)) < 1e-6 else None
+        in_limits_or_sizes = int_val is not None and (int_val in plan_limits or int_val in plan_sizes)
+        if not (in_filters or in_limits_or_sizes):
+            raise InvalidRead(f"Bare number {m.group(0)} in question was not bound in plan")
 
 
 def _validate_field_classes(tr: TypedRead, clauses: list[str], numeric_fields: frozenset[str]) -> None:
@@ -499,9 +621,10 @@ def validate_typed_plan(
     tag: str | None,
 ) -> Plan:
     """Validate a model-proposed TypedTablePlan and compile it into an executable Plan."""
-    first_source = typed_plan.reads[0].source
-    if refusal := domain_impossibility_guard(question, source=first_source):
-        raise HardGuardError(refusal)
+    # Check domain impossibility guard against every read's source.
+    for tr in typed_plan.reads:
+        if refusal := domain_impossibility_guard(question, source=tr.source):
+            raise HardGuardError(refusal)
 
     _validate_grounded_numbers(question, typed_plan)
 
@@ -523,7 +646,14 @@ def validate_typed_plan(
             raise InvalidRead(f"Unknown rank_by field {tr.rank_by!r} on {tr.source}")
 
         clauses = _validate_filters(
-            tr.source, tr.where, evidence=evidence, allowed_fields=allowed, numeric_fields=numeric_fields
+            tr.source,
+            tr.where,
+            evidence=evidence,
+            allowed_fields=allowed,
+            numeric_fields=numeric_fields,
+            question=question,
+            selected_tag=tag,
+            last=last,
         )
         if (
             tr.source == "work"
@@ -552,29 +682,24 @@ def validate_typed_plan(
             link=tr.link if idx > 0 else "",
         )
 
-        # Server-side expansion of prior turn context (model never echoes prior IDs or filter values).
+        # Server-side expansion of prior turn context (always same source; never echoes prior IDs).
         if tr.from_prior != "none":
             if not last.plan:
                 raise InvalidRead("from_prior requested without an active prior plan")
             prior = last.plan.subject
-            if prior.source != tr.source and tr.from_prior != "regroup":
-                raise InvalidRead("from_prior source mismatch with prior plan")
-            if tr.from_prior == "same_population":
-                merged = list(dict.fromkeys([*prior.where, *read.where]))
-                read.where = merged
+            if prior.source != tr.source:
+                raise InvalidRead(
+                    f"from_prior cannot switch tables from {prior.source!r} to {tr.source!r}"
+                )
+            if tr.from_prior in {"same_population", "narrow", "prior_basis", "regroup_leaders", "leading_group"}:
+                read.where = list(dict.fromkeys([*prior.where, *read.where]))
                 read.follow(prior)
-            elif tr.from_prior == "narrow":
-                merged = list(dict.fromkeys([*prior.where, *read.where]))
-                read.where = merged
-                read.follow(prior)
+            elif tr.from_prior == "regroup_all":
+                read.where = list(dict.fromkeys([*prior.where, *read.where]))
             elif tr.from_prior == "replace_filter":
                 new_keys = {condition(c)[0] for c in read.where}
                 kept = [c for c in prior.where if condition(c)[0] not in new_keys]
                 read.where = list(dict.fromkeys([*kept, *read.where]))
-                read.follow(prior)
-            elif tr.from_prior == "regroup":
-                merged = list(dict.fromkeys([*prior.where, *read.where]))
-                read.where = merged
                 read.follow(prior)
 
         # Selection mode and rank-then-aggregate wiring.
@@ -593,27 +718,30 @@ def validate_typed_plan(
         if tr.show_all_rows:
             read._all_rows = True
 
-        # Stated subject size and anti-cheat subject_where enforcement.
+        # Stated subject size and anti-cheat subject_where enforcement:
+        # subject_where must be a subset of where AND may never drop structural scope bounds
+        # (area, shift, day, tag, id, request, activity, rotation, trade) present in where.
         if tr.expected_subject_size is not None:
             read._expected_size = tr.expected_subject_size
             if tr.subject_where is not None:
                 sub_clauses = _validate_filters(
-                    tr.source, tr.subject_where, evidence=evidence,
-                    allowed_fields=allowed, numeric_fields=numeric_fields,
+                    tr.source,
+                    tr.subject_where,
+                    evidence=evidence,
+                    allowed_fields=allowed,
+                    numeric_fields=numeric_fields,
+                    question=question,
+                    selected_tag=tag,
+                    last=last,
                 )
                 if not set(sub_clauses) <= set(read.where):
                     raise InvalidRead("subject_where must be a subset of where")
-                # Prevent cheating: if subject_where drops a bound attached directly to
-                # "all N <noun> in 510-C" (or drops filters on a non-partitive question),
-                # check the stated size against read.where instead.
-                bound_match = _BOUND_IN_SUBJECT.search(question)
-                if bound_match:
-                    bound = bound_match.group("bound").upper()
-                    if bound.startswith("510-") and f"area={bound}" not in sub_clauses:
-                        read._size_filters = None
-                    else:
-                        read._size_filters = tuple(sub_clauses)
-                elif not sub_clauses and read.where and not _PARTITIVE_ALL.search(question):
+                dropped_clauses = set(read.where) - set(sub_clauses)
+                dropped_bounds = [
+                    c for c in dropped_clauses if condition(c)[0] in _SCOPE_BOUND_FIELDS
+                ]
+                if dropped_bounds:
+                    # Refuse to ignore scope bounds: check stated size against read.where instead.
                     read._size_filters = None
                 else:
                     read._size_filters = tuple(sub_clauses)
@@ -624,7 +752,7 @@ def validate_typed_plan(
 
 
 def render_plan_sentence(plan: Plan, result: Result | None = None) -> str:
-    """Render a deterministic plain-English reading of a validated Plan."""
+    """Render a deterministic plain-English reading of a validated Plan, including inherited rankings and size checks."""
     parts: list[str] = []
     op_words = {
         "list": "List",
@@ -637,10 +765,7 @@ def render_plan_sentence(plan: Plan, result: Result | None = None) -> str:
     for idx, r in enumerate(plan.reads):
         verb = op_words[r.op]
         noun = r.source.replace("_", " ")
-        if r.measure:
-            head = f"{verb} {display_name(r.measure).lower()} of"
-        else:
-            head = f"{verb}"
+        head = f"{verb} {display_name(r.measure).lower()} of" if r.measure else verb
         if r._rank_by:
             direction = "top" if r.order == "desc" else "bottom"
             scope = f"the {direction} {r.limit} {noun} ranked by {display_name(r._rank_by).lower()}"
@@ -652,9 +777,18 @@ def render_plan_sentence(plan: Plan, result: Result | None = None) -> str:
         sentence = f"{head} {scope}"
         if r.by:
             sentence += f" grouped by {display_name(r.by).lower()}"
+        for step in r._within:
+            dir_word = "highest" if step.descending else "lowest"
+            m_label = display_name(step.measure).lower() if step.measure else "record ID"
+            if step.include_ties and step.limit == 1:
+                sentence += f" within the {dir_word} {m_label} (including ties)"
+            else:
+                sentence += f" within the top {step.limit} {dir_word} by {m_label}"
         if r.where:
             conds = " and ".join(c.replace("=", " = ").replace("!=", " != ") for c in r.where)
             sentence += f" where {conds}"
+        if r._expected_size is not None:
+            sentence += f" (checking {r._expected_size} subject records)"
         if r.link and idx > 0:
             sentence += f" linked by {r.link}"
         parts.append(sentence)

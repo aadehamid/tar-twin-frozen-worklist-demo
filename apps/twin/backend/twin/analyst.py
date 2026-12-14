@@ -92,13 +92,16 @@ class Threads:
             self._clarifications[token] = (now + 1200, scope, dict(choices))
 
     def take_clarification(self, token: str, scope, choice_id: str) -> Plan | None:
-        """Look up a stored clarification plan for this turn token and exact scope."""
+        """Consume and return a stored clarification plan for this turn token and exact scope."""
         if not token or not choice_id:
             return None
         with self._lock:
             entry = self._clarifications.get(token)
             if entry and entry[0] > time.monotonic() and entry[1] == scope:
-                return entry[2].get(choice_id)
+                picked = entry[2].get(choice_id)
+                if picked is not None:
+                    self._clarifications.pop(token, None)
+                return picked
         return None
 
 
@@ -339,6 +342,44 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     # selected shift in the conversation identity.
     scope = _scope(e, member)
     last = threads.load(q.turn, scope)
+    if q.choice_id:
+        picked = threads.take_clarification(q.turn or "", scope, q.choice_id)
+        if picked is None:
+            raise HTTPException(
+                409,
+                "That clarification choice expired, was already used, or does not match this selection. Ask again.",
+            )
+        if q.expected_snapshot and q.expected_snapshot != e.comparison.get("snapshot"):
+            raise HTTPException(409, "The work list changed. Refresh the preview before asking again.")
+        out = Result()
+        try:
+            out = _run(e, picked, last, q.tag, q.shift)
+        except SizeMismatch:
+            out.warn("That number does not match the selected records. Check the list, year and filters.")
+            picked = None
+        except InvalidRead:
+            out.warn("I could not run that stored option on the current plan.")
+            picked = None
+        if not out.brief.limit:
+            out.warn("Planning evidence only.")
+        if e.snapshot["epoch"] != e.state.sync_engine.get_exercise_epoch(q.exercise_id):
+            raise HTTPException(409, "The exercise changed. Refresh the plan.")
+        emitted_plan = _serialize_plan(picked) if (picked and (out.brief.facts or out.tables)) else None
+        ctx = Context(picked, out.focus, out.assumptions, "analysis" if picked else "unknown", shift=q.shift)
+        return {
+            "topic": "analysis" if picked else "unknown",
+            "turn": threads.save(scope, ctx),
+            "as_of_utc": at,
+            "live_access": live_access,
+            "decision": "local",
+            "explanation": "clarified",
+            "limit": out.brief.limit,
+            "facts": out.brief.facts,
+            "visible": out.brief.present(),
+            "tables": out.tables,
+            "follow_ups": out.follow,
+            "validated_plan": emitted_plan,
+        }
     resolved, reference_limit = _reference(q, last)
     resolved_locally = False
     if resolved is not q:
@@ -439,7 +480,16 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
             if live and decision in {"live", "cached"} and simple.chat_ready(cfg):
                 live_access = access()
                 if live_access == "available":
-                    plan, out, explanation = _live_read(e, last, local, choice, cfg, tag, shift)
+                    try:
+                        plan, out, explanation = _live_read(e, last, local, choice, cfg, tag, shift)
+                    except SizeMismatch:
+                        plan, out, explanation = None, Result(), "refused"
+                        out.warn("That number does not match the selected records. Check the list, year and filters.")
+                    except HardGuardError as exc:
+                        plan, out, explanation = None, Result(), "refused"
+                        out.warn(exc.refusal.message)
+                        if exc.refusal.follow:
+                            out.follow = list(exc.refusal.follow)
             if plan and explanation in {"local", "fallback"}:
                 try:
                     out = _run(e, plan, last, tag, shift)
