@@ -770,24 +770,63 @@ def test_postfix_comparators_unmatched_negation_window_and_ungrounded_inequality
             tag=None,
         )
 
-    # Repeated unit quantities outside comparators bind one-to-one ("$5k planned cost and $5k actual cost")
+    # Repeated unit quantities outside comparators bind one-to-one WITH field hints
+    q_dup_cost = "How many history records have $5k planned cost and $5k actual cost?"
+    validate_typed_plan(
+        TypedTablePlan(
+            reads=[
+                TypedRead(
+                    source="history",
+                    op="count",
+                    where=[Filter(field="planned_cost", op="=", value=5000), Filter(field="actual_cost", op="=", value=5000)],
+                )
+            ]
+        ),
+        q_dup_cost,
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
+    for bad_where in (
+        [Filter(field="planned_cost", op="=", value=5000)],
+        [Filter(field="planned_cost", op="=", value=5000), Filter(field="planned_cost", op="=", value=5000)],
+        [Filter(field="planned_cost", op="=", value=5000), Filter(field="variance_cost", op="=", value=5000)],
+    ):
+        with pytest.raises(InvalidRead, match="Grounded quantity 5000"):
+            validate_typed_plan(
+                TypedTablePlan(reads=[TypedRead(source="history", op="count", where=bad_where)]),
+                q_dup_cost,
+                evidence=evidence,
+                last=Context(),
+                tag=None,
+            )
+    # Single equality field swap and bare-number field swap ("shift 3" -> coverage.day=3) MUST be refused
     with pytest.raises(InvalidRead, match="Grounded quantity 5000"):
         validate_typed_plan(
             TypedTablePlan(reads=[TypedRead(source="history", op="count", where=[Filter(field="planned_cost", op="=", value=5000)])]),
-            "How many history records have $5k planned cost and $5k actual cost?",
+            "How many history records have $5k actual cost?",
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+    with pytest.raises(InvalidRead, match="Bare number 3"):
+        validate_typed_plan(
+            TypedTablePlan(reads=[TypedRead(source="coverage", op="count", where=[Filter(field="day", op="=", value=3)])]),
+            "How many crew assignments on shift 3?",
             evidence=evidence,
             last=Context(),
             tag=None,
         )
 
-    # Same-clause "up to" hint check accepts "Show jobs over 1000 hours, up to 5 jobs" and Step 4b refuses wrong limit
-    validate_typed_plan(
-        TypedTablePlan(reads=[TypedRead(source="work", op="list", limit=5, where=[Filter(field="hours", op=">", value=1000)])]),
-        "Show jobs over 1000 hours, up to 5 jobs",
-        evidence=evidence,
-        last=Context(),
-        tag=None,
-    )
+    # Same-clause "up to" hint check accepts comma and "and" clauses, and Step 4b refuses wrong limit
+    for q_up_to in ("Show jobs over 1000 hours, up to 5 jobs", "Show jobs over 1000 hours and up to 5 jobs"):
+        validate_typed_plan(
+            TypedTablePlan(reads=[TypedRead(source="work", op="list", limit=5, where=[Filter(field="hours", op=">", value=1000)])]),
+            q_up_to,
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
     with pytest.raises(InvalidRead, match="Grounded row limit 5"):
         validate_typed_plan(
             TypedTablePlan(reads=[TypedRead(source="work", op="list", limit=8)]),

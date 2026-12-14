@@ -754,7 +754,7 @@ def _validate_grounded_numbers(
             # Do not mistake a row-limit phrase like "up to 5 jobs" for a numeric <= filter,
             # EXCEPT when a numeric field hint precedes "up to" within the same clause (e.g. "score up to 12 ...").
             if m.group(0).lower().startswith("up to") and not m.group("curr") and not m.group("unit"):
-                same_clause = re.split(r"[,;.?]", cleaned[:m.start()])[-1]
+                same_clause = re.split(r"[,;.?]|\band\b", cleaned[:m.start()], flags=re.I)[-1]
                 if (
                     _ROW_NOUN_FOLLOW.match(cleaned[m.end():])
                     and _nearest_field_hint(same_clause, all_num_fields) is None
@@ -839,7 +839,7 @@ def _validate_grounded_numbers(
     for m in _ROW_LIMIT_PHRASE.finditer(cleaned):
         if any(s <= m.start() < e for s, e in matched_comp_spans):
             continue
-        same_clause = re.split(r"[,;.?]", cleaned[:m.start()])[-1]
+        same_clause = re.split(r"[,;.?]|\band\b", cleaned[:m.start()], flags=re.I)[-1]
         if _nearest_field_hint(same_clause, all_num_fields) is not None and m.group(0).lower().startswith("up to"):
             continue
         n = int(m.group("n"))
@@ -847,7 +847,7 @@ def _validate_grounded_numbers(
             raise InvalidRead(f"Grounded row limit {n} is missing from plan")
         row_limit_spans.append((m.start(), m.end()))
 
-    # 5. Consume remaining non-comparator unit quantities AND bare numbers one-to-one without reusing filter indices.
+    # 5. Consume remaining non-comparator unit quantities AND bare numbers one-to-one with field-hint binding.
     chars = list(cleaned)
     for s, e in matched_comp_spans + row_limit_spans:
         for i in range(s, min(e, len(chars))):
@@ -866,28 +866,52 @@ def _validate_grounded_numbers(
         else:
             val = _parse_float(m.group("num"))
             unit = m.group("unit")
+        compat = {fld for fld in all_num_fields if _unit_compatible(unit, fld)}
+        clause_prefix = re.split(r"[,;.?]|\band\b", cleaned[:m.start()], flags=re.I)[-1]
+        eq_hint = _nearest_field_hint(clause_prefix, compat) or _post_field_hint(cleaned[m.end():], compat)
+        if eq_hint is None and len(compat) > 1:
+            base_fld = _UNIT_DEFAULT_FIELD.get(unit.lower())
+            if base_fld and base_fld in compat:
+                eq_hint = base_fld
+            elif not (abs(val - round(val)) < 1e-6 and int(round(val)) in plan_sizes):
+                raise InvalidRead(f"Ambiguous unhinted quantity {val} {unit} across fields {sorted(compat)}")
         match_idx = next(
             (
                 idx
                 for idx, (fld, _, fval) in enumerate(plan_filter_nums)
-                if idx not in bare_consumed and abs(fval - val) < 1e-4 and _unit_compatible(unit, fld)
+                if idx not in bare_consumed
+                and abs(fval - val) < 1e-4
+                and _unit_compatible(unit, fld)
+                and (eq_hint is None or fld == eq_hint)
             ),
             None,
         )
         if match_idx is not None:
             bare_consumed.add(match_idx)
         elif not (abs(val - round(val)) < 1e-6 and int(round(val)) in plan_sizes):
-            raise InvalidRead(f"Grounded quantity {val} {unit} was dropped from plan")
+            raise InvalidRead(f"Grounded quantity {val} {unit} was dropped or misbound in plan")
         unit_spans.append((m.start(), m.end()))
     for s, e in unit_spans:
         for i in range(s, min(e, len(chars))):
             chars[i] = " "
-    remaining = _RANK_LIMIT.sub(" ", "".join(chars))
+    # Also mask _RANK_LIMIT spans in-place so character indices stay aligned with `cleaned`.
+    for rm in _RANK_LIMIT.finditer("".join(chars)):
+        for i in range(rm.start(), rm.end()):
+            chars[i] = " "
+    remaining = "".join(chars)
     for m in _BARE_NUMBER.finditer(remaining):
         val = _parse_float(m.group(0))
         question_filter_vals.append(val)
+        clause_prefix = re.split(r"[,;.?]|\band\b", cleaned[:m.start()], flags=re.I)[-1]
+        bare_hint = _nearest_field_hint(clause_prefix, all_num_fields) or _post_field_hint(cleaned[m.end():], all_num_fields)
         match_idx = next(
-            (idx for idx, (_, _, fval) in enumerate(plan_filter_nums) if idx not in bare_consumed and abs(fval - val) < 1e-4),
+            (
+                idx
+                for idx, (fld, _, fval) in enumerate(plan_filter_nums)
+                if idx not in bare_consumed
+                and abs(fval - val) < 1e-4
+                and (bare_hint is None or fld == bare_hint)
+            ),
             None,
         )
         if match_idx is not None:
@@ -957,9 +981,12 @@ def validate_typed_plan(
     all_source_numeric: set[str] = set()
     for tr in typed_plan.reads:
         try:
-            all_source_numeric |= set(evidence.dataset(tr.source).numeric)
+            ds_obj = evidence.dataset(tr.source)
+            all_source_numeric |= set(ds_obj.numeric)
         except Exception:
             pass
+        if "shift" in FIELDS.get(tr.source, "").split():
+            all_source_numeric.add("shift")
     prior_nums: set[float] = set()
     if last.plan and any(tr.from_prior != "none" for tr in typed_plan.reads):
         for pr in last.plan.reads:
