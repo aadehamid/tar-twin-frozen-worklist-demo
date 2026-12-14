@@ -1,9 +1,9 @@
 """Hard pre-model safety, authority, date and domain-impossibility guards (D25).
 
-Every guard here runs identically on both live and offline routes. Separating
-hard domain refusals (`GuardRefusal`) from regex vocabulary parse misses
-(`LocalParseResult.parse_miss`) lets the model-first live route answer ad hoc
-wording without weakening any deterministic refusal.
+`pre_model_guard` runs identically on both live and offline routes before any
+provider call. `domain_impossibility_guard` classifies hard domain refusals
+separately from regex vocabulary parse misses (`LocalParseResult.parse_miss`)
+and will also gate model-proposed plans in PR 4 and PR 7.
 """
 from __future__ import annotations
 
@@ -102,7 +102,15 @@ _UNSUPPORTED_RATIO = re.compile(
     r"\b(?:(?:what\s+)?(?:percentage|percent|fraction|ratio|share)\s+of)\b",
     re.IGNORECASE,
 )
-_DISJUNCTION = re.compile(r"\bor\b", re.IGNORECASE)
+_OR_IDIOMS = re.compile(
+    r"\b(?:no\s+(?:more|less)\s+than|more\s+or\s+less|"
+    r"(?:one|two|three|four|five|\d+)\s+or\s+(?:more|fewer|less)|"
+    r"on\s+or\s+(?:before|after)|"
+    r"or\s+(?:more|less|fewer|later|earlier|before|after)|"
+    r"day\s+or\s+night)\b",
+    re.IGNORECASE,
+)
+_TOLERANCE_PERCENT = re.compile(r"\bwithin\s+\d+(?:\.\d+)?\s*(?:percent|%)\s+of\b", re.IGNORECASE)
 _WORK_NOUN = re.compile(
     r"\b(?:work\s+requests?|jobs?|tickets?|notifications?|submissions?|scope\s+items?|wr-5a-\d+)\b",
     re.IGNORECASE,
@@ -250,15 +258,16 @@ def domain_impossibility_guard(
                 "absent_schedule_trade",
                 "That trade is not in the issued shift schedule. Check work-list craft hours instead.",
             )
-    if _UNSUPPORTED_RATIO.search(lower) and not re.search(r"\b(?:discovery|probability|likelihood)\b", lower):
+    if (_UNSUPPORTED_RATIO.search(lower)
+            and not re.search(r"\b(?:discovery|probability|likelihood)\b", lower)
+            and not _TOLERANCE_PERCENT.search(lower)):
         return GuardRefusal(
             "unsupported_ratio",
             "I can verify counts, totals, averages and rankings. Ratios and shares are not computed directly.",
         )
-    if not allow_or_clarify and _DISJUNCTION.search(lower):
-        # Ignore benign phrases like "one or more" only if no disjunction of conditions exists.
-        cleaned = re.sub(r"\b(?:no\s+(?:more|less)\s+than|more\s+or\s+less)\b", "", lower)
-        if _DISJUNCTION.search(cleaned):
+    if not allow_or_clarify and re.search(r"\bor\b", lower):
+        cleaned = _OR_IDIOMS.sub(" ", lower)
+        if re.search(r"\bor\b", cleaned):
             return GuardRefusal(
                 "disjunction",
                 "Ask about one condition at a time, or split an “or” question into separate clauses.",
@@ -451,7 +460,7 @@ def propose_local_result(q, last: Context, tag: str | None) -> LocalParseResult:
             parse_miss=False,
         )
     except HardGuardError as exc:
-        return LocalParseResult(plan=None, refusal=exc.refusal, parse_miss=False)
+        return LocalParseResult(plan=None, refusal=exc.refusal, parse_miss=False, raised_invalid=True)
     except (InvalidRead, ValidationError):
         if refusal := domain_impossibility_guard(q.question):
             return LocalParseResult(plan=None, refusal=refusal, parse_miss=False, raised_invalid=True)

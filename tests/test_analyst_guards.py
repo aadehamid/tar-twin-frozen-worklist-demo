@@ -78,13 +78,20 @@ def test_domain_impossibility_guard_flags_hard_refusals(prompt: str, code: str) 
         # Issued permit kinds on activities are valid
         ("Which activities have a hot work permit?", "permits"),
         ("Which activities have confined space permits?", "permits"),
-        # Non-disjunction phrasing with no 'or' passes
+        # Non-disjunction phrasing and common English idioms with "or"
         ("How many mandatory jobs are in 510-C?", "work"),
         ("What is the average number of people per task?", "activities"),
+        ("Which activities have one or more permit checks?", "activities"),
+        ("Which tasks start on or before shift 24?", "activities"),
+        ("Show jobs that cost 500 hours or more", "work"),
+        ("Which crews work day or night shift on shift 26?", "coverage"),
+        ("Which jobs came within 10 percent of the estimate in 2025?", "history"),
     ],
 )
 def test_domain_impossibility_guard_allows_valid_questions(prompt: str, source: str) -> None:
+    # Exercise both the explicit source path and the production source=None path.
     assert domain_impossibility_guard(prompt, source=source) is None, (prompt, source)
+    assert domain_impossibility_guard(prompt, source=None) is None, (prompt, None)
 
 
 def test_disjunction_can_be_deferred_to_clarify_on_model_route() -> None:
@@ -139,3 +146,28 @@ def test_guard_helpers_preserve_existing_semantics() -> None:
     assert averages_counts("How many jobs cost more than the average?") is False
     assert asks_field_status("Which activities are completed?") is True
     assert asks_field_status("Which shift reviews are pending?") is False
+
+
+def test_none_return_with_guard_match_preserves_none_route_in_investigate() -> None:
+    """When propose_local returns None (without raising InvalidRead), investigate keeps local=None.
+
+    This pins pre-D25 behavior: brief routing and the generic 'clearer question'
+    path are not replaced with the 'unsupported' tool reply on a None return.
+    """
+    from test_turnaround_questions import ROOT as TROOT, ask
+    from fastapi.testclient import TestClient
+    from twin.app import create_app
+
+    # "How many electricians work on shift 26?" makes propose_local return None
+    # while domain_impossibility_guard flags absent_schedule_trade.
+    res = propose_local_result(_q("How many electricians work on shift 26?"), Context(), None)
+    assert res.plan is None and res.raised_invalid is False and res.refusal is not None
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("DEMO_OPEN_ACCESS", "true")
+        app = create_app(scenario_dir=TROOT / "data/scenario", auth_mode="local")
+        app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
+        with TestClient(app) as client:
+            ans = ask(client, "How many electricians work on shift 26?", **PACK)
+            assert not ans["facts"] and not ans.get("tables")
+            # Kept on the local=None path, not mapped to the unsupported tool reply.
+            assert "clearer question" in ans["limit"]

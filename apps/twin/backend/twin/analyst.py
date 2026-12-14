@@ -336,8 +336,10 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
                         out.warn("That number does not match the selected records. Check the list, year and filters.")
                     except (InvalidRead, ValidationError):
                         local = Plan(reads=[Read(source="unsupported")])
-            elif local_res.refusal is not None or local_res.raised_invalid:
+            elif local_res.raised_invalid:
                 # Preserve exact pre-D25 behavior until PR 7 enables the model-first live route.
+                # When propose_local returns None (not InvalidRead), local stays None so brief
+                # routing and model-assisted paths behave identically.
                 local = Plan(reads=[Read(source="unsupported")])
         hint, missing = simple.brief_topic(q, bound_pack)
         choice = hint
