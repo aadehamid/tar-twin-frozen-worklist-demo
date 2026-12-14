@@ -286,7 +286,7 @@ _TOOL_QUALIFIER_RE = re.compile(
     r"more\s+than|less\s+than|fewer\s+than|within|nearly|almost|"
     r"(?:over|under)\s+(?:\$|\d)|"
     r"about|around|roughly|approximately|plus|minus|negative|or|either|between|"
-    r"maybe|perhaps|percent|half|quarter|couple|few|several|"
+    r"maybe|perhaps|percent|half|quarter|couple|few|several|some|many|multiple|"
     r"dont|doesnt|didnt|isnt|arent|wasnt|werent|wont|cant|hasnt|havent|wouldnt|shouldnt)\b|"
     r"\b[a-z]+n['\u2019\u02bc]t\b|\b\d+\s*(?:to|-|\u2013)\s*\d+\b|"
     r"(?:^|[\s(])[-\u2212]\s*\d|[±%<>+]",
@@ -321,10 +321,13 @@ _SPELLED_ORDINAL_RE = re.compile(
     re.I,
 )
 _SINGLE_SHIFT_ALLOW_PREV = frozenset({
-    "", "on", "in", "for", "during", "at", "the", "give", "show", "list",
+    "", "on", "in", "for", "during", "at", "give", "show", "list",
     "get", "huddle", "brief", "roster", "work", "working", "works", "cover",
     "covering", "run", "running", "runs", "is", "are", "check", "summarize",
+    "me",
 })
+_WINDOW_SHIFT_ALLOW_PREV = _SINGLE_SHIFT_ALLOW_PREV | frozenset({"from", "between"})
+_DETERMINERS = frozenset({"the", "a", "an", "this", "that", "these", "those"})
 _SINGLE_SHIFT_OF_NOUNS = frozenset({"roster", "huddle", "brief", "crews", "activities", "tasks"})
 _SINGLE_SHIFT_ALLOW_NEXT = frozenset({
     "roster", "huddle", "brief", "crews", "crew", "activities", "activity",
@@ -352,7 +355,8 @@ _TOOL_QUANT_RE = re.compile(
     r"(?P<qunit>hours?|hrs?|h\b|shifts?|days?|weeks?|people|persons?|workers?|members?|crews?|usd|dollars?)\b"
     r"(?![\s-]+(?:hours?|hrs?|shifts?|days?|weeks?|people|persons?|workers?|members?|crews?)\b)|"
     r"(?P<qn_tight>\d[\d,]*(?:\.\d+)?)(?P<qunit_tight>h)\b|"
-    r"\b(?:a|an)\s+(?:(?:full|extra)\s+)?(?P<aunit>hour|shift|day|week)\b)",
+    r"\b(?:a|an)\s+(?:(?:full|extra)\s+)?(?P<aunit>hour|shift|day|week)\b"
+    r"(?![\s-]+(?:hours?|hrs?|shifts?|days?|weeks?)\b))",
     re.I,
 )
 
@@ -430,23 +434,33 @@ def _verify_tool_grounding(tool_name: str, args: BaseModel, question: str, evide
             )
         if has_shift_filter and (_SPELLED_CARDINAL_RE.search(cleaned_q) or _SPELLED_ORDINAL_RE.search(cleaned_q)):
             raise InvalidRead("Use numeric shift digits rather than spelled-out numbers or ordinals.")
-        # Strict allowlist check for every single-shift reference (not part of a closed shift window).
-        no_win = re.sub(r"\bshifts?\s*#?\s*\d+\s*(?:to|through|-|\u2013)\s*(?:shifts?\s*#?\s*)?\d+\b", " ", cleaned_q, flags=re.I)
-        for sm in re.finditer(r"\bshift\s*#?\s*\d+\b", no_win, re.I):
-            prev_words = re.findall(r"[a-z]+", no_win[:sm.start()].lower())
+        # Strict allowlist check on BOTH sides for closed shift windows AND single-shift references
+        # (skipping determiners like "the"/"this" so "as of the shift 20" or "ahead of shifts 10 to 20" cannot bypass).
+        win_re = re.compile(r"\bshifts?\s*#?\s*\d+\s*(?:to|through|-|\u2013)\s*(?:shifts?\s*#?\s*)?\d+\b", re.I)
+
+        def _check_shift_context(text: str, start: int, end: int, label: str, allow_prev: frozenset[str]) -> None:
+            prev_words = re.findall(r"[a-z]+", text[:start].lower())
+            while prev_words and prev_words[-1] in _DETERMINERS:
+                prev_words.pop()
             prev_w = prev_words[-1] if prev_words else ""
             if prev_w == "of":
                 prev2 = prev_words[-2] if len(prev_words) >= 2 else ""
                 if prev2 not in _SINGLE_SHIFT_OF_NOUNS:
-                    raise InvalidRead(f"Unsupported shift relation before '{sm.group(0)}' ('{prev2} of').")
-            elif prev_w not in _SINGLE_SHIFT_ALLOW_PREV:
-                raise InvalidRead(f"Unsupported shift relation before '{sm.group(0)}' ('{prev_w}').")
-            tail = no_win[sm.end():].lstrip()
+                    raise InvalidRead(f"Unsupported shift relation before '{label}' ('{prev2} of').")
+            elif prev_w not in allow_prev:
+                raise InvalidRead(f"Unsupported shift relation before '{label}' ('{prev_w}').")
+            tail = text[end:].lstrip()
             if tail and not re.match(r"^[.,?!;:]", tail):
                 next_m = re.match(r"([a-z]+)", tail.lower())
                 next_w = next_m.group(1) if next_m else tail[:1]
                 if next_w not in _SINGLE_SHIFT_ALLOW_NEXT:
-                    raise InvalidRead(f"Unsupported shift relation after '{sm.group(0)}' ('{next_w}').")
+                    raise InvalidRead(f"Unsupported shift relation after '{label}' ('{next_w}').")
+
+        for wm in win_re.finditer(cleaned_q):
+            _check_shift_context(cleaned_q, wm.start(), wm.end(), wm.group(0), _WINDOW_SHIFT_ALLOW_PREV)
+        no_win = win_re.sub(" ", cleaned_q)
+        for sm in re.finditer(r"\bshift\s*#?\s*\d+\b", no_win, re.I):
+            _check_shift_context(no_win, sm.start(), sm.end(), sm.group(0), _SINGLE_SHIFT_ALLOW_PREV)
     if isinstance(args, (DelayArgs, SupplierArgs)):
         if _TOOL_EARLIER_RE.search(cleaned_q) or not _TOOL_LATER_RE.search(cleaned_q):
             raise InvalidRead("Delay and supplier trials model later starts or arrivals only, not earlier recovery.")
