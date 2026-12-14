@@ -453,9 +453,10 @@ def validate_turnaround_cypher(raw: str) -> str:
                         )
                     tail = post[pm.end():].lstrip()
                     lit_cmp = re.match(
-                        r"(?:=|!=|<>|<=|>=|<|>|IN)\s*(?:''|-?\d+(?:\.\d+)?|true|false|"
-                        r"\[\s*(?:''|-?\d+(?:\.\d+)?)(?:\s*,\s*(?:''|-?\d+(?:\.\d+)?))*\s*\])(?:\s|$|\))|"
-                        r"IS\s+(?:NOT\s+)?NULL(?:\s|$|\))",
+                        r"(?:(?:=|!=|<>|<=|>=|<|>|IN)\s*(?:''|-?\d+(?:\.\d+)?|true|false|"
+                        r"\[\s*(?:''|-?\d+(?:\.\d+)?)(?:\s*,\s*(?:''|-?\d+(?:\.\d+)?))*\s*\])|"
+                        r"IS\s+(?:NOT\s+)?NULL)"
+                        r"(?:\s*(?:\)|$|\b(?:AND|OR|XOR|RETURN|ORDER|SKIP|LIMIT|WITH|MATCH|OPTIONAL)\b))",
                         tail,
                         re.I,
                     )

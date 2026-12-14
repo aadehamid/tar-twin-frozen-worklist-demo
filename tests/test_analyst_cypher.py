@@ -389,6 +389,16 @@ def test_permit_variable_wrapping_and_alias_start_finish_guards() -> None:
         with pytest.raises(InvalidRead, match="Permit variables before RETURN"):
             validate_turnaround_cypher(bad_q)
 
+    # Concatenation/arithmetic after a literal RHS cannot sneak a Work join past the literal comparison check
+    for bad_concat in (
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE p.area = '510-B' + w.area RETURN p.id, w.id LIMIT 10",
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE p.status = 'Open' + w.status RETURN p.id, w.id LIMIT 10",
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE p.activity = '' + w.id RETURN p.id, w.id LIMIT 10",
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE p.shift = 0 + w.hours RETURN p.id, w.id LIMIT 10",
+    ):
+        with pytest.raises(InvalidRead, match="only allow literal comparisons"):
+            validate_turnaround_cypher(bad_concat)
+
     # Legitimate Permit literal filter + Activity/Equipment bridge in a Work query still passes
     ok_bridge = (
         "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity)-[:ON_EQUIPMENT]->(e:Equipment)<-[:ON_EQUIPMENT]-(w:Work) "
