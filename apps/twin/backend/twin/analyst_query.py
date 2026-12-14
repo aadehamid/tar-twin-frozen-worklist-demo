@@ -256,7 +256,9 @@ def _predicate(data: Dataset, key, op, value):
     if key not in data.rows[0]:
         raise InvalidRead
     if op == "in":
-        choices = frozenset(p.strip().lower() for p in value.split(",") if p.strip())
+        if key in data.numeric:
+            raise InvalidRead
+        choices = frozenset(_norm(p.strip()) for p in value.split(",") if p.strip())
         if len(choices) < 2:
             raise InvalidRead
         if key in data.multiple:

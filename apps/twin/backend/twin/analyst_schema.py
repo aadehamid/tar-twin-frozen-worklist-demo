@@ -242,19 +242,27 @@ _STATED_SIZE = re.compile(
     re.I,
 )
 _BARE_NUMBER = re.compile(r"\b\d[\d,]*(?:\.\d+)?\b")
-_DIR_GT = re.compile(
-    r"\b(?:over|above|more than|greater than|exceed(?:s|ing)?|higher than|at least)\s+\$?\s*(?P<n>\d[\d,]*(?:\.\d+)?)\b",
+_DIR_STRICT_GT = re.compile(
+    r"\b(?:over|above|more than|greater than|exceed(?:s|ing)?|higher than)\s+\$?\s*(?P<n>\d[\d,]*(?:\.\d+)?)\b",
     re.I,
 )
-_DIR_LT = re.compile(
-    r"\b(?:under|below|less than|fewer than|lower than|at most)\s+\$?\s*(?P<n>\d[\d,]*(?:\.\d+)?)\b",
+_DIR_GTE = re.compile(r"\bat least\s+\$?\s*(?P<n>\d[\d,]*(?:\.\d+)?)\b", re.I)
+_DIR_STRICT_LT = re.compile(
+    r"\b(?:under|below|less than|fewer than|lower than)\s+\$?\s*(?P<n>\d[\d,]*(?:\.\d+)?)\b",
+    re.I,
+)
+_DIR_LTE = re.compile(r"\bat most\s+\$?\s*(?P<n>\d[\d,]*(?:\.\d+)?)\b", re.I)
+_AREA_IN_TEXT = re.compile(r"\b510-[A-G]\b", re.I)
+_EXPLICIT_ID_IN_TEXT = re.compile(
+    r"\b(?:WR-5A-\d+|ACT-5A-\d+|ACT-2025-\d+|PO-REF-A-[\d-]+|PTW-5A-\d+|"
+    r"LOTO-5A-\w+|TR-510-\d+|ENV-510-\d+|SIMOPS-(?:5A-)?\d+|IOW-5A-[\w-]+|"
+    r"PSV-\d+[A-Z]?|[A-Z]{1,2}-5\d{3}[A-Z]?)\b",
     re.I,
 )
 
 FromPriorMode = Literal[
     "none",
     "same_population",
-    "narrow",
     "replace_filter",
     "leading_group",
     "prior_basis",
@@ -463,6 +471,12 @@ def _validate_filters(
         if f.op in {">", ">=", "<", "<="} and f.field not in numeric_fields:
             raise InvalidRead(f"Numeric comparator {f.op} is invalid on non-numeric field {source}.{f.field}")
         norm_val = _normalize_filter_value(source, f)
+        if f.field == "area":
+            candidates = [p.strip() for p in norm_val.split(",")] if f.op == "in" else [norm_val]
+            for cand in candidates:
+                up = cand.upper()
+                if up not in q_upper and up not in prior_vals:
+                    raise InvalidRead(f"Ungrounded area filter {cand!r} does not appear in question or prior context")
         if f.field in entity_fields:
             authorized = _authorized_values(evidence, source, f.field)
             candidates = [p.strip() for p in norm_val.split(",")] if f.op == "in" else [norm_val]
@@ -568,17 +582,18 @@ def _validate_grounded_numbers(question: str, typed_plan: TypedTablePlan) -> Non
             if not (abs(val - round(val)) < 1e-6 and (int(round(val)) in plan_sizes or int(round(val)) in plan_limits)):
                 raise InvalidRead(f"Grounded quantity {val} {unit} was dropped from plan")
 
-    # 4. Comparator direction checks ("exceed 1000" cannot bind as <=/<; "under 500" cannot bind as >=/>)
-    for m in _DIR_GT.finditer(cleaned):
-        val = _parse_float(m.group("n"))
-        for _, op, fval in plan_filter_nums:
-            if abs(fval - val) < 1e-4 and op in {"<", "<="}:
-                raise InvalidRead(f"Comparator direction inverted for > {val}: got {op}")
-    for m in _DIR_LT.finditer(cleaned):
-        val = _parse_float(m.group("n"))
-        for _, op, fval in plan_filter_nums:
-            if abs(fval - val) < 1e-4 and op in {">", ">="}:
-                raise InvalidRead(f"Comparator direction inverted for < {val}: got {op}")
+    # 4. Exact comparator operator mapping: strict GT/LT vs GTE/LTE.
+    for regex, want_op in (
+        (_DIR_STRICT_GT, ">"),
+        (_DIR_GTE, ">="),
+        (_DIR_STRICT_LT, "<"),
+        (_DIR_LTE, "<="),
+    ):
+        for m in regex.finditer(cleaned):
+            val = _parse_float(m.group("n"))
+            for _, op, fval in plan_filter_nums:
+                if abs(fval - val) < 1e-4 and op != want_op:
+                    raise InvalidRead(f"Comparator mismatch for {want_op} {val}: got {op}")
 
     # 5. Bare numbers (e.g. "shift 25", "score above 12") must not be silently dropped.
     for m in _BARE_NUMBER.finditer(cleaned):
@@ -588,6 +603,19 @@ def _validate_grounded_numbers(question: str, typed_plan: TypedTablePlan) -> Non
         in_limits_or_sizes = int_val is not None and (int_val in plan_limits or int_val in plan_sizes)
         if not (in_filters or in_limits_or_sizes):
             raise InvalidRead(f"Bare number {m.group(0)} in question was not bound in plan")
+
+    # 6. Bidirectional grounding: every area and explicit entity ID in the question must bind to a filter.
+    plan_vals_upper: set[str] = set()
+    for tr in typed_plan.reads:
+        for f in tr.where:
+            for part in str(f.value).split(","):
+                plan_vals_upper.add(part.strip().upper())
+    for area_tok in _AREA_IN_TEXT.findall(question):
+        if area_tok.upper() not in plan_vals_upper:
+            raise InvalidRead(f"Area {area_tok.upper()} named in question was dropped from plan filters")
+    for id_tok in _EXPLICIT_ID_IN_TEXT.findall(question):
+        if id_tok.upper() not in plan_vals_upper:
+            raise InvalidRead(f"Identifier {id_tok.upper()} named in question was dropped from plan filters")
 
 
 def _validate_field_classes(tr: TypedRead, clauses: list[str], numeric_fields: frozenset[str]) -> None:
@@ -691,11 +719,9 @@ def validate_typed_plan(
                 raise InvalidRead(
                     f"from_prior cannot switch tables from {prior.source!r} to {tr.source!r}"
                 )
-            if tr.from_prior in {"same_population", "narrow", "prior_basis", "regroup_leaders", "leading_group"}:
+            if tr.from_prior in {"same_population", "prior_basis", "regroup_leaders", "leading_group", "regroup_all"}:
                 read.where = list(dict.fromkeys([*prior.where, *read.where]))
                 read.follow(prior)
-            elif tr.from_prior == "regroup_all":
-                read.where = list(dict.fromkeys([*prior.where, *read.where]))
             elif tr.from_prior == "replace_filter":
                 new_keys = {condition(c)[0] for c in read.where}
                 kept = [c for c in prior.where if condition(c)[0] not in new_keys]

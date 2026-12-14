@@ -244,10 +244,12 @@ def test_threads_clarifications_execute_stored_plan_without_clobbering_context()
     ctx = threads.load(turn, scope)
     assert ctx.plan == base_plan and ctx.shown == 3
 
+    # Mismatched scope MUST return None BEFORE valid pick, and MUST NOT consume the entry
+    assert threads.take_clarification(turn, ("EX-DEMO", "other", "facilitator", True), "c1") is None
     picked = threads.take_clarification(turn, scope, "c1")
     assert picked == opt_a
-    # Unknown or mismatched scope returns None
-    assert threads.take_clarification(turn, ("EX-DEMO", "other", "facilitator", True), "c2") is None
+    # Consumed entry cannot be replayed
+    assert threads.take_clarification(turn, scope, "c1") is None
 
 
 def test_model_envelope_enforces_zero_prose_discriminated_shape() -> None:
@@ -334,13 +336,13 @@ def test_bare_numbers_comparator_direction_ungrounded_ids_and_work_kind_enum(evi
 
     # Inverted comparator ("exceed 1000 hours" with hours<1000) is refused
     inverted = TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="hours", op="<", value=1000)])])
-    with pytest.raises(InvalidRead, match="inverted"):
+    with pytest.raises(InvalidRead, match="Comparator mismatch"):
         validate_typed_plan(inverted, "How many jobs exceed 1000 hours?", evidence=evidence, last=Context(), tag=None)
 
     # Authorized but ungrounded entity ID (WR-5A-0001 not in question or context) is refused
     fabricated = TypedTablePlan(reads=[TypedRead(source="work", op="list", where=[Filter(field="request", op="=", value="WR-5A-0001")])])
     with pytest.raises(InvalidRead, match="Ungrounded entity"):
-        validate_typed_plan(fabricated, "Show WR-5A-0147", evidence=evidence, last=Context(), tag=None)
+        validate_typed_plan(fabricated, "Show active jobs", evidence=evidence, last=Context(), tag=None)
 
     # Unknown work.kind enum value is refused
     bad_kind = TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="kind", op="=", value="FakeWorkKind")])])
@@ -367,7 +369,7 @@ def test_rank_by_generalizes_without_keyerror_and_generic_in_operator_executes(e
     ord_rows = query(ord_res, ord_plan.reads[0], evidence.dataset("orders"))
     assert len(ord_rows) == 3
 
-    # Generic 'in' operator works on non-trade fields such as area
+    # Generic 'in' operator works on non-trade fields AND underscored trade/enum values
     in_tp = TypedTablePlan(
         reads=[TypedRead(source="work", op="count", where=[Filter(field="area", op="in", value="510-A,510-B")])]
     )
@@ -375,6 +377,42 @@ def test_rank_by_generalizes_without_keyerror_and_generic_in_operator_executes(e
     in_res = Result()
     in_rows = query(in_res, in_plan.reads[0], evidence.dataset("work"))
     assert len(in_rows) == 71  # 39 in 510-A + 32 in 510-B
+
+    # Underscored trade values in labor (regression guard for trade in pipefitter,instrument_tech)
+    labor_in = TypedTablePlan(
+        reads=[TypedRead(source="labor", op="sum", measure="hours", by="trade", where=[Filter(field="trade", op="in", value="pipefitter,instrument_tech")])]
+    )
+    labor_plan = validate_typed_plan(labor_in, "Total labor hours for pipefitter and instrument tech", evidence=evidence, last=Context(), tag=None)
+    labor_res = Result()
+    labor_rows = query(labor_res, labor_plan.reads[0], evidence.dataset("labor"))
+    assert any(r["trade"] == "instrument_tech" for r in labor_rows)
+
+    # Dropped area on stated-size question ("all 200 jobs in 510-C" with where=[]) is refused
+    dropped_area = TypedTablePlan(reads=[TypedRead(source="work", op="sum", measure="cost", expected_subject_size=200)])
+    with pytest.raises(InvalidRead, match="510-C"):
+        validate_typed_plan(dropped_area, "What is the total cost of all 200 jobs in 510-C?", evidence=evidence, last=Context(), tag=None)
+
+    # Unprompted area filter added by model is refused
+    added_area = TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="area", op="=", value="510-C")])])
+    with pytest.raises(InvalidRead, match="Ungrounded area"):
+        validate_typed_plan(added_area, "How many mandatory jobs are there?", evidence=evidence, last=Context(), tag=None)
+
+    # Exact comparator check: "exceed 1000 hours" with "=" is refused; "at least 1000" with ">" is refused
+    eq_exceed = TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="hours", op="=", value=1000)])])
+    with pytest.raises(InvalidRead, match="Comparator mismatch"):
+        validate_typed_plan(eq_exceed, "How many jobs exceed 1000 hours?", evidence=evidence, last=Context(), tag=None)
+    gt_atleast = TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="hours", op=">", value=1000)])])
+    with pytest.raises(InvalidRead, match="Comparator mismatch"):
+        validate_typed_plan(gt_atleast, "How many jobs have at least 1000 hours?", evidence=evidence, last=Context(), tag=None)
+
+    # regroup_all preserves inherited top-3 ranking instead of reverting to all 200 rows
+    prior_top3 = Read(source="work", op="list", measure="cost", limit=3, order="desc")
+    prior_top3._explicit_rank = True
+    reg_tp = TypedTablePlan(reads=[TypedRead(source="work", op="count", by="area", from_prior="regroup_all")])
+    reg_plan = validate_typed_plan(reg_tp, "Break those down by area", evidence=evidence, last=Context(plan=Plan(reads=[prior_top3]), shown=3), tag=None)
+    reg_res = Result()
+    reg_rows = query(reg_res, reg_plan.reads[0], evidence.dataset("work"))
+    assert len(reg_rows) == 3
 
 
 def test_clarification_choice_id_executes_once_and_rejects_replay() -> None:
