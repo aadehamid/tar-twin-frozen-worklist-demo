@@ -626,7 +626,90 @@ def test_postfix_comparators_unmatched_negation_window_and_ungrounded_inequality
     )
     validate_typed_plan(
         TypedTablePlan(reads=[TypedRead(source="work", op="list", limit=8, where=[Filter(field="hours", op=">", value=1000)])]),
-        "Show up to 8 jobs over 1000 hours",
+        "Show up to 8 large jobs over 1000 hours",
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
+
+    # Row limit and filter sharing the same number ("top 3 ... on shift 3") must bind one-to-one
+    q_top3_s3 = "List the top 3 activities by hours on shift 3"
+    with pytest.raises(InvalidRead, match="Bare number 3"):
+        validate_typed_plan(
+            TypedTablePlan(reads=[TypedRead(source="activities", op="list", measure="hours", selection_mode="top", limit=3)]),
+            q_top3_s3,
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+    with pytest.raises(InvalidRead, match="Grounded rank limit 3"):
+        validate_typed_plan(
+            TypedTablePlan(
+                reads=[
+                    TypedRead(
+                        source="activities",
+                        op="list",
+                        measure="hours",
+                        selection_mode="top",
+                        limit=8,
+                        where=[Filter(field="shift", op="=", value=3)],
+                    )
+                ]
+            ),
+            q_top3_s3,
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+    validate_typed_plan(
+        TypedTablePlan(
+            reads=[
+                TypedRead(
+                    source="activities",
+                    op="list",
+                    measure="hours",
+                    selection_mode="top",
+                    limit=3,
+                    where=[Filter(field="shift", op="=", value=3)],
+                )
+            ]
+        ),
+        q_top3_s3,
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
+
+    # Reverse numeric grounding refuses ungrounded numeric equality filter (e.g. invented shift=3)
+    with pytest.raises(InvalidRead, match="not grounded in the question"):
+        validate_typed_plan(
+            TypedTablePlan(
+                reads=[
+                    TypedRead(
+                        source="activities",
+                        op="count",
+                        where=[Filter(field="area", op="=", value="510-C"), Filter(field="shift", op="=", value=3)],
+                    )
+                ]
+            ),
+            "How many activities are in 510-C?",
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+
+    # Post-comparator hint does not collide with a following prepositional restriction ("float over 10 on shift 3")
+    validate_typed_plan(
+        TypedTablePlan(
+            reads=[
+                TypedRead(
+                    source="activities",
+                    op="count",
+                    where=[Filter(field="float_hours", op=">", value=10), Filter(field="shift", op="=", value=3)],
+                )
+            ]
+        ),
+        "How many activities have float over 10 on shift 3?",
         evidence=evidence,
         last=Context(),
         tag=None,

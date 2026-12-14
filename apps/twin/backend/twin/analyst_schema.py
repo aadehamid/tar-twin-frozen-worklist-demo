@@ -259,7 +259,8 @@ _NEG_TOKEN = re.compile(
     re.I,
 )
 _ROW_NOUN_FOLLOW = re.compile(
-    r"^\s+(?:jobs?|(?:work\s+)?requests?|tasks?|activit(?:y|ies)|orders?|permits?|"
+    r"^\s+(?:(?:[a-z0-9_-]+\s+){0,2}?)"
+    r"(?:jobs?|(?:work\s+)?requests?|tasks?|activit(?:y|ies)|orders?|permits?|"
     r"repairs?|areas?|trades?|records?|items?|rows?|results?|entries|lines?)\b",
     re.I,
 )
@@ -600,6 +601,7 @@ def _validate_grounded_numbers(
     question: str,
     typed_plan: TypedTablePlan,
     source_num_fields: set[str] | None = None,
+    prior_num_vals: set[float] | None = None,
 ) -> None:
     """Verify every number, unit, stated size, and comparator direction in the question is bound."""
     normalized_q = question.replace("\u2019", "'").replace("\u2018", "'").replace("\u02bc", "'")
@@ -632,11 +634,11 @@ def _validate_grounded_numbers(
             except ValueError:
                 pass
 
-    # 1. Rank limits (digits or spelled numbers like "top three")
+    # 1. Rank limits (digits or spelled numbers like "top three") must bind strictly to plan_limits (never to filters).
     for m in _RANK_LIMIT.finditer(cleaned):
         tok = m.group("n").lower()
         n = _SPELLED_NUMBERS.get(tok) if tok in _SPELLED_NUMBERS else int(tok)
-        if n is not None and n not in plan_limits and not any(abs(v - n) < 1e-6 for _, _, v in plan_filter_nums):
+        if n is not None and n not in plan_limits:
             raise InvalidRead(f"Grounded rank limit {n} is missing from plan")
 
     # 2. Stated population sizes ("all 200 jobs", "all 46 jobs in 510-C") must bind to expected_subject_size.
@@ -646,6 +648,7 @@ def _validate_grounded_numbers(
             raise InvalidRead(f"Stated population size {stated_n} must be checked via expected_subject_size")
 
     # 3. Quantities with units ("exceed 1000 hours", "$500,000", "500k", "1.5 million", "500 thousand dollars")
+    question_filter_vals: list[float] = list(prior_num_vals or ())
     for m in _UNIT_QUANTITY.finditer(cleaned):
         if m.group("currency"):
             val = _parse_float(m.group("cnum"), m.group("cmult"))
@@ -657,6 +660,7 @@ def _validate_grounded_numbers(
         else:
             val = _parse_float(m.group("num"))
             unit = m.group("unit")
+        question_filter_vals.append(val)
         matched_any = False
         matched_unit = False
         for fld, _, fval in plan_filter_nums:
@@ -700,8 +704,13 @@ def _validate_grounded_numbers(
 
     def _post_field_hint(suffix_text: str, candidate_fields: set[str]) -> str | None:
         # Inspect up to 4 words immediately after the comparator match within the SAME noun phrase
-        # (stop at clause/conjunction boundaries like "with", "and", "where", ",", "?").
-        clause = re.split(r"[,;.?]|\b(?:with|and|or|but|where|that|which|having|who|whose|when|while)\b", suffix_text, maxsplit=1, flags=re.I)[0]
+        # (stop at clause/preposition boundaries like "with", "on", "in", "for", "during", "and", ",", "?").
+        clause = re.split(
+            r"[,;.?]|\b(?:with|on|in|for|during|per|at|by|and|or|but|where|that|which|having|who|whose|when|while)\b",
+            suffix_text,
+            maxsplit=1,
+            flags=re.I,
+        )[0]
         words = re.findall(r"[A-Za-z0-9_$']+", clause)[:4]
         window = " ".join(words).lower()
         if not window:
@@ -764,12 +773,7 @@ def _validate_grounded_numbers(
                 if comp_unit is None or _unit_compatible(comp_unit, fld)
             }
             prefix_hint = _nearest_field_hint(cleaned[:m.start()], compatible_source_fields)
-            post_hint = _post_field_hint(cleaned[m.end():], compatible_source_fields)
-            if prefix_hint and post_hint and prefix_hint != post_hint:
-                raise InvalidRead(
-                    f"Conflicting field hints ({prefix_hint} vs {post_hint}) around {want_op} {val}"
-                )
-            hint_fld = prefix_hint or post_hint
+            hint_fld = prefix_hint or _post_field_hint(cleaned[m.end():], compatible_source_fields)
             # When no field word appears on either side and multiple source fields share the unit,
             # default to the unit's base field (e.g. hours -> hours, $ -> cost) or fail closed.
             if hint_fld is None and len(compatible_source_fields) > 1:
@@ -822,15 +826,23 @@ def _validate_grounded_numbers(
             )
 
     # 5. Bare numbers (e.g. "shift 25", "score above 12") must not be silently dropped.
-    # Strip spans already validated by _UNIT_QUANTITY (e.g. "$1 million", "$500k") so multipliers do not leave bare "1".
-    remaining = _UNIT_QUANTITY.sub(" ", cleaned)
+    # Strip spans already validated by _UNIT_QUANTITY, _RANK_LIMIT, and _ROW_LIMIT_PHRASE so a row limit
+    # can NEVER ground a second bare number (e.g. "top 3 ... on shift 3").
+    remaining = _ROW_LIMIT_PHRASE.sub(" ", _RANK_LIMIT.sub(" ", _UNIT_QUANTITY.sub(" ", cleaned)))
     for m in _BARE_NUMBER.finditer(remaining):
         val = _parse_float(m.group(0))
+        question_filter_vals.append(val)
         in_filters = any(abs(fval - val) < 1e-4 for _, _, fval in plan_filter_nums)
         int_val = int(round(val)) if abs(val - round(val)) < 1e-6 else None
-        in_limits_or_sizes = int_val is not None and (int_val in plan_limits or int_val in plan_sizes)
-        if not (in_filters or in_limits_or_sizes):
+        in_sizes = int_val is not None and int_val in plan_sizes
+        if not (in_filters or in_sizes):
             raise InvalidRead(f"Bare number {m.group(0)} in question was not bound in plan")
+
+    # 5b. Reverse numeric grounding: every numeric filter value in the plan (including = and !=) must trace
+    #     to a number in the question or inherited prior context.
+    for fld, op, fval in plan_filter_nums:
+        if not any(abs(qv - fval) < 1e-4 for qv in question_filter_vals):
+            raise InvalidRead(f"Numeric filter {fld} {op} {fval:g} is not grounded in the question.")
 
     # 6. Bidirectional grounding: every area and explicit entity ID in the question must bind to a filter.
     plan_vals_upper: set[str] = set()
@@ -888,7 +900,14 @@ def validate_typed_plan(
             all_source_numeric |= set(evidence.dataset(tr.source).numeric)
         except Exception:
             pass
-    _validate_grounded_numbers(question, typed_plan, source_num_fields=all_source_numeric)
+    prior_nums: set[float] = set()
+    if last.plan and any(tr.from_prior != "none" for tr in typed_plan.reads):
+        for pr in last.plan.reads:
+            for clause in pr.where:
+                m_val = re.search(r"(-?\d+(?:\.\d+)?)$", clause.strip())
+                if m_val:
+                    prior_nums.add(float(m_val.group(1)))
+    _validate_grounded_numbers(question, typed_plan, source_num_fields=all_source_numeric, prior_num_vals=prior_nums)
 
     deictic = bool(_DEICTIC_CUE.search(question))
     if deictic and last.plan and all(tr.from_prior == "none" for tr in typed_plan.reads):
