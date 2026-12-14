@@ -800,11 +800,11 @@ def token_polarity(pattern: str, text: str) -> tuple[bool, bool]:
     has_neg = False
     for m in re.finditer(pattern, q_low, re.I):
         short_pre = re.split(
-            r"[.?!;,]|\bbut\b|(?<!not )(?<!never )\bwith\b",
+            r"[.?!;,]|\bbut\b|(?<=slipped )\bwith\b|(?<=slipping )\bwith\b|(?<=delayed )\bwith\b",
             q_low[max(0, m.start() - 36):m.start()],
         )[-1]
         wide_pre = re.split(
-            r"[.?!;]|\bbut\b|(?<!not )(?<!never )\bwith\b",
+            r"[.?!;]|\bbut\b|(?<=slipped )\bwith\b|(?<=slipping )\bwith\b|(?<=delayed )\bwith\b",
             q_low[max(0, m.start() - 64):m.start()],
         )[-1]
         if _TEXT_NEG_DIRECT.search(short_pre) or _TEXT_NEG_COORD.search(wide_pre):
@@ -1568,18 +1568,19 @@ def _validate_grounded_numbers(
         r"\b(?:headroom|spare\s+capacity|available\s+capacity)\b",
         question,
     )
-    _COMP_ZERO_MASK = re.compile(
-        r"\b(?:non[- ]?zero|(?:above|over|more\s+than|greater\s+than|higher\s+than|exceed(?:s|ed|ing)?|"
-        r"below|under|less\s+than|fewer\s+than|lower\s+than|at\s+least|at\s+most|at\s+or\s+above|at\s+or\s+below)\s+zero)\b",
+    _ZERO_LTE_RE = re.compile(
+        rf"\b(?:at\s+most|up\s+to|at\s+or\s+below|(?:a\s+)?maximum(?:\s+of)?|{_NEG_PREFIX}{_GT_WORDS})\s+zero\b|"
+        r"\bzero\s+or\s+(?:less|fewer|lower)\b",
         re.I,
     )
-    _ZERO_EQ_PAT = r"\bzero\b"
-    _POS_ZERO_PAT = (
-        r"\b(?:non[- ]?zero|(?:above|over|more\s+than|greater\s+than|higher\s+than|exceed(?:s|ed|ing)?)\s+zero|positive)\b"
+    _ZERO_GTE_RE = re.compile(
+        rf"\b(?:at\s+least|at\s+or\s+above|(?:a\s+)?minimum(?:\s+of)?|{_NEG_PREFIX}{_LT_WORDS})\s+zero\b|"
+        r"\bzero\s+or\s+(?:more|greater|higher)\b",
+        re.I,
     )
-    _NEG_ZERO_PAT = r"\b(?:negative|(?:below|under|less\s+than|fewer\s+than|lower\s+than)\s+zero)\b"
-    _GTE_ZERO_PAT = r"\b(?:at\s+least|at\s+or\s+above)\s+zero\b"
-    _LTE_ZERO_PAT = r"\b(?:at\s+most|at\s+or\s+below)\s+zero\b"
+    _ZERO_GT_RE = re.compile(rf"\b(?:{_GT_WORDS}\s+zero|non[- ]?zero|positive)\b", re.I)
+    _ZERO_LT_RE = re.compile(rf"\b(?:{_LT_WORDS}\s+zero|negative)\b", re.I)
+    _ZERO_EQ_PAT = r"\bzero\b"
     _NON_ZERO_PAT = r"\bnon[- ]?zero\b"
     _q_clauses = [
         re.sub(r"\s+", " ", c).strip()
@@ -1607,19 +1608,35 @@ def _validate_grounded_numbers(
             for h in hints
         )
 
-    def _field_sign_match(fld: str, pat: str, *, want_neg: bool = False, mask_comp_zero: bool = False) -> bool:
+    def _field_zero_ops(fld: str) -> set[str]:
+        """Classify zero-comparator phrases in clauses mentioning `fld` in strict precedence order."""
+        ops: set[str] = set()
         for cl in _q_clauses:
             if not _clause_mentions_field(cl, fld):
                 continue
-            target_cl = _COMP_ZERO_MASK.sub(" ", cl) if mask_comp_zero else cl
-            pos, neg = token_polarity(pat, target_cl)
-            if want_neg:
-                if neg and not pos:
-                    return True
-            else:
-                if pos and not neg:
-                    return True
-        return False
+            rem = cl
+            if _ZERO_LTE_RE.search(rem):
+                ops.add("<=")
+                rem = _ZERO_LTE_RE.sub(" ", rem)
+            if _ZERO_GTE_RE.search(rem):
+                ops.add(">=")
+                rem = _ZERO_GTE_RE.sub(" ", rem)
+            pos_gt, neg_gt = token_polarity(_ZERO_GT_RE.pattern, rem)
+            if pos_gt and not neg_gt:
+                ops.add(">")
+                if re.search(_NON_ZERO_PAT, rem, re.I):
+                    ops.add("!=")
+            rem = _ZERO_GT_RE.sub(" ", rem)
+            pos_lt, neg_lt = token_polarity(_ZERO_LT_RE.pattern, rem)
+            if pos_lt and not neg_lt:
+                ops.add("<")
+            rem = _ZERO_LT_RE.sub(" ", rem)
+            pos_eq, neg_eq = token_polarity(_ZERO_EQ_PAT, rem)
+            if pos_eq and not neg_eq:
+                ops.add("=")
+            elif neg_eq and not pos_eq:
+                ops.add("!=")
+        return ops
 
     plan_sources = {tr.source for tr in typed_plan.reads}
     allow_gap_gt0 = oc_gap_pos and not oc_gap_neg and "trades" in plan_sources
@@ -1646,8 +1663,9 @@ def _validate_grounded_numbers(
     def _is_implicit_over_cap_gt0(fld: str, op: str, fval: float) -> bool:
         if abs(fval) >= 1e-6:
             return False
+        fld_ops = _field_zero_ops(fld)
         if fld not in _ZERO_COMPARABLE_FIELDS:
-            return op == "=" and _field_sign_match(fld, _ZERO_EQ_PAT, mask_comp_zero=True)
+            return op == "=" and "=" in fld_ops
         # Contradiction guards: never flip explicit negations on zero-threshold predicates.
         if fld == "gap" and op == ">" and oc_gap_neg and not oc_gap_pos:
             return False
@@ -1669,98 +1687,49 @@ def _validate_grounded_numbers(
             return False
         if fld == "float_hours" and op == ">" and pos_float_neg and not pos_float_pos:
             return False
-        # Field-scoped sign phrases (exclusive bare zero vs comparator-with-zero, polarity checked).
-        fld_zero_eq = _field_sign_match(fld, _ZERO_EQ_PAT, mask_comp_zero=True)
-        fld_zero_neq = _field_sign_match(fld, _ZERO_EQ_PAT, want_neg=True, mask_comp_zero=True) or _field_sign_match(
-            fld, _NON_ZERO_PAT
-        )
-        fld_pos_zero = _field_sign_match(fld, _POS_ZERO_PAT)
-        fld_neg_zero = _field_sign_match(fld, _NEG_ZERO_PAT)
-        fld_gte_zero = _field_sign_match(fld, _GTE_ZERO_PAT)
-        fld_lte_zero = _field_sign_match(fld, _LTE_ZERO_PAT)
-        # Require a matching domain cue or field-scoped sign phrase for the field, operator, and source.
+        # Require a matching domain cue or precedence-parsed field-scoped zero comparator.
+        if op in fld_ops:
+            return True
         if fld == "gap":
             if op == ">":
-                return allow_gap_gt0 or fld_pos_zero
+                return allow_gap_gt0
             if op in {"=", "<="}:
-                return allow_gap_eq0 or fld_zero_eq
-            if op == "!=":
-                return fld_zero_neq
+                return allow_gap_eq0
             return False
         if fld == "excess":
-            if op == ">":
-                return allow_exc_gt0 or fld_pos_zero
-            if op == "=":
-                return fld_zero_eq
-            if op == "!=":
-                return fld_zero_neq
-            return False
+            return op == ">" and allow_exc_gt0
         if fld in {"variance_hours", "variance_cost", "balance_hours", "balance_cost"}:
             if op == ">":
-                return allow_var_gt0 or fld_pos_zero
+                return allow_var_gt0
             if op == "<":
-                return allow_var_lt0 or fld_neg_zero
-            if op == "=":
-                return fld_zero_eq
-            if op == "!=":
-                return fld_zero_neq
+                return allow_var_lt0
             return False
         if fld == "slip":
-            if op == ">":
-                return allow_slip_gt0 or fld_pos_zero
-            if op == "=":
-                return fld_zero_eq
-            if op == "!=":
-                return fld_zero_neq
-            return False
+            return op == ">" and allow_slip_gt0
         if fld == "excursion_hours":
             if op == ">":
-                return allow_exch_gt0 or fld_pos_zero
+                return allow_exch_gt0
             if op == "=":
-                return allow_exch_eq0 or fld_zero_eq
-            if op == "!=":
-                return fld_zero_neq
+                return allow_exch_eq0
             return False
         if fld == "slack_days":
             if op == "<":
-                return allow_slack_lt0 or fld_neg_zero
+                return allow_slack_lt0
             if op in {">=", ">"}:
-                return allow_slack_ge0 or fld_pos_zero
-            if op == "=":
-                return fld_zero_eq
-            if op == "!=":
-                return fld_zero_neq
+                return allow_slack_ge0
             return False
         if fld == "float_hours":
             if op == "=":
-                return allow_float_eq0 or fld_zero_eq
+                return allow_float_eq0
             if op == ">":
-                return allow_float_gt0 or fld_pos_zero
-            if op == "!=":
-                return fld_zero_neq
+                return allow_float_gt0
             return False
         if fld == "headroom":
             if op == ">":
-                return allow_headroom_gt0 or fld_pos_zero
+                return allow_headroom_gt0
             if op == "=":
-                return allow_headroom_eq0 or fld_zero_eq
-            if op == "<":
-                return fld_neg_zero
-            if op == "!=":
-                return fld_zero_neq
+                return allow_headroom_eq0
             return False
-        if op == "=":
-            return fld_zero_eq
-        if op == "!=":
-            return fld_zero_neq
-        if op == ">":
-            return fld_pos_zero
-        if op == "<":
-            return fld_neg_zero
-        if op == ">=":
-            return fld_gte_zero
-        if op == "<=":
-            return fld_lte_zero
         return False
 
     for idx, (fld, op, fval) in enumerate(plan_filter_nums):
@@ -2120,7 +2089,7 @@ def _validate_read_semantics(
         if pf_pos and not pf_neg:
             has_pf = any(
                 (f.field == "float_hours" and f.op == ">" and str(f.value).strip() in {"0", "0.0"})
-                or (f.field == "critical" and str(f.value).strip().lower() in {"no", "false", "0"})
+                or (f.field == "critical" and f.op == "=" and str(f.value).strip().lower() in {"no", "false", "0"})
                 for f in tr.where
             )
             if not has_pf:

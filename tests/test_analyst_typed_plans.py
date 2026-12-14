@@ -1461,9 +1461,14 @@ def test_rank_limit_requires_explicit_rank_and_matching_by_measure(evidence) -> 
         ("How many jobs have hours above zero?", "work", Filter(field="hours", op="=", value=0)),
         ("How many jobs have hours more than zero?", "work", Filter(field="hours", op="=", value=0)),
         ("How many jobs have hours at least zero?", "work", Filter(field="hours", op="=", value=0)),
+        ("How many jobs have hours up to zero?", "work", Filter(field="hours", op="=", value=0)),
+        ("How many jobs have hours no more than zero?", "work", Filter(field="hours", op=">", value=0)),
+        ("How many jobs have hours no less than zero?", "work", Filter(field="hours", op="<", value=0)),
         ("How many jobs have hours that are not positive?", "work", Filter(field="hours", op=">", value=0)),
         ("Which trades have no headroom but positive gap?", "trades", Filter(field="headroom", op=">", value=0)),
         ("Which activities have not slipped with positive float?", "activities", Filter(field="slip", op=">", value=0)),
+        ("Exclude activities with positive float", "activities", Filter(field="float_hours", op=">", value=0)),
+        ("Do not show activities with positive float", "activities", Filter(field="float_hours", op=">", value=0)),
     ):
         with pytest.raises(InvalidRead, match="not grounded"):
             validate_typed_plan(
@@ -1474,7 +1479,8 @@ def test_rank_limit_requires_explicit_rank_and_matching_by_measure(evidence) -> 
                 tag=None,
             )
 
-    # Positive comparator-with-zero phrases ("more than zero", "at least zero") and "not slipped with positive float" pass
+    # Positive comparator-with-zero phrases ("more than zero", "at least zero", "up to zero", "no more than zero")
+    # and "not slipped with positive float" pass
     validate_typed_plan(
         TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="hours", op=">", value=0)])]),
         "How many jobs have hours more than zero?",
@@ -1490,17 +1496,39 @@ def test_rank_limit_requires_explicit_rank_and_matching_by_measure(evidence) -> 
         tag=None,
     )
     validate_typed_plan(
+        TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="hours", op="<=", value=0)])]),
+        "How many jobs have hours up to zero?",
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
+    validate_typed_plan(
+        TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="hours", op="<=", value=0)])]),
+        "How many jobs have hours no more than zero?",
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
+    validate_typed_plan(
         TypedTablePlan(reads=[TypedRead(source="activities", op="list", where=[Filter(field="float_hours", op=">", value=0)])]),
         "Which activities have not slipped with positive float?",
         evidence=evidence,
         last=Context(),
         tag=None,
     )
-    # Dropping the unnegated positive-float filter on activities is refused
+    # Dropping the unnegated positive-float filter on activities is refused (and critical!=no does NOT satisfy it)
     with pytest.raises(InvalidRead, match="positive-float"):
         validate_typed_plan(
             TypedTablePlan(reads=[TypedRead(source="activities", op="list")]),
             "Which activities have not slipped with positive float?",
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+    with pytest.raises(InvalidRead, match="positive-float"):
+        validate_typed_plan(
+            TypedTablePlan(reads=[TypedRead(source="activities", op="list", where=[Filter(field="critical", op="!=", value="no")])]),
+            "Which critical activities have positive float?",
             evidence=evidence,
             last=Context(),
             tag=None,
