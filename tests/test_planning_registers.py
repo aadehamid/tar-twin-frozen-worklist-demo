@@ -171,6 +171,10 @@ def test_an_average_of_people_is_not_refused_as_an_average_of_counts(question, p
     ("List all 113 jobs that are optional", "List all jobs that are optional", 200),
     ("What is the total direct cost of all 103 jobs with high risk?",
      "What is the total direct cost of jobs with high risk?", 200),
+    ("Count all 200 jobs", "Count all jobs", 199),
+    ("Count all 113 optional jobs", "Count all optional jobs", 200),
+    ("In 510-C, count all 46 jobs", "Count all jobs in 510-C", 200),
+    ("Count all 113 jobs that are optional", "Count all jobs that are optional", 200),
 ])
 def test_a_stated_size_counts_the_subject_before_its_predicate(question, sized, plain, wrong_size):
     expected = question(plain)
@@ -236,6 +240,7 @@ def test_a_count_beside_an_average_is_not_an_average_of_counts(question, prompt)
     "How many are optional on the list of all 113 jobs?",
     "How many are optional in the total of all 113 jobs?",
     "How many are optional if you count all 113 jobs?",
+    "Count all 113 jobs, how many are optional?",
     "All 113 jobs, how many are optional?",
     "Take into account all 113 jobs, how many are optional?",
     "What share of all 113 jobs are optional?",
@@ -264,14 +269,20 @@ def test_a_stated_size_that_no_read_checks_is_refused(question, prompt):
     "What amount of all 200 jobs are optional?",
 ])
 def test_an_unlisted_partitive_form_with_the_subject_size_is_never_answered_wrongly(question, prompt):
-    # The regex reader is the fallback under D25 and does not grow for new
-    # wording. It may refuse this form, but any answer must be the right one.
+    # The regex reader does not grow for unlisted wording. It may refuse this
+    # form, but any answer must match the plain question.
     expected = question("How many jobs are optional?")
     answer = question(prompt)
     if answer["tables"]:
         assert answer["tables"][0]["rows"] == expected["tables"][0]["rows"]
     else:
         withheld(answer)
+
+
+def test_comma_joined_count_all_verifies_subject_size_and_optional_count(question):
+    answer = question("Count all 200 jobs, how many are optional?")
+    assert answer["tables"], answer["limit"]
+    assert [t["rows"][0][-1] for t in answer["tables"]] == ["200", "113"]
 
 
 def test_a_bound_on_the_subject_counts_toward_its_stated_size(question):

@@ -2092,9 +2092,9 @@ def _size_basis(q, request, ref, determiner, last, tag, read):
     In "which of all 200 jobs are optional", 200 counts the jobs before the
     predicate narrows them. Bounds attached to the noun ("in 510-C", "on
     shift 24", "in 2025") and a leading phrase ("In 510-C, ") still count.
-    Direct list commands (for list reads) and numeric measure heads before
-    "of"/"for" (for aggregate reads) check the selected rows (returning None).
-    Any other prefix fails closed.
+    Direct list commands (for list reads), direct count commands (for count
+    reads), and numeric measure heads before "of"/"for" (for aggregate reads)
+    check the selected rows (returning None). Any other prefix fails closed.
     """
     prefix = request[:ref.start()]
     if not _PARTITIVE.search(prefix):
