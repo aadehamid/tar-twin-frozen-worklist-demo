@@ -368,17 +368,18 @@ _ALL_SHOWN = re.compile(
     r"\ball (?P<number>[1-9]\d{0,2})"
     r"(?= (?P<noun>areas?|zones?)\b| (?:are|is|have|has|do|does|did|costs?|needs?|requires?)\b)")
 # "Which of all 200 jobs …" and "Of all 200 jobs, …" state the size of a
-# whole subject that a predicate then narrows. Other uses of "all 200 jobs"
-# state the size of the selected rows.
-_PARTITIVE = re.compile(r"(?:^|\b(?:which|how many|how much|many|any|none|one|each|what))\s*(?:of|among|from) $")
-# "Out of all 200 jobs", "which ones of all 200 jobs" and "… among all 200 jobs"
-# are partitive too. Only a measure or list head before "of" makes the
-# number the size of the selected rows, as in "the total cost of all 46 jobs".
-_PREPOSITION_BEFORE_ALL = re.compile(r"(?:^|\b([\w-]+) )(?:out of|among|amongst|from|between|of) $")
+# whole subject that a predicate then narrows. Any other phrasing before
+# "all N" must be a direct command or a measure head before "of"/"for",
+# or the size check fails closed.
+_PARTITIVE = re.compile(
+    r"(?:^|\b(?:which|which ones|ones|how many|how much|many|any|none|one|each|what))\s*(?:out of|of|among|amongst|from|between) $"
+    r"|(?:^|\b)(?:out of|among|amongst) $")
+_DIRECT_ALL = re.compile(r"(?:^|(?:list|show|show me|give me|display|find|get|count|sum|select|return|print|price|total) )$")
 _MEASURE_HEAD = frozenset("""
-    cost costs hours hour total totals sum average mean count number list value values spend price
+    cost costs hours hour total totals sum average mean list value values spend price
     estimate estimates budget effort amount share percentage names ids rows breakdown
 """.split())
+_MEASURE_BEFORE_ALL = re.compile(r"\b(?:" + "|".join(sorted(_MEASURE_HEAD)) + r") (?:of|for) $")
 # Only these bounds attach to the noun of a partitive subject: an area, a
 # shift, a year or one word such as a trade. Any other words are the predicate.
 _SUBJECT_BOUND = re.compile(
@@ -1922,7 +1923,9 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
     # a location and a reference to a list from the previous turn.
     parts[0] = _numbered_members(parts[0], last) or parts[0]
     scope = re.match(rf"^{SCOPE_START}[^,?!.]+?,?\s+(?<!work )(?=(?:{commands})\b)", parts[0])
-    shared = re.sub(r"^among ", "for ", scope[0]) if scope else ""
+    # Keep "among" when the shared scope states a register size so each
+    # clause keeps the partitive size check instead of falling into "for".
+    shared = (scope[0] if ALL_RECORDS.search(scope[0]) else re.sub(r"^among ", "for ", scope[0])) if scope else ""
     if scope:
         parts[0] = parts[0][scope.end():]
         if not last.plan and re.fullmatch(r"in (?:(?:area|zone) )?510-[a-z],? ", shared):
@@ -2077,24 +2080,20 @@ def _shown_register(part, last):
     return prior.op == "list" and not prior.by and prior.source == source
 
 
-def _partitive(prefix):
-    """True when the words before "all N" make N the size of a whole subject."""
-    if _PARTITIVE.search(prefix):
-        return True
-    head = _PREPOSITION_BEFORE_ALL.search(prefix)
-    return bool(head) and (head[1] or "") not in _MEASURE_HEAD
-
-
 def _size_basis(q, request, ref, determiner, last, tag, source):
     """Return the filters for the size stated in a partitive subject.
 
     In "which of all 200 jobs are optional", 200 counts the jobs before the
     predicate narrows them. Bounds attached to the noun ("in 510-C", "on
     shift 24", "in 2025") and a leading phrase ("In 510-C, ") still count.
-    Any other form states the size of the selected rows, so it returns None.
+    Direct list/command forms and measure heads before "of"/"for" check the
+    selected rows (returning None). Any other preposition fails closed.
     """
-    if not _partitive(request[:ref.start()]):
-        return None
+    prefix = request[:ref.start()]
+    if not _PARTITIVE.search(prefix):
+        if _DIRECT_ALL.search(prefix) or _MEASURE_BEFORE_ALL.search(prefix):
+            return None
+        raise InvalidRead
     start = ref.start() + len(determiner) + 1 + len(ref["subject"])
     words = f"list {determiner} {ref['subject']}" + _SUBJECT_BOUND.match(request, start)[0]
     if lead := re.match(r"(?:in|on|for|during) [^,]+, ", request):
