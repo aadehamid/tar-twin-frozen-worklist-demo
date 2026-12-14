@@ -376,10 +376,9 @@ _PARTITIVE = re.compile(
     r"|(?:^|\b)(?:out of|among|amongst) $")
 _LEAD_SCOPE = r"(?:(?:in|on|for|during) [^,]+, )?(?:please )?"
 _DIRECT_ALL = re.compile(
-    rf"{_LEAD_SCOPE}(?:list|show|show me|give me|display|find|get|count|sum|select|return|print|price|total) $")
+    rf"{_LEAD_SCOPE}(?:list|show|show me|give me|display|find|get|select|return|print) $")
 _MEASURE_HEAD = frozenset("""
-    cost costs hours hour total totals sum average mean list value values spend price
-    estimate estimates budget effort amount share percentage names ids rows breakdown
+    cost costs hours hour total totals sum average mean spend price estimate estimates effort
 """.split())
 _MEASURE_QUAL = r"(?:(?:total|actual|planned|direct|estimated|average|mean|overall|combined|net|labor|labour|worker|work|full|complete) )*"
 _MEASURE_BEFORE_ALL = re.compile(
@@ -2086,18 +2085,21 @@ def _shown_register(part, last):
     return prior.op == "list" and not prior.by and prior.source == source
 
 
-def _size_basis(q, request, ref, determiner, last, tag, source):
+def _size_basis(q, request, ref, determiner, last, tag, read):
     """Return the filters for the size stated in a partitive subject.
 
     In "which of all 200 jobs are optional", 200 counts the jobs before the
     predicate narrows them. Bounds attached to the noun ("in 510-C", "on
     shift 24", "in 2025") and a leading phrase ("In 510-C, ") still count.
-    Direct list/command forms and measure heads before "of"/"for" check the
-    selected rows (returning None). Any other preposition fails closed.
+    Direct list commands (for list reads) and numeric measure heads before
+    "of"/"for" (for aggregate reads) check the selected rows (returning None).
+    Any other prefix fails closed.
     """
     prefix = request[:ref.start()]
     if not _PARTITIVE.search(prefix):
-        if _DIRECT_ALL.fullmatch(prefix) or _MEASURE_BEFORE_ALL.fullmatch(prefix):
+        if read.op == "list" and _DIRECT_ALL.fullmatch(prefix):
+            return None
+        if read.op in {"sum", "avg", "max", "min"} and _MEASURE_BEFORE_ALL.fullmatch(prefix):
             return None
         raise InvalidRead
     start = ref.start() + len(determiner) + 1 + len(ref["subject"])
@@ -2105,7 +2107,7 @@ def _size_basis(q, request, ref, determiner, last, tag, source):
     if lead := re.match(r"(?:in|on|for|during) [^,]+, ", request):
         words += " " + lead[0].strip(", ")
     subject = propose_local(q.model_copy(update={"question": words}), last, tag)
-    if not subject or len(subject.reads) != 1 or subject.reads[0].source != source:
+    if not subject or len(subject.reads) != 1 or subject.reads[0].source != read.source:
         raise InvalidRead
     return tuple(subject.reads[0].where)
 
@@ -2125,7 +2127,7 @@ def _sized_read(q, text, ref, last, tag):
         read._all_rows = read.op == "list" and not read.by
         # In a partitive question the predicate narrows the subject after the
         # size is checked. A subject that cannot be read alone is refused.
-        read._size_filters = _size_basis(q, request, ref, determiner, last, tag, read.source)
+        read._size_filters = _size_basis(q, request, ref, determiner, last, tag, read)
     return plan
 
 
