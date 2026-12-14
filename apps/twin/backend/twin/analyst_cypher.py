@@ -43,7 +43,6 @@ TABLE_TO_LABEL: dict[str, str] = {
     "overload": "Overload",
     "handback": "Handback",
 }
-LABEL_TO_TABLE: dict[str, str] = {v: k for k, v in TABLE_TO_LABEL.items()}
 CYPHER_NODE_LABELS: frozenset[str] = frozenset(TABLE_TO_LABEL.values())
 
 # Intentionally NO (:Permit)-[:FOR_WORK]->(:Work) edge: permits link to activities, not work requests.
@@ -64,16 +63,18 @@ CYPHER_ALL_PROPS: frozenset[str] = frozenset(
     col for cols in FIELDS.values() for col in cols.split()
 ) | frozenset({"direction", "line", "sheet"})
 
+_REPAIR_PROPS: frozenset[str] = frozenset({"has_repair", "open_repair", "closed_repair"})
+
 _STRING_LIT_RE = re.compile(r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"")
 _SUBQUERY_OR_CASE_RE = re.compile(r"\b(?:EXISTS|COUNT|COLLECT)\s*\{|\bCASE\b", re.I)
-_REL_PATTERN_RE = re.compile(r"\[[^\[\]]*\]")
-_BRACKET_PROP_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\s*\[")
-_LABEL_ANY_RE = re.compile(r"(?<![A-Za-z0-9_$\s{,])\s*:([A-Za-z_][A-Za-z0-9_]*)")
+_REL_PATTERN_RE = re.compile(r"<?-\[([^\[\]]*)\]->?")
+_UNLABELED_REL_RE = re.compile(r"<--|-->|\)\s*--\s*\(")
 _COLON_TOKEN_RE = re.compile(r":([A-Za-z_][A-Za-z0-9_]*)")
 _PROP_ACCESS_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\.([A-Za-z_][A-Za-z0-9_]*)\b")
 _MAP_PAIR_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*:")
 _VARLEN_RE = re.compile(r"\*(?:(\d+)?(?:\.\.(\d+)?)?)?")
 _PARAM_NAME_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]{0,31}$")
+_TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|\d+(?:\.\d+)?|\[|\]|\(|\)|\{|\}|<->|-->|<--|--|->|<-|[:.,|+*=/<>!-]")
 
 _ENTITY_ID_LIT_RE = re.compile(
     r"\b(?:WR-5A-\d+|ACT-5A-\d+|ACT-2025-\d+|PO-REF-A-[\d-]+|PTW-5A-\d+|"
@@ -150,12 +151,85 @@ def _strip_brace_maps(skeleton: str) -> tuple[str, list[str]]:
     return "".join(out), maps
 
 
+def _check_tokens_and_brackets(skeleton: str) -> None:
+    """Reject bracket property lookups (e['x'], (e)['x'], properties(e)['x']) and list/pattern comprehensions,
+    while permitting standard list literals such as `WHERE w.area IN ['510-C', '510-D']` and `-[:REL]->`.
+    """
+    tokens = _TOKEN_RE.findall(skeleton)
+    for i, tok in enumerate(tokens):
+        if tok == "[":
+            prev = tokens[i - 1] if i > 0 else ""
+            # Relationship brackets follow '-' or '<-'
+            if prev in {"-", "<-"}:
+                continue
+            # List literal after IN, =, !=, (, , is allowed (unless it contains '|' comprehension!)
+            if prev.upper() == "IN" or prev in {"=", "!=", "(", ",", "["}:
+                # Scan to matching ']' and reject '|' (list/pattern comprehension)
+                depth = 1
+                j = i + 1
+                while j < len(tokens) and depth > 0:
+                    if tokens[j] == "[":
+                        depth += 1
+                    elif tokens[j] == "]":
+                        depth -= 1
+                    elif tokens[j] == "|" and depth == 1:
+                        raise InvalidRead("List or pattern comprehensions ([... | ...]) are not allowed.")
+                    j += 1
+                continue
+            # Anything else before '[' (identifier, ')', ']') is a dynamic bracket lookup
+            raise InvalidRead("Dynamic bracket property lookup (var[...]) is not allowed.")
+
+
+def _check_match_node_labels(no_maps: str) -> set[str]:
+    """Require every node pattern in MATCH / OPTIONAL MATCH clauses to carry an explicit allowed label."""
+    clause_re = re.compile(
+        r"\b(?:OPTIONAL\s+)?MATCH\s+(.*?)(?=\b(?:WHERE|WITH|RETURN|OPTIONAL\s+MATCH|MATCH|ORDER\s+BY|SKIP|LIMIT)\b|$)",
+        re.I,
+    )
+    found_labels: set[str] = set()
+    for m in clause_re.finditer(no_maps):
+        body = m.group(1)
+        if _UNLABELED_REL_RE.search(body):
+            raise InvalidRead("Unlabeled relationship patterns (-->, <--, --) are not allowed.")
+        # Walk top-level (...) node patterns in the MATCH pattern
+        depth = 0
+        start = -1
+        for idx, ch in enumerate(body):
+            if ch == "(":
+                if depth == 0:
+                    start = idx + 1
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0 and start >= 0:
+                    node_inner = body[start:idx]
+                    labels = _COLON_TOKEN_RE.findall(node_inner)
+                    if not labels:
+                        raise InvalidRead("Every node in MATCH must declare an explicit Unit 5A label.")
+                    for lbl in labels:
+                        if lbl not in CYPHER_NODE_LABELS:
+                            raise InvalidRead(f"Unknown Cypher node label: {lbl}")
+                        found_labels.add(lbl)
+                    start = -1
+    return found_labels
+
+
 def extract_referenced_labels(validated_cypher: str) -> set[str]:
     """Extract all valid Unit 5A node labels referenced anywhere in a validated Cypher query."""
     skeleton = _STRING_LIT_RE.sub(" '' ", validated_cypher)
     no_maps, _ = _strip_brace_maps(skeleton)
     no_rels = _REL_PATTERN_RE.sub(" ", no_maps)
     return {lbl for lbl in _COLON_TOKEN_RE.findall(no_rels) if lbl in CYPHER_NODE_LABELS}
+
+
+def extract_referenced_props(validated_cypher: str) -> set[str]:
+    """Extract all property names referenced via var.prop or inline map literals."""
+    skeleton = _STRING_LIT_RE.sub(" '' ", validated_cypher)
+    _, map_bodies = _strip_brace_maps(skeleton)
+    props = set(_PROP_ACCESS_RE.findall(skeleton))
+    for body in map_bodies:
+        props.update(_MAP_PAIR_RE.findall(body))
+    return props
 
 
 def validate_turnaround_cypher(raw: str) -> str:
@@ -170,25 +244,30 @@ def validate_turnaround_cypher(raw: str) -> str:
     if _SUBQUERY_OR_CASE_RE.search(skeleton):
         raise InvalidRead("Subquery expressions (EXISTS/COUNT/COLLECT {}) and CASE are not allowed.")
 
-    # Reject dynamic bracket property access like n['key'] (outside relationship patterns -[...]->)
-    no_rels_for_bracket = re.sub(r"-\[[^\[\]]*\]-", " ", skeleton)
-    if _BRACKET_PROP_RE.search(no_rels_for_bracket):
-        raise InvalidRead("Bracket property lookup (var[...]) is not allowed.")
+    _check_tokens_and_brackets(skeleton)
 
     no_maps, map_bodies = _strip_brace_maps(skeleton)
 
-    # Validate relationship types and variable-length bounds inside [...]
-    for rel_chunk in _REL_PATTERN_RE.findall(no_maps):
-        for rel_spec in re.findall(r":([A-Za-z_][A-Za-z0-9_|]*)", rel_chunk):
+    # Require explicit labels on every MATCH node and disallow unlabeled relationships
+    match_labels = _check_match_node_labels(no_maps)
+
+    # Validate relationship types and variable-length bounds inside -[...]-
+    rel_types_seen: set[str] = set()
+    for rel_inner in _REL_PATTERN_RE.findall(no_maps):
+        rel_specs = re.findall(r":([A-Za-z_][A-Za-z0-9_|]*)", rel_inner)
+        if not rel_specs:
+            raise InvalidRead("Every relationship pattern must declare an explicit allowed relationship type.")
+        for rel_spec in rel_specs:
             for rtype in rel_spec.split("|"):
                 if rtype not in CYPHER_REL_TYPES:
                     raise InvalidRead(f"Unknown Cypher relationship type: {rtype}")
-        if "*" in rel_chunk:
-            m = _VARLEN_RE.search(rel_chunk)
+                rel_types_seen.add(rtype)
+        if "*" in rel_inner:
+            m = _VARLEN_RE.search(rel_inner)
             if not m:
                 raise InvalidRead("Invalid variable-length relationship pattern.")
             low_s, high_s = m.group(1), m.group(2)
-            if ".." in rel_chunk:
+            if ".." in rel_inner:
                 if not high_s:
                     raise InvalidRead("Unbounded variable-length paths are not allowed.")
                 low = int(low_s) if low_s else 1
@@ -199,12 +278,21 @@ def validate_turnaround_cypher(raw: str) -> str:
                 if not low_s or int(low_s) < 1 or int(low_s) > MAX_VARLEN_HOPS:
                     raise InvalidRead(f"Variable-length path hops must be between 1 and {MAX_VARLEN_HOPS}.")
 
-    # Validate EVERY node label anywhere outside map literals and relationship brackets
-    # (catches (n:Nope {a: toLower('x')}) AND WHERE n:Nope!).
+    # Validate EVERY node label anywhere outside map literals and relationship brackets (e.g. WHERE n:Nope)
     no_maps_or_rels = _REL_PATTERN_RE.sub(" ", no_maps)
+    all_labels = set(match_labels)
     for lbl in _COLON_TOKEN_RE.findall(no_maps_or_rels):
         if lbl not in CYPHER_NODE_LABELS:
             raise InvalidRead(f"Unknown Cypher node label: {lbl}")
+        all_labels.add(lbl)
+
+    # Structural domain boundary: Permit links to Activity, never directly to Work.
+    # If a query touches both Permit and Work, it must join Permit through Activity (:FOR_ACTIVITY).
+    if "Permit" in all_labels and "Work" in all_labels:
+        if "Activity" not in all_labels or "FOR_ACTIVITY" not in rel_types_seen:
+            raise InvalidRead(
+                "Permits link to scheduled activities, not directly to work requests."
+            )
 
     # Validate property accesses (var.prop) and inline map property keys ({prop: ...})
     for prop in _PROP_ACCESS_RE.findall(skeleton):
@@ -232,11 +320,14 @@ def _sanitize_row(row: dict[str, Any]) -> dict[str, Any]:
     return clean
 
 
-def build_graph_payload(evidence: Any) -> tuple[dict[str, list[dict[str, Any]]], frozenset[str], frozenset[str]]:
-    """Extract all 21 authorized, date/role-scoped tables, unavailable labels, and known entity IDs."""
+def build_graph_payload(
+    evidence: Any,
+) -> tuple[dict[str, list[dict[str, Any]]], frozenset[str], frozenset[str], frozenset[str]]:
+    """Extract all 21 authorized, date/role-scoped tables, unavailable labels, unavailable props, and known IDs."""
     payload: dict[str, list[dict[str, Any]]] = {}
     raw_tables: dict[str, list[dict[str, Any]]] = {}
-    unavailable: set[str] = set()
+    unavailable_labels: set[str] = set()
+    unavailable_props: set[str] = set()
     known_ids: set[str] = set()
 
     for tbl, lbl in TABLE_TO_LABEL.items():
@@ -245,13 +336,14 @@ def build_graph_payload(evidence: Any) -> tuple[dict[str, list[dict[str, Any]]],
         except EvidenceUnavailable:
             raw_tables[tbl] = []
             payload[tbl] = []
-            unavailable.add(lbl)
+            unavailable_labels.add(lbl)
             continue
         if tbl == "work":
             try:
                 evidence.attach_repairs(ds)
             except EvidenceUnavailable:
-                unavailable.add("Repair")
+                unavailable_labels.add("Repair")
+                unavailable_props.update(_REPAIR_PROPS)
         rows = [dict(r) for r in ds.rows]
         raw_tables[tbl] = rows
         payload[tbl] = [_sanitize_row(r) for r in rows]
@@ -359,7 +451,7 @@ def build_graph_payload(evidence: Any) -> tuple[dict[str, list[dict[str, Any]]],
         for t in _as_list(r.get("tag"))
         if t in eq_tags
     ]
-    return payload, frozenset(unavailable), frozenset(known_ids)
+    return payload, frozenset(unavailable_labels), frozenset(unavailable_props), frozenset(known_ids)
 
 
 def default_cache_key(evidence: Any) -> tuple[Any, ...]:
@@ -406,9 +498,16 @@ def _parse_jsonl(stdout: str) -> list[dict[str, Any]]:
 
 
 class _GraphEntry:
-    def __init__(self, db_path: Path, unavailable: frozenset[str], known_ids: frozenset[str]) -> None:
+    def __init__(
+        self,
+        db_path: Path,
+        unavailable: frozenset[str],
+        unavailable_props: frozenset[str],
+        known_ids: frozenset[str],
+    ) -> None:
         self.db_path = db_path
         self.unavailable = unavailable
+        self.unavailable_props = unavailable_props
         self.known_ids = known_ids
         self.refcount = 0
         self.evicted = False
@@ -446,7 +545,7 @@ class CypherGraphCache:
 
         try:
             slot.mkdir(parents=True, exist_ok=True)
-            payload, unavailable, known_ids = build_graph_payload(evidence)
+            payload, unavailable, unavailable_props, known_ids = build_graph_payload(evidence)
             payload_file = slot / "payload.json"
             payload_file.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
             db_path = slot / "turnaround.relate"
@@ -472,7 +571,7 @@ class CypherGraphCache:
                 shutil.rmtree(slot, ignore_errors=True)
                 raise RuntimeError(f"Relate seed failed (exit {res.returncode}): {res.stderr.strip()}")
 
-            entry = _GraphEntry(db_path, unavailable, known_ids)
+            entry = _GraphEntry(db_path, unavailable, unavailable_props, known_ids)
             entry.refcount = 1
             to_delete: list[Path] = []
             with self._lock:
@@ -610,20 +709,22 @@ def run_cypher(
     evidence: Any,
     raw_cypher: str,
     *,
-    question: str = "",
+    question: str,
     params: dict[str, Any] | None = None,
     cache: CypherGraphCache | None = None,
     cache_key: tuple[Any, ...] | None = None,
 ) -> tuple[str, list[dict[str, Any]], str]:
     """Validate and run a read-only Cypher query against the scoped Relate graph."""
-    if question:
-        if refusal := domain_impossibility_guard(question, source=None, allow_or_clarify=True):
-            # Permit Cypher OR queries when explicitly intended, but enforce all other domain guards.
-            if refusal.code != "disjunction":
-                raise HardGuardError(refusal)
+    if not question or not question.strip():
+        raise InvalidRead("A non-empty user question is required for domain-guard verification.")
+
+    if refusal := domain_impossibility_guard(question, source=None, allow_or_clarify=True):
+        if refusal.code != "disjunction":
+            raise HardGuardError(refusal)
 
     validated = validate_turnaround_cypher(raw_cypher)
     referenced = extract_referenced_labels(validated)
+    referenced_props = extract_referenced_props(validated)
     mgr = cache or default_cypher_cache()
     key = cache_key if cache_key is not None else default_cache_key(evidence)
     entry = mgr.acquire(evidence, cache_key=key)
@@ -632,6 +733,11 @@ def run_cypher(
         if missing_labels:
             raise EvidenceUnavailable(
                 f"Required {', '.join(missing_labels)} evidence is unavailable for this role or date cutoff."
+            )
+        missing_props = sorted(referenced_props & entry.unavailable_props)
+        if missing_props:
+            raise EvidenceUnavailable(
+                f"Required {', '.join(missing_props)} repair indicators are unavailable for this role or date cutoff."
             )
         _validate_entity_ids_in_cypher(validated, params, entry.known_ids)
         rows = mgr.execute_raw_readonly(entry.db_path, validated, params=params)
@@ -713,8 +819,9 @@ def cypher_schema_prompt() -> str:
         "(:Coverage)-[:FOR_ACTIVITY]->(:Activity), (:Handback)-[:COVERS]->(:Equipment)."
     )
     lines.append(
-        "Cypher rules: MATCH/OPTIONAL MATCH ... RETURN only; native booleans (true/false); "
-        "always include LIMIT <= 100; no EXISTS/COUNT/COLLECT subqueries or CASE; max 3 hops on variable-length paths; "
-        "never join Permit directly to Work (permits link to activities)."
+        "Cypher rules: MATCH/OPTIONAL MATCH ... RETURN only; every MATCH node must declare a label and every relationship must declare a type; "
+        "native booleans (true/false); list membership via IN ['a', 'b'] is allowed; always include LIMIT <= 100; "
+        "no EXISTS/COUNT/COLLECT subqueries, CASE, or comprehensions; max 3 hops on variable-length paths; "
+        "never join Permit directly to Work (permits link to activities via :FOR_ACTIVITY)."
     )
     return "\n".join(lines)

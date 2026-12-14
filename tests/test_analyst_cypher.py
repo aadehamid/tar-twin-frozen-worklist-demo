@@ -1,6 +1,7 @@
 """Tests for D25 scoped native Relate graph and validated read-only Cypher route (PR 5)."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import shutil
 import sys
 from pathlib import Path
@@ -91,11 +92,18 @@ def test_cypher_schema_covers_all_21_tables_and_has_no_row_data() -> None:
         "MATCH (e:Equipment) RETURN CASE WHEN e.area = '510-C' THEN 1 ELSE 0 END",
         "MATCH (e:Equipment)-[:CONNECTED_TO*]->(f:Equipment) RETURN e.tag, f.tag",
         "MATCH (e:Equipment)-[:CONNECTED_TO*1..10]->(f:Equipment) RETURN e.tag, f.tag",
+        "MATCH (n) WHERE n.mandatory = true RETURN count(n)",
+        "MATCH (e:Equipment)<--(w:Work) RETURN e.tag, w.id",
+        "MATCH (e:Equipment)<-[:ON_EQUIPMENT]-(x) RETURN e.tag, x.id",
+        "MATCH (e:Equipment) RETURN e.tag, size([(e)<--(w:Work) | w.id]) AS jobs",
         "MATCH (n:UnknownLabel) RETURN n.id",
         "MATCH (n:Nope {area: toLower('510-C')}) RETURN n.id",
-        "MATCH (n) WHERE n:Nope RETURN n.id",
+        "MATCH (e:Equipment) WHERE e:Nope RETURN e.id",
         "MATCH (e:Equipment) RETURN e['tag']",
+        "MATCH (e:Equipment) RETURN (e)['secret_column']",
+        "MATCH (e:Equipment) RETURN properties(e)['x']",
         "MATCH (p:Permit)-[:FOR_WORK]->(w:Work) RETURN p.id, w.id",
+        "MATCH (p:Permit)-[:ON_EQUIPMENT]->(e:Equipment)<-[:ON_EQUIPMENT]-(w:Work) RETURN p.id, w.id",
         "MATCH (e:Equipment) RETURN e.secret_column",
         "MATCH (e:Equipment) /* comment */ RETURN e.tag",
         "CALL db.labels() YIELD label RETURN label",
@@ -106,35 +114,52 @@ def test_adversarial_and_unknown_schema_cypher_is_refused(bad_query: str) -> Non
         validate_turnaround_cypher(bad_query)
 
 
-def test_valid_cypher_caps_limit_and_normalizes() -> None:
-    q = validate_turnaround_cypher("MATCH (e:Equipment) RETURN e.tag ORDER BY e.tag LIMIT 999")
-    assert "LIMIT 100" in q
-    q2 = validate_turnaround_cypher("MATCH (e:Equipment) RETURN e.tag")
-    assert q2.endswith("LIMIT 50")
+def test_valid_cypher_allows_in_list_and_activity_linked_permit_plus_work() -> None:
+    q_in = validate_turnaround_cypher(
+        "MATCH (w:Work) WHERE w.area IN ['510-C', '510-D'] RETURN count(w) AS n"
+    )
+    assert "IN ['510-C', '510-D']" in q_in and q_in.endswith("LIMIT 50")
+
+    q_lim = validate_turnaround_cypher("MATCH (e:Equipment) RETURN e.tag ORDER BY e.tag LIMIT 999")
+    assert "LIMIT 100" in q_lim
+
+    # Permit linked through Activity (:FOR_ACTIVITY) alongside Equipment-linked Work is valid
+    q_act = validate_turnaround_cypher(
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity)-[:ON_EQUIPMENT]->(e:Equipment)<-[:ON_EQUIPMENT]-(w:Work) "
+        "WHERE w.risk = 'High' RETURN DISTINCT a.id AS act"
+    )
+    assert ":FOR_ACTIVITY" in q_act
 
 
-def test_cross_table_cypher_uses_default_cache_key_and_hits_cache(evidence_t0) -> None:
+def test_cross_table_cypher_uses_default_cache_key_and_handles_concurrent_builds(evidence_t0) -> None:
     cache = CypherGraphCache(max_entries=2)
     try:
         cypher = (
             "MATCH (r:Repair {closed: false})-[:ON_EQUIPMENT]->(e:Equipment)<-[:FOR_EQUIPMENT]-(o:Order {late: true}) "
             "RETURN DISTINCT e.tag AS tag, r.id AS repair, o.id AS order_id ORDER BY e.tag"
         )
-        # Exercise default_cache_key (cache_key=None)
-        validated, rows, reading = run_cypher(evidence_t0, cypher, cache=cache)
+        # Concurrent calls for the same unbuilt key must serialize and build the graph exactly once
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(
+                lambda _: run_cypher(
+                    evidence_t0,
+                    cypher,
+                    question="Which equipment with open temporary repairs has a late purchase order?",
+                    cache=cache,
+                ),
+                range(4),
+            ))
         assert cache.build_count == 1
+        validated, rows, reading = results[0]
         assert [row["tag"] for row in rows] == ["E-5101B", "H-5101"]
         assert "Repair" in reading and "Equipment" in reading
+        for _, r_other, _ in results[1:]:
+            assert r_other == rows
 
         res = Result()
         render_cypher_result(res, validated, rows)
         assert len(res.tables) == 1
         assert res.tables[0]["rows"][0][0] == "E-5101B"
-
-        # Second call with default cache key MUST hit the cache (build_count stays 1)
-        _, rows2, _ = run_cypher(evidence_t0, cypher, cache=cache)
-        assert cache.build_count == 1
-        assert rows2 == rows
 
         # Changing scenario changes default_cache_key
         ev_refill = _make_evidence(as_of_month="T-0", scenario="refill")
@@ -143,14 +168,24 @@ def test_cross_table_cypher_uses_default_cache_key_and_hits_cache(evidence_t0) -
         cache.close()
 
 
-def test_named_parameters_and_computed_pressure_margin_in_cypher(evidence_t0) -> None:
+def test_in_list_named_parameters_and_computed_pressure_margin_execute(evidence_t0) -> None:
     cache = CypherGraphCache(max_entries=2)
     try:
+        in_q = "MATCH (w:Work) WHERE w.area IN ['510-A', '510-B'] RETURN count(w) AS jobs"
+        _, rows_in, _ = run_cypher(evidence_t0, in_q, question="How many jobs in 510-A or 510-B?", cache=cache)
+        assert int(rows_in[0]["jobs"]) == 71
+
         param_q = (
             "MATCH (w:Work) WHERE w.area = $area AND w.mandatory = true "
             "RETURN count(w) AS jobs, sum(w.cost) AS total_cost"
         )
-        _, rows, _ = run_cypher(evidence_t0, param_q, params={"area": "510-C"}, cache=cache)
+        _, rows, _ = run_cypher(
+            evidence_t0,
+            param_q,
+            question="Mandatory jobs in 510-C",
+            params={"area": "510-C"},
+            cache=cache,
+        )
         assert int(rows[0]["jobs"]) == 16
 
         margin_q = (
@@ -158,7 +193,12 @@ def test_named_parameters_and_computed_pressure_margin_in_cypher(evidence_t0) ->
             "RETURN e.tag AS tag, e.design_barg - e.operating_barg AS margin "
             "ORDER BY margin ASC, e.tag ASC LIMIT 5"
         )
-        _, rows2, _ = run_cypher(evidence_t0, margin_q, cache=cache)
+        _, rows2, _ = run_cypher(
+            evidence_t0,
+            margin_q,
+            question="Smallest margin between design pressure and operating pressure",
+            cache=cache,
+        )
         assert len(rows2) == 5
         assert rows2[0]["tag"] == "D-5101"
         assert float(rows2[0]["margin"]) == 4.5
@@ -166,13 +206,21 @@ def test_named_parameters_and_computed_pressure_margin_in_cypher(evidence_t0) ->
         cache.close()
 
 
-def test_cypher_refuses_unknown_entity_ids_and_domain_guards(evidence_t0) -> None:
+def test_cypher_requires_question_refuses_unknown_ids_and_domain_guards(evidence_t0) -> None:
     cache = CypherGraphCache(max_entries=2)
     try:
+        with pytest.raises(InvalidRead, match="non-empty user question"):
+            run_cypher(evidence_t0, "MATCH (e:Equipment) RETURN e.tag", question="", cache=cache)
         with pytest.raises(InvalidRead, match="Unknown or unauthorized entity"):
-            run_cypher(evidence_t0, "MATCH (w:Work {id: 'WR-5A-9999'}) RETURN w.id", cache=cache)
+            run_cypher(evidence_t0, "MATCH (w:Work {id: 'WR-5A-9999'}) RETURN w.id", question="Show WR-5A-9999", cache=cache)
         with pytest.raises(InvalidRead, match="Unknown or unauthorized entity"):
-            run_cypher(evidence_t0, "MATCH (e:Equipment {tag: $t}) RETURN e.tag", params={"t": "E-9901"}, cache=cache)
+            run_cypher(
+                evidence_t0,
+                "MATCH (e:Equipment {tag: $t}) RETURN e.tag",
+                question="Show E-9901",
+                params={"t": "E-9901"},
+                cache=cache,
+            )
         with pytest.raises(HardGuardError):
             run_cypher(
                 evidence_t0,
@@ -184,23 +232,36 @@ def test_cypher_refuses_unknown_entity_ids_and_domain_guards(evidence_t0) -> Non
         cache.close()
 
 
-def test_cypher_refuses_unavailable_evidence_at_t3_and_restricted_role(evidence_t3) -> None:
+def test_cypher_refuses_unavailable_tables_and_repair_flags_on_t3_and_contractor_role(evidence_t0, evidence_t3) -> None:
     cache = CypherGraphCache(max_entries=4)
     try:
-        # At T-3, current T-0 Work is unavailable and MUST refuse (not return a false 0).
+        # At T-3, current T-0 Work is unavailable and MUST refuse (never return 0).
         with pytest.raises(EvidenceUnavailable, match="Work"):
-            run_cypher(evidence_t3, "MATCH (w:Work) RETURN count(w) AS n", cache=cache)
+            run_cypher(evidence_t3, "MATCH (w:Work) RETURN count(w) AS n", question="Count active work requests", cache=cache)
 
-        # Contractor Reviewer cannot access restricted tables (e.g. Orders or History depending on role policy).
+        # Contractor Reviewer at T-0 vs default facilitator at T-0
         ev_contractor = _make_evidence(as_of_month="T-0", ppc_role="Contractor Reviewer")
+        assert default_cache_key(ev_contractor) != default_cache_key(evidence_t0)
         entry = cache.acquire(ev_contractor, cache_key=default_cache_key(ev_contractor))
         unavailable = set(entry.unavailable)
+        unavailable_props = set(entry.unavailable_props)
         cache.release(entry)
-        # Verify role-isolated cache key differs from facilitator and any unavailable table refuses cleanly.
-        assert default_cache_key(ev_contractor) != default_cache_key(evidence_t3)
-        for lbl in sorted(unavailable):
-            with pytest.raises(EvidenceUnavailable, match=lbl):
-                run_cypher(ev_contractor, f"MATCH (n:{lbl}) RETURN count(n) AS c", cache=cache)
+        assert {"Repair", "Risk", "Trade"} <= unavailable
+        assert {"has_repair", "open_repair", "closed_repair"} <= unavailable_props
+
+        # Restricted label refuses cleanly
+        with pytest.raises(EvidenceUnavailable, match="Repair"):
+            run_cypher(ev_contractor, "MATCH (r:Repair) RETURN count(r) AS c", question="Count temporary repairs", cache=cache)
+        with pytest.raises(EvidenceUnavailable, match="Risk"):
+            run_cypher(ev_contractor, "MATCH (rk:Risk) RETURN count(rk) AS c", question="Count discovery risks", cache=cache)
+        # Work query touching repair flags refuses cleanly instead of returning a false 0
+        with pytest.raises(EvidenceUnavailable, match="open_repair"):
+            run_cypher(
+                ev_contractor,
+                "MATCH (w:Work) WHERE w.open_repair = true RETURN count(w) AS c",
+                question="Count jobs with open temporary repairs",
+                cache=cache,
+            )
     finally:
         cache.close()
 
