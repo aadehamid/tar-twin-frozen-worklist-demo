@@ -244,19 +244,50 @@ _STATED_SIZE = re.compile(
 )
 _BARE_NUMBER = re.compile(r"\b\d[\d,]*(?:\.\d+)?\b")
 _MULT_NUM = (
-    r"(?P<curr>\$)?\s*(?P<n>\d[\d,]*(?:\.\d+)?)"
-    r"(?:\s*(?P<mult>k|million|thousand)|(?P<mult_tight>m))?"
+    r"(?:(?P<curr>\$)\s*(?P<cn>\d[\d,]*(?:\.\d+)?)\s*(?P<cmult>k|m|million|thousand)?|"
+    r"(?P<n>\d[\d,]*(?:\.\d+)?)(?:\s*(?P<mult>k|million|thousand)|(?P<mult_tight>m))?)"
     r"(?:\s+(?P<unit>hours?|hrs?|h\b|usd|dollars?|shifts?|days?|weeks?|barg|degc|people|crews?))?"
     r"(?:\b|(?=\s|$|[.,?!]))"
 )
 _GT_WORDS = r"(?:(?:go(?:es|ing)?\s+)?(?:over|above)|more than|greater than|exceed(?:s|ed|ing)?|higher than)"
 _LT_WORDS = r"(?:(?:(?:drop|fall|go)(?:s|ping|ing)?\s+)?(?:under|below)|less than|fewer than|lower than)"
-_NEG_PREFIX = r"(?:not\s+to|without|no|not|never|cannot|[a-z]+n't)\s+"
-_NEG_TOKEN = re.compile(r"\b(?:no|not|never|without|cannot)\b|\b[a-z]+n't\b", re.I)
-_DIR_LTE = re.compile(rf"\b(?:at most|{_NEG_PREFIX}{_GT_WORDS})\s+{_MULT_NUM}", re.I)
-_DIR_GTE = re.compile(rf"\b(?:at least|{_NEG_PREFIX}{_LT_WORDS})\s+{_MULT_NUM}", re.I)
+_BARE_NEG_CONTR = r"dont|doesnt|didnt|isnt|arent|wasnt|werent|wont|cant|hasnt|havent|wouldnt|shouldnt|couldnt"
+_NEG_PREFIX = rf"(?:not\s+to|without|no|not|never|cannot|[a-z]+n't|{_BARE_NEG_CONTR})\s+"
+_NEG_TOKEN = re.compile(rf"\b(?:no|not|never|without|cannot|{_BARE_NEG_CONTR})\b|\b[a-z]+n't\b", re.I)
+_DIR_LTE = re.compile(
+    rf"\b(?:at most|up to|at or below|(?:a\s+)?maximum(?:\s+of)?|{_NEG_PREFIX}{_GT_WORDS})\s+{_MULT_NUM}",
+    re.I,
+)
+_DIR_GTE = re.compile(
+    rf"\b(?:at least|at or above|(?:a\s+)?minimum(?:\s+of)?|{_NEG_PREFIX}{_LT_WORDS})\s+{_MULT_NUM}",
+    re.I,
+)
+_DIR_POST_LTE = re.compile(rf"{_MULT_NUM}\s+or\s+(?:less|fewer|lower)\b", re.I)
+_DIR_POST_GTE = re.compile(rf"{_MULT_NUM}\s+or\s+(?:more|greater|higher)\b", re.I)
 _DIR_STRICT_GT = re.compile(rf"\b{_GT_WORDS}\s+{_MULT_NUM}", re.I)
 _DIR_STRICT_LT = re.compile(rf"\b{_LT_WORDS}\s+{_MULT_NUM}", re.I)
+
+_FIELD_HINTS: dict[str, tuple[str, ...]] = {
+    "float_hours": ("float", "slack"),
+    "hours": ("hours", "hour", "hrs", "duration", "labor", "labour", "effort"),
+    "actual_hours": ("actual hours", "actual", "hours"),
+    "planned_hours": ("planned hours", "planned"),
+    "variance_hours": ("variance", "overrun"),
+    "cost": ("cost", "dollars", "usd", "budget", "spend", "price", "estimate", "$"),
+    "actual_cost": ("actual cost", "cost", "spend"),
+    "planned_cost": ("planned cost", "planned"),
+    "score": ("score", "priority"),
+    "shift": ("shift", "shifts"),
+    "start": ("start", "starts"),
+    "finish": ("finish", "finishes", "end"),
+    "slack_days": ("slack", "days"),
+    "weeks": ("weeks", "week", "lead"),
+    "people": ("people", "headcount", "crew"),
+    "headcount": ("headcount", "people"),
+    "total_people": ("people", "headcount"),
+    "design_barg": ("design", "pressure", "barg"),
+    "operating_barg": ("operating", "pressure", "barg"),
+}
 _AREA_IN_TEXT = re.compile(r"\b510-[A-G]\b", re.I)
 _EXPLICIT_ID_IN_TEXT = re.compile(
     r"\b(?:WR-5A-\d+|ACT-5A-\d+|ACT-2025-\d+|PO-REF-A-[\d-]+|PTW-5A-\d+|"
@@ -536,7 +567,8 @@ def _unit_compatible(unit: str, field: str) -> bool:
 
 def _validate_grounded_numbers(question: str, typed_plan: TypedTablePlan) -> None:
     """Verify every number, unit, stated size, and comparator direction in the question is bound."""
-    cleaned = _ID_TOKEN.sub(" ", question)
+    normalized_q = question.replace("\u2019", "'").replace("\u2018", "'")
+    cleaned = _ID_TOKEN.sub(" ", normalized_q)
     plan_filter_nums: list[tuple[str, str, float]] = []
     plan_limits: set[int] = set()
     plan_sizes: set[int] = set()
@@ -591,11 +623,28 @@ def _validate_grounded_numbers(question: str, typed_plan: TypedTablePlan) -> Non
             if not (abs(val - round(val)) < 1e-6 and (int(round(val)) in plan_sizes or int(round(val)) in plan_limits)):
                 raise InvalidRead(f"Grounded quantity {val} {unit} was dropped from plan")
 
-    # 4. Exact comparator operator mapping (negated phrases checked first; every matched phrase MUST bind to a filter).
+    # 4. Exact comparator operator mapping (negated & postfix phrases first; one-to-one field-aware binding;
+    #    and fail closed on any inequality filter in the plan not covered by a recognized comparator phrase).
+    def _nearest_field_hint(prefix_text: str, candidate_fields: set[str]) -> str | None:
+        window = prefix_text[-48:].lower()
+        best_pos = -1
+        best_fld: str | None = None
+        for fld in candidate_fields:
+            hints = _FIELD_HINTS.get(fld, (fld.replace("_", " "),))
+            for h in hints:
+                idx = window.rfind(h)
+                if idx > best_pos or (idx == best_pos and idx >= 0 and len(h) > len(best_fld or "")):
+                    best_pos = idx
+                    best_fld = fld
+        return best_fld if best_pos >= 0 else None
+
     matched_comp_spans: list[tuple[int, int]] = []
+    consumed_filter_idxs: set[int] = set()
     for regex, want_op, is_strict in (
         (_DIR_LTE, "<=", False),
         (_DIR_GTE, ">=", False),
+        (_DIR_POST_LTE, "<=", False),
+        (_DIR_POST_GTE, ">=", False),
         (_DIR_STRICT_GT, ">", True),
         (_DIR_STRICT_LT, "<", True),
     ):
@@ -610,18 +659,44 @@ def _validate_grounded_numbers(question: str, typed_plan: TypedTablePlan) -> Non
                         f"Negated comparator near '{m.group(0)}' could not be bound unambiguously."
                     )
             matched_comp_spans.append((m.start(), m.end()))
-            mult = m.group("mult") or m.group("mult_tight")
-            val = _parse_float(m.group("n"), mult)
-            comp_unit = "$" if m.group("curr") else (m.group("unit") or ("$" if mult else None))
-            bound_ops = [
-                op
-                for fld, op, fval in plan_filter_nums
-                if abs(fval - val) < 1e-4 and (comp_unit is None or _unit_compatible(comp_unit, fld))
+            if m.group("curr"):
+                val = _parse_float(m.group("cn"), m.group("cmult"))
+                comp_unit: str | None = "$"
+            else:
+                mult = m.group("mult") or m.group("mult_tight")
+                val = _parse_float(m.group("n"), mult)
+                comp_unit = m.group("unit") or ("$" if mult else None)
+            candidates = [
+                (idx, fld, op)
+                for idx, (fld, op, fval) in enumerate(plan_filter_nums)
+                if idx not in consumed_filter_idxs
+                and abs(fval - val) < 1e-4
+                and (comp_unit is None or _unit_compatible(comp_unit, fld))
             ]
-            if not bound_ops:
+            if not candidates:
                 raise InvalidRead(f"Comparator phrase {want_op} {val} was dropped from plan filters")
-            if want_op not in bound_ops:
-                raise InvalidRead(f"Comparator mismatch for {want_op} {val}: got {bound_ops}")
+            cand_ops = {op for _, _, op in candidates}
+            if len(cand_ops) > 1:
+                hint_fld = _nearest_field_hint(cleaned[:m.start()], {fld for _, fld, _ in candidates})
+                if hint_fld is None:
+                    raise InvalidRead(
+                        f"Ambiguous comparator binding for {want_op} {val} across fields {[f for _, f, _ in candidates]}"
+                    )
+                narrowed = [c for c in candidates if c[1] == hint_fld]
+                if not narrowed:
+                    raise InvalidRead(f"Comparator mismatch for {want_op} {val} on {hint_fld}")
+                candidates = narrowed
+            chosen = next((c for c in candidates if c[2] == want_op), None)
+            if chosen is None:
+                raise InvalidRead(f"Comparator mismatch for {want_op} {val}: got {[c[2] for c in candidates]}")
+            consumed_filter_idxs.add(chosen[0])
+
+    # Fail closed: every inequality filter (>, >=, <, <=) in the plan MUST be grounded by a matched comparator phrase.
+    for idx, (fld, op, fval) in enumerate(plan_filter_nums):
+        if op in {">", ">=", "<", "<="} and idx not in consumed_filter_idxs:
+            raise InvalidRead(
+                f"Inequality filter {fld} {op} {fval} is not grounded by a recognized comparator phrase in the question."
+            )
 
     # 5. Bare numbers (e.g. "shift 25", "score above 12") must not be silently dropped.
     # Strip spans already validated by _UNIT_QUANTITY (e.g. "$1 million", "$500k") so multipliers do not leave bare "1".

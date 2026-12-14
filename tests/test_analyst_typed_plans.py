@@ -444,16 +444,28 @@ def test_rank_by_generalizes_without_keyerror_and_generic_in_operator_executes(e
         ("no higher than", "<=", ">"),
         ("not higher than", "<=", ">"),
         ("doesn't exceed", "<=", ">"),
+        ("doesnt exceed", "<=", ">"),
+        ("don\u2019t exceed", "<=", ">"),
         ("isn't over", "<=", ">"),
         ("not to exceed", "<=", ">"),
         ("won't exceed", "<=", ">"),
         ("without exceeding", "<=", ">"),
         ("doesn't go over", "<=", ">"),
         ("hasn't exceeded", "<=", ">"),
+        ("up to", "<=", ">"),
+        ("at or below", "<=", ">"),
+        ("a maximum of", "<=", ">"),
         ("not fewer than", ">=", "<"),
         ("no lower than", ">=", "<"),
         ("not lower than", ">=", "<"),
         ("won't drop below", ">=", "<"),
+        ("at or above", ">=", "<"),
+        ("a minimum of", ">=", "<"),
+        ("go above", ">", "<="),
+        ("goes over", ">", "<="),
+        ("fall under", "<", ">="),
+        ("go under", "<", ">="),
+        ("drops below", "<", ">="),
     ],
 )
 def test_all_negated_comparators_enforce_exact_operator(evidence, phrase: str, want_op: str, bad_op: str) -> None:
@@ -463,6 +475,66 @@ def test_all_negated_comparators_enforce_exact_operator(evidence, phrase: str, w
     bad = TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="hours", op=bad_op, value=1000)])])
     with pytest.raises(InvalidRead, match="Comparator mismatch"):
         validate_typed_plan(bad, q, evidence=evidence, last=Context(), tag=None)
+
+
+def test_postfix_comparators_unmatched_negation_window_and_ungrounded_inequality(evidence) -> None:
+    # Postfix "or less" / "or more" enforce exact <= / >=
+    q_le = "How many jobs have 1000 hours or less?"
+    validate_typed_plan(
+        TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="hours", op="<=", value=1000)])]),
+        q_le,
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
+    with pytest.raises(InvalidRead, match="Comparator mismatch"):
+        validate_typed_plan(
+            TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="hours", op=">", value=1000)])]),
+            q_le,
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+    q_ge = "How many jobs have 1000 hours or more?"
+    validate_typed_plan(
+        TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="hours", op=">=", value=1000)])]),
+        q_ge,
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
+    with pytest.raises(InvalidRead, match="Comparator mismatch"):
+        validate_typed_plan(
+            TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="hours", op="<", value=1000)])]),
+            q_ge,
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+
+    # 4-word fail-closed negation window catches intervening adverbs ("doesn't really exceed", "hasn't dropped below")
+    for tricky_q, op in (
+        ("How many jobs doesn't really exceed 1000 hours?", ">"),
+        ("How many jobs hasn't dropped below 1000 hours?", "<"),
+    ):
+        with pytest.raises(InvalidRead, match="Negated comparator"):
+            validate_typed_plan(
+                TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="hours", op=op, value=1000)])]),
+                tricky_q,
+                evidence=evidence,
+                last=Context(),
+                tag=None,
+            )
+
+    # Ungrounded inequality filter (question has no recognized comparator phrase) fails closed
+    with pytest.raises(InvalidRead, match="not grounded by a recognized comparator"):
+        validate_typed_plan(
+            TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="hours", op=">", value=1000)])]),
+            "How many jobs have 1000 hours?",
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
 
 
 def test_comparator_binding_checks_unit_field_and_non_currency_multipliers(evidence) -> None:
@@ -490,11 +562,50 @@ def test_comparator_binding_checks_unit_field_and_non_currency_multipliers(evide
     )
     validate_typed_plan(good_swap, q_swap, evidence=evidence, last=Context(), tag=None)
 
-    # Non-currency multipliers ("over 10k hours", "1.5 thousand hours") bind to hours, NOT currency
+    # Swapped operators across same-unit fields (hours vs float_hours) and unit-less fields MUST be refused
+    q_same_unit = "How many activities have hours over 24 hours with float under 24 hours?"
+    swapped_act = TypedTablePlan(
+        reads=[
+            TypedRead(
+                source="activities",
+                op="count",
+                where=[Filter(field="hours", op="<", value=24), Filter(field="float_hours", op=">", value=24)],
+            )
+        ]
+    )
+    with pytest.raises(InvalidRead, match="Comparator mismatch"):
+        validate_typed_plan(swapped_act, q_same_unit, evidence=evidence, last=Context(), tag=None)
+    good_act = TypedTablePlan(
+        reads=[
+            TypedRead(
+                source="activities",
+                op="count",
+                where=[Filter(field="hours", op=">", value=24), Filter(field="float_hours", op="<", value=24)],
+            )
+        ]
+    )
+    validate_typed_plan(good_act, q_same_unit, evidence=evidence, last=Context(), tag=None)
+
+    q_unitless = "How many jobs have hours over 50 and cost under 50?"
+    swapped_ul = TypedTablePlan(
+        reads=[
+            TypedRead(
+                source="work",
+                op="count",
+                where=[Filter(field="hours", op="<", value=50), Filter(field="cost", op=">", value=50)],
+            )
+        ]
+    )
+    with pytest.raises(InvalidRead, match="Comparator mismatch"):
+        validate_typed_plan(swapped_ul, q_unitless, evidence=evidence, last=Context(), tag=None)
+
+    # Non-currency multipliers ("over 10k hours", "1.5 thousand hours") and spaced "$5 m"
     ok_10k_h = TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="hours", op=">", value=10000)])])
     validate_typed_plan(ok_10k_h, "How many jobs have over 10k hours?", evidence=evidence, last=Context(), tag=None)
     ok_1500_h = TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="hours", op=">", value=1500)])])
     validate_typed_plan(ok_1500_h, "How many jobs have over 1.5 thousand hours?", evidence=evidence, last=Context(), tag=None)
+    ok_5m = TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="cost", op=">", value=5000000)])])
+    validate_typed_plan(ok_5m, "How many jobs cost over $5 m?", evidence=evidence, last=Context(), tag=None)
 
 
 def test_regroup_all_preserves_inherited_ranking(evidence) -> None:
