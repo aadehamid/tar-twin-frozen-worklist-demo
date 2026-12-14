@@ -227,7 +227,8 @@ _ID_TOKEN = re.compile(
     re.I,
 )
 _UNIT_QUANTITY = re.compile(
-    r"(?:(?P<currency>\$)\s*(?P<cnum>\d[\d,]*(?:\.\d+)?)\s*(?P<cmult>k|m|million|thousand)?\b|"
+    r"(?:(?P<currency>\$)\s*(?P<cnum>\d[\d,]*(?:\.\d+)?)\s*(?P<cmult>k|m|million|thousand)?(?:\b|(?=\s|$|[.,?!]))|"
+    r"(?P<mnum>\d[\d,]*(?:\.\d+)?)\s*(?P<mmult>k|m|million|thousand)(?:\s+(?:dollars?|usd))?(?:\b|(?=\s|$|[.,?!]))|"
     r"(?P<num>\d[\d,]*(?:\.\d+)?)\s*(?P<unit>hours?|hrs?|h\b|usd|dollars?|shifts?|days?|weeks?|barg|degc|people|crews?))",
     re.I,
 )
@@ -243,22 +244,13 @@ _STATED_SIZE = re.compile(
 )
 _BARE_NUMBER = re.compile(r"\b\d[\d,]*(?:\.\d+)?\b")
 _MULT_NUM = r"\$?\s*(?P<n>\d[\d,]*(?:\.\d+)?)\s*(?P<mult>k|m|million|thousand)?(?:\b|(?=\s|$|[.,?!]))"
-_DIR_LTE = re.compile(
-    rf"\b(?:at most|no more than|not more than|not over|not above|not exceed(?:s|ing)?)\s+{_MULT_NUM}",
-    re.I,
-)
-_DIR_GTE = re.compile(
-    rf"\b(?:at least|no less than|not less than|no fewer than|not under|not below)\s+{_MULT_NUM}",
-    re.I,
-)
-_DIR_STRICT_GT = re.compile(
-    rf"(?<!\bno\s)(?<!\bnot\s)\b(?:over|above|more than|greater than|exceed(?:s|ing)?|higher than)\s+{_MULT_NUM}",
-    re.I,
-)
-_DIR_STRICT_LT = re.compile(
-    rf"(?<!\bno\s)(?<!\bnot\s)\b(?:under|below|less than|fewer than|lower than)\s+{_MULT_NUM}",
-    re.I,
-)
+_GT_WORDS = r"(?:over|above|more than|greater than|exceed(?:s|ing)?|higher than)"
+_LT_WORDS = r"(?:under|below|less than|fewer than|lower than)"
+_NEG_PREFIX = r"(?:no|not|doesn't|don't|didn't|isn't|aren't|cannot|can't|never)\s+"
+_DIR_LTE = re.compile(rf"\b(?:at most|{_NEG_PREFIX}{_GT_WORDS})\s+{_MULT_NUM}", re.I)
+_DIR_GTE = re.compile(rf"\b(?:at least|{_NEG_PREFIX}{_LT_WORDS})\s+{_MULT_NUM}", re.I)
+_DIR_STRICT_GT = re.compile(rf"\b{_GT_WORDS}\s+{_MULT_NUM}", re.I)
+_DIR_STRICT_LT = re.compile(rf"\b{_LT_WORDS}\s+{_MULT_NUM}", re.I)
 _AREA_IN_TEXT = re.compile(r"\b510-[A-G]\b", re.I)
 _EXPLICIT_ID_IN_TEXT = re.compile(
     r"\b(?:WR-5A-\d+|ACT-5A-\d+|ACT-2025-\d+|PO-REF-A-[\d-]+|PTW-5A-\d+|"
@@ -567,10 +559,13 @@ def _validate_grounded_numbers(question: str, typed_plan: TypedTablePlan) -> Non
         if stated_n not in plan_sizes:
             raise InvalidRead(f"Stated population size {stated_n} must be checked via expected_subject_size")
 
-    # 3. Quantities with units ("exceed 1000 hours", "over 400 hours", "$500,000")
+    # 3. Quantities with units ("exceed 1000 hours", "$500,000", "500k", "1.5 million", "500 thousand dollars")
     for m in _UNIT_QUANTITY.finditer(cleaned):
         if m.group("currency"):
             val = _parse_float(m.group("cnum"), m.group("cmult"))
+            unit = "$"
+        elif m.group("mnum"):
+            val = _parse_float(m.group("mnum"), m.group("mmult"))
             unit = "$"
         else:
             val = _parse_float(m.group("num"))
@@ -589,7 +584,7 @@ def _validate_grounded_numbers(question: str, typed_plan: TypedTablePlan) -> Non
             if not (abs(val - round(val)) < 1e-6 and (int(round(val)) in plan_sizes or int(round(val)) in plan_limits)):
                 raise InvalidRead(f"Grounded quantity {val} {unit} was dropped from plan")
 
-    # 4. Exact comparator operator mapping (negated phrases checked first; supports k/m/million/thousand multipliers).
+    # 4. Exact comparator operator mapping (negated phrases checked first; every matched phrase MUST bind to a filter).
     matched_comp_spans: list[tuple[int, int]] = []
     for regex, want_op in (
         (_DIR_LTE, "<="),
@@ -602,9 +597,11 @@ def _validate_grounded_numbers(question: str, typed_plan: TypedTablePlan) -> Non
                 continue
             matched_comp_spans.append((m.start(), m.end()))
             val = _parse_float(m.group("n"), m.group("mult"))
-            for _, op, fval in plan_filter_nums:
-                if abs(fval - val) < 1e-4 and op != want_op:
-                    raise InvalidRead(f"Comparator mismatch for {want_op} {val}: got {op}")
+            bound_ops = [op for _, op, fval in plan_filter_nums if abs(fval - val) < 1e-4]
+            if not bound_ops:
+                raise InvalidRead(f"Comparator phrase {want_op} {val} was dropped from plan filters")
+            if want_op not in bound_ops:
+                raise InvalidRead(f"Comparator mismatch for {want_op} {val}: got {bound_ops}")
 
     # 5. Bare numbers (e.g. "shift 25", "score above 12") must not be silently dropped.
     # Strip spans already validated by _UNIT_QUANTITY (e.g. "$1 million", "$500k") so multipliers do not leave bare "1".

@@ -412,12 +412,51 @@ def test_rank_by_generalizes_without_keyerror_and_generic_in_operator_executes(e
     with pytest.raises(InvalidRead, match="Comparator mismatch"):
         validate_typed_plan(gt_nomore, "How many jobs have no more than 1000 hours?", evidence=evidence, last=Context(), tag=None)
 
-    # Currency multipliers ("$500k", "$1 million") check comparator direction and bind cleanly
+    # Currency multipliers with or without "$" ("$500k", "500k", "1.5 million", "500 thousand dollars")
     bad_500k = TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="cost", op="<", value=500000)])])
     with pytest.raises(InvalidRead, match="Comparator mismatch"):
         validate_typed_plan(bad_500k, "How many jobs cost over $500k?", evidence=evidence, last=Context(), tag=None)
     ok_1m = TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="cost", op=">", value=1000000)])])
     validate_typed_plan(ok_1m, "How many jobs cost over $1 million?", evidence=evidence, last=Context(), tag=None)
+    # Without "$" sign: dropped filter or unscaled wrong value MUST be rejected; scaled value MUST pass
+    dropped_500k = TypedTablePlan(reads=[TypedRead(source="work", op="count")])
+    with pytest.raises(InvalidRead):
+        validate_typed_plan(dropped_500k, "How many jobs cost over 500k?", evidence=evidence, last=Context(), tag=None)
+    ok_500k = TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="cost", op=">", value=500000)])])
+    validate_typed_plan(ok_500k, "How many jobs cost over 500k?", evidence=evidence, last=Context(), tag=None)
+    wrong_1_5m = TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="cost", op=">", value=1.5)])])
+    with pytest.raises(InvalidRead):
+        validate_typed_plan(wrong_1_5m, "How many jobs cost over 1.5 million?", evidence=evidence, last=Context(), tag=None)
+    ok_1_5m = TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="cost", op=">", value=1500000)])])
+    validate_typed_plan(ok_1_5m, "How many jobs cost over 1.5 million?", evidence=evidence, last=Context(), tag=None)
+    wrong_500t = TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="cost", op=">", value=500)])])
+    with pytest.raises(InvalidRead):
+        validate_typed_plan(wrong_500t, "How many jobs cost over 500 thousand dollars?", evidence=evidence, last=Context(), tag=None)
+    ok_500t = TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="cost", op=">", value=500000)])])
+    validate_typed_plan(ok_500t, "How many jobs cost over 500 thousand dollars?", evidence=evidence, last=Context(), tag=None)
+
+
+@pytest.mark.parametrize(
+    "phrase,want_op,bad_op",
+    [
+        ("no greater than", "<=", ">"),
+        ("not greater than", "<=", ">"),
+        ("no higher than", "<=", ">"),
+        ("not higher than", "<=", ">"),
+        ("doesn't exceed", "<=", ">"),
+        ("isn't over", "<=", ">"),
+        ("not fewer than", ">=", "<"),
+        ("no lower than", ">=", "<"),
+        ("not lower than", ">=", "<"),
+    ],
+)
+def test_all_negated_comparators_enforce_exact_operator(evidence, phrase: str, want_op: str, bad_op: str) -> None:
+    q = f"How many jobs have {phrase} 1000 hours?"
+    good = TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="hours", op=want_op, value=1000)])])
+    validate_typed_plan(good, q, evidence=evidence, last=Context(), tag=None)
+    bad = TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="hours", op=bad_op, value=1000)])])
+    with pytest.raises(InvalidRead, match="Comparator mismatch"):
+        validate_typed_plan(bad, q, evidence=evidence, last=Context(), tag=None)
 
     # regroup_all preserves inherited top-3 ranking instead of reverting to all 200 rows
     prior_top3 = Read(source="work", op="list", measure="cost", limit=3, order="desc")
