@@ -468,6 +468,9 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
         "What if ACT-5A-100 starts nearly 2 shifts late?",
         "What if ACT-5A-100 is delayed by -2 shifts?",
         "What if ACT-5A-100 is delayed by \u22122 shifts?",
+        "What if ACT-5A-100 is delayed by negative 2 shifts?",
+        "What if ACT-5A-100 starts a couple of hours late?",
+        "What if ACT-5A-100 starts a few days late?",
     ):
         amt = 3 if "3" in hedged_q else 2
         with pytest.raises(InvalidRead, match="exact positive trial assumption"):
@@ -476,6 +479,19 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
                 {"activity": "ACT-5A-100", "amount": amt, "unit": "shift"},
                 question=hedged_q,
                 evidence=_ev(app_bundle, hedged_q),
+                last=Context(),
+            )
+    # Indefinite article quantities ("an hour", "a day") MUST NOT be silently dropped from trials
+    for indef_q in (
+        "What if ACT-5A-100 starts 2 shifts and an hour late?",
+        "What if ACT-5A-100 starts 2 shifts and a day late?",
+    ):
+        with pytest.raises(InvalidRead, match="was dropped from delay"):
+            validate_tool_call(
+                "delay",
+                {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"},
+                question=indef_q,
+                evidence=_ev(app_bundle, indef_q),
                 last=Context(),
             )
     # Spelled numbers > 12, "hundred", and "dozen" MUST be refused on numeric trials
@@ -592,8 +608,9 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
     for bad_lookup_q, tool_n, l_args, msg in (
         ("Which crews are not on shift 26?", "roster", {"shift": 26}, "negations or before/after"),
         ("Which crews work other than shift 26?", "roster", {"shift": 26}, "negations or before/after"),
-        ("Which crews work shift 26 and 27?", "roster", {"shift": 26}, "Unbound number"),
-        ("Which crews work shift 26 and the 27th?", "roster", {"shift": 26}, "Unbound number"),
+        ("Which crews work shift 26 and 27?", "roster", {"shift": 26}, "Unsupported shift relation after"),
+        ("Which crews work shift 26 and the 27th?", "roster", {"shift": 26}, "Unsupported shift relation after"),
+        ("Give me the shift 26 roster for the 27th?", "roster", {"shift": 26}, "Unbound number"),
         ("Which crews work shift 26 and twenty-seven?", "roster", {"shift": 26}, "numeric shift digits"),
         ("Which crews work shift 26 and the twenty-seventh?", "roster", {"shift": 26}, "numeric shift digits"),
         ("Which crews work shift 26 and the next shift?", "roster", {"shift": 26}, "negations or before/after"),
@@ -620,6 +637,9 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
         ("Which activities run starting shift 20?", "timing", {"shift_start": 20}, "negations or before/after"),
         ("Which activities run from shift 10 til shift 20?", "timing", {"shift_start": 10}, "negations or before/after"),
         ("Which activities run at the end of shift 10?", "timing", {"shift_start": 10}, "negations or before/after"),
+        ("Which activities run as of shift 20?", "timing", {"shift_start": 20}, "Unsupported shift relation before"),
+        ("Which activities run in shift 10 and higher?", "timing", {"shift_start": 10}, "Unsupported shift relation after"),
+        ("Give me the huddle brief for the shift ahead of shift 26", "huddle", {"shift": 26}, "Unsupported shift relation before"),
         ("Huddle brief for the shift after shift 20", "huddle", {"shift": 20}, "negations or before/after"),
         ("Huddle brief for the shift before shift 20", "huddle", {"shift": 20}, "negations or before/after"),
         ("Huddle brief for shift twenty-five", "huddle", {"shift": 25}, "numeric shift digits"),
@@ -682,8 +702,13 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
             last=Context(),
         )
 
-    # Valid timing shift windows ("shifts 10 to 20" and "shifts 10-20") ground cleanly and filter rows accurately
-    for q_win_ok in ("Which activities run during shifts 10 to 20?", "Which activities run during shifts 10-20?"):
+    # Valid timing shift windows ("shifts 10 to 20", "10-20", "from shift 10 through shift 20", "shifts 10 through 20")
+    for q_win_ok in (
+        "Which activities run during shifts 10 to 20?",
+        "Which activities run during shifts 10-20?",
+        "Which activities run from shift 10 through shift 20?",
+        "Which activities run shifts 10 through 20?",
+    ):
         ev_win_ok = _ev(app_bundle, q_win_ok)
         w_call = validate_tool_call(
             "timing",
@@ -698,6 +723,13 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
         for row in w_out.tables[0]["rows"]:
             s_start, s_finish = int(row[3]), int(row[4])
             assert s_finish >= 10 and s_start <= 20
+    # Non-shift timing question ("When does ACT-5A-170 start and end?") is NOT blocked by shift-range words
+    q_act_end = "When does ACT-5A-170 start and end?"
+    ev_act_end = _ev(app_bundle, q_act_end)
+    ae_call = validate_tool_call("timing", {"activity": "ACT-5A-170"}, question=q_act_end, evidence=ev_act_end, last=Context())
+    ae_out = Result()
+    execute_typed_tool(ev_act_end, ae_out, ae_call, last=Context())
+    assert "starts on shift 9, finishes on shift 21" in " ".join(f["text"] for f in ae_out.brief.facts)
 
 
 def test_staffing_event_only_trades_and_total_people_basis_arithmetic(app_bundle) -> None:
