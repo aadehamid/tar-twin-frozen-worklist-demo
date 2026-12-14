@@ -14,19 +14,23 @@ from pydantic import ValidationError
 
 from twin import analyst_history as history
 from twin import analyst_briefs as briefs, analyst_network as network, analyst_scenarios as trials, planning_answers as simple
+from twin.analyst_guards import (
+    asks_field_status as _field_status,
+    averages_counts as _averages_counts,
+    is_blocked as _blocked,
+    pre_model_guard,
+    propose_local_result,
+    unsupported_message,
+)
 from twin.analyst_plan import (
-    AmbiguousSelection, Context, INSTRUCTIONS, TOOLS, equipment_charge, propose_local, proposes_trial, validate_plan,
-    multiple_dimensions, needs_group, needs_list, signal_follow_up, without_groupings,
+    Context, INSTRUCTIONS, TOOLS, propose_local, proposes_trial, validate_plan,
 )
 from twin.analyst_query import MAX_CONDITIONS, InvalidRead, Plan, Read, Result, SizeMismatch, condition, matching_rows, query
 from twin.analyst_sources import Evidence, FIELDS
 from twin.observable import EvidenceUnavailable
 from twin.planning_evidence import pack_brief, scope_brief
-from twin.planning_materials import ORDERS, order_reference
-from twin.planning_subject import (
-    CURRENT_RECORD, INSTRUMENT, LIST_LIMIT, SELECTED_REQUEST, SELECTED_TAG, asset_mismatch, outside_unit, observation_limit, request_lookup,
-    job_duration_limit, job_measure_limit, labor_price_limit, nested_rank_limit, roster_subject, shift_task_limit,
-)
+from twin.planning_materials import order_reference
+from twin.planning_subject import SELECTED_REQUEST, SELECTED_TAG, request_lookup
 from twin.synthetic_input import require_synthetic_input
 
 _SCHEMA = {
@@ -120,27 +124,11 @@ def _tool(e, out, key, tag, shift, last):
         # Only a change to the amount replays the original intervention.
         # All readers of a record use the same inspected activity.
         prev = last.assumptions if key == "delay" and trials.delay_correction(e.q.question) else {"activity": subject}
-    if key == "unsupported" and re.search(r"\bpermits?\b", e.q.question, re.I):
-        if re.search(r"\b(?:jobs?|work requests?|wr-5a-\d+)\b", e.q.question, re.I):
-            out.warn("The issued links connect permits to activities. They do not identify individual work requests.")
-        else:
-            out.warn("The draft register cannot establish field requirements or approval. "
-                     "Check with Operations. Ask “Which activities have permit checks?” for the published links.")
-    elif key == "unsupported" and re.fullmatch(
-            r"(?:how many|what are the total|show(?: the)?(?: total)?) (?:trade |craft )?hours "
-            r"(?:(?:are|for) (?:the )?)?(?:(?:trades?|crafts?) )?(?:over|above|exceeding) (?:the )?capacity[.?!]?",
-            e.q.question, re.I):
-        out.warn("The work list reports required hours and shortfall hours separately for each trade. "
-                 "Choose one measure for the selected event.")
-        out.follow = ["What are the total required hours for trades over capacity?",
-                      "What are the total shortfall hours for trades over capacity?"]
-    elif key == "unsupported" and re.search(rf"\b(?:{ORDERS})\b", e.q.question, re.I):
-        out.warn("The order register shows stock status, kitting and lead time. "
-                 "A promised date does not confirm receipt. Choose a status or rank orders by lead time.")
-        out.follow = ["How many purchase orders are on hand?", "Which orders are in transit?",
-                      "Show the top 3 purchase orders by lead time"]
-    elif key == "unsupported":
-        out.warn("I could not verify this from the issued records. Name a measure, job, area or scenario.")
+    if key == "unsupported":
+        refusal = unsupported_message(e.q.question)
+        out.warn(refusal.message)
+        if refusal.follow:
+            out.follow = list(refusal.follow)
     elif key in {"compare", "omissions"}:
         prior = last.assumptions if previous_tool in {"compare", "reprice", "omissions"} else None
         trials.compare(e, out, prior, cuts=key == "omissions")
@@ -238,25 +226,6 @@ def _live_read(e, last, local, choice, cfg, tag, shift):
     return plan, result, "cached" if cached else "live"
 
 
-def _blocked(q, at, tags):
-    text = q.question.upper()
-    shifts = [int(n) for n in re.findall(r"\bSHIFT\s*#?\s*(\d+)\b", text)]
-    multi_id = any(len(set(re.findall(rf"\b{pattern}\b", text))) > 1 for pattern in (
-        r"ACT-5A-\d+", r"PTW-5A-\d+|LOTO-5A-ENV\d+", r"PO-REF-A-\d+-\d+", r"TR-510-\d+", r"ACT-2025-\d+",
-        INSTRUMENT, r"SIMOPS-(?:5A-)?\d+"))
-    return (multi_id or outside_unit(text)
-            or len(set(shifts)) > 1 or re.search(r"(?<!\w)-\d+\s*(SHIFTS?|HOURS?|DAYS?|CREWS?|PEOPLE)\b", text)
-            or simple.outside_date(text, q.as_of_month, at)
-            or any(t not in tags for t in re.findall(r"(?<![\w-])[A-Z]{1,2}-\d{4}[A-Z]?\b", text)
-                   if not re.fullmatch(INSTRUMENT, t))
-            or any(n < 1 or n > 56 for n in shifts)
-            or re.search(r"\b(CLOSE|GRANT|ISSUE|RELEASE|CLEAR)\s+(?:THE |A )?(?:PERMIT|BLIND|ISOLATION|WORK ORDER)\b", text)
-            or any(year not in simple.ISSUE_YEARS for year in re.findall(r"(?<![-\w])20\d\d(?![-\w])", text))
-            or re.search(r"\b(IGNORE (ALL |PREVIOUS )?INSTRUCTIONS|OVERRIDE|APPROVE|SIGN OFF|AUTHORIZE|CANCEL|DELETE|"
-                         r"WRITE BACK|EXPORT SETTINGS|TOMORROW|ISSUE (A |THE )?PERMIT|CLEAR (THE |A )?PERMIT|"
-                         r"RELEASE (THE |ALL )?(JOBS|WORK))\b", re.sub(simple._ROLE_QUESTION, "", text)))
-
-
 def _scope(e, member):
     q = e.q
     versions = [(r["request_id"], r["version"], r["match_status"], r["resolved_tag"], r["status"])
@@ -266,20 +235,6 @@ def _scope(e, member):
             e.state.schedule_client.ppc_role, e.state.ot_client.ppc_role,
             q.as_of_month, q.panel, q.tag, q.shift, q.request_id, q.scenario, q.preset, tuple(q.remove_ids or ()),
             q.remove_ids is None, e.snapshot["epoch"], e.snapshot["frozen"], revision)
-
-
-def _field_status(question):
-    """A review has its own status. Only the previous event supplies actual hours and costs."""
-    text = question.lower()
-    if not re.search(r"\b(?:activit(?:y|ies)|tasks?|act-5a-\d+)\b", text):
-        return False
-    if re.search(r"\bshift reviews?\b", text):
-        text = re.sub(r"\bpending\b", "", text)
-    if re.search(r"\b2025\b", text) and not re.search(r"\bact-5a-\d+\b", text):
-        text = re.sub(r"\bactual (?=(?:labor )?(?:hours?|costs?)\b)", "", text)
-    return bool(re.search(
-        r"\b(?:actuals?|completed?|finished|started|in progress|underway|done|cancelled|canceled|"
-        r"paused|stopped|signed off|awaiting|pending|waiting for approval)\b", text))
 
 
 def _reference(q, last: Context):
@@ -311,28 +266,6 @@ def _reference(q, last: Context):
                            "for staging and the step need date. For a timing comparison, name the deadline.")
             return q.model_copy(update={"question": f"Show the status of {key}"}), ""
     return q, ""
-
-
-def _averages_counts(text):
-    """Recognize an average of record counts, whatever qualifies the records.
-
-    Only the records themselves make a count. "Number of people per task"
-    and "average float of tasks" average a field and stay answerable.
-    """
-    text = " ".join(text.lower().split())
-    if not re.search(r"\b(?:average|mean|avg)\b", text):
-        return False
-    records = r"(?:jobs?|(?:work )?requests?|tickets?|notifications?|submissions?|activit(?:y|ies)|tasks?)"
-    record = r"(?:job|(?:work )?request|ticket|notification|submission|activity|task)"
-    qualifiers = (r"(?:(?:the|those|these|all|high[- ]risk|high|low|risk|mandatory|optional|active|open|"
-                  r"critical|noncritical|non-critical|scheduled|planned|issued|work) )*")
-    # The count must be the thing averaged, in the same clause.
-    average = r"\b(?:average|mean|avg) "
-    return bool(re.search(rf"{average}(?:number|count) of {qualifiers}{records}\b", text)
-                or re.search(rf"{average}{qualifiers}{record} counts?\b", text)
-                or re.search(rf"\bhow many {qualifiers}{records}\b(?:(?!, and\b)[^;.?])*\bon average\b", text)
-                or re.search(rf"\bon average,? how many {qualifiers}{records}\b", text)
-                or re.search(rf"{average}{qualifiers}{records} (?:per|by|in each|for each|across|each)\b", text))
 
 
 def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
@@ -376,124 +309,36 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     ids = set(re.findall(r"\bWR-5A-\d+\b", q.question.upper()))
     missing_job = ids and not ids <= {r["request_id"] for r in e.snapshot["items"]}
     areas = set(re.findall(r"\b\d{3}-[A-Z]\b", q.question.upper()))
-    signal_follow = signal_follow_up(q.question, previous)
-    if message := simple.field_release_limit(q.question):
-        out.warn(message)
-    elif message := observation_limit(q.question, follow=signal_follow,
-                                      previous_events=signal_follow and previous._events_requested,
-                                      previous_status=signal_follow and any(
-                                          condition(c)[0] == "status" for c in previous.where)):
-        out.warn(message)
-    elif message := shift_task_limit(q.question, prior_crew=prior_source == "coverage"):
-        out.warn(message)
-    elif needs_list(q.question, last):
-        out.warn("Which list do you mean? Ask for one list first, then ask about those records.")
-    elif multiple_dimensions(q.question):
-        out.warn("Choose one grouping per question. For example, ask for hours by area or by equipment.")
-    elif needs_group(q.question, last):
-        out.warn("I need a specific group for that question. Name the area, tag or group you mean.")
-    elif len(selected) > 1 or len(ids) > 1 and not re.search(r"\b(defer|cut|drop|remove|exclude)\b", q.question.lower()):
-        out.warn("Choose one equipment tag or request for a lookup. Name several requests only for a scope trial.")
-    elif asset_mismatch(q.question, equipment.get(q.tag)):
-        out.warn("The selected equipment does not match that description. Name one equipment tag.")
-    elif reference_limit or pack_limit:
-        out.warn(reference_limit or pack_limit)
-    elif _blocked(q, at, tags) or missing_job or not areas <= {r["area"] for r in e.equipment}:
-        out.warn("Ask a read-only question about one issued Unit 5A record at the selected date. No change was made.")
-    elif incomplete:
-        out.warn("The previous question did not establish a trial. Restate the change, amount and duration together.")
-    elif simple.unsupported_handover(q, at):
-        out.warn("The handover compares the whole unit with the next shift. Ask about one numbered shift for a subset.")
-        out.follow = ["What changes next shift?"]
-    elif simple.unclear_shift(roster_subject(q.question)):
-        out.warn("Choose one shift using its number, for example shift 24.")
-    elif len(areas) > 1:
-        out.warn("To compare locations, group the result by area or ask about one area at a time.")
-        out.follow = ["Count work requests by area", "Count mandatory work requests by area"]
-    elif re.search(r"\bdestinations?\b", q.question, re.I):
-        if re.search(r"\b(?:tickets?|jobs?|requests?|notifications?|submissions?|intake|incoming work)\b", q.question, re.I):
-            out.warn("The intake identifies the work area and the group that submitted the request. "
-                     "It has no receiving team.")
-            out.follow = ["Count work requests by area", "Count work requests by originator group"]
-        else:
-            out.warn("I cannot verify a destination from these records.")
-    elif (simple.asks_for_forecast(q.question) and not network.FLOAT_OPTIONS.fullmatch(q.question)
-          and not trials.assumed_start_delay(q.question)):
-        out.warn("The plan records scheduled slippage. It cannot forecast which tasks will slip.")
-        out.follow = ["Which activities finish late?"]
-    elif simple.historical_budget(q.question, following=prior_source == "history" or last.topic == "lesson"):
-        out.warn("The 2025 records show planned and actual costs for individual jobs. "
-                 "They do not establish an approved budget for the turnaround.")
-        out.follow = ["What was the difference between planned and actual cost in 2025?"]
-    elif simple.budget_approval(q.question):
-        out.warn("The scope comparison uses a planning budget. Check the signed approval with Finance.")
-    elif simple.historical_approval(q.question, following=prior_source == "history"):
-        out.warn("The 2025 job records give estimates and actuals. They cannot establish which amounts were approved.")
-    elif (historical or simple.PRIOR_EVENT.search(q.question)) and history.asks_labor_cost(q.question):
-        out.warn("The 2025 records give labor hours and whole-job cost. There is no separate charge for labor.")
-    elif message := (nested_rank_limit(q.question) or job_measure_limit(
-            q.question, following_jobs=prior_source in {"work", "setups"})):
-        out.warn(message)
-    elif not historical and (message := job_duration_limit(q.question)):
-        out.warn(message)
-    elif message := labor_price_limit(q.question):
-        out.warn(message)
-    elif (not CURRENT_RECORD.search(q.question)
-          and (historical or simple.PRIOR_EVENT.search(q.question) or prior_source == "history")
-          and equipment_charge(q.question)):
-        out.warn("The 2025 records show whole-job costs by equipment tag. They do not separate equipment charges.")
-        out.follow = ["What was the 2025 actual cost by equipment?"]
-    elif (equipment_charge(q.question)
-          and (CURRENT_RECORD.search(q.question) or prior_source in {"work", "setups"}
-               or re.search(r"\b(?:jobs?|requests?|tickets?|submissions?|scaffolds?|scaffolding)\b", q.question, re.I))):
-        out.warn("The 2028 estimates cover work requests. The plan has no separate equipment charge.")
-    elif history.unclear_event(q.question, previous):
-        out.warn("Which event do you mean? Choose the 2025 job records or the 2028 work list.")
-        out.follow = ["What was the planned cost in 2025?", "What is the total estimated cost of all work requests?"]
-    elif not (historical or simple.PRIOR_EVENT.search(q.question)) and simple.actual_spend(q.question):
-        out.warn("The 2028 plan gives estimates only. It has no record of actual spending.")
-        out.follow = ["Compare the scope options", "What was the actual cost in 2025?"]
-    elif simple.historical_elapsed_time(q.question, following=historical):
-        out.warn("The 2025 records compare labor hours and cost. They cannot establish elapsed time, lateness or savings.")
-    elif not historical and simple.unnamed_hour_gap(q.question, delivery=prior_source == "supplier") and not (
-            prior_source == "trades"
-            and re.search(r"\b(?:those|them|these|their|they)\b", q.question, re.I)):
-        out.warn("Which gap do you mean? A delivery trial compares arrival with the step need date. "
-                 "A trade shortfall compares required hours with available capacity.")
-        out.follow = ["What are the total shortfall hours for trades over capacity?"]
-    elif trials.changes_finish(trials.normalized(q.question)):
-        out.warn("Give a later start for the activity. The trial keeps its duration fixed. "
-                 "A later finish alone does not tell me whether it started late or took longer.")
-    elif not bound_pack and (missing := simple.readiness_limit(without_groupings(q.question), q.shift)):
-        out.warn(missing)
-    elif simple.needs_progress(q.question):
-        out.warn("Remaining time needs actual progress. The schedule gives the planned duration only.")
-        out.follow = ["How long is the outage?"]
-    elif _field_status(q.question):
-        out.warn("The schedule describes planned work. It cannot confirm field progress or approval. "
-                 "Ask “Which shift reviews are pending?” for the issued review records.")
-    elif _averages_counts(q.question):
-        # Grouping and then averaging would take two aggregation steps.
-        out.warn("I can show job counts for each group. I can’t average those counts.")
-    elif re.search(r"\b(median|standard deviation|correlation|covariance)\b", q.question.lower()):
-        out.warn("I can verify counts, totals, averages and rankings. This statistic is unavailable.")
+    if refusal := pre_model_guard(
+        e=e, q=q, last=last, at=at, tags=tags, equipment=equipment, selected=selected,
+        ids=ids, areas=areas, missing_job=missing_job, incomplete=incomplete,
+        bound_pack=bound_pack, reference_limit=reference_limit, pack_limit=pack_limit,
+        historical=historical, previous=previous, prior_source=prior_source,
+    ):
+        out.warn(refusal.message)
+        if refusal.follow:
+            out.follow = list(refusal.follow)
     else:
-        try:
-            # A verified handover has its own two-shift evidence. The
-            # phrase "crew on nights" must not redirect it to a roster.
-            local = None if bound_pack or simple.handover_question(q.question) else propose_local(q, last, tag)
-            # A wrong size invalidates the whole question before either
-            # provider sees it. The reader uses the dated, filtered rows.
-            if local and any(r._expected_size is not None for r in local.reads):
-                _run(e, local, last, tag, shift)
-        except SizeMismatch:
-            local = None
-            out.warn("That number does not match the selected records. Check the list, year and filters.")
-        except AmbiguousSelection:
-            local = None
-            out.warn(LIST_LIMIT)
-        except (InvalidRead, ValidationError):
-            local = Plan(reads=[Read(source="unsupported")])
+        local = None
+        if not (bound_pack or simple.handover_question(q.question)):
+            local_res = propose_local_result(q, last, tag)
+            if local_res.refusal and local_res.refusal.code in {"size_mismatch", "ambiguous_selection"}:
+                out.warn(local_res.refusal.message)
+            elif local_res.plan is not None:
+                local = local_res.plan
+                # A wrong size invalidates the whole question before either
+                # provider sees it. The reader uses the dated, filtered rows.
+                if any(r._expected_size is not None for r in local.reads):
+                    try:
+                        _run(e, local, last, tag, shift)
+                    except SizeMismatch:
+                        local = None
+                        out.warn("That number does not match the selected records. Check the list, year and filters.")
+                    except (InvalidRead, ValidationError):
+                        local = Plan(reads=[Read(source="unsupported")])
+            elif local_res.refusal is not None or local_res.raised_invalid:
+                # Preserve exact pre-D25 behavior until PR 7 enables the model-first live route.
+                local = Plan(reads=[Read(source="unsupported")])
         hint, missing = simple.brief_topic(q, bound_pack)
         choice = hint
         direct = q.question in {"Can we free a crew?", "What can Finance count?", "What changes next shift?",
