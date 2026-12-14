@@ -275,13 +275,16 @@ _TOOL_EARLIER_RE = re.compile(
     r"\b(?:early|earlier|ahead|before|beforehand|prior|in\s+advance|sooner|faster|quicker|speed\s+up|"
     r"accelerat\w*|advance\w*|recover\w*|shorten\w*|shorter|short|forward|"
     r"cut\w*|reduc\w*|avoid\w*|prevent\w*|save\w*|saving|less|fewer|"
+    r"shrink\w*|shrank|shrunk|decreas\w*|drop\w*|trim\w*|lower\w*|recoup\w*|"
+    r"make\s+up|made\s+up|regain\w*|reclaim\w*|win\s+back|claw\s+back|compress\w*|crash\w*|"
     r"(?:pull|bring|brought|move|push)\w*\s+(?:[a-z0-9-]+\s+){0,2}?(?:forward|up|in)|"
     r"instead\s+of|rather\s+than)\b",
     re.I,
 )
 _TOOL_QUALIFIER_RE = re.compile(
     r"\b(?:not|never|no|except|unless|at\s+least|at\s+most|up\s+to|"
-    r"more\s+than|less\s+than|fewer\s+than|over|under|within|nearly|almost|"
+    r"more\s+than|less\s+than|fewer\s+than|within|nearly|almost|"
+    r"(?:over|under)\s+(?:\$|\d)|"
     r"about|around|roughly|approximately|plus|minus|or|either|between|"
     r"maybe|perhaps|percent|half|quarter|"
     r"dont|doesnt|didnt|isnt|arent|wasnt|werent|wont|cant|hasnt|havent|wouldnt|shouldnt)\b|"
@@ -289,11 +292,21 @@ _TOOL_QUALIFIER_RE = re.compile(
     re.I,
 )
 _LOOKUP_NEG_OR_REL_RE = re.compile(
-    r"\b(?:not|never|no|except|excluding|without|after|before|until|since|prior\s+to|"
+    r"\b(?:not|never|no|except|excluding|without|after\w*|before|until|till|til|since|prior\s+to|"
     r"beyond|past|later|earlier|thereafter|subsequent|remaining|rest\s+of|and\s+up|to\s+the\s+end|"
-    r"onwards?|other\s+than|outside|"
+    r"forward|next|following|end|onwards?|other\s+than|outside|"
+    r"through(?!\s*#?\s*\d)|"
     r"dont|doesnt|didnt|isnt|arent|wasnt|werent|wont|cant|hasnt|havent)\b|"
+    r"\bshift\s*#?\s*\d+\s+on(?:\s*[?.!]*$)|"
     r"\b[a-z]+n['\u2019\u02bc]t\b|[+<>≥≤]",
+    re.I,
+)
+_SPELLED_SHIFT_WORD_RE = re.compile(
+    r"\b(?:thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|"
+    r"twenty|thirty|forty|fifty|"
+    r"first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|"
+    r"eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|"
+    r"eighteenth|nineteenth|twentieth|thirtieth|fortieth|fiftieth)\b",
     re.I,
 )
 _TOTAL_PEOPLE_RE = re.compile(
@@ -382,6 +395,9 @@ def _verify_tool_grounding(tool_name: str, args: BaseModel, question: str, evide
             raise InvalidRead(
                 "Roster and timing lookups require positive shift or window filters without negations or before/after bounds."
             )
+    if isinstance(args, (RosterArgs, TimingArgs, HuddleArgs)):
+        if _SPELLED_SHIFT_WORD_RE.search(cleaned_q):
+            raise InvalidRead("Use numeric shift digits rather than spelled-out numbers or ordinals.")
     if isinstance(args, (DelayArgs, SupplierArgs)):
         if _TOOL_EARLIER_RE.search(cleaned_q) or not _TOOL_LATER_RE.search(cleaned_q):
             raise InvalidRead("Delay and supplier trials model later starts or arrivals only, not earlier recovery.")
@@ -583,9 +599,10 @@ def validate_tool_call(
         finish_premise = (
             bool(trials.changes_finish(norm_q))
             or bool(re.search(
-                r"\b(?:finish\w*|complet\w*|end(?:s|ed|ing)?|hand\s*back|hand\s*over|"
+                r"\b(?:finish\w*|complet\w*|end(?:s|ed|ing)?|hand(?:ed|ing)?[\s-]*(?:back|over|off)|turnover|"
                 r"return\s+to\s+service|restart\w*|startup|start\s*up|"
-                r"overrun\w*|extend\w*|longer|runs?\s+long|duration|takes?|taking|lasts?|lasting|"
+                r"overrun\w*|extend\w*|longer|(?:runs?|ran|running|goes|going|went)\s+long|"
+                r"duration|takes?|taking|lasts?|lasting|"
                 r"extra|more|additional|needs?|(?:outage|turnaround|shutdown)\s+(?:runs?|takes?))\b",
                 norm_q,
                 re.I,
