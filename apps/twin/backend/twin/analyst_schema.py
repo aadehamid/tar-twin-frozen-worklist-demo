@@ -795,12 +795,18 @@ _TEXT_NEG_COORD = re.compile(
 
 def token_polarity(pattern: str, text: str) -> tuple[bool, bool]:
     """Return (has_positive_match, has_negated_match) for regex `pattern` in `text`."""
-    q_low = text.lower()
+    q_low = re.sub(r"\s+", " ", text.lower())
     has_pos = False
     has_neg = False
     for m in re.finditer(pattern, q_low, re.I):
-        short_pre = re.split(r"[.?!;,]|\bbut\b", q_low[max(0, m.start() - 36):m.start()])[-1]
-        wide_pre = re.split(r"[.?!;]|\bbut\b", q_low[max(0, m.start() - 64):m.start()])[-1]
+        short_pre = re.split(
+            r"[.?!;,]|\bbut\b|(?<!not )(?<!never )\bwith\b",
+            q_low[max(0, m.start() - 36):m.start()],
+        )[-1]
+        wide_pre = re.split(
+            r"[.?!;]|\bbut\b|(?<!not )(?<!never )\bwith\b",
+            q_low[max(0, m.start() - 64):m.start()],
+        )[-1]
         if _TEXT_NEG_DIRECT.search(short_pre) or _TEXT_NEG_COORD.search(wide_pre):
             has_neg = True
         else:
@@ -1207,10 +1213,10 @@ def _validate_grounded_numbers(
             if not dir_matched:
                 raise InvalidRead(f"Bottom/lowest rank limit {n} requires effective ascending order")
             matching_ranked = dir_matched
-        elif rank_word in {"top", "highest"}:
+        elif rank_word in {"top", "highest", "first"}:
             dir_matched = [(i, tr) for i, tr in matching_ranked if _eff_order(tr) == "desc"]
             if not dir_matched:
-                raise InvalidRead(f"Top/highest rank limit {n} requires effective descending order")
+                raise InvalidRead(f"Top/highest/first rank limit {n} requires effective descending order")
             matching_ranked = dir_matched
         clause_after = re.split(r"[,;.?]|\b(?:and|or|but|where|that|which)\b", cleaned[m.end():], maxsplit=1, flags=re.I)[0]
         m_by = re.search(r"\bby\s+([a-z][a-z0-9_ -]{0,32})", clause_after, re.I)
@@ -1562,12 +1568,18 @@ def _validate_grounded_numbers(
         r"\b(?:headroom|spare\s+capacity|available\s+capacity)\b",
         question,
     )
-    _ZERO_EQ_PAT = (
-        r"(?<!non-)(?<!non )(?<!above )(?<!over )(?<!greater than )"
-        r"(?<!below )(?<!under )(?<!less than )\bzero\b"
+    _COMP_ZERO_MASK = re.compile(
+        r"\b(?:non[- ]?zero|(?:above|over|more\s+than|greater\s+than|higher\s+than|exceed(?:s|ed|ing)?|"
+        r"below|under|less\s+than|fewer\s+than|lower\s+than|at\s+least|at\s+most|at\s+or\s+above|at\s+or\s+below)\s+zero)\b",
+        re.I,
     )
-    _POS_ZERO_PAT = r"\b(?:non[- ]?zero|above\s+zero|over\s+zero|greater\s+than\s+zero|positive)\b"
-    _NEG_ZERO_PAT = r"\b(?:negative|below\s+zero|under\s+zero|less\s+than\s+zero)\b"
+    _ZERO_EQ_PAT = r"\bzero\b"
+    _POS_ZERO_PAT = (
+        r"\b(?:non[- ]?zero|(?:above|over|more\s+than|greater\s+than|higher\s+than|exceed(?:s|ed|ing)?)\s+zero|positive)\b"
+    )
+    _NEG_ZERO_PAT = r"\b(?:negative|(?:below|under|less\s+than|fewer\s+than|lower\s+than)\s+zero)\b"
+    _GTE_ZERO_PAT = r"\b(?:at\s+least|at\s+or\s+above)\s+zero\b"
+    _LTE_ZERO_PAT = r"\b(?:at\s+most|at\s+or\s+below)\s+zero\b"
     _NON_ZERO_PAT = r"\bnon[- ]?zero\b"
     _q_clauses = [
         re.sub(r"\s+", " ", c).strip()
@@ -1595,11 +1607,12 @@ def _validate_grounded_numbers(
             for h in hints
         )
 
-    def _field_sign_match(fld: str, pat: str, *, want_neg: bool = False) -> bool:
+    def _field_sign_match(fld: str, pat: str, *, want_neg: bool = False, mask_comp_zero: bool = False) -> bool:
         for cl in _q_clauses:
             if not _clause_mentions_field(cl, fld):
                 continue
-            pos, neg = token_polarity(pat, cl)
+            target_cl = _COMP_ZERO_MASK.sub(" ", cl) if mask_comp_zero else cl
+            pos, neg = token_polarity(pat, target_cl)
             if want_neg:
                 if neg and not pos:
                     return True
@@ -1634,7 +1647,7 @@ def _validate_grounded_numbers(
         if abs(fval) >= 1e-6:
             return False
         if fld not in _ZERO_COMPARABLE_FIELDS:
-            return op == "=" and _field_sign_match(fld, _ZERO_EQ_PAT)
+            return op == "=" and _field_sign_match(fld, _ZERO_EQ_PAT, mask_comp_zero=True)
         # Contradiction guards: never flip explicit negations on zero-threshold predicates.
         if fld == "gap" and op == ">" and oc_gap_neg and not oc_gap_pos:
             return False
@@ -1656,11 +1669,15 @@ def _validate_grounded_numbers(
             return False
         if fld == "float_hours" and op == ">" and pos_float_neg and not pos_float_pos:
             return False
-        # Field-scoped sign phrases (exclusive bare zero vs above-zero vs below-zero, polarity checked).
-        fld_zero_eq = _field_sign_match(fld, _ZERO_EQ_PAT)
-        fld_zero_neq = _field_sign_match(fld, _ZERO_EQ_PAT, want_neg=True) or _field_sign_match(fld, _NON_ZERO_PAT)
+        # Field-scoped sign phrases (exclusive bare zero vs comparator-with-zero, polarity checked).
+        fld_zero_eq = _field_sign_match(fld, _ZERO_EQ_PAT, mask_comp_zero=True)
+        fld_zero_neq = _field_sign_match(fld, _ZERO_EQ_PAT, want_neg=True, mask_comp_zero=True) or _field_sign_match(
+            fld, _NON_ZERO_PAT
+        )
         fld_pos_zero = _field_sign_match(fld, _POS_ZERO_PAT)
         fld_neg_zero = _field_sign_match(fld, _NEG_ZERO_PAT)
+        fld_gte_zero = _field_sign_match(fld, _GTE_ZERO_PAT)
+        fld_lte_zero = _field_sign_match(fld, _LTE_ZERO_PAT)
         # Require a matching domain cue or field-scoped sign phrase for the field, operator, and source.
         if fld == "gap":
             if op == ">":
@@ -1740,6 +1757,10 @@ def _validate_grounded_numbers(
             return fld_pos_zero
         if op == "<":
             return fld_neg_zero
+        if op == ">=":
+            return fld_gte_zero
+        if op == "<=":
+            return fld_lte_zero
         return False
 
     for idx, (fld, op, fval) in enumerate(plan_filter_nums):
@@ -2090,6 +2111,20 @@ def _validate_read_semantics(
     ):
         if not any(f.field == "risk" and str(f.value).strip().lower() == "high" for f in tr.where):
             raise InvalidRead("Named 'high risk' filter was dropped from work plan")
+
+    if tr.source == "activities" and not has_disjunction and tr.by != "critical":
+        pf_pos, pf_neg = token_polarity(
+            r"\b(?:positive\s+float|spare\s+float|with\s+float(?!\s+(?:over|under|above|below|more|less|at\s+least|at\s+most|up\s+to|exceed\w*|of|\d)))\b",
+            question,
+        )
+        if pf_pos and not pf_neg:
+            has_pf = any(
+                (f.field == "float_hours" and f.op == ">" and str(f.value).strip() in {"0", "0.0"})
+                or (f.field == "critical" and str(f.value).strip().lower() in {"no", "false", "0"})
+                for f in tr.where
+            )
+            if not has_pf:
+                raise InvalidRead("Named positive-float filter was dropped from activities plan")
 
     if tr.source == "orders" and not has_disjunction:
         for pat, fld, want in (

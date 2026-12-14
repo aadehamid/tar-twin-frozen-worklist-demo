@@ -1454,11 +1454,13 @@ def test_rank_limit_requires_explicit_rank_and_matching_by_measure(evidence) -> 
         tag=None,
     )
 
-    # Zero/sign polarity and field scoping: bare zero != above-zero; negated headroom/slip/positive rejected;
+    # Zero/sign polarity and field scoping: bare zero != above/more-than/at-least zero; negated headroom/slip/positive rejected;
     # and a second ranked read at the same limit with opposite direction MUST be refused.
     for q_z, src_z, flt_z in (
         ("How many jobs have zero hours?", "work", Filter(field="hours", op="!=", value=0)),
         ("How many jobs have hours above zero?", "work", Filter(field="hours", op="=", value=0)),
+        ("How many jobs have hours more than zero?", "work", Filter(field="hours", op="=", value=0)),
+        ("How many jobs have hours at least zero?", "work", Filter(field="hours", op="=", value=0)),
         ("How many jobs have hours that are not positive?", "work", Filter(field="hours", op=">", value=0)),
         ("Which trades have no headroom but positive gap?", "trades", Filter(field="headroom", op=">", value=0)),
         ("Which activities have not slipped with positive float?", "activities", Filter(field="slip", op=">", value=0)),
@@ -1472,7 +1474,39 @@ def test_rank_limit_requires_explicit_rank_and_matching_by_measure(evidence) -> 
                 tag=None,
             )
 
-    # Second ranked read with opposite direction at the same limit is rejected
+    # Positive comparator-with-zero phrases ("more than zero", "at least zero") and "not slipped with positive float" pass
+    validate_typed_plan(
+        TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="hours", op=">", value=0)])]),
+        "How many jobs have hours more than zero?",
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
+    validate_typed_plan(
+        TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="hours", op=">=", value=0)])]),
+        "How many jobs have hours at least zero?",
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
+    validate_typed_plan(
+        TypedTablePlan(reads=[TypedRead(source="activities", op="list", where=[Filter(field="float_hours", op=">", value=0)])]),
+        "Which activities have not slipped with positive float?",
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
+    # Dropping the unnegated positive-float filter on activities is refused
+    with pytest.raises(InvalidRead, match="positive-float"):
+        validate_typed_plan(
+            TypedTablePlan(reads=[TypedRead(source="activities", op="list")]),
+            "Which activities have not slipped with positive float?",
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+
+    # Second ranked read with opposite direction at the same limit is rejected (including "first 3")
     mixed_dir = TypedTablePlan(
         reads=[
             TypedRead(source="work", op="list", limit=3, selection_mode="bottom", measure="hours"),
@@ -1481,6 +1515,8 @@ def test_rank_limit_requires_explicit_rank_and_matching_by_measure(evidence) -> 
     )
     with pytest.raises(InvalidRead, match="does not match any rank phrase"):
         validate_typed_plan(mixed_dir, q_bottom, evidence=evidence, last=Context(), tag=None)
+    with pytest.raises(InvalidRead, match="does not match any rank phrase"):
+        validate_typed_plan(mixed_dir, "Show the first 3 jobs by hours", evidence=evidence, last=Context(), tag=None)
 
 
 def test_filter_coercion_link_normalization_and_duplicate_read_rejection(evidence) -> None:
