@@ -491,12 +491,14 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
             evidence=_ev(app_bundle, "What if we lose multiple scaffolder crews on the day rotation?"),
             last=Context(),
         )
-    # Indefinite article quantities ("an hour", "a day", "a day shift", "a night shift") MUST NOT be silently dropped
+    # Indefinite article quantities ("an hour", "a day", "a day/night shift", "another hour", "a further/whole/single ...")
     for indef_q in (
         "What if ACT-5A-100 starts 2 shifts and an hour late?",
         "What if ACT-5A-100 starts 2 shifts and a day late?",
         "What if ACT-5A-100 starts 2 shifts and a day shift late?",
         "What if ACT-5A-100 starts 2 shifts and a night shift late?",
+        "What if ACT-5A-100 starts 2 shifts and another hour late?",
+        "What if ACT-5A-100 starts 2 shifts and a single shift late?",
     ):
         with pytest.raises(InvalidRead, match="was dropped from delay"):
             validate_tool_call(
@@ -504,6 +506,19 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
                 {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"},
                 question=indef_q,
                 evidence=_ev(app_bundle, indef_q),
+                last=Context(),
+            )
+    for indef_sup_q in (
+        "What if PO-REF-A-2027-0122 arrives 2 weeks and an additional day late?",
+        "What if PO-REF-A-2027-0122 arrives 2 weeks and a further day late?",
+        "What if PO-REF-A-2027-0122 arrives 2 weeks and a whole day late?",
+    ):
+        with pytest.raises(InvalidRead, match="was dropped from supplier"):
+            validate_tool_call(
+                "supplier",
+                {"order_id": "PO-REF-A-2027-0122", "amount": 2, "unit": "week"},
+                question=indef_sup_q,
+                evidence=_ev(app_bundle, indef_sup_q),
                 last=Context(),
             )
     # Positive single-shift indefinite article ("a day shift late") validates cleanly as 1 shift
@@ -679,6 +694,25 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
     h_out = Result()
     execute_typed_tool(ev_hud, h_out, h_call, last=Context())
     assert h_out.tables and h_out.assumptions.get("shift") == 25
+    # Rotation phrase ("a night shift") on roster and rotation-only staffing MUST NOT be misread as a 1-shift quantity
+    q_ros_rot = "Which crews are on shift 26, and is it a night shift?"
+    ev_ros_rot = _ev(app_bundle, q_ros_rot)
+    rr_call = validate_tool_call("roster", {"shift": 26}, question=q_ros_rot, evidence=ev_ros_rot, last=Context())
+    rr_out = Result()
+    execute_typed_tool(ev_ros_rot, rr_out, rr_call, last=Context())
+    assert rr_out.tables and "96" in " ".join(f["text"] for f in rr_out.brief.facts)
+    q_st_rot = "What if we lose 2 scaffolder crews on a night shift?"
+    ev_st_rot = _ev(app_bundle, q_st_rot)
+    sr_call = validate_tool_call(
+        "staffing",
+        {"trade": "scaffolder", "direction": "lose", "crews": 2, "rotation": "night"},
+        question=q_st_rot,
+        evidence=ev_st_rot,
+        last=Context(),
+    )
+    sr_out = Result()
+    execute_typed_tool(ev_st_rot, sr_out, sr_call, last=Context())
+    assert sr_out.brief.facts or sr_out.brief.limit
     # Supplier reverse grounding refuses ungrounded PO when question names neither PO nor tag
     q_ungrounded_po = "What if the catalyst order arrives 2 weeks late?"
     with pytest.raises(InvalidRead, match="not named or grounded|not uniquely identified"):

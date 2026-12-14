@@ -354,9 +354,14 @@ _TOOL_QUANT_RE = re.compile(
     r"(?:(?!(?:hundred|thousand|million|billion|dozen)\b)[a-z_]+[\s-]+){0,2}?"
     r"(?P<qunit>hours?|hrs?|h\b|shifts?|days?|weeks?|people|persons?|workers?|members?|crews?|usd|dollars?)\b"
     r"(?![\s-]+(?:hours?|hrs?|shifts?|days?|weeks?|people|persons?|workers?|members?|crews?)\b)|"
-    r"(?P<qn_tight>\d[\d,]*(?:\.\d+)?)(?P<qunit_tight>h)\b|"
-    r"\b(?:a|an)\s+(?:(?:full|extra)\s+)?(?:(?:day|night)[\s-]+)?(?P<aunit>hour|shift|day|week)\b"
-    r"(?![\s-]+(?:hours?|hrs?|shifts?|days?|weeks?)\b))",
+    r"(?P<qn_tight>\d[\d,]*(?:\.\d+)?)(?P<qunit_tight>h)\b)",
+    re.I,
+)
+_INDEF_UNIT_RE = re.compile(
+    r"\b(?:a|an|another)\s+"
+    r"(?:(?!(?:hundred|thousand|million|billion|dozen|couple|few|several)\b)[a-z_]+[\s-]+){0,2}?"
+    r"(?P<aunit>hour|shift|day|week)\b"
+    r"(?![\s-]+(?:hours?|hrs?|shifts?|days?|weeks?)\b)",
     re.I,
 )
 
@@ -380,11 +385,13 @@ def _norm_tool_unit(raw: str) -> str:
     return u
 
 
-def _extract_tool_quantities(norm_q: str) -> list[tuple[float, str]]:
+def _extract_tool_quantities(norm_q: str, *, include_indefinite: bool = False) -> list[tuple[float, str]]:
     cleaned = _TOOL_ID_STRIP.sub(" ", norm_q)
     out: list[tuple[float, str]] = []
     mult_map = {"k": 1_000.0, "thousand": 1_000.0, "m": 1_000_000.0, "million": 1_000_000.0}
+    matched_spans: list[tuple[int, int]] = []
     for m in _TOOL_QUANT_RE.finditer(cleaned):
+        matched_spans.append((m.start(), m.end()))
         if m.group("curr"):
             n = float(m.group("cn").replace(",", "")) * mult_map.get((m.group("cmult") or "").lower(), 1.0)
             out.append((n, "$"))
@@ -401,7 +408,10 @@ def _extract_tool_quantities(norm_q: str) -> list[tuple[float, str]]:
             out.append((float(m.group("qn").replace(",", "")), _norm_tool_unit(m.group("qunit"))))
         elif m.group("qn_tight"):
             out.append((float(m.group("qn_tight").replace(",", "")), "hour"))
-        elif m.group("aunit"):
+    if include_indefinite:
+        for m in _INDEF_UNIT_RE.finditer(cleaned):
+            if any(s <= m.start() < e for s, e in matched_spans):
+                continue
             out.append((1.0, _norm_tool_unit(m.group("aunit"))))
     return out
 
@@ -599,7 +609,10 @@ def _verify_tool_grounding(tool_name: str, args: BaseModel, question: str, evide
     elif isinstance(args, HuddleArgs):
         arg_quants.append((float(args.shift), "shift_index"))
 
-    q_quants = _extract_tool_quantities(norm_q)
+    include_indef = isinstance(args, (DelayArgs, SupplierArgs)) or (
+        isinstance(args, StaffingArgs) and args.shifts is not None
+    )
+    q_quants = _extract_tool_quantities(norm_q, include_indefinite=include_indef)
     # Match one-to-one between question quantities and argument quantities (for parameterized tools),
     # and fail closed if any bare digit remains outside IDs and matched quantities (e.g. "shift 26 and 27").
     if isinstance(args, (DelayArgs, StaffingArgs, SupplierArgs, RepriceArgs, OmissionsArgs, RosterArgs, TimingArgs, HuddleArgs)):
