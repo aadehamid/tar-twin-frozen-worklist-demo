@@ -226,6 +226,26 @@ def _live_read(e, last, local, choice, cfg, tag, shift):
     return plan, result, "cached" if cached else "live"
 
 
+def _serialize_plan(plan: Plan | None) -> dict | None:
+    if not plan:
+        return None
+    route = "tool" if len(plan.reads) == 1 and plan.reads[0].source in TOOLS else "table"
+    return {
+        "route": route,
+        "reads": [
+            {
+                "source": r.source,
+                "op": r.op,
+                "measure": r.measure,
+                "by": r.by,
+                "where": list(r.where),
+                "link": r.link,
+            }
+            for r in plan.reads
+        ],
+    }
+
+
 def _scope(e, member):
     q = e.q
     versions = [(r["request_id"], r["version"], r["match_status"], r["resolved_tag"], r["status"])
@@ -426,7 +446,8 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         if plan.subject._explicit_rank or (plan.subject.op == "list" and len(table["records"]) == len(table["rows"])):
             shown = len(table["rows"])
     context = Context(plan, out.focus, out.assumptions, topic, declined_trial=declined, shift=point, shown=shown)
+    emitted_plan = _serialize_plan(plan) if (plan and (out.brief.facts or out.tables)) else None
     return {"topic": topic, "turn": threads.save(scope, context), "as_of_utc": at,
             "live_access": live_access, "decision": decision, "explanation": explanation,
             "limit": out.brief.limit, "facts": out.brief.facts, "visible": out.brief.present(),
-            "tables": out.tables, "follow_ups": out.follow}
+            "tables": out.tables, "follow_ups": out.follow, "validated_plan": emitted_plan}

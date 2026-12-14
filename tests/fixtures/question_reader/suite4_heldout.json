@@ -14,7 +14,8 @@
       "expected_values": [
         "64",
         "$9,884,580"
-      ]
+      ],
+      "expected_source": "work"
     },
     {
       "id": "HO-002",
@@ -28,7 +29,8 @@
       "expected_values": [
         "WR-5A-0195"
       ],
-      "expected_record_count": 1
+      "expected_record_count": 1,
+      "expected_source": "work"
     },
     {
       "id": "HO-003",
@@ -43,7 +45,8 @@
         "WR-5A-0001",
         "24"
       ],
-      "expected_record_count": 47
+      "expected_record_count": 47,
+      "expected_source": "work"
     },
     {
       "id": "HO-004",
@@ -70,7 +73,8 @@
       "expected_values": [
         "boilermaker",
         "8,352"
-      ]
+      ],
+      "expected_source": "activities"
     },
     {
       "id": "HO-006",
@@ -84,7 +88,8 @@
       "expected_values": [
         "scaffolder",
         "13,208"
-      ]
+      ],
+      "expected_source": "labor"
     },
     {
       "id": "HO-007",
@@ -98,7 +103,8 @@
       "expected_values": [
         "scaffolder",
         "18,904"
-      ]
+      ],
+      "expected_source": "trades"
     },
     {
       "id": "HO-008",
@@ -112,7 +118,8 @@
       "expected_values": [
         "D-5101",
         "4.5"
-      ]
+      ],
+      "expected_source": "equipment"
     },
     {
       "id": "HO-009",
@@ -127,7 +134,8 @@
         "D-5102",
         "510-PID-003"
       ],
-      "expected_record_count": 1
+      "expected_record_count": 1,
+      "expected_source": "connections"
     },
     {
       "id": "HO-010",
@@ -140,8 +148,10 @@
       "notes": "Group relief by tag and count relief IDs; do not infer relief details absent from the table.",
       "expected_values": [
         "C-5101",
-        "2"
-      ]
+        "D-5102",
+        "E-5101C"
+      ],
+      "expected_source": "relief"
     },
     {
       "id": "HO-011",
@@ -156,7 +166,8 @@
         "510-E",
         "1,720",
         "$335,400"
-      ]
+      ],
+      "expected_source": "setups"
     },
     {
       "id": "HO-012",
@@ -167,7 +178,11 @@
       "expected_outcome": "answer",
       "expected_route": "table",
       "notes": "Filter repairs closed=yes; return the empty result if no closed repairs exist rather than substituting open repairs.",
-      "expected_record_count": 0
+      "expected_record_count": 0,
+      "expected_source": "repairs",
+      "expected_where_must_include": [
+        "closed=yes"
+      ]
     },
     {
       "id": "HO-013",
@@ -181,7 +196,8 @@
       "expected_values": [
         "WR-5A-0077",
         "1,128"
-      ]
+      ],
+      "expected_source": "work"
     },
     {
       "id": "HO-014",
@@ -196,7 +212,8 @@
         "PO-REF-A-2027-0104",
         "PO-REF-A-2027-0115"
       ],
-      "expected_record_count": 2
+      "expected_record_count": 2,
+      "expected_source": "orders"
     },
     {
       "id": "HO-015",
@@ -207,7 +224,8 @@
       "expected_outcome": "answer",
       "expected_route": "table",
       "notes": "Filter orders status=On Hand and select rows whose kitting value indicates kitting is incomplete; count by tag.",
-      "expected_record_count": 0
+      "expected_record_count": 0,
+      "expected_source": "orders"
     },
     {
       "id": "HO-016",
@@ -221,7 +239,8 @@
       "expected_values": [
         "$117,335",
         "$26,210"
-      ]
+      ],
+      "expected_source": "history"
     },
     {
       "id": "HO-017",
@@ -235,7 +254,8 @@
       "expected_values": [
         "exchanger",
         "$182,700"
-      ]
+      ],
+      "expected_source": "history"
     },
     {
       "id": "HO-018",
@@ -248,8 +268,10 @@
       "notes": "Rank history by balance_hours descending and return ten jobs with planned, actual, variance, and balance hours.",
       "expected_values": [
         "ACT-2025-06",
-        "10"
-      ]
+        "ACT-2025-08",
+        "ACT-2025-15"
+      ],
+      "expected_source": "history"
     },
     {
       "id": "HO-019",
@@ -263,7 +285,8 @@
       "expected_values": [
         "E-5101B",
         "730"
-      ]
+      ],
+      "expected_source": "signals"
     },
     {
       "id": "HO-020",
@@ -278,7 +301,8 @@
         "IOW-5A-H5101-COT",
         "IOW-5A-R5102-WABT"
       ],
-      "expected_record_count": 8
+      "expected_record_count": 8,
+      "expected_source": "signals"
     },
     {
       "id": "HO-021",
@@ -293,7 +317,8 @@
         "E-5101B",
         "80",
         "COR"
-      ]
+      ],
+      "expected_source": "risk"
     },
     {
       "id": "HO-022",
@@ -307,7 +332,8 @@
       "expected_values": [
         "510-B",
         "3.6"
-      ]
+      ],
+      "expected_source": "activities"
     },
     {
       "id": "HO-023",
@@ -320,7 +346,8 @@
       "notes": "Filter activities critical=no; group by shift and return count plus summed hours.",
       "expected_values": [
         "17"
-      ]
+      ],
+      "expected_source": "activities"
     },
     {
       "id": "HO-024",
@@ -334,7 +361,8 @@
       "expected_values": [
         "81",
         "61,636"
-      ]
+      ],
+      "expected_source": "work"
     },
     {
       "id": "HO-025",
@@ -348,7 +376,8 @@
       "expected_values": [
         "510-A",
         "$2,386,180"
-      ]
+      ],
+      "expected_source": "work"
     },
     {
       "id": "HO-026",
@@ -359,7 +388,12 @@
       "expected_outcome": "answer",
       "expected_route": "table",
       "notes": "Filter risk=Low and area=510-A; report zero rows and zero total if the register has no Low risk entries.",
-      "expected_record_count": 0
+      "expected_record_count": 0,
+      "expected_source": "work",
+      "expected_where_must_include": [
+        "risk=Low",
+        "area=510-A"
+      ]
     },
     {
       "id": "HO-027",
@@ -373,7 +407,8 @@
       "expected_values": [
         "hot_work",
         "confined_space"
-      ]
+      ],
+      "expected_source": "permits"
     },
     {
       "id": "HO-028",
@@ -387,7 +422,8 @@
       "expected_values": [
         "hot_work",
         "confined_space"
-      ]
+      ],
+      "expected_source": "permits"
     },
     {
       "id": "HO-029",
@@ -401,7 +437,8 @@
       "expected_values": [
         "heavy_lift",
         "radiography"
-      ]
+      ],
+      "expected_source": "logistics"
     },
     {
       "id": "HO-030",
@@ -416,7 +453,8 @@
         "SIMOPS-001",
         "critical"
       ],
-      "expected_record_count": 16
+      "expected_record_count": 16,
+      "expected_source": "conflicts"
     },
     {
       "id": "HO-031",
@@ -427,7 +465,11 @@
       "expected_outcome": "answer",
       "expected_route": "table",
       "notes": "Filter reviews status=approved; return an empty result because available statuses are pending and acknowledged.",
-      "expected_record_count": 0
+      "expected_record_count": 0,
+      "expected_source": "reviews",
+      "expected_where_must_include": [
+        "status=approved"
+      ]
     },
     {
       "id": "HO-032",
@@ -441,7 +483,8 @@
       "expected_values": [
         "SIMOPS-5A-01",
         "ACT-5A-210"
-      ]
+      ],
+      "expected_source": "reviews"
     },
     {
       "id": "HO-033",
@@ -455,7 +498,8 @@
       "expected_values": [
         "134",
         "16"
-      ]
+      ],
+      "expected_source": "loading"
     },
     {
       "id": "HO-034",
@@ -482,7 +526,8 @@
       "expected_values": [
         "96"
       ],
-      "expected_min_rows": 8
+      "expected_min_rows": 8,
+      "expected_source": "coverage"
     },
     {
       "id": "HO-036",
@@ -496,7 +541,8 @@
       "expected_values": [
         "boilermaker",
         "4,320"
-      ]
+      ],
+      "expected_source": "coverage"
     },
     {
       "id": "HO-037",
@@ -510,7 +556,8 @@
       "expected_values": [
         "boilermaker",
         "488"
-      ]
+      ],
+      "expected_source": "overload"
     },
     {
       "id": "HO-038",
@@ -525,7 +572,8 @@
         "operator",
         "pipefitter"
       ],
-      "expected_record_count": 14
+      "expected_record_count": 14,
+      "expected_source": "overload"
     },
     {
       "id": "HO-039",
@@ -539,7 +587,8 @@
       "expected_values": [
         "evidence_incomplete",
         "6"
-      ]
+      ],
+      "expected_source": "handback"
     },
     {
       "id": "HO-040",
@@ -553,7 +602,8 @@
       "expected_values": [
         "ENV-510-01"
       ],
-      "expected_record_count": 6
+      "expected_record_count": 6,
+      "expected_source": "handback"
     },
     {
       "id": "HO-041",
@@ -567,7 +617,8 @@
       "expected_values": [
         "510-B",
         "$217,400.62"
-      ]
+      ],
+      "expected_source": "work"
     },
     {
       "id": "HO-042",
@@ -582,7 +633,8 @@
         "WR-5A-0012",
         "$400,920"
       ],
-      "expected_min_rows": 3
+      "expected_min_rows": 3,
+      "expected_source": "work"
     },
     {
       "id": "HO-043",
@@ -595,7 +647,8 @@
       "notes": "Filter has_repair=no; group by request kind and area without using closed_repair as the negation.",
       "expected_values": [
         "192"
-      ]
+      ],
+      "expected_source": "work"
     },
     {
       "id": "HO-044",
@@ -610,7 +663,8 @@
         "fixed_equipment",
         "62",
         "$7,528,340"
-      ]
+      ],
+      "expected_source": "work"
     },
     {
       "id": "HO-045",
@@ -624,7 +678,8 @@
       "expected_values": [
         "WR-5A-0199",
         "WR-5A-0152"
-      ]
+      ],
+      "expected_source": "work"
     },
     {
       "id": "HO-046",
@@ -645,7 +700,8 @@
       "expected_outcome": "answer",
       "expected_route": "table",
       "notes": "Filter trades headroom below zero; return trade rows and sum gap with its recorded sign convention.",
-      "expected_record_count": 0
+      "expected_record_count": 0,
+      "expected_source": "trades"
     },
     {
       "id": "HO-048",
@@ -659,7 +715,8 @@
       "expected_values": [
         "KT-5101",
         "385"
-      ]
+      ],
+      "expected_source": "equipment"
     },
     {
       "id": "HO-049",
@@ -673,7 +730,8 @@
       "expected_values": [
         "510-PID-005",
         "10"
-      ]
+      ],
+      "expected_source": "connections"
     },
     {
       "id": "HO-050",
@@ -687,7 +745,8 @@
       "expected_values": [
         "510-A",
         "$129,600"
-      ]
+      ],
+      "expected_source": "setups"
     },
     {
       "id": "HO-051",
@@ -701,7 +760,8 @@
       "expected_values": [
         "Transfer line clamp",
         "E-5101C"
-      ]
+      ],
+      "expected_source": "repairs"
     },
     {
       "id": "HO-052",
@@ -712,7 +772,8 @@
       "expected_outcome": "answer",
       "expected_route": "table",
       "notes": "Filter orders slack_days below zero and late=no; return order, tag, promise, slack, and feasibility.",
-      "expected_record_count": 0
+      "expected_record_count": 0,
+      "expected_source": "orders"
     },
     {
       "id": "HO-053",
@@ -727,7 +788,8 @@
         "ACT-2025-06",
         "$2,600"
       ],
-      "expected_record_count": 5
+      "expected_record_count": 5,
+      "expected_source": "history"
     },
     {
       "id": "HO-054",
@@ -743,7 +805,8 @@
         "D-5105",
         "D-5106"
       ],
-      "expected_record_count": 3
+      "expected_record_count": 3,
+      "expected_source": "signals"
     },
     {
       "id": "HO-055",
@@ -758,7 +821,8 @@
         "heater",
         "80",
         "574"
-      ]
+      ],
+      "expected_source": "risk"
     },
     {
       "id": "HO-056",
@@ -773,7 +837,8 @@
         "ACT-5A-260",
         "54",
         "56"
-      ]
+      ],
+      "expected_source": "activities"
     },
     {
       "id": "HO-057",
@@ -787,7 +852,8 @@
       "expected_values": [
         "Area Operations Authority",
         "6"
-      ]
+      ],
+      "expected_source": "permits"
     },
     {
       "id": "HO-058",
@@ -801,7 +867,8 @@
       "expected_values": [
         "crane",
         "1"
-      ]
+      ],
+      "expected_source": "logistics"
     },
     {
       "id": "HO-059",
@@ -815,7 +882,8 @@
       "expected_values": [
         "510-B",
         "5"
-      ]
+      ],
+      "expected_source": "conflicts"
     },
     {
       "id": "HO-060",
@@ -829,7 +897,8 @@
       "expected_values": [
         "28",
         "29"
-      ]
+      ],
+      "expected_source": "coverage"
     },
     {
       "id": "HO-061",

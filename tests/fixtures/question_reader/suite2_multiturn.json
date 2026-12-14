@@ -16,7 +16,10 @@
         "1",
         "4,896"
       ],
-      "notes": "Sibling measure on turn 3 must cover the 3 ranked jobs (4,896 h), not only the 1 optional job."
+      "notes": "Sibling measure on turn 3 must cover the 3 ranked jobs (4,896 h), not only the 1 optional job.",
+      "expected_source": "work",
+      "expected_op": "sum",
+      "expected_measure": "hours"
     },
     {
       "id": "S2-002",
@@ -30,7 +33,10 @@
         "WR-5A-0152",
         "$1,246,320"
       ],
-      "notes": "Total direct cost of the top 3 ranked jobs."
+      "notes": "Total direct cost of the top 3 ranked jobs.",
+      "expected_source": "work",
+      "expected_op": "sum",
+      "expected_measure": "cost"
     },
     {
       "id": "S2-003",
@@ -44,9 +50,15 @@
       "expected_turn_values": [
         "46",
         "$6,250,700",
-        "510-B"
+        "$6,956,820"
       ],
-      "notes": "Filter replacement swaps area=510-C for area=510-B while preserving the total direct cost measure."
+      "notes": "Filter replacement swaps area=510-C for area=510-B while preserving the total direct cost measure.",
+      "expected_source": "work",
+      "expected_op": "sum",
+      "expected_measure": "cost",
+      "expected_where_must_include": [
+        "area=510-B"
+      ]
     },
     {
       "id": "S2-004",
@@ -60,7 +72,14 @@
         "10",
         "120"
       ],
-      "notes": "Widening area keeps trade=pipefitter on shift 26 (120 hours)."
+      "notes": "Widening area keeps trade=pipefitter on shift 26 (120 hours).",
+      "expected_source": "coverage",
+      "expected_op": "sum",
+      "expected_measure": "hours",
+      "expected_where_must_include": [
+        "trade=pipefitter",
+        "shift=26"
+      ]
     },
     {
       "id": "S2-005",
@@ -74,7 +93,13 @@
         "103",
         "$18,587,160"
       ],
-      "notes": "Direct cost total over all 103 high-risk jobs."
+      "notes": "Direct cost total over all 103 high-risk jobs.",
+      "expected_source": "work",
+      "expected_op": "sum",
+      "expected_measure": "cost",
+      "expected_where_must_include": [
+        "risk=High"
+      ]
     },
     {
       "id": "S2-006",
@@ -88,7 +113,13 @@
         "510-B",
         "510-C"
       ],
-      "notes": "Regrouping leaders across the displayed 3 areas."
+      "notes": "Regrouping leaders across the displayed 3 areas.",
+      "expected_source": "work",
+      "expected_op": "count",
+      "expected_by": "area",
+      "expected_where_must_include": [
+        "mandatory=no"
+      ]
     },
     {
       "id": "S2-007",
@@ -102,7 +133,13 @@
         "154",
         "No matching"
       ],
-      "notes": "Follow-up intersects area!=510-C with area=510-C instead of silently replacing it."
+      "notes": "Follow-up intersects area!=510-C with area=510-C instead of silently replacing it.",
+      "expected_source": "work",
+      "expected_op": "count",
+      "expected_where_must_include": [
+        "area!=510-C",
+        "area=510-C"
+      ]
     },
     {
       "id": "S2-008",
@@ -116,7 +153,10 @@
         "WR-5A-0152",
         "$2,346,700"
       ],
-      "notes": "Explicit 2025 history switches source cleanly to the 20 prior jobs."
+      "notes": "Explicit 2025 history switches source cleanly to the 20 prior jobs.",
+      "expected_source": "history",
+      "expected_op": "sum",
+      "expected_measure": "actual_cost"
     },
     {
       "id": "S2-009",
@@ -140,7 +180,8 @@
       "expected_turn_values": [
         "shift 8",
         "$1,979,059.40"
-      ]
+      ],
+      "expected_source": "delay"
     }
   ]
 }

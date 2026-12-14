@@ -47,6 +47,9 @@ def test_sealed_heldout_detects_tampering_and_doc_mismatch(tmp_path: Path) -> No
     with pytest.raises(ValueError, match="not pinned"):
         ev.verify_sealed_heldout(src, doc_path=fake_doc)
 
+    with pytest.raises(FileNotFoundError):
+        ev.verify_sealed_heldout(src, doc_path=tmp_path / "missing.md")
+
 
 def test_stratified_smoke_sample_covers_all_suites() -> None:
     cases = ev.load_suites("all")
@@ -191,6 +194,34 @@ def test_extra_owner_questions_loader(tmp_path: Path) -> None:
     )
     cases = ev.load_suites("3", extra_questions=extra)
     assert any(c["id"] == "EXTRA-001" and c["suite"] == "extra_owner" for c in cases)
+
+
+def test_zero_count_facts_only_non_zero_and_missing_plan_oracle_fail() -> None:
+    zero_case = {
+        "id": "HO-015",
+        "expected_outcome": "answer",
+        "expected_source": "orders",
+        "expected_record_count": 0,
+    }
+    wrong_facts_only = {
+        "facts": [{"text": "6 On Hand purchase orders"}],
+        "tables": [],
+        "limit": "Issued.",
+        "validated_plan": {"route": "table", "reads": [{"source": "orders", "op": "count", "where": ["status=On Hand"]}]},
+    }
+    grade, detail = ev.grade_case_outcome(zero_case, [wrong_facts_only], require_plan=True)
+    assert grade == "wrong" and detail == "expected_zero_fact_or_empty_table"
+
+    no_plan_oracle = {"id": "NO-PLAN", "expected_outcome": "answer", "expected_value": "87"}
+    ans = {"facts": [{"text": "87"}], "tables": [], "limit": "Issued.", "validated_plan": {"route": "table", "reads": [{"source": "work", "op": "count", "where": []}]}}
+    grade_np, detail_np = ev.grade_case_outcome(no_plan_oracle, [ans], require_plan=True)
+    assert grade_np == "wrong" and detail_np == "missing_plan_oracle"
+
+
+def test_real_api_response_emits_validated_plan_and_passes_plan_grading() -> None:
+    report = ev.run_evaluation(suite="1,2,3", mode="local", repeats=1, require_plan=True)
+    assert report["metrics"]["wrong"] == 0, report["wrong_cases"]
+    assert report["by_suite"]["suite1_single_turn"]["correct"] >= 30
 
 
 def test_local_baseline_runs_offline_restores_env_and_is_not_release_passed() -> None:

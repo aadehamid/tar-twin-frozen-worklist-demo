@@ -57,7 +57,9 @@ def verify_sealed_heldout(
     actual = hashlib.sha256(suite_path.read_bytes()).hexdigest()
     if actual != expected:
         raise ValueError(f"Sealed held-out digest mismatch: expected {expected}, got {actual}")
-    if doc_path is not None and doc_path.is_file():
+    if doc_path is not None:
+        if not doc_path.is_file():
+            raise FileNotFoundError(f"Pinned digest document is missing: {doc_path}")
         doc_text = doc_path.read_text(encoding="utf-8")
         if expected not in doc_text:
             raise ValueError(
@@ -191,7 +193,7 @@ def _has_oracle(case: dict[str, Any]) -> bool:
     )
 
 
-def _plan_matches_case(plan_meta: Any, case: dict[str, Any]) -> tuple[bool, str]:
+def _plan_matches_case(plan_meta: Any, case: dict[str, Any], *, require_expectations: bool = True) -> tuple[bool, str]:
     """Check whether a validated_plan dict matches the case's plan expectations."""
     wants_plan = any(
         case.get(k)
@@ -201,9 +203,12 @@ def _plan_matches_case(plan_meta: Any, case: dict[str, Any]) -> tuple[bool, str]
             "expected_measure",
             "expected_by",
             "expected_where_must_include",
+            "expected_route",
         )
     )
     if not wants_plan:
+        if require_expectations:
+            return False, "missing_plan_oracle"
         return True, "ok"
     if not isinstance(plan_meta, dict):
         return False, "missing_validated_plan"
@@ -215,6 +220,14 @@ def _plan_matches_case(plan_meta: Any, case: dict[str, Any]) -> tuple[bool, str]
         got_source = first_read.get("source") or plan_meta.get("tool") or plan_meta.get("route")
         if got_source != case["expected_source"]:
             return False, f"wrong_source_{got_source}_expected_{case['expected_source']}"
+    elif case.get("expected_route"):
+        got_route = plan_meta.get("route") or ("table" if reads else "")
+        # A table or cypher route can both accurately answer multi-column or computed table queries
+        allowed_routes = {case["expected_route"]}
+        if case["expected_route"] == "table":
+            allowed_routes.add("cypher")
+        if got_route not in allowed_routes:
+            return False, f"wrong_route_{got_route}_expected_{case['expected_route']}"
     if case.get("expected_op") and first_read.get("op") != case["expected_op"]:
         return False, f"wrong_op_{first_read.get('op')}_expected_{case['expected_op']}"
     if case.get("expected_measure") and first_read.get("measure") != case["expected_measure"]:
@@ -301,16 +314,13 @@ def grade_case_outcome(
                 return "wrong", f"turn_{idx}_missing_{want!r}"
 
     if _withheld(final):
-        # Explicit zero-match answers may return empty tables with a "No matching" message.
-        last_want = turn_vals[-1] if turn_vals else None
-        limit_lower = str(final.get("limit") or "").lower()
-        if last_want and str(last_want).strip().lower() in {"no matching", "0"}:
-            if "no matching" in limit_lower or _token_matches("0", final):
-                return "correct", "matched_zero_or_empty_message"
-        if case.get("expected_record_count") == 0:
-            if "no matching" in limit_lower or _token_matches("0", final):
-                return "correct", "matched_zero_count"
         return "refused", "withheld_answer"
+
+    # Plan-level semantic check runs BEFORE zero-count/value acceptance so wrong plans never pass.
+    if require_plan:
+        ok, detail = _plan_matches_case(final.get("validated_plan"), case)
+        if not ok:
+            return "wrong", detail
 
     # Verify final turn in multi-turn chain
     if turn_vals:
@@ -332,8 +342,13 @@ def grade_case_outcome(
     if "expected_record_count" in case:
         want_n = int(case["expected_record_count"])
         if want_n == 0:
-            if tables and len(tables[0].get("records") or []) != 0:
-                return "wrong", f"expected_0_records_got_{len(tables[0].get('records') or [])}"
+            if tables:
+                if len(tables[0].get("records") or []) != 0:
+                    return "wrong", f"expected_0_records_got_{len(tables[0].get('records') or [])}"
+            else:
+                fact_text = " ".join(str(f.get("text", "")) for f in (final.get("facts") or []))
+                if "no matching" not in fact_text.lower() and not _token_matches("0", {"facts": final.get("facts") or [], "tables": []}):
+                    return "wrong", "expected_zero_fact_or_empty_table"
         else:
             if not tables or len(tables[0].get("records") or []) != want_n:
                 got_n = len(tables[0].get("records") or []) if tables else -1
@@ -344,12 +359,6 @@ def grade_case_outcome(
         got_rows = len(tables[0].get("rows") or []) if tables else 0
         if got_rows < want_rows:
             return "wrong", f"expected_min_rows_{want_rows}_got_{got_rows}"
-
-    # Plan-level semantic check (required whenever plan expectations are set)
-    if require_plan:
-        ok, detail = _plan_matches_case(final.get("validated_plan"), case)
-        if not ok:
-            return "wrong", detail
 
     return "correct", "ok"
 
@@ -445,7 +454,7 @@ def run_evaluation(
 ) -> dict[str, Any]:
     """Execute the evaluation harness against the real FastAPI Twin TestClient."""
     use_live = mode == "live"
-    check_plan = use_live if require_plan is None else require_plan
+    check_plan = True if require_plan is None else require_plan
     selected_keys = list(SUITE_FILES) if suite == "all" else [k.strip() for k in suite.split(",") if k.strip()]
 
     with _isolated_eval_env(use_live=use_live, model_override=model_override):
@@ -494,8 +503,10 @@ def run_evaluation(
                 spend["usd"] += est_cost
             return resp
 
-        if use_live:
-            httpx.post = guarded_post
+        def offline_guard_post(url, *args, **kwargs):
+            raise AssertionError(f"Unexpected network call in local offline mode: {url}")
+
+        httpx.post = guarded_post if use_live else offline_guard_post
 
         app = create_app(scenario_dir=REPO_ROOT / "data" / "scenario", auth_mode="local")
         app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
@@ -551,12 +562,12 @@ def run_evaluation(
         except BudgetExceeded as exc:
             aborted_reason = str(exc)
         finally:
-            if use_live:
-                httpx.post = orig_post
+            httpx.post = orig_post
 
     gate_summary = evaluate_gates(records)
     release_eligible = (
         mode == "live"
+        and check_plan
         and repeats >= 3
         and smoke == 0
         and not aborted_reason

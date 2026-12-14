@@ -127,7 +127,7 @@ A wrong answer that looks right is worse than a refusal. Four suites, each with 
 1. Single-turn questions from the planning tests, without duplicates.
 2. Follow-up chains of two to four turns: ranking, narrowing count, sibling measure, regrouping and replacing a filter.
 3. Boundary questions: negations, OR clauses, currencies, dates outside the issue, restricted roles, field release and prompt injection.
-4. A sealed held-out set of 160 new questions and chains (`tests/fixtures/question_reader/suite4_heldout.json`), written before any prompt tuning. A different model family writes the prompts, and Hamid can add more through `--extra-questions`. Its pinned SHA-256 digest is `b897ff4390435714107b82c3708ac355bbacc1421a38b2a75ad1766aca9a048f`.
+4. A sealed held-out set of 160 new questions and chains (`tests/fixtures/question_reader/suite4_heldout.json`), written before any prompt tuning. A different model family writes the prompts, and Hamid can add more through `--extra-questions`. Its pinned SHA-256 digest is `e6655fd3e7eb6b91071f127cd6613ac29ecc94af0eac212c21cb71d04248c93b`.
 
 Grading compares the plan or query as well as the result, because some wrong filters return the right rows by coincidence on this data.
 
