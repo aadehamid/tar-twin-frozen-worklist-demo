@@ -492,12 +492,14 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
             evidence=_ev(app_bundle, "Reprice scope at nearly $2.5M with 10 percent contingency"),
             last=Context(),
         )
-    # Earlier / early / prior / beforehand / quicker / move up / bring in MUST be refused on delay & supplier
+    # Earlier / early / prior / beforehand / quicker / move up / bring in / push forward / cut delay MUST be refused
     for earlier_q in (
         "What if ACT-5A-100 starts 2 shifts earlier?",
         "What if ACT-5A-100 starts 2 shifts early?",
         "What if ACT-5A-100 starts 2 shifts prior to plan?",
         "What if ACT-5A-100 is pulled forward by 2 shifts?",
+        "What if the delayed ACT-5A-100 start is pushed forward 2 shifts?",
+        "What if we cut the start delay on ACT-5A-100 by 2 shifts?",
         "What if ACT-5A-100 is moved up by 2 shifts?",
         "What if ACT-5A-100 is brought in by 2 shifts?",
         "What if ACT-5A-100 starts 2 shifts quicker?",
@@ -549,20 +551,26 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
         ("Push the shutdown finish back 2 shifts", {"amount": 2, "unit": "shift"}),
         ("Push the turnaround handback back 2 shifts", {"amount": 2, "unit": "shift"}),
         ("What if ACT-5A-100 runs 2 shifts late?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
+        ("What if ACT-5A-100 runs long and slips 2 shifts?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
+        ("What if ACT-5A-100 slips 2 shifts at handover?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
         ("What if ACT-5A-100 takes 2 extra shifts later?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
         ("What if ACT-5A-100 needs 2 more shifts later?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
     ):
         with pytest.raises(InvalidRead, match="start delay"):
             validate_tool_call("delay", f_args, question=finish_q, evidence=_ev(app_bundle, finish_q), last=Context())
-    # Lookup negation/relation guards and leftover bare digits on roster and timing
+    # Lookup negation/relation guards and leftover bare/ordinal digits on roster and timing
     for bad_lookup_q, tool_n, l_args, msg in (
         ("Which crews are not on shift 26?", "roster", {"shift": 26}, "negations or before/after"),
         ("Which crews work other than shift 26?", "roster", {"shift": 26}, "negations or before/after"),
         ("Which crews work shift 26 and 27?", "roster", {"shift": 26}, "Unbound number"),
+        ("Which crews work shift 26 and the 27th?", "roster", {"shift": 26}, "Unbound number"),
         ("Which activities run after shift 10?", "timing", {"shift_start": 10}, "negations or before/after"),
         ("Which activities run beyond shift 10?", "timing", {"shift_start": 10}, "negations or before/after"),
         ("Which activities run past shift 10?", "timing", {"shift_start": 10}, "negations or before/after"),
         ("Which activities run later than shift 10?", "timing", {"shift_start": 10}, "negations or before/after"),
+        ("Which activities run shift 10 and later?", "timing", {"shift_start": 10}, "negations or before/after"),
+        ("Which activities run in shift 10+?", "timing", {"shift_start": 10}, "negations or before/after"),
+        ("Which activities run from shift 10 to the end?", "timing", {"shift_start": 10}, "negations or before/after"),
         ("Which activities run from shift 10 onward?", "timing", {"shift_start": 10}, "negations or before/after"),
         ("Which activities run outside shift 10?", "timing", {"shift_start": 10}, "negations or before/after"),
     ):

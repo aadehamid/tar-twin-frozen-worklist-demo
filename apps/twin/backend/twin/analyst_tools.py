@@ -273,8 +273,9 @@ _TOOL_START_PREMISE_RE = re.compile(
 )
 _TOOL_EARLIER_RE = re.compile(
     r"\b(?:early|earlier|ahead|before|beforehand|prior|in\s+advance|sooner|faster|quicker|speed\s+up|"
-    r"accelerat\w*|advance\w*|recover\w*|shorten\w*|shorter|"
-    r"(?:pull|bring|brought|move)\w*\s+(?:[a-z]+\s+)?(?:forward|up|in)|"
+    r"accelerat\w*|advance\w*|recover\w*|shorten\w*|shorter|short|forward|"
+    r"cut\w*|reduc\w*|avoid\w*|prevent\w*|save\w*|saving|less|fewer|"
+    r"(?:pull|bring|brought|move|push)\w*\s+(?:[a-z0-9-]+\s+){0,2}?(?:forward|up|in)|"
     r"instead\s+of|rather\s+than)\b",
     re.I,
 )
@@ -289,9 +290,10 @@ _TOOL_QUALIFIER_RE = re.compile(
 )
 _LOOKUP_NEG_OR_REL_RE = re.compile(
     r"\b(?:not|never|no|except|excluding|without|after|before|until|since|prior\s+to|"
-    r"beyond|past|later\s+than|earlier\s+than|onwards?|other\s+than|outside|"
+    r"beyond|past|later|earlier|thereafter|subsequent|remaining|rest\s+of|and\s+up|to\s+the\s+end|"
+    r"onwards?|other\s+than|outside|"
     r"dont|doesnt|didnt|isnt|arent|wasnt|werent|wont|cant|hasnt|havent)\b|"
-    r"\b[a-z]+n['\u2019\u02bc]t\b",
+    r"\b[a-z]+n['\u2019\u02bc]t\b|[+<>≥≤]",
     re.I,
 )
 _TOTAL_PEOPLE_RE = re.compile(
@@ -523,7 +525,7 @@ def _verify_tool_grounding(tool_name: str, args: BaseModel, question: str, evide
     # and fail closed if any bare digit remains outside IDs and matched quantities (e.g. "shift 26 and 27").
     if isinstance(args, (DelayArgs, StaffingArgs, SupplierArgs, RepriceArgs, OmissionsArgs, RosterArgs, TimingArgs, HuddleArgs)):
         leftover_text = _TOOL_QUANT_RE.sub(" ", cleaned_q)
-        leftover_digits = re.findall(r"\b\d+(?:\.\d+)?\b", leftover_text)
+        leftover_digits = re.findall(r"\d+(?:\.\d+)?(?:st|nd|rd|th)?", leftover_text)
         if leftover_digits:
             raise InvalidRead(
                 f"Unbound number(s) {', '.join(leftover_digits)} in question cannot be dropped by {tool_name}."
@@ -581,9 +583,9 @@ def validate_tool_call(
         finish_premise = (
             bool(trials.changes_finish(norm_q))
             or bool(re.search(
-                r"\b(?:finish\w*|complet\w*|end(?:s|ed|ing)?|hand\s*back|"
+                r"\b(?:finish\w*|complet\w*|end(?:s|ed|ing)?|hand\s*back|hand\s*over|"
                 r"return\s+to\s+service|restart\w*|startup|start\s*up|"
-                r"overrun\w*|extend\w*|longer|duration|takes?|taking|lasts?|lasting|"
+                r"overrun\w*|extend\w*|longer|runs?\s+long|duration|takes?|taking|lasts?|lasting|"
                 r"extra|more|additional|needs?|(?:outage|turnaround|shutdown)\s+(?:runs?|takes?))\b",
                 norm_q,
                 re.I,
