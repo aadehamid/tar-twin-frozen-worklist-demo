@@ -77,6 +77,7 @@ def _iter_checked_text_files() -> list[Path]:
         (REPO_ROOT / "spikes", ("*.py", "*.json", "*.md", "*.mjs", "*.js", "*.cypher", "*.ttl", "*.xml", "*.txt")),
         (REPO_ROOT / "scripts", ("*.py", "*.sh")),
         (REPO_ROOT / "tests", ("*.py",)),
+        (REPO_ROOT / "tests" / "fixtures", ("*.json", "*.sha256")),
     ):
         if not folder.is_dir():
             continue

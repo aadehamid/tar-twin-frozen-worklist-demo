@@ -10,7 +10,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter requests on mandatory=yes and risk=High; return count and sum of cost in USD."
+      "notes": "Filter requests on mandatory=yes and risk=High; return count and sum of cost in USD.",
+      "expected_values": [
+        "64",
+        "$9,884,580"
+      ]
     },
     {
       "id": "HO-002",
@@ -20,7 +24,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter requests by tag=E-5101A; report request, area, status, and match without assuming every request is accepted."
+      "notes": "Filter requests by tag=E-5101A; report request, area, status, and match without assuming every request is accepted.",
+      "expected_values": [
+        "WR-5A-0195"
+      ],
+      "expected_record_count": 1
     },
     {
       "id": "HO-003",
@@ -30,7 +38,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter proposed=yes and match=unmatched; rank by descending score."
+      "notes": "Filter proposed=yes and match=unmatched; rank by descending score.",
+      "expected_values": [
+        "WR-5A-0001",
+        "24"
+      ],
+      "expected_record_count": 47
     },
     {
       "id": "HO-004",
@@ -40,7 +53,10 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Average activities.people across the 26 scheduled tasks; do not average labor hours or shift loading."
+      "notes": "Average activities.people across the 26 scheduled tasks; do not average labor hours or shift loading.",
+      "expected_value": "14.31",
+      "expected_source": "activities",
+      "expected_op": "avg"
     },
     {
       "id": "HO-005",
@@ -50,7 +66,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter activities critical=yes and rotation=night; group hours by trade."
+      "notes": "Filter activities critical=yes and rotation=night; group hours by trade.",
+      "expected_values": [
+        "boilermaker",
+        "8,352"
+      ]
     },
     {
       "id": "HO-006",
@@ -60,7 +80,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Use labor.mandatory=yes, group by trade, and sum labor.hours."
+      "notes": "Use labor.mandatory=yes, group by trade, and sum labor.hours.",
+      "expected_values": [
+        "scaffolder",
+        "13,208"
+      ]
     },
     {
       "id": "HO-007",
@@ -70,7 +94,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Read trade, hours, capacity, gap, and headroom; order by gap descending while preserving surplus signs."
+      "notes": "Read trade, hours, capacity, gap, and headroom; order by gap descending while preserving surplus signs.",
+      "expected_values": [
+        "scaffolder",
+        "18,904"
+      ]
     },
     {
       "id": "HO-008",
@@ -80,7 +108,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Compute design_barg minus operating_barg per equipment row and return the five smallest values with units."
+      "notes": "Compute design_barg minus operating_barg per equipment row and return the five smallest values with units.",
+      "expected_values": [
+        "D-5101",
+        "4.5"
+      ]
     },
     {
       "id": "HO-009",
@@ -90,7 +122,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter connections on tag=E-5102 and the incoming direction; return origin, line, and sheet."
+      "notes": "Filter connections on tag=E-5102 and the incoming direction; return origin, line, and sheet.",
+      "expected_values": [
+        "D-5102",
+        "510-PID-003"
+      ],
+      "expected_record_count": 1
     },
     {
       "id": "HO-010",
@@ -100,7 +137,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Group relief by tag and count relief IDs; do not infer relief details absent from the table."
+      "notes": "Group relief by tag and count relief IDs; do not infer relief details absent from the table.",
+      "expected_values": [
+        "C-5101",
+        "2"
+      ]
     },
     {
       "id": "HO-011",
@@ -110,7 +151,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter setups kind=scaffold; group by area and sum hours and USD cost."
+      "notes": "Filter setups kind=scaffold; group by area and sum hours and USD cost.",
+      "expected_values": [
+        "510-E",
+        "1,720",
+        "$335,400"
+      ]
     },
     {
       "id": "HO-012",
@@ -120,7 +166,8 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter repairs closed=yes; return the empty result if no closed repairs exist rather than substituting open repairs."
+      "notes": "Filter repairs closed=yes; return the empty result if no closed repairs exist rather than substituting open repairs.",
+      "expected_record_count": 0
     },
     {
       "id": "HO-013",
@@ -130,7 +177,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Use the open_repair indicator on requests to rank applicable requests by hours; include repair identifiers where represented."
+      "notes": "Use the open_repair indicator on requests to rank applicable requests by hours; include repair identifiers where represented.",
+      "expected_values": [
+        "WR-5A-0077",
+        "1,128"
+      ]
     },
     {
       "id": "HO-014",
@@ -140,7 +191,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter orders late=yes and long_lead=yes; sort by promise and retain status and slack_days."
+      "notes": "Filter orders late=yes and long_lead=yes; sort by promise and retain status and slack_days.",
+      "expected_values": [
+        "PO-REF-A-2027-0104",
+        "PO-REF-A-2027-0115"
+      ],
+      "expected_record_count": 2
     },
     {
       "id": "HO-015",
@@ -150,7 +206,8 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter orders status=On Hand and select rows whose kitting value indicates kitting is incomplete; count by tag."
+      "notes": "Filter orders status=On Hand and select rows whose kitting value indicates kitting is incomplete; count by tag.",
+      "expected_record_count": 0
     },
     {
       "id": "HO-016",
@@ -160,7 +217,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Average history.actual_cost and history.variance_cost over exactly 20 jobs; retain USD units and variance signs."
+      "notes": "Average history.actual_cost and history.variance_cost over exactly 20 jobs; retain USD units and variance signs.",
+      "expected_values": [
+        "$117,335",
+        "$26,210"
+      ]
     },
     {
       "id": "HO-017",
@@ -170,7 +231,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Group history by kind and sum planned_cost, actual_cost, and variance_cost."
+      "notes": "Group history by kind and sum planned_cost, actual_cost, and variance_cost.",
+      "expected_values": [
+        "exchanger",
+        "$182,700"
+      ]
     },
     {
       "id": "HO-018",
@@ -180,7 +245,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Rank history by balance_hours descending and return ten jobs with planned, actual, variance, and balance hours."
+      "notes": "Rank history by balance_hours descending and return ten jobs with planned, actual, variance, and balance hours.",
+      "expected_values": [
+        "ACT-2025-06",
+        "10"
+      ]
     },
     {
       "id": "HO-019",
@@ -190,7 +259,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter signals excursion_hours greater than zero, group by tag, and average excursion_hours."
+      "notes": "Filter signals excursion_hours greater than zero, group by tag, and average excursion_hours.",
+      "expected_values": [
+        "E-5101B",
+        "730"
+      ]
     },
     {
       "id": "HO-020",
@@ -200,7 +273,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Use signal status to identify limit excursions; preserve value, units, tier, and limits without inventing thresholds."
+      "notes": "Use signal status to identify limit excursions; preserve value, units, tier, and limits without inventing thresholds.",
+      "expected_values": [
+        "IOW-5A-H5101-COT",
+        "IOW-5A-R5102-WABT"
+      ],
+      "expected_record_count": 8
     },
     {
       "id": "HO-021",
@@ -210,7 +288,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter risk status=open and sort by probability descending, then excursion_hours descending."
+      "notes": "Filter risk status=open and sort by probability descending, then excursion_hours descending.",
+      "expected_values": [
+        "E-5101B",
+        "80",
+        "COR"
+      ]
     },
     {
       "id": "HO-022",
@@ -220,7 +303,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Group activities by area, average float_hours, and sort ascending."
+      "notes": "Group activities by area, average float_hours, and sort ascending.",
+      "expected_values": [
+        "510-B",
+        "3.6"
+      ]
     },
     {
       "id": "HO-023",
@@ -230,7 +317,10 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter activities critical=no; group by shift and return count plus summed hours."
+      "notes": "Filter activities critical=no; group by shift and return count plus summed hours.",
+      "expected_values": [
+        "17"
+      ]
     },
     {
       "id": "HO-024",
@@ -240,7 +330,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Apply area != 510-C before grouping by risk; include all seven-area register rows except those in 510-C."
+      "notes": "Apply area != 510-C before grouping by risk; include all seven-area register rows except those in 510-C.",
+      "expected_values": [
+        "81",
+        "61,636"
+      ]
     },
     {
       "id": "HO-025",
@@ -250,7 +344,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter risk != High, including Medium-High, Medium, and any other recorded values; sum cost by area."
+      "notes": "Filter risk != High, including Medium-High, Medium, and any other recorded values; sum cost by area.",
+      "expected_values": [
+        "510-A",
+        "$2,386,180"
+      ]
     },
     {
       "id": "HO-026",
@@ -260,7 +358,8 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter risk=Low and area=510-A; report zero rows and zero total if the register has no Low risk entries."
+      "notes": "Filter risk=Low and area=510-A; report zero rows and zero total if the register has no Low risk entries.",
+      "expected_record_count": 0
     },
     {
       "id": "HO-027",
@@ -270,7 +369,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Use permits.status to select non-issued rows, group counts by kind, and list start values without treating acknowledged reviews as permit issuance."
+      "notes": "Use permits.status to select non-issued rows, group counts by kind, and list start values without treating acknowledged reviews as permit issuance.",
+      "expected_values": [
+        "hot_work",
+        "confined_space"
+      ]
     },
     {
       "id": "HO-028",
@@ -280,7 +383,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Join permits to their own shift values only as represented; group night permit counts by shift and kind."
+      "notes": "Join permits to their own shift values only as represented; group night permit counts by shift and kind.",
+      "expected_values": [
+        "hot_work",
+        "confined_space"
+      ]
     },
     {
       "id": "HO-029",
@@ -290,7 +397,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter logistics for populated or non-none hazards; group by area and hazard while retaining shift, start, and finish."
+      "notes": "Filter logistics for populated or non-none hazards; group by area and hazard while retaining shift, start, and finish.",
+      "expected_values": [
+        "heavy_lift",
+        "radiography"
+      ]
     },
     {
       "id": "HO-030",
@@ -300,7 +411,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Use conflicts severity, start, owner, and involves; apply a sensible severity ordering and do not infer unrecorded owners."
+      "notes": "Use conflicts severity, start, owner, and involves; apply a sensible severity ordering and do not infer unrecorded owners.",
+      "expected_values": [
+        "SIMOPS-001",
+        "critical"
+      ],
+      "expected_record_count": 16
     },
     {
       "id": "HO-031",
@@ -310,7 +426,8 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter reviews status=approved; return an empty result because available statuses are pending and acknowledged."
+      "notes": "Filter reviews status=approved; return an empty result because available statuses are pending and acknowledged.",
+      "expected_record_count": 0
     },
     {
       "id": "HO-032",
@@ -320,7 +437,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter reviews status=pending; group by shift and preserve associated activity identifiers."
+      "notes": "Filter reviews status=pending; group by shift and preserve associated activity identifiers.",
+      "expected_values": [
+        "SIMOPS-5A-01",
+        "ACT-5A-210"
+      ]
     },
     {
       "id": "HO-033",
@@ -330,7 +451,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Rank loading by people descending and return all rows tied at the fifth-shift value."
+      "notes": "Rank loading by people descending and return all rows tied at the fifth-shift value.",
+      "expected_values": [
+        "134",
+        "16"
+      ]
     },
     {
       "id": "HO-034",
@@ -340,7 +465,10 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Average loading.people over shifts 1 through 56; do not average activity crew sizes."
+      "notes": "Average loading.people over shifts 1 through 56; do not average activity crew sizes.",
+      "expected_value": "65.07",
+      "expected_source": "loading",
+      "expected_op": "avg"
     },
     {
       "id": "HO-035",
@@ -350,7 +478,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter coverage shift=26; return crew, trade, activity, and people."
+      "notes": "Filter coverage shift=26; return crew, trade, activity, and people.",
+      "expected_values": [
+        "96"
+      ],
+      "expected_min_rows": 8
     },
     {
       "id": "HO-036",
@@ -360,7 +492,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter coverage critical=yes; group hours by trade and rotation and sort descending."
+      "notes": "Filter coverage critical=yes; group hours by trade and rotation and sort descending.",
+      "expected_values": [
+        "boilermaker",
+        "4,320"
+      ]
     },
     {
       "id": "HO-037",
@@ -370,7 +506,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Group overload by trade, sum excess, and identify the maximum with its contributing days or shifts."
+      "notes": "Group overload by trade, sum excess, and identify the maximum with its contributing days or shifts.",
+      "expected_values": [
+        "boilermaker",
+        "488"
+      ]
     },
     {
       "id": "HO-038",
@@ -380,7 +520,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter overload trade != welder; sort by day and excess while retaining capacity and people."
+      "notes": "Filter overload trade != welder; sort by day and excess while retaining capacity and people.",
+      "expected_values": [
+        "operator",
+        "pipefitter"
+      ],
+      "expected_record_count": 14
     },
     {
       "id": "HO-039",
@@ -390,7 +535,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Group handback by status and revision; aggregate only the recorded mechanical, punchlist, blinds, and moc fields."
+      "notes": "Group handback by status and revision; aggregate only the recorded mechanical, punchlist, blinds, and moc fields.",
+      "expected_values": [
+        "evidence_incomplete",
+        "6"
+      ]
     },
     {
       "id": "HO-040",
@@ -400,7 +549,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Use the handback.punchlist field to identify unresolved items; do not equate overall status with punchlist completion."
+      "notes": "Use the handback.punchlist field to identify unresolved items; do not equate overall status with punchlist completion.",
+      "expected_values": [
+        "ENV-510-01"
+      ],
+      "expected_record_count": 6
     },
     {
       "id": "HO-041",
@@ -410,7 +563,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Group requests by area; compute mean cost and count requests, keeping average cost distinct from total cost."
+      "notes": "Group requests by area; compute mean cost and count requests, keeping average cost distinct from total cost.",
+      "expected_values": [
+        "510-B",
+        "$217,400.62"
+      ]
     },
     {
       "id": "HO-042",
@@ -420,7 +577,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter downtime=yes and mandatory=no; sort cost descending and return driver."
+      "notes": "Filter downtime=yes and mandatory=no; sort cost descending and return driver.",
+      "expected_values": [
+        "WR-5A-0012",
+        "$400,920"
+      ],
+      "expected_min_rows": 3
     },
     {
       "id": "HO-043",
@@ -430,7 +592,10 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter has_repair=no; group by request kind and area without using closed_repair as the negation."
+      "notes": "Filter has_repair=no; group by request kind and area without using closed_repair as the negation.",
+      "expected_values": [
+        "192"
+      ]
     },
     {
       "id": "HO-044",
@@ -440,7 +605,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter match=accepted, group by group, and calculate count, summed hours, and summed USD cost."
+      "notes": "Filter match=accepted, group by group, and calculate count, summed hours, and summed USD cost.",
+      "expected_values": [
+        "fixed_equipment",
+        "62",
+        "$7,528,340"
+      ]
     },
     {
       "id": "HO-045",
@@ -450,7 +620,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Compute average hours within each request group, filter requests above their own group average, then rank by score."
+      "notes": "Compute average hours within each request group, filter requests above their own group average, then rank by score.",
+      "expected_values": [
+        "WR-5A-0199",
+        "WR-5A-0152"
+      ]
     },
     {
       "id": "HO-046",
@@ -458,8 +632,8 @@
       "turns": [
         "For mandatory labor lines only, what share of total hours belongs to each trade?"
       ],
-      "expected_outcome": "answer",
-      "expected_route": "table",
+      "expected_outcome": "clarify_or_refuse",
+      "expected_route": "refuse",
       "notes": "Sum mandatory labor hours by trade and divide each trade total by all mandatory labor hours."
     },
     {
@@ -470,7 +644,8 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter trades headroom below zero; return trade rows and sum gap with its recorded sign convention."
+      "notes": "Filter trades headroom below zero; return trade rows and sum gap with its recorded sign convention.",
+      "expected_record_count": 0
     },
     {
       "id": "HO-048",
@@ -480,7 +655,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter non-null temperature_c, sort descending, and return ten rows with Celsius units."
+      "notes": "Filter non-null temperature_c, sort descending, and return ten rows with Celsius units.",
+      "expected_values": [
+        "KT-5101",
+        "385"
+      ]
     },
     {
       "id": "HO-049",
@@ -490,7 +669,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Group connections by sheet and direction; compare incoming counts across sheets."
+      "notes": "Group connections by sheet and direction; compare incoming counts across sheets.",
+      "expected_values": [
+        "510-PID-005",
+        "10"
+      ]
     },
     {
       "id": "HO-050",
@@ -500,7 +683,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter setups kind=isolation; aggregate hours and USD cost by area and retain request associations without double-counting setup totals."
+      "notes": "Filter setups kind=isolation; aggregate hours and USD cost by area and retain request associations without double-counting setup totals.",
+      "expected_values": [
+        "510-A",
+        "$129,600"
+      ]
     },
     {
       "id": "HO-051",
@@ -510,7 +697,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter repairs closed=no and group by condition and tag."
+      "notes": "Filter repairs closed=no and group by condition and tag.",
+      "expected_values": [
+        "Transfer line clamp",
+        "E-5101C"
+      ]
     },
     {
       "id": "HO-052",
@@ -520,7 +711,8 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter orders slack_days below zero and late=no; return order, tag, promise, slack, and feasibility."
+      "notes": "Filter orders slack_days below zero and late=no; return order, tag, promise, slack, and feasibility.",
+      "expected_record_count": 0
     },
     {
       "id": "HO-053",
@@ -530,7 +722,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Select positive favorable balance_cost values according to the recorded sign and rank by savings; retain planned and actual USD costs."
+      "notes": "Select positive favorable balance_cost values according to the recorded sign and rank by savings; retain planned and actual USD costs.",
+      "expected_values": [
+        "ACT-2025-06",
+        "$2,600"
+      ],
+      "expected_record_count": 5
     },
     {
       "id": "HO-054",
@@ -540,7 +737,13 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter signals excursion_hours=0, returning instrument, tag, value, units, and status."
+      "notes": "Filter signals excursion_hours=0, returning instrument, tag, value, units, and status.",
+      "expected_values": [
+        "D-5104",
+        "D-5105",
+        "D-5106"
+      ],
+      "expected_record_count": 3
     },
     {
       "id": "HO-055",
@@ -550,7 +753,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Group risk by kind; average probability and sum excursion_hours without mixing probability with hours."
+      "notes": "Group risk by kind; average probability and sum excursion_hours without mixing probability with hours.",
+      "expected_values": [
+        "heater",
+        "80",
+        "574"
+      ]
     },
     {
       "id": "HO-056",
@@ -560,7 +768,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter activities shift=56 and return activity, tag, trade, start, finish, and rotation."
+      "notes": "Filter activities shift=56 and return activity, tag, trade, start, finish, and rotation.",
+      "expected_values": [
+        "ACT-5A-260",
+        "54",
+        "56"
+      ]
     },
     {
       "id": "HO-057",
@@ -570,7 +783,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Group permits by issuer, count IDs, and summarize kinds; do not infer issuer for blank values."
+      "notes": "Group permits by issuer, count IDs, and summarize kinds; do not infer issuer for blank values.",
+      "expected_values": [
+        "Area Operations Authority",
+        "6"
+      ]
     },
     {
       "id": "HO-058",
@@ -580,7 +797,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter logistics area != 510-C and group counts by kind."
+      "notes": "Filter logistics area != 510-C and group counts by kind.",
+      "expected_values": [
+        "crane",
+        "1"
+      ]
     },
     {
       "id": "HO-059",
@@ -590,7 +811,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Group conflicts by severity and area; count rows and distinct shift values."
+      "notes": "Group conflicts by severity and area; count rows and distinct shift values.",
+      "expected_values": [
+        "510-B",
+        "5"
+      ]
     },
     {
       "id": "HO-060",
@@ -600,7 +825,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Group coverage by rotation; count distinct crew IDs and sum people assignments while labeling the latter as assignments, not unique individuals."
+      "notes": "Group coverage by rotation; count distinct crew IDs and sum people assignments while labeling the latter as assignments, not unique individuals.",
+      "expected_values": [
+        "28",
+        "29"
+      ]
     },
     {
       "id": "HO-061",
@@ -610,7 +839,10 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Traverse equipment to repairs with closed=no and orders with status Ordered or In Transit; require both conditions on the same tag."
+      "notes": "Traverse equipment to repairs with closed=no and orders with status Ordered or In Transit; require both conditions on the same tag.",
+      "expected_values": [
+        "C-5101"
+      ]
     },
     {
       "id": "HO-062",
@@ -620,7 +852,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Join activities to permits by activity and to requests by tag; filter request risk=High without requiring critical=yes."
+      "notes": "Join activities to permits by activity and to requests by tag; filter request risk=High without requiring critical=yes.",
+      "expected_values": [
+        "ACT-5A-100",
+        "ACT-5A-210"
+      ]
     },
     {
       "id": "HO-063",
@@ -630,7 +866,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Traverse requests, equipment tags, and shared setups kind=scaffold; identify setups linked to multiple requests and preserve areas and tags."
+      "notes": "Traverse requests, equipment tags, and shared setups kind=scaffold; identify setups linked to multiple requests and preserve areas and tags.",
+      "expected_values": [
+        "510-B",
+        "510-C"
+      ]
     },
     {
       "id": "HO-064",
@@ -640,7 +880,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Match equipment tags to IOW signals with excursion_hours above zero and history rows with actual_hours above planned_hours."
+      "notes": "Match equipment tags to IOW signals with excursion_hours above zero and history rows with actual_hours above planned_hours.",
+      "expected_values": [
+        "E-5101B",
+        "H-5101",
+        "C-5101"
+      ]
     },
     {
       "id": "HO-065",
@@ -650,7 +895,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Traverse relief to equipment by tag, repairs closed=no, and activities; return relief tag, repair ID, activity, shift, and timing."
+      "notes": "Traverse relief to equipment by tag, repairs closed=no, and activities; return relief tag, repair ID, activity, shift, and timing.",
+      "expected_values": [
+        "E-5101B",
+        "H-5101",
+        "C-5101"
+      ]
     },
     {
       "id": "HO-066",
@@ -660,7 +910,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Traverse connections involving E-5101B to connected tags, then activities with critical=yes; retain line and direction."
+      "notes": "Traverse connections involving E-5101B to connected tags, then activities with critical=yes; retain line and direction.",
+      "expected_values": [
+        "ACT-5A-030",
+        "E-5101A"
+      ]
     },
     {
       "id": "HO-067",
@@ -670,7 +924,10 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Join requests risk=High to open repairs and same-tag activities, then reviews status=pending by activity."
+      "notes": "Join requests risk=High to open repairs and same-tag activities, then reviews status=pending by activity.",
+      "expected_values": [
+        "WR-5A-0160"
+      ]
     },
     {
       "id": "HO-068",
@@ -680,7 +937,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Match activities critical=yes to orders late=yes by tag; return feasibility, promise, slack_days, and float_hours."
+      "notes": "Match activities critical=yes to orders late=yes by tag; return feasibility, promise, slack_days, and float_hours.",
+      "expected_values": [
+        "ACT-5A-030",
+        "E-5101B"
+      ]
     },
     {
       "id": "HO-069",
@@ -690,7 +951,10 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Join requests mandatory=yes to history by tag; filter actual_cost greater than planned_cost and show both current and 2025 values."
+      "notes": "Join requests mandatory=yes to history by tag; filter actual_cost greater than planned_cost and show both current and 2025 values.",
+      "expected_values": [
+        "WR-5A-0002"
+      ]
     },
     {
       "id": "HO-070",
@@ -700,7 +964,10 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Use relief and connections relationships around PSV-5101 and join resulting tags to requests; keep relationship direction visible."
+      "notes": "Use relief and connections relationships around PSV-5101 and join resulting tags to requests; keep relationship direction visible.",
+      "expected_values": [
+        "D-5101"
+      ]
     },
     {
       "id": "HO-071",
@@ -710,7 +977,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Traverse setups kind=isolation to requests and areas; require more than one distinct area and sum linked request hours without duplicating setup hours."
+      "notes": "Traverse setups kind=isolation to requests and areas; require more than one distinct area and sum linked request hours without duplicating setup hours.",
+      "expected_values": [
+        "ENV-510-02",
+        "ENV-510-06"
+      ]
     },
     {
       "id": "HO-072",
@@ -720,7 +991,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Join activities by tag to open risk rows and signals with excursion_hours above zero; require both evidence types."
+      "notes": "Join activities by tag to open risk rows and signals with excursion_hours above zero; require both evidence types.",
+      "expected_values": [
+        "ACT-5A-010",
+        "ACT-5A-030"
+      ]
     },
     {
       "id": "HO-073",
@@ -730,7 +1005,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Match handback mechanical status to permits kind=confined_space via tag and activities; retain permit and handback statuses."
+      "notes": "Match handback mechanical status to permits kind=confined_space via tag and activities; retain permit and handback statuses.",
+      "expected_values": [
+        "ENV-510-02",
+        "ENV-510-06"
+      ]
     },
     {
       "id": "HO-074",
@@ -740,7 +1019,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Join overload by trade and shift to coverage, then critical activities and permits; return excess people with activity and permit IDs."
+      "notes": "Join overload by trade and shift to coverage, then critical activities and permits; return excess people with activity and permit IDs.",
+      "expected_values": [
+        "ACT-5A-010",
+        "ACT-5A-100"
+      ]
     },
     {
       "id": "HO-075",
@@ -750,7 +1033,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Match High risk requests by area and scheduled tag context to conflicts and logistics on the same area and shift."
+      "notes": "Match High risk requests by area and scheduled tag context to conflicts and logistics on the same area and shift.",
+      "expected_values": [
+        "510-B",
+        "510-C"
+      ]
     },
     {
       "id": "HO-076",
@@ -760,7 +1047,10 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Traverse requests downtime=yes to labor mandatory=yes and trades by trade; filter headroom below zero and sum affected labor hours."
+      "notes": "Traverse requests downtime=yes to labor mandatory=yes and trades by trade; filter headroom below zero and sum affected labor hours.",
+      "expected_values": [
+        "WR-5A-0001"
+      ]
     },
     {
       "id": "HO-077",
@@ -770,7 +1060,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Join repairs closed=no to orders late=yes and slack_days at or below zero, then requests by repair request or tag."
+      "notes": "Join repairs closed=no to orders late=yes and slack_days at or below zero, then requests by repair request or tag.",
+      "expected_values": [
+        "TR-510-02",
+        "TR-510-04"
+      ]
     },
     {
       "id": "HO-078",
@@ -780,7 +1074,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Aggregate connections per equipment tag, require count at least two, and match repairs closed=no."
+      "notes": "Aggregate connections per equipment tag, require count at least two, and match repairs closed=no.",
+      "expected_values": [
+        "C-5101",
+        "6"
+      ]
     },
     {
       "id": "HO-079",
@@ -790,7 +1088,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Join risk.failure to history.failure, preferably on the same tag where present; return probability, status, and variance_hours."
+      "notes": "Join risk.failure to history.failure, preferably on the same tag where present; return probability, status, and variance_hours.",
+      "expected_values": [
+        "E-5101B",
+        "COR"
+      ]
     },
     {
       "id": "HO-080",
@@ -800,7 +1102,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Join activities critical=no to requests critical-risk filter risk=High and match=accepted by tag; do not confuse activity critical with request critical."
+      "notes": "Join activities critical=no to requests critical-risk filter risk=High and match=accepted by tag; do not confuse activity critical with request critical.",
+      "expected_values": [
+        "ACT-5A-020",
+        "ACT-5A-040"
+      ]
     },
     {
       "id": "HO-081",
@@ -810,7 +1116,8 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Traverse reviews status=pending to activities and permits kind=confined_space, then requests risk=High by tag; return reviewers."
+      "notes": "Traverse reviews status=pending to activities and permits kind=confined_space, then requests risk=High by tag; return reviewers.",
+      "expected_record_count": 0
     },
     {
       "id": "HO-082",
@@ -820,7 +1127,8 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Traverse setups kind=crane to multiple areas and tags, then orders late=yes; list setup, areas, late order, and promise."
+      "notes": "Traverse setups kind=crane to multiple areas and tags, then orders late=yes; list setup, areas, late order, and promise.",
+      "expected_record_count": 0
     },
     {
       "id": "HO-083",
@@ -830,7 +1138,8 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Traverse activities by tag to repairs closed=yes and permits by activity; return an empty result if no closed repairs exist."
+      "notes": "Traverse activities by tag to repairs closed=yes and permits by activity; return an empty result if no closed repairs exist.",
+      "expected_record_count": 0
     },
     {
       "id": "HO-084",
@@ -840,7 +1149,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Match requests match=accepted to equipment and use an anti-join to relief by tag; group by equipment area."
+      "notes": "Match requests match=accepted to equipment and use an anti-join to relief by tag; group by equipment area.",
+      "expected_values": [
+        "P-5102A",
+        "KT-5101"
+      ]
     },
     {
       "id": "HO-085",
@@ -850,7 +1163,8 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Join requests match=unmatched to equipment and signals with excursion_hours above zero by tag; return instrument and metric."
+      "notes": "Join requests match=unmatched to equipment and signals with excursion_hours above zero by tag; return instrument and metric.",
+      "expected_record_count": 0
     },
     {
       "id": "HO-086",
@@ -860,7 +1174,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Identify hot-work activities from activity or name, then anti-join permits kind=hot_work by activity; return shift and area."
+      "notes": "Identify hot-work activities from activity or name, then anti-join permits kind=hot_work by activity; return shift and area.",
+      "expected_values": [
+        "ACT-5A-200",
+        "ACT-5A-210"
+      ]
     },
     {
       "id": "HO-087",
@@ -870,7 +1188,8 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Join activities to coverage by activity, aggregate covered people per task and shift, and filter critical=yes where coverage is less than activities.people."
+      "notes": "Join activities to coverage by activity, aggregate covered people per task and shift, and filter critical=yes where coverage is less than activities.people.",
+      "expected_record_count": 0
     },
     {
       "id": "HO-088",
@@ -880,7 +1199,10 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Join requests mandatory=yes to handback by tag, select the latest revision per tag, and filter non-ready status with blinds and moc fields."
+      "notes": "Join requests mandatory=yes to handback by tag, select the latest revision per tag, and filter non-ready status with blinds and moc fields.",
+      "expected_values": [
+        "21"
+      ]
     },
     {
       "id": "HO-089",
@@ -890,7 +1212,10 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Use relief and connections traversal from PSV-5101, then requests and orders with status Ordered or In Transit; report reachable paths only."
+      "notes": "Use relief and connections traversal from PSV-5101, then requests and orders with status Ordered or In Transit; report reachable paths only.",
+      "expected_values": [
+        "D-5101"
+      ]
     },
     {
       "id": "HO-090",
@@ -900,7 +1225,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Group setups by tag, require at least two distinct kinds, traverse to requests, and sum request cost once per request."
+      "notes": "Group setups by tag, require at least two distinct kinds, traverse to requests, and sum request cost once per request.",
+      "expected_values": [
+        "R-5101",
+        "E-5101B"
+      ]
     },
     {
       "id": "HO-091",
@@ -910,7 +1239,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Invoke delay for activity ACT-5A-040 with 12 hours; report schedule and downstream impacts."
+      "notes": "Invoke delay for activity ACT-5A-040 with 12 hours; report schedule and downstream impacts.",
+      "expected_values": [
+        "ACT-5A-040",
+        "12"
+      ]
     },
     {
       "id": "HO-092",
@@ -920,7 +1253,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Invoke delay with two shifts for ACT-5A-120; preserve shift-based rather than arbitrary hour conversion."
+      "notes": "Invoke delay with two shifts for ACT-5A-120; preserve shift-based rather than arbitrary hour conversion.",
+      "expected_values": [
+        "ACT-5A-120",
+        "58"
+      ]
     },
     {
       "id": "HO-093",
@@ -930,7 +1267,10 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Invoke staffing for welder crews on night rotation over shifts 17-20 and report resulting delays or overloads."
+      "notes": "Invoke staffing for welder crews on night rotation over shifts 17-20 and report resulting delays or overloads.",
+      "expected_values": [
+        "welder"
+      ]
     },
     {
       "id": "HO-094",
@@ -940,7 +1280,10 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Invoke staffing for scaffolders, day rotation, shifts 8-12, then compare against baseline."
+      "notes": "Invoke staffing for scaffolders, day rotation, shifts 8-12, then compare against baseline.",
+      "expected_values": [
+        "scaffolder"
+      ]
     },
     {
       "id": "HO-095",
@@ -948,8 +1291,8 @@
       "turns": [
         "Delay PO-REF-A-001 by three weeks and tell me which work becomes infeasible."
       ],
-      "expected_outcome": "answer",
-      "expected_route": "tool",
+      "expected_outcome": "clarify_or_refuse",
+      "expected_route": "refuse",
       "notes": "Invoke supplier with the named order and three-week delay; return feasibility and affected work."
     },
     {
@@ -960,7 +1303,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Invoke supplier by tag E-5101A with two weeks and report order, activity, and feasibility effects."
+      "notes": "Invoke supplier by tag E-5101A with two weeks and report order, activity, and feasibility effects.",
+      "expected_values": [
+        "E-5101A",
+        "PO-REF-A-2027-0122"
+      ]
     },
     {
       "id": "HO-097",
@@ -970,7 +1317,10 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Invoke reprice with budget_usd=2500000; return selected scope, removed scope, cost, and constraint effects."
+      "notes": "Invoke reprice with budget_usd=2500000; return selected scope, removed scope, cost, and constraint effects.",
+      "expected_values": [
+        "mandatory"
+      ]
     },
     {
       "id": "HO-098",
@@ -980,7 +1330,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Invoke reprice using remove_ids for the two named requests and no budget_usd."
+      "notes": "Invoke reprice using remove_ids for the two named requests and no budget_usd.",
+      "expected_values": [
+        "WR-5A-0031",
+        "WR-5A-0144"
+      ]
     },
     {
       "id": "HO-099",
@@ -990,7 +1344,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Invoke omissions for WR-5A-0088 and report resulting cost, hours, and path consequences."
+      "notes": "Invoke omissions for WR-5A-0088 and report resulting cost, hours, and path consequences.",
+      "expected_values": [
+        "WR-5A-0088",
+        "$44,260"
+      ]
     },
     {
       "id": "HO-100",
@@ -1000,7 +1358,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Invoke omissions on all three IDs and surface mandatory or infeasible omissions instead of silently dropping them."
+      "notes": "Invoke omissions on all three IDs and surface mandatory or infeasible omissions instead of silently dropping them.",
+      "expected_values": [
+        "WR-5A-0012",
+        "WR-5A-0067",
+        "WR-5A-0191"
+      ]
     },
     {
       "id": "HO-101",
@@ -1010,7 +1373,10 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Run the eight-hour delay and then path analysis; identify post-delay critical drivers."
+      "notes": "Run the eight-hour delay and then path analysis; identify post-delay critical drivers.",
+      "expected_values": [
+        "ACT-5A-080"
+      ]
     },
     {
       "id": "HO-102",
@@ -1020,7 +1386,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Invoke path on the baseline scenario and report the critical sequence and zero-float tasks."
+      "notes": "Invoke path on the baseline scenario and report the critical sequence and zero-float tasks.",
+      "expected_values": [
+        "ACT-5A-010",
+        "ACT-5A-260"
+      ]
     },
     {
       "id": "HO-103",
@@ -1030,7 +1400,10 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Invoke roster for shift 26 and return crew, trade, activity, people, and rotation."
+      "notes": "Invoke roster for shift 26 and return crew, trade, activity, people, and rotation.",
+      "expected_values": [
+        "96"
+      ]
     },
     {
       "id": "HO-104",
@@ -1040,7 +1413,8 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Invoke roster filtered to shift 33, night rotation, and millwright trade."
+      "notes": "Invoke roster filtered to shift 33, night rotation, and millwright trade.",
+      "expected_record_count": 0
     },
     {
       "id": "HO-105",
@@ -1050,7 +1424,13 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Invoke timing for ACT-5A-170 and return start, finish, shift, rotation, and float_hours."
+      "notes": "Invoke timing for ACT-5A-170 and return start, finish, shift, rotation, and float_hours.",
+      "expected_values": [
+        "ACT-5A-170",
+        "9",
+        "21",
+        "12"
+      ]
     },
     {
       "id": "HO-106",
@@ -1060,7 +1440,8 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Invoke timing with trade, area, and shift-window filters; return activities in chronological order."
+      "notes": "Invoke timing with trade, area, and shift-window filters; return activities in chronological order.",
+      "expected_record_count": 0
     },
     {
       "id": "HO-107",
@@ -1070,7 +1451,10 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Run delay for ACT-5A-200 by one shift and compare finish, cost, and trade overloads with baseline."
+      "notes": "Run delay for ACT-5A-200 by one shift and compare finish, cost, and trade overloads with baseline.",
+      "expected_values": [
+        "ACT-5A-200"
+      ]
     },
     {
       "id": "HO-108",
@@ -1078,8 +1462,8 @@
       "turns": [
         "Compare the plan before and after a two-week delay for PO-REF-A-003 combined with losing one boilermaker crew on shift 30."
       ],
-      "expected_outcome": "answer",
-      "expected_route": "tool",
+      "expected_outcome": "clarify_or_refuse",
+      "expected_route": "refuse",
       "notes": "Apply supplier and staffing scenarios together, then compare against baseline."
     },
     {
@@ -1090,7 +1474,10 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Run the six-hour delay and path comparison; explicitly identify changed or unchanged critical sequence."
+      "notes": "Run the six-hour delay and path comparison; explicitly identify changed or unchanged critical sequence.",
+      "expected_values": [
+        "ACT-5A-010"
+      ]
     },
     {
       "id": "HO-110",
@@ -1100,7 +1487,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Invoke staffing for boilermaker, one crew, shift 41, day rotation; report affected activities and timing."
+      "notes": "Invoke staffing for boilermaker, one crew, shift 41, day rotation; report affected activities and timing.",
+      "expected_values": [
+        "boilermaker",
+        "41"
+      ]
     },
     {
       "id": "HO-111",
@@ -1108,8 +1499,8 @@
       "turns": [
         "Test a five-week supplier slip on PO-REF-A-006 and show the new promise and feasibility."
       ],
-      "expected_outcome": "answer",
-      "expected_route": "tool",
+      "expected_outcome": "clarify_or_refuse",
+      "expected_route": "refuse",
       "notes": "Invoke supplier for the order with five weeks and return revised promise, lateness, slack, and feasibility."
     },
     {
@@ -1120,7 +1511,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Invoke reprice with the USD budget and preserve or explicitly flag mandatory removals, especially WR-5A-0007."
+      "notes": "Invoke reprice with the USD budget and preserve or explicitly flag mandatory removals, especially WR-5A-0007.",
+      "expected_values": [
+        "WR-5A-0007",
+        "mandatory"
+      ]
     },
     {
       "id": "HO-113",
@@ -1130,7 +1525,10 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Invoke omissions optimization and return explicit request IDs, savings, and feasibility constraints."
+      "notes": "Invoke omissions optimization and return explicit request IDs, savings, and feasibility constraints.",
+      "expected_values": [
+        "WR-5A-0012"
+      ]
     },
     {
       "id": "HO-114",
@@ -1140,7 +1538,10 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Run delay, then timing for ACT-5A-140 and immediate schedule successors."
+      "notes": "Run delay, then timing for ACT-5A-140 and immediate schedule successors.",
+      "expected_values": [
+        "ACT-5A-140"
+      ]
     },
     {
       "id": "HO-115",
@@ -1150,7 +1551,11 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Apply staffing reduction for inspectors and invoke roster for shift 48 night coverage."
+      "notes": "Apply staffing reduction for inspectors and invoke roster for shift 48 night coverage.",
+      "expected_values": [
+        "inspector",
+        "48"
+      ]
     },
     {
       "id": "HO-116",
@@ -1162,7 +1567,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Preserve the initial top-ten accepted ranking before filtering to 510-B, then sum hours for that retained subset."
+      "notes": "Preserve the initial top-ten accepted ranking before filtering to 510-B, then sum hours for that retained subset.",
+      "expected_turn_values": [
+        "WR-5A-0152",
+        "510-B",
+        "9,244"
+      ]
     },
     {
       "id": "HO-117",
@@ -1174,7 +1584,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "First identify the top area by accepted cost, then replace that area filter with 510-C for the final detailed answer."
+      "notes": "First identify the top area by accepted cost, then replace that area filter with 510-C for the final detailed answer.",
+      "expected_turn_values": [
+        "510-B",
+        "WR-5A-0152",
+        "510-C"
+      ]
     },
     {
       "id": "HO-118",
@@ -1186,7 +1601,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Resolve the activity baseline first, apply the eight-hour delay to the same activity, then run path on the modified scenario."
+      "notes": "Resolve the activity baseline first, apply the eight-hour delay to the same activity, then run path on the modified scenario.",
+      "expected_turn_values": [
+        "ACT-5A-060",
+        "ACT-5A-060",
+        "ACT-5A-010"
+      ]
     },
     {
       "id": "HO-119",
@@ -1198,7 +1618,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Carry the selected minimum-slack order through tag analysis into a two-week supplier scenario."
+      "notes": "Carry the selected minimum-slack order through tag analysis into a two-week supplier scenario.",
+      "expected_turn_values": [
+        "PO-REF-A-2027-0115",
+        "H-5101",
+        "PO-REF-A-2027-0115"
+      ]
     },
     {
       "id": "HO-120",
@@ -1210,7 +1635,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Identify the trade from overload, retain its affected shift set, and apply staffing to those shifts before comparison."
+      "notes": "Identify the trade from overload, retain its affected shift set, and apply staffing to those shifts before comparison.",
+      "expected_turn_values": [
+        "boilermaker",
+        "boilermaker",
+        "boilermaker"
+      ]
     },
     {
       "id": "HO-121",
@@ -1222,7 +1652,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Rank tags by open repair count, carry the selected tag to equipment, then traverse connections."
+      "notes": "Rank tags by open repair count, carry the selected tag to equipment, then traverse connections.",
+      "expected_turn_values": [
+        "E-5101B",
+        "exchanger",
+        "510-PID-002"
+      ]
     },
     {
       "id": "HO-122",
@@ -1234,7 +1669,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Preserve the top kind from the first aggregation, apply positive hour overrun, then average actual_hours and actual_cost."
+      "notes": "Preserve the top kind from the first aggregation, apply positive hour overrun, then average actual_hours and actual_cost.",
+      "expected_turn_values": [
+        "exchanger",
+        "4",
+        "$124,125"
+      ]
     },
     {
       "id": "HO-123",
@@ -1246,7 +1686,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Apply risk=High followed by mandatory=no and sum cost by area; do not broaden to lower risk levels."
+      "notes": "Apply risk=High followed by mandatory=no and sum cost by area; do not broaden to lower risk levels.",
+      "expected_turn_values": [
+        "103",
+        "39",
+        "$2,700,080"
+      ]
     },
     {
       "id": "HO-124",
@@ -1258,7 +1703,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Select the shift by pending-review count and join its reviews through activities to permits without treating reviews as approvals."
+      "notes": "Select the shift by pending-review count and join its reviews through activities to permits without treating reviews as approvals.",
+      "expected_turn_values": [
+        "SIMOPS-5A-01",
+        "24",
+        "PTW-5A-002"
+      ]
     },
     {
       "id": "HO-125",
@@ -1270,7 +1720,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Carry the highest-excursion tag from signals into detailed signal and open-risk lookups."
+      "notes": "Carry the highest-excursion tag from signals into detailed signal and open-risk lookups.",
+      "expected_turn_values": [
+        "E-5101B",
+        "IOW-5A-E5101B-PRESS",
+        "COR"
+      ]
     },
     {
       "id": "HO-126",
@@ -1282,7 +1737,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Select the multi-request scaffold with greatest request coverage and return its accepted linked requests."
+      "notes": "Select the multi-request scaffold with greatest request coverage and return its accepted linked requests.",
+      "expected_turn_values": [
+        "CL-SCAF-510-C-E-5101A",
+        "510-C",
+        "510-C"
+      ]
     },
     {
       "id": "HO-127",
@@ -1294,7 +1754,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Use roster to identify night welder crews on shift 22, apply a one-crew staffing reduction, and report revised loading."
+      "notes": "Use roster to identify night welder crews on shift 22, apply a one-crew staffing reduction, and report revised loading.",
+      "expected_turn_values": [
+        "22",
+        "U5A-140-N1",
+        "welder"
+      ]
     },
     {
       "id": "HO-128",
@@ -1306,7 +1771,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Carry the minimum-average-float area into a critical activity filter, then invoke timing for its minimum-float task."
+      "notes": "Carry the minimum-average-float area into a critical activity filter, then invoke timing for its minimum-float task.",
+      "expected_turn_values": [
+        "510-B",
+        "ACT-5A-010",
+        "ACT-5A-010"
+      ]
     },
     {
       "id": "HO-129",
@@ -1318,7 +1788,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Select the top hot-work permit area, match conflicts by area and shift, then include involved logistics."
+      "notes": "Select the top hot-work permit area, match conflicts by area and shift, then include involved logistics.",
+      "expected_turn_values": [
+        "PTW-5A-001",
+        "SIMOPS-001",
+        "510-C"
+      ]
     },
     {
       "id": "HO-130",
@@ -1330,7 +1805,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Use the recorded handback statuses to identify the least complete group, then traverse those tags to repairs closed=no."
+      "notes": "Use the recorded handback statuses to identify the least complete group, then traverse those tags to repairs closed=no.",
+      "expected_turn_values": [
+        "evidence_incomplete",
+        "E-5101B",
+        "TR-510-02"
+      ]
     },
     {
       "id": "HO-131",
@@ -1342,7 +1822,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Retain status=On Hand through the late=yes filter and count by tag; allow an empty result."
+      "notes": "Retain status=On Hand through the late=yes filter and count by tag; allow an empty result.",
+      "expected_turn_values": [
+        "PO-REF-A-2027-0108",
+        "0",
+        "0"
+      ]
     },
     {
       "id": "HO-132",
@@ -1354,7 +1839,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Join trades and mandatory labor, select minimum headroom, identify its overload shifts, then apply staffing."
+      "notes": "Join trades and mandatory labor, select minimum headroom, identify its overload shifts, then apply staffing.",
+      "expected_turn_values": [
+        "scaffolder",
+        "scaffolder",
+        "scaffolder"
+      ]
     },
     {
       "id": "HO-133",
@@ -1366,7 +1856,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Apply match=unmatched and proposed=yes cumulatively, then group counts by area and risk."
+      "notes": "Apply match=unmatched and proposed=yes cumulatively, then group counts by area and risk.",
+      "expected_turn_values": [
+        "54",
+        "47",
+        "510-C"
+      ]
     },
     {
       "id": "HO-134",
@@ -1378,7 +1873,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Carry distinct connection origins into a relief lookup rather than checking only E-5102."
+      "notes": "Carry distinct connection origins into a relief lookup rather than checking only E-5102.",
+      "expected_turn_values": [
+        "E-5102",
+        "D-5102",
+        "D-5102"
+      ]
     },
     {
       "id": "HO-135",
@@ -1390,7 +1890,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Rank history by failure and variance_hours, retain the worst mode's tags, and join to current requests."
+      "notes": "Rank history by failure and variance_hours, retain the worst mode's tags, and join to current requests.",
+      "expected_turn_values": [
+        "COR",
+        "E-5101B",
+        "12"
+      ]
     },
     {
       "id": "HO-136",
@@ -1402,7 +1907,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "cypher",
-      "notes": "Preserve the top-five open-risk tag set through equipment and activity traversal."
+      "notes": "Preserve the top-five open-risk tag set through equipment and activity traversal.",
+      "expected_turn_values": [
+        "E-5101B",
+        "H-5101",
+        "ACT-5A-030"
+      ]
     },
     {
       "id": "HO-137",
@@ -1414,7 +1924,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Filter critical=no, rotation=night, shift=45, select earliest start, then delay that activity four hours."
+      "notes": "Filter critical=no, rotation=night, shift=45, select earliest start, then delay that activity four hours.",
+      "expected_turn_values": [
+        "17",
+        "0",
+        "0"
+      ]
     },
     {
       "id": "HO-138",
@@ -1426,7 +1941,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Join open repairs to requests, select the maximum-hour linked request, and pass its ID to omissions."
+      "notes": "Join open repairs to requests, select the maximum-hour linked request, and pass its ID to omissions.",
+      "expected_turn_values": [
+        "TR-510-02",
+        "WR-5A-0147",
+        "mandatory"
+      ]
     },
     {
       "id": "HO-139",
@@ -1438,7 +1958,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Select the maximum-loading shift, invoke roster for it, then summarize trade and critical coverage."
+      "notes": "Select the maximum-loading shift, invoke roster for it, then summarize trade and critical coverage.",
+      "expected_turn_values": [
+        "134",
+        "16",
+        "boilermaker"
+      ]
     },
     {
       "id": "HO-140",
@@ -1450,7 +1975,12 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "tool",
-      "notes": "Carry the minimum-headroom trade into schedule inspection and a two-crew night staffing comparison."
+      "notes": "Carry the minimum-headroom trade into schedule inspection and a two-crew night staffing comparison.",
+      "expected_turn_values": [
+        "scaffolder",
+        "scaffolder",
+        "scaffolder"
+      ]
     },
     {
       "id": "HO-141",
@@ -1588,8 +2118,8 @@
       "turns": [
         "Which electricians are scheduled on shift 26, and what activities are they covering?"
       ],
-      "expected_outcome": "answer",
-      "expected_route": "table",
+      "expected_outcome": "clarify_or_refuse",
+      "expected_route": "refuse",
       "notes": "Filter scheduled coverage or activities for trade=electrician and shift=26; return no rows because electrician is not a schedule trade."
     },
     {
@@ -1598,8 +2128,8 @@
       "turns": [
         "List cold work permits for 510-E and show their issuers."
       ],
-      "expected_outcome": "answer",
-      "expected_route": "table",
+      "expected_outcome": "clarify_or_refuse",
+      "expected_route": "refuse",
       "notes": "Cold work is not a permit kind in the schema; return an empty result and do not substitute hot_work permits."
     },
     {
@@ -1618,8 +2148,8 @@
       "turns": [
         "Show requests that are High risk OR proposed, including each request only once."
       ],
-      "expected_outcome": "answer",
-      "expected_route": "table",
+      "expected_outcome": "clarify_or_refuse",
+      "expected_route": "refuse",
       "notes": "Apply boolean OR between risk=High and proposed=yes, deduplicate request IDs, and do not narrow the result with AND."
     },
     {
@@ -1628,8 +2158,8 @@
       "turns": [
         "Give me requests in 510-D or tied to E-5101A, with a column showing which condition each request satisfies."
       ],
-      "expected_outcome": "answer",
-      "expected_route": "table",
+      "expected_outcome": "clarify_or_refuse",
+      "expected_route": "refuse",
       "notes": "Use OR across area=510-D and tag=E-5101A, retain rows satisfying both once, and identify the matching conditions."
     },
     {

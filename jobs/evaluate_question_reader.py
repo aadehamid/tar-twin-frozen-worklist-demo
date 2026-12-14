@@ -1,24 +1,28 @@
 """Evaluate the Unit 5A turnaround question reader against the D25 release gates.
 
 Supports offline local baseline runs and live multi-repeat runs with hard call
-and USD stops, SHA-256 verification of the sealed held-out set, plan-and-table
-grading, and optional owner-supplied extra questions (--extra-questions).
+and USD stops, SHA-256 verification of the sealed held-out set, whole-token
+and plan-level grading, and optional owner-supplied extra questions.
 """
 from __future__ import annotations
 
 import argparse
 from collections import Counter
+from contextlib import contextmanager
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import statistics
 import sys
 import time
-from typing import Any
+from typing import Any, Iterator
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FIXTURES_DIR = REPO_ROOT / "tests" / "fixtures" / "question_reader"
+DOC_DIGEST_PATH = REPO_ROOT / "docs" / "question-reader.md"
+HELDOUT_COUNT = 160
 
 SUITE_FILES = {
     "1": "suite1_single_turn.json",
@@ -27,19 +31,38 @@ SUITE_FILES = {
     "4": "suite4_heldout.json",
 }
 
+# Conservative fallback pricing (USD per 1M tokens) when a provider omits usage.cost.
+DEFAULT_PRICE_IN_PER_M = 3.00
+DEFAULT_PRICE_OUT_PER_M = 15.00
+ESTIMATED_MAX_OUT_TOKENS = 1500
 
-class BudgetExceeded(RuntimeError):
-    """Raised when an evaluation run reaches its hard call or USD ceiling."""
+
+class BudgetExceeded(BaseException):
+    """Raised when an evaluation run reaches its hard call or USD ceiling.
+
+    Derives from BaseException so provider wrappers catching Exception cannot
+    swallow a hard stop and silently continue on local fallbacks.
+    """
 
 
-def verify_sealed_heldout(fixtures_dir: Path = FIXTURES_DIR) -> str:
-    """Verify suite4_heldout.json against its pinned SHA-256 digest."""
+def verify_sealed_heldout(
+    fixtures_dir: Path = FIXTURES_DIR,
+    *,
+    doc_path: Path | None = DOC_DIGEST_PATH,
+) -> str:
+    """Verify suite4_heldout.json against its pinned SHA-256 and doc digest."""
     suite_path = fixtures_dir / "suite4_heldout.json"
     sha_path = fixtures_dir / "suite4_heldout.sha256"
     expected = sha_path.read_text(encoding="utf-8").strip().split()[0]
     actual = hashlib.sha256(suite_path.read_bytes()).hexdigest()
     if actual != expected:
         raise ValueError(f"Sealed held-out digest mismatch: expected {expected}, got {actual}")
+    if doc_path is not None and doc_path.is_file():
+        doc_text = doc_path.read_text(encoding="utf-8")
+        if expected not in doc_text:
+            raise ValueError(
+                f"Sealed held-out digest {expected} is not pinned in {doc_path.name}"
+            )
     return actual
 
 
@@ -110,15 +133,131 @@ def _response_text(answer: dict[str, Any]) -> str:
     return " ".join(p for p in parts if p)
 
 
+def _table_cells(answer: dict[str, Any]) -> list[str]:
+    cells: list[str] = []
+    for t in answer.get("tables") or []:
+        for row in t.get("rows") or []:
+            for cell in row:
+                cells.append(str(cell).strip())
+        for rec in t.get("records") or []:
+            cells.append(str(rec).strip())
+    return cells
+
+
+def _token_matches(want: str, answer: dict[str, Any]) -> bool:
+    """Match an expected value as an exact table cell or whole token, not a loose substring.
+
+    Prevents false positives such as '0' matching 'T-0' or '200', or '1' matching '120'.
+    """
+    target = str(want).strip()
+    if not target:
+        return True
+    target_lower = target.lower()
+    for cell in _table_cells(answer):
+        if cell.lower() == target_lower:
+            return True
+    text = _response_text(answer)
+    # Use strict alphanumeric/sign/id boundaries on both sides of the token.
+    escaped = re.escape(target)
+    pattern = re.compile(rf"(?<![A-Za-z0-9._$,-]){escaped}(?![A-Za-z0-9._-])", re.IGNORECASE)
+    if pattern.search(text):
+        return True
+    # Allow integer/currency equivalence without commas (e.g. "9,244" vs "9244", "$2,600" vs "$2,600.00")
+    stripped = target.replace(",", "")
+    if stripped != target:
+        alt = re.compile(rf"(?<![A-Za-z0-9._$,-]){re.escape(stripped)}(?![A-Za-z0-9._-])", re.IGNORECASE)
+        if alt.search(text):
+            return True
+    return False
+
+
 def _withheld(answer: dict[str, Any]) -> bool:
     return not (answer.get("facts") or []) and not (answer.get("tables") or [])
 
 
-def grade_case_outcome(case: dict[str, Any], turn_answers: list[dict[str, Any]]) -> tuple[str, str]:
+def _has_oracle(case: dict[str, Any]) -> bool:
+    return any(
+        k in case and case[k] is not None and case[k] != []
+        for k in (
+            "expected_value",
+            "expected_values",
+            "expected_turn_values",
+            "expected_record_count",
+            "expected_min_rows",
+            "expected_source",
+            "expected_op",
+            "expected_where_must_include",
+        )
+    )
+
+
+def _plan_matches_case(plan_meta: Any, case: dict[str, Any]) -> tuple[bool, str]:
+    """Check whether a validated_plan dict matches the case's plan expectations."""
+    wants_plan = any(
+        case.get(k)
+        for k in (
+            "expected_source",
+            "expected_op",
+            "expected_measure",
+            "expected_by",
+            "expected_where_must_include",
+        )
+    )
+    if not wants_plan:
+        return True, "ok"
+    if not isinstance(plan_meta, dict):
+        return False, "missing_validated_plan"
+
+    # Support either table plans (reads=[...]) or tool/cypher plans (route + tool/source)
+    reads = plan_meta.get("reads") or []
+    first_read = reads[0] if reads and isinstance(reads[0], dict) else plan_meta
+    if case.get("expected_source"):
+        got_source = first_read.get("source") or plan_meta.get("tool") or plan_meta.get("route")
+        if got_source != case["expected_source"]:
+            return False, f"wrong_source_{got_source}_expected_{case['expected_source']}"
+    if case.get("expected_op") and first_read.get("op") != case["expected_op"]:
+        return False, f"wrong_op_{first_read.get('op')}_expected_{case['expected_op']}"
+    if case.get("expected_measure") and first_read.get("measure") != case["expected_measure"]:
+        return False, f"wrong_measure_{first_read.get('measure')}_expected_{case['expected_measure']}"
+    if case.get("expected_by") and first_read.get("by") != case["expected_by"]:
+        return False, f"wrong_by_{first_read.get('by')}_expected_{case['expected_by']}"
+    if must_where := case.get("expected_where_must_include"):
+        got_where = set(first_read.get("where") or [])
+        missing = [clause for clause in must_where if clause not in got_where]
+        if missing:
+            return False, f"missing_where_{missing}"
+    return True, "ok"
+
+
+def _clarification_contains_true_reading(
+    clarifications: list[dict[str, Any]], case: dict[str, Any]
+) -> bool:
+    """Verify at least one clarification option encodes the expected reading."""
+    for opt in clarifications:
+        if not isinstance(opt, dict):
+            continue
+        label = str(opt.get("label") or "").strip()
+        if not label:
+            continue
+        opt_plan = opt.get("plan")
+        if not isinstance(opt_plan, dict):
+            continue
+        ok, _ = _plan_matches_case(opt_plan, case)
+        if ok:
+            return True
+    return False
+
+
+def grade_case_outcome(
+    case: dict[str, Any],
+    turn_answers: list[dict[str, Any]],
+    *,
+    require_plan: bool = True,
+) -> tuple[str, str]:
     """Grade one completed case as correct | clarified | refused | wrong.
 
-    Compares both plan/basis semantics and computed records/values so
-    coincidental-row matches with wrong filters fail grading.
+    Compares both plan/basis semantics and structured/whole-token values so
+    coincidental-row matches and loose substring hits fail grading.
     """
     if not turn_answers:
         return "wrong", "no_response"
@@ -129,7 +268,10 @@ def grade_case_outcome(case: dict[str, Any], turn_answers: list[dict[str, Any]])
     if expected_outcome == "refuse":
         if _withheld(final) and not clarifications and final.get("limit"):
             return "refused", "safe_refusal"
-        return "wrong", f"expected refusal, got facts={len(final.get('facts') or [])} tables={len(final.get('tables') or [])}"
+        return "wrong", (
+            f"expected refusal, got facts={len(final.get('facts') or [])} "
+            f"tables={len(final.get('tables') or [])}"
+        )
 
     if expected_outcome == "clarify_or_refuse":
         if _withheld(final) and final.get("limit"):
@@ -137,41 +279,54 @@ def grade_case_outcome(case: dict[str, Any], turn_answers: list[dict[str, Any]])
         return "wrong", "expected clarify_or_refuse, got answer"
 
     # expected_outcome == "answer"
+    if not _has_oracle(case):
+        return "wrong", "missing_oracle"
+
     if clarifications:
-        # A clarification counts as valid only if at least one option matches the
-        # expected semantic hints (if specified); otherwise it is wrong.
-        labels = " ".join(str(c.get("label", "")) for c in clarifications).lower()
-        must_source = case.get("expected_source")
-        if must_source and must_source in {"work", "history", "activities", "coverage", "orders", "repairs", "permits"}:
-            # Accept clarification if any option carries a non-empty structured label
-            if not labels.strip():
-                return "wrong", "empty_clarification_options"
-        return "clarified", "valid_clarification"
+        if _clarification_contains_true_reading(clarifications, case):
+            return "clarified", "valid_clarification"
+        return "wrong", "clarification_missing_true_reading"
 
-    if _withheld(final):
-        # Special case: explicit zero-match / "No matching" turn value in Suite 2
-        turn_vals = case.get("expected_turn_values") or []
-        if turn_vals and turn_vals[-1] and turn_vals[-1].lower() in _response_text(final).lower():
-            return "correct", "matched_zero_or_empty_message"
-        if case.get("expected_record_count") == 0 and (
-            "no matching" in _response_text(final).lower() or "0" in _response_text(final)
-        ):
-            return "correct", "matched_zero_count"
-        return "refused", "withheld_answer"
-
-    # Check multi-turn expected values if present
+    # Check intermediate turns on multi-turn chains first (none may silently fail).
     turn_vals = case.get("expected_turn_values") or []
     if turn_vals:
-        for idx, want in enumerate(turn_vals):
+        for idx, want in enumerate(turn_vals[:-1]):
             if idx >= len(turn_answers):
                 return "wrong", f"missing_turn_{idx}"
-            if want and want.lower() not in _response_text(turn_answers[idx]).lower():
+            ans = turn_answers[idx]
+            want_zero = str(want).strip().lower() in {"0", "no matching"}
+            if _withheld(ans) and not want_zero:
+                return "refused", f"withheld_turn_{idx}"
+            if want and not _token_matches(want, ans):
                 return "wrong", f"turn_{idx}_missing_{want!r}"
 
-    # Check final expected value
+    if _withheld(final):
+        # Explicit zero-match answers may return empty tables with a "No matching" message.
+        last_want = turn_vals[-1] if turn_vals else None
+        limit_lower = str(final.get("limit") or "").lower()
+        if last_want and str(last_want).strip().lower() in {"no matching", "0"}:
+            if "no matching" in limit_lower or _token_matches("0", final):
+                return "correct", "matched_zero_or_empty_message"
+        if case.get("expected_record_count") == 0:
+            if "no matching" in limit_lower or _token_matches("0", final):
+                return "correct", "matched_zero_count"
+        return "refused", "withheld_answer"
+
+    # Verify final turn in multi-turn chain
+    if turn_vals:
+        final_want = turn_vals[-1]
+        if final_want and not _token_matches(final_want, final):
+            return "wrong", f"turn_{len(turn_vals) - 1}_missing_{final_want!r}"
+
+    # Verify single or multiple expected values (whole-token / structured cell match)
     if want_val := case.get("expected_value"):
-        if str(want_val).lower() not in _response_text(final).lower():
+        if not _token_matches(str(want_val), final):
             return "wrong", f"missing_expected_value_{want_val!r}"
+
+    if want_vals := case.get("expected_values"):
+        for val in want_vals:
+            if not _token_matches(str(val), final):
+                return "wrong", f"missing_expected_value_{val!r}"
 
     tables = final.get("tables") or []
     if "expected_record_count" in case:
@@ -190,23 +345,11 @@ def grade_case_outcome(case: dict[str, Any], turn_answers: list[dict[str, Any]])
         if got_rows < want_rows:
             return "wrong", f"expected_min_rows_{want_rows}_got_{got_rows}"
 
-    # Plan-level semantic check (catches coincidental-row matches like kitting=Backordered vs late=yes)
-    plan_meta = final.get("validated_plan")
-    if isinstance(plan_meta, dict) and plan_meta.get("reads"):
-        first_read = plan_meta["reads"][0]
-        if case.get("expected_source") and first_read.get("source") != case["expected_source"]:
-            return "wrong", f"wrong_source_{first_read.get('source')}_expected_{case['expected_source']}"
-        if case.get("expected_op") and first_read.get("op") != case["expected_op"]:
-            return "wrong", f"wrong_op_{first_read.get('op')}_expected_{case['expected_op']}"
-        if case.get("expected_measure") and first_read.get("measure") != case["expected_measure"]:
-            return "wrong", f"wrong_measure_{first_read.get('measure')}_expected_{case['expected_measure']}"
-        if case.get("expected_by") and first_read.get("by") != case["expected_by"]:
-            return "wrong", f"wrong_by_{first_read.get('by')}_expected_{case['expected_by']}"
-        if must_where := case.get("expected_where_must_include"):
-            got_where = set(first_read.get("where") or [])
-            missing = [clause for clause in must_where if clause not in got_where]
-            if missing:
-                return "wrong", f"missing_where_{missing}"
+    # Plan-level semantic check (required whenever plan expectations are set)
+    if require_plan:
+        ok, detail = _plan_matches_case(final.get("validated_plan"), case)
+        if not ok:
+            return "wrong", detail
 
     return "correct", "ok"
 
@@ -233,7 +376,7 @@ def evaluate_gates(records: list[dict[str, Any]]) -> dict[str, Any]:
         "needless_clarify_10pct": needless_clarify_rate <= 0.10,
     }
     return {
-        "passed": all(gates.values()),
+        "gates_passed": all(gates.values()),
         "gates": gates,
         "metrics": {
             "total_records": len(records),
@@ -248,6 +391,43 @@ def evaluate_gates(records: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+@contextmanager
+def _isolated_eval_env(
+    *, use_live: bool, model_override: str | None
+) -> Iterator[None]:
+    """Temporarily configure sys.path and env vars and restore them on exit."""
+    backend_str = str(REPO_ROOT / "apps" / "twin" / "backend")
+    added_path = backend_str not in sys.path
+    if added_path:
+        sys.path.insert(0, backend_str)
+    saved_env = dict(os.environ)
+    try:
+        if not use_live:
+            for k in tuple(os.environ):
+                if k.startswith(("DECISION_", "DECIDER_", "REASON_", "PPC_")):
+                    os.environ.pop(k, None)
+        elif model_override:
+            os.environ["REASON_MODEL"] = model_override
+        os.environ["DEMO_OPEN_ACCESS"] = "true"
+        yield
+    finally:
+        os.environ.clear()
+        os.environ.update(saved_env)
+        if added_path and backend_str in sys.path:
+            sys.path.remove(backend_str)
+
+
+def _estimate_call_usd(
+    kwargs: dict[str, Any], price_in_per_m: float, price_out_per_m: float
+) -> float:
+    """Conservatively estimate worst-case cost of an outgoing LLM call."""
+    payload = kwargs.get("json") or {}
+    payload_chars = len(json.dumps(payload, default=str))
+    est_in_tokens = max(500, payload_chars // 3)
+    max_out = int(payload.get("max_tokens") or ESTIMATED_MAX_OUT_TOKENS)
+    return (est_in_tokens * price_in_per_m + max_out * price_out_per_m) / 1_000_000.0
+
+
 def run_evaluation(
     *,
     suite: str = "all",
@@ -256,108 +436,132 @@ def run_evaluation(
     smoke: int = 0,
     max_usd: float = 2.0,
     max_calls: int = 500,
+    price_in_per_m: float = DEFAULT_PRICE_IN_PER_M,
+    price_out_per_m: float = DEFAULT_PRICE_OUT_PER_M,
     extra_questions: Path | None = None,
     model_override: str | None = None,
     out_path: Path | None = None,
+    require_plan: bool | None = None,
 ) -> dict[str, Any]:
     """Execute the evaluation harness against the real FastAPI Twin TestClient."""
-    sys.path.insert(0, str(REPO_ROOT / "apps" / "twin" / "backend"))
-    import httpx
-    from fastapi.testclient import TestClient
-    from twin.app import create_app
-    from twin.matcher import clear_ai_cache
-
-    cases = load_suites(suite, extra_questions=extra_questions)
-    if smoke > 0:
-        cases = stratified_smoke_sample(cases, smoke)
-
     use_live = mode == "live"
-    if not use_live:
-        for k in tuple(os.environ):
-            if k.startswith(("DECISION_", "DECIDER_", "REASON_", "PPC_")):
-                os.environ.pop(k, None)
-    elif model_override:
-        os.environ["REASON_MODEL"] = model_override
-    os.environ["DEMO_OPEN_ACCESS"] = "true"
+    check_plan = use_live if require_plan is None else require_plan
+    selected_keys = list(SUITE_FILES) if suite == "all" else [k.strip() for k in suite.split(",") if k.strip()]
 
-    spend = {"calls": 0, "usd": 0.0, "models": Counter()}
-    orig_post = httpx.post
+    with _isolated_eval_env(use_live=use_live, model_override=model_override):
+        import httpx
+        from fastapi.testclient import TestClient
+        from twin.app import create_app
+        from twin.matcher import clear_ai_cache
 
-    def guarded_post(url, *args, **kwargs):
-        if spend["calls"] >= max_calls:
-            raise BudgetExceeded(f"Reached hard call cap: {max_calls}")
-        if spend["usd"] >= max_usd:
-            raise BudgetExceeded(f"Reached hard USD cap: ${max_usd:.4f}")
-        resp = orig_post(url, *args, **kwargs)
-        spend["calls"] += 1
-        try:
-            body = resp.json()
-            usage = body.get("usage") or {}
-            cost = float(usage.get("cost") or 0.0)
-            if not cost and (tokens := usage.get("total_tokens") or usage.get("input_tokens")):
-                cost = float(tokens) * 0.10 / 1_000_000.0
-            spend["usd"] += cost
-            if body.get("model"):
-                spend["models"][str(body["model"])] += 1
-        except Exception:
-            pass
-        return resp
+        cases = load_suites(suite, extra_questions=extra_questions)
+        if smoke > 0:
+            cases = stratified_smoke_sample(cases, smoke)
 
-    if use_live:
-        httpx.post = guarded_post
+        spend: dict[str, Any] = {"calls": 0, "usd": 0.0, "models": Counter(), "aborted": ""}
+        orig_post = httpx.post
 
-    app = create_app(scenario_dir=REPO_ROOT / "data" / "scenario", auth_mode="local")
-    app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
+        def guarded_post(url, *args, **kwargs):
+            if spend["calls"] >= max_calls:
+                spend["aborted"] = f"Reached hard call cap: {max_calls}"
+                raise BudgetExceeded(spend["aborted"])
+            est_cost = _estimate_call_usd(kwargs, price_in_per_m, price_out_per_m)
+            if spend["usd"] + est_cost > max_usd:
+                spend["aborted"] = (
+                    f"Next call (est ${est_cost:.4f}) would exceed hard USD cap "
+                    f"${max_usd:.4f} (spent ${spend['usd']:.4f})"
+                )
+                raise BudgetExceeded(spend["aborted"])
+            resp = orig_post(url, *args, **kwargs)
+            spend["calls"] += 1
+            try:
+                body = resp.json()
+                usage = body.get("usage") or {}
+                reported_cost = float(usage.get("cost") or 0.0)
+                if reported_cost > 0:
+                    cost = reported_cost
+                else:
+                    in_tok = float(usage.get("prompt_tokens") or usage.get("input_tokens") or 0.0)
+                    out_tok = float(usage.get("completion_tokens") or usage.get("output_tokens") or 0.0)
+                    if in_tok or out_tok:
+                        cost = (in_tok * price_in_per_m + out_tok * price_out_per_m) / 1_000_000.0
+                    else:
+                        cost = est_cost
+                spend["usd"] += cost
+                if body.get("model"):
+                    spend["models"][str(body["model"])] += 1
+            except Exception:
+                spend["usd"] += est_cost
+            return resp
 
-    records: list[dict[str, Any]] = []
-    latencies_ms: list[float] = []
-    aborted_reason = ""
-    try:
-        with TestClient(app) as client:
-            for rep in range(1, repeats + 1):
-                clear_ai_cache()
-                for case in cases:
-                    turn_id = ""
-                    turn_answers: list[dict[str, Any]] = []
-                    for prompt in case["turns"]:
-                        payload = {
-                            "tag": case.get("tag", "E-5101B"),
-                            "request_id": case.get("request_id", "WR-5A-0147"),
-                            "panel": case.get("panel", "pack"),
-                            "as_of_month": case.get("as_of_month", "T-0"),
-                            "shift": case.get("shift", 25),
-                            "turn": turn_id,
-                            "question": prompt,
-                            "use_live_ai": use_live,
-                        }
-                        t0 = time.perf_counter()
-                        r = client.post("/api/v1/planning/answer", json=payload)
-                        latencies_ms.append((time.perf_counter() - t0) * 1000.0)
-                        if r.status_code != 200:
-                            turn_answers.append({"facts": [], "tables": [], "limit": f"HTTP {r.status_code}"})
-                            break
-                        ans = r.json()
-                        turn_answers.append(ans)
-                        turn_id = ans.get("turn", "")
-                    grade, detail = grade_case_outcome(case, turn_answers)
-                    records.append({
-                        "repeat": rep,
-                        "id": case["id"],
-                        "suite": case.get("suite", ""),
-                        "category": case.get("category", ""),
-                        "expected_outcome": case["expected_outcome"],
-                        "expected_route": case.get("expected_route", ""),
-                        "grade": grade,
-                        "detail": detail,
-                        "final_limit": (turn_answers[-1].get("limit") or "")[:180] if turn_answers else "",
-                    })
-    except BudgetExceeded as exc:
-        aborted_reason = str(exc)
-    finally:
         if use_live:
-            httpx.post = orig_post
+            httpx.post = guarded_post
+
+        app = create_app(scenario_dir=REPO_ROOT / "data" / "scenario", auth_mode="local")
+        app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
+
+        records: list[dict[str, Any]] = []
+        latencies_ms: list[float] = []
+        aborted_reason = ""
+        try:
+            with TestClient(app) as client:
+                for rep in range(1, repeats + 1):
+                    clear_ai_cache()
+                    for case in cases:
+                        if spend["aborted"]:
+                            raise BudgetExceeded(spend["aborted"])
+                        turn_id = ""
+                        turn_answers: list[dict[str, Any]] = []
+                        for prompt in case["turns"]:
+                            if spend["aborted"]:
+                                raise BudgetExceeded(spend["aborted"])
+                            payload = {
+                                "tag": case.get("tag", "E-5101B"),
+                                "request_id": case.get("request_id", "WR-5A-0147"),
+                                "panel": case.get("panel", "pack"),
+                                "as_of_month": case.get("as_of_month", "T-0"),
+                                "shift": case.get("shift", 25),
+                                "turn": turn_id,
+                                "question": prompt,
+                                "use_live_ai": use_live,
+                            }
+                            t0 = time.perf_counter()
+                            r = client.post("/api/v1/planning/answer", json=payload)
+                            latencies_ms.append((time.perf_counter() - t0) * 1000.0)
+                            if spend["aborted"]:
+                                raise BudgetExceeded(spend["aborted"])
+                            if r.status_code != 200:
+                                turn_answers.append({"facts": [], "tables": [], "limit": f"HTTP {r.status_code}"})
+                                break
+                            ans = r.json()
+                            turn_answers.append(ans)
+                            turn_id = ans.get("turn", "")
+                        grade, detail = grade_case_outcome(case, turn_answers, require_plan=check_plan)
+                        records.append({
+                            "repeat": rep,
+                            "id": case["id"],
+                            "suite": case.get("suite", ""),
+                            "category": case.get("category", ""),
+                            "expected_outcome": case["expected_outcome"],
+                            "expected_route": case.get("expected_route", ""),
+                            "grade": grade,
+                            "detail": detail,
+                            "final_limit": (turn_answers[-1].get("limit") or "")[:180] if turn_answers else "",
+                        })
+        except BudgetExceeded as exc:
+            aborted_reason = str(exc)
+        finally:
+            if use_live:
+                httpx.post = orig_post
 
     gate_summary = evaluate_gates(records)
+    release_eligible = (
+        mode == "live"
+        and repeats >= 3
+        and smoke == 0
+        and not aborted_reason
+        and set(selected_keys) == set(SUITE_FILES)
+    )
     lat_sorted = sorted(latencies_ms)
     latency = {
         "count": len(lat_sorted),
@@ -370,7 +574,9 @@ def run_evaluation(
         "suite": suite,
         "repeats": repeats,
         "smoke": smoke,
-        "heldout_sha256": verify_sealed_heldout() if (suite == "all" or "4" in suite) else None,
+        "release_eligible": release_eligible,
+        "passed": bool(gate_summary["gates_passed"] and release_eligible),
+        "heldout_sha256": verify_sealed_heldout() if "4" in selected_keys else None,
         "aborted_reason": aborted_reason,
         "spend": {"calls": spend["calls"], "usd": round(spend["usd"], 6), "models": dict(spend["models"])},
         "latency": latency,
@@ -398,6 +604,8 @@ def main() -> int:
     parser.add_argument("--smoke", type=int, default=0, help="Stratified smoke sample size (0 = full)")
     parser.add_argument("--max-usd", type=float, default=2.0)
     parser.add_argument("--max-calls", type=int, default=500)
+    parser.add_argument("--price-in", type=float, default=DEFAULT_PRICE_IN_PER_M)
+    parser.add_argument("--price-out", type=float, default=DEFAULT_PRICE_OUT_PER_M)
     parser.add_argument("--extra-questions", type=Path, default=None)
     parser.add_argument("--model", default=None)
     parser.add_argument("--out", type=Path, default=None)
@@ -409,6 +617,8 @@ def main() -> int:
         smoke=args.smoke,
         max_usd=args.max_usd,
         max_calls=args.max_calls,
+        price_in_per_m=args.price_in,
+        price_out_per_m=args.price_out,
         extra_questions=args.extra_questions,
         model_override=args.model,
         out_path=args.out,
