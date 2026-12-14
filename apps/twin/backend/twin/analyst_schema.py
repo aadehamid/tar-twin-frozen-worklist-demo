@@ -242,16 +242,23 @@ _STATED_SIZE = re.compile(
     re.I,
 )
 _BARE_NUMBER = re.compile(r"\b\d[\d,]*(?:\.\d+)?\b")
+_MULT_NUM = r"\$?\s*(?P<n>\d[\d,]*(?:\.\d+)?)\s*(?P<mult>k|m|million|thousand)?(?:\b|(?=\s|$|[.,?!]))"
+_DIR_LTE = re.compile(
+    rf"\b(?:at most|no more than|not more than|not over|not above|not exceed(?:s|ing)?)\s+{_MULT_NUM}",
+    re.I,
+)
+_DIR_GTE = re.compile(
+    rf"\b(?:at least|no less than|not less than|no fewer than|not under|not below)\s+{_MULT_NUM}",
+    re.I,
+)
 _DIR_STRICT_GT = re.compile(
-    r"\b(?:over|above|more than|greater than|exceed(?:s|ing)?|higher than)\s+\$?\s*(?P<n>\d[\d,]*(?:\.\d+)?)\b",
+    rf"(?<!\bno\s)(?<!\bnot\s)\b(?:over|above|more than|greater than|exceed(?:s|ing)?|higher than)\s+{_MULT_NUM}",
     re.I,
 )
-_DIR_GTE = re.compile(r"\bat least\s+\$?\s*(?P<n>\d[\d,]*(?:\.\d+)?)\b", re.I)
 _DIR_STRICT_LT = re.compile(
-    r"\b(?:under|below|less than|fewer than|lower than)\s+\$?\s*(?P<n>\d[\d,]*(?:\.\d+)?)\b",
+    rf"(?<!\bno\s)(?<!\bnot\s)\b(?:under|below|less than|fewer than|lower than)\s+{_MULT_NUM}",
     re.I,
 )
-_DIR_LTE = re.compile(r"\bat most\s+\$?\s*(?P<n>\d[\d,]*(?:\.\d+)?)\b", re.I)
 _AREA_IN_TEXT = re.compile(r"\b510-[A-G]\b", re.I)
 _EXPLICIT_ID_IN_TEXT = re.compile(
     r"\b(?:WR-5A-\d+|ACT-5A-\d+|ACT-2025-\d+|PO-REF-A-[\d-]+|PTW-5A-\d+|"
@@ -582,21 +589,27 @@ def _validate_grounded_numbers(question: str, typed_plan: TypedTablePlan) -> Non
             if not (abs(val - round(val)) < 1e-6 and (int(round(val)) in plan_sizes or int(round(val)) in plan_limits)):
                 raise InvalidRead(f"Grounded quantity {val} {unit} was dropped from plan")
 
-    # 4. Exact comparator operator mapping: strict GT/LT vs GTE/LTE.
+    # 4. Exact comparator operator mapping (negated phrases checked first; supports k/m/million/thousand multipliers).
+    matched_comp_spans: list[tuple[int, int]] = []
     for regex, want_op in (
-        (_DIR_STRICT_GT, ">"),
-        (_DIR_GTE, ">="),
-        (_DIR_STRICT_LT, "<"),
         (_DIR_LTE, "<="),
+        (_DIR_GTE, ">="),
+        (_DIR_STRICT_GT, ">"),
+        (_DIR_STRICT_LT, "<"),
     ):
         for m in regex.finditer(cleaned):
-            val = _parse_float(m.group("n"))
+            if any(s <= m.start() < e for s, e in matched_comp_spans):
+                continue
+            matched_comp_spans.append((m.start(), m.end()))
+            val = _parse_float(m.group("n"), m.group("mult"))
             for _, op, fval in plan_filter_nums:
                 if abs(fval - val) < 1e-4 and op != want_op:
                     raise InvalidRead(f"Comparator mismatch for {want_op} {val}: got {op}")
 
     # 5. Bare numbers (e.g. "shift 25", "score above 12") must not be silently dropped.
-    for m in _BARE_NUMBER.finditer(cleaned):
+    # Strip spans already validated by _UNIT_QUANTITY (e.g. "$1 million", "$500k") so multipliers do not leave bare "1".
+    remaining = _UNIT_QUANTITY.sub(" ", cleaned)
+    for m in _BARE_NUMBER.finditer(remaining):
         val = _parse_float(m.group(0))
         in_filters = any(abs(fval - val) < 1e-4 for _, _, fval in plan_filter_nums)
         int_val = int(round(val)) if abs(val - round(val)) < 1e-6 else None

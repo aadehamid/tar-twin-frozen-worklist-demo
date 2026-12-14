@@ -343,14 +343,14 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     scope = _scope(e, member)
     last = threads.load(q.turn, scope)
     if q.choice_id:
+        if q.expected_snapshot and q.expected_snapshot != e.comparison.get("snapshot"):
+            raise HTTPException(409, "The work list changed. Refresh the preview before asking again.")
         picked = threads.take_clarification(q.turn or "", scope, q.choice_id)
         if picked is None:
             raise HTTPException(
                 409,
                 "That clarification choice expired, was already used, or does not match this selection. Ask again.",
             )
-        if q.expected_snapshot and q.expected_snapshot != e.comparison.get("snapshot"):
-            raise HTTPException(409, "The work list changed. Refresh the preview before asking again.")
         out = Result()
         try:
             out = _run(e, picked, last, q.tag, q.shift)
