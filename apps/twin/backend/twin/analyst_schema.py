@@ -1582,9 +1582,15 @@ def _validate_grounded_numbers(
     _ZERO_LT_RE = re.compile(rf"\b(?:{_LT_WORDS}\s+zero|negative)\b", re.I)
     _ZERO_EQ_PAT = r"\bzero\b"
     _NON_ZERO_PAT = r"\bnon[- ]?zero\b"
+    _q_norm = re.sub(r"\s+", " ", question)
     _q_clauses = [
-        re.sub(r"\s+", " ", c).strip()
-        for c in re.split(r"[,;.?]|\b(?:and|but|or|while|whereas)\b", question, flags=re.I)
+        c.strip()
+        for c in re.split(
+            r"[,;.?]|\b(?:and|but|while|whereas)\b|"
+            r"(?<!\bat )(?<!\bzero )\bor\b(?!\s+(?:less|fewer|lower|more|greater|higher|below|above)\b)",
+            _q_norm,
+            flags=re.I,
+        )
         if c.strip()
     ]
     _zero_field_hints: dict[str, tuple[str, ...]] = {
