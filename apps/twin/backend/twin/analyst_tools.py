@@ -440,6 +440,7 @@ def _verify_tool_grounding(
     question: str,
     evidence: Evidence,
     *,
+    last: Context | None = None,
     resolved_prior_activity: str | None = None,
 ) -> None:
     """Verify every explicit ID, qualifier, basis, rotation, and numeric quantity/unit binds between question and args."""
@@ -575,8 +576,20 @@ def _verify_tool_grounding(
         if len(actual_ids) > 1 or getattr(args, "actual_id", None) != actual_ids[0]:
             raise InvalidRead(f"Historical actual ID {actual_ids} in question must match tool actual_id argument.")
     elif getattr(args, "actual_id", None) is not None:
-        if not re.search(r"\b(?:2025|histor\w*|opening\w*|prior|previous|past|last\s+turnaround|lesson\w*)\b", norm_q):
-            raise InvalidRead(f"Historical actual ID {args.actual_id!r} is not grounded in the question.")
+        arg_actual = getattr(args, "actual_id")
+        prior_actual_ok = bool(last is not None and last.assumptions.get("actual_id") == arg_actual)
+        sel_actual_ok = False
+        if evidence.q.tag and re.search(
+            r"\b(?:this|selected|current|here|it|asset|equipment|drum|vessel|exchanger|pump|tower|column|compressor|heater|reactor|valve)\b",
+            norm_q,
+        ):
+            hist_rows = evidence.dataset("history").rows if evidence.dataset("history").rows else []
+            tag_actuals = [r["id"] for r in hist_rows if r.get("tag") == evidence.q.tag]
+            sel_actual_ok = len(tag_actuals) == 1 and tag_actuals[0] == arg_actual
+        if not (prior_actual_ok or sel_actual_ok):
+            raise InvalidRead(
+                f"Historical actual ID {arg_actual!r} is not grounded in the question, selected tag, or prior turn."
+            )
     tag_ids = sorted(set(re.findall(r"\b[A-Z]{1,2}-5\d{3}[A-Z]?\b", question.upper())))
     if tag_ids:
         if hasattr(args, "tag"):
@@ -607,16 +620,24 @@ def _verify_tool_grounding(
         "inspector_nde": r"\b(?:inspect\w*|nde|ndt)\b",
         "instrument_tech": r"\b(?:instrument\w*|inst\b|i&c)\b",
         "millwright": r"\bmillwright\w*\b",
-        "operator": r"\b(?:operat\w*|ops\b)\b",
+        "operator": r"\b(?:operators?|ops\s+crew)\b",
         "pipefitter": r"\b(?:pipefitt\w*|pipe\b|piping)\b",
         "scaffolder": r"\bscaffold\w*\b",
         "welder": r"\bweld\w*\b",
+    }
+    _sched_trade_cues = {
+        k: _trade_cues[k]
+        for k in ("boilermaker", "inspector", "millwright", "operator", "pipefitter", "scaffolder", "welder")
     }
     arg_trade = getattr(args, "trade", None)
     if arg_trade:
         tcue = _trade_cues.get(arg_trade)
         if tcue and not re.search(tcue, norm_q):
             raise InvalidRead(f"Trade {arg_trade!r} is not named in the question.")
+    elif isinstance(args, (RosterArgs, TimingArgs)):
+        named_sched = [t for t, pat in _sched_trade_cues.items() if re.search(pat, norm_q)]
+        if len(named_sched) == 1:
+            raise InvalidRead(f"Named schedule trade {named_sched[0]!r} was dropped from {tool_name} arguments.")
     if isinstance(args, TimingArgs) and args.area:
         if args.area.upper() not in question.upper():
             raise InvalidRead(f"Area {args.area!r} is not named in the question.")
@@ -625,13 +646,32 @@ def _verify_tool_grounding(
         has_lose = bool(re.search(r"\b(?:los[et]\w*|loss\w*|remov\w*|drop\w*|cut\w*|down|short|miss\w*|without|free\w*|minus|fewer|less|pull\w*|absent|unavailable)\b", norm_q))
         if args.direction == "add" and not has_add:
             raise InvalidRead("Staffing direction 'add' is not grounded in the question.")
-        if args.direction == "lose" and has_add and not has_lose:
-            raise InvalidRead("Staffing direction 'lose' contradicts add wording in the question.")
+        if args.direction == "lose" and not has_lose:
+            raise InvalidRead("Staffing direction 'lose' is not grounded in the question.")
     if isinstance(args, PathArgs):
-        if args.direction == "predecessors" and not re.search(r"\b(?:predecessor\w*|before|prior|upstream|prereq\w*|must\s+finish\s+before|depend\w*\s+on)\b", norm_q):
+        has_what_depends_on = bool(
+            re.search(
+                r"\b(?:what|which\s+[a-z\s]{0,20})\s+depend(?:s|ed|ing)?\s+on\b|"
+                r"\bdepend(?:s|ed|ing)?\s+on\s+(?:act-5a-\d+|it|this|that)\b",
+                norm_q,
+                re.I,
+            )
+        )
+        has_pred_cue = bool(
+            re.search(r"\b(?:predecessor\w*|before|prior|upstream|prereq\w*|must\s+finish\s+before)\b", norm_q)
+        ) or (bool(re.search(r"\bdepend\w*\s+on\b", norm_q)) and not has_what_depends_on)
+        has_succ_cue = bool(
+            re.search(r"\b(?:successor\w*|after|downstream|follow\w*|impact\w*|next)\b", norm_q)
+        ) or has_what_depends_on
+        if args.direction == "predecessors" and not has_pred_cue:
             raise InvalidRead("Path direction 'predecessors' is not grounded in the question.")
-        if args.direction == "successors" and not re.search(r"\b(?:successor\w*|after|downstream|follow\w*|depend\w*|impact\w*|next)\b", norm_q):
+        if args.direction == "successors" and not has_succ_cue:
             raise InvalidRead("Path direction 'successors' is not grounded in the question.")
+        if args.direction == "all":
+            if has_pred_cue and not has_succ_cue:
+                raise InvalidRead("Question asks for predecessors; path direction cannot be 'all'.")
+            if has_succ_cue and not has_pred_cue:
+                raise InvalidRead("Question asks for successors; path direction cannot be 'all'.")
 
     # 2. Whole-outage delay requires explicit whole-outage delay subject/object wording when activity is omitted.
     if isinstance(args, DelayArgs) and args.activity is None:
@@ -895,6 +935,7 @@ def validate_tool_call(
             args,
             question,
             evidence,
+            last=last,
             resolved_prior_activity=resolved_prior_activity,
         )
     except InvalidRead:
@@ -1535,12 +1576,17 @@ def _run_timing(e: Evidence, out: Result, args: TimingArgs) -> None:
         ]
         for r in rows[:30]
     ]
+    basis_note = (
+        f"{len(rows)} matching scheduled activities (showing 30 of {len(rows)} rows)"
+        if len(rows) > 30
+        else f"{len(rows)} matching scheduled activities"
+    )
     out.table(
         "Activity timing",
         ["Activity", "Trade", "Area", "Start", "Finish", "Working shifts", "Float (h)", "Critical"],
         table_rows,
         ds.source,
-        f"{len(rows)} matching scheduled activities",
+        basis_note,
         [r["id"] for r in rows],
     )
     if len(rows) == 1:

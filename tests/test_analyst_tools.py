@@ -298,8 +298,8 @@ def test_path_and_lessons_use_typed_args_without_english_reparsing(app_bundle) -
     execute_typed_tool(ev_cp, cp_out, cp_call, last=Context())
     assert cp_out.tables and "ACT-5A-010" in str(cp_out.tables)
 
-    # Lessons with typed actual_id (NO ID in question text!) executes directly
-    q_les = "What happened on that first 2025 historical opening?"
+    # Lessons with grounded actual_id (explicit ID in question or prior Context) executes directly
+    q_les = "What happened on 2025 historical opening ACT-2025-01?"
     ev_les = _ev(app_bundle, q_les)
     l_call = validate_tool_call("lessons", {"actual_id": "ACT-2025-01"}, question=q_les, evidence=ev_les, last=Context())
     l_out = Result()
@@ -308,9 +308,21 @@ def test_path_and_lessons_use_typed_args_without_english_reparsing(app_bundle) -
     assert l_out.assumptions.get("actual_id") == "ACT-2025-01"
     assert l_out.brief.facts
 
+    # Prior turn Context carrying actual_id also grounds follow-up lessons lookup
+    q_les_follow = "What happened on that 2025 historical opening?"
+    l_follow_call = validate_tool_call(
+        "lessons",
+        {"actual_id": "ACT-2025-01"},
+        question=q_les_follow,
+        evidence=_ev(app_bundle, q_les_follow),
+        last=Context(assumptions={"actual_id": "ACT-2025-01"}),
+    )
+    assert l_follow_call.args.actual_id == "ACT-2025-01"
+
     # Unknown actual_id MUST be refused
+    q_les_bad = "What happened on 2025 historical opening ACT-2025-99?"
     with pytest.raises(InvalidRead, match="Unknown historical actual"):
-        validate_tool_call("lessons", {"actual_id": "ACT-2025-99"}, question=q_les, evidence=ev_les, last=Context())
+        validate_tool_call("lessons", {"actual_id": "ACT-2025-99"}, question=q_les_bad, evidence=_ev(app_bundle, q_les_bad), last=Context())
 
 
 def test_trade_vocabulary_separation_roster_timing_and_question_mismatch(app_bundle) -> None:
@@ -1023,7 +1035,18 @@ def test_tool_categorical_grounding_supplier_zero_slack_roster_person_shifts_and
             last=Context(),
         )
 
-    # Path direction and scope option must match question wording
+    # Staffing lose direction requires explicit loss wording (cannot run on neutral wording)
+    q_neutral_st = "What if 2 scaffolder crews work the day rotation?"
+    with pytest.raises(InvalidRead, match="direction 'lose' is not grounded"):
+        validate_tool_call(
+            "staffing",
+            {"trade": "scaffolder", "direction": "lose", "crews": 2, "rotation": "day"},
+            question=q_neutral_st,
+            evidence=_ev(app_bundle, q_neutral_st),
+            last=Context(),
+        )
+
+    # Path direction and scope option must match question wording (including "depend on" and omitted direction='all')
     q_pred = "Show predecessors of the catalyst unload task"
     with pytest.raises(InvalidRead):
         validate_tool_call(
@@ -1031,6 +1054,23 @@ def test_tool_categorical_grounding_supplier_zero_slack_roster_person_shifts_and
             {"activity": "ACT-5A-100", "direction": "successors"},
             question=q_pred,
             evidence=_ev(app_bundle, q_pred),
+            last=Context(),
+        )
+    with pytest.raises(InvalidRead, match="direction cannot be 'all'"):
+        validate_tool_call(
+            "path",
+            {"activity": "ACT-5A-100"},
+            question=q_pred,
+            evidence=_ev(app_bundle, q_pred),
+            last=Context(),
+        )
+    q_dep_on = "What does ACT-5A-100 depend on?"
+    with pytest.raises(InvalidRead, match="direction 'successors' is not grounded"):
+        validate_tool_call(
+            "path",
+            {"activity": "ACT-5A-100", "direction": "successors"},
+            question=q_dep_on,
+            evidence=_ev(app_bundle, q_dep_on),
             last=Context(),
         )
     # Reverse activity grounding on path refuses unrelated ACT-5A-* ID
@@ -1052,16 +1092,43 @@ def test_tool_categorical_grounding_supplier_zero_slack_roster_person_shifts_and
             last=Context(),
         )
 
-    # Reverse grounding on lessons refuses ungrounded ACT-2025-* ID
+    # Roster and timing cannot silently drop a named schedule trade
+    with pytest.raises(InvalidRead, match="Named schedule trade 'scaffolder' was dropped"):
+        validate_tool_call(
+            "roster",
+            {},
+            question="Show the scaffolder crew roster across the outage",
+            evidence=_ev(app_bundle, "Show the scaffolder crew roster across the outage"),
+            last=Context(),
+        )
+    with pytest.raises(InvalidRead, match="Named schedule trade 'inspector' was dropped"):
+        validate_tool_call(
+            "timing",
+            {},
+            question="Show inspector activities in the schedule",
+            evidence=_ev(app_bundle, "Show inspector activities in the schedule"),
+            last=Context(),
+        )
+
+    # Reverse grounding on lessons refuses real issued ACT-2025-04 when not in question/tag/Context
     q_hist = "What happened on that first 2025 historical opening?"
-    with pytest.raises(InvalidRead):
+    with pytest.raises(InvalidRead, match="not grounded in the question"):
         validate_tool_call(
             "lessons",
-            {"actual_id": "ACT-2025-001"},
+            {"actual_id": "ACT-2025-04"},
             question=q_hist,
             evidence=_ev(app_bundle, q_hist),
             last=Context(),
         )
+
+    # Timing truncation notice when matching activities exceed 30 rows
+    q_all_timing = "Show all scheduled activities and their timing"
+    ev_at = _ev(app_bundle, q_all_timing)
+    at_call = validate_tool_call("timing", {}, question=q_all_timing, evidence=ev_at, last=Context())
+    at_out = Result()
+    execute_typed_tool(ev_at, at_out, at_call, last=Context())
+    if len(at_out.tables[0]["rows"]) == 30:
+        assert "showing 30 of" in at_out.tables[0]["basis"]
 
     # Supplier: "from need" refused; mismatched order_id + tag refused; new_slack == 0 labeled On outage start
     q_need = "Delay PO-REF-A-2027-0122 by 2 weeks from need"
