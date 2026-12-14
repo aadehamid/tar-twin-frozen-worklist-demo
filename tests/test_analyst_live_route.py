@@ -2010,6 +2010,46 @@ def test_pr96_disjunction_in_unknown_qualifier_and_selected_shift_privacy(live_e
                 },
             },
         ),
+        (
+            "How many pump risks?",
+            {
+                "action": "execute",
+                "route": "table",
+                "table_plan": {
+                    "reads": [
+                        {"source": "equipment", "op": "count", "where": [{"field": "kind", "op": "=", "value": "pump"}]}
+                    ]
+                },
+            },
+        ),
+        (
+            "How many pump risks?",
+            {
+                "action": "execute",
+                "route": "cypher",
+                "cypher": "MATCH (e:Equipment {kind: 'pump'}) RETURN count(e) AS total LIMIT 10",
+            },
+        ),
+        (
+            "How many pump signals?",
+            {
+                "action": "execute",
+                "route": "table",
+                "table_plan": {
+                    "reads": [
+                        {"source": "equipment", "op": "count", "where": [{"field": "kind", "op": "=", "value": "pump"}]}
+                    ]
+                },
+            },
+        ),
+        (
+            "How many pump signals?",
+            {
+                "action": "execute",
+                "route": "cypher",
+                "cypher": "MATCH (e:Equipment {kind: 'pump'}) RETURN count(e) AS total LIMIT 10",
+            },
+        ),
     ):
         state["envelopes"] = [bad_bypass_env]
         res_bp = _ask(client, q_bypass, use_live_ai=True)

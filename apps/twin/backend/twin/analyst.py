@@ -1580,6 +1580,16 @@ def _check_unknown_qualifiers(
 
     has_unmodeled_noun = any(k is None for k in named_nouns)
     expected_kinds = {k for k in named_nouns if k is not None}
+    asks_signals = bool(
+        re.search(r"\b(?:signals?|iow\s+(?:excursions?|limits?|readings?|streams?)|operating\s+limits?)\b", question, re.I)
+    )
+    asks_discovery_risk = bool(
+        re.search(
+            r"(?<!high-)(?<!high )(?<!medium-)(?<!medium )(?<!low-)(?<!low )(?<!at-)(?<!at )\brisks?\b(?!\s+(?:tier|level|rating|jobs?|work|requests?|orders?))",
+            question,
+            re.I,
+        )
+    ) and not re.search(r"\b(?:jobs?|work\s+requests?|tickets?|orders?|permits?)\b", question, re.I)
 
     def _read_bound_kinds(r: Read) -> set[str]:
         return {
@@ -1619,6 +1629,10 @@ def _check_unknown_qualifiers(
         return not has_unmodeled_noun and _read_bound_kinds(prev) == expected_kinds
 
     if route == "table" and plan is not None:
+        if asks_signals and not any(r.source == "signals" for r in plan.reads):
+            raise InvalidRead("Signal question cannot be answered without reading signals.")
+        if asks_discovery_risk and not any(r.source == "risk" for r in plan.reads):
+            raise InvalidRead("Risk question cannot be answered without reading risk.")
         for idx, r in enumerate(plan.reads):
             if r.source == "signals":
                 if _read_tag_matches(r) or _linked_equip_covers(idx, plan.reads):
@@ -1643,6 +1657,10 @@ def _check_unknown_qualifiers(
         mandatory_cyp = " ".join(
             re.sub(r"\bNOT\s+EXISTS\s*\{[^}]*\}", " ", seg, flags=re.I) for seg in mandatory_segments
         )
+        if asks_signals and not re.search(r":\s*Signal\b", mandatory_cyp):
+            raise InvalidRead("Signal question cannot be answered without querying :Signal.")
+        if asks_discovery_risk and not re.search(r":\s*Risk\b", mandatory_cyp):
+            raise InvalidRead("Risk question cannot be answered without querying :Risk.")
 
         def _alias_bound_values(alias: str, label: str, prop: str) -> set[str]:
             found: set[str] = set()
