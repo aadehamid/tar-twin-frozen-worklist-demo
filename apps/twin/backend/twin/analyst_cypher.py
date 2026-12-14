@@ -225,18 +225,29 @@ def _check_match_node_labels(no_maps: str) -> tuple[set[str], dict[str, set[str]
 
 
 def extract_referenced_labels(validated_cypher: str) -> set[str]:
-    """Extract all valid Unit 5A node labels referenced directly (and endpoint unions for any anonymous node)."""
+    """Extract all valid Unit 5A node labels referenced directly, via unlabeled endpoints, or via varlen paths."""
     skeleton = _STRING_LIT_RE.sub(" '' ", validated_cypher)
     no_maps, _ = _strip_brace_maps(skeleton)
+    _, var_labels = _check_match_node_labels(no_maps)
     labels: set[str] = set()
-    # Add implied endpoint labels only when a relationship touches an anonymous/unlabeled node, or directly for 1:1 edges
-    for m in re.finditer(r"\(([^()]*)\)\s*<?-\[([^\[\]]*)\]->?\s*\(([^()]*)\)", no_maps):
+
+    def _known_labels(node_txt: str) -> set[str]:
+        txt = node_txt.strip()
+        ls = set(_COLON_TOKEN_RE.findall(txt))
+        vm = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\b", txt)
+        if vm and vm.group(1) in var_labels:
+            ls |= var_labels[vm.group(1)]
+        return ls
+
+    # Use overlapping lookahead so middle hops of multi-hop chains are always inspected.
+    for m in re.finditer(r"(?=\(([^()]*)\)\s*<?-\[([^\[\]]*)\]->?\s*\(([^()]*)\))", no_maps):
         lhs, rel_inner, rhs = m.group(1).strip(), m.group(2), m.group(3).strip()
-        lhs_anon = not lhs or ":" not in lhs
-        rhs_anon = not rhs or ":" not in rhs
+        lhs_unknown = not _known_labels(lhs)
+        rhs_unknown = not _known_labels(rhs)
+        is_varlen = "*" in rel_inner
         for rel_spec in re.findall(r":([A-Za-z_][A-Za-z0-9_|]*)", rel_inner):
             for rtype in rel_spec.split("|"):
-                if lhs_anon or rhs_anon:
+                if is_varlen or lhs_unknown or rhs_unknown:
                     labels.update(REL_IMPLIES_LABELS.get(rtype, ()))
     no_rels = _REL_PATTERN_RE.sub(" ", no_maps)
     labels.update(lbl for lbl in _COLON_TOKEN_RE.findall(no_rels) if lbl in CYPHER_NODE_LABELS)
@@ -336,7 +347,8 @@ def validate_turnaround_cypher(raw: str) -> str:
             return vm.group(1) if vm else ""
 
         permits_with_act: set[str] = set()
-        for m in re.finditer(r"\(([^()]*)\)\s*<?-\[([^\[\]]*)\]->?\s*\(([^()]*)\)", no_maps):
+        # Use overlapping lookahead so middle hops of multi-hop chains are NEVER skipped.
+        for m in re.finditer(r"(?=\(([^()]*)\)\s*<?-\[([^\[\]]*)\]->?\s*\(([^()]*)\))", no_maps):
             l_txt, r_txt, rhs_txt = m.group(1), m.group(2), m.group(3)
             l_ls, rhs_ls = _node_labels(l_txt), _node_labels(rhs_txt)
             rtypes = {
@@ -359,18 +371,34 @@ def validate_turnaround_cypher(raw: str) -> str:
         if not permit_vars and not permits_with_act:
             raise InvalidRead("Permits link to scheduled activities via :FOR_ACTIVITY, not directly to work requests.")
 
-        # Reject direct property comparison between any Permit variable and any Work variable (e.g. p.tag = w.tag)
-        if permit_vars and work_vars:
-            pv_pat = "|".join(re.escape(v) for v in permit_vars)
-            wv_pat = "|".join(re.escape(v) for v in work_vars)
-            direct_cmp = re.search(
-                rf"\b(?:{pv_pat})\.[A-Za-z_][A-Za-z0-9_]*\s*(?:=|!=|IN)\s*(?:{wv_pat})\.[A-Za-z_][A-Za-z0-9_]*\b|"
-                rf"\b(?:{wv_pat})\.[A-Za-z_][A-Za-z0-9_]*\s*(?:=|!=|IN)\s*(?:{pv_pat})\.[A-Za-z_][A-Za-z0-9_]*\b",
-                no_maps,
-                re.I,
-            )
-            if direct_cmp:
-                raise InvalidRead("Permits cannot be joined directly to Work by shared property; join via Activity.")
+        # Structural fail-closed guard on Permit variables/properties before RETURN/ORDER BY:
+        # 1. Refuse WITH aliasing of any Permit variable or Permit property (blocks `WITH p AS x` / `WITH p.tag AS t`).
+        # 2. Refuse ANY Permit property reference outside RETURN/ORDER BY (including map literals like `{tag: p.tag}`,
+        #    non-equality operators, functions, or IN lists) unless it is a pure literal filter on non-tag Permit fields.
+        if permit_vars:
+            pv_pat = "|".join(re.escape(v) for v in sorted(permit_vars, key=len, reverse=True))
+            before_return = re.split(r"\bRETURN\b", skeleton, maxsplit=1, flags=re.I)[0]
+            if re.search(rf"\bWITH\b[^;]*\b(?:{pv_pat})\b(?:\.[A-Za-z_][A-Za-z0-9_]*)?\s+AS\b", before_return, re.I):
+                raise InvalidRead("Aliasing Permit variables or properties via WITH is not allowed in Work queries.")
+            for body in map_bodies:
+                if re.search(rf"\b(?:{pv_pat})\.[A-Za-z_][A-Za-z0-9_]*\b", body):
+                    raise InvalidRead("Permit property references inside map literals are not allowed in Work queries.")
+            for pm in re.finditer(rf"\b(?:{pv_pat})\.([A-Za-z_][A-Za-z0-9_]*)\b", before_return):
+                prop_name = pm.group(1)
+                if prop_name == "tag":
+                    raise InvalidRead("Permit.tag cannot be referenced outside RETURN in Work queries; join via Activity.")
+                # Check immediately preceding token (no function wrapper like trim(p.area)) and RHS literal comparison
+                prefix = before_return[:pm.start()].rstrip()
+                if prefix.endswith("(") or prefix.endswith("["):
+                    raise InvalidRead("Permit property expressions outside literal filters are not allowed in Work queries.")
+                tail = before_return[pm.end():].lstrip()
+                lit_cmp = re.match(
+                    r"(?:=|!=|<>|<=|>=|<|>|IN)\s*(?:''|-?\d+(?:\.\d+)?|true|false|\[\s*(?:''|-?\d+(?:\.\d+)?)(?:\s*,\s*(?:''|-?\d+(?:\.\d+)?))*\s*\])(?:\s|$|\))",
+                    tail,
+                    re.I,
+                )
+                if not lit_cmp:
+                    raise InvalidRead("Permit properties outside RETURN in Work queries only allow literal comparisons.")
 
     # Validate property accesses (var.prop) and inline map property keys ({prop: ...})
     for prop in _PROP_ACCESS_RE.findall(skeleton):
