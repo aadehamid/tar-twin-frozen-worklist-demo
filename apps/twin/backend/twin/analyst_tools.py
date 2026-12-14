@@ -288,27 +288,42 @@ _TOOL_QUALIFIER_RE = re.compile(
     r"about|around|roughly|approximately|plus|minus|or|either|between|"
     r"maybe|perhaps|percent|half|quarter|"
     r"dont|doesnt|didnt|isnt|arent|wasnt|werent|wont|cant|hasnt|havent|wouldnt|shouldnt)\b|"
-    r"\b[a-z]+n['\u2019\u02bc]t\b|\b\d+\s*(?:to|-|\u2013)\s*\d+\b|[±%<>+]",
+    r"\b[a-z]+n['\u2019\u02bc]t\b|\b\d+\s*(?:to|-|\u2013)\s*\d+\b|"
+    r"(?:^|[\s(])[-\u2212]\s*\d|[±%<>+]",
     re.I,
 )
 _LOOKUP_NEG_OR_REL_RE = re.compile(
     r"\b(?:not|never|no|except|excluding|without|after\w*|before|until|till|til|since|prior\s+to|"
     r"beyond|past|later|earlier|thereafter|subsequent|remaining|rest\s+of|and\s+up|to\s+the\s+end|"
+    r"up\s+to|at\s+least|at\s+most|above|below|starting|by\s+shift\s*#?\s*\d+|"
     r"forward|next|following|end|onwards?|other\s+than|outside|"
-    r"through(?!\s*#?\s*\d)|"
+    r"through(?!\s*(?:shifts?\s*)?#?\s*\d)|"
     r"dont|doesnt|didnt|isnt|arent|wasnt|werent|wont|cant|hasnt|havent)\b|"
-    r"\bshift\s*#?\s*\d+\s+on(?:\s*[?.!]*$)|"
+    r"\bshift\s*#?\s*\d+\s+on\b|"
     r"\b[a-z]+n['\u2019\u02bc]t\b|[+<>≥≤]",
     re.I,
 )
-_SPELLED_SHIFT_WORD_RE = re.compile(
+_SPELLED_CARDINAL_RE = re.compile(
     r"\b(?:thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|"
-    r"twenty|thirty|forty|fifty|"
-    r"first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|"
+    r"twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|dozen)\b",
+    re.I,
+)
+_SPELLED_ORDINAL_RE = re.compile(
+    r"\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|"
     r"eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|"
     r"eighteenth|nineteenth|twentieth|thirtieth|fortieth|fiftieth)\b",
     re.I,
 )
+_SINGLE_SHIFT_ALLOW_PREV = frozenset({
+    "", "on", "in", "for", "during", "at", "the", "of", "give", "show", "list",
+    "get", "huddle", "brief", "roster", "work", "working", "works", "cover",
+    "covering", "run", "running", "runs", "is", "are", "check", "summarize",
+})
+_SINGLE_SHIFT_BLOCK_NEXT = frozenset({
+    "on", "onward", "onwards", "forward", "up", "above", "below", "plus",
+    "to", "through", "till", "til", "until", "after", "afterward", "afterwards",
+    "later", "earlier", "beyond", "past", "starting",
+})
 _TOTAL_PEOPLE_RE = re.compile(
     r"\b(?:\d+\s*(?:people|persons?|workers?|members?)\s+"
     r"(?:in\s+total|total|altogether|combined|across\s+(?:both|all)\s+crews)|"
@@ -324,10 +339,11 @@ _TOTAL_SHIFTS_RE = re.compile(
 _TOOL_QUANT_RE = re.compile(
     r"(?:(?P<curr>\$)\s*(?P<cn>\d[\d,]*(?:\.\d+)?)\s*(?P<cmult>k|m|million|thousand)?(?:\b|(?=\s|$|[.,?!]))|"
     r"(?P<mn>\d[\d,]*(?:\.\d+)?)(?:\s*(?P<mmult>k|million|thousand)|(?P<mmult_t>m))(?:\s+(?:dollars?|usd))?(?:\b|(?=\s|$|[.,?!]))|"
-    r"\bshifts?\s*#?\s*(?P<sw1>\d+)\s*(?:to|through|-|\u2013)\s*(?P<sw2>\d+)\b|"
+    r"\bshifts?\s*#?\s*(?P<sw1>\d+)\s*(?:to|through|-|\u2013)\s*(?:shifts?\s*#?\s*)?(?P<sw2>\d+)\b|"
     r"\bshift\s*#?\s*(?P<snum>\d+)\b|"
     r"(?P<qn>\d[\d,]*(?:\.\d+)?)\s+(?:(?:full|extra|additional|more|fewer)\s+)?"
-    r"(?:(?:[a-z_]+[\s-]+){0,2}?)(?P<qunit>hours?|hrs?|h\b|shifts?|days?|weeks?|people|persons?|workers?|members?|crews?|usd|dollars?)\b"
+    r"(?:(?!(?:hundred|thousand|million|billion|dozen)\b)[a-z_]+[\s-]+){0,2}?"
+    r"(?P<qunit>hours?|hrs?|h\b|shifts?|days?|weeks?|people|persons?|workers?|members?|crews?|usd|dollars?)\b"
     r"(?![\s-]+(?:hours?|hrs?|shifts?|days?|weeks?|people|persons?|workers?|members?|crews?)\b)|"
     r"(?P<qn_tight>\d[\d,]*(?:\.\d+)?)(?P<qunit_tight>h)\b)",
     re.I,
@@ -390,14 +406,26 @@ def _verify_tool_grounding(tool_name: str, args: BaseModel, question: str, evide
             raise InvalidRead(
                 "Give one exact positive trial assumption without negations, bounds, ranges, or percentages."
             )
-    if isinstance(args, (RosterArgs, TimingArgs)):
+        if _SPELLED_CARDINAL_RE.search(cleaned_q):
+            raise InvalidRead("Use numeric digits for trial amounts rather than spelled-out numbers above twelve.")
+    if isinstance(args, (RosterArgs, TimingArgs, HuddleArgs)):
         if _LOOKUP_NEG_OR_REL_RE.search(cleaned_q):
             raise InvalidRead(
-                "Roster and timing lookups require positive shift or window filters without negations or before/after bounds."
+                "Roster, timing, and huddle lookups require positive shift or window filters without negations or before/after bounds."
             )
-    if isinstance(args, (RosterArgs, TimingArgs, HuddleArgs)):
-        if _SPELLED_SHIFT_WORD_RE.search(cleaned_q):
+        if _SPELLED_CARDINAL_RE.search(cleaned_q) or _SPELLED_ORDINAL_RE.search(cleaned_q):
             raise InvalidRead("Use numeric shift digits rather than spelled-out numbers or ordinals.")
+        # Allowlist check for every single-shift reference (not part of a closed shift window).
+        no_win = re.sub(r"\bshifts?\s*#?\s*\d+\s*(?:to|through|-|\u2013)\s*(?:shifts?\s*#?\s*)?\d+\b", " ", cleaned_q, flags=re.I)
+        for sm in re.finditer(r"\bshift\s*#?\s*\d+\b", no_win, re.I):
+            prev_words = re.findall(r"[a-z]+", no_win[:sm.start()].lower())
+            prev_w = prev_words[-1] if prev_words else ""
+            if prev_w not in _SINGLE_SHIFT_ALLOW_PREV:
+                raise InvalidRead(f"Unsupported shift relation before '{sm.group(0)}' ('{prev_w}').")
+            next_words = re.findall(r"[a-z]+", no_win[sm.end():].lower())
+            next_w = next_words[0] if next_words else ""
+            if next_w in _SINGLE_SHIFT_BLOCK_NEXT:
+                raise InvalidRead(f"Unsupported shift relation after '{sm.group(0)}' ('{next_w}').")
     if isinstance(args, (DelayArgs, SupplierArgs)):
         if _TOOL_EARLIER_RE.search(cleaned_q) or not _TOOL_LATER_RE.search(cleaned_q):
             raise InvalidRead("Delay and supplier trials model later starts or arrivals only, not earlier recovery.")

@@ -466,6 +466,8 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
         "What if ACT-5A-100 starts 2-3 shifts late?",
         "What if ACT-5A-100 starts over 2 shifts late?",
         "What if ACT-5A-100 starts nearly 2 shifts late?",
+        "What if ACT-5A-100 is delayed by -2 shifts?",
+        "What if ACT-5A-100 is delayed by \u22122 shifts?",
     ):
         amt = 3 if "3" in hedged_q else 2
         with pytest.raises(InvalidRead, match="exact positive trial assumption"):
@@ -476,6 +478,14 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
                 evidence=_ev(app_bundle, hedged_q),
                 last=Context(),
             )
+    # Spelled numbers > 12, "hundred", and "dozen" MUST be refused on numeric trials
+    for spelled_q, tool_n, s_args in (
+        ("What if ACT-5A-100 starts 2 shifts and twenty hours late?", "delay", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
+        ("What if ACT-5A-100 starts two hundred hours late?", "delay", {"activity": "ACT-5A-100", "amount": 2, "unit": "hour"}),
+        ("What if PO-REF-A-2027-0122 arrives 2 weeks and thirteen days late?", "supplier", {"order_id": "PO-REF-A-2027-0122", "amount": 2, "unit": "week"}),
+    ):
+        with pytest.raises(InvalidRead, match="numeric digits"):
+            validate_tool_call(tool_n, s_args, question=spelled_q, evidence=_ev(app_bundle, spelled_q), last=Context())
     with pytest.raises(HardGuardError):
         validate_tool_call(
             "reprice",
@@ -502,7 +512,15 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
         "What if we cut the start delay on ACT-5A-100 by 2 shifts?",
         "What if the ACT-5A-100 start delay shrinks by 2 shifts?",
         "What if the ACT-5A-100 start delay decreases by 2 shifts?",
+        "What if the ACT-5A-100 start delay drops by 2 shifts?",
+        "What if the ACT-5A-100 start delay is trimmed by 2 shifts?",
+        "What if the ACT-5A-100 start delay is lowered by 2 shifts?",
         "What if we recoup 2 shifts of start delay on ACT-5A-100?",
+        "What if we regain 2 shifts of start delay on ACT-5A-100?",
+        "What if we reclaim 2 shifts of start delay on ACT-5A-100?",
+        "What if we win back 2 shifts of start delay on ACT-5A-100?",
+        "What if we compress the ACT-5A-100 start delay by 2 shifts?",
+        "What if we crash the ACT-5A-100 start delay by 2 shifts?",
         "What if we make up 2 shifts on ACT-5A-100?",
         "What if ACT-5A-100 is moved up by 2 shifts?",
         "What if ACT-5A-100 is brought in by 2 shifts?",
@@ -557,6 +575,10 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
         ("What if ACT-5A-100 runs 2 shifts late?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
         ("What if ACT-5A-100 runs long and slips 2 shifts?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
         ("What if ACT-5A-100 ran long and its start slipped 2 shifts?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
+        ("What if ACT-5A-100 is running long and slips 2 shifts?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
+        ("What if ACT-5A-100 goes long and slips 2 shifts?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
+        ("What if ACT-5A-100 is going long and slips 2 shifts?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
+        ("What if ACT-5A-100 went long and slips 2 shifts?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
         ("What if ACT-5A-100 slips 2 shifts at handover?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
         ("What if ACT-5A-100 slips 2 shifts at hand-over?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
         ("What if ACT-5A-100 slips 2 shifts at handoff?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
@@ -590,9 +612,27 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
         ("Which activities run from shift 10 to the end?", "timing", {"shift_start": 10}, "negations or before/after"),
         ("Which activities run from shift 10 onward?", "timing", {"shift_start": 10}, "negations or before/after"),
         ("Which activities run outside shift 10?", "timing", {"shift_start": 10}, "negations or before/after"),
+        ("From shift 10 on, which activities run?", "timing", {"shift_start": 10}, "negations or before/after"),
+        ("Which activities run up to shift 20?", "timing", {"shift_start": 20}, "negations or before/after"),
+        ("Which activities run by shift 20?", "timing", {"shift_start": 20}, "negations or before/after"),
+        ("Which activities run shift 20 and above?", "timing", {"shift_start": 20}, "negations or before/after"),
+        ("Which activities run at least shift 20?", "timing", {"shift_start": 20}, "negations or before/after"),
+        ("Which activities run starting shift 20?", "timing", {"shift_start": 20}, "negations or before/after"),
+        ("Which activities run from shift 10 til shift 20?", "timing", {"shift_start": 10}, "negations or before/after"),
+        ("Which activities run at the end of shift 10?", "timing", {"shift_start": 10}, "negations or before/after"),
+        ("Huddle brief for the shift after shift 20", "huddle", {"shift": 20}, "negations or before/after"),
+        ("Huddle brief for the shift before shift 20", "huddle", {"shift": 20}, "negations or before/after"),
+        ("Huddle brief for shift twenty-five", "huddle", {"shift": 25}, "numeric shift digits"),
     ):
         with pytest.raises(InvalidRead, match=msg):
             validate_tool_call(tool_n, l_args, question=bad_lookup_q, evidence=_ev(app_bundle, bad_lookup_q), last=Context())
+    # Valid huddle executes cleanly
+    q_hud = "Give me the huddle brief for shift 25."
+    ev_hud = _ev(app_bundle, q_hud)
+    h_call = validate_tool_call("huddle", {"shift": 25}, question=q_hud, evidence=ev_hud, last=Context())
+    h_out = Result()
+    execute_typed_tool(ev_hud, h_out, h_call, last=Context())
+    assert h_out.tables and h_out.assumptions.get("shift") == 25
     # Supplier reverse grounding refuses ungrounded PO when question names neither PO nor tag
     q_ungrounded_po = "What if the catalyst order arrives 2 weeks late?"
     with pytest.raises(InvalidRead, match="not named or grounded|not uniquely identified"):
