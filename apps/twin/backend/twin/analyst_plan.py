@@ -371,13 +371,21 @@ _ALL_SHOWN = re.compile(
 # whole subject that a predicate then narrows. Other uses of "all 200 jobs"
 # state the size of the selected rows.
 _PARTITIVE = re.compile(r"(?:^|\b(?:which|how many|how much|many|any|none|one|each|what))\s*(?:of|among|from) $")
+# "Out of all 200 jobs", "which ones of all 200 jobs" and "… among all 200 jobs"
+# are partitive too. Only a measure or list head before "of" makes the
+# number the size of the selected rows, as in "the total cost of all 46 jobs".
+_PREPOSITION_BEFORE_ALL = re.compile(r"(?:^|\b([\w-]+) )(?:out of|among|amongst|from|between|of) $")
+_MEASURE_HEAD = frozenset("""
+    cost costs hours hour total totals sum average mean count number list value values spend price
+    estimate estimates budget effort amount share percentage names ids rows breakdown
+""".split())
 # Only these bounds attach to the noun of a partitive subject: an area, a
 # shift, a year or one word such as a trade. Any other words are the predicate.
 _SUBJECT_BOUND = re.compile(
     r"(?: (?:in|on|for|during|from|within|outside) (?:the )?(?:shift \d+|510-[a-z]|20\d\d|[a-z]+))*")
-# A stated number of jobs or tasks that no size check would bind.
-_STATED_SIZE = re.compile(
-    rf"\ball [1-9]\d{{0,2}} (?:[\w-]+ ){{0,3}}?(?:{_RECORD_NOUN['work']}|{_RECORD_NOUN['activities']})\b")
+# Any stated "all N" that is not a year. Unless ALL_RECORDS binds it, or it
+# names the rows of the last answer, no read checks it, so it is refused.
+_STATED_SIZE = re.compile(r"\ball (?!(?:19|20)\d\d\b)\d+\b")
 
 
 def _numbered_members(text, last):
@@ -2069,6 +2077,14 @@ def _shown_register(part, last):
     return prior.op == "list" and not prior.by and prior.source == source
 
 
+def _partitive(prefix):
+    """True when the words before "all N" make N the size of a whole subject."""
+    if _PARTITIVE.search(prefix):
+        return True
+    head = _PREPOSITION_BEFORE_ALL.search(prefix)
+    return bool(head) and (head[1] or "") not in _MEASURE_HEAD
+
+
 def _size_basis(q, request, ref, determiner, last, tag, source):
     """Return the filters for the size stated in a partitive subject.
 
@@ -2077,7 +2093,7 @@ def _size_basis(q, request, ref, determiner, last, tag, source):
     shift 24", "in 2025") and a leading phrase ("In 510-C, ") still count.
     Any other form states the size of the selected rows, so it returns None.
     """
-    if not _PARTITIVE.search(request[:ref.start()]):
+    if not _partitive(request[:ref.start()]):
         return None
     start = ref.start() + len(determiner) + 1 + len(ref["subject"])
     words = f"list {determiner} {ref['subject']}" + _SUBJECT_BOUND.match(request, start)[0]
@@ -2113,12 +2129,12 @@ def propose_local(q, last: Context, tag: str | None):
     text = scaffold_job_cost(text)
     if shown := _ALL_SHOWN.search(text):
         # "All 3" names the displayed rows when no job or task noun follows.
-        if last.plan and last.shown == int(shown["number"]):
-            # Keep the number so the reference gets the same checks as "those 3".
-            text = text[:shown.start()] + "those" + text[shown.start() + 3:]
-            q = q.model_copy(update={"question": text})
-        elif not shown["noun"]:
+        if not (last.plan and last.shown == int(shown["number"])):
+            # The number names no displayed list, and no read would check it.
             raise AmbiguousSelection
+        # Keep the number so the reference gets the same checks as "those 3".
+        text = text[:shown.start()] + "those" + text[shown.start() + 3:]
+        q = q.model_copy(update={"question": text})
     if last.plan and last.plan.subject.source == "labor" and re.fullmatch(
             rf"and (?:{_CRAFT.pattern}) (?:hours?|hrs?)[.!?]*", text):
         text = "what about " + text[4:]
@@ -2146,7 +2162,7 @@ def propose_local(q, last: Context, tag: str | None):
     if len(parts) > 1:
         return _combine_clauses(q, last, tag, parts, commands, comparison)
     if any(not ALL_RECORDS.match(text, m.start()) for m in _STATED_SIZE.finditer(text)):
-        # "All 99 510-C jobs" states a size that no read would check.
+        # "All 99 510-C jobs" or "all 150 scope items" states a size that no read would check.
         raise InvalidRead
     if ref := ALL_RECORDS.search(text):
         return _sized_read(q, text, ref, last, tag)

@@ -221,10 +221,29 @@ def test_a_count_beside_an_average_is_not_an_average_of_counts(question, prompt)
 
 @pytest.mark.parametrize("prompt", [
     "What is the total cost of all 99 510-C jobs?", "List all 99 noncritical tasks",
-    "List all 9 open work requests",
+    "List all 9 open work requests", "List all 150 scope items",
+    "What is the total cost of all 150 backlog items?", "List all 1000 jobs",
+    # A partitive form the reader does not list still counts the whole subject.
+    "Out of all 113 jobs, how many are optional?", "Which ones of all 113 jobs are optional?",
+    "How many are optional among all 113 jobs?",
+    # No displayed list has this number of areas.
+    "Which of all 4 areas has the most optional jobs?",
 ])
 def test_a_stated_size_that_no_read_checks_is_refused(question, prompt):
     withheld(question(prompt))
+
+
+@pytest.mark.parametrize("prompt", ["Out of all 200 jobs, how many are optional?",
+                                    "How many are optional among all 200 jobs?"])
+def test_an_unlisted_partitive_form_with_the_subject_size_is_never_answered_wrongly(question, prompt):
+    # The regex reader is the fallback under D25 and does not grow for new
+    # wording. It may refuse this form, but any answer must be the right one.
+    expected = question("How many jobs are optional?")
+    answer = question(prompt)
+    if answer["tables"]:
+        assert [t["rows"] for t in answer["tables"]] == [t["rows"] for t in expected["tables"]]
+    else:
+        withheld(answer)
 
 
 def test_a_bound_on_the_subject_counts_toward_its_stated_size(question):

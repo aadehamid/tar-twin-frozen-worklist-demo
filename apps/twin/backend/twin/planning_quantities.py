@@ -12,7 +12,7 @@ SHIFT_POINT = re.compile(
 # An explicit quantity of records is not a clock reading. Four-digit
 # years retain their date meaning, as in "all 2025 jobs".
 ALL_RECORDS = re.compile(
-    r"\ball\s+(?P<size>[1-9]\d{0,2})\s+(?P<subject>(?:(?:high[- ]risk|mandatory|optional|active|critical) )*"
+    r"\ball\s+(?P<size>(?!(?:19|20)\d\d\b)[1-9]\d*)\s+(?P<subject>(?:(?:high[- ]risk|mandatory|optional|active|critical) )*"
     r"(?:(?P<work>(?:work )?(?:requests|notifications)|jobs|tickets|submissions)|activities|tasks))\b", re.I)
 
 
