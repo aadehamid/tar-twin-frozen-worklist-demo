@@ -228,7 +228,7 @@ _ID_TOKEN = re.compile(
 )
 _UNIT_QUANTITY = re.compile(
     r"(?:(?P<currency>\$)\s*(?P<cnum>\d[\d,]*(?:\.\d+)?)\s*(?P<cmult>k|m|million|thousand)?(?:\b|(?=\s|$|[.,?!]))|"
-    r"(?P<mnum>\d[\d,]*(?:\.\d+)?)\s*(?P<mmult>k|m|million|thousand)(?:\s+(?:dollars?|usd))?(?:\b|(?=\s|$|[.,?!]))|"
+    r"(?P<mnum>\d[\d,]*(?:\.\d+)?)(?:\s*(?P<mmult>k|million|thousand)|(?P<mmult_tight>m))(?:\s+(?P<munit>hours?|hrs?|h\b|usd|dollars?|shifts?|days?|weeks?|barg|degc|people|crews?))?(?:\b|(?=\s|$|[.,?!]))|"
     r"(?P<num>\d[\d,]*(?:\.\d+)?)\s*(?P<unit>hours?|hrs?|h\b|usd|dollars?|shifts?|days?|weeks?|barg|degc|people|crews?))",
     re.I,
 )
@@ -243,10 +243,16 @@ _STATED_SIZE = re.compile(
     re.I,
 )
 _BARE_NUMBER = re.compile(r"\b\d[\d,]*(?:\.\d+)?\b")
-_MULT_NUM = r"\$?\s*(?P<n>\d[\d,]*(?:\.\d+)?)\s*(?P<mult>k|m|million|thousand)?(?:\b|(?=\s|$|[.,?!]))"
-_GT_WORDS = r"(?:over|above|more than|greater than|exceed(?:s|ing)?|higher than)"
-_LT_WORDS = r"(?:under|below|less than|fewer than|lower than)"
-_NEG_PREFIX = r"(?:no|not|doesn't|don't|didn't|isn't|aren't|cannot|can't|never)\s+"
+_MULT_NUM = (
+    r"(?P<curr>\$)?\s*(?P<n>\d[\d,]*(?:\.\d+)?)"
+    r"(?:\s*(?P<mult>k|million|thousand)|(?P<mult_tight>m))?"
+    r"(?:\s+(?P<unit>hours?|hrs?|h\b|usd|dollars?|shifts?|days?|weeks?|barg|degc|people|crews?))?"
+    r"(?:\b|(?=\s|$|[.,?!]))"
+)
+_GT_WORDS = r"(?:(?:go(?:es|ing)?\s+)?(?:over|above)|more than|greater than|exceed(?:s|ed|ing)?|higher than)"
+_LT_WORDS = r"(?:(?:(?:drop|fall|go)(?:s|ping|ing)?\s+)?(?:under|below)|less than|fewer than|lower than)"
+_NEG_PREFIX = r"(?:not\s+to|without|no|not|never|cannot|[a-z]+n't)\s+"
+_NEG_TOKEN = re.compile(r"\b(?:no|not|never|without|cannot)\b|\b[a-z]+n't\b", re.I)
 _DIR_LTE = re.compile(rf"\b(?:at most|{_NEG_PREFIX}{_GT_WORDS})\s+{_MULT_NUM}", re.I)
 _DIR_GTE = re.compile(rf"\b(?:at least|{_NEG_PREFIX}{_LT_WORDS})\s+{_MULT_NUM}", re.I)
 _DIR_STRICT_GT = re.compile(rf"\b{_GT_WORDS}\s+{_MULT_NUM}", re.I)
@@ -565,8 +571,9 @@ def _validate_grounded_numbers(question: str, typed_plan: TypedTablePlan) -> Non
             val = _parse_float(m.group("cnum"), m.group("cmult"))
             unit = "$"
         elif m.group("mnum"):
-            val = _parse_float(m.group("mnum"), m.group("mmult"))
-            unit = "$"
+            mult = m.group("mmult") or m.group("mmult_tight")
+            val = _parse_float(m.group("mnum"), mult)
+            unit = m.group("munit") or "$"
         else:
             val = _parse_float(m.group("num"))
             unit = m.group("unit")
@@ -586,18 +593,31 @@ def _validate_grounded_numbers(question: str, typed_plan: TypedTablePlan) -> Non
 
     # 4. Exact comparator operator mapping (negated phrases checked first; every matched phrase MUST bind to a filter).
     matched_comp_spans: list[tuple[int, int]] = []
-    for regex, want_op in (
-        (_DIR_LTE, "<="),
-        (_DIR_GTE, ">="),
-        (_DIR_STRICT_GT, ">"),
-        (_DIR_STRICT_LT, "<"),
+    for regex, want_op, is_strict in (
+        (_DIR_LTE, "<=", False),
+        (_DIR_GTE, ">=", False),
+        (_DIR_STRICT_GT, ">", True),
+        (_DIR_STRICT_LT, "<", True),
     ):
         for m in regex.finditer(cleaned):
             if any(s <= m.start() < e for s, e in matched_comp_spans):
                 continue
+            if is_strict:
+                # Fail closed if any negation token sits within 4 words before an unmatched strict comparator.
+                prefix_words = re.findall(r"[A-Za-z']+", cleaned[:m.start()])[-4:]
+                if any(_NEG_TOKEN.search(w) for w in prefix_words):
+                    raise InvalidRead(
+                        f"Negated comparator near '{m.group(0)}' could not be bound unambiguously."
+                    )
             matched_comp_spans.append((m.start(), m.end()))
-            val = _parse_float(m.group("n"), m.group("mult"))
-            bound_ops = [op for _, op, fval in plan_filter_nums if abs(fval - val) < 1e-4]
+            mult = m.group("mult") or m.group("mult_tight")
+            val = _parse_float(m.group("n"), mult)
+            comp_unit = "$" if m.group("curr") else (m.group("unit") or ("$" if mult else None))
+            bound_ops = [
+                op
+                for fld, op, fval in plan_filter_nums
+                if abs(fval - val) < 1e-4 and (comp_unit is None or _unit_compatible(comp_unit, fld))
+            ]
             if not bound_ops:
                 raise InvalidRead(f"Comparator phrase {want_op} {val} was dropped from plan filters")
             if want_op not in bound_ops:

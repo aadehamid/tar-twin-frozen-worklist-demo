@@ -445,9 +445,15 @@ def test_rank_by_generalizes_without_keyerror_and_generic_in_operator_executes(e
         ("not higher than", "<=", ">"),
         ("doesn't exceed", "<=", ">"),
         ("isn't over", "<=", ">"),
+        ("not to exceed", "<=", ">"),
+        ("won't exceed", "<=", ">"),
+        ("without exceeding", "<=", ">"),
+        ("doesn't go over", "<=", ">"),
+        ("hasn't exceeded", "<=", ">"),
         ("not fewer than", ">=", "<"),
         ("no lower than", ">=", "<"),
         ("not lower than", ">=", "<"),
+        ("won't drop below", ">=", "<"),
     ],
 )
 def test_all_negated_comparators_enforce_exact_operator(evidence, phrase: str, want_op: str, bad_op: str) -> None:
@@ -458,11 +464,50 @@ def test_all_negated_comparators_enforce_exact_operator(evidence, phrase: str, w
     with pytest.raises(InvalidRead, match="Comparator mismatch"):
         validate_typed_plan(bad, q, evidence=evidence, last=Context(), tag=None)
 
-    # regroup_all preserves inherited top-3 ranking instead of reverting to all 200 rows
+
+def test_comparator_binding_checks_unit_field_and_non_currency_multipliers(evidence) -> None:
+    # Swapped operators across two different units with the same numeric threshold MUST be refused
+    q_swap = "How many jobs have no more than 50 hours and cost over 50 dollars?"
+    swapped = TypedTablePlan(
+        reads=[
+            TypedRead(
+                source="work",
+                op="count",
+                where=[Filter(field="hours", op=">", value=50), Filter(field="cost", op="<=", value=50)],
+            )
+        ]
+    )
+    with pytest.raises(InvalidRead, match="Comparator mismatch"):
+        validate_typed_plan(swapped, q_swap, evidence=evidence, last=Context(), tag=None)
+    good_swap = TypedTablePlan(
+        reads=[
+            TypedRead(
+                source="work",
+                op="count",
+                where=[Filter(field="hours", op="<=", value=50), Filter(field="cost", op=">", value=50)],
+            )
+        ]
+    )
+    validate_typed_plan(good_swap, q_swap, evidence=evidence, last=Context(), tag=None)
+
+    # Non-currency multipliers ("over 10k hours", "1.5 thousand hours") bind to hours, NOT currency
+    ok_10k_h = TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="hours", op=">", value=10000)])])
+    validate_typed_plan(ok_10k_h, "How many jobs have over 10k hours?", evidence=evidence, last=Context(), tag=None)
+    ok_1500_h = TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="hours", op=">", value=1500)])])
+    validate_typed_plan(ok_1500_h, "How many jobs have over 1.5 thousand hours?", evidence=evidence, last=Context(), tag=None)
+
+
+def test_regroup_all_preserves_inherited_ranking(evidence) -> None:
     prior_top3 = Read(source="work", op="list", measure="cost", limit=3, order="desc")
     prior_top3._explicit_rank = True
     reg_tp = TypedTablePlan(reads=[TypedRead(source="work", op="count", by="area", from_prior="regroup_all")])
-    reg_plan = validate_typed_plan(reg_tp, "Break those down by area", evidence=evidence, last=Context(plan=Plan(reads=[prior_top3]), shown=3), tag=None)
+    reg_plan = validate_typed_plan(
+        reg_tp,
+        "Break those down by area",
+        evidence=evidence,
+        last=Context(plan=Plan(reads=[prior_top3]), shown=3),
+        tag=None,
+    )
     reg_res = Result()
     reg_rows = query(reg_res, reg_plan.reads[0], evidence.dataset("work"))
     assert len(reg_rows) == 3
