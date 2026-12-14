@@ -446,18 +446,63 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
             last=Context(),
         )
 
+    # Hedged, bounded, and negated delay premises MUST be refused
+    for hedged_q in (
+        "What if ACT-5A-100 starts at least 2 shifts late?",
+        "What if ACT-5A-100 does not start 2 shifts late?",
+        "What if ACT-5A-100 starts up to 2 shifts late?",
+    ):
+        with pytest.raises(InvalidRead, match="exact positive trial assumption"):
+            validate_tool_call(
+                "delay",
+                {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"},
+                question=hedged_q,
+                evidence=_ev(app_bundle, hedged_q),
+                last=Context(),
+            )
+
+    # Context words ("Unit 5A", "turnaround") and dropped equipment tags MUST NOT pass whole-outage delay
+    q_ctx = "Delay the Unit 5A catalyst unload start by 2 shifts"
+    with pytest.raises(InvalidRead, match="Whole-outage"):
+        validate_tool_call("delay", {"amount": 2, "unit": "shift"}, question=q_ctx, evidence=_ev(app_bundle, q_ctx), last=Context())
+    q_tag_drop = "Push E-5101B start back 2 shifts in the turnaround"
+    with pytest.raises(InvalidRead, match="E-5101B"):
+        validate_tool_call("delay", {"amount": 2, "unit": "shift"}, question=q_tag_drop, evidence=_ev(app_bundle, q_tag_drop), last=Context())
+
+    # Ungrounded invented activity ID for delay MUST be refused
+    q_inv = "Push back the start by 2 shifts"
+    with pytest.raises(InvalidRead, match="not named or grounded"):
+        validate_tool_call(
+            "delay",
+            {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"},
+            question=q_inv,
+            evidence=_ev(app_bundle, q_inv),
+            last=Context(),
+        )
+
+    # Valid timing shift window ("shifts 10 to 20") grounds cleanly
+    q_win_ok = "Which activities run during shifts 10 to 20?"
+    ev_win_ok = _ev(app_bundle, q_win_ok)
+    w_call = validate_tool_call(
+        "timing",
+        {"shift_start": 10, "shift_end": 20},
+        question=q_win_ok,
+        evidence=ev_win_ok,
+        last=Context(),
+    )
+    w_out = Result()
+    execute_typed_tool(ev_win_ok, w_out, w_call, last=Context())
+    assert w_out.tables and len(w_out.tables[0]["rows"]) > 0
+
 
 def test_staffing_event_only_trades_and_total_people_basis_arithmetic(app_bundle) -> None:
     # Event-only trades allowed in _EVENT_TRADE_SET MUST NOT be blocked by schedule coverage guard
-    for trade, q in (
-        ("instrument_tech", "Add one instrument tech crew of 4 people for 5 shifts"),
-        ("crane_rigging", "Add two rigging crews of 5 people for 4 shifts"),
-        ("catalyst_specialist", "Add one catalyst crew of 6 people for 3 shifts"),
+    for trade, q, crews, size, shifts, expected_hours in (
+        ("instrument_tech", "Add one instrument tech crew of 4 people for 5 shifts", 1, 4, 5, "240 h"),
+        ("crane_rigging", "Add two rigging crews of 5 people for 4 shifts", 2, 5, 4, "480 h"),
+        ("catalyst_specialist", "Add one catalyst crew of 6 people for 3 shifts", 1, 6, 3, "216 h"),
     ):
         ev = _ev(app_bundle, q)
-        crews = 2 if "two" in q else 1
-        size = 4 if trade == "instrument_tech" else (5 if trade == "crane_rigging" else 6)
-        shifts = 5 if trade == "instrument_tech" else (4 if trade == "crane_rigging" else 3)
         call = validate_tool_call(
             "staffing",
             {"trade": trade, "direction": "add", "crews": crews, "crew_size": size, "shifts": shifts},
@@ -467,7 +512,7 @@ def test_staffing_event_only_trades_and_total_people_basis_arithmetic(app_bundle
         )
         out = Result()
         execute_typed_tool(ev, out, call, last=Context())
-        assert out.tables and out.brief.facts
+        assert out.tables and expected_hours in " ".join(f["text"] for f in out.brief.facts)
 
     # basis="total people" reports exact arithmetic expression (6 people across 2 crews x 5 shifts x 12 h = 360 h)
     q_tot = "Add 2 scaffolder crews with 6 people total for 5 shifts"
@@ -491,3 +536,33 @@ def test_staffing_event_only_trades_and_total_people_basis_arithmetic(app_bundle
     facts_text = " ".join(f["text"] for f in tot_out.brief.facts)
     assert "6 people across 2 crews × 5 shifts × 12 h changes capacity by 360 h" in facts_text
     assert "scheduled activities for this primary trade" in facts_text
+
+    # Basis mismatches (total people without total wording; per crew with total wording) MUST be refused
+    q_per = "Add 2 scaffolder crews of 6 people for 5 shifts"
+    with pytest.raises(InvalidRead, match="total/combined wording"):
+        validate_tool_call(
+            "staffing",
+            {"trade": "scaffolder", "direction": "add", "crews": 2, "crew_size": 6, "shifts": 5, "basis": "total people"},
+            question=q_per,
+            evidence=_ev(app_bundle, q_per),
+            last=Context(),
+        )
+    with pytest.raises(InvalidRead, match="cannot be 'per crew'"):
+        validate_tool_call(
+            "staffing",
+            {"trade": "scaffolder", "direction": "add", "crews": 2, "crew_size": 6, "shifts": 5, "basis": "per crew"},
+            question=q_tot,
+            evidence=ev_tot,
+            last=Context(),
+        )
+
+    # Rotation mismatch (day question vs night rotation arg) MUST be refused
+    q_day_loss = "What if we lose 2 scaffolder crews on the day rotation?"
+    with pytest.raises(InvalidRead, match="rotation 'night'"):
+        validate_tool_call(
+            "staffing",
+            {"trade": "scaffolder", "direction": "lose", "crews": 2, "rotation": "night"},
+            question=q_day_loss,
+            evidence=_ev(app_bundle, q_day_loss),
+            last=Context(),
+        )

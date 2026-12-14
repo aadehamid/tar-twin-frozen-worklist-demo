@@ -258,12 +258,20 @@ _TOOL_ID_STRIP = re.compile(
     re.I,
 )
 _TOOL_OUTAGE_WORDS = re.compile(
-    r"\b(?:outage|turnaround|shutdown|handback|unit\s+5a|whole\s+(?:event|plan|schedule))\b",
+    r"\b(?:whole\s+(?:outage|turnaround|shutdown|event|plan|schedule)|"
+    r"(?:outage|turnaround|shutdown)\s+(?:start|runs?|takes?|slips?|moves?|delays?)|"
+    r"(?:delay|slip|push)\s+(?:the\s+)?(?:whole\s+)?(?:outage|turnaround|shutdown))\b",
+    re.I,
+)
+_TOOL_QUALIFIER_RE = re.compile(
+    r"\b(?:not|never|no|except|unless|at\s+least|at\s+most|up\s+to|"
+    r"more\s+than|less\s+than|fewer\s+than|about|around|roughly|approximately|plus|minus)\b|[±%]",
     re.I,
 )
 _TOOL_QUANT_RE = re.compile(
     r"(?:(?P<curr>\$)\s*(?P<cn>\d[\d,]*(?:\.\d+)?)\s*(?P<cmult>k|m|million|thousand)?(?:\b|(?=\s|$|[.,?!]))|"
     r"(?P<mn>\d[\d,]*(?:\.\d+)?)(?:\s*(?P<mmult>k|million|thousand)|(?P<mmult_t>m))(?:\s+(?:dollars?|usd))?(?:\b|(?=\s|$|[.,?!]))|"
+    r"\bshifts?\s*#?\s*(?P<sw1>\d+)\s*(?:to|through|-|\u2013)\s*(?P<sw2>\d+)\b|"
     r"\bshift\s*#?\s*(?P<snum>\d+)\b|"
     r"(?P<qn>\d[\d,]*(?:\.\d+)?)\s+(?:(?:full|extra|additional|more|fewer)\s+)?"
     r"(?:(?:[a-z_]+\s+){0,2}?)(?P<qunit>hours?|hrs?|h\b|shifts?|days?|weeks?|people|persons?|workers?|members?|crews?|usd|dollars?)\b|"
@@ -303,6 +311,9 @@ def _extract_tool_quantities(norm_q: str) -> list[tuple[float, str]]:
             mult = (m.group("mmult") or m.group("mmult_t") or "").lower()
             n = float(m.group("mn").replace(",", "")) * mult_map.get(mult, 1.0)
             out.append((n, "$"))
+        elif m.group("sw1"):
+            out.append((float(m.group("sw1")), "shift"))
+            out.append((float(m.group("sw2")), "shift"))
         elif m.group("snum"):
             out.append((float(m.group("snum")), "shift"))
         elif m.group("qn"):
@@ -312,11 +323,18 @@ def _extract_tool_quantities(norm_q: str) -> list[tuple[float, str]]:
     return out
 
 
-def _verify_tool_grounding(tool_name: str, args: BaseModel, question: str) -> None:
-    """Verify every explicit ID and numeric quantity/unit in the question binds to tool args, and vice versa."""
+def _verify_tool_grounding(tool_name: str, args: BaseModel, question: str, evidence: Evidence) -> None:
+    """Verify every explicit ID, qualifier, basis, rotation, and numeric quantity/unit binds between question and args."""
     norm_q = trials.normalized(question)
 
-    # 1. Explicit ID grounding (every explicit ID in question must match the tool's argument).
+    # 0. Reject hedged, bounded, percentage, or negated premises on numeric trial tools.
+    if isinstance(args, (DelayArgs, StaffingArgs, SupplierArgs, RepriceArgs, OmissionsArgs)):
+        if _TOOL_QUALIFIER_RE.search(norm_q):
+            raise InvalidRead(
+                "Give one exact positive trial assumption without negations, bounds, ranges, or percentages."
+            )
+
+    # 1. Bidirectional ID grounding.
     act_ids = sorted(set(re.findall(r"\bACT-5A-\d+\b", question.upper())))
     if act_ids:
         if len(act_ids) > 1:
@@ -324,6 +342,19 @@ def _verify_tool_grounding(tool_name: str, args: BaseModel, question: str) -> No
         arg_act = getattr(args, "activity", None)
         if arg_act != act_ids[0]:
             raise InvalidRead(f"Activity ID {act_ids[0]} named in question must match tool activity argument.")
+    elif isinstance(args, DelayArgs) and args.activity is not None:
+        # For delay trials, prevent the model from inventing an arbitrary activity ID not grounded in the question.
+        acts = evidence.schedule.get("activities", []) if evidence.schedule.get("schedule_available") else []
+        task = next((a for a in acts if a["activity_id"] == args.activity), None)
+        if not task:
+            raise InvalidRead(f"Unknown activity ID: {args.activity!r}")
+        q_words = set(re.findall(r"[a-z]{4,}", norm_q)) - {
+            "what", "shift", "shifts", "start", "starts", "delay", "slip", "slips", "late", "later", "push", "back", "unit",
+        }
+        name_words = set(re.findall(r"[a-z]{4,}", task["name"].lower()))
+        if not (q_words & name_words):
+            raise InvalidRead(f"Delay activity {args.activity} is not named or grounded in the question.")
+
     wr_ids = sorted(set(re.findall(r"\bWR-5A-\d+\b", question.upper())))
     if wr_ids:
         arg_wrs = set(getattr(args, "remove_ids", []))
@@ -340,14 +371,41 @@ def _verify_tool_grounding(tool_name: str, args: BaseModel, question: str) -> No
         if len(actual_ids) > 1 or getattr(args, "actual_id", None) != actual_ids[0]:
             raise InvalidRead(f"Historical actual ID {actual_ids} in question must match tool actual_id argument.")
     tag_ids = sorted(set(re.findall(r"\b[A-Z]{1,2}-5\d{3}[A-Z]?\b", question.upper())))
-    if tag_ids and hasattr(args, "tag"):
-        if len(tag_ids) > 1 or getattr(args, "tag", None) != tag_ids[0]:
-            raise InvalidRead(f"Equipment tag {tag_ids} in question must match tool tag argument.")
+    if tag_ids:
+        if hasattr(args, "tag"):
+            if len(tag_ids) > 1 or getattr(args, "tag", None) != tag_ids[0]:
+                raise InvalidRead(f"Equipment tag {tag_ids} in question must match tool tag argument.")
+        elif isinstance(args, DelayArgs) and args.activity is not None:
+            acts = evidence.schedule.get("activities", []) if evidence.schedule.get("schedule_available") else []
+            task = next((a for a in acts if a["activity_id"] == args.activity), None)
+            if not task or not set(tag_ids) <= set(task.get("equipment_tags", [])):
+                raise InvalidRead(f"Equipment tag {tag_ids} is not linked to activity {args.activity}.")
+        else:
+            raise InvalidRead(f"Equipment tag {tag_ids[0]} cannot be dropped by {tool_name}.")
 
-    # 2. Whole-outage delay requires explicit outage wording when activity is omitted.
+    # 2. Whole-outage delay requires explicit whole-outage wording when activity is omitted.
     if isinstance(args, DelayArgs) and args.activity is None:
         if not _TOOL_OUTAGE_WORDS.search(norm_q):
-            raise InvalidRead("Whole-outage delay requires explicit outage wording or a named activity ID.")
+            raise InvalidRead("Whole-outage delay requires explicit whole-outage wording or a named activity ID.")
+
+    # 2b. Staffing basis and rotation must match explicit wording in the question.
+    if isinstance(args, StaffingArgs):
+        has_total = bool(
+            re.search(r"\b(?:in\s+total|total|altogether|combined|across\s+(?:both|all)\s+crews|between\s+them)\b", norm_q)
+        )
+        if args.crews > 1:
+            if args.basis in {"total people", "total shifts"} and not has_total:
+                raise InvalidRead(f"Staffing basis {args.basis!r} requires explicit total/combined wording in the question.")
+            if args.basis == "per crew" and has_total:
+                raise InvalidRead("Question specifies a total across crews; staffing basis cannot be 'per crew'.")
+        has_day = bool(re.search(r"\bdays?\b", norm_q))
+        has_night = bool(re.search(r"\bnights?\b", norm_q))
+        if args.rotation == "day" and (not has_day or has_night):
+            raise InvalidRead("Staffing rotation 'day' does not match day/night wording in the question.")
+        if args.rotation == "night" and (not has_night or has_day):
+            raise InvalidRead("Staffing rotation 'night' does not match day/night wording in the question.")
+        if args.rotation == "both" and (has_day ^ has_night):
+            raise InvalidRead("Staffing rotation 'both' contradicts single-rotation wording in the question.")
 
     # 3. Bidirectional quantity & unit grounding for numeric tools.
     arg_quants: list[tuple[float, str]] = []
@@ -414,7 +472,7 @@ def validate_tool_call(
     if refusal := domain_impossibility_guard(question, source=guard_source, allow_or_clarify=False):
         raise HardGuardError(refusal)
 
-    _verify_tool_grounding(tool_name, args, question)
+    _verify_tool_grounding(tool_name, args, question, evidence)
 
     # Server-side domain & entity existence validation
     valid_tags = {row["tag"] for row in evidence.dataset("equipment").rows if row.get("tag")}
