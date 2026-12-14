@@ -512,10 +512,13 @@ def test_postfix_comparators_unmatched_negation_window_and_ungrounded_inequality
             tag=None,
         )
 
-    # 4-word fail-closed negation window catches intervening adverbs ("doesn't really exceed", "hasn't dropped below")
+    # 4-word fail-closed negation window catches intervening adverbs AND negated non-strict/postfix comparators
     for tricky_q, op in (
         ("How many jobs doesn't really exceed 1000 hours?", ">"),
         ("How many jobs hasn't dropped below 1000 hours?", "<"),
+        ("How many jobs don't have 1000 hours or more?", ">="),
+        ("How many jobs are not at or above 1000 hours?", ">="),
+        ("How many jobs don't have at least 1000 hours?", ">="),
     ):
         with pytest.raises(InvalidRead, match="Negated comparator"):
             validate_typed_plan(
@@ -525,6 +528,57 @@ def test_postfix_comparators_unmatched_negation_window_and_ungrounded_inequality
                 last=Context(),
                 tag=None,
             )
+
+    # Single-filter field mismatch MUST fail closed ("float under 24 hours" cannot bind to hours<24; "score above 12" cannot bind to hours>12)
+    with pytest.raises(InvalidRead, match="Comparator field mismatch"):
+        validate_typed_plan(
+            TypedTablePlan(reads=[TypedRead(source="activities", op="count", where=[Filter(field="hours", op="<", value=24)])]),
+            "How many activities have float under 24 hours?",
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+    with pytest.raises(InvalidRead, match="Comparator field mismatch"):
+        validate_typed_plan(
+            TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="hours", op=">", value=12)])]),
+            "How many jobs have score above 12?",
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+
+    # Two-pass binding accepts unhinted duration + hinted float ("activities over 24 hours with float under 24 hours")
+    validate_typed_plan(
+        TypedTablePlan(
+            reads=[
+                TypedRead(
+                    source="activities",
+                    op="count",
+                    where=[Filter(field="hours", op=">", value=24), Filter(field="float_hours", op="<", value=24)],
+                )
+            ]
+        ),
+        "How many activities over 24 hours with float under 24 hours?",
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
+
+    # Postfix "or greater" / "or higher" / "or lower" and row-limit "up to 5 jobs" work cleanly
+    validate_typed_plan(
+        TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="hours", op=">=", value=1000)])]),
+        "How many jobs have 1000 hours or greater?",
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
+    validate_typed_plan(
+        TypedTablePlan(reads=[TypedRead(source="work", op="list", limit=5, where=[Filter(field="hours", op=">", value=1000)])]),
+        "Show up to 5 jobs over 1000 hours",
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
 
     # Ungrounded inequality filter (question has no recognized comparator phrase) fails closed
     with pytest.raises(InvalidRead, match="not grounded by a recognized comparator"):

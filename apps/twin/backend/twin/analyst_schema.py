@@ -254,6 +254,11 @@ _LT_WORDS = r"(?:(?:(?:drop|fall|go)(?:s|ping|ing)?\s+)?(?:under|below)|less tha
 _BARE_NEG_CONTR = r"dont|doesnt|didnt|isnt|arent|wasnt|werent|wont|cant|hasnt|havent|wouldnt|shouldnt|couldnt"
 _NEG_PREFIX = rf"(?:not\s+to|without|no|not|never|cannot|[a-z]+n't|{_BARE_NEG_CONTR})\s+"
 _NEG_TOKEN = re.compile(rf"\b(?:no|not|never|without|cannot|{_BARE_NEG_CONTR})\b|\b[a-z]+n't\b", re.I)
+_ROW_NOUN_FOLLOW = re.compile(
+    r"^\s+(?:jobs?|(?:work\s+)?requests?|tasks?|activit(?:y|ies)|orders?|permits?|"
+    r"repairs?|areas?|trades?|records?|items?|rows?|results?|entries|lines?)\b",
+    re.I,
+)
 _DIR_LTE = re.compile(
     rf"\b(?:at most|up to|at or below|(?:a\s+)?maximum(?:\s+of)?|{_NEG_PREFIX}{_GT_WORDS})\s+{_MULT_NUM}",
     re.I,
@@ -565,15 +570,19 @@ def _unit_compatible(unit: str, field: str) -> bool:
     return True
 
 
-def _validate_grounded_numbers(question: str, typed_plan: TypedTablePlan) -> None:
+def _validate_grounded_numbers(
+    question: str,
+    typed_plan: TypedTablePlan,
+    source_num_fields: set[str] | None = None,
+) -> None:
     """Verify every number, unit, stated size, and comparator direction in the question is bound."""
-    normalized_q = question.replace("\u2019", "'").replace("\u2018", "'")
+    normalized_q = question.replace("\u2019", "'").replace("\u2018", "'").replace("\u02bc", "'")
     cleaned = _ID_TOKEN.sub(" ", normalized_q)
     plan_filter_nums: list[tuple[str, str, float]] = []
     plan_limits: set[int] = set()
     plan_sizes: set[int] = set()
     for tr in typed_plan.reads:
-        if tr.selection_mode in {"top", "bottom"} or tr.rank_by:
+        if tr.selection_mode in {"top", "bottom"} or tr.rank_by or (tr.op == "list" and tr.limit != 8):
             plan_limits.add(tr.limit)
         if tr.expected_subject_size is not None:
             plan_sizes.add(tr.expected_subject_size)
@@ -623,8 +632,12 @@ def _validate_grounded_numbers(question: str, typed_plan: TypedTablePlan) -> Non
             if not (abs(val - round(val)) < 1e-6 and (int(round(val)) in plan_sizes or int(round(val)) in plan_limits)):
                 raise InvalidRead(f"Grounded quantity {val} {unit} was dropped from plan")
 
-    # 4. Exact comparator operator mapping (negated & postfix phrases first; one-to-one field-aware binding;
-    #    and fail closed on any inequality filter in the plan not covered by a recognized comparator phrase).
+    # 4. Exact comparator operator mapping (negated & postfix phrases first; two-pass field-aware binding;
+    #    negation window enforced on every non-negated match; fail closed on ungrounded inequality filters).
+    all_num_fields: set[str] = set(source_num_fields or ())
+    if not all_num_fields:
+        all_num_fields = {fld for fld, _, _ in plan_filter_nums}
+
     def _nearest_field_hint(prefix_text: str, candidate_fields: set[str]) -> str | None:
         window = prefix_text[-48:].lower()
         best_pos = -1
@@ -639,20 +652,24 @@ def _validate_grounded_numbers(question: str, typed_plan: TypedTablePlan) -> Non
         return best_fld if best_pos >= 0 else None
 
     matched_comp_spans: list[tuple[int, int]] = []
-    consumed_filter_idxs: set[int] = set()
-    for regex, want_op, is_strict in (
-        (_DIR_LTE, "<=", False),
-        (_DIR_GTE, ">=", False),
-        (_DIR_POST_LTE, "<=", False),
-        (_DIR_POST_GTE, ">=", False),
-        (_DIR_STRICT_GT, ">", True),
-        (_DIR_STRICT_LT, "<", True),
+    parsed_comps: list[tuple[int, str, float, str | None, str | None]] = []
+    for regex, want_op in (
+        (_DIR_LTE, "<="),
+        (_DIR_GTE, ">="),
+        (_DIR_POST_LTE, "<="),
+        (_DIR_POST_GTE, ">="),
+        (_DIR_STRICT_GT, ">"),
+        (_DIR_STRICT_LT, "<"),
     ):
         for m in regex.finditer(cleaned):
             if any(s <= m.start() < e for s, e in matched_comp_spans):
                 continue
-            if is_strict:
-                # Fail closed if any negation token sits within 4 words before an unmatched strict comparator.
+            # Do not mistake a row-limit phrase like "up to 5 jobs" for a numeric <= filter.
+            if m.group(0).lower().startswith("up to") and not m.group("curr") and not m.group("unit"):
+                if _ROW_NOUN_FOLLOW.match(cleaned[m.end():]):
+                    continue
+            # Apply the 4-word negation window to EVERY match unless the match itself starts with _NEG_PREFIX.
+            if not re.match(_NEG_PREFIX, m.group(0), re.I):
                 prefix_words = re.findall(r"[A-Za-z']+", cleaned[:m.start()])[-4:]
                 if any(_NEG_TOKEN.search(w) for w in prefix_words):
                     raise InvalidRead(
@@ -666,6 +683,19 @@ def _validate_grounded_numbers(question: str, typed_plan: TypedTablePlan) -> Non
                 mult = m.group("mult") or m.group("mult_tight")
                 val = _parse_float(m.group("n"), mult)
                 comp_unit = m.group("unit") or ("$" if mult else None)
+            compatible_source_fields = {
+                fld for fld in all_num_fields
+                if comp_unit is None or _unit_compatible(comp_unit, fld)
+            }
+            hint_fld = _nearest_field_hint(cleaned[:m.start()], compatible_source_fields)
+            parsed_comps.append((m.start(), want_op, val, comp_unit, hint_fld))
+
+    # Pass A: bind explicitly hinted comparators first; Pass B: bind unhinted comparators to remaining filters.
+    consumed_filter_idxs: set[int] = set()
+    for require_hint in (True, False):
+        for _, want_op, val, comp_unit, hint_fld in parsed_comps:
+            if (hint_fld is not None) != require_hint:
+                continue
             candidates = [
                 (idx, fld, op)
                 for idx, (fld, op, fval) in enumerate(plan_filter_nums)
@@ -675,17 +705,18 @@ def _validate_grounded_numbers(question: str, typed_plan: TypedTablePlan) -> Non
             ]
             if not candidates:
                 raise InvalidRead(f"Comparator phrase {want_op} {val} was dropped from plan filters")
-            cand_ops = {op for _, _, op in candidates}
-            if len(cand_ops) > 1:
-                hint_fld = _nearest_field_hint(cleaned[:m.start()], {fld for _, fld, _ in candidates})
-                if hint_fld is None:
-                    raise InvalidRead(
-                        f"Ambiguous comparator binding for {want_op} {val} across fields {[f for _, f, _ in candidates]}"
-                    )
+            if hint_fld is not None:
                 narrowed = [c for c in candidates if c[1] == hint_fld]
                 if not narrowed:
-                    raise InvalidRead(f"Comparator mismatch for {want_op} {val} on {hint_fld}")
+                    raise InvalidRead(
+                        f"Comparator field mismatch: question named {hint_fld} for {want_op} {val}, "
+                        f"but plan filtered {[c[1] for c in candidates]}"
+                    )
                 candidates = narrowed
+            elif len({op for _, _, op in candidates}) > 1:
+                raise InvalidRead(
+                    f"Ambiguous comparator binding for {want_op} {val} across fields {[f for _, f, _ in candidates]}"
+                )
             chosen = next((c for c in candidates if c[2] == want_op), None)
             if chosen is None:
                 raise InvalidRead(f"Comparator mismatch for {want_op} {val}: got {[c[2] for c in candidates]}")
@@ -759,7 +790,13 @@ def validate_typed_plan(
         if refusal := domain_impossibility_guard(question, source=tr.source):
             raise HardGuardError(refusal)
 
-    _validate_grounded_numbers(question, typed_plan)
+    all_source_numeric: set[str] = set()
+    for tr in typed_plan.reads:
+        try:
+            all_source_numeric |= set(evidence.dataset(tr.source).numeric)
+        except Exception:
+            pass
+    _validate_grounded_numbers(question, typed_plan, source_num_fields=all_source_numeric)
 
     deictic = bool(_DEICTIC_CUE.search(question))
     if deictic and last.plan and all(tr.from_prior == "none" for tr in typed_plan.reads):
