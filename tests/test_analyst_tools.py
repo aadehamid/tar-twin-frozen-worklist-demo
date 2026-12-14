@@ -264,20 +264,21 @@ def test_supplier_validates_issued_order_rejects_basis_and_handles_unknown_slack
 
 def test_path_and_lessons_use_typed_args_without_english_reparsing(app_bundle) -> None:
     # Path with activity + direction="predecessors" even when question text has NO activity ID!
+    # ACT-5A-090 is "R-5101 Guard Reactor Catalyst Unload & Screen".
     q_pred = "Show predecessors of the catalyst unload task."
     ev_pred = _ev(app_bundle, q_pred)
     p_call = validate_tool_call(
         "path",
-        {"activity": "ACT-5A-100", "direction": "predecessors"},
+        {"activity": "ACT-5A-090", "direction": "predecessors"},
         question=q_pred,
         evidence=ev_pred,
         last=Context(),
     )
     p_out = Result()
     p_reading = execute_typed_tool(ev_pred, p_out, p_call, last=Context())
-    assert p_reading == "Predecessors lookup for ACT-5A-100."
+    assert p_reading == "Predecessors lookup for ACT-5A-090."
     assert p_out.tables and p_out.tables[0]["title"] == "Predecessors"
-    assert all(row[1] == "ACT-5A-100" for row in p_out.tables[0]["rows"])
+    assert all(row[1] == "ACT-5A-090" for row in p_out.tables[0]["rows"])
 
     # Path with mismatched activity + tag MUST be refused
     q_mismatch = "Show links for ACT-5A-100 on H-5101"
@@ -1051,7 +1052,7 @@ def test_tool_categorical_grounding_supplier_zero_slack_roster_person_shifts_and
     with pytest.raises(InvalidRead):
         validate_tool_call(
             "path",
-            {"activity": "ACT-5A-100", "direction": "successors"},
+            {"activity": "ACT-5A-090", "direction": "successors"},
             question=q_pred,
             evidence=_ev(app_bundle, q_pred),
             last=Context(),
@@ -1059,7 +1060,7 @@ def test_tool_categorical_grounding_supplier_zero_slack_roster_person_shifts_and
     with pytest.raises(InvalidRead, match="direction cannot be 'all'"):
         validate_tool_call(
             "path",
-            {"activity": "ACT-5A-100"},
+            {"activity": "ACT-5A-090"},
             question=q_pred,
             evidence=_ev(app_bundle, q_pred),
             last=Context(),
@@ -1074,13 +1075,14 @@ def test_tool_categorical_grounding_supplier_zero_slack_roster_person_shifts_and
             last=Context(),
         )
     # "What activities depend on ..." and "Which activities depend on ..." map to successors (not predecessors)
+    # and require unique-best activity grounding: ACT-5A-090 (unload) passes while ACT-5A-100 (dump) and ACT-5A-120 (reload) fail.
     for q_succ_dep in (
         "What activities depend on the catalyst unload?",
         "Which activities depend on the catalyst unload?",
     ):
         ok_sd = validate_tool_call(
             "path",
-            {"activity": "ACT-5A-100", "direction": "successors"},
+            {"activity": "ACT-5A-090", "direction": "successors"},
             question=q_succ_dep,
             evidence=_ev(app_bundle, q_succ_dep),
             last=Context(),
@@ -1089,21 +1091,33 @@ def test_tool_categorical_grounding_supplier_zero_slack_roster_person_shifts_and
         with pytest.raises(InvalidRead, match="direction 'predecessors' is not grounded"):
             validate_tool_call(
                 "path",
-                {"activity": "ACT-5A-100", "direction": "predecessors"},
+                {"activity": "ACT-5A-090", "direction": "predecessors"},
                 question=q_succ_dep,
                 evidence=_ev(app_bundle, q_succ_dep),
                 last=Context(),
             )
-    # Staffing "losing" wording is recognized as a valid lose cue
-    q_losing = "What is the impact of losing 2 scaffolder crews on the night rotation?"
-    ok_losing = validate_tool_call(
-        "staffing",
-        {"trade": "scaffolder", "direction": "lose", "crews": 2, "rotation": "night"},
-        question=q_losing,
-        evidence=_ev(app_bundle, q_losing),
-        last=Context(),
-    )
-    assert ok_losing.args.direction == "lose"
+        for wrong_cat_act in ("ACT-5A-100", "ACT-5A-120"):
+            with pytest.raises(InvalidRead, match="not uniquely identified"):
+                validate_tool_call(
+                    "path",
+                    {"activity": wrong_cat_act, "direction": "successors"},
+                    question=q_succ_dep,
+                    evidence=_ev(app_bundle, q_succ_dep),
+                    last=Context(),
+                )
+    # Staffing "losing" and plural "scaffolding crews" wording are recognized cleanly
+    for q_losing in (
+        "What is the impact of losing 2 scaffolder crews on the night rotation?",
+        "What is the impact of losing 2 scaffolding crews on the night rotation?",
+    ):
+        ok_losing = validate_tool_call(
+            "staffing",
+            {"trade": "scaffolder", "direction": "lose", "crews": 2, "rotation": "night"},
+            question=q_losing,
+            evidence=_ev(app_bundle, q_losing),
+            last=Context(),
+        )
+        assert ok_losing.args.direction == "lose"
     # Reverse activity grounding on path refuses unrelated ACT-5A-* ID
     with pytest.raises(InvalidRead):
         validate_tool_call(
@@ -1123,10 +1137,13 @@ def test_tool_categorical_grounding_supplier_zero_slack_roster_person_shifts_and
             last=Context(),
         )
 
-    # Roster and timing cannot silently drop a named schedule trade (even alongside equipment nouns like "pipe rack")
+    # Roster and timing cannot silently drop a named schedule trade (singular or plural crew nouns, even with "pipe rack")
     for q_drop_ros in (
         "Show the scaffolder crew roster across the outage",
         "Show the scaffolder crew roster for the pipe rack",
+        "Show the scaffold crews across the outage",
+        "Show the piping crews across the outage",
+        "Show the welding crews across the outage",
     ):
         with pytest.raises(InvalidRead, match="Named schedule trade"):
             validate_tool_call(

@@ -527,13 +527,10 @@ def _verify_tool_grounding(
                 overlaps.append((ov, a["activity_id"]))
         if not overlaps:
             raise InvalidRead(f"Activity {arg_act} is not named or grounded in the question.")
-        if isinstance(args, DelayArgs):
-            best_score = max(s for s, _ in overlaps)
-            best_ids = [aid for s, aid in overlaps if s == best_score]
-            if len(best_ids) != 1 or best_ids[0] != arg_act:
-                raise InvalidRead(f"Activity {arg_act} is not uniquely identified by the question.")
-        elif not any(aid == arg_act for _, aid in overlaps):
-            raise InvalidRead(f"Activity {arg_act} does not match the activity named in the question.")
+        best_score = max(s for s, _ in overlaps)
+        best_ids = [aid for s, aid in overlaps if s == best_score]
+        if len(best_ids) != 1 or best_ids[0] != arg_act:
+            raise InvalidRead(f"Activity {arg_act} is not uniquely identified by the question.")
 
     wr_ids = sorted(set(re.findall(r"\bWR-5A-\d+\b", question.upper())))
     arg_wrs = set(getattr(args, "remove_ids", []))
@@ -616,14 +613,14 @@ def _verify_tool_grounding(
         "boilermaker": r"\bboilermaker\w*\b",
         "catalyst_specialist": r"\bcatalyst\w*\b",
         "crane_rigging": r"\b(?:crane\w*|rigg\w*|lift\w*)\b",
-        "inspector": r"\b(?:inspectors?|inspection\s+(?:crew|trade|craft|team))\b",
+        "inspector": r"\b(?:inspectors?|inspection\s+(?:crews?|trades?|crafts?|teams?))\b",
         "inspector_nde": r"\b(?:inspect\w*|nde|ndt)\b",
         "instrument_tech": r"\b(?:instrument\w*|inst\b|i&c)\b",
         "millwright": r"\bmillwright\w*\b",
-        "operator": r"\b(?:operators?|ops\s+crew)\b",
-        "pipefitter": r"\b(?:pipefitt\w*|piping\s+(?:crew|trade|craft|team))\b",
-        "scaffolder": r"\b(?:scaffolder\w*|scaffold(?:ing)?\s+(?:crew|trade|craft|team))\b",
-        "welder": r"\b(?:welders?|welding\s+(?:crew|trade|craft|team))\b",
+        "operator": r"\b(?:operators?|ops\s+crews?)\b",
+        "pipefitter": r"\b(?:pipefitt\w*|piping\s+(?:crews?|trades?|crafts?|teams?))\b",
+        "scaffolder": r"\b(?:scaffolder\w*|scaffold(?:ing)?\s+(?:crews?|trades?|crafts?|teams?))\b",
+        "welder": r"\b(?:welders?|welding\s+(?:crews?|trades?|crafts?|teams?))\b",
     }
     _sched_trade_cues = {
         k: _trade_cues[k]
