@@ -1218,3 +1218,200 @@ def test_schema_prompt_summary_lists_all_21_tables_with_no_row_data() -> None:
         assert f"- {tbl}:" in summary
     for forbidden in ("WR-5A-", "ACT-5A-", "PO-REF-A-", "E-5101B"):
         assert forbidden not in summary
+
+
+def test_render_plan_sentence_preserves_two_char_operators() -> None:
+    plan = Plan(
+        reads=[
+            Read(
+                source="work",
+                op="count",
+                where=["hours>=1000", "hours<=50", "risk!=High"],
+            )
+        ]
+    )
+    sentence = render_plan_sentence(plan)
+    assert "hours >= 1000" in sentence
+    assert "hours <= 50" in sentence
+    assert "risk != High" in sentence
+    assert "> =" not in sentence
+    assert "< =" not in sentence
+    assert "! =" not in sentence
+
+
+def test_numeric_equality_and_inequality_consumed_one_to_one_including_prior(evidence) -> None:
+    q = "How many jobs exceed 1000 hours?"
+    for extra in (
+        Filter(field="cost", op="=", value=1000),
+        Filter(field="hours", op="=", value=1000),
+        Filter(field="cost", op="!=", value=1000),
+    ):
+        bad = TypedTablePlan(
+            reads=[
+                TypedRead(
+                    source="work",
+                    op="count",
+                    where=[Filter(field="hours", op=">", value=1000), extra],
+                )
+            ]
+        )
+        with pytest.raises(InvalidRead, match="not grounded in the question|Ambiguous comparator binding"):
+            validate_typed_plan(bad, q, evidence=evidence, last=Context(), tag=None)
+
+    prior_ctx = Context(plan=Plan(reads=[Read(source="work", op="count", where=["hours>1000"])]))
+    # Repeating exact inherited numeric filter on follow-up passes
+    ok_follow = TypedTablePlan(
+        reads=[
+            TypedRead(
+                source="work",
+                op="count",
+                from_prior="same_population",
+                where=[Filter(field="risk", op="=", value="High"), Filter(field="hours", op=">", value=1000)],
+            )
+        ]
+    )
+    validate_typed_plan(ok_follow, "Of those, how many are high risk?", evidence=evidence, last=prior_ctx, tag=None)
+    # Changing operator or field on inherited numeric value is refused
+    for bad_inherited in (
+        Filter(field="hours", op="=", value=1000),
+        Filter(field="cost", op="=", value=1000),
+        Filter(field="cost", op="!=", value=1000),
+    ):
+        bad_follow = TypedTablePlan(
+            reads=[
+                TypedRead(
+                    source="work",
+                    op="count",
+                    from_prior="same_population",
+                    where=[Filter(field="risk", op="=", value="High"), bad_inherited],
+                )
+            ]
+        )
+        with pytest.raises(InvalidRead, match="not grounded in the question|Ambiguous comparator binding"):
+            validate_typed_plan(bad_follow, "Of those, how many are high risk?", evidence=evidence, last=prior_ctx, tag=None)
+
+
+def test_multi_read_aggregation_binds_area_and_stated_size_per_read(evidence) -> None:
+    q = "What is the total cost of all 46 jobs in 510-C?"
+    dropped_both = TypedTablePlan(
+        reads=[
+            TypedRead(
+                source="work",
+                op="count",
+                where=[Filter(field="area", op="=", value="510-C")],
+                expected_subject_size=46,
+            ),
+            TypedRead(source="work", op="sum", measure="cost"),
+        ]
+    )
+    with pytest.raises(InvalidRead, match="dropped stated population size|dropped named area"):
+        validate_typed_plan(dropped_both, q, evidence=evidence, last=Context(), tag=None)
+
+    dropped_area = TypedTablePlan(
+        reads=[
+            TypedRead(
+                source="work",
+                op="count",
+                where=[Filter(field="area", op="=", value="510-C")],
+                expected_subject_size=46,
+            ),
+            TypedRead(source="work", op="sum", measure="cost", expected_subject_size=46),
+        ]
+    )
+    with pytest.raises(InvalidRead, match="dropped named area"):
+        validate_typed_plan(dropped_area, q, evidence=evidence, last=Context(), tag=None)
+
+    ok_both = TypedTablePlan(
+        reads=[
+            TypedRead(
+                source="work",
+                op="count",
+                where=[Filter(field="area", op="=", value="510-C")],
+                expected_subject_size=46,
+            ),
+            TypedRead(
+                source="work",
+                op="sum",
+                measure="cost",
+                where=[Filter(field="area", op="=", value="510-C")],
+                expected_subject_size=46,
+            ),
+        ]
+    )
+    validate_typed_plan(ok_both, q, evidence=evidence, last=Context(), tag=None)
+
+    # Whole-plant comparison query still permits an unfiltered baseline sum alongside the area sum
+    comp_plan = TypedTablePlan(
+        reads=[
+            TypedRead(source="work", op="sum", measure="cost", where=[Filter(field="area", op="=", value="510-C")]),
+            TypedRead(source="work", op="sum", measure="cost"),
+        ]
+    )
+    validate_typed_plan(
+        comp_plan,
+        "Compare total cost in 510-C vs total unit cost",
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
+
+
+def test_rank_limit_requires_explicit_rank_and_matching_by_measure(evidence) -> None:
+    q = "Show the top three jobs by cost"
+    unranked = TypedTablePlan(reads=[TypedRead(source="work", op="list", limit=3, selection_mode="default")])
+    with pytest.raises(InvalidRead, match="explicitly ranked"):
+        validate_typed_plan(unranked, q, evidence=evidence, last=Context(), tag=None)
+
+    wrong_measure = TypedTablePlan(
+        reads=[TypedRead(source="work", op="list", limit=3, selection_mode="top", measure="hours")]
+    )
+    with pytest.raises(InvalidRead, match="does not match plan measure"):
+        validate_typed_plan(wrong_measure, q, evidence=evidence, last=Context(), tag=None)
+
+    ok_ranked = TypedTablePlan(
+        reads=[TypedRead(source="work", op="list", limit=3, selection_mode="top", measure="cost")]
+    )
+    compiled = validate_typed_plan(ok_ranked, q, evidence=evidence, last=Context(), tag=None)
+    assert compiled.reads[0]._explicit_rank is True
+    assert compiled.reads[0].measure == "cost"
+
+    q_bottom = "Show the bottom 3 jobs by hours"
+    wrong_dir = TypedTablePlan(
+        reads=[TypedRead(source="work", op="list", limit=3, selection_mode="top", measure="hours")]
+    )
+    with pytest.raises(InvalidRead, match="bottom selection or ascending"):
+        validate_typed_plan(wrong_dir, q_bottom, evidence=evidence, last=Context(), tag=None)
+
+    ok_bottom = TypedTablePlan(
+        reads=[TypedRead(source="work", op="list", limit=3, selection_mode="bottom", measure="hours")]
+    )
+    validate_typed_plan(ok_bottom, q_bottom, evidence=evidence, last=Context(), tag=None)
+
+
+def test_filter_coercion_link_normalization_and_duplicate_read_rejection(evidence) -> None:
+    # Filter bool/list coercion and null rejection
+    assert Filter(field="mandatory", op="=", value=True).value == "yes"
+    assert Filter(field="mandatory", op="=", value=False).value == "no"
+    assert Filter(field="area", op="in", value=["510-C", "510-D"]).value == "510-C,510-D"
+    with pytest.raises(ValidationError):
+        Filter(field="mandatory", op="=", value=None)
+
+    # First-read link is normalized away and synonym links coerce cleanly
+    p = TypedTablePlan(
+        reads=[
+            TypedRead(source="work", op="list", link="equipment"),
+            TypedRead(source="activities", op="list", link="equipment_tag"),
+        ]
+    )
+    assert p.reads[0].link == ""
+    assert p.reads[1].link == "tag"
+
+    # Duplicate identical reads are rejected
+    dup = TypedTablePlan(
+        reads=[
+            TypedRead(source="work", op="count"),
+            TypedRead(source="work", op="count"),
+        ]
+    )
+    with pytest.raises(InvalidRead, match="Duplicate read"):
+        validate_typed_plan(dup, "How many work requests are there?", evidence=evidence, last=Context(), tag=None)
