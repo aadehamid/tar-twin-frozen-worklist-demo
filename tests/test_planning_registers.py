@@ -232,6 +232,12 @@ def test_a_count_beside_an_average_is_not_an_average_of_counts(question, prompt)
     "In all 113 jobs, how many are optional?",
     "What number of all 113 jobs are optional?",
     "Among all 113 jobs, how many are optional and how many are mandatory?",
+    # A predicate placed before a command or measure head must not bypass the partitive check.
+    "How many are optional on the list of all 113 jobs?",
+    "How many are optional in the total of all 113 jobs?",
+    "How many are optional if you count all 113 jobs?",
+    "All 113 jobs, how many are optional?",
+    "Take into account all 113 jobs, how many are optional?",
     # No displayed list has this number of areas.
     "Which of all 4 areas has the most optional jobs?",
 ])
@@ -247,6 +253,11 @@ def test_a_stated_size_that_no_read_checks_is_refused(question, prompt):
     "In all 200 jobs, how many are optional?",
     "What number of all 200 jobs are optional?",
     "Among all 200 jobs, how many are optional and how many are mandatory?",
+    "How many are optional on the list of all 200 jobs?",
+    "How many are optional in the total of all 200 jobs?",
+    "How many are optional if you count all 200 jobs?",
+    "All 200 jobs, how many are optional?",
+    "Take into account all 200 jobs, how many are optional?",
 ])
 def test_an_unlisted_partitive_form_with_the_subject_size_is_never_answered_wrongly(question, prompt):
     # The regex reader is the fallback under D25 and does not grow for new

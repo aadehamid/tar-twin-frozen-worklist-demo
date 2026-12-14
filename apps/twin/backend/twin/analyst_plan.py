@@ -374,12 +374,18 @@ _ALL_SHOWN = re.compile(
 _PARTITIVE = re.compile(
     r"(?:^|\b(?:which|which ones|ones|how many|how much|many|any|none|one|each|what))\s*(?:out of|of|among|amongst|from|between) $"
     r"|(?:^|\b)(?:out of|among|amongst) $")
-_DIRECT_ALL = re.compile(r"(?:^|(?:list|show|show me|give me|display|find|get|count|sum|select|return|print|price|total) )$")
+_LEAD_SCOPE = r"(?:(?:in|on|for|during) [^,]+, )?(?:please )?"
+_DIRECT_ALL = re.compile(
+    rf"{_LEAD_SCOPE}(?:list|show|show me|give me|display|find|get|count|sum|select|return|print|price|total) $")
 _MEASURE_HEAD = frozenset("""
     cost costs hours hour total totals sum average mean list value values spend price
     estimate estimates budget effort amount share percentage names ids rows breakdown
 """.split())
-_MEASURE_BEFORE_ALL = re.compile(r"\b(?:" + "|".join(sorted(_MEASURE_HEAD)) + r") (?:of|for) $")
+_MEASURE_QUAL = r"(?:(?:total|actual|planned|direct|estimated|average|mean|overall|combined|net|labor|labour|worker|work|full|complete) )*"
+_MEASURE_BEFORE_ALL = re.compile(
+    rf"{_LEAD_SCOPE}(?:(?:what(?: is| are| was| were|'s|’s)?|show(?: me)?|give(?: me)?|find|get|calculate|compute|return) )?"
+    rf"(?:the )?{_MEASURE_QUAL}(?:" + "|".join(sorted(_MEASURE_HEAD)) + r") (?:of|for) $"
+    rf"|{_LEAD_SCOPE}how many {_MEASURE_QUAL}hours? (?:of|for) $")
 # Only these bounds attach to the noun of a partitive subject: an area, a
 # shift, a year or one word such as a trade. Any other words are the predicate.
 _SUBJECT_BOUND = re.compile(
@@ -2091,7 +2097,7 @@ def _size_basis(q, request, ref, determiner, last, tag, source):
     """
     prefix = request[:ref.start()]
     if not _PARTITIVE.search(prefix):
-        if _DIRECT_ALL.search(prefix) or _MEASURE_BEFORE_ALL.search(prefix):
+        if _DIRECT_ALL.fullmatch(prefix) or _MEASURE_BEFORE_ALL.fullmatch(prefix):
             return None
         raise InvalidRead
     start = ref.start() + len(determiner) + 1 + len(ref["subject"])
