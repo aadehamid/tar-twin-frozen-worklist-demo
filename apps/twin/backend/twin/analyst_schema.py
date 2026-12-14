@@ -258,8 +258,11 @@ _NEG_TOKEN = re.compile(
     r"\b[a-z]+n't\b|\bother\s+than\b|\bapart\s+from\b",
     re.I,
 )
+_FILLER_ADJ = (
+    r"(?:(?!(?:on|in|for|across|at|by|during|per|with|all|of|from|to|under|over|the|a|an)\b)[a-z0-9_-]+\s+){0,2}?"
+)
 _ROW_NOUN_FOLLOW = re.compile(
-    r"^\s+(?:(?:[a-z0-9_-]+\s+){0,2}?)"
+    rf"^\s+{_FILLER_ADJ}"
     r"(?:jobs?|(?:work\s+)?requests?|tasks?|activit(?:y|ies)|orders?|permits?|"
     r"repairs?|areas?|trades?|records?|items?|rows?|results?|entries|lines?)\b",
     re.I,
@@ -299,8 +302,7 @@ _FIELD_HINTS: dict[str, tuple[str, ...]] = {
     "operating_barg": ("operating", "pressure", "barg"),
 }
 _ROW_LIMIT_PHRASE = re.compile(
-    r"\b(?:up\s+to|show|list|return|give(?:\s+me)?|first|last)\s+(?P<n>\d+)\s+"
-    r"(?:(?:[a-z0-9_-]+\s+){0,2}?)"
+    rf"\b(?:up\s+to|show|list|return|give(?:\s+me)?|first|last)\s+(?P<n>\d+)\s+{_FILLER_ADJ}"
     r"(?:jobs?|(?:work\s+)?requests?|tasks?|activit(?:y|ies)|orders?|permits?|"
     r"repairs?|areas?|trades?|records?|items?|rows?|results?|entries|lines?)\b",
     re.I,
@@ -749,9 +751,13 @@ def _validate_grounded_numbers(
         for m in regex.finditer(cleaned):
             if any(s <= m.start() < e for s, e in matched_comp_spans):
                 continue
-            # Do not mistake a row-limit phrase like "up to 5 jobs" for a numeric <= filter.
+            # Do not mistake a row-limit phrase like "up to 5 jobs" for a numeric <= filter,
+            # EXCEPT when a numeric field hint precedes "up to" (e.g. "score up to 12 ...").
             if m.group(0).lower().startswith("up to") and not m.group("curr") and not m.group("unit"):
-                if _ROW_NOUN_FOLLOW.match(cleaned[m.end():]):
+                if (
+                    _ROW_NOUN_FOLLOW.match(cleaned[m.end():])
+                    and _nearest_field_hint(cleaned[:m.start()], all_num_fields) is None
+                ):
                     continue
             # Apply the 4-word negation/exclusion window to EVERY match unless it starts with _NEG_PREFIX.
             if not re.match(_NEG_PREFIX, m.group(0), re.I):
@@ -768,6 +774,7 @@ def _validate_grounded_numbers(
                 mult = m.group("mult") or m.group("mult_tight")
                 val = _parse_float(m.group("n"), mult)
                 comp_unit = m.group("unit") or ("$" if mult else None)
+            question_filter_vals.append(val)
             compatible_source_fields = {
                 fld for fld in all_num_fields
                 if comp_unit is None or _unit_compatible(comp_unit, fld)
@@ -825,18 +832,42 @@ def _validate_grounded_numbers(
                 f"Inequality filter {fld} {op} {fval} is not grounded by a recognized comparator phrase in the question."
             )
 
-    # 5. Bare numbers (e.g. "shift 25", "score above 12") must not be silently dropped.
-    # Strip spans already validated by _UNIT_QUANTITY, _RANK_LIMIT, and _ROW_LIMIT_PHRASE so a row limit
-    # can NEVER ground a second bare number (e.g. "top 3 ... on shift 3").
-    remaining = _ROW_LIMIT_PHRASE.sub(" ", _RANK_LIMIT.sub(" ", _UNIT_QUANTITY.sub(" ", cleaned)))
+    # 4b. Verify every explicit row-limit phrase ("show/list/up to N jobs") not consumed as a comparator
+    #     actually binds to tr.limit in plan_limits.
+    row_limit_spans: list[tuple[int, int]] = []
+    for m in _ROW_LIMIT_PHRASE.finditer(cleaned):
+        if any(s <= m.start() < e for s, e in matched_comp_spans):
+            continue
+        if _nearest_field_hint(cleaned[:m.start()], all_num_fields) is not None and m.group(0).lower().startswith("up to"):
+            continue
+        n = int(m.group("n"))
+        if n not in plan_limits:
+            raise InvalidRead(f"Grounded row limit {n} is missing from plan")
+        row_limit_spans.append((m.start(), m.end()))
+
+    # 5. Bare numbers (e.g. "shift 25", "score above 12") must bind one-to-one without reusing filter indices.
+    # Mask spans already validated by Step 4 comparators, _UNIT_QUANTITY, _RANK_LIMIT, and _ROW_LIMIT_PHRASE.
+    chars = list(cleaned)
+    for s, e in matched_comp_spans + row_limit_spans:
+        for i in range(s, min(e, len(chars))):
+            chars[i] = " "
+    masked = "".join(chars)
+    remaining = _RANK_LIMIT.sub(" ", _UNIT_QUANTITY.sub(" ", masked))
+    bare_consumed = set(consumed_filter_idxs)
     for m in _BARE_NUMBER.finditer(remaining):
         val = _parse_float(m.group(0))
         question_filter_vals.append(val)
-        in_filters = any(abs(fval - val) < 1e-4 for _, _, fval in plan_filter_nums)
+        match_idx = next(
+            (idx for idx, (_, _, fval) in enumerate(plan_filter_nums) if idx not in bare_consumed and abs(fval - val) < 1e-4),
+            None,
+        )
+        if match_idx is not None:
+            bare_consumed.add(match_idx)
+            continue
         int_val = int(round(val)) if abs(val - round(val)) < 1e-6 else None
-        in_sizes = int_val is not None and int_val in plan_sizes
-        if not (in_filters or in_sizes):
-            raise InvalidRead(f"Bare number {m.group(0)} in question was not bound in plan")
+        if int_val is not None and int_val in plan_sizes:
+            continue
+        raise InvalidRead(f"Bare number {m.group(0)} in question was not bound in plan")
 
     # 5b. Reverse numeric grounding: every numeric filter value in the plan (including = and !=) must trace
     #     to a number in the question or inherited prior context.

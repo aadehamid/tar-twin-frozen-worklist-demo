@@ -715,6 +715,53 @@ def test_postfix_comparators_unmatched_negation_window_and_ungrounded_inequality
         tag=None,
     )
 
+    # Repeated numbers across comparator+equality or two equalities bind one-to-one ("float over 10 on shift 10", "shift 3 on day 3")
+    with pytest.raises(InvalidRead, match="Bare number 10"):
+        validate_typed_plan(
+            TypedTablePlan(
+                reads=[TypedRead(source="activities", op="count", where=[Filter(field="float_hours", op=">", value=10)])]
+            ),
+            "How many activities have float over 10 on shift 10?",
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+    with pytest.raises(InvalidRead, match="Bare number 3"):
+        validate_typed_plan(
+            TypedTablePlan(
+                reads=[TypedRead(source="coverage", op="count", where=[Filter(field="shift", op="=", value=3)])]
+            ),
+            "How many crew assignments on shift 3 on day 3?",
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+
+    # "up to N" followed by preposition+all+noun ("score up to 12 across all areas", "float up to 10 for all jobs")
+    # is treated as a <= comparator, NOT a row limit
+    validate_typed_plan(
+        TypedTablePlan(reads=[TypedRead(source="work", op="list", where=[Filter(field="score", op="<=", value=12)])]),
+        "Which jobs have a score up to 12 across all areas?",
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
+    with pytest.raises(InvalidRead, match="Comparator phrase <= 12"):
+        validate_typed_plan(
+            TypedTablePlan(reads=[TypedRead(source="work", op="list")]),
+            "Which jobs have a score up to 12 across all areas?",
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+    validate_typed_plan(
+        TypedTablePlan(reads=[TypedRead(source="activities", op="list", where=[Filter(field="float_hours", op="<=", value=10)])]),
+        "Which activities have float up to 10 for all jobs?",
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
+
     # Default limit=8 MUST NEVER absorb a dropped shift or unit quantity filter
     with pytest.raises(InvalidRead, match="Bare number 8"):
         validate_typed_plan(
