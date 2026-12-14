@@ -399,7 +399,13 @@ def _rank_summary(read, selected):
         total = _stat(selected, read.model_copy(update={"op": "sum"}))
         if total is None:
             raise InvalidRead
-        unit = "in estimated direct costs" if read.measure == "cost" else name(read.measure).lower()
+        unit = (
+            "in estimated direct costs"
+            if read.measure == "cost"
+            else "estimated hours"
+            if read.measure == "hours"
+            else name(read.measure).lower()
+        )
         return f"{show(total, read.measure)} {unit} for {scope}."
     # Non-additive metrics (e.g. float, score, people, weeks) cannot be summed.
     measure_label = "RIPT scores" if read.measure == "score" else (
