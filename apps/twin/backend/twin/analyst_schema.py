@@ -1990,6 +1990,26 @@ _TABLE_SOURCE_CUES: dict[str, str] = {
 _NAMED_TRADES = ("scaffolder", "pipefitter", "welder", "millwright", "insulator", "boilermaker")
 
 
+_DOMAIN_NOUN_RE = re.compile(
+    r"\b(?:work|jobs?|requests?|tickets?|scope|submissions?|items?|backlog|notifications?|"
+    r"labor|labour|crafts?|trades?|boilermaker\w*|inspector\w*|millwright\w*|operator\w*|pipefitter\w*|scaffolder\w*|welder\w*|insulator\w*|catalyst\w*|"
+    r"equip(?:ment)?|tags?|assets?|vessels?|drums?|exchangers?|pumps?|towers?|columns?|compressors?|heaters?|filters?|pipes?|piping|valves?|psvs?|prvs?|relief|"
+    r"p&ids?|sheets?|connections?|lines?|upstream|downstream|neighbors?|neighbours?|"
+    r"setups?|scaffolds?|scaffolding|cranes?|blinds?|rigging|staging|laydown|"
+    r"repairs?|clamps?|clips?|temporary|tr-510|"
+    r"orders?|pos?|po-ref|spares?|parts?|materials?|suppliers?|vendors?|kits?|kitting|back[- ]?order\w*|transit|deliver\w*|promise\w*|"
+    r"2025|histor\w*|prior|previous|last\s+turnaround|actuals?|variance\w*|overrun\w*|underrun\w*|lessons?|"
+    r"signals?|iow|excursion\w*|monitoring|alarms?|alerts?|sensors?|instruments?|operating|design|"
+    r"risk\w*|discovery|likelihood|probability|failure\w*|hazards?|"
+    r"activit(?:y|ies)|tasks?|schedule\w*|critical|float|slip\w*|milestones?|act-5a|"
+    r"shifts?|days?|nights?|rotations?|crews?|roster\w*|headcount|people|person\w*|staff\w*|capacity|overload\w*|gap\w*|headroom|shortfall\w*|coverage|loading|"
+    r"permits?|ptw|loto|isolation\w*|hot[- ]?work|confined[- ]?space|radiography|height|"
+    r"simops|conflicts?|reviews?|handback\w*|envelopes?|punchlist\w*|mechanical|moc|pssr|turnover|"
+    r"areas?|zones?|510-[a-g]|unit\s*5a|turnaround|outage|shutdown|cost\w*|hours?|manhours?|budget\w*|mandatory|optional|discretionary)\b",
+    re.I,
+)
+
+
 def _validate_read_semantics(
     tr: TypedRead,
     clauses: list[str],
@@ -2001,7 +2021,16 @@ def _validate_read_semantics(
     last: Context,
     has_disjunction: bool,
 ) -> None:
-    """Enforce source grounding, selected-equipment binding, required predicates, ranking, and unit alignment."""
+    """Enforce domain grounding, selected-equipment binding, required predicates, ranking, and unit alignment."""
+    if (
+        tr.from_prior == "none"
+        and not tr.where
+        and not tr.by
+        and not tr.rank_by
+        and not tr.link
+        and not _DOMAIN_NOUN_RE.search(q_low)
+    ):
+        raise InvalidRead(f"Unfiltered {tr.source!r} read is not grounded in any Unit 5A turnaround term")
     if tr.from_prior == "none":
         if (
             tr.source == "activities"
@@ -2037,7 +2066,8 @@ def _validate_read_semantics(
 
     # Measure unit alignment: hours vs cost (strip numeric filter thresholds and planned-overrun predicates).
     measure_text = re.sub(
-        r"\b(?:over|above|exceed(?:s|ed|ing)?|more\s+than|greater\s+than|higher\s+than|"
+        r"\b(?:(?:(?:a|the)\s+)?(?:costs?|hours?|manhours?|budget|spend)\s+)?"
+        r"(?:over|above|exceed(?:s|ed|ing)?|more\s+than|greater\s+than|higher\s+than|"
         r"under|below|less\s+than|fewer\s+than|lower\s+than|at\s+least|at\s+most)\s+"
         r"(?:\$?\s*\d[\d,]*(?:\.\d+)?\s*(?:k|m|million|thousand)?\s*(?:hours?|hrs?|usd|dollars?)?|"
         r"(?:the\s+)?(?:planned|estimated|baseline|actual)\s+(?:hours?|manhours?|costs?|budget))\b",
@@ -2083,13 +2113,14 @@ def _validate_read_semantics(
 
     # Forward predicate completeness on key domain qualifiers.
     if (
-        tr.source == "work"
-        and re.search(r"\bhigh[- ]risk\b", q_low)
+        re.search(r"\bhigh[- ]risk\b", q_low)
         and not _NEGATED_HIGH_RISK.search(question)
         and tr.by != "risk"
         and not re.search(r"\b(?:by\s+risk|risk\s+tier)\b", q_low)
     ):
-        if not any(f.field == "risk" and str(f.value).strip().lower() == "high" for f in tr.where):
+        if tr.source != "work" or not any(
+            f.field == "risk" and str(f.value).strip().lower() == "high" for f in tr.where
+        ):
             raise InvalidRead("Named 'high risk' filter was dropped from work plan")
 
     if tr.source == "activities" and not has_disjunction and tr.by != "critical":

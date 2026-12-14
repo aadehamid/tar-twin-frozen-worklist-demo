@@ -191,3 +191,122 @@ def test_live_planning_requires_an_explicit_signed_in_request(tmp_path, monkeypa
             server.should_exit = True
         for thread in threads:
             thread.join(5)
+
+
+@pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Build the Twin first")
+def test_clarification_choice_executes_without_llm_and_followups_preserve_live(tmp_path, monkeypatch):
+    import json
+
+    from playwright.sync_api import expect, sync_playwright
+
+    from .test_twin_ui import TWIN_BACKEND_DIR
+
+    monkeypatch.syspath_prepend(str(TWIN_BACKEND_DIR))
+    from twin import planning_answers
+    from twin.matcher import AiClientConfig
+
+    monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
+    monkeypatch.setenv("FACILITATOR_PASSWORD", "example-for-test-only")
+    monkeypatch.setenv("TWIN_PLANNING_AI_ONLY", "true")
+    monkeypatch.setattr(AiClientConfig, "from_env", staticmethod(lambda: AiClientConfig(
+        api_key="test", chat_url="https://example.invalid", reason_model="planner",
+    )))
+    llm_calls = []
+    replies = [
+        json.dumps({
+            "action": "clarify",
+            "route": "none",
+            "reason_code": "ambiguous",
+            "options": [
+                {
+                    "route": "table",
+                    "table_plan": {
+                        "reads": [{"source": "work", "op": "count", "where": [{"field": "hours", "op": ">", "value": "500"}]}]
+                    },
+                },
+                {
+                    "route": "table",
+                    "table_plan": {
+                        "reads": [{"source": "work", "op": "count", "where": [{"field": "risk", "op": "=", "value": "High"}]}]
+                    },
+                },
+            ],
+        }),
+        json.dumps({
+            "action": "execute",
+            "route": "table",
+            "table_plan": {
+                "reads": [{"source": "work", "op": "count", "by": "area"}]
+            },
+        }),
+        json.dumps({
+            "action": "execute",
+            "route": "table",
+            "table_plan": {
+                "reads": [{
+                    "source": "work", "op": "list", "measure": "hours",
+                    "selection_mode": "top", "limit": 3, "from_prior": "leading_group",
+                }]
+            },
+        }),
+    ]
+
+    def fake_chat(cfg, **kw):
+        llm_calls.append(kw["user_prompt"])
+        return replies.pop(0), False
+
+    monkeypatch.setattr(planning_answers, "call_live_ai_chat", fake_chat)
+    servers, threads, _, url = _start_servers(tmp_path)
+    try:
+        with sync_playwright() as pw:
+            browser = _launch_chromium(pw)
+            page = browser.new_page(viewport={"width": 1280, "height": 850})
+            answer_posts = []
+            page.on("request", lambda r: answer_posts.append(r.post_data_json)
+                    if urlparse(r.url).path.endswith("/planning/answer") else None)
+            page.goto(url, wait_until="networkidle")
+            page.get_by_role("button", name="Ask the Twin").click()
+            panel = page.get_by_role("region", name="Planning answer")
+            panel.get_by_role("button", name="Admin sign-in for AI").click()
+            login = page.get_by_role("dialog", name="Sign in to Twin")
+            login.get_by_role("combobox").select_option(value="facilitator@demo.local")
+            login.get_by_label("Password").fill("example-for-test-only")
+            login.get_by_role("button", name="Sign in").click()
+            expect(login).to_have_count(0)
+
+            query = panel.get_by_role("textbox", name="Planning question")
+            query.fill("How many jobs are over 500 hours or high risk?")
+            panel.get_by_role("button", name="Ask with AI").click()
+            group = panel.get_by_role("group", name="Clarification options")
+            expect(group).to_be_visible(timeout=5000)
+            assert len(llm_calls) == 1
+
+            # Click the first clarification option: must execute with 0 extra LLM calls.
+            group.get_by_role("button").first.click()
+            expect(panel.locator(".answer-reading")).to_contain_text("500", timeout=5000)
+            assert len(llm_calls) == 1
+            assert answer_posts[-1].get("choice_id") == "choice_1"
+
+            # Changing selection after a clarification pick clears the old clarified answer with no 409 replay.
+            page.get_by_role("button", name="Refill to budget", exact=False).first.click()
+            expect(panel.locator(".answer-reading")).to_have_count(0, timeout=5000)
+            expect(panel).not_to_contain_text("409")
+            assert len(llm_calls) == 1
+
+            # Ask a live area count that returns a follow-up button, then click the follow-up.
+            query.fill("How many active work requests by area?")
+            panel.get_by_role("button", name="Ask with AI").click()
+            followup = panel.get_by_role("button", name="Show the top 3 jobs there by hours")
+            expect(followup).to_be_visible(timeout=5000)
+            assert len(llm_calls) == 2
+
+            followup.click()
+            expect(panel.locator(".answer-reading")).to_contain_text("top 3", timeout=5000)
+            assert len(llm_calls) == 3
+            assert answer_posts[-1].get("use_live_ai") is True
+            browser.close()
+    finally:
+        for server in servers:
+            server.should_exit = True
+        for thread in threads:
+            thread.join(5)

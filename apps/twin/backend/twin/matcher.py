@@ -13,7 +13,7 @@ import re
 import threading
 import time
 from collections import OrderedDict
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from rapidfuzz import fuzz
@@ -649,6 +649,9 @@ def call_live_ai_chat(
     cache_result: bool = True,
     extract_keys: list[str] | None = None,
     plan_schema: dict | None = None,
+    temperature: float = 0.1,
+    reasoning_effort: str | None = None,
+    response_mode: Literal["json_schema", "json_object"] = "json_schema",
 ) -> tuple[str | None, bool]:
     """Call explanation model chat completion via bounded LRU+TTL cache. Returns (text, from_cache)."""
     if not chat_ready(cfg):
@@ -657,14 +660,14 @@ def call_live_ai_chat(
     hit, cached = _ai_cache_get(ck)
     if hit and isinstance(cached, str):
         return cached, True
-    options = {}
+    options: dict[str, Any] = {}
     if plan_schema:
-        options["reasoning"] = {"effort": "none", "exclude": True}
+        options["reasoning"] = {"effort": reasoning_effort or "none", "exclude": True}
         options["response_format"] = {"type": "json_schema", "json_schema": {
             "name": "read_plan", "strict": True, "schema": plan_schema,
         }}
-    if extract_keys:
-        options["reasoning"] = {"effort": "none", "exclude": True}
+    elif extract_keys:
+        options["reasoning"] = {"effort": reasoning_effort or "none", "exclude": True}
         options["response_format"] = {
             "type": "json_schema",
             "json_schema": {
@@ -673,6 +676,12 @@ def call_live_ai_chat(
                            "items": {"type": "string", "enum": extract_keys}},
             },
         }
+    elif response_mode == "json_object":
+        options["response_format"] = {"type": "json_object"}
+        if reasoning_effort is not None:
+            options["reasoning"] = {"effort": reasoning_effort, "exclude": True}
+    elif reasoning_effort is not None:
+        options["reasoning"] = {"effort": reasoning_effort, "exclude": True}
     try:
         r = httpx.post(
             cfg.chat_url,
@@ -685,7 +694,7 @@ def call_live_ai_chat(
                 ],
                 "max_tokens": max_tokens,
                 **options,
-                "temperature": 0.1,
+                "temperature": temperature,
             },
             timeout=timeout,
         )
@@ -693,6 +702,9 @@ def call_live_ai_chat(
             return None, False
         choices = r.json().get("choices") or []
         if not choices:
+            return None, False
+        finish_reason = str(choices[0].get("finish_reason") or "").strip().lower()
+        if finish_reason == "length":
             return None, False
         text = str((choices[0].get("message") or {}).get("content") or "").strip()
         if text and cache_result:

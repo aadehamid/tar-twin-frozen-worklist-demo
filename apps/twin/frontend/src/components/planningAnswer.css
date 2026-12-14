@@ -72,6 +72,14 @@
 .answer-table small { display: block; color: var(--ink-secondary); line-height: 1.45; margin-top: .32rem; }
 .answer-next { display: grid; justify-items: start; margin: .45rem 0; border-top: var(--line); }
 .answer-next button { min-height: 2.25rem; text-align: left; }
+.answer-reading { margin: .42rem 0 .28rem; font-size: .85rem; color: var(--ink-secondary); line-height: 1.45; }
+.answer-clarifications { display: grid; gap: .4rem; margin: .55rem 0; }
+.planning .answer-choice {
+  text-align: left; padding: .48rem .62rem; font-size: .85rem; line-height: 1.4;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  background: var(--bg-surface); color: var(--ink-primary);
+}
+.planning .answer-choice:hover { background: var(--bg-hover); }
 .answer-records summary, .answer-records span { font-size: .8rem; overflow-wrap: anywhere; }
 @container (width < 34rem) {
   .answer-wide { display: block; }

@@ -582,7 +582,9 @@ def pre_model_guard(
             ("Compare the scope options", "What was the actual cost in 2025?"),
         )
     if simple.historical_elapsed_time(q.question, following=historical) and not (
-        live and re.search(
+        live
+        and not historical
+        and re.search(
             r"\b(?:orders?|po-ref|activit(?:y|ies)|tasks?|schedule|shifts?|permits?|repairs?|handbacks?|signals?|coverage)\b",
             q.question,
             re.I,
@@ -645,8 +647,10 @@ def pre_model_guard(
         # handback mechanical completion, or order slack days before start) that are not asking for remaining elapsed time.
         is_factual_column_q = live and (
             not re.search(
-                r"\b(?:how\s+(?:much\s+)?(?:long(?:er)?|time)|how\s+many\s+(?:more\s+)?(?:days?|hours?|shifts?|weeks?)\s+(?:are\s+)?(?:left|remain|to\s+go|until|before|to\s+(?:the\s+end|complete|hand[ -]?back|restart|start[ -]?up|finish))|"
-                r"(?:time|days?|hours?|shifts?|weeks?)\s+(?:left|remain(?:s|ing)?|to\s+go|until|away))\b",
+                r"\b(?:how\s+(?:much\s+)?(?:long(?:er)?|time)|"
+                r"how\s+many\s+(?:more\s+)?(?:days?|hours?|shifts?|weeks?)\s+(?:are\s+(?:we\s+)?)?"
+                r"(?:left|remain|to\s+go|until|till|from|before|to\s+(?:the\s+end|complete|hand[ -]?back|restart|start[ -]?up|finish))|"
+                r"(?:time|days?|hours?|shifts?|weeks?)\s+(?:left|remain(?:s|ing)?|to\s+go|until|till|away))\b",
                 q.question,
                 re.I,
             )

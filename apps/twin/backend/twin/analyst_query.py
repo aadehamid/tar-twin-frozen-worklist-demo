@@ -62,6 +62,7 @@ class Read(BaseModel):
     _all_rows: bool = PrivateAttr(False)
     _expected_size: int | None = PrivateAttr(None)
     _size_filters: tuple[str, ...] | None = PrivateAttr(None)
+    _size_on_groups: bool = PrivateAttr(False)
     # "Of the top jobs, which use a scaffold?" ranks before the link.
     # "Top scaffold users" ranks after it. Preserve that order on replay.
     _link_after: int = PrivateAttr(0)
@@ -464,7 +465,12 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
     selected = _ranked_selection(data, selected, read._within[read._link_after:], context)
     if read._expected_size is not None:
         filters = read.where if read._size_filters is None else read._size_filters
-        if len(matching_rows(data, filters, selected)) != read._expected_size:
+        matched_for_size = matching_rows(data, filters, selected)
+        if read._size_on_groups and read.by:
+            actual_size = len({v for row in matched_for_size for v in _link_values(row, read.by)})
+        else:
+            actual_size = len(matched_for_size)
+        if actual_size != read._expected_size:
             raise SizeMismatch
     selected = matching_rows(data, read.where, selected)
     if read._single_record and len(selected) != 1:

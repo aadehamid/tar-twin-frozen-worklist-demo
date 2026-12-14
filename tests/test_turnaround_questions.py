@@ -205,9 +205,25 @@ def online(online_app, site, monkeypatch, request):
     clear_ai_cache()
     request.addfinalizer(clear_ai_cache)
     calls = []
-    response = {"permission": True, "proposal": {"reads": [
-        {"source": "work", "op": "sum", "measure": "hours", "by": "area", "where": ["mandatory=yes"]},
-        {"source": "permits", "op": "count", "by": "status"}]}}
+    response = {
+        "permission": True,
+        "proposal": {
+            "action": "execute",
+            "route": "table",
+            "table_plan": {
+                "reads": [
+                    {
+                        "source": "work",
+                        "op": "sum",
+                        "measure": "hours",
+                        "by": "area",
+                        "where": [{"field": "mandatory", "op": "=", "value": "yes"}],
+                    },
+                    {"source": "permits", "op": "count", "by": "status"},
+                ]
+            },
+        },
+    }
 
     def exercise(key):
         return {"id": key, "allow_external_ai": response["permission"]}
@@ -222,10 +238,48 @@ def online(online_app, site, monkeypatch, request):
         return {"answers": {"topic": {"choice": topic, "type": "choice", "probabilities": weights,
                                        "confidence": 1}}}, "bounded", 1
 
+    def _as_d25_envelope(raw_prop):
+        """Wrap legacy {'reads': [...]} mock proposals into typed D25 ModelEnvelopes so guard tests reach validation."""
+        if not isinstance(raw_prop, dict) or "action" in raw_prop or "reads" not in raw_prop:
+            return raw_prop
+        from twin.analyst_query import condition as parse_cond
+        from twin.analyst_sources import FIELDS
+        from twin.analyst_tools import TYPED_TOOLS
+
+        reads = raw_prop["reads"]
+        if len(reads) == 1 and isinstance(reads[0], dict):
+            src = reads[0].get("source")
+            if src == "candidate":
+                return raw_prop
+            if src == "scope":
+                return {"action": "execute", "route": "tool", "tool_name": "compare", "tool_args": {}}
+            if src in TYPED_TOOLS:
+                return {"action": "execute", "route": "tool", "tool_name": src, "tool_args": {}}
+        converted_reads = []
+        for rd in reads:
+            if not isinstance(rd, dict):
+                raise AssertionError(f"Unexpected non-dict legacy read in mock proposal: {rd!r}")
+            src = rd.get("source")
+            if src not in FIELDS:
+                raise AssertionError(f"Unknown legacy table source in mock proposal: {src!r}")
+            item = dict(rd)
+            if "where" in item and isinstance(item["where"], list):
+                typed_where = []
+                for clause in item["where"]:
+                    if isinstance(clause, str):
+                        fld, op, val = parse_cond(clause)
+                        typed_where.append({"field": fld, "op": op, "value": val})
+                    else:
+                        typed_where.append(clause)
+                item["where"] = typed_where
+            converted_reads.append(item)
+        return {"action": "execute", "route": "table", "table_plan": {"reads": converted_reads}}
+
     def plan(cfg, **kwargs):
         assert not kwargs["cache_result"]
+        response["system_prompt"] = kwargs.get("system_prompt", "")
         calls.append(("plan", kwargs["user_prompt"]))
-        return json.dumps(response["proposal"]), False
+        return json.dumps(_as_d25_envelope(response["proposal"])), False
 
     def member(*args, **kwargs):
         return AuthenticatedMember(request.node.nodeid, "owner@example.test", "Lead", "facilitator", "EX-DEMO",
@@ -274,16 +328,16 @@ def test_no_outbound_on_bad_text_and_recheck_between_calls(online):
     {"source": "users"}, {"source": "work", "by": "description"},
     {"source": "work", "op": "sum", "measure": "status"},
     {"source": "history", "query": "invented-prose"},
-    {"source": "work", "where": ["tag=E-9999"]},
-    {"source": "work", "where": ["hours>nonsense"]},
+    {"source": "work", "where": [{"field": "tag", "op": "=", "value": "E-9999"}]},
+    {"source": "work", "where": [{"field": "hours", "op": ">", "value": "nonsense"}]},
     {"source": "work", "limit": 100000},
     {"source": "work", "op": "drop"}, {"source": "handback", "measure": "notes"},
 ])
 def test_invalid_live_proposal_never_changes_or_narrows_an_answer(online, bad):
     client, calls, response = online
-    response["proposal"] = {"reads": [bad]}
+    response["proposal"] = {"action": "execute", "route": "table", "table_plan": {"reads": [bad]}}
     out = ask(client, "How many active work requests?", use_live_ai=True)
-    assert len(calls) == 2 and out["explanation"] == "fallback"
+    assert len(calls) == 3 and out["explanation"] == "fallback"
     assert "200" in said(out) and "invented-prose" not in str(out)
 
 
@@ -356,19 +410,27 @@ def test_issued_path_and_crews(site):
 
 
 @pytest.mark.parametrize("proposal", [
-    {"source": "work", "op": "count", "by": "area", "where": ["mandatory=yes"]},
-    {"source": "work", "op": "count", "by": "area", "where": ["area=510-A"]},
-    {"source": "work", "op": "count", "by": "area", "where": ["status=fictitious"]},
-    {"source": "work", "op": "count", "by": "area", "where": ["hours>5"]},
-    {"source": "work", "op": "count", "by": "trade"},
-    {"source": "activities", "op": "count", "by": "area"},
-    {"source": "work", "op": "sum", "measure": "hours", "by": "area"},
-    {"source": "work", "op": "count", "by": "area", "limit": 1},
-    {"source": "delay"},
+    {"action": "execute", "route": "table", "table_plan": {"reads": [
+        {"source": "work", "op": "count", "by": "area", "where": [{"field": "mandatory", "op": "=", "value": "yes"}]}]}},
+    {"action": "execute", "route": "table", "table_plan": {"reads": [
+        {"source": "work", "op": "count", "by": "area", "where": [{"field": "area", "op": "=", "value": "510-A"}]}]}},
+    {"action": "execute", "route": "table", "table_plan": {"reads": [
+        {"source": "work", "op": "count", "by": "area", "where": [{"field": "status", "op": "=", "value": "fictitious"}]}]}},
+    {"action": "execute", "route": "table", "table_plan": {"reads": [
+        {"source": "work", "op": "count", "by": "area", "where": [{"field": "hours", "op": ">", "value": "5"}]}]}},
+    {"action": "execute", "route": "table", "table_plan": {"reads": [
+        {"source": "work", "op": "count", "by": "trade"}]}},
+    {"action": "execute", "route": "table", "table_plan": {"reads": [
+        {"source": "activities", "op": "count", "by": "area"}]}},
+    {"action": "execute", "route": "table", "table_plan": {"reads": [
+        {"source": "work", "op": "sum", "measure": "hours", "by": "area"}]}},
+    {"action": "execute", "route": "table", "table_plan": {"reads": [
+        {"source": "work", "op": "count", "by": "area", "limit": 1}]}},
+    {"action": "execute", "route": "tool", "tool_name": "delay", "tool_args": {}},
 ])
 def test_an_unrequested_filter_or_measure_cannot_change_the_population(online, proposal):
     client, _, config = online
-    config["proposal"] = {"reads": [proposal]}
+    config["proposal"] = proposal
     actual = ask(client, "How many active work requests are there by area?", use_live_ai=True)
     assert actual["explanation"] == "fallback"
     table, = actual["tables"]
@@ -378,13 +440,21 @@ def test_an_unrequested_filter_or_measure_cannot_change_the_population(online, p
 
 def test_live_cannot_drop_a_requested_filter_or_change_follow_up_group(online):
     client, _, config = online
-    config["proposal"] = {"reads": [{"source": "work", "op": "count", "by": "area"}]}
+    config["proposal"] = {
+        "action": "execute", "route": "table",
+        "table_plan": {"reads": [{"source": "work", "op": "count", "by": "area"}]},
+    }
     filtered = ask(client, "Count mandatory jobs by area", use_live_ai=True)
     assert filtered["explanation"] == "fallback"
     assert len(filtered["tables"][0]["records"]) == 87
     first = ask(client, "How many jobs by area?")
-    config["proposal"] = {"reads": [{"source": "labor", "op": "sum", "measure": "hours",
-                                      "where": ["area=510-C", "mandatory=yes"]}]}
+    config["proposal"] = {
+        "action": "execute", "route": "table",
+        "table_plan": {"reads": [{
+            "source": "labor", "op": "sum", "measure": "hours",
+            "where": [{"field": "area", "op": "=", "value": "510-C"}, {"field": "mandatory", "op": "=", "value": "yes"}],
+        }]},
+    }
     answer = ask(client, "How many direct hours there?", turn=first["turn"], use_live_ai=True)
     assert "26,464" in str(answer["tables"][0]["rows"])
     assert answer["explanation"] == "fallback"
@@ -490,10 +560,15 @@ def test_asset_question_brings_together_only_matching_evidence(site):
 
 def test_model_cannot_reverse_inequalities_or_duplicate_an_answer(online):
     client, calls, response = online
-    for reads in ([{"source": "work", "op": "count", "where": ["hours<400"]}],
-                  [{"source": "work", "op": "count"}], [{"source": "work", "op": "count", "where": ["hours>400"]}]*2):
-        response["proposal"] = {"reads": reads}
+    for reads in (
+        [{"source": "work", "op": "count", "where": [{"field": "hours", "op": "<", "value": "400"}]}],
+        [{"source": "work", "op": "count"}],
+        [{"source": "work", "op": "count", "where": [{"field": "hours", "op": ">", "value": "400"}]}] * 2,
+    ):
+        del calls[:]
+        response["proposal"] = {"action": "execute", "route": "table", "table_plan": {"reads": reads}}
         out = ask(client, "Count jobs over 400 hours", use_live_ai=True)
+        assert any(kind == "plan" for kind, _ in calls)
         assert len(out["tables"]) == 1 and "Hours > 400" in out["tables"][0]["basis"]
         assert out["explanation"] == "fallback"
 
@@ -503,7 +578,11 @@ def test_model_cannot_reverse_inequalities_or_duplicate_an_answer(online):
 def test_live_language_can_resolve_familiar_and_unfamiliar_phrases(online, topic, noun):
     client, calls, response = online
     response["topic"] = topic
-    response["proposal"] = {"reads": [{"source": "work", "op": "count", "by": "area"}]}
+    response["proposal"] = {
+        "action": "execute",
+        "route": "table",
+        "table_plan": {"reads": [{"source": "work", "op": "count", "by": "area"}]},
+    }
     wording = f"Which area has the biggest {noun}?"
     assert bool(ask(client, wording)["facts"]) == ("tickets" in noun)
     out = ask(client, wording, use_live_ai=True)
@@ -588,7 +667,11 @@ def test_advice_and_activity_coverage_respect_missing_data(site):
 def test_count_by_record_identifier_means_rows_only(online):
     client, _, response = online
     for measure, mode in (("id", "live"), ("tag", "fallback")):
-        response["proposal"] = {"reads": [{"source": "work", "op": "count", "by": "area", "measure": measure}]}
+        response["proposal"] = {
+            "action": "execute",
+            "route": "table",
+            "table_plan": {"reads": [{"source": "work", "op": "count", "by": "area", "measure": measure}]},
+        }
         out = ask(client, "How many active work requests are there by area?", use_live_ai=True)
         assert out["explanation"] == mode
         assert out["tables"][0]["rows"][0] == ["510-C", "46"]
@@ -841,7 +924,12 @@ def test_only_answer_the_requested_group_or_ask_to_narrow_it(site):
 ])
 def test_no_local_table_still_requires_the_same_filter(online, site, source, wording, incorrect, expected):
     from twin.analyst_plan import Context, propose_local
+    from twin.analyst_query import condition
     from twin.planning_evidence import PlanningQuestion
+
+    def _where_filters(clauses: list[str]) -> list[dict]:
+        return [{"field": f, "op": op, "value": v} for f, op, v in (condition(c) for c in clauses)]
+
     client, _, response = online
     items = site.app.state.sync_engine.list_scope_items("EX-DEMO")
     read = {"source": source, "op": "count"} if source == "work" else {"source": source, "measure": "hours", "op": "sum"}
@@ -850,10 +938,16 @@ def test_no_local_table_still_requires_the_same_filter(online, site, source, wor
     wording = wording.replace("tickets", "submissions")
     assert propose_local(PlanningQuestion(**BAY, question=wording), Context(), None) is None
     for clauses in ([], [incorrect], [expected, "status=candidate"]):
-        response["proposal"] = {"reads": [{**read, "where": clauses}]}
+        response["proposal"] = {
+            "action": "execute", "route": "table",
+            "table_plan": {"reads": [{**read, "where": _where_filters(clauses)}]},
+        }
         result = ask(client, wording, use_live_ai=True)
         assert result["explanation"] == "fallback" and not result["facts"], (wording, clauses)
-    response["proposal"] = {"reads": [{**read, "where": [expected]}]}
+    response["proposal"] = {
+        "action": "execute", "route": "table",
+        "table_plan": {"reads": [{**read, "where": _where_filters([expected])}]},
+    }
     verified = ask(client, wording, use_live_ai=True)
     assert verified["explanation"] == "live"
     selected = {row["request_id"] for row in items if (
@@ -997,7 +1091,7 @@ def test_ranked_signals_do_not_separate_a_reading_from_its_units(site):
 def test_area_exclusions_keep_the_requested_mandatory_population(site, online):
     client, _, session = online
     # An area boundary does not say anything about work removed from a scope option.
-    session["proposal"] = {"reads": [{"source": "omissions"}]}
+    session["proposal"] = {"action": "execute", "route": "tool", "tool_name": "omissions", "tool_args": {}}
     mandatory = [r for r in site.app.state.sync_engine.list_scope_items("EX-DEMO") if r["mandatory"]]
     areas = {r["area"] for r in mandatory}
     assert len(mandatory) == 87 and len(areas) == 7
@@ -1048,17 +1142,26 @@ def test_live_reads_must_preserve_the_measure_order_and_limit(online):
     unknown = "How many submissions are high risk?"
     for changes in ({"op": "sum", "measure": "cost"}, {"op": "list"}, {"op": "count", "by": "area"},
                     {"op": "count", "limit": 1}):
-        cfg["proposal"] = {"reads": [{"source": "work", "where": ["risk=High"], **changes}]}
+        cfg["proposal"] = {
+            "action": "execute", "route": "table",
+            "table_plan": {"reads": [{"source": "work", "where": [{"field": "risk", "op": "=", "value": "High"}], **changes}]},
+        }
         result = ask(client, unknown, use_live_ai=True)
         assert not result["facts"] and result["explanation"] == "fallback", changes
-    cfg["proposal"] = {"reads": [{"source": "work", "where": ["risk=High"], "op": "count"}]}
+    cfg["proposal"] = {
+        "action": "execute", "route": "table",
+        "table_plan": {"reads": [{"source": "work", "where": [{"field": "risk", "op": "=", "value": "High"}], "op": "count"}]},
+    }
     valid = ask(client, unknown, use_live_ai=True)
     assert valid["explanation"] == "live" and len(valid["tables"][0]["records"]) == 103
     question = "List all work requests"
     local = ask(client, question)
     assert len(local["tables"][0]["records"]) == 200
     for changes in ({"op": "count"}, {"limit": 1}, {"order": "asc"}, {"measure": "hours"}):
-        cfg["proposal"] = {"reads": [{"source": "work", **changes}]}
+        cfg["proposal"] = {
+            "action": "execute", "route": "table",
+            "table_plan": {"reads": [{"source": "work", **changes}]},
+        }
         result = ask(client, question, use_live_ai=True)
         assert result["tables"] == local["tables"] and result["explanation"] == "fallback"
 
@@ -1183,8 +1286,9 @@ def test_schedule_qualifiers_must_be_compatible_with_the_issued_trial(site):
 
 def test_explicit_count_cannot_turn_into_a_tool_summary(online):
     client, calls, cfg = online
-    cfg["proposal"] = {"reads": [{"source": "scope"}]}
+    cfg["proposal"] = {"action": "execute", "route": "tool", "tool_name": "compare", "tool_args": {}}
     result = ask(client, "How many submissions are high risk?", use_live_ai=True)
+    assert any(kind == "plan" for kind, _ in calls)
     assert result["explanation"] == "fallback" and not result["facts"]
 
 
@@ -1285,10 +1389,12 @@ def test_currency_and_unit_must_be_consumed_in_full(site):
 
 
 def test_summary_tool_cannot_reinterpret_a_ranked_request(online):
-    client, _, cfg = online
-    cfg["proposal"] = {"reads": [{"source": "scope"}]}
+    client, calls, cfg = online
+    cfg["proposal"] = {"action": "execute", "route": "tool", "tool_name": "compare", "tool_args": {}}
     for wording in ("Show the top 5 submissions by cost", "Rank submissions by score"):
+        del calls[:]
         result = ask(client, wording, use_live_ai=True)
+        assert any(kind == "plan" for kind, _ in calls)
         assert result["explanation"] == "fallback" and not result["facts"]
 
 

@@ -45,11 +45,15 @@ def test_originator_is_a_filter_regardless_of_the_intake_noun(site):
 
 def test_unfamiliar_intake_subject_still_needs_the_originator_and_type(online):
     client, _, cfg = online
-    read = {"source": "work", "op": "count", "where": ["risk=High"]}
-    cfg["proposal"] = {"reads": [read]}
+    where = [{"field": "risk", "op": "=", "value": "High"}]
+    cfg["proposal"] = {
+        "action": "execute",
+        "route": "table",
+        "table_plan": {"reads": [{"source": "work", "op": "count", "where": where}]},
+    }
     for subject in ("inspection", "safety incident", "expense", "field safety"):
         withheld(ask(client, f"How many {subject} submissions are high risk?", use_live_ai=True))
-    read["where"].append("group=inspection")
+    where.append({"field": "group", "op": "=", "value": "inspection"})
     verified = ask(client, "How many inspection submissions are high risk?", use_live_ai=True)
     assert verified["explanation"] == "live" and len(records(verified)) == 33
 
@@ -2334,13 +2338,15 @@ def test_followup_permit_lookup_inherits_one_issued_activity(online):
 
 def test_followup_calendar_accepts_trailing_prepositions_and_gives_one_warning(online):
     client, calls, provider = online
-    provider["proposal"] = {"reads": [{"source": "candidate"}]}
+    provider["proposal"] = {
+        "action": "execute", "route": "tool", "tool_name": "timing", "tool_args": {"activity": "ACT-5A-210"},
+    }
     for q in ("What shifts does ACT-5A-210 work on?", "Which shifts is ACT-5A-210 working during?",
               "What shifts does ACT-5A-210 work?"):
         result = ask(client, q, use_live_ai=True)
         assert "24, 26, 28" in result["tables"][0]["rows"][0]
         assert result["limit"].lower().count("progress") == 1
-    assert "exact working shifts" in json.loads(calls[1][1])["tools"]["timing"]
+    assert "exact working shifts" in provider["system_prompt"]
 
 
 def test_followup_counted_crew_corrections_are_not_setup_or_roster_queries(site):
