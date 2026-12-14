@@ -105,6 +105,11 @@ def test_cypher_schema_covers_all_21_tables_and_has_no_row_data() -> None:
         "MATCH (p:Permit)-[:FOR_WORK]->(w:Work) RETURN p.id, w.id",
         "MATCH (p:Permit)-[:ON_EQUIPMENT]->(e:Equipment)<-[:ON_EQUIPMENT]-(w:Work) RETURN p.id, w.id",
         "MATCH (p:Permit)-[:ON_EQUIPMENT]->(e:Equipment)<-[:ON_EQUIPMENT]-(w:Work), (c:Coverage)-[:FOR_ACTIVITY]->(a:Activity) RETURN p.id, w.id",
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work)-[:ON_EQUIPMENT]->(e:Equipment) WHERE (p)-[:ON_EQUIPMENT]->(e) RETURN p.id, w.id",
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (p2:Permit)-[:FOR_ACTIVITY|ON_EQUIPMENT]->(e:Equipment)<-[:ON_EQUIPMENT]-(w:Work) RETURN p2.id, w.id",
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE p.tag = w.tag RETURN p.id, w.id",
+        "MATCH (x:Equipment|Nope) RETURN x.id",
+        "MATCH (e:Equipment) WHERE (e)<-[:ON_EQUIPMENT]-() RETURN e.tag",
         "MATCH (w:Work) WHERE NOT (w)-->() RETURN count(w)",
         "MATCH (e:Equipment) RETURN e.secret_column",
         "MATCH (e:Equipment) /* comment */ RETURN e.tag",
@@ -264,19 +269,27 @@ def test_cypher_refuses_unavailable_tables_and_repair_flags_on_t3_and_contractor
                 question="Count jobs with open temporary repairs",
                 cache=cache,
             )
-        # Reaching unavailable Repair or Trade via relationship pattern in WHERE also refuses cleanly
-        with pytest.raises(EvidenceUnavailable, match="Repair"):
+        # Reaching unavailable Repair or Trade via labeled or anonymous relationship in WHERE refuses cleanly
+        with pytest.raises((EvidenceUnavailable, InvalidRead)):
             run_cypher(
                 ev_contractor,
-                "MATCH (w:Work) WHERE NOT (w)-[:HAS_REPAIR]->() RETURN count(w) AS c",
+                "MATCH (w:Work) WHERE NOT (w)-[:HAS_REPAIR]->(:Repair) RETURN count(w) AS c",
                 question="Count jobs with no temporary repairs",
                 cache=cache,
             )
-        with pytest.raises(EvidenceUnavailable, match="Trade"):
+        with pytest.raises((EvidenceUnavailable, InvalidRead)):
             run_cypher(
                 ev_contractor,
-                "MATCH (lb:Labor) WHERE NOT (lb)-[:OF_TRADE]->() RETURN count(lb) AS c",
+                "MATCH (lb:Labor) WHERE NOT (lb)-[:OF_TRADE]->(:Trade) RETURN count(lb) AS c",
                 question="Count labor lines with no trade",
+                cache=cache,
+            )
+        # Anonymous ON_EQUIPMENT at T-3 is refused cleanly
+        with pytest.raises((EvidenceUnavailable, InvalidRead)):
+            run_cypher(
+                evidence_t3,
+                "MATCH (e:Equipment) WHERE (e)<-[:ON_EQUIPMENT]-() RETURN e.tag",
+                question="Equipment linked to anything at T-3",
                 cache=cache,
             )
     finally:

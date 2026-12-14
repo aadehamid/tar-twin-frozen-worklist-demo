@@ -47,12 +47,12 @@ CYPHER_NODE_LABELS: frozenset[str] = frozenset(TABLE_TO_LABEL.values())
 
 # Intentionally NO (:Permit)-[:FOR_WORK]->(:Work) edge: permits link to activities, not work requests.
 REL_IMPLIES_LABELS: dict[str, frozenset[str]] = {
-    "ON_EQUIPMENT": frozenset({"Equipment"}),
+    "ON_EQUIPMENT": frozenset({"Equipment", "Work", "Repair", "Activity", "Permit", "Signal", "Risk", "History"}),
     "HAS_REPAIR": frozenset({"Work", "Repair"}),
-    "FOR_EQUIPMENT": frozenset({"Equipment"}),
-    "FOR_ACTIVITY": frozenset({"Activity"}),
+    "FOR_EQUIPMENT": frozenset({"Equipment", "Order", "Setup"}),
+    "FOR_ACTIVITY": frozenset({"Activity", "Permit", "Review", "Coverage"}),
     "FOR_PERMIT": frozenset({"Review", "Permit"}),
-    "FOR_REQUEST": frozenset({"Work"}),
+    "FOR_REQUEST": frozenset({"Work", "Setup", "Labor"}),
     "OF_TRADE": frozenset({"Labor", "Trade"}),
     "PROTECTS": frozenset({"Relief", "Equipment"}),
     "CONNECTED_TO": frozenset({"Equipment"}),
@@ -181,18 +181,20 @@ def _check_tokens_and_brackets(skeleton: str) -> None:
             raise InvalidRead("Dynamic bracket property lookup (var[...]) is not allowed.")
 
 
-def _check_match_node_labels(no_maps: str) -> set[str]:
-    """Require every node pattern in MATCH / OPTIONAL MATCH clauses to carry an explicit allowed label."""
+def _check_match_node_labels(no_maps: str) -> tuple[set[str], dict[str, set[str]]]:
+    """Require every node pattern in MATCH / OPTIONAL MATCH clauses to carry an explicit allowed label
+    (no GQL label expressions |/&/!), and return (found_labels, var_to_labels).
+    """
     clause_re = re.compile(
         r"\b(?:OPTIONAL\s+)?MATCH\s+(.*?)(?=\b(?:WHERE|WITH|RETURN|OPTIONAL\s+MATCH|MATCH|ORDER\s+BY|SKIP|LIMIT)\b|$)",
         re.I,
     )
     found_labels: set[str] = set()
+    var_labels: dict[str, set[str]] = {}
     for m in clause_re.finditer(no_maps):
         body = m.group(1)
         if _UNLABELED_REL_RE.search(body):
             raise InvalidRead("Unlabeled relationship patterns (-->, <--, --) are not allowed.")
-        # Walk top-level (...) node patterns in the MATCH pattern
         depth = 0
         start = -1
         for idx, ch in enumerate(body):
@@ -203,7 +205,9 @@ def _check_match_node_labels(no_maps: str) -> set[str]:
             elif ch == ")":
                 depth -= 1
                 if depth == 0 and start >= 0:
-                    node_inner = body[start:idx]
+                    node_inner = body[start:idx].strip()
+                    if any(op in node_inner for op in ("|", "&", "!")):
+                        raise InvalidRead("Label expressions (|, &, !) inside node patterns are not allowed.")
                     labels = _COLON_TOKEN_RE.findall(node_inner)
                     if not labels:
                         raise InvalidRead("Every node in MATCH must declare an explicit Unit 5A label.")
@@ -211,21 +215,29 @@ def _check_match_node_labels(no_maps: str) -> set[str]:
                         if lbl not in CYPHER_NODE_LABELS:
                             raise InvalidRead(f"Unknown Cypher node label: {lbl}")
                         found_labels.add(lbl)
+                    var_m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\s*:", node_inner)
+                    if var_m:
+                        var_labels.setdefault(var_m.group(1), set()).update(labels)
                     start = -1
         if depth != 0:
             raise InvalidRead("Unbalanced parentheses in MATCH clause.")
-    return found_labels
+    return found_labels, var_labels
 
 
 def extract_referenced_labels(validated_cypher: str) -> set[str]:
-    """Extract all valid Unit 5A node labels referenced directly or implied by relationship types."""
+    """Extract all valid Unit 5A node labels referenced directly (and endpoint unions for any anonymous node)."""
     skeleton = _STRING_LIT_RE.sub(" '' ", validated_cypher)
     no_maps, _ = _strip_brace_maps(skeleton)
     labels: set[str] = set()
-    for rel_inner in _REL_PATTERN_RE.findall(no_maps):
+    # Add implied endpoint labels only when a relationship touches an anonymous/unlabeled node, or directly for 1:1 edges
+    for m in re.finditer(r"\(([^()]*)\)\s*<?-\[([^\[\]]*)\]->?\s*\(([^()]*)\)", no_maps):
+        lhs, rel_inner, rhs = m.group(1).strip(), m.group(2), m.group(3).strip()
+        lhs_anon = not lhs or ":" not in lhs
+        rhs_anon = not rhs or ":" not in rhs
         for rel_spec in re.findall(r":([A-Za-z_][A-Za-z0-9_|]*)", rel_inner):
             for rtype in rel_spec.split("|"):
-                labels.update(REL_IMPLIES_LABELS.get(rtype, ()))
+                if lhs_anon or rhs_anon:
+                    labels.update(REL_IMPLIES_LABELS.get(rtype, ()))
     no_rels = _REL_PATTERN_RE.sub(" ", no_maps)
     labels.update(lbl for lbl in _COLON_TOKEN_RE.findall(no_rels) if lbl in CYPHER_NODE_LABELS)
     return labels
@@ -262,7 +274,11 @@ def validate_turnaround_cypher(raw: str) -> str:
         raise InvalidRead("Unlabeled relationship patterns (-->, <--, --) are not allowed.")
 
     # Require explicit labels on every MATCH node and disallow unlabeled relationships
-    match_labels = _check_match_node_labels(no_maps)
+    match_labels, var_labels = _check_match_node_labels(no_maps)
+
+    # Disallow anonymous empty nodes () anywhere in relationship patterns (e.g. WHERE (e)<-[:ON_EQUIPMENT]-())
+    if re.search(r"\(\s*\)\s*<?-\[|\]->?\s*\(\s*\)", no_maps):
+        raise InvalidRead("Anonymous unlabeled nodes () in relationship patterns are not allowed.")
 
     # Validate relationship types and variable-length bounds inside -[...]-
     rel_types_seen: set[str] = set()
@@ -299,28 +315,62 @@ def validate_turnaround_cypher(raw: str) -> str:
             raise InvalidRead(f"Unknown Cypher node label: {lbl}")
         all_labels.add(lbl)
 
-    # Structural domain boundary: Permit links to Activity, never directly to Work.
-    # If a query touches both Permit and Work, every Permit pattern must traverse :FOR_ACTIVITY
-    # directly (never Permit-[:ON_EQUIPMENT]->Equipment<-[:ON_EQUIPMENT]-Work).
+    # Structural domain boundary (variable-aware across MATCH and WHERE):
+    # Permits link to Activity via :FOR_ACTIVITY, never directly to Work (nor via Permit-[:ON_EQUIPMENT]
+    # or direct property equality like p.tag = w.tag when Work is also queried).
     if "Permit" in all_labels and "Work" in all_labels:
-        permit_on_eq = re.search(
-            r"\([^()]*:Permit[^()]*\)\s*<?-\[[^\]]*:ON_EQUIPMENT[^\]]*\]->?",
-            no_maps,
-        ) or re.search(
-            r"<?-\[[^\]]*:ON_EQUIPMENT[^\]]*\]->?\s*\([^()]*:Permit[^()]*\)",
-            no_maps,
-        )
-        permit_for_act = re.search(
-            r"\([^()]*:Permit[^()]*\)\s*-\[[^\]]*:FOR_ACTIVITY[^\]]*\]->\s*\([^()]*:Activity[^()]*\)",
-            no_maps,
-        ) or re.search(
-            r"\([^()]*:Activity[^()]*\)\s*<-\[[^\]]*:FOR_ACTIVITY[^\]]*\]-\s*\([^()]*:Permit[^()]*\)",
-            no_maps,
-        )
-        if permit_on_eq or not permit_for_act:
-            raise InvalidRead(
-                "Permits link to scheduled activities via :FOR_ACTIVITY, not directly to work requests."
+        permit_vars = {v for v, ls in var_labels.items() if "Permit" in ls}
+        work_vars = {v for v, ls in var_labels.items() if "Work" in ls}
+        act_vars = {v for v, ls in var_labels.items() if "Activity" in ls}
+
+        def _node_labels(node_txt: str) -> set[str]:
+            txt = node_txt.strip()
+            ls = set(_COLON_TOKEN_RE.findall(txt))
+            vm = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\b", txt)
+            if vm and vm.group(1) in var_labels:
+                ls |= var_labels[vm.group(1)]
+            return ls
+
+        def _node_var(node_txt: str) -> str:
+            vm = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\b", node_txt.strip())
+            return vm.group(1) if vm else ""
+
+        permits_with_act: set[str] = set()
+        for m in re.finditer(r"\(([^()]*)\)\s*<?-\[([^\[\]]*)\]->?\s*\(([^()]*)\)", no_maps):
+            l_txt, r_txt, rhs_txt = m.group(1), m.group(2), m.group(3)
+            l_ls, rhs_ls = _node_labels(l_txt), _node_labels(rhs_txt)
+            rtypes = {
+                rt
+                for spec in re.findall(r":([A-Za-z_][A-Za-z0-9_|]*)", r_txt)
+                for rt in spec.split("|")
+            }
+            if "Permit" in l_ls or "Permit" in rhs_ls:
+                if "ON_EQUIPMENT" in rtypes or "Work" in l_ls or "Work" in rhs_ls:
+                    raise InvalidRead(
+                        "Permits link to scheduled activities via :FOR_ACTIVITY, not directly to work requests."
+                    )
+                if "FOR_ACTIVITY" in rtypes and ("Activity" in l_ls or "Activity" in rhs_ls):
+                    pv = _node_var(l_txt) if "Permit" in l_ls else _node_var(rhs_txt)
+                    permits_with_act.add(pv or ":Permit")
+
+        # Every bound Permit variable must connect through :FOR_ACTIVITY to an Activity
+        if permit_vars and not (permit_vars <= permits_with_act):
+            raise InvalidRead("Every Permit in a Work query must join through an Activity via :FOR_ACTIVITY.")
+        if not permit_vars and not permits_with_act:
+            raise InvalidRead("Permits link to scheduled activities via :FOR_ACTIVITY, not directly to work requests.")
+
+        # Reject direct property comparison between any Permit variable and any Work variable (e.g. p.tag = w.tag)
+        if permit_vars and work_vars:
+            pv_pat = "|".join(re.escape(v) for v in permit_vars)
+            wv_pat = "|".join(re.escape(v) for v in work_vars)
+            direct_cmp = re.search(
+                rf"\b(?:{pv_pat})\.[A-Za-z_][A-Za-z0-9_]*\s*(?:=|!=|IN)\s*(?:{wv_pat})\.[A-Za-z_][A-Za-z0-9_]*\b|"
+                rf"\b(?:{wv_pat})\.[A-Za-z_][A-Za-z0-9_]*\s*(?:=|!=|IN)\s*(?:{pv_pat})\.[A-Za-z_][A-Za-z0-9_]*\b",
+                no_maps,
+                re.I,
             )
+            if direct_cmp:
+                raise InvalidRead("Permits cannot be joined directly to Work by shared property; join via Activity.")
 
     # Validate property accesses (var.prop) and inline map property keys ({prop: ...})
     for prop in _PROP_ACCESS_RE.findall(skeleton):
