@@ -356,7 +356,8 @@ def test_local_reference_turns_emit_local_reference_explanation() -> None:
                     "question": "Show that shift's roster.", "use_live_ai": False,
                 },
             ).json()
-            assert t2["explanation"] == "local_reference"
+            assert t2["explanation"] == "local"
+            assert t2["reference_resolved"] is True
 
 
 def test_offline_guard_and_env_scrub_run_real_harness_helpers(monkeypatch) -> None:

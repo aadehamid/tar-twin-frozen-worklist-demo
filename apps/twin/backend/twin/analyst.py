@@ -324,8 +324,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     tag = next(iter(selected)) if len(selected) == 1 else None
     match = re.search(r"\bshift\s*#?\s*(\d+)", q.question.lower())
     shift = int(match[1]) if match else q.shift
-    decision = "local"
-    explanation = "local_reference" if resolved_locally else "local"
+    decision = explanation = "local"
     out = Result()
     plan = None
     topic = "unknown"
@@ -400,7 +399,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
                 live_access = access()
                 if live_access == "available":
                     plan, out, explanation = _live_read(e, last, local, choice, cfg, tag, shift)
-            if plan and explanation in {"local", "local_reference", "fallback"}:
+            if plan and explanation in {"local", "fallback"}:
                 try:
                     out = _run(e, plan, last, tag, shift)
                 except InvalidRead:
@@ -456,4 +455,5 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     return {"topic": topic, "turn": threads.save(scope, context), "as_of_utc": at,
             "live_access": live_access, "decision": decision, "explanation": explanation,
             "limit": out.brief.limit, "facts": out.brief.facts, "visible": out.brief.present(),
-            "tables": out.tables, "follow_ups": out.follow, "validated_plan": emitted_plan}
+            "tables": out.tables, "follow_ups": out.follow, "validated_plan": emitted_plan,
+            "reference_resolved": resolved_locally}

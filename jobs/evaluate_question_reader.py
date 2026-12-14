@@ -650,7 +650,7 @@ def run_evaluation(
                             turn_decs.append(dec)
                             explanations[exp] += 1
                             decisions[dec] += 1
-                            if ans.get("validated_plan") and exp not in {"live", "local_reference"}:
+                            if ans.get("validated_plan") and exp != "live" and not ans.get("reference_resolved"):
                                 non_live_planned_turns += 1
                             turn_id = ans.get("turn", "")
                         grade, detail = grade_case_outcome(case, turn_answers, require_plan=check_plan)
