@@ -14,7 +14,7 @@ if BACKEND not in sys.path:
     sys.path.insert(0, BACKEND)
 
 from twin.analyst_guards import HardGuardError  # noqa: E402
-from twin.analyst_plan import Context  # noqa: E402
+from twin.analyst_plan import Context, Plan, Read  # noqa: E402
 from twin.analyst_query import InvalidRead, Result  # noqa: E402
 from twin.analyst_sources import Evidence  # noqa: E402
 from twin.analyst_tools import (  # noqa: E402
@@ -183,13 +183,20 @@ def test_reprice_omissions_and_compare_direct_execution_and_boundaries(app_bundl
     cmp_reading = execute_typed_tool(ev_cmp, cmp_out, cmp_call, last=Context())
     assert "Leave space open" in cmp_reading and cmp_out.tables
 
-    # Omissions without English option phrasing runs directly via typed option
-    q_om = "What discretionary jobs get dropped?"
+    # Omissions with a named option runs directly; inventing an unmentioned option is rejected.
+    q_om = "What discretionary jobs get dropped under the protect option?"
     ev_om = _ev(app_bundle, q_om)
     om_call = validate_tool_call("omissions", {"option": "protect"}, question=q_om, evidence=ev_om, last=Context())
     om_out = Result()
     execute_typed_tool(ev_om, om_out, om_call, last=Context())
     assert om_out.brief.facts and "removes" in " ".join(f["text"] for f in om_out.brief.facts)
+
+    q_om_unqualified = "What discretionary jobs get dropped?"
+    ev_om_u = _ev(app_bundle, q_om_unqualified)
+    with pytest.raises(InvalidRead):
+        validate_tool_call("omissions", {"option": "protect"}, question=q_om_unqualified, evidence=ev_om_u, last=Context())
+    om_default = validate_tool_call("omissions", {}, question=q_om_unqualified, evidence=ev_om_u, last=Context())
+    assert om_default.args.option is None
 
 
 def test_supplier_validates_issued_order_rejects_basis_and_handles_unknown_slack(app_bundle) -> None:
@@ -413,7 +420,8 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
             last=Context(),
         )
 
-    # Dropping named ACT-5A-170 into a whole-outage delay MUST be refused
+    # Dropping named ACT-5A-170 into a whole-outage delay MUST be refused with the named-ID mismatch
+    # even when the question also contains "it" and a prior turn has a different activity.
     q_drop_act = "What if ACT-5A-170 starts 1 shift late?"
     with pytest.raises(InvalidRead, match="ACT-5A-170"):
         validate_tool_call(
@@ -423,6 +431,86 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
             evidence=_ev(app_bundle, q_drop_act),
             last=Context(),
         )
+    q_drop_act_it = "What if ACT-5A-170 slips 2 shifts? Does it move handback?"
+    prior_act_ctx = Context(
+        plan=Plan(reads=[Read(source="timing", op="list")]),
+        assumptions={"activity": "ACT-5A-100"},
+    )
+    assert prior_act_ctx.activity() == "ACT-5A-100"
+    with pytest.raises(InvalidRead, match="ACT-5A-170"):
+        validate_tool_call(
+            "delay",
+            {"amount": 2, "unit": "shift"},
+            question=q_drop_act_it,
+            evidence=_ev(app_bundle, q_drop_act_it),
+            last=prior_act_ctx,
+        )
+
+    # Mid-sentence consequence phrases and outage-modified activity names
+    # must fail closed on _WHOLE_OUTAGE_DELAY_RE instead of running a whole-outage delay.
+    for named_act_q in (
+        "What if the catalyst work slips 2 shifts, delaying the schedule?",
+        "What if the exchanger cleaning slips 2 shifts? Does that delay the schedule?",
+        "What if the catalyst work slips 2 shifts, delaying the outage?",
+        "What if the exchanger cleaning slips 2 shifts? Does that delay the turnaround?",
+        "Can we delay the turnaround catalyst reload by 2 shifts?",
+        "Delay the shutdown steam-out 2 shifts",
+        "What if we push back the TAR scaffold erection 2 shifts?",
+        "Delay the turnaround 30-PSV bench recertification by 2 shifts",
+        "Delay the TAR 510-B crane lift 2 shifts",
+        "Delay the turnaround back-flush 2 shifts",
+        "Delay the TAR late-shift scaffold crew 2 shifts",
+        "Delay the turnaround back flush 2 shifts",
+        "Delay the TAR late shift scaffold crew 2 shifts",
+    ):
+        with pytest.raises(InvalidRead, match="Whole-outage"):
+            validate_tool_call(
+                "delay",
+                {"amount": 2, "unit": "shift"},
+                question=named_act_q,
+                evidence=_ev(app_bundle, named_act_q),
+                last=Context(),
+            )
+
+    # Whole-outage imperative delay with explicit duration stays accepted with activity=None.
+    whole_ok_q = "Delay the turnaround 2 shifts later."
+    whole_ok = validate_tool_call(
+        "delay",
+        {"amount": 2, "unit": "shift"},
+        question=whole_ok_q,
+        evidence=_ev(app_bundle, whole_ok_q),
+        last=Context(),
+    )
+    assert whole_ok.args.activity is None
+
+    # Prior-activity verb "shift that" resolves to prior_act_ctx (subject and start-of-question anchors),
+    # while noun "1 shift that ..." does NOT bind it.
+    for shift_that_q in (
+        "What if we shift that start 2 shifts late?",
+        "Shift that start 2 shifts later",
+    ):
+        bound_shift = validate_tool_call(
+            "delay",
+            {"amount": 2, "unit": "shift"},
+            question=shift_that_q,
+            evidence=_ev(app_bundle, shift_that_q),
+            last=prior_act_ctx,
+        )
+        assert bound_shift.args.activity == "ACT-5A-100"
+    for noun_shift_q in (
+        "What if the catalyst dump slips 1 shift that night?",
+        "What if the catalyst dump slips 1 shift that afternoon?",
+        "What if the catalyst dump slips 1 shift that weekend?",
+        "What if the catalyst dump slips 1 shift that we planned?",
+    ):
+        with pytest.raises(InvalidRead, match="Whole-outage"):
+            validate_tool_call(
+                "delay",
+                {"amount": 1, "unit": "shift"},
+                question=noun_shift_q,
+                evidence=_ev(app_bundle, noun_shift_q),
+                last=prior_act_ctx,
+            )
 
     # Whole-outage delay without outage wording MUST be refused
     q_no_outage = "Delay start by 2 shifts"
@@ -913,3 +1001,217 @@ def test_staffing_event_only_trades_and_total_people_basis_arithmetic(app_bundle
             evidence=_ev(app_bundle, q_silent_both),
             last=Context(),
         )
+
+
+def test_tool_categorical_grounding_supplier_zero_slack_roster_person_shifts_and_compare_deictic(app_bundle) -> None:
+    # Staffing trade and direction must match question wording
+    q_add_scaf = "Add one scaffolder crew of 6 people for 5 shifts"
+    with pytest.raises(InvalidRead):
+        validate_tool_call(
+            "staffing",
+            {"trade": "pipefitter", "direction": "lose", "crews": 1, "crew_size": 6, "shifts": 5},
+            question=q_add_scaf,
+            evidence=_ev(app_bundle, q_add_scaf),
+            last=Context(),
+        )
+    with pytest.raises(InvalidRead):
+        validate_tool_call(
+            "staffing",
+            {"trade": "scaffolder", "direction": "lose", "crews": 1, "crew_size": 6, "shifts": 5},
+            question=q_add_scaf,
+            evidence=_ev(app_bundle, q_add_scaf),
+            last=Context(),
+        )
+
+    # Path direction and scope option must match question wording
+    q_pred = "Show predecessors of the catalyst unload task"
+    with pytest.raises(InvalidRead):
+        validate_tool_call(
+            "path",
+            {"activity": "ACT-5A-100", "direction": "successors"},
+            question=q_pred,
+            evidence=_ev(app_bundle, q_pred),
+            last=Context(),
+        )
+    # Reverse activity grounding on path refuses unrelated ACT-5A-* ID
+    with pytest.raises(InvalidRead):
+        validate_tool_call(
+            "path",
+            {"activity": "ACT-5A-010", "direction": "predecessors"},
+            question=q_pred,
+            evidence=_ev(app_bundle, q_pred),
+            last=Context(),
+        )
+    q_hold = "Summarize the hold option"
+    with pytest.raises(InvalidRead):
+        validate_tool_call(
+            "compare",
+            {"option": "protect"},
+            question=q_hold,
+            evidence=_ev(app_bundle, q_hold),
+            last=Context(),
+        )
+
+    # Reverse grounding on lessons refuses ungrounded ACT-2025-* ID
+    q_hist = "What happened on that first 2025 historical opening?"
+    with pytest.raises(InvalidRead):
+        validate_tool_call(
+            "lessons",
+            {"actual_id": "ACT-2025-001"},
+            question=q_hist,
+            evidence=_ev(app_bundle, q_hist),
+            last=Context(),
+        )
+
+    # Supplier: "from need" refused; mismatched order_id + tag refused; new_slack == 0 labeled On outage start
+    q_need = "Delay PO-REF-A-2027-0122 by 2 weeks from need"
+    with pytest.raises(InvalidRead, match="promise date"):
+        validate_tool_call(
+            "supplier",
+            {"order_id": "PO-REF-A-2027-0122", "amount": 2, "unit": "week"},
+            question=q_need,
+            evidence=_ev(app_bundle, q_need),
+            last=Context(),
+        )
+    q_mismatch = "Delay PO-REF-A-2027-0122 for C-5101 by 2 weeks"
+    with pytest.raises(InvalidRead, match="belongs to"):
+        validate_tool_call(
+            "supplier",
+            {"order_id": "PO-REF-A-2027-0122", "tag": "C-5101", "amount": 2, "unit": "week"},
+            question=q_mismatch,
+            evidence=_ev(app_bundle, q_mismatch),
+            last=Context(),
+        )
+    ev_sup = _ev(app_bundle, "Delay PO-REF-A-2027-0122 by 10 days")
+    orders = ev_sup.dataset("orders").rows
+    po_with_slack = next(
+        o for o in orders if isinstance(o.get("slack_days"), (int, float)) and o["slack_days"] > 0
+    )
+    exact_days = int(po_with_slack["slack_days"])
+    q_zero_slack = f"What if {po_with_slack['id']} arrives {exact_days} days late?"
+    ev_zs = _ev(app_bundle, q_zero_slack)
+    zs_call = validate_tool_call(
+        "supplier",
+        {"order_id": po_with_slack["id"], "amount": exact_days, "unit": "day"},
+        question=q_zero_slack,
+        evidence=ev_zs,
+        last=Context(),
+    )
+    zs_out = Result()
+    execute_typed_tool(ev_zs, zs_out, zs_call, last=Context())
+    assert any("On outage start (zero slack)" in row for row in zs_out.tables[0]["rows"])
+    assert not any("Ahead of outage start" in row for row in zs_out.tables[0]["rows"])
+
+    # Multi-shift roster reports person-shifts and explicit truncation notice when > 30 rows
+    q_multi_ros = "Show the scaffolder crew roster across the outage"
+    ev_mr = _ev(app_bundle, q_multi_ros)
+    mr_call = validate_tool_call(
+        "roster",
+        {"trade": "scaffolder"},
+        question=q_multi_ros,
+        evidence=ev_mr,
+        last=Context(),
+    )
+    mr_out = Result()
+    execute_typed_tool(ev_mr, mr_out, mr_call, last=Context())
+    mr_facts = " ".join(f["text"] for f in mr_out.brief.facts)
+    assert "person-shifts" in mr_facts
+    assert "assigned people" not in mr_facts
+    if len(mr_out.tables[0]["rows"]) == 30:
+        assert "showing 30 of" in mr_out.tables[0]["basis"]
+
+    # Deictic compare without prior scope_option MUST raise even when option is None
+    for q_deictic in (
+        "Compare that option.",
+        "Compare this option.",
+        "Compare that option with the other options.",
+        "Compare that option with the hold option",
+    ):
+        with pytest.raises(InvalidRead, match="Name the scope option"):
+            validate_tool_call(
+                "compare",
+                {},
+                question=q_deictic,
+                evidence=_ev(app_bundle, q_deictic),
+                last=Context(),
+            )
+
+
+def test_compare_and_omissions_validation_messages_cover_every_rule(app_bundle) -> None:
+    """Assert each CompareArgs and OmissionsArgs grounding rule fires with its specific rejection message."""
+    prior_refill = Context(assumptions={"scope_option": "refill"})
+    prior_trial = Context(assumptions={"scope_trial": (40_000_000, ())})
+    cases = [
+        # Compare cue, area/excl, field qualifier, negation/subset, count/rank, option mismatch
+        ("compare", {}, "Compare the number of mandatory and discretionary jobs", Context(), "explicit scope-option"),
+        ("compare", {}, "Compare high-risk vs low-risk job counts", Context(), "explicit scope-option"),
+        ("compare", {}, "Compare mechanical and electrical shortfall hours", Context(), "explicit scope-option"),
+        ("compare", {}, "Which jobs are on hold?", Context(), "explicit scope-option"),
+        ("compare", {}, "Compare the scope options for welders", Context(), "risk tier, score, or trade"),
+        ("compare", {}, "Compare the scope options for scaffolding", Context(), "risk tier, score, or trade"),
+        ("compare", {}, "Compare the scope options without mandatory work", Context(), "plant area or exclusions"),
+        ("compare", {}, "Compare the scope options not including discretionary work", Context(), "negation or subset"),
+        ("compare", {}, "Count the scope options", Context(), "count, ranking, superlative"),
+        ("compare", {}, "Rank the scope options by cost", Context(), "count, ranking, superlative"),
+        ("compare", {"option": "protect"}, "Compare the scope options", Context(), "was not named"),
+        ("compare", {"option": "protect"}, "Summarize the hold option.", Context(), "does not match"),
+        ("compare", {}, "Summarize the hold option.", Context(), "option must match"),
+        ("compare", {}, "Summarize that option.", Context(), "Name the scope option"),
+        ("compare", {}, "Summarize that option.", prior_trial, "Name the scope option"),
+        ("compare", {}, "Summarize that option.", prior_refill, "prior turn's scope option"),
+        ("compare", {"option": "hold"}, "Summarize that option.", prior_refill, "prior turn's scope option"),
+        ("compare", {"option": "hold"}, "Compare that option with the other options.", prior_refill, "does not match the prior turn"),
+        ("compare", {"option": "hold"}, "Compare that option with the other options.", Context(), "Name the scope option"),
+        ("compare", {"option": "hold"}, "Compare that option with the hold option.", Context(), "Name the scope option"),
+        ("compare", {"option": "hold"}, "Compare that option with the hold option.", prior_trial, "Name the scope option"),
+        ("compare", {"option": "hold"}, "Compare that option with the hold option.", prior_refill, "Multiple scope options"),
+        # Omissions cue, area/excl, field qualifier, superlative/sorted, option mismatch, prior-turn deictic
+        ("omissions", {}, "Which discretionary jobs are high risk?", Context(), "omitted, cut, dropped"),
+        ("omissions", {}, "Which omitted jobs are dropped besides piping?", Context(), "plant area or exclusions"),
+        ("omissions", {}, "Which omitted jobs are cut apart from insulation?", Context(), "plant area or exclusions"),
+        ("omissions", {}, "Which omitted jobs are dropped without insulation?", Context(), "plant area or exclusions"),
+        ("omissions", {}, "Which omitted jobs are high risk?", Context(), "risk tier, score, or trade"),
+        ("omissions", {}, "Which omitted jobs are for scaffolding?", Context(), "risk tier, score, or trade"),
+        ("omissions", {}, "Which omitted job has the highest priority?", Context(), "ranking, superlative, or sorted"),
+        ("omissions", {}, "List omitted jobs sorted by duration", Context(), "ranking, superlative, or sorted"),
+        ("omissions", {"option": "hold"}, "What does the refill option omit?", Context(), "does not match"),
+        ("omissions", {}, "What does the refill option omit?", Context(), "option must match"),
+        ("omissions", {"option": "protect"}, "What discretionary jobs get dropped?", Context(), "was not named"),
+        ("omissions", {}, "What does that option omit?", Context(), "Name the scope option"),
+        ("omissions", {}, "What does that option omit?", prior_trial, "Name the scope option"),
+        ("omissions", {}, "What does that option omit?", prior_refill, "prior turn's scope option"),
+        ("omissions", {"option": "hold"}, "What does that option omit?", prior_refill, "prior turn's scope option"),
+        ("omissions", {"option": "hold"}, "What do that option and the hold option omit?", prior_refill, "one scope option at a time"),
+        ("omissions", {"option": "hold"}, "What do that option and the hold option omit?", Context(), "Name the scope option"),
+        ("omissions", {"option": "hold"}, "What do that option and the hold option omit?", prior_trial, "Name the scope option"),
+        ("omissions", {"option": "hold"}, "Does that option omit more than the hold option?", prior_refill, "exact positive trial assumption"),
+    ]
+    for tool_name, args, q, last_ctx, pattern in cases:
+        with pytest.raises(InvalidRead, match=pattern):
+            validate_tool_call(tool_name, args, question=q, evidence=_ev(app_bundle, q), last=last_ctx)
+
+    # Matching prior-turn deictic option succeeds for both omissions and compare (including multi-option compare).
+    ok_om = validate_tool_call(
+        "omissions",
+        {"option": "refill"},
+        question="What does that option omit?",
+        evidence=_ev(app_bundle, "What does that option omit?"),
+        last=prior_refill,
+    )
+    assert ok_om.args.option == "refill"
+    ok_cmp = validate_tool_call(
+        "compare",
+        {"option": "refill"},
+        question="Summarize that option.",
+        evidence=_ev(app_bundle, "Summarize that option."),
+        last=prior_refill,
+    )
+    assert ok_cmp.args.option == "refill"
+    ok_cmp_all = validate_tool_call(
+        "compare",
+        {},
+        question="Compare that option with the other options.",
+        evidence=_ev(app_bundle, "Compare that option with the other options."),
+        last=prior_refill,
+    )
+    assert ok_cmp_all.args.option is None

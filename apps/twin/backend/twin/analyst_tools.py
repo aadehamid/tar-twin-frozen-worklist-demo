@@ -16,7 +16,7 @@ from twin.analyst_plan import Context
 from twin.analyst_query import InvalidRead, Result
 from twin.analyst_sources import Evidence, HISTORY_NOTE
 from twin.observable import EvidenceUnavailable
-from twin.planning_subject import OPTIONS
+from twin.planning_subject import OPTIONS, implicit_budget, scope_cost_case
 from twin.unit5a_cpm import rotation as shift_rotation, solve
 
 # Separate trade vocabularies matching the issued datasets:
@@ -263,10 +263,15 @@ _TOOL_ID_STRIP = re.compile(
     r"[A-Z]{1,2}-5\d{3}[A-Z]?|unit\s+5a|5a|2025|2027|2028)\b",
     re.I,
 )
-_TOOL_OUTAGE_WORDS = re.compile(
-    r"\b(?:whole\s+(?:outage|turnaround|shutdown|event|plan|schedule)|"
-    r"(?:outage|turnaround|shutdown)\s+(?:start|slips?|moves?|delays?)|"
-    r"(?:delay|slip|push)\s+(?:the\s+)?(?:whole\s+)?(?:outage|turnaround|shutdown))\b",
+_WHOLE_OUTAGE_NOUN = (
+    r"(?:(?:whole|entire|overall|full|unit\s*5a)\s+(?:outage|turnaround|shutdown|tar|event|schedule|plan)|"
+    r"(?:outage|turnaround|shutdown|tar))"
+)
+_WHOLE_OUTAGE_DELAY_RE = re.compile(
+    rf"\b(?:(?:what\s+if|suppose|assume|if)\s+(?:(?:the|this|that)\s+)?{_WHOLE_OUTAGE_NOUN}(?:\s+start)?\s+(?:starts?|slips?|moves?|shifts?|is\s+delayed|is\s+pushed|is\s+moved|is\s+shifted|begins?)|"
+    rf"(?:what\s+if|suppose|assume|if)\s+(?:the\s+)?start\s+of\s+(?:(?:the|this|that)\s+)?{_WHOLE_OUTAGE_NOUN}\s+(?:slips?|moves?|shifts?|is\s+delayed|is\s+pushed|is\s+moved|is\s+shifted))\b|"
+    rf"(?:^\s*(?:can\s+(?:i|we)\s+)?|\b(?:what\s+if|suppose|assume|if)\s+(?:i|we|the\s+team|they)\s+)(?:delay(?:ing)?|push(?:ing)?(?:\s+back)?|slip(?:ping)?|postpon(?:e|ing)|shift(?:ing)?|move|moving)\s+(?:the\s+start\s+of\s+)?(?:(?:the|this|that)\s+)?{_WHOLE_OUTAGE_NOUN}(?:\s+(?:start|finish|completion|handback))?(?=\s*(?:back\s+)?(?:(?:by|for)\s+)?(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|a|an)\s+(?:(?:day|night|full|extra|more)\s+)?(?:hours?|hrs?|shifts?|days?|weeks?)(?![\w-])|\s+(?:back|later|late)(?=\s*(?:[?.!,;]|$))|\s*[?.!,;]|\s*$)|"
+    rf"^\s*(?:(?:the|this|that)\s+)?{_WHOLE_OUTAGE_NOUN}(?:\s+start)?\s+(?:starts?|slips?|moves?|shifts?|is\s+delayed|is\s+pushed|delayed)\b",
     re.I,
 )
 _TOOL_LATER_RE = re.compile(
@@ -352,14 +357,16 @@ _TOTAL_SHIFTS_RE = re.compile(
     re.I,
 )
 _TOOL_QUANT_RE = re.compile(
-    r"(?:(?P<curr>\$)\s*(?P<cn>\d[\d,]*(?:\.\d+)?)\s*(?P<cmult>k|m|million|thousand)?(?:\b|(?=\s|$|[.,?!]))|"
+    r"(?:(?P<curr>\$|usd)\s*(?P<cn>\d[\d,]*(?:\.\d+)?)\s*(?P<cmult>k|m|million|thousand)?(?:\b|(?=\s|$|[.,?!]))|"
+    r"\b(?:budget|cap|ceiling|limit)\s+(?:of|to|at)\s+(?P<bn>\d[\d,]*(?:\.\d+)?)\s*(?P<bmult>k|m|million|thousand)?(?:\b|(?=\s|$|[.,?!]))|"
     r"(?P<mn>\d[\d,]*(?:\.\d+)?)(?:\s*(?P<mmult>k|million|thousand)|(?P<mmult_t>m))(?:\s+(?:dollars?|usd))?(?:\b|(?=\s|$|[.,?!]))|"
     r"\bshifts?\s*#?\s*(?P<sw1>\d+)\s*(?:to|through|-|\u2013)\s*(?:shifts?\s*#?\s*)?(?P<sw2>\d+)\b|"
     r"\bshift\s*#?\s*(?P<snum>\d+)\b|"
-    r"(?P<qn>\d[\d,]*(?:\.\d+)?)\s+(?:(?:full|extra|additional|more|fewer)\s+)?"
+    r"\b(?:crews?\s+of|size\s+of|size)\s+(?P<csize>\d+)\b|"
+    r"(?P<qn>\d[\d,]*(?:\.\d+)?)[\s-]+(?:(?:full|extra|additional|more|fewer)\s+)?"
     r"(?:(?!(?:hundred|thousand|million|billion|dozen)\b)[a-z_]+[\s-]+){0,2}?"
     r"(?P<qunit>hours?|hrs?|h\b|shifts?|days?|weeks?|people|persons?|workers?|members?|crews?|usd|dollars?)\b"
-    r"(?![\s-]+(?:hours?|hrs?|shifts?|days?|weeks?|people|persons?|workers?|members?|crews?)\b)|"
+    r"(?![\s-]+(?:hours?|hrs?|shifts?|days?|weeks?|people|persons?|workers?|members?)\b)|"
     r"(?P<qn_tight>\d[\d,]*(?:\.\d+)?)(?P<qunit_tight>h)\b)",
     re.I,
 )
@@ -401,6 +408,9 @@ def _extract_tool_quantities(norm_q: str, *, include_indefinite: bool = False) -
         if m.group("curr"):
             n = float(m.group("cn").replace(",", "")) * mult_map.get((m.group("cmult") or "").lower(), 1.0)
             out.append((n, "$"))
+        elif m.group("bn"):
+            n = float(m.group("bn").replace(",", "")) * mult_map.get((m.group("bmult") or "").lower(), 1.0)
+            out.append((n, "$"))
         elif m.group("mn"):
             mult = (m.group("mmult") or m.group("mmult_t") or "").lower()
             n = float(m.group("mn").replace(",", "")) * mult_map.get(mult, 1.0)
@@ -410,6 +420,8 @@ def _extract_tool_quantities(norm_q: str, *, include_indefinite: bool = False) -
             out.append((float(m.group("sw2")), "shift_index"))
         elif m.group("snum"):
             out.append((float(m.group("snum")), "shift_index"))
+        elif m.group("csize"):
+            out.append((float(m.group("csize")), "people"))
         elif m.group("qn"):
             out.append((float(m.group("qn").replace(",", "")), _norm_tool_unit(m.group("qunit"))))
         elif m.group("qn_tight"):
@@ -422,7 +434,14 @@ def _extract_tool_quantities(norm_q: str, *, include_indefinite: bool = False) -
     return out
 
 
-def _verify_tool_grounding(tool_name: str, args: BaseModel, question: str, evidence: Evidence) -> None:
+def _verify_tool_grounding(
+    tool_name: str,
+    args: BaseModel,
+    question: str,
+    evidence: Evidence,
+    *,
+    resolved_prior_activity: str | None = None,
+) -> None:
     """Verify every explicit ID, qualifier, basis, rotation, and numeric quantity/unit binds between question and args."""
     norm_q = trials.normalized(question)
 
@@ -489,14 +508,16 @@ def _verify_tool_grounding(tool_name: str, args: BaseModel, question: str, evide
         arg_act = getattr(args, "activity", None)
         if arg_act != act_ids[0]:
             raise InvalidRead(f"Activity ID {act_ids[0]} named in question must match tool activity argument.")
-    elif isinstance(args, DelayArgs) and args.activity is not None:
-        # For delay trials, prevent the model from inventing or picking an ambiguous activity ID.
+    elif getattr(args, "activity", None) is not None and getattr(args, "activity") != resolved_prior_activity:
+        # Prevent the model from inventing or picking an ambiguous activity ID when no ACT-5A-NNN appears in question.
+        arg_act = getattr(args, "activity")
         acts = evidence.schedule.get("activities", []) if evidence.schedule.get("schedule_available") else []
-        task = next((a for a in acts if a["activity_id"] == args.activity), None)
+        task = next((a for a in acts if a["activity_id"] == arg_act), None)
         if not task:
-            raise InvalidRead(f"Unknown activity ID: {args.activity!r}")
+            raise InvalidRead(f"Unknown activity ID: {arg_act!r}")
         q_words = set(re.findall(r"[a-z]{4,}", norm_q)) - {
             "what", "shift", "shifts", "start", "starts", "delay", "slip", "slips", "late", "later", "push", "back", "unit",
+            "show", "list", "task", "activity", "predecessors", "successors", "schedule", "timing", "roster", "crew",
         }
         overlaps: list[tuple[int, str]] = []
         for a in acts:
@@ -504,11 +525,14 @@ def _verify_tool_grounding(tool_name: str, args: BaseModel, question: str, evide
             if ov > 0:
                 overlaps.append((ov, a["activity_id"]))
         if not overlaps:
-            raise InvalidRead(f"Delay activity {args.activity} is not named or grounded in the question.")
-        best_score = max(s for s, _ in overlaps)
-        best_ids = [aid for s, aid in overlaps if s == best_score]
-        if len(best_ids) != 1 or best_ids[0] != args.activity:
-            raise InvalidRead(f"Delay activity {args.activity} is not uniquely identified by the question.")
+            raise InvalidRead(f"Activity {arg_act} is not named or grounded in the question.")
+        if isinstance(args, DelayArgs):
+            best_score = max(s for s, _ in overlaps)
+            best_ids = [aid for s, aid in overlaps if s == best_score]
+            if len(best_ids) != 1 or best_ids[0] != arg_act:
+                raise InvalidRead(f"Activity {arg_act} is not uniquely identified by the question.")
+        elif not any(aid == arg_act for _, aid in overlaps):
+            raise InvalidRead(f"Activity {arg_act} does not match the activity named in the question.")
 
     wr_ids = sorted(set(re.findall(r"\bWR-5A-\d+\b", question.upper())))
     arg_wrs = set(getattr(args, "remove_ids", []))
@@ -550,6 +574,9 @@ def _verify_tool_grounding(tool_name: str, args: BaseModel, question: str, evide
     if actual_ids:
         if len(actual_ids) > 1 or getattr(args, "actual_id", None) != actual_ids[0]:
             raise InvalidRead(f"Historical actual ID {actual_ids} in question must match tool actual_id argument.")
+    elif getattr(args, "actual_id", None) is not None:
+        if not re.search(r"\b(?:2025|histor\w*|opening\w*|prior|previous|past|last\s+turnaround|lesson\w*)\b", norm_q):
+            raise InvalidRead(f"Historical actual ID {args.actual_id!r} is not grounded in the question.")
     tag_ids = sorted(set(re.findall(r"\b[A-Z]{1,2}-5\d{3}[A-Z]?\b", question.upper())))
     if tag_ids:
         if hasattr(args, "tag"):
@@ -562,10 +589,53 @@ def _verify_tool_grounding(tool_name: str, args: BaseModel, question: str, evide
                 raise InvalidRead(f"Equipment tag {tag_ids} is not linked to activity {args.activity}.")
         else:
             raise InvalidRead(f"Equipment tag {tag_ids[0]} cannot be dropped by {tool_name}.")
+    elif getattr(args, "tag", None) is not None and not isinstance(args, SupplierArgs):
+        sel_ok = bool(
+            evidence.q.tag
+            and getattr(args, "tag") == evidence.q.tag
+            and re.search(r"\b(?:this|selected|current|here|it|asset|equipment|drum|vessel|exchanger|pump|tower|column|compressor|heater|reactor|valve)\b", norm_q)
+        )
+        if not sel_ok:
+            raise InvalidRead(f"Equipment tag {args.tag!r} is not named in the question.")
 
-    # 2. Whole-outage delay requires explicit whole-outage wording when activity is omitted.
+    # 1b. Ground trade, area, and direction arguments against the question.
+    _trade_cues = {
+        "boilermaker": r"\bboiler\w*\b",
+        "catalyst_specialist": r"\bcatalyst\w*\b",
+        "crane_rigging": r"\b(?:crane\w*|rigg\w*|lift\w*)\b",
+        "inspector": r"\binspect\w*\b",
+        "inspector_nde": r"\b(?:inspect\w*|nde|ndt)\b",
+        "instrument_tech": r"\b(?:instrument\w*|inst\b|i&c)\b",
+        "millwright": r"\bmillwright\w*\b",
+        "operator": r"\b(?:operat\w*|ops\b)\b",
+        "pipefitter": r"\b(?:pipefitt\w*|pipe\b|piping)\b",
+        "scaffolder": r"\bscaffold\w*\b",
+        "welder": r"\bweld\w*\b",
+    }
+    arg_trade = getattr(args, "trade", None)
+    if arg_trade:
+        tcue = _trade_cues.get(arg_trade)
+        if tcue and not re.search(tcue, norm_q):
+            raise InvalidRead(f"Trade {arg_trade!r} is not named in the question.")
+    if isinstance(args, TimingArgs) and args.area:
+        if args.area.upper() not in question.upper():
+            raise InvalidRead(f"Area {args.area!r} is not named in the question.")
+    if isinstance(args, StaffingArgs):
+        has_add = bool(re.search(r"\b(?:add\w*|extra|more|gain\w*|hire\w*|bring\s+in|increase\w*|plus|additional)\b", norm_q))
+        has_lose = bool(re.search(r"\b(?:los[et]\w*|loss\w*|remov\w*|drop\w*|cut\w*|down|short|miss\w*|without|free\w*|minus|fewer|less|pull\w*|absent|unavailable)\b", norm_q))
+        if args.direction == "add" and not has_add:
+            raise InvalidRead("Staffing direction 'add' is not grounded in the question.")
+        if args.direction == "lose" and has_add and not has_lose:
+            raise InvalidRead("Staffing direction 'lose' contradicts add wording in the question.")
+    if isinstance(args, PathArgs):
+        if args.direction == "predecessors" and not re.search(r"\b(?:predecessor\w*|before|prior|upstream|prereq\w*|must\s+finish\s+before|depend\w*\s+on)\b", norm_q):
+            raise InvalidRead("Path direction 'predecessors' is not grounded in the question.")
+        if args.direction == "successors" and not re.search(r"\b(?:successor\w*|after|downstream|follow\w*|depend\w*|impact\w*|next)\b", norm_q):
+            raise InvalidRead("Path direction 'successors' is not grounded in the question.")
+
+    # 2. Whole-outage delay requires explicit whole-outage delay subject/object wording when activity is omitted.
     if isinstance(args, DelayArgs) and args.activity is None:
-        if not _TOOL_OUTAGE_WORDS.search(norm_q):
+        if not _WHOLE_OUTAGE_DELAY_RE.search(question):
             raise InvalidRead("Whole-outage delay requires explicit whole-outage wording or a named activity ID.")
 
     # 2b. Staffing basis and rotation must match explicit wording bound to the quantity/rotation in the question.
@@ -643,6 +713,107 @@ def _verify_tool_grounding(tool_name: str, args: BaseModel, question: str, evide
             )
 
 
+_TOOL_AREA_OR_EXCL_RE = re.compile(
+    r"\b510-[a-g]\b|\b(?:outside|excluding|other\s+than|except(?:\s+for)?|not\s+in|besides|apart\s+from|"
+    r"without(?!\s+refill\b))\b",
+    re.I,
+)
+_TOOL_COUNT_RE = re.compile(r"\b(?:count|how\s+many|number\s+of)\b", re.I)
+_TOOL_RANK_OR_STAT_RE = re.compile(
+    r"\b(?:rank(?:ed|ing)?|top\s+\d+|bottom\s+\d+|highest|lowest|most|least|largest|smallest|"
+    r"biggest|longest|shortest|average|mean|sorted\s+by|ordered\s+by)\b",
+    re.I,
+)
+_SCOPE_TOOL_FIELD_QUAL_RE = re.compile(
+    r"\b(?:high[- ]risk|medium[- ]risk|low[- ]risk|risk\s+(?:level|rating|tier)|score[ds]?|by\s+score|"
+    r"boilermaker\w*|pipefitt\w*|weld\w*|millwright\w*|scaffold\w*|inspector\w*|operator\w*|rigg\w*|"
+    r"crane\w*|instrument\w*|nde|electric\w*|mechanic\w*|catalyst\w*|shortfall\s+hours?)\b",
+    re.I,
+)
+_COMPARE_NEG_OR_SUBSET_RE = re.compile(
+    r"\b(?:not|no|never|none|discretionary|mandatory\s+(?:work|jobs?|requests?|items?))\b|n['’\u02bc]t\b",
+    re.I,
+)
+
+
+def _named_scope_options(question: str) -> set[str]:
+    """Return every canonical _SCOPE_OPTION key explicitly named in the question."""
+    text = " ".join(question.lower().split())
+    found: set[str] = set()
+    if re.search(r"\b(?:original(?:\s+(?:scope|option|plan|scenario|trial|list))?|full\s+scope)\b", text):
+        found.add("original")
+    if re.search(
+        r"\b(?:leave\s+space\s+open|no[- ]refill|without\s+refill|"
+        r"hold\s+(?:scope|option|plan|scenario|trial|list)|"
+        r"(?:under|for|with|does|would|summarize)\s+(?:the\s+)?hold\b)\b",
+        text,
+    ):
+        found.add("hold")
+    stripped = re.sub(r"\b(?:no[- ]refill|without\s+refill)\b", " ", text)
+    if re.search(r"\b(?:refill\s+to\s+budget|refill(?:ing)?(?:\s+(?:scope|option|plan|scenario|trial|list))?)\b", stripped):
+        found.add("refill")
+    if re.search(r"\b(?:keep\s+review\s+items|protect(?:\s+(?:scope|option|plan|scenario|trial|list))?)\b", text):
+        found.add("protect")
+    if re.search(r"\b(?:mandatory[- ]only|mandatory\s+(?:scope|option|plan|scenario|trial|list))\b", text):
+        found.add("mandatory")
+    return found
+
+
+def _validate_scope_option_arg(
+    option: str | None,
+    question: str,
+    last: Context | None,
+    *,
+    is_compare: bool,
+) -> set[str]:
+    """Require bidirectional match between args.option and scope options named or referenced in the question."""
+    named_opts = _named_scope_options(question)
+    deictic_opt_ref = bool(
+        re.search(
+            r"\b(?:that|this)\s+(?:scope\s+)?option\b|\bdoes\s+(?:it|that)\s+(?:omit|cost|exceed|remove|cut)\b",
+            question,
+            re.I,
+        )
+    )
+    prior_opt = last.assumptions.get("scope_option") if (last and deictic_opt_ref) else None
+    multi_compare_cue = bool(
+        re.search(
+            r"\b(?:all|every|other|vs\.?|versus|compare|comparison|options|scenarios|alternatives)\b",
+            question,
+            re.I,
+        )
+    )
+    if deictic_opt_ref and not prior_opt:
+        raise InvalidRead("Name the scope option or restate the trial budget.")
+
+    effective_opts = named_opts | ({prior_opt} if prior_opt else set())
+    if effective_opts:
+        if len(effective_opts) > 1:
+            if not is_compare:
+                raise InvalidRead("Omissions tool applies to one scope option at a time.")
+            if option is not None:
+                raise InvalidRead("Multiple scope options were named; leave option unset to compare them.")
+        else:
+            only_opt = next(iter(effective_opts))
+            if option is not None and option != only_opt:
+                if prior_opt and only_opt == prior_opt and not named_opts:
+                    raise InvalidRead(
+                        f"Scope option {option!r} does not match the prior turn's scope option ({prior_opt!r})."
+                    )
+                raise InvalidRead(
+                    f"Scope option {option!r} does not match the option named in the question ({only_opt!r})."
+                )
+            if option is None and (not is_compare or not multi_compare_cue):
+                if prior_opt and only_opt == prior_opt and not named_opts:
+                    raise InvalidRead(
+                        f"Question refers to the prior turn's scope option ({prior_opt!r}); option must match it."
+                    )
+                raise InvalidRead(f"Question names scope option {only_opt!r}; option must match it.")
+    elif option is not None:
+        raise InvalidRead(f"Scope option {option!r} was not named in the question; leave option unset.")
+    return effective_opts
+
+
 def validate_tool_call(
     tool_name: str,
     raw_args: dict[str, Any] | None,
@@ -650,6 +821,7 @@ def validate_tool_call(
     question: str,
     evidence: Evidence,
     last: Context,
+    allow_or_clarify: bool = False,
 ) -> ValidatedToolCall:
     """Validate a model-proposed tool name and typed arguments against issued Unit 5A evidence."""
     if not question or not question.strip():
@@ -658,13 +830,17 @@ def validate_tool_call(
         raise InvalidRead(f"Unknown tool: {tool_name!r}")
 
     model_cls = TYPED_TOOLS[tool_name]
-    args = model_cls.model_validate(raw_args or {})
+    cleaned_raw = dict(raw_args or {})
+    for fname, finfo in model_cls.model_fields.items():
+        if fname in cleaned_raw and cleaned_raw[fname] == "" and finfo.default is None:
+            cleaned_raw[fname] = None
+    args = model_cls.model_validate(cleaned_raw)
 
     # Choose guard source after parsing args so event-capacity staffing uses "work" instead of "coverage".
     guard_source = _TOOL_GUARD_SOURCE.get(tool_name)
     if isinstance(args, StaffingArgs):
         guard_source = "work" if (args.crew_size and args.shifts) else "coverage"
-    if refusal := domain_impossibility_guard(question, source=guard_source, allow_or_clarify=False):
+    if refusal := domain_impossibility_guard(question, source=guard_source, allow_or_clarify=allow_or_clarify):
         raise HardGuardError(refusal)
 
     # Server-side equipment existence check before grounding so unknown tags (e.g. X-9999) fail with a clear message.
@@ -674,15 +850,83 @@ def validate_tool_call(
         if t not in valid_tags:
             raise InvalidRead(f"Unknown equipment tag: {t!r}")
 
-    _verify_tool_grounding(tool_name, args, question, evidence)
+    resolved_prior_activity: str | None = None
+    if isinstance(args, DelayArgs) and args.activity is None and not re.search(r"\bACT-5A-\d+\b", question, re.I):
+        whole_m = _WHOLE_OUTAGE_DELAY_RE.search(question)
+        explicit_act_ref_m = re.search(
+            r"\b(?:that|this|same|previous|last)\s+(?:one|activity|task|job|work|item)\b",
+            question,
+            re.I,
+        )
+        _non_act_follow = (
+            r"(?!\s+(?:(?:whole|entire|overall|full|unit\s*5a)\s+)?"
+            r"(?:outage|turnaround|shutdown|tar|event|schedule|plan|shift|day|night|morning|evening|rotation|crew|hour|week)\b)"
+        )
+        prior_ref_m = (
+            explicit_act_ref_m
+            or re.search(r"\b(?:it|its)\b", question, re.I)
+            or re.search(
+                rf"\b(?:what\s+if|suppose|assume|if|delay|push|slip|postpone|move)\s+(?:this|that)\b{_non_act_follow}",
+                question,
+                re.I,
+            )
+            or re.search(
+                rf"(?:^\s*|\b(?:we|i|they|team|to|can\s+we|could\s+we)\s+)shift\s+(?:this|that)\b{_non_act_follow}",
+                question,
+                re.I,
+            )
+        )
+        has_any_outage_word = bool(re.search(r"\b(?:outage|turnaround|shutdown|tar)\b", question, re.I))
+        if whole_m:
+            if explicit_act_ref_m or (prior_ref_m and prior_ref_m.start() < whole_m.start()):
+                raise InvalidRead("Specify whether the delay applies to the prior activity or to the whole outage.")
+        elif prior_ref_m and has_any_outage_word:
+            raise InvalidRead("Specify whether the delay applies to the prior activity or to the whole outage.")
+        elif prior_ref_m:
+            if last and (prior_act := last.activity()):
+                args = args.model_copy(update={"activity": prior_act})
+                resolved_prior_activity = prior_act
+            else:
+                raise InvalidRead("Name the activity ID to delay.")
+
+    try:
+        _verify_tool_grounding(
+            tool_name,
+            args,
+            question,
+            evidence,
+            resolved_prior_activity=resolved_prior_activity,
+        )
+    except InvalidRead:
+        if resolved_prior_activity is not None:
+            raise InvalidRead("Tool arguments do not match the prior turn's activity.")
+        raise
 
     shift_hours: int | None = None
 
     if isinstance(args, DelayArgs):
         # D23: delay trials apply strictly to explicit start delays, never finish, handback, completion, or overrun targets.
         norm_q = trials.normalized(question)
+        explicit_start_premise = (
+            (
+                trials.assumed_start_delay(question)
+                or bool(
+                    re.search(
+                        r"\bstarts?\s+(?:late|later|\d+\s+(?:shifts?|hours?|days?)\s+(?:late|later)|by\s+\d+\s+(?:shifts?|hours?|days?))\b",
+                        norm_q,
+                    )
+                )
+            )
+            and not re.search(
+                r"\b(?:finish(?:es|ed|ing)?\s+(?:\d+\s+(?:shifts?|hours?|days?)\s+)?(?:late|later)|"
+                r"tak(?:es?|ing)\s+(?:\d+\s+(?:shifts?|hours?|days?)\s+)?longer|"
+                r"extend(?:s|ed|ing)?\s+(?:the\s+)?duration|"
+                r"\d+\s+(?:extra|more|additional)\s+(?:shifts?|hours?|days?)\s+(?:of\s+)?(?:duration|work))\b",
+                norm_q,
+            )
+        )
         finish_premise = (
-            bool(trials.changes_finish(norm_q))
+            (bool(trials.changes_finish(norm_q)) and not explicit_start_premise)
             or bool(re.search(
                 r"\b(?:finish\w*|complet\w*|end(?:s|ed|ing)?|hand(?:ed|ing)?[\s-]*(?:back|over|off)|turnover|"
                 r"return\s+to\s+service|restart\w*|startup|start\s*up|"
@@ -724,20 +968,81 @@ def validate_tool_call(
             )
 
     elif isinstance(args, SupplierArgs):
+        if re.search(r"\bfrom\s+(?:the\s+)?(?:step\s+)?need(?:\s+date)?\b", question, re.I):
+            raise InvalidRead("Supplier slip trials shift from the issued supplier promise date, not from a step need date.")
         orders = evidence.dataset("orders").rows
         if args.order_id:
-            if not any(o["id"] == args.order_id for o in orders):
+            matched_order = next((o for o in orders if o["id"] == args.order_id), None)
+            if not matched_order:
                 raise InvalidRead(f"Unknown purchase order ID: {args.order_id!r}")
+            if args.tag and matched_order["tag"] != args.tag:
+                raise InvalidRead(
+                    f"Purchase order {args.order_id!r} belongs to {matched_order['tag']!r}, not {args.tag!r}."
+                )
         elif args.tag:
             if not any(o["tag"] == args.tag for o in orders):
                 raise InvalidRead(f"No issued purchase order found for equipment {args.tag!r}")
 
     elif isinstance(args, (RepriceArgs, OmissionsArgs)):
+        if isinstance(args, OmissionsArgs):
+            if not re.search(
+                r"\b(?:omit(?:ted|s)?|omissions?|drop(?:ped|s)?|cut(?:s)?|remov(?:ed?|es|al)|defer(?:red|s)?|"
+                r"left\s+out|not\s+included|uncovered|fail\s+to\s+cover|without\s+refill|"
+                r"excluded\s+from\s+(?:the\s+)?(?:scope|option|scenario|budget|plan))\b",
+                question,
+                re.I,
+            ):
+                raise InvalidRead("Omissions tool requires a question about omitted, cut, dropped, or deferred scope.")
+            if _TOOL_AREA_OR_EXCL_RE.search(question):
+                raise InvalidRead("Omissions tool does not filter by plant area or exclusions.")
+            if _SCOPE_TOOL_FIELD_QUAL_RE.search(question):
+                raise InvalidRead("Omissions tool does not filter or sort by risk tier, score, or trade.")
+            if _TOOL_RANK_OR_STAT_RE.search(question):
+                raise InvalidRead("Omissions tool cannot replace a ranking, superlative, or sorted request.")
+            named_opts = (
+                _validate_scope_option_arg(args.option, question, last, is_compare=False)
+                if not args.remove_ids and args.budget_usd is None
+                else set()
+            )
+            if _TOOL_COUNT_RE.search(question):
+                explicit_opt_ref = bool(named_opts) or bool(
+                    re.search(r"\b(?:that|this|the\s+selected|the\s+current)\s+(?:scope\s+)?option\b", question, re.I)
+                )
+                is_option_cut_count = (
+                    explicit_opt_ref
+                    and bool(re.search(r"\b(?:repairs?|mandatory|requests?|jobs?)\b", question, re.I))
+                    and not re.search(r"\bdiscretionary\b", question, re.I)
+                )
+                if not is_option_cut_count:
+                    raise InvalidRead("Omissions tool cannot replace a general count request.")
         if args.remove_ids:
             active_ids = {i["request_id"] for i in evidence.active}
             unknown = [wid for wid in args.remove_ids if wid not in active_ids]
             if unknown:
                 raise InvalidRead(f"Unknown work request ID(s): {', '.join(unknown)}")
+
+    elif isinstance(args, CompareArgs):
+        named_opts = _validate_scope_option_arg(args.option, question, last, is_compare=True)
+        has_scope_option_cue = bool(named_opts) or bool(
+            re.search(
+                r"\b(?:(?:scope|turnaround|board)\s+(?:options?|alternatives?|scenarios?|cases?|plans?|estimates?)|"
+                r"options?\s+(?:comparison|summary|cost|hours|scope)|"
+                r"(?:that|this|the\s+selected|the\s+current)\s+(?:scope\s+)?option)\b",
+                question,
+                re.I,
+            )
+        ) or implicit_budget(question) or bool(scope_cost_case(question))
+        if not has_scope_option_cue:
+            raise InvalidRead("Compare tool requires explicit scope-option or board-option wording.")
+        if _TOOL_AREA_OR_EXCL_RE.search(question):
+            raise InvalidRead("Compare tool does not filter by plant area or exclusions.")
+        if _SCOPE_TOOL_FIELD_QUAL_RE.search(question):
+            raise InvalidRead("Compare tool does not filter or sort by risk tier, score, or trade.")
+        stripped_compare = re.sub(r"\b(?:no[- ]refill|without\s+refill)\b", " ", question, flags=re.I)
+        if _COMPARE_NEG_OR_SUBSET_RE.search(stripped_compare):
+            raise InvalidRead("Compare tool does not support negation or subset filters on scope options.")
+        if _TOOL_COUNT_RE.search(question) or _TOOL_RANK_OR_STAT_RE.search(question):
+            raise InvalidRead("Compare tool cannot replace a count, ranking, superlative, or sorted request.")
 
     elif isinstance(args, (PathArgs, RosterArgs, TimingArgs)):
         schedule = _require_schedule(evidence)
@@ -933,7 +1238,12 @@ def _run_supplier(e: Evidence, out: Result, args: SupplierArgs) -> None:
                 pass
         if isinstance(old_slack, (int, float)) and not isinstance(old_slack, bool):
             new_slack: int | float | None = old_slack - days
-            status_note = "Late past outage start" if new_slack < 0 else "Ahead of outage start"
+            if new_slack < 0:
+                status_note = "Late past outage start"
+            elif new_slack == 0:
+                status_note = "On outage start (zero slack)"
+            else:
+                status_note = "Ahead of outage start"
             slack_str = f"{int(new_slack):+d} d"
         else:
             new_slack = None
@@ -1155,20 +1465,30 @@ def _run_roster(e: Evidence, out: Result, args: RosterArgs) -> None:
         out.warn(ds.limit)
         return
     total_people = sum(int(r["people"]) for r in rows)
+    distinct_shifts = {r["shift"] for r in rows}
     table_rows = [
         [r["crew"], r["trade"], r["activity"], str(r["shift"]), r["rotation"], str(r["people"])]
         for r in rows[:30]
     ]
-    out.fact(
-        f"{len(rows)} crew assignments totaling {total_people:,} assigned people.",
-        ds.source,
+    if len(distinct_shifts) > 1:
+        summary_text = (
+            f"{len(rows)} crew assignments totaling {total_people:,} person-shifts "
+            f"across {len(distinct_shifts)} shifts."
+        )
+    else:
+        summary_text = f"{len(rows)} crew assignments totaling {total_people:,} assigned people."
+    basis_note = (
+        f"{len(rows)} matching crew assignments (showing 30 of {len(rows)} rows)"
+        if len(rows) > 30
+        else f"{len(rows)} matching crew assignments"
     )
+    out.fact(summary_text, ds.source)
     out.table(
         "Shift roster",
         ["Crew", "Trade", "Activity", "Shift", "Rotation", "People"],
         table_rows,
         ds.source,
-        f"{len(rows)} matching crew assignments",
+        basis_note,
         [r["id"] for r in rows],
     )
     out.warn(ds.limit)
@@ -1193,21 +1513,31 @@ def _run_timing(e: Evidence, out: Result, args: TimingArgs) -> None:
     if not rows:
         out.fact("No matching scheduled activities for that timing filter.", ds.source)
         out.table("Activity timing", ["Activity", "Trade", "Area", "Start", "Finish", "Float (h)", "Critical"], [], ds.source, "0 matching activities", [])
-        out.warn(ds.limit)
+        out.warn("Planned schedule only. It does not confirm field progress or approval.")
         return
     for r in rows[:5]:
+        shifts_str = ", ".join(str(s) for s in r["shift"])
         out.fact(
             f"{r['activity']} ({r['trade']} · {r['area']}) starts on shift {r['start']}, finishes on shift {r['finish']}, "
-            f"float {r['float_hours']} h ({'critical' if r['critical'] else 'noncritical'}).",
+            f"float {r['float_hours']} h ({'critical' if r['critical'] else 'noncritical'}), working shifts {shifts_str}.",
             ds.source,
         )
     table_rows = [
-        [r["activity"], r["trade"], r["area"], str(r["start"]), str(r["finish"]), str(r["float_hours"]), "yes" if r["critical"] else "no"]
+        [
+            r["activity"],
+            r["trade"],
+            r["area"],
+            str(r["start"]),
+            str(r["finish"]),
+            ", ".join(str(s) for s in r["shift"]),
+            str(r["float_hours"]),
+            "yes" if r["critical"] else "no",
+        ]
         for r in rows[:30]
     ]
     out.table(
         "Activity timing",
-        ["Activity", "Trade", "Area", "Start", "Finish", "Float (h)", "Critical"],
+        ["Activity", "Trade", "Area", "Start", "Finish", "Working shifts", "Float (h)", "Critical"],
         table_rows,
         ds.source,
         f"{len(rows)} matching scheduled activities",
@@ -1215,7 +1545,7 @@ def _run_timing(e: Evidence, out: Result, args: TimingArgs) -> None:
     )
     if len(rows) == 1:
         out.assumptions = {"activity": rows[0]["activity"]}
-    out.warn(ds.limit)
+    out.warn("Planned schedule only. It does not confirm field progress or approval.")
 
 
 def execute_typed_tool(
@@ -1287,13 +1617,13 @@ def tool_schema_prompt() -> str:
     return "\n".join([
         "Unit 5A Typed Scenario and Schedule Tools (route='tool'):",
         "- delay: {activity?: '<activity_id>' (omit for whole outage), amount: int 1..672, unit: 'hour'|'shift'|'day'}. Start-delay trial only (D23).",
-        "- staffing: {trade, direction: 'add'|'lose', crews: int, crew_size?: int, shifts?: int, rotation?: 'day'|'night'|'both', basis?: 'per crew'|'total people'|'total shifts'}.",
+        "- staffing: {trade, direction: 'add'|'lose', crews: int, crew_size?: int, shifts?: int, rotation?: 'day'|'night'|'both', basis?: 'per crew'|'total people'|'total shifts'}. For rotation crew loss ('lose 1 crew on night/day shifts'), set rotation and omit BOTH crew_size and shifts; for event-capacity trials, provide BOTH crew_size and shifts.",
         "- supplier: {order_id?: '<order_id>', tag?: '<equipment_tag>', amount: int, unit: 'day'|'week'}. Slip from issued supplier promise.",
         "- reprice: {budget_usd?: int} OR {remove_ids: ['<request_id>']}. Never both together; mandatory work stays protected.",
         "- omissions: {option?: 'original'|'hold'|'refill'|'protect'|'mandatory'} OR {budget_usd?: int} OR {remove_ids?: ['<request_id>']}. Check omitted discretionary scope and repair impact.",
         "- compare: {option?: 'original'|'hold'|'refill'|'protect'|'mandatory'}. Compare all board scope options or summarize one option.",
         "- path: {activity?: '<activity_id>', tag?: '<equipment_tag>', direction?: 'all'|'predecessors'|'successors'}. Critical path and direct links.",
         "- roster: {shift?: 1..56, trade?: boilermaker|inspector|millwright|operator|pipefitter|scaffolder|welder, rotation?: 'day'|'night', activity?, tag?}. Shift crew roster.",
-        "- timing: {activity?, tag?, trade?: boilermaker|inspector|millwright|operator|pipefitter|scaffolder|welder, area?, shift_start?: 1..56, shift_end?: 1..56}. Activity timing and float.",
+        "- timing: {activity?, tag?, trade?: boilermaker|inspector|millwright|operator|pipefitter|scaffolder|welder, area?, shift_start?: 1..56, shift_end?: 1..56}. Activity timing, exact working shifts, and float.",
         "- asset: {tag} | huddle: {shift} | lessons: {tag?, actual_id?} | decisions: {} | resources: {} | safety_review: {} | freeze: {} | discovery: {}.",
     ])
