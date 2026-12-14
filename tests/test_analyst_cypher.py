@@ -115,8 +115,13 @@ def test_cypher_schema_covers_all_21_tables_and_has_no_row_data() -> None:
         ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WITH collect(p) AS ps, w WHERE any(q IN ps WHERE q.tag = w.tag) RETURN w.id", "WITH clauses are not allowed"),
         ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WITH head(collect(p)) AS x, w RETURN x.id, w.id", "WITH clauses are not allowed"),
         ("MATCH (w:Work)-[:ON_EQUIPMENT|FOR_ACTIVITY*3..3]-(a:Activity) RETURN DISTINCT w.id, a.id", "Variable-length paths traversing Permit and Work"),
-        ("MATCH path = (w:Work)-[:ON_EQUIPMENT]->(e:Equipment) RETURN nodes(path)", "Path variable assignments"),
+        ("MATCH path = (w:Work)-[:ON_EQUIPMENT]->(e:Equipment) RETURN count(path)", "Path variable assignments"),
         ("MATCH (w:Work)-[:ON_EQUIPMENT]->(e:Equipment) RETURN nodes(w)", "Path inspection functions"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (p:Permit)-[:ON_EQUIPMENT]- >(e:Equipment)<-[:ON_EQUIPMENT]-(w:Work) RETURN p.id, w.id", "Whitespace inside relationship arrow"),
+        ("MATCH (e:Equipment)< -[:ON_EQUIPMENT]-(p:Permit) RETURN p.id", "Whitespace inside relationship arrow"),
+        ("MATCH (w:Work)- [*3..3]-(a:Activity) RETURN DISTINCT w.id, a.id", "Whitespace inside relationship arrow"),
+        ("MATCH (w:Work)- [*]-(a:Activity) RETURN DISTINCT w.id, a.id", "Whitespace inside relationship arrow"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (starts:Work) WHERE starts = starts WITH p AS x, starts AS w WHERE x.tag = w.tag RETURN x.id, w.id", "Reserved words 'starts'"),
         ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE p.tag <> w.tag RETURN p.id, w.id", "Permit\\.tag"),
         ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE p.tag STARTS WITH w.tag RETURN p.id, w.id", "Permit\\.tag"),
         ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE w.tag IN [p.tag] RETURN p.id, w.id", "Permit\\.tag"),
@@ -151,7 +156,15 @@ def test_valid_cypher_allows_in_list_and_activity_linked_permit_plus_work() -> N
         "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity)-[:ON_EQUIPMENT]->(e:Equipment)<-[:ON_EQUIPMENT]-(w:Work) "
         "WHERE p.status = 'Open' AND w.risk = 'High' RETURN DISTINCT a.id AS act"
     )
-    assert ":FOR_ACTIVITY" in q_act and "p.status = 'Open'" in q_act
+    # Parenthesized expression in WHERE (w.cost = (w.hours * 2)) and negative comparison (x < -1) stay allowed
+    q_expr = validate_turnaround_cypher(
+        "MATCH (w:Work) WHERE w.cost = (w.hours * 2) AND w.hours > -1 RETURN w.id"
+    )
+    assert "w.cost = (w.hours * 2)" in q_expr
+    q_neg = validate_turnaround_cypher(
+        "MATCH (o:Order) WHERE o.slack_days < -1 RETURN o.id"
+    )
+    assert "o.slack_days < -1" in q_neg
 
 
 def test_cross_table_cypher_uses_default_cache_key_and_handles_concurrent_builds(evidence_t0) -> None:

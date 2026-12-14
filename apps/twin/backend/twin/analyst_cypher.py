@@ -181,17 +181,19 @@ def _check_tokens_and_brackets(skeleton: str) -> None:
             raise InvalidRead("Dynamic bracket property lookup (var[...]) is not allowed.")
 
 
+_MATCH_CLAUSE_RE = re.compile(
+    r"\b(?:OPTIONAL\s+)?MATCH\s+(.*?)(?=\b(?:WHERE|WITH|RETURN|OPTIONAL\s+MATCH|MATCH|ORDER\s+BY|SKIP|LIMIT)\b|$)",
+    re.I,
+)
+
+
 def _check_match_node_labels(no_maps: str) -> tuple[set[str], dict[str, set[str]]]:
     """Require every node pattern in MATCH / OPTIONAL MATCH clauses to carry an explicit allowed label
     (no GQL label expressions |/&/!), and return (found_labels, var_to_labels).
     """
-    clause_re = re.compile(
-        r"\b(?:OPTIONAL\s+)?MATCH\s+(.*?)(?=\b(?:WHERE|WITH|RETURN|OPTIONAL\s+MATCH|MATCH|ORDER\s+BY|SKIP|LIMIT)\b|$)",
-        re.I,
-    )
     found_labels: set[str] = set()
     var_labels: dict[str, set[str]] = {}
-    for m in clause_re.finditer(no_maps):
+    for m in _MATCH_CLAUSE_RE.finditer(no_maps):
         body = m.group(1)
         if _UNLABELED_REL_RE.search(body):
             raise InvalidRead("Unlabeled relationship patterns (-->, <--, --) are not allowed.")
@@ -275,14 +277,23 @@ def validate_turnaround_cypher(raw: str) -> str:
 
     if _SUBQUERY_OR_CASE_RE.search(skeleton):
         raise InvalidRead("Subquery expressions (EXISTS/COUNT/COLLECT {}) and CASE are not allowed.")
-    if re.search(r"\b[A-Za-z_][A-Za-z0-9_]*\s*=\s*\(", no_maps := _strip_brace_maps(skeleton)[0]):
-        raise InvalidRead("Path variable assignments (p = (...)) are not allowed.")
     if re.search(r"\b(?:nodes|relationships)\s*\(", skeleton, re.I):
         raise InvalidRead("Path inspection functions (nodes()/relationships()) are not allowed.")
 
     _check_tokens_and_brackets(skeleton)
 
     no_maps, map_bodies = _strip_brace_maps(skeleton)
+
+    # Refuse whitespace inside relationship arrows (e.g. `- [`, `] -`, `- >`, `< -[`, `< -(`)
+    # while still allowing arithmetic like `x < -1`.
+    if re.search(r"-\s+\[|\]\s+-|-\s+>|<\s+-\s*(?:\[|\()", no_maps):
+        raise InvalidRead("Whitespace inside relationship arrow tokens is not allowed.")
+
+    # Refuse path variable assignments inside MATCH clauses (e.g. `MATCH p = (...)`, `MATCH (a), p = (...)`)
+    # without interfering with parenthesized comparisons in WHERE like `w.cost = (w.hours * 2)`.
+    for clause_m in _MATCH_CLAUSE_RE.finditer(no_maps):
+        if re.search(r"(?:^|,)\s*[A-Za-z_][A-Za-z0-9_]*\s*=\s*\(", clause_m.group(1)):
+            raise InvalidRead("Path variable assignments (p = (...)) are not allowed.")
 
     # Disallow unlabeled relationships (-->, <--, --) ANYWHERE in the query (including WHERE)
     if _UNLABELED_REL_RE.search(no_maps):
@@ -345,8 +356,10 @@ def validate_turnaround_cypher(raw: str) -> str:
                 "Variable-length paths traversing Permit and Work nodes are not allowed; join Permit via Activity."
             )
         before_return = re.split(r"\bRETURN\b", skeleton, maxsplit=1, flags=re.I)[0]
+        if any(v.lower() in {"starts", "ends"} for v in var_labels):
+            raise InvalidRead("Reserved words 'starts' and 'ends' cannot be used as node variable names.")
         for wm in re.finditer(r"\bWITH\b", before_return, re.I):
-            if not re.search(r"\b(?:STARTS|ENDS)\s+$", before_return[:wm.start()], re.I):
+            if not re.search(r"(?:\.[A-Za-z_][A-Za-z0-9_]*|'')\s+(?:STARTS|ENDS)\s+$", before_return[:wm.start()], re.I):
                 raise InvalidRead("WITH clauses are not allowed when querying both Permit and Work.")
         permit_vars = {v for v, ls in var_labels.items() if "Permit" in ls}
 
