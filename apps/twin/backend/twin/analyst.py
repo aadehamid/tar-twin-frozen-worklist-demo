@@ -1578,21 +1578,25 @@ def _check_unknown_qualifiers(
             if t_key and k_val:
                 equip_kind_by_tag[t_key] = k_val
 
+    has_unmodeled_noun = any(k is None for k in named_nouns)
+    expected_kinds = {k for k in named_nouns if k is not None}
+
     def _read_bound_kinds(r: Read) -> set[str]:
         return {
             p.strip().lower()
             for c in r.where
             if condition(c)[0] == "kind" and condition(c)[1] in {"=", "in"}
             for p in condition(c)[2].split(",")
+            if p.strip()
         }
 
     def _tags_match_nouns(tags: set[str]) -> bool:
-        if not tags or any(k is None for k in named_nouns):
+        if not tags or has_unmodeled_noun:
             return False
         return all(
-            (t_kind := equip_kind_by_tag.get(t.upper())) is not None and all(k == t_kind for k in named_nouns)
+            (t_kind := equip_kind_by_tag.get(t.upper())) is not None and t_kind in expected_kinds
             for t in tags
-        )
+        ) and ({equip_kind_by_tag[t.upper()] for t in tags} == expected_kinds)
 
     def _read_tag_matches(r: Read) -> bool:
         bound_tags = {
@@ -1612,8 +1616,7 @@ def _check_unknown_qualifiers(
             return False
         if _read_tag_matches(prev):
             return True
-        prev_kinds = _read_bound_kinds(prev)
-        return all(k is not None and k in prev_kinds for k in named_nouns)
+        return not has_unmodeled_noun and _read_bound_kinds(prev) == expected_kinds
 
     if route == "table" and plan is not None:
         for idx, r in enumerate(plan.reads):
@@ -1624,38 +1627,50 @@ def _check_unknown_qualifiers(
             if r.source == "risk":
                 if _read_tag_matches(r) or _linked_equip_covers(idx, plan.reads):
                     continue
-                bound_kinds = _read_bound_kinds(r)
-                if any(k is None or k not in bound_kinds for k in named_nouns):
+                if has_unmodeled_noun or _read_bound_kinds(r) != expected_kinds:
                     raise InvalidRead("Equipment-kind qualifier must be bound by a matching kind or tag filter on risk.")
     elif route == "cypher" and cypher is not None:
         norm_cyp = " ".join(cypher.split())
+        # Keep only mandatory MATCH (and its attached WHERE) clauses; exclude OPTIONAL MATCH and its WHERE,
+        # and strip NOT EXISTS { ... } subqueries so neither can fake a mandatory kind/tag/join binding.
+        clause_matches = list(re.finditer(r"(?i)\b(?:OPTIONAL MATCH|MATCH|WITH|RETURN)\b", norm_cyp))
+        mandatory_segments: list[str] = []
+        for idx_c, cm in enumerate(clause_matches):
+            if cm.group(0).upper() != "MATCH":
+                continue
+            seg_end = clause_matches[idx_c + 1].start() if idx_c + 1 < len(clause_matches) else len(norm_cyp)
+            mandatory_segments.append(norm_cyp[cm.start():seg_end])
+        mandatory_cyp = " ".join(
+            re.sub(r"\bNOT\s+EXISTS\s*\{[^}]*\}", " ", seg, flags=re.I) for seg in mandatory_segments
+        )
 
         def _alias_bound_values(alias: str, label: str, prop: str) -> set[str]:
             found: set[str] = set()
             for m_in_map in re.finditer(
-                rf"\(\s*{re.escape(alias)}\s*:\s*{label}\b[^{{)]*\{{([^}}]*)\}}", norm_cyp
+                rf"\(\s*{re.escape(alias)}\s*:\s*{label}\b[^{{)]*\{{([^}}]*)\}}", mandatory_cyp
             ):
-                if _is_negated_in_cypher(norm_cyp, m_in_map.start()):
+                if _is_negated_in_cypher(mandatory_cyp, m_in_map.start()):
                     continue
                 for val in re.findall(rf"\b{prop}\s*:\s*['\"]([^'\"]+)['\"]", m_in_map.group(1), re.I):
                     found.add(val.strip().lower())
             for m_eq in re.finditer(
-                rf"\b{re.escape(alias)}\.{prop}\s*=\s*['\"]([^'\"]+)['\"]", norm_cyp, re.I
+                rf"\b{re.escape(alias)}\.{prop}\s*=\s*['\"]([^'\"]+)['\"]", mandatory_cyp, re.I
             ):
-                if not _is_negated_in_cypher(norm_cyp, m_eq.start()):
+                if not _is_negated_in_cypher(mandatory_cyp, m_eq.start()):
                     found.add(m_eq.group(1).strip().lower())
             for m_in in re.finditer(
-                rf"\b{re.escape(alias)}\.{prop}\s+(?:(NOT)\s+)?IN\s*\[([^\]]*)\]", norm_cyp, re.I
+                rf"\b{re.escape(alias)}\.{prop}\s+(?:(NOT)\s+)?IN\s*\[([^\]]*)\]", mandatory_cyp, re.I
             ):
-                if m_in.group(1) is None and not _is_negated_in_cypher(norm_cyp, m_in.start()):
+                if m_in.group(1) is None and not _is_negated_in_cypher(mandatory_cyp, m_in.start()):
                     for iv in re.findall(r"'([^']*)'|\"([^\"]*)\"", m_in.group(2)):
                         found.add((iv[0] or iv[1]).strip().lower())
             return found
 
         def _alias_satisfies(alias: str, label: str) -> bool:
+            if has_unmodeled_noun:
+                return False
             if label != "Signal":
-                kinds = _alias_bound_values(alias, label, "kind")
-                if all(k is not None and k in kinds for k in named_nouns):
+                if _alias_bound_values(alias, label, "kind") == expected_kinds:
                     return True
             tags = {t.upper() for t in _alias_bound_values(alias, label, "tag")}
             return _tags_match_nouns(tags)
@@ -1666,21 +1681,19 @@ def _check_unknown_qualifiers(
                 rf"\(\s*{re.escape(tgt_alias)}\b[^)]*\)\s*<?(?:-\[[^\]]*\]-|--)>?\s*\(\s*{re.escape(eq_alias)}\b",
             )
             for pat in rel_pats:
-                for m_rel in re.finditer(pat, norm_cyp):
-                    if not _is_negated_in_cypher(norm_cyp, m_rel.start()) and not re.search(
-                        r"\bNOT\s+EXISTS\s*\{[^}]*$", norm_cyp[:m_rel.start()], re.I
-                    ):
+                for m_rel in re.finditer(pat, mandatory_cyp):
+                    if not _is_negated_in_cypher(mandatory_cyp, m_rel.start()):
                         return True
             eq_pat = (
                 rf"\b(?:{re.escape(eq_alias)}\.tag\s*=\s*{re.escape(tgt_alias)}\.tag|"
                 rf"{re.escape(tgt_alias)}\.tag\s*=\s*{re.escape(eq_alias)}\.tag)\b"
             )
-            for m_eq in re.finditer(eq_pat, norm_cyp):
-                if not _is_negated_in_cypher(norm_cyp, m_eq.start()):
+            for m_eq in re.finditer(eq_pat, mandatory_cyp):
+                if not _is_negated_in_cypher(mandatory_cyp, m_eq.start()):
                     return True
             return False
 
-        eq_aliases = sorted(set(re.findall(r"\(\s*(\w+)\s*:\s*Equipment\b", norm_cyp)))
+        eq_aliases = sorted(set(re.findall(r"\(\s*(\w+)\s*:\s*Equipment\b", mandatory_cyp)))
         for target_label, err_msg in (
             ("Signal", "Equipment-kind qualifier cannot be dropped from Signal Cypher query."),
             ("Risk", "Equipment-kind qualifier must be bound by a matching kind or tag filter on Risk Cypher query."),
