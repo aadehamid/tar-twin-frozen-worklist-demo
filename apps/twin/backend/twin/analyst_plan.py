@@ -377,6 +377,7 @@ _PARTITIVE = re.compile(
 _LEAD_SCOPE = r"(?:(?:in|on|for|during) [^,]+, )?(?:please )?"
 _DIRECT_ALL = re.compile(
     rf"{_LEAD_SCOPE}(?:list|show|show me|give me|display|find|get|select|return|print) $")
+_COUNT_ALL = re.compile(rf"{_LEAD_SCOPE}count $")
 _MEASURE_HEAD = frozenset("""
     cost costs hours hour total totals sum average mean spend price estimate estimates effort
 """.split())
@@ -2098,6 +2099,8 @@ def _size_basis(q, request, ref, determiner, last, tag, read):
     prefix = request[:ref.start()]
     if not _PARTITIVE.search(prefix):
         if read.op == "list" and _DIRECT_ALL.fullmatch(prefix):
+            return None
+        if read.op == "count" and _COUNT_ALL.fullmatch(prefix):
             return None
         if read.op in {"sum", "avg", "max", "min"} and _MEASURE_BEFORE_ALL.fullmatch(prefix):
             return None
