@@ -1583,14 +1583,13 @@ def _check_unknown_qualifiers(
     asks_signals = bool(
         re.search(r"\b(?:signals?|iow\s+(?:excursions?|limits?|readings?|streams?)|operating\s+limits?)\b", question, re.I)
     )
-    asks_discovery_risk = bool(
-        re.search(
-            r"(?<!high-)(?<!high )(?<!medium-high-)(?<!medium-high )(?<!medium-)(?<!medium )(?<!low-)(?<!low )(?<!at-)(?<!at )"
-            r"\brisks?\b(?!\s+(?:tier|level|rating|category)\b)",
-            question,
-            re.I,
-        )
+    _risk_scrubbed = re.sub(
+        r"\b(?:(?:high|medium-high|medium|low|at)[- ]risks?|risks?\s+(?:tier|level|rating|category))\b",
+        " ",
+        question,
+        flags=re.I,
     )
+    asks_discovery_risk = bool(re.search(r"\brisks?\b", _risk_scrubbed, re.I))
 
     def _read_bound_kinds(r: Read) -> set[str]:
         return {
@@ -1724,8 +1723,48 @@ def _check_unknown_qualifiers(
             return False
 
         eq_aliases = sorted(set(re.findall(r"\(\s*(\w+)\s*:\s*Equipment\b", mandatory_cyp)))
+        all_eq_aliases = set(re.findall(r"\(\s*(\w+)\s*:\s*Equipment\b", norm_cyp))
         ret_m = re.search(r"\bRETURN\b(.*)", norm_cyp, re.I)
         ret_clause = ret_m.group(1) if ret_m else ""
+        agg_fn_re = re.compile(r"\b(?:count|sum|avg|min|max|size|collect)\s*\(", re.I)
+
+        def _agg_uses_alias(text: str, aliases: set[str]) -> bool:
+            if not aliases:
+                return False
+            al_pat = re.compile(r"\b(?:" + "|".join(re.escape(a) for a in aliases) + r")\b")
+            for m_fn in agg_fn_re.finditer(text):
+                depth = 1
+                pos = m_fn.end()
+                while pos < len(text) and depth > 0:
+                    if text[pos] == "(":
+                        depth += 1
+                    elif text[pos] == ")":
+                        depth -= 1
+                    pos += 1
+                if al_pat.search(text[m_fn.end():pos]):
+                    return True
+            return False
+
+        # Propagate Equipment aliases across WITH renames (e.g. WITH e AS equip) and flag WITH aggregates on Equipment.
+        eq_agg_in_with = False
+        for wm in re.finditer(r"(?i)\bWITH\b(.*?)(?=\b(?:OPTIONAL MATCH|MATCH|WITH|WHERE|RETURN)\b|$)", norm_cyp):
+            with_body = wm.group(1)
+            if _agg_uses_alias(with_body, all_eq_aliases):
+                eq_agg_in_with = True
+            changed = True
+            while changed:
+                changed = False
+                for item in with_body.split(","):
+                    as_m = re.search(r"^(.*?)\bAS\s+(\w+)\s*$", item.strip(), re.I)
+                    if as_m:
+                        expr, new_al = as_m.group(1), as_m.group(2)
+                        if new_al not in all_eq_aliases and any(
+                            re.search(rf"\b{re.escape(ea)}\b", expr) for ea in all_eq_aliases
+                        ):
+                            all_eq_aliases.add(new_al)
+                            changed = True
+                            if _agg_uses_alias(expr, all_eq_aliases):
+                                eq_agg_in_with = True
         for target_label, err_msg in (
             ("Signal", "Equipment-kind qualifier cannot be dropped from Signal Cypher query."),
             ("Risk", "Equipment-kind qualifier must be bound by a matching kind or tag filter on Risk Cypher query."),
@@ -1751,14 +1790,7 @@ def _check_unknown_qualifiers(
                         raise InvalidRead(err_msg)
                 if not any(re.search(rf"\b{re.escape(ta)}\b", ret_clause) for ta in tgt_aliases):
                     raise InvalidRead(f"RETURN clause must project or aggregate {target_label} rather than Equipment.")
-                if any(
-                    re.search(
-                        rf"\b(?:count|sum|avg|min|max|size|collect)\s*\([^)]*\b{re.escape(ea)}\b",
-                        ret_clause,
-                        re.I,
-                    )
-                    for ea in eq_aliases
-                ):
+                if eq_agg_in_with or _agg_uses_alias(ret_clause, all_eq_aliases):
                     raise InvalidRead(f"Aggregate query must aggregate {target_label}, not Equipment.")
     elif route == "tool" and tool_call is not None:
         if asks_signals or asks_discovery_risk:

@@ -2113,6 +2113,45 @@ def test_pr96_disjunction_in_unknown_qualifier_and_selected_shift_privacy(live_e
     res_collect = _ask(client, "How many pump risks?", use_live_ai=True)
     assert res_collect["explanation"] not in {"live", "clarified"}, res_collect
 
+    # "What risks" / "that risk" must trigger asks_discovery_risk, and WITH-renamed / OPTIONAL MATCH equipment aggregates fail closed.
+    for q_wr, bad_wr_env in (
+        (
+            "What risks are on the pumps?",
+            {"action": "execute", "route": "table", "table_plan": {"reads": [{"source": "equipment", "op": "count", "where": [{"field": "kind", "op": "=", "value": "pump"}]}]}},
+        ),
+        (
+            "Show that risk for the vessels",
+            {"action": "execute", "route": "table", "table_plan": {"reads": [{"source": "equipment", "op": "list", "where": [{"field": "kind", "op": "=", "value": "vessel"}]}]}},
+        ),
+        (
+            "How many pump risks?",
+            {
+                "action": "execute",
+                "route": "cypher",
+                "cypher": "MATCH (e:Equipment {kind: 'pump'})<-[:ON_EQUIPMENT]-(r:Risk {kind: 'pump'}) WITH e AS equip, r RETURN r.kind AS kind, count(equip) AS total LIMIT 10",
+            },
+        ),
+        (
+            "How many pump risks?",
+            {
+                "action": "execute",
+                "route": "cypher",
+                "cypher": "MATCH (e:Equipment {kind: 'pump'})<-[:ON_EQUIPMENT]-(r:Risk {kind: 'pump'}) WITH r, count(e) AS eq_cnt RETURN r.kind AS kind, eq_cnt LIMIT 10",
+            },
+        ),
+        (
+            "How many pump risks?",
+            {
+                "action": "execute",
+                "route": "cypher",
+                "cypher": "MATCH (r:Risk {kind: 'pump'}) OPTIONAL MATCH (r)-[:ON_EQUIPMENT]->(e:Equipment) RETURN r.kind AS kind, size(collect(e)) AS total LIMIT 10",
+            },
+        ),
+    ):
+        state["envelopes"] = [bad_wr_env]
+        res_wr = _ask(client, q_wr, use_live_ai=True)
+        assert res_wr["explanation"] not in {"live", "clarified"}, (q_wr, bad_wr_env, res_wr)
+
     # 8. Relative-shift handover brief ("What changes next shift?") never invokes _compose with resolved shift integers.
     state["calls"].clear()
     state["envelopes"] = []
