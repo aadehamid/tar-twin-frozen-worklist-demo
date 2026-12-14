@@ -28,6 +28,7 @@ Short records of the choices behind the design. Each one says what we chose, why
 - **Known limits.** In the browser, Relate can't open a saved database file or URL, and there are no multi-statement transactions, so we seed it from a Cypher script. Neo4j stays the master.
 - **Revisit if.** The phase 0 spike shows seeding or query speed is not good enough at about 5,000 nodes. The fallback is the same panel calling the twin API.
 - **Status.** The phase 0 spike passed on 2026-11-27 ([spike](spikes/relate-wasm.md)). At 5,040 nodes, headless Chromium seeded the store in about 1.4 seconds and ran the chain and the walk in a median of 26 ms, so the fallback isn't needed. Relate's read-only mode can't hold seeded data, so the worker answers only named queries instead.
+- **2026-12-13 note.** D4 still governs the in-browser graph panel. The backend text-to-Cypher route for turnaround questions is governed by D25.
 
 ## D5. DEXPI through pyDEXPI
 
@@ -99,6 +100,7 @@ Superseded by D16 on 26 November 2026. Kept for the record.
 - **Decision.** Deterministic code normalizes, parses tags, applies aliases, scores with rapidfuzz and gathers DEXPI facts. The AI only chooses among code's candidates when names are ambiguous, code checks its answer, and only code or a planner can accept a match. The demo shows the split and compares it with code alone and AI on everything.
 - **Why.** Code is repeatable and testable, and it handles most of the field. Telling E-201A, B and C apart from "middle shell" needs plant context, which is where a model helps. Checking the model with code keeps it from inventing tags or evidence.
 - **Revisit if.** The live evaluation shows the AI adds little on the sibling and process-context classes, or a client won't allow a model in the loop. Offline mode already runs without it.
+- **2026-12-13 note.** D15 still governs the equipment tag matcher. The turnaround question reader is governed by D25.
 
 ## D16. Dedicated decision model instead of a general reasoning model
 
@@ -207,3 +209,11 @@ On December 12, 2026, Hamid [asked for free-form turnaround questions and for PP
 - **Decided on 2026-12-12.** Only the signed-in owner and individual readers the owner grants access may open the runbook through the website. A shared link, a workshop role and an administrator role each give no such access. In his [instructions](answers/2026-12-12-operator-access.md), Hamid wrote "unless i give them operator runbook access".
 - **Why.** The edge used to serve the file directly. Both applications also had a copy. Hiding links leaves those paths open.
 - **Implementation.** Use the existing account service and a separate permission for this document. Check that permission on each read. The login method is an implementation choice. No new exercise roles or network access are required. Repository visibility and offline copies are outside this website rule.
+
+## D25. Model-proposed reads for the question reader
+
+- **Context.** On 2026-12-13, while PR 89 was in review, Hamid wrote that the reader "may be harciding things" and that "the system should be able to answer ad hoc questions as long as it is related to the turnaround". He then stopped PR 89 for a redesign. The [answers file](answers/2026-12-13-question-reader.md) records every question, option and answer. The design is in [question-reader.md](question-reader.md).
+- **Decision.** Hamid approved the design proposal with "Approve as written". On scope he chose "Both in phase 1: typed plans for table questions, plus text-to-Cypher on a Relate graph holding all 21 tables, scoped to the reader's role and date. Both run against the same evaluation suites and gates" and "Yes, typed tool arguments for the scenario tools in phase 1, so ad hoc scenario wording also works". He chose "Keep it for briefs and off-topic questions, measure latency, decide later" for the decision model, "Start with a stronger model within the $20 ceiling" for the planner, "The five proposed gates", "A different model family (Kimi or Pi) writes most; I add a few of my own" for the held-out questions, and "Small PRs stacked on top of PR 89; merge only when the whole sequence is approved".
+- **Not decided.** Which stronger planner model to use, and whether the decision model stays in front of the planner after its latency is measured.
+- **Relation to earlier records.** D15 still governs the equipment tag matcher. D25 applies to the turnaround question reader only. D4 still limits the browser graph panel to named queries. The Cypher route runs in the backend. D23's limits on trials, field work and authority still apply.
+- **Revisit if.** The live evaluation cannot pass the gates with any model within the spending ceiling.
