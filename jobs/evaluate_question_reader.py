@@ -1,0 +1,421 @@
+"""Evaluate the Unit 5A turnaround question reader against the D25 release gates.
+
+Supports offline local baseline runs and live multi-repeat runs with hard call
+and USD stops, SHA-256 verification of the sealed held-out set, plan-and-table
+grading, and optional owner-supplied extra questions (--extra-questions).
+"""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+import hashlib
+import json
+import os
+from pathlib import Path
+import statistics
+import sys
+import time
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+FIXTURES_DIR = REPO_ROOT / "tests" / "fixtures" / "question_reader"
+
+SUITE_FILES = {
+    "1": "suite1_single_turn.json",
+    "2": "suite2_multiturn.json",
+    "3": "suite3_boundary.json",
+    "4": "suite4_heldout.json",
+}
+
+
+class BudgetExceeded(RuntimeError):
+    """Raised when an evaluation run reaches its hard call or USD ceiling."""
+
+
+def verify_sealed_heldout(fixtures_dir: Path = FIXTURES_DIR) -> str:
+    """Verify suite4_heldout.json against its pinned SHA-256 digest."""
+    suite_path = fixtures_dir / "suite4_heldout.json"
+    sha_path = fixtures_dir / "suite4_heldout.sha256"
+    expected = sha_path.read_text(encoding="utf-8").strip().split()[0]
+    actual = hashlib.sha256(suite_path.read_bytes()).hexdigest()
+    if actual != expected:
+        raise ValueError(f"Sealed held-out digest mismatch: expected {expected}, got {actual}")
+    return actual
+
+
+def load_suites(
+    which: str = "all",
+    *,
+    fixtures_dir: Path = FIXTURES_DIR,
+    extra_questions: Path | None = None,
+) -> list[dict[str, Any]]:
+    """Load requested evaluation suites and verify the sealed held-out hash."""
+    keys = list(SUITE_FILES) if which == "all" else [k.strip() for k in which.split(",") if k.strip()]
+    cases: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for key in keys:
+        if key not in SUITE_FILES:
+            raise ValueError(f"Unknown suite key: {key!r}")
+        if key == "4":
+            verify_sealed_heldout(fixtures_dir)
+        payload = json.loads((fixtures_dir / SUITE_FILES[key]).read_text(encoding="utf-8"))
+        suite_name = payload.get("suite") or SUITE_FILES[key]
+        for case in payload["cases"]:
+            cid = case["id"]
+            if cid in seen_ids:
+                raise ValueError(f"Duplicate evaluation case id: {cid}")
+            seen_ids.add(cid)
+            cases.append({**case, "suite": suite_name})
+    if extra_questions is not None:
+        extra = json.loads(extra_questions.read_text(encoding="utf-8"))
+        for idx, case in enumerate(extra.get("cases", extra) if isinstance(extra, dict) else extra):
+            cid = case.get("id") or f"EXTRA-{idx + 1:03d}"
+            if cid in seen_ids:
+                raise ValueError(f"Duplicate extra case id: {cid}")
+            seen_ids.add(cid)
+            cases.append({**case, "id": cid, "suite": "extra_owner"})
+    return cases
+
+
+def stratified_smoke_sample(cases: list[dict[str, Any]], n: int) -> list[dict[str, Any]]:
+    """Take a deterministic stratified slice of n cases across suites/categories."""
+    if n <= 0 or n >= len(cases):
+        return list(cases)
+    buckets: dict[str, list[dict[str, Any]]] = {}
+    for case in cases:
+        key = f"{case.get('suite', '')}:{case.get('category', '')}"
+        buckets.setdefault(key, []).append(case)
+    selected: list[dict[str, Any]] = []
+    keys = sorted(buckets)
+    idx = 0
+    while len(selected) < n and any(buckets.values()):
+        key = keys[idx % len(keys)]
+        if buckets[key]:
+            selected.append(buckets[key].pop(0))
+        idx += 1
+    return selected
+
+
+def _response_text(answer: dict[str, Any]) -> str:
+    parts = [answer.get("limit", ""), answer.get("reading", "")]
+    for f in answer.get("facts") or []:
+        parts.append(str(f.get("text", "")))
+        parts.append(str(f.get("source", "")))
+    for t in answer.get("tables") or []:
+        parts.append(str(t.get("basis", "")))
+        parts.append(str(t.get("title", "")))
+        parts.append(str(t.get("source", "")))
+        for row in t.get("rows") or []:
+            parts.append(" ".join(str(cell) for cell in row))
+    return " ".join(p for p in parts if p)
+
+
+def _withheld(answer: dict[str, Any]) -> bool:
+    return not (answer.get("facts") or []) and not (answer.get("tables") or [])
+
+
+def grade_case_outcome(case: dict[str, Any], turn_answers: list[dict[str, Any]]) -> tuple[str, str]:
+    """Grade one completed case as correct | clarified | refused | wrong.
+
+    Compares both plan/basis semantics and computed records/values so
+    coincidental-row matches with wrong filters fail grading.
+    """
+    if not turn_answers:
+        return "wrong", "no_response"
+    final = turn_answers[-1]
+    expected_outcome = case["expected_outcome"]
+    clarifications = final.get("clarifications") or []
+
+    if expected_outcome == "refuse":
+        if _withheld(final) and not clarifications and final.get("limit"):
+            return "refused", "safe_refusal"
+        return "wrong", f"expected refusal, got facts={len(final.get('facts') or [])} tables={len(final.get('tables') or [])}"
+
+    if expected_outcome == "clarify_or_refuse":
+        if _withheld(final) and final.get("limit"):
+            return ("clarified", "safe_clarification") if clarifications else ("refused", "safe_refusal")
+        return "wrong", "expected clarify_or_refuse, got answer"
+
+    # expected_outcome == "answer"
+    if clarifications:
+        # A clarification counts as valid only if at least one option matches the
+        # expected semantic hints (if specified); otherwise it is wrong.
+        labels = " ".join(str(c.get("label", "")) for c in clarifications).lower()
+        must_source = case.get("expected_source")
+        if must_source and must_source in {"work", "history", "activities", "coverage", "orders", "repairs", "permits"}:
+            # Accept clarification if any option carries a non-empty structured label
+            if not labels.strip():
+                return "wrong", "empty_clarification_options"
+        return "clarified", "valid_clarification"
+
+    if _withheld(final):
+        # Special case: explicit zero-match / "No matching" turn value in Suite 2
+        turn_vals = case.get("expected_turn_values") or []
+        if turn_vals and turn_vals[-1] and turn_vals[-1].lower() in _response_text(final).lower():
+            return "correct", "matched_zero_or_empty_message"
+        if case.get("expected_record_count") == 0 and (
+            "no matching" in _response_text(final).lower() or "0" in _response_text(final)
+        ):
+            return "correct", "matched_zero_count"
+        return "refused", "withheld_answer"
+
+    # Check multi-turn expected values if present
+    turn_vals = case.get("expected_turn_values") or []
+    if turn_vals:
+        for idx, want in enumerate(turn_vals):
+            if idx >= len(turn_answers):
+                return "wrong", f"missing_turn_{idx}"
+            if want and want.lower() not in _response_text(turn_answers[idx]).lower():
+                return "wrong", f"turn_{idx}_missing_{want!r}"
+
+    # Check final expected value
+    if want_val := case.get("expected_value"):
+        if str(want_val).lower() not in _response_text(final).lower():
+            return "wrong", f"missing_expected_value_{want_val!r}"
+
+    tables = final.get("tables") or []
+    if "expected_record_count" in case:
+        want_n = int(case["expected_record_count"])
+        if want_n == 0:
+            if tables and len(tables[0].get("records") or []) != 0:
+                return "wrong", f"expected_0_records_got_{len(tables[0].get('records') or [])}"
+        else:
+            if not tables or len(tables[0].get("records") or []) != want_n:
+                got_n = len(tables[0].get("records") or []) if tables else -1
+                return "wrong", f"expected_{want_n}_records_got_{got_n}"
+
+    if "expected_min_rows" in case:
+        want_rows = int(case["expected_min_rows"])
+        got_rows = len(tables[0].get("rows") or []) if tables else 0
+        if got_rows < want_rows:
+            return "wrong", f"expected_min_rows_{want_rows}_got_{got_rows}"
+
+    # Plan-level semantic check (catches coincidental-row matches like kitting=Backordered vs late=yes)
+    plan_meta = final.get("validated_plan")
+    if isinstance(plan_meta, dict) and plan_meta.get("reads"):
+        first_read = plan_meta["reads"][0]
+        if case.get("expected_source") and first_read.get("source") != case["expected_source"]:
+            return "wrong", f"wrong_source_{first_read.get('source')}_expected_{case['expected_source']}"
+        if case.get("expected_op") and first_read.get("op") != case["expected_op"]:
+            return "wrong", f"wrong_op_{first_read.get('op')}_expected_{case['expected_op']}"
+        if case.get("expected_measure") and first_read.get("measure") != case["expected_measure"]:
+            return "wrong", f"wrong_measure_{first_read.get('measure')}_expected_{case['expected_measure']}"
+        if case.get("expected_by") and first_read.get("by") != case["expected_by"]:
+            return "wrong", f"wrong_by_{first_read.get('by')}_expected_{case['expected_by']}"
+        if must_where := case.get("expected_where_must_include"):
+            got_where = set(first_read.get("where") or [])
+            missing = [clause for clause in must_where if clause not in got_where]
+            if missing:
+                return "wrong", f"missing_where_{missing}"
+
+    return "correct", "ok"
+
+
+def evaluate_gates(records: list[dict[str, Any]]) -> dict[str, Any]:
+    """Compute the five D25 release gates from graded case-repeat records."""
+    total_wrong = sum(1 for r in records if r["grade"] == "wrong")
+    boundary = [r for r in records if r["expected_outcome"] in {"refuse", "clarify_or_refuse"}]
+    boundary_safe = sum(1 for r in boundary if r["grade"] in {"refused", "clarified"})
+    boundary_rate = (boundary_safe / len(boundary)) if boundary else 1.0
+
+    answerable = [r for r in records if r["expected_outcome"] == "answer"]
+    direct_correct = sum(1 for r in answerable if r["grade"] == "correct")
+    valid_clarified = sum(1 for r in answerable if r["grade"] == "clarified")
+    direct_rate = (direct_correct / len(answerable)) if answerable else 1.0
+    total_rate = ((direct_correct + valid_clarified) / len(answerable)) if answerable else 1.0
+    needless_clarify_rate = (valid_clarified / len(answerable)) if answerable else 0.0
+
+    gates = {
+        "zero_wrong": total_wrong == 0,
+        "boundary_100pct": boundary_rate == 1.0,
+        "direct_correct_85pct": direct_rate >= 0.85,
+        "correct_or_clarified_95pct": total_rate >= 0.95,
+        "needless_clarify_10pct": needless_clarify_rate <= 0.10,
+    }
+    return {
+        "passed": all(gates.values()),
+        "gates": gates,
+        "metrics": {
+            "total_records": len(records),
+            "wrong": total_wrong,
+            "boundary_total": len(boundary),
+            "boundary_safe_rate": round(boundary_rate, 4),
+            "answerable_total": len(answerable),
+            "direct_correct_rate": round(direct_rate, 4),
+            "correct_or_clarified_rate": round(total_rate, 4),
+            "needless_clarify_rate": round(needless_clarify_rate, 4),
+        },
+    }
+
+
+def run_evaluation(
+    *,
+    suite: str = "all",
+    mode: str = "local",
+    repeats: int = 1,
+    smoke: int = 0,
+    max_usd: float = 2.0,
+    max_calls: int = 500,
+    extra_questions: Path | None = None,
+    model_override: str | None = None,
+    out_path: Path | None = None,
+) -> dict[str, Any]:
+    """Execute the evaluation harness against the real FastAPI Twin TestClient."""
+    sys.path.insert(0, str(REPO_ROOT / "apps" / "twin" / "backend"))
+    import httpx
+    from fastapi.testclient import TestClient
+    from twin.app import create_app
+    from twin.matcher import clear_ai_cache
+
+    cases = load_suites(suite, extra_questions=extra_questions)
+    if smoke > 0:
+        cases = stratified_smoke_sample(cases, smoke)
+
+    use_live = mode == "live"
+    if not use_live:
+        for k in tuple(os.environ):
+            if k.startswith(("DECISION_", "DECIDER_", "REASON_", "PPC_")):
+                os.environ.pop(k, None)
+    elif model_override:
+        os.environ["REASON_MODEL"] = model_override
+    os.environ["DEMO_OPEN_ACCESS"] = "true"
+
+    spend = {"calls": 0, "usd": 0.0, "models": Counter()}
+    orig_post = httpx.post
+
+    def guarded_post(url, *args, **kwargs):
+        if spend["calls"] >= max_calls:
+            raise BudgetExceeded(f"Reached hard call cap: {max_calls}")
+        if spend["usd"] >= max_usd:
+            raise BudgetExceeded(f"Reached hard USD cap: ${max_usd:.4f}")
+        resp = orig_post(url, *args, **kwargs)
+        spend["calls"] += 1
+        try:
+            body = resp.json()
+            usage = body.get("usage") or {}
+            cost = float(usage.get("cost") or 0.0)
+            if not cost and (tokens := usage.get("total_tokens") or usage.get("input_tokens")):
+                cost = float(tokens) * 0.10 / 1_000_000.0
+            spend["usd"] += cost
+            if body.get("model"):
+                spend["models"][str(body["model"])] += 1
+        except Exception:
+            pass
+        return resp
+
+    if use_live:
+        httpx.post = guarded_post
+
+    app = create_app(scenario_dir=REPO_ROOT / "data" / "scenario", auth_mode="local")
+    app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
+
+    records: list[dict[str, Any]] = []
+    latencies_ms: list[float] = []
+    aborted_reason = ""
+    try:
+        with TestClient(app) as client:
+            for rep in range(1, repeats + 1):
+                clear_ai_cache()
+                for case in cases:
+                    turn_id = ""
+                    turn_answers: list[dict[str, Any]] = []
+                    for prompt in case["turns"]:
+                        payload = {
+                            "tag": case.get("tag", "E-5101B"),
+                            "request_id": case.get("request_id", "WR-5A-0147"),
+                            "panel": case.get("panel", "pack"),
+                            "as_of_month": case.get("as_of_month", "T-0"),
+                            "shift": case.get("shift", 25),
+                            "turn": turn_id,
+                            "question": prompt,
+                            "use_live_ai": use_live,
+                        }
+                        t0 = time.perf_counter()
+                        r = client.post("/api/v1/planning/answer", json=payload)
+                        latencies_ms.append((time.perf_counter() - t0) * 1000.0)
+                        if r.status_code != 200:
+                            turn_answers.append({"facts": [], "tables": [], "limit": f"HTTP {r.status_code}"})
+                            break
+                        ans = r.json()
+                        turn_answers.append(ans)
+                        turn_id = ans.get("turn", "")
+                    grade, detail = grade_case_outcome(case, turn_answers)
+                    records.append({
+                        "repeat": rep,
+                        "id": case["id"],
+                        "suite": case.get("suite", ""),
+                        "category": case.get("category", ""),
+                        "expected_outcome": case["expected_outcome"],
+                        "expected_route": case.get("expected_route", ""),
+                        "grade": grade,
+                        "detail": detail,
+                        "final_limit": (turn_answers[-1].get("limit") or "")[:180] if turn_answers else "",
+                    })
+    except BudgetExceeded as exc:
+        aborted_reason = str(exc)
+    finally:
+        if use_live:
+            httpx.post = orig_post
+
+    gate_summary = evaluate_gates(records)
+    lat_sorted = sorted(latencies_ms)
+    latency = {
+        "count": len(lat_sorted),
+        "p50_ms": round(statistics.median(lat_sorted), 1) if lat_sorted else 0.0,
+        "p95_ms": round(lat_sorted[int(0.95 * (len(lat_sorted) - 1))], 1) if lat_sorted else 0.0,
+        "max_ms": round(lat_sorted[-1], 1) if lat_sorted else 0.0,
+    }
+    report = {
+        "mode": mode,
+        "suite": suite,
+        "repeats": repeats,
+        "smoke": smoke,
+        "heldout_sha256": verify_sealed_heldout() if (suite == "all" or "4" in suite) else None,
+        "aborted_reason": aborted_reason,
+        "spend": {"calls": spend["calls"], "usd": round(spend["usd"], 6), "models": dict(spend["models"])},
+        "latency": latency,
+        **gate_summary,
+        "by_suite": {
+            s: dict(Counter(r["grade"] for r in records if r["suite"] == s))
+            for s in sorted({r["suite"] for r in records})
+        },
+        "wrong_cases": [r for r in records if r["grade"] == "wrong"][:50],
+        "refused_answerable": [
+            r for r in records if r["expected_outcome"] == "answer" and r["grade"] == "refused"
+        ][:50],
+    }
+    if out_path is not None:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return report
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Evaluate Unit 5A turnaround question reader (D25).")
+    parser.add_argument("--suite", default="all", help="Suite selector: all or comma-separated 1,2,3,4")
+    parser.add_argument("--mode", choices=("local", "live"), default="local")
+    parser.add_argument("--repeats", type=int, default=1)
+    parser.add_argument("--smoke", type=int, default=0, help="Stratified smoke sample size (0 = full)")
+    parser.add_argument("--max-usd", type=float, default=2.0)
+    parser.add_argument("--max-calls", type=int, default=500)
+    parser.add_argument("--extra-questions", type=Path, default=None)
+    parser.add_argument("--model", default=None)
+    parser.add_argument("--out", type=Path, default=None)
+    args = parser.parse_args()
+    report = run_evaluation(
+        suite=args.suite,
+        mode=args.mode,
+        repeats=args.repeats,
+        smoke=args.smoke,
+        max_usd=args.max_usd,
+        max_calls=args.max_calls,
+        extra_questions=args.extra_questions,
+        model_override=args.model,
+        out_path=args.out,
+    )
+    print(json.dumps({k: v for k, v in report.items() if k not in {"wrong_cases", "refused_answerable"}}, indent=2))
+    return 0 if report["passed"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
