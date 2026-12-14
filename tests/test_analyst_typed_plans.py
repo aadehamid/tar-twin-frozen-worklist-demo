@@ -866,6 +866,89 @@ def test_postfix_comparators_unmatched_negation_window_and_ungrounded_inequality
             tag=None,
         )
 
+    # Positional span cuts prevent cross-family hint leakage in either comparator family order
+    with pytest.raises(InvalidRead, match="Ambiguous unhinted comparator"):
+        validate_typed_plan(
+            TypedTablePlan(
+                reads=[
+                    TypedRead(
+                        source="history",
+                        op="count",
+                        where=[Filter(field="planned_cost", op=">", value=5000), Filter(field="planned_cost", op="<=", value=8000)],
+                    )
+                ]
+            ),
+            "How many history records have planned cost over $5k actual at most $8k?",
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+    with pytest.raises(InvalidRead, match="Ambiguous unhinted comparator"):
+        validate_typed_plan(
+            TypedTablePlan(
+                reads=[
+                    TypedRead(
+                        source="history",
+                        op="count",
+                        where=[Filter(field="planned_cost", op="<=", value=8000), Filter(field="planned_cost", op=">", value=5000)],
+                    )
+                ]
+            ),
+            "How many history records have planned cost at most $8k actual over $5k?",
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+
+    # Single-field ranges ("score at least 5 and at most 9", "planned cost over $5k and under $8k") inherit cleanly
+    # and refuse moving one bound to another field
+    validate_typed_plan(
+        TypedTablePlan(
+            reads=[
+                TypedRead(
+                    source="work",
+                    op="count",
+                    where=[Filter(field="score", op=">=", value=5), Filter(field="score", op="<=", value=9)],
+                )
+            ]
+        ),
+        "How many jobs have score at least 5 and at most 9?",
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
+    with pytest.raises(InvalidRead, match="Comparator field mismatch"):
+        validate_typed_plan(
+            TypedTablePlan(
+                reads=[
+                    TypedRead(
+                        source="work",
+                        op="count",
+                        where=[Filter(field="score", op=">=", value=5), Filter(field="hours", op="<=", value=9)],
+                    )
+                ]
+            ),
+            "How many jobs have score at least 5 and at most 9?",
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+    validate_typed_plan(
+        TypedTablePlan(
+            reads=[
+                TypedRead(
+                    source="history",
+                    op="count",
+                    where=[Filter(field="planned_cost", op=">", value=5000), Filter(field="planned_cost", op="<", value=8000)],
+                )
+            ]
+        ),
+        "How many history records have planned cost over $5k and under $8k?",
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
+
     # Single equality field swap and bare-number field swap ("shift 3" -> coverage.day=3) MUST be refused
     with pytest.raises(InvalidRead, match="Grounded quantity 5000"):
         validate_typed_plan(

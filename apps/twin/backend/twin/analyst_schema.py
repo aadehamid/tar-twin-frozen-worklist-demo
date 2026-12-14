@@ -742,8 +742,9 @@ def _validate_grounded_numbers(
         raw = cleaned[prev_end:pos]
         return re.split(r"[,;.?]|\b(?:and|but|or|with|vs|versus|while|whereas)\b", raw, flags=re.I)[-1]
 
+    # Collect all comparator spans across all families first, then resolve hints in strict left-to-right positional order.
     matched_comp_spans: list[tuple[int, int]] = []
-    parsed_comps: list[tuple[int, str, float, str | None, str | None]] = []
+    raw_comps: list[tuple[int, int, str, float, str | None]] = []
     for regex, want_op in (
         (_DIR_LTE, "<="),
         (_DIR_GTE, ">="),
@@ -771,8 +772,6 @@ def _validate_grounded_numbers(
                     raise InvalidRead(
                         f"Negated comparator near '{m.group(0)}' could not be bound unambiguously."
                     )
-            prev_ends = [e for _, e in matched_comp_spans if e <= m.start()]
-            prev_end = max(prev_ends) if prev_ends else 0
             matched_comp_spans.append((m.start(), m.end()))
             if m.group("curr"):
                 val = _parse_float(m.group("cn"), m.group("cmult"))
@@ -782,25 +781,71 @@ def _validate_grounded_numbers(
                 val = _parse_float(m.group("n"), mult)
                 comp_unit = m.group("unit") or ("$" if mult else None)
             question_filter_vals.append(val)
-            compatible_source_fields = {
-                fld for fld in all_num_fields
-                if comp_unit is None or _unit_compatible(comp_unit, fld)
-            }
-            comp_prefix = _clause_prefix(m.start(), prev_end)
-            prefix_hint = _nearest_field_hint(comp_prefix, compatible_source_fields)
-            post_hint = _post_field_hint(cleaned[m.end():], compatible_source_fields)
-            hint_fld = post_hint if (post_hint and not prefix_hint) else (prefix_hint or post_hint)
-            # When no field word appears on either side and multiple source fields share the unit,
-            # default to the unit's base field (e.g. hours -> hours, $ -> cost) or fail closed.
-            if hint_fld is None and len(compatible_source_fields) > 1:
-                base_fld = _UNIT_DEFAULT_FIELD.get((comp_unit or "").lower())
-                if base_fld and base_fld in compatible_source_fields:
-                    hint_fld = base_fld
-                else:
-                    raise InvalidRead(
-                        f"Ambiguous unhinted comparator for {want_op} {val} across fields {sorted(compatible_source_fields)}"
-                    )
-            parsed_comps.append((m.start(), want_op, val, comp_unit, hint_fld))
+            raw_comps.append((m.start(), m.end(), want_op, val, comp_unit))
+
+    # Collect row-limit spans and remaining unit/bare spans up front so prev_end reflects EVERY earlier numeric span.
+    row_limit_spans: list[tuple[int, int]] = []
+    for m in _ROW_LIMIT_PHRASE.finditer(cleaned):
+        if any(s <= m.start() < e for s, e in matched_comp_spans):
+            continue
+        same_clause = _clause_prefix(m.start())
+        if _nearest_field_hint(same_clause, all_num_fields) is not None and m.group(0).lower().startswith("up to"):
+            continue
+        n = int(m.group("n"))
+        if n not in plan_limits:
+            raise InvalidRead(f"Grounded row limit {n} is missing from plan")
+        row_limit_spans.append((m.start(), m.end()))
+
+    chars = list(cleaned)
+    for s, e in matched_comp_spans + row_limit_spans:
+        for i in range(s, min(e, len(chars))):
+            chars[i] = " "
+    masked = "".join(chars)
+    raw_unit_matches = list(_UNIT_QUANTITY.finditer(masked))
+    unit_spans = [(m.start(), m.end()) for m in raw_unit_matches]
+    for s, e in unit_spans:
+        for i in range(s, min(e, len(chars))):
+            chars[i] = " "
+    for rm in _RANK_LIMIT.finditer("".join(chars)):
+        for i in range(rm.start(), rm.end()):
+            chars[i] = " "
+    remaining = "".join(chars)
+    raw_bare_matches = list(_BARE_NUMBER.finditer(remaining))
+    bare_spans = [(m.start(), m.end()) for m in raw_bare_matches]
+    all_span_ends = [e for _, e in matched_comp_spans + row_limit_spans + unit_spans + bare_spans]
+
+    # Resolve comparator field hints in strict left-to-right positional order.
+    raw_comps.sort(key=lambda item: item[0])
+    parsed_comps: list[tuple[int, str, float, str | None, str | None]] = []
+    prev_comp_info: tuple[int, str | None] | None = None
+    for start, end, want_op, val, comp_unit in raw_comps:
+        prev_end = max((e for e in all_span_ends if e <= start), default=0)
+        compatible_source_fields = {
+            fld for fld in all_num_fields
+            if comp_unit is None or _unit_compatible(comp_unit, fld)
+        }
+        comp_prefix = _clause_prefix(start, prev_end)
+        prefix_hint = _nearest_field_hint(comp_prefix, compatible_source_fields)
+        post_hint = _post_field_hint(cleaned[end:], compatible_source_fields)
+        hint_fld = post_hint if (post_hint and not prefix_hint) else (prefix_hint or post_hint)
+        # Single-field range inheritance: "score at least 5 and at most 9" or "planned cost over $5k and under $8k".
+        if hint_fld is None and prev_comp_info is not None:
+            p_end, p_hint = prev_comp_info
+            between = cleaned[p_end:start].strip().lower()
+            if p_hint in compatible_source_fields and between in {"and", "but", ","}:
+                hint_fld = p_hint
+        # When no field word appears on either side and multiple source fields share the unit,
+        # default to the unit's base field (e.g. hours -> hours, $ -> cost) or fail closed.
+        if hint_fld is None and len(compatible_source_fields) > 1:
+            base_fld = _UNIT_DEFAULT_FIELD.get((comp_unit or "").lower())
+            if base_fld and base_fld in compatible_source_fields:
+                hint_fld = base_fld
+            else:
+                raise InvalidRead(
+                    f"Ambiguous unhinted comparator for {want_op} {val} across fields {sorted(compatible_source_fields)}"
+                )
+        parsed_comps.append((start, want_op, val, comp_unit, hint_fld))
+        prev_comp_info = (end, hint_fld)
 
     # Pass A: bind explicitly hinted comparators first; Pass B: bind unhinted comparators to remaining filters.
     consumed_filter_idxs: set[int] = set()
@@ -841,30 +886,9 @@ def _validate_grounded_numbers(
                 f"Inequality filter {fld} {op} {fval} is not grounded by a recognized comparator phrase in the question."
             )
 
-    # 4b. Verify every explicit row-limit phrase ("show/list/up to N jobs") not consumed as a comparator
-    #     actually binds to tr.limit in plan_limits.
-    row_limit_spans: list[tuple[int, int]] = []
-    for m in _ROW_LIMIT_PHRASE.finditer(cleaned):
-        if any(s <= m.start() < e for s, e in matched_comp_spans):
-            continue
-        same_clause = _clause_prefix(m.start())
-        if _nearest_field_hint(same_clause, all_num_fields) is not None and m.group(0).lower().startswith("up to"):
-            continue
-        n = int(m.group("n"))
-        if n not in plan_limits:
-            raise InvalidRead(f"Grounded row limit {n} is missing from plan")
-        row_limit_spans.append((m.start(), m.end()))
-
-    # 5. Consume remaining non-comparator unit quantities AND bare numbers one-to-one with field-hint binding.
-    chars = list(cleaned)
-    for s, e in matched_comp_spans + row_limit_spans:
-        for i in range(s, min(e, len(chars))):
-            chars[i] = " "
-    masked = "".join(chars)
+    # 5. Consume remaining non-comparator unit quantities AND bare numbers one-to-one with positional field-hint binding.
     bare_consumed = set(consumed_filter_idxs)
-    unit_spans: list[tuple[int, int]] = []
-    prev_unit_end = 0
-    for m in _UNIT_QUANTITY.finditer(masked):
+    for m in raw_unit_matches:
         if m.group("currency"):
             val = _parse_float(m.group("cnum"), m.group("cmult"))
             unit = "$"
@@ -876,11 +900,11 @@ def _validate_grounded_numbers(
             val = _parse_float(m.group("num"))
             unit = m.group("unit")
         compat = {fld for fld in all_num_fields if _unit_compatible(unit, fld)}
-        clause_prefix = _clause_prefix(m.start(), prev_unit_end)
+        prev_end = max((e for e in all_span_ends if e <= m.start()), default=0)
+        clause_prefix = _clause_prefix(m.start(), prev_end)
         post_hint = _post_field_hint(cleaned[m.end():], compat)
         prefix_hint = _nearest_field_hint(clause_prefix, compat)
         eq_hint = post_hint if (post_hint and not prefix_hint) else (prefix_hint or post_hint)
-        prev_unit_end = m.end()
         if eq_hint is None and len(compat) > 1:
             base_fld = _UNIT_DEFAULT_FIELD.get(unit.lower())
             if base_fld and base_fld in compat:
@@ -902,24 +926,12 @@ def _validate_grounded_numbers(
             bare_consumed.add(match_idx)
         elif not (abs(val - round(val)) < 1e-6 and int(round(val)) in plan_sizes):
             raise InvalidRead(f"Grounded quantity {val} {unit} was dropped or misbound in plan")
-        unit_spans.append((m.start(), m.end()))
-    for s, e in unit_spans:
-        for i in range(s, min(e, len(chars))):
-            chars[i] = " "
-    # Also mask _RANK_LIMIT spans in-place so character indices stay aligned with `cleaned`.
-    for rm in _RANK_LIMIT.finditer("".join(chars)):
-        for i in range(rm.start(), rm.end()):
-            chars[i] = " "
-    remaining = "".join(chars)
-    prior_span_ends = [e for _, e in matched_comp_spans + row_limit_spans + unit_spans]
-    for m in _BARE_NUMBER.finditer(remaining):
+    for m in raw_bare_matches:
         val = _parse_float(m.group(0))
         question_filter_vals.append(val)
-        earlier_ends = [e for e in prior_span_ends if e <= m.start()]
-        prev_end = max(earlier_ends) if earlier_ends else 0
+        prev_end = max((e for e in all_span_ends if e <= m.start()), default=0)
         clause_prefix = _clause_prefix(m.start(), prev_end)
         bare_hint = _nearest_field_hint(clause_prefix, all_num_fields) or _post_field_hint(cleaned[m.end():], all_num_fields)
-        prior_span_ends.append(m.end())
         match_idx = next(
             (
                 idx
