@@ -1911,3 +1911,53 @@ def test_pr96_disjunction_in_unknown_qualifier_and_selected_shift_privacy(live_e
     prev_calls = [kw for kind, kw in state["calls"] if kind == "chat"]
     assert len(prev_calls) == 1 and "25" not in prev_calls[0]["user_prompt"] and "24" not in prev_calls[0]["user_prompt"]
     assert json.loads(prev_calls[0]["user_prompt"]).get("selected_shift") is True
+
+    # 7. Tool route, unlinked Equipment table read, and Cartesian :Equipment Cypher cannot bypass equipment-kind check.
+    for q_bypass, bad_bypass_env in (
+        (
+            "How many pump risks by kind?",
+            {"action": "execute", "route": "tool", "tool_name": "discovery", "tool_args": {}},
+        ),
+        (
+            "How many pump risks by kind?",
+            {
+                "action": "clarify",
+                "route": "none",
+                "options": [
+                    {"route": "tool", "tool_name": "discovery", "tool_args": {}},
+                    {"route": "tool", "tool_name": "decisions", "tool_args": {}},
+                ],
+            },
+        ),
+        (
+            "How many pump risks by kind?",
+            {
+                "action": "execute",
+                "route": "table",
+                "table_plan": {
+                    "reads": [
+                        {"source": "equipment", "op": "count"},
+                        {"source": "risk", "op": "count", "by": "kind"},
+                    ]
+                },
+            },
+        ),
+        (
+            "How many pump risks by kind?",
+            {
+                "action": "execute",
+                "route": "cypher",
+                "cypher": "MATCH (e:Equipment), (r:Risk) RETURN r.kind AS kind, count(r) AS total LIMIT 10",
+            },
+        ),
+    ):
+        state["envelopes"] = [bad_bypass_env]
+        res_bp = _ask(client, q_bypass, use_live_ai=True)
+        assert res_bp["explanation"] not in {"live", "clarified"}, (q_bypass, bad_bypass_env, res_bp)
+
+    # 8. Relative-shift handover brief ("What changes next shift?") never invokes _compose with resolved shift integers.
+    state["calls"].clear()
+    state["envelopes"] = []
+    handover_ans = _ask(client, "What changes next shift?", use_live_ai=True, shift=25, panel="shift")
+    assert handover_ans["facts"]
+    assert not [kw for kind, kw in state["calls"] if kind == "chat"], state["calls"]

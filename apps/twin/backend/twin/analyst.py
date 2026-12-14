@@ -65,6 +65,7 @@ from twin.analyst_schema import (
     _SPELLED_NUMBERS,
     _TEXT_NEG_DIRECT,
     _is_categorical_grounded,
+    _is_negated_in_cypher,
     _parse_float,
     _unit_compatible,
     canonical_plan,
@@ -1528,6 +1529,7 @@ def _check_unknown_qualifiers(
     question: str,
     *,
     route: str,
+    evidence: Evidence | None = None,
     plan: Plan | None = None,
     cypher: str | None = None,
     tool_call: ValidatedToolCall | None = None,
@@ -1568,41 +1570,117 @@ def _check_unknown_qualifiers(
     if not named_nouns:
         return
 
+    equip_kind_by_tag: dict[str, str] = {}
+    if evidence is not None:
+        for row in evidence.equipment:
+            t_key = str(row.get("tag") or "").upper()
+            k_val = str(row.get("kind") or "").strip().lower()
+            if t_key and k_val:
+                equip_kind_by_tag[t_key] = k_val
+
+    def _read_bound_kinds(r: Read) -> set[str]:
+        return {
+            p.strip().lower()
+            for c in r.where
+            if condition(c)[0] == "kind" and condition(c)[1] in {"=", "in"}
+            for p in condition(c)[2].split(",")
+        }
+
+    def _linked_equip_covers(idx: int, reads: list[Read]) -> bool:
+        if idx <= 0 or reads[idx].link != "tag":
+            return False
+        prev = reads[idx - 1]
+        if prev.source != "equipment":
+            return False
+        if any(condition(c)[0] == "tag" for c in prev.where):
+            return True
+        prev_kinds = _read_bound_kinds(prev)
+        return all(k is not None and k in prev_kinds for k in named_nouns)
+
     if route == "table" and plan is not None:
-        has_equip_join = any(r.source == "equipment" for r in plan.reads)
-        if not has_equip_join:
-            for r in plan.reads:
-                if r.source == "signals":
-                    if not any(condition(c)[0] == "tag" for c in r.where):
-                        raise InvalidRead("Equipment-kind qualifier cannot be dropped from signals read.")
-                elif r.source == "risk":
-                    if any(condition(c)[0] == "tag" for c in r.where):
-                        continue
-                    bound_kinds = {
-                        p.strip().lower()
-                        for c in r.where
-                        if condition(c)[0] == "kind" and condition(c)[1] in {"=", "in"}
-                        for p in condition(c)[2].split(",")
-                    }
-                    if any(k is None or k not in bound_kinds for k in named_nouns):
-                        raise InvalidRead("Equipment-kind qualifier must be bound by a matching kind or tag filter on risk.")
+        for idx, r in enumerate(plan.reads):
+            if r.source == "signals":
+                if any(condition(c)[0] == "tag" for c in r.where) or _linked_equip_covers(idx, plan.reads):
+                    continue
+                raise InvalidRead("Equipment-kind qualifier cannot be dropped from signals read.")
+            if r.source == "risk":
+                if any(condition(c)[0] == "tag" for c in r.where) or _linked_equip_covers(idx, plan.reads):
+                    continue
+                bound_kinds = _read_bound_kinds(r)
+                if any(k is None or k not in bound_kinds for k in named_nouns):
+                    raise InvalidRead("Equipment-kind qualifier must be bound by a matching kind or tag filter on risk.")
     elif route == "cypher" and cypher is not None:
-        has_equip_label = bool(re.search(r":Equipment\b", cypher))
-        if not has_equip_label:
-            has_tag_lit = bool(re.search(r"['\"][A-Z]{1,2}-5\d{3}[A-Z]?['\"]", cypher))
-            if re.search(r":Signal\b", cypher) and not has_tag_lit:
+        has_tag_lit = bool(re.search(r"['\"][A-Z]{1,2}-5\d{3}[A-Z]?['\"]", cypher))
+        norm_cyp = " ".join(cypher.split())
+        in_lists_by_field: dict[str, set[str]] = {}
+        for fld, vals in extract_cypher_in_lists(norm_cyp):
+            in_lists_by_field.setdefault(fld, set()).update(v.lower() for v in vals)
+
+        def _label_bound_kinds(label: str) -> set[str]:
+            found: set[str] = set()
+            aliases = set(re.findall(rf"\(\s*(\w+)\s*:\s*{label}\b", norm_cyp))
+            for inline in re.findall(rf":\s*{label}\b[^{{)]*\{{[^}}]*\bkind\s*:\s*['\"]([a-z_]+)['\"]", norm_cyp, re.I):
+                found.add(inline.lower())
+            for al in aliases:
+                for m_eq in re.finditer(rf"\b{re.escape(al)}\.kind\s*=\s*['\"]([a-z_]+)['\"]", norm_cyp, re.I):
+                    if not _is_negated_in_cypher(norm_cyp, m_eq.start()):
+                        found.add(m_eq.group(1).lower())
+                for m_in in re.finditer(rf"\b{re.escape(al)}\.kind\s+(?:(NOT)\s+)?IN\s*\[([^\]]*)\]", norm_cyp, re.I):
+                    if m_in.group(1) is None and not _is_negated_in_cypher(norm_cyp, m_in.start()):
+                        for iv in re.findall(r"'([^']*)'|\"([^\"]*)\"", m_in.group(2)):
+                            found.add((iv[0] or iv[1]).strip().lower())
+            return found
+
+        def _equip_joined_and_bound(target_label: str) -> bool:
+            eq_kinds = _label_bound_kinds("Equipment")
+            if any(k is None or k not in eq_kinds for k in named_nouns):
+                return False
+            eq_aliases = set(re.findall(r"\(\s*(\w+)\s*:\s*Equipment\b", norm_cyp))
+            tgt_aliases = set(re.findall(rf"\(\s*(\w+)\s*:\s*{target_label}\b", norm_cyp))
+            # Require an actual relationship edge or tag equality join (never a bare Cartesian comma).
+            if re.search(rf":\s*Equipment\b[^,;]*-\[[^\]]*\]-[^,;]*:\s*{target_label}\b", norm_cyp) or re.search(
+                rf":\s*{target_label}\b[^,;]*-\[[^\]]*\]-[^,;]*:\s*Equipment\b", norm_cyp
+            ):
+                return True
+            for ea in eq_aliases:
+                for ta in tgt_aliases:
+                    if re.search(
+                        rf"\b(?:{re.escape(ea)}\.tag\s*=\s*{re.escape(ta)}\.tag|{re.escape(ta)}\.tag\s*=\s*{re.escape(ea)}\.tag)\b",
+                        norm_cyp,
+                    ):
+                        return True
+            return False
+
+        if re.search(r":\s*Signal\b", norm_cyp) and not has_tag_lit:
+            if not _equip_joined_and_bound("Signal"):
                 raise InvalidRead("Equipment-kind qualifier cannot be dropped from Signal Cypher query.")
-            if re.search(r":Risk\b", cypher) and not has_tag_lit:
-                cyp_low = cypher.lower()
-                bound_kinds = set(
-                    re.findall(r"\.kind\s*=\s*['\"]([a-z_]+)['\"]|\bkind\s*:\s*['\"]([a-z_]+)['\"]", cyp_low)
-                )
-                flat_kinds = {a or b for a, b in bound_kinds}
-                for fld, vals in extract_cypher_in_lists(cypher):
-                    if fld == "kind":
-                        flat_kinds.update(v.lower() for v in vals)
-                if any(k is None or k not in flat_kinds for k in named_nouns):
-                    raise InvalidRead("Equipment-kind qualifier must be bound by a matching kind or tag filter on Risk Cypher query.")
+        if re.search(r":\s*Risk\b", norm_cyp) and not has_tag_lit:
+            risk_kinds = _label_bound_kinds("Risk")
+            if any(k is None or k not in risk_kinds for k in named_nouns) and not _equip_joined_and_bound("Risk"):
+                raise InvalidRead("Equipment-kind qualifier must be bound by a matching kind or tag filter on Risk Cypher query.")
+    elif route == "tool" and tool_call is not None:
+        arg_tag = getattr(tool_call.args, "tag", None)
+        arg_act = getattr(tool_call.args, "activity", None)
+        bound_ok = False
+        if arg_tag:
+            t_kind = equip_kind_by_tag.get(str(arg_tag).upper())
+            if t_kind and all(k == t_kind for k in named_nouns):
+                bound_ok = True
+        elif arg_act and evidence is not None and evidence.schedule.get("schedule_available"):
+            task = next(
+                (a for a in evidence.schedule.get("activities", []) if a.get("activity_id") == arg_act),
+                None,
+            )
+            if task:
+                act_kinds = {
+                    equip_kind_by_tag.get(str(t).upper())
+                    for t in task.get("equipment_tags", [])
+                    if equip_kind_by_tag.get(str(t).upper())
+                }
+                if act_kinds and all(k in act_kinds for k in named_nouns):
+                    bound_ok = True
+        if not bound_ok:
+            raise InvalidRead("Equipment-kind qualifier requires a matching equipment tag or filtered query.")
 
 
 def _compile_clarification_option(
@@ -1625,7 +1703,7 @@ def _compile_clarification_option(
             allow_or_clarify=True,
             selected_shift=selected_shift,
         )
-        _check_unknown_qualifiers(q_text, route="table", plan=plan)
+        _check_unknown_qualifiers(q_text, route="table", evidence=e, plan=plan)
         label = render_plan_sentence(plan)
         return _ClarificationChoice(
             route="table",
@@ -1639,7 +1717,7 @@ def _compile_clarification_option(
             raise HardGuardError(refusal)
         validated = validate_turnaround_cypher(opt.cypher)
         _verify_cypher_grounding(q_text, validated, allow_or_clarify=True, selected_tag=tag)
-        _check_unknown_qualifiers(q_text, route="cypher", cypher=validated)
+        _check_unknown_qualifiers(q_text, route="cypher", evidence=e, cypher=validated)
         label = render_cypher_reading(validated)
         return _ClarificationChoice(
             route="cypher",
@@ -1658,7 +1736,7 @@ def _compile_clarification_option(
             allow_or_clarify=True,
             selected_shift=selected_shift,
         )
-        _check_unknown_qualifiers(q_text, route="tool", tool_call=call)
+        _check_unknown_qualifiers(q_text, route="tool", evidence=e, tool_call=call)
         label = render_tool_reading(call)
         return _ClarificationChoice(
             route="tool",
@@ -1840,7 +1918,7 @@ def _live_read(
                     and not model_plan.reads[0].by
                     and not model_plan.reads[0]._explicit_rank
                 )
-                _check_unknown_qualifiers(q_model, route="table", plan=model_plan)
+                _check_unknown_qualifiers(q_model, route="table", evidence=e, plan=model_plan)
                 if (
                     _expected_avg_measure is not None
                     and len(model_plan.reads) == 1
@@ -1903,7 +1981,7 @@ def _live_read(
                     raise HardGuardError(refusal)
                 pre_validated = validate_turnaround_cypher(envelope.cypher)
                 _verify_cypher_grounding(q_model, pre_validated, allow_or_clarify=False, selected_tag=tag)
-                _check_unknown_qualifiers(q_model, route="cypher", cypher=pre_validated)
+                _check_unknown_qualifiers(q_model, route="cypher", evidence=e, cypher=pre_validated)
                 out = Result()
                 try:
                     validated, rows, reading = run_cypher(e, envelope.cypher, question=q_model)
@@ -1941,7 +2019,7 @@ def _live_read(
                         last=last,
                         selected_shift=shift,
                     )
-                    _check_unknown_qualifiers(q_model, route="tool", tool_call=call)
+                    _check_unknown_qualifiers(q_model, route="tool", evidence=e, tool_call=call)
                     reading = execute_typed_tool(e, out, call, last=last)
                     if not out.brief.limit:
                         out.warn("Planning evidence only.")
@@ -2407,7 +2485,14 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
                 if q.question.startswith("Check staging for "):
                     out.warn("The selected pack has no visible staging requirement for that order. "
                              "Its supplier promise cannot establish the step need date.")
-            elif live and decision != "fallback" and len(out.brief.facts) >= 2 and simple.chat_ready(cfg):
+            elif (
+                live
+                and decision != "fallback"
+                and len(out.brief.facts) >= 2
+                and simple.chat_ready(cfg)
+                and not RELATIVE_SHIFT_RE.search(model_question)
+                and not simple.handover_question(model_question)
+            ):
                 live_access = access()
                 if live_access == "available":
                     explanation = simple._compose(model_question, choice, out.brief, cfg)
