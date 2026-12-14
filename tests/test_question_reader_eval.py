@@ -482,19 +482,31 @@ def test_plan_grading_whole_word_cypher_labels_filters_and_tool_routes() -> None
     )
     assert not ok_cyp_route and reason_cr == "wrong_route_table_expected_cypher"
 
-    # Negation parity: NOT-inverted Cypher predicates must fail
+    # Negation parity: NOT-inverted Cypher predicates (including parenthesized and map literals) must fail
     for bad_cyp, must_clause in (
         ("MATCH (w:Work) WHERE NOT w.mandatory = true RETURN count(w) LIMIT 10", "mandatory=yes"),
+        ("MATCH (w:Work) WHERE NOT (w.mandatory = true) RETURN count(w) LIMIT 10", "mandatory=yes"),
+        ("MATCH (w:Work) WHERE NOT (w:Work {mandatory: true}) RETURN count(w) LIMIT 10", "mandatory=yes"),
         ("MATCH (w:Work) WHERE NOT w.mandatory = false RETURN count(w) LIMIT 10", "mandatory=no"),
         ("MATCH (w:Work)-[:HAS_REPAIR]->(r:Repair) WHERE NOT r.closed = false RETURN count(w) LIMIT 10", "open_repair=yes"),
+        ("MATCH (w:Work)-[:HAS_REPAIR]->(r:Repair) WHERE NOT (r.closed = false) RETURN count(w) LIMIT 10", "open_repair=yes"),
         ("MATCH (w:Work) WHERE NOT w.area != '510-C' RETURN count(w) LIMIT 10", "area!=510-C"),
         ("MATCH (w:Work) WHERE NOT w.hours > 1000 RETURN count(w) LIMIT 10", "hours>1000"),
+        ("MATCH (w:Work) WHERE w.status IN ['other'] RETURN count(w), 'critical', 'normal' LIMIT 10", "status in critical,normal"),
+        ("MATCH (w:Work) WHERE NOT (w.status IN ['critical', 'normal']) RETURN count(w) LIMIT 10", "status in critical,normal"),
     ):
         ok_neg, _ = ev._plan_matches_case(
             {"route": "cypher", "cypher": bad_cyp},
             {"expected_route": "table", "expected_source": "work", "expected_op": "count", "expected_where_must_include": [must_clause]},
         )
         assert not ok_neg, (bad_cyp, must_clause)
+
+    # Positive IN list with expected members inside the matched brackets passes
+    ok_in, _ = ev._plan_matches_case(
+        {"route": "cypher", "cypher": "MATCH (w:Work) WHERE w.status IN ['critical', 'normal'] RETURN count(w) LIMIT 10"},
+        {"expected_route": "table", "expected_source": "work", "expected_op": "count", "expected_where_must_include": ["status in critical,normal"]},
+    )
+    assert ok_in
 
     # Mixed connections + work table reads cannot pass a Cypher Equipment-label case
     ok_mix, _ = ev._plan_matches_case(

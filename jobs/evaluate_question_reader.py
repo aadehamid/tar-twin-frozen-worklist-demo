@@ -248,15 +248,39 @@ def _plan_matches_case(plan_meta: Any, case: dict[str, Any], *, require_expectat
             return False, "missing_cypher_query"
         if case.get("expected_where_must_include"):
             cypher_low = cypher_text.lower()
-            # Helper matching `(NOT )* var.field <rest>` with exact negation parity (even=positive, odd=negated).
+            def _preceding_not_count(text: str, pos: int) -> int:
+                """Count NOT operators negating the predicate at `pos` (across parens and map literals)."""
+                prefix = text[:pos]
+                m_dir = re.search(r"((?:\bnot\b|\()\s*)+$", prefix)
+                n_not = len(re.findall(r"\bnot\b", m_dir.group(0))) if m_dir else 0
+                tail = prefix[: m_dir.start()] if m_dir else prefix
+                depth = 0
+                i = len(tail) - 1
+                while i >= 0:
+                    ch = tail[i]
+                    if ch == ")":
+                        depth += 1
+                    elif ch == "(":
+                        if depth > 0:
+                            depth -= 1
+                        else:
+                            m_enc = re.search(r"((?:\bnot\b|\()\s*)+$", tail[:i])
+                            if m_enc:
+                                n_not += len(re.findall(r"\bnot\b", m_enc.group(0)))
+                                i = m_enc.start()
+                                continue
+                    i -= 1
+                return n_not
+
             def _has_pred_with_parity(
                 fld_pat: str, rest_pat: str, *, want_odd: bool, map_pat: str | None = None
             ) -> bool:
-                if not want_odd and map_pat and re.search(rf"\{{[^}}]*\b{fld_pat}\s*:\s*{map_pat}", cypher_low):
-                    return True
-                for pm in re.finditer(rf"(?P<nots>(?:\bnot\s+)*)\b[a-z_][a-z0-9_]*\.{fld_pat}\b\s*{rest_pat}", cypher_low):
-                    n_not = len(re.findall(r"\bnot\b", pm.group("nots") or ""))
-                    if (n_not % 2 == 1) == want_odd:
+                if map_pat:
+                    for mm in re.finditer(rf"\{{[^}}]*\b{fld_pat}\s*:\s*{map_pat}", cypher_low):
+                        if (_preceding_not_count(cypher_low, mm.start()) % 2 == 1) == want_odd:
+                            return True
+                for pm in re.finditer(rf"\b[a-z_][a-z0-9_]*\.{fld_pat}\b\s*{rest_pat}", cypher_low):
+                    if (_preceding_not_count(cypher_low, pm.start()) % 2 == 1) == want_odd:
                         return True
                 return False
 
@@ -308,9 +332,16 @@ def _plan_matches_case(plan_meta: Any, case: dict[str, Any], *, require_expectat
                     ok_c = _has_pred_with_parity(fld_esc, rf"{op_esc}\s*{rhs_esc}(?![0-9.])", want_odd=False)
                 else:
                     parts = [p.strip() for p in rhs_raw.split(",") if p.strip()]
-                    ok_c = _has_pred_with_parity(fld_esc, r"in\s*\[", want_odd=False) and all(
-                        bool(re.search(rf"'{re.escape(p)}'|\b{re.escape(p)}\b", cypher_low)) for p in parts
-                    )
+                    ok_c = False
+                    for pm in re.finditer(
+                        rf"\b[a-z_][a-z0-9_]*\.{fld_esc}\b\s*in\s*\[(?P<items>[^\]]*)\]",
+                        cypher_low,
+                    ):
+                        if _preceding_not_count(cypher_low, pm.start()) % 2 == 0:
+                            items_str = pm.group("items")
+                            if all(re.search(rf"'{re.escape(p)}'|\b{re.escape(p)}\b", items_str) for p in parts):
+                                ok_c = True
+                                break
                 if not ok_c:
                     return False, f"missing_cypher_where_{clause}"
         exp_op = case.get("expected_op")
