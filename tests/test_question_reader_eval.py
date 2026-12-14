@@ -38,6 +38,8 @@ def test_all_four_suites_load_pin_digest_in_doc_and_have_oracles() -> None:
             has_tool = bool(c.get("expected_route") == "tool" and c.get("expected_source"))
             has_cypher = bool(c.get("expected_cypher_labels"))
             assert has_table or has_tool or has_cypher, f"{c['id']} lacks deep plan oracle"
+            if c.get("expected_op") in {"sum", "avg", "min", "max"}:
+                assert c.get("expected_measure"), f"{c['id']} lacks expected_measure"
 
 
 def test_sealed_heldout_detects_tampering_and_doc_mismatch(tmp_path: Path) -> None:
@@ -260,12 +262,79 @@ def test_history_tool_reports_executed_tool_plan_not_context_override() -> None:
             assert vp["reads"][0]["source"] == "lessons"
 
 
-def test_live_mode_with_zero_calls_or_fallback_is_not_release_eligible() -> None:
-    # Unconfigured live mode makes 0 provider calls and must never report release_eligible=True.
+def test_mixed_read_plan_cannot_satisfy_single_read_oracle() -> None:
+    case = {
+        "id": "ADV-MIX",
+        "expected_outcome": "answer",
+        "expected_source": "work",
+        "expected_op": "count",
+        "expected_where_must_include": ["mandatory=yes"],
+        "expected_value": "87",
+    }
+    mixed_wrong = {
+        "facts": [{"text": "87"}],
+        "tables": [{"records": ["WR-5A-0001"], "rows": [["87"]]}],
+        "limit": "Issued.",
+        "validated_plan": {
+            "route": "table",
+            "reads": [
+                {"source": "work", "op": "list", "measure": "", "by": "", "where": ["mandatory=yes"], "link": ""},
+                {"source": "permits", "op": "count", "measure": "", "by": "", "where": [], "link": "activity"},
+            ],
+        },
+    }
+    grade, detail = ev.grade_case_outcome(case, [mixed_wrong], require_plan=True)
+    assert grade == "wrong" and "no_single_read_matched" in detail
+
+
+def test_live_mode_with_zero_calls_or_fallback_is_not_release_eligible(monkeypatch) -> None:
+    # 1. Unconfigured live mode makes 0 provider calls -> ineligible
     report = ev.run_evaluation(suite="3", mode="live", repeats=3)
     assert report["spend"]["calls"] == 0
     assert report["release_eligible"] is False
     assert report["passed"] is False
+
+    # 2. Stubbed provider returning decider fallback / local planning -> ineligible even with calls > 0
+    import httpx
+
+    class _FakeResp:
+        status_code = 200
+        def json(self):
+            return {"choices": [{"message": {"content": "not-json"}}], "usage": {"cost": 0.0001}, "model": "stub"}
+
+    monkeypatch.setenv("DECISION_API_KEY", "stub-key")
+    monkeypatch.setenv("DECISION_MODEL", "stub-decider")
+    monkeypatch.setenv("DECISION_ENDPOINT", "https://stub.invalid/decide")
+    monkeypatch.setenv("DECIDER_API_KEY", "stub-key")
+    monkeypatch.setenv("DECIDER_CHAT_URL", "https://stub.invalid/chat")
+    monkeypatch.setenv("REASON_MODEL", "stub-reason")
+    monkeypatch.setattr(httpx, "post", lambda *a, **kw: _FakeResp())
+    fallback_rep = ev.run_evaluation(suite="1", mode="live", repeats=3, smoke=2)
+    assert fallback_rep["release_eligible"] is False
+    assert fallback_rep["passed"] is False
+    assert (
+        fallback_rep["decisions"].get("fallback", 0) > 0
+        or fallback_rep["explanations"].get("fallback", 0) > 0
+        or fallback_rep["non_live_planned_turns"] > 0
+    )
+
+
+def test_offline_guard_blocks_relative_url_on_external_httpx_client() -> None:
+    import httpx
+
+    orig = httpx.Client.request
+    with pytest.raises(AssertionError, match="Unexpected external HTTP client call"):
+        def _guard(self, method, url, *args, **kwargs):
+            resolved = self._merge_url(url)
+            if resolved.host == "testserver":
+                return orig(self, method, url, *args, **kwargs)
+            raise AssertionError(f"Unexpected external HTTP client call in local offline mode: {method} {resolved}")
+        try:
+            httpx.Client.request = _guard  # type: ignore[method-assign]
+            with httpx.Client(base_url="http://example.invalid") as c:
+                c.get("/api/v1/work-requests")
+        finally:
+            httpx.Client.request = orig  # type: ignore[method-assign]
 
 
 def test_local_baseline_runs_offline_restores_env_and_is_not_release_passed() -> None:

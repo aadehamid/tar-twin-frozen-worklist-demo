@@ -255,24 +255,32 @@ def _plan_matches_case(plan_meta: Any, case: dict[str, Any], *, require_expectat
             return False, f"wrong_route_{got_route}_expected_{case['expected_route']}"
         return True, "ok"
 
-    # Check all reads in the plan (not only reads[0]): every expected constraint must be satisfied
-    # by a matching read in the plan, and no single-read mismatch can slip through.
-    sources = {r.get("source") for r in reads}
-    ops = {r.get("op") for r in reads}
-    measures = {r.get("measure") for r in reads}
-    bys = {r.get("by") for r in reads}
-    all_where = {clause for r in reads for clause in (r.get("where") or [])}
+    # Require ONE single read in reads to satisfy source, op, measure, and by together
+    # (preventing mixed-read false positives across a two-read plan).
+    def _read_matches_core(r: dict[str, Any]) -> bool:
+        if case.get("expected_source") and r.get("source") != case["expected_source"]:
+            return False
+        if case.get("expected_op") and r.get("op") != case["expected_op"]:
+            return False
+        if case.get("expected_measure") and r.get("measure") != case["expected_measure"]:
+            return False
+        if case.get("expected_by") and r.get("by") != case["expected_by"]:
+            return False
+        return True
 
-    if case.get("expected_source") and case["expected_source"] not in sources:
-        return False, f"wrong_source_{sorted(sources)}_expected_{case['expected_source']}"
-    if case.get("expected_op") and case["expected_op"] not in ops:
-        return False, f"wrong_op_{sorted(ops)}_expected_{case['expected_op']}"
-    if case.get("expected_measure") and case["expected_measure"] not in measures:
-        return False, f"wrong_measure_{sorted(measures)}_expected_{case['expected_measure']}"
-    if case.get("expected_by") and case["expected_by"] not in bys:
-        return False, f"wrong_by_{sorted(bys)}_expected_{case['expected_by']}"
+    matching_reads = [r for r in reads if _read_matches_core(r)]
+    if not matching_reads:
+        return False, (
+            f"no_single_read_matched_source={case.get('expected_source')}_"
+            f"op={case.get('expected_op')}_measure={case.get('expected_measure')}_by={case.get('expected_by')}"
+        )
+
     if must_where := case.get("expected_where_must_include"):
-        missing = [clause for clause in must_where if clause not in all_where]
+        # Allow where clauses from the matched read or any read linked to it via link.
+        allowed_where = {clause for r in matching_reads for clause in (r.get("where") or [])}
+        if any(r.get("link") for r in reads):
+            allowed_where |= {clause for r in reads for clause in (r.get("where") or [])}
+        missing = [clause for clause in must_where if clause not in allowed_where]
         if missing:
             return False, f"missing_where_{missing}"
     return True, "ok"
@@ -449,7 +457,7 @@ def _isolated_eval_env(
     try:
         if not use_live:
             for k in tuple(os.environ):
-                if k.startswith(("DECISION_", "DECIDER_", "REASON_", "PPC_")):
+                if k.startswith(("DECISION_", "DECIDER_", "REASON_", "PPC_", "TWIN_")) or k in {"IMPACTWEB_URL", "NEO4J_URI"}:
                     os.environ.pop(k, None)
         elif model_override:
             os.environ["REASON_MODEL"] = model_override
@@ -544,11 +552,11 @@ def run_evaluation(
             raise AssertionError(f"Unexpected network call in local offline mode: {url}")
 
         def offline_guard_client_request(self, method, url, *args, **kwargs):
-            # Allow Starlette/FastAPI TestClient local ASGI requests (testserver), block all external URLs.
-            url_str = str(url)
-            if url_str.startswith(("http://testserver", "https://testserver", "/")):
+            # Resolve against client base_url and permit ONLY Starlette/FastAPI TestClient ASGI host.
+            resolved = self._merge_url(url)
+            if resolved.host == "testserver":
                 return orig_client_request(self, method, url, *args, **kwargs)
-            raise AssertionError(f"Unexpected external HTTP client call in local offline mode: {method} {url_str}")
+            raise AssertionError(f"Unexpected external HTTP client call in local offline mode: {method} {resolved}")
 
         httpx.post = guarded_post if use_live else offline_guard_post
         if not use_live:
@@ -560,6 +568,8 @@ def run_evaluation(
         records: list[dict[str, Any]] = []
         latencies_ms: list[float] = []
         explanations = Counter()
+        decisions = Counter()
+        non_live_planned_turns = 0
         aborted_reason = ""
         try:
             with TestClient(app) as client:
@@ -571,6 +581,7 @@ def run_evaluation(
                         turn_id = ""
                         turn_answers: list[dict[str, Any]] = []
                         turn_exps: list[str] = []
+                        turn_decs: list[str] = []
                         for prompt in case["turns"]:
                             if spend["aborted"]:
                                 raise BudgetExceeded(spend["aborted"])
@@ -592,12 +603,18 @@ def run_evaluation(
                             if r.status_code != 200:
                                 turn_answers.append({"facts": [], "tables": [], "limit": f"HTTP {r.status_code}"})
                                 turn_exps.append("http_error")
+                                turn_decs.append("http_error")
                                 break
                             ans = r.json()
                             turn_answers.append(ans)
                             exp = str(ans.get("explanation") or "")
+                            dec = str(ans.get("decision") or "")
                             turn_exps.append(exp)
+                            turn_decs.append(dec)
                             explanations[exp] += 1
+                            decisions[dec] += 1
+                            if ans.get("validated_plan") and exp != "live":
+                                non_live_planned_turns += 1
                             turn_id = ans.get("turn", "")
                         grade, detail = grade_case_outcome(case, turn_answers, require_plan=check_plan)
                         records.append({
@@ -609,6 +626,7 @@ def run_evaluation(
                             "expected_route": case.get("expected_route", ""),
                             "grade": grade,
                             "detail": detail,
+                            "decisions": turn_decs,
                             "explanations": turn_exps,
                             "final_limit": (turn_answers[-1].get("limit") or "")[:180] if turn_answers else "",
                         })
@@ -619,8 +637,8 @@ def run_evaluation(
             httpx.Client.request = orig_client_request  # type: ignore[method-assign]
 
     gate_summary = evaluate_gates(records)
-    fallback_turns = int(explanations.get("fallback", 0))
-    cached_turns = int(explanations.get("cached", 0))
+    fallback_turns = int(explanations.get("fallback", 0)) + int(decisions.get("fallback", 0))
+    cached_turns = int(explanations.get("cached", 0)) + int(decisions.get("cached", 0))
     release_eligible = (
         mode == "live"
         and check_plan
@@ -631,6 +649,7 @@ def run_evaluation(
         and spend["calls"] > 0
         and fallback_turns == 0
         and cached_turns == 0
+        and non_live_planned_turns == 0
     )
     lat_sorted = sorted(latencies_ms)
     latency = {
@@ -648,7 +667,9 @@ def run_evaluation(
         "passed": bool(gate_summary["gates_passed"] and release_eligible),
         "heldout_sha256": verify_sealed_heldout() if "4" in selected_keys else None,
         "aborted_reason": aborted_reason,
+        "decisions": dict(decisions),
         "explanations": dict(explanations),
+        "non_live_planned_turns": non_live_planned_turns,
         "spend": {"calls": spend["calls"], "usd": round(spend["usd"], 6), "models": dict(spend["models"])},
         "latency": latency,
         **gate_summary,

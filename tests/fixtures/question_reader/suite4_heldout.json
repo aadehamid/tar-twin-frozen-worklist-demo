@@ -20,7 +20,8 @@
       "expected_where_must_include": [
         "mandatory=yes",
         "risk=High"
-      ]
+      ],
+      "expected_measure": "cost"
     },
     {
       "id": "HO-002",
@@ -58,7 +59,8 @@
       "expected_source": "work",
       "expected_op": "list",
       "expected_where_must_include": [
-        "proposed=yes"
+        "proposed=yes",
+        "match=needs_review"
       ]
     },
     {
@@ -92,8 +94,10 @@
       "expected_op": "sum",
       "expected_by": "trade",
       "expected_where_must_include": [
-        "critical=yes"
-      ]
+        "critical=yes",
+        "rotation=night"
+      ],
+      "expected_measure": "hours"
     },
     {
       "id": "HO-006",
@@ -113,7 +117,8 @@
       "expected_by": "trade",
       "expected_where_must_include": [
         "mandatory=yes"
-      ]
+      ],
+      "expected_measure": "hours"
     },
     {
       "id": "HO-007",
@@ -208,7 +213,8 @@
       "expected_by": "area",
       "expected_where_must_include": [
         "kind=scaffold"
-      ]
+      ],
+      "expected_measure": "cost"
     },
     {
       "id": "HO-012",
@@ -315,7 +321,8 @@
       ],
       "expected_source": "history",
       "expected_op": "sum",
-      "expected_by": "kind"
+      "expected_by": "kind",
+      "expected_measure": "variance_cost"
     },
     {
       "id": "HO-018",
@@ -466,7 +473,8 @@
       "expected_by": "area",
       "expected_where_must_include": [
         "risk!=High"
-      ]
+      ],
+      "expected_measure": "cost"
     },
     {
       "id": "HO-026",
@@ -804,7 +812,8 @@
       "expected_by": "group",
       "expected_where_must_include": [
         "match=accepted"
-      ]
+      ],
+      "expected_measure": "cost"
     },
     {
       "id": "HO-045",
@@ -849,7 +858,8 @@
       "expected_op": "sum",
       "expected_where_must_include": [
         "headroom<0"
-      ]
+      ],
+      "expected_measure": "gap"
     },
     {
       "id": "HO-048",
@@ -903,7 +913,8 @@
       "expected_by": "area",
       "expected_where_must_include": [
         "kind=isolation"
-      ]
+      ],
+      "expected_measure": "cost"
     },
     {
       "id": "HO-051",
@@ -1089,7 +1100,8 @@
       ],
       "expected_source": "coverage",
       "expected_op": "sum",
-      "expected_by": "rotation"
+      "expected_by": "rotation",
+      "expected_measure": "people"
     },
     {
       "id": "HO-061",
@@ -2099,7 +2111,8 @@
         "$124,125"
       ],
       "expected_source": "history",
-      "expected_op": "avg"
+      "expected_op": "avg",
+      "expected_measure": "actual_cost"
     },
     {
       "id": "HO-123",
@@ -2119,7 +2132,8 @@
       ],
       "expected_source": "work",
       "expected_op": "sum",
-      "expected_by": "area"
+      "expected_by": "area",
+      "expected_measure": "cost"
     },
     {
       "id": "HO-124",
