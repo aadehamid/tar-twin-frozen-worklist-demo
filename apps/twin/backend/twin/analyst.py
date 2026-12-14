@@ -1585,11 +1585,12 @@ def _check_unknown_qualifiers(
     )
     asks_discovery_risk = bool(
         re.search(
-            r"(?<!high-)(?<!high )(?<!medium-)(?<!medium )(?<!low-)(?<!low )(?<!at-)(?<!at )\brisks?\b(?!\s+(?:tier|level|rating|jobs?|work|requests?|orders?))",
+            r"(?<!high-)(?<!high )(?<!medium-high-)(?<!medium-high )(?<!medium-)(?<!medium )(?<!low-)(?<!low )(?<!at-)(?<!at )"
+            r"\brisks?\b(?!\s+(?:tier|level|rating|category|jobs?|work|requests?|orders?))",
             question,
             re.I,
         )
-    ) and not re.search(r"\b(?:jobs?|work\s+requests?|tickets?|orders?|permits?)\b", question, re.I)
+    )
 
     def _read_bound_kinds(r: Read) -> set[str]:
         return {
@@ -1633,6 +1634,17 @@ def _check_unknown_qualifiers(
             raise InvalidRead("Signal question cannot be answered without reading signals.")
         if asks_discovery_risk and not any(r.source == "risk" for r in plan.reads):
             raise InvalidRead("Risk question cannot be answered without reading risk.")
+        if asks_signals or asks_discovery_risk:
+            allowed_target = ({"signals"} if asks_signals else set()) | ({"risk"} if asks_discovery_risk else set())
+            for idx, r in enumerate(plan.reads):
+                if r.source == "equipment":
+                    is_linked_helper = (
+                        idx + 1 < len(plan.reads)
+                        and plan.reads[idx + 1].link == "tag"
+                        and plan.reads[idx + 1].source in allowed_target
+                    )
+                    if not is_linked_helper:
+                        raise InvalidRead("Unlinked equipment read cannot answer a signals or discovery-risk question.")
         for idx, r in enumerate(plan.reads):
             if r.source == "signals":
                 if _read_tag_matches(r) or _linked_equip_covers(idx, plan.reads):
@@ -1712,6 +1724,8 @@ def _check_unknown_qualifiers(
             return False
 
         eq_aliases = sorted(set(re.findall(r"\(\s*(\w+)\s*:\s*Equipment\b", mandatory_cyp)))
+        ret_m = re.search(r"\bRETURN\b(.*)", norm_cyp, re.I)
+        ret_clause = ret_m.group(1) if ret_m else ""
         for target_label, err_msg in (
             ("Signal", "Equipment-kind qualifier cannot be dropped from Signal Cypher query."),
             ("Risk", "Equipment-kind qualifier must be bound by a matching kind or tag filter on Risk Cypher query."),
@@ -1730,7 +1744,21 @@ def _check_unknown_qualifiers(
                 if any(_alias_satisfies(ea, "Equipment") and _aliases_joined(ea, ta) for ea in eq_aliases):
                     continue
                 raise InvalidRead(err_msg)
+            if (target_label == "Signal" and asks_signals) or (target_label == "Risk" and asks_discovery_risk):
+                # Reject unjoined Cartesian :Equipment alongside :Signal/:Risk, and require RETURN to project/aggregate the target alias.
+                for ea in eq_aliases:
+                    if not any(_aliases_joined(ea, ta) for ta in tgt_aliases):
+                        raise InvalidRead(err_msg)
+                if not any(re.search(rf"\b{re.escape(ta)}\b", ret_clause) for ta in tgt_aliases):
+                    raise InvalidRead(f"RETURN clause must project or aggregate {target_label} rather than Equipment.")
+                if any(
+                    re.search(rf"\bcount\s*\(\s*(?:DISTINCT\s+)?{re.escape(ea)}(?:\.\w+)?\s*\)", ret_clause, re.I)
+                    for ea in eq_aliases
+                ):
+                    raise InvalidRead(f"Count query must aggregate {target_label}, not Equipment.")
     elif route == "tool" and tool_call is not None:
+        if asks_signals or asks_discovery_risk:
+            raise InvalidRead("Signal or discovery-risk questions about equipment kinds must query signals or risk directly.")
         arg_tag = getattr(tool_call.args, "tag", None)
         arg_act = getattr(tool_call.args, "activity", None)
         bound_ok = False

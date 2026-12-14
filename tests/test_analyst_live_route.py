@@ -2050,10 +2050,48 @@ def test_pr96_disjunction_in_unknown_qualifier_and_selected_shift_privacy(live_e
                 "cypher": "MATCH (e:Equipment {kind: 'pump'}) RETURN count(e) AS total LIMIT 10",
             },
         ),
+        (
+            "How many pump risks?",
+            {
+                "action": "execute",
+                "route": "cypher",
+                "cypher": "MATCH (e:Equipment), (r:Risk {kind: 'pump'}) RETURN count(e) AS total LIMIT 10",
+            },
+        ),
+        (
+            "How many pump risks?",
+            {
+                "action": "execute",
+                "route": "table",
+                "table_plan": {
+                    "reads": [
+                        {"source": "risk", "op": "count", "where": [{"field": "kind", "op": "=", "value": "pump"}]},
+                        {"source": "equipment", "op": "count", "where": [{"field": "kind", "op": "=", "value": "pump"}]},
+                    ]
+                },
+            },
+        ),
+        (
+            "How many pump risks are on purchase orders?",
+            {
+                "action": "execute",
+                "route": "table",
+                "table_plan": {
+                    "reads": [
+                        {"source": "equipment", "op": "count", "where": [{"field": "kind", "op": "=", "value": "pump"}]}
+                    ]
+                },
+            },
+        ),
     ):
         state["envelopes"] = [bad_bypass_env]
         res_bp = _ask(client, q_bypass, use_live_ai=True)
         assert res_bp["explanation"] not in {"live", "clarified"}, (q_bypass, bad_bypass_env, res_bp)
+
+    # Tool route (e.g. asset brief on a pump tag) cannot answer a signals question for that pump.
+    state["envelopes"] = [{"action": "execute", "route": "tool", "tool_name": "asset", "tool_args": {"tag": "P-5101A"}}]
+    sig_tool = _ask(client, "How many signals are on this pump?", use_live_ai=True, tag="P-5101A")
+    assert sig_tool["explanation"] not in {"live", "clarified"}, sig_tool
 
     # 8. Relative-shift handover brief ("What changes next shift?") never invokes _compose with resolved shift integers.
     state["calls"].clear()
