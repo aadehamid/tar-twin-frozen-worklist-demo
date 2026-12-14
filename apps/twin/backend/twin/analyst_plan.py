@@ -363,6 +363,10 @@ _NUMBERED_SET = re.compile(
     rf"\b(?P<article>the|those|these) (?P<number>\d+)"
     rf"(?: (?P<noun>{_RECORD_NOUN['work']}|{_RECORD_NOUN['activities']}|areas?|zones?)\b"
     r"|(?= (?:are|is|have|has|costs?|needs?|requires?)\b))")
+# Job and task counts are sizes (ALL_RECORDS). Areas or a bare number refer to a displayed list.
+_ALL_SHOWN = re.compile(
+    r"\ball (?P<number>[1-9]\d{0,2})"
+    r"(?= (?P<noun>areas?|zones?)\b| (?:are|is|have|has|do|does|did|costs?|needs?|requires?)\b)")
 
 
 def _numbered_members(text, last):
@@ -2054,6 +2058,26 @@ def _shown_register(part, last):
     return prior.op == "list" and not prior.by and prior.source == source
 
 
+def _size_basis(q, request, ref, determiner, last, tag, source):
+    """Return the filters for the subject phrase that a stated size counts.
+
+    In "which of all 200 jobs are optional", 200 counts the jobs before
+    the predicate narrows them. A location or year still bounds the subject.
+    """
+    words = f"list {determiner} {ref['subject']}"
+    if year := re.search(r"\b(?:in|during|for|from) (20\d\d)\b", request):
+        words += f" in {year[1]}"
+    try:
+        if place := separate_selection(request)[0].location:
+            words += " " + place.lower()
+        subject = propose_local(q.model_copy(update={"question": words}), last, tag)
+    except InvalidRead:
+        return None
+    if not subject or len(subject.reads) != 1 or subject.reads[0].source != source:
+        return None
+    return tuple(subject.reads[0].where)
+
+
 def _sized_read(q, text, ref, last, tag):
     """Bind a list size to its clause. The query checks it after ranking and filtering."""
     if ALL_RECORDS.search(text, ref.end()):
@@ -2067,16 +2091,22 @@ def _sized_read(q, text, ref, last, tag):
     for read in plan.reads:
         read._expected_size = int(ref["size"])
         read._all_rows = read.op == "list" and not read.by
-        if read.source == "work" and read.op == "count" and (counted := _COUNT_SUBJECT.match(request)):
-            # In "how many of all 200 jobs are optional", the size
-            # describes the input list, before its optional subset.
-            read._size_filters = tuple(_filters(_count_scope(request, counted), "work", tag, q))
+        # A predicate narrows the subject after the size is checked. When
+        # the subject alone cannot be read, check the narrowed selection.
+        read._size_filters = _size_basis(q, request, ref, determiner, last, tag, read.source)
     return plan
 
 
 def propose_local(q, last: Context, tag: str | None):
     text = excursion_presence(_job_subject(question_boundaries(normalized(q.question))))
     text = scaffold_job_cost(text)
+    if shown := _ALL_SHOWN.search(text):
+        # "All 3" names the displayed rows when no job or task noun follows.
+        if last.plan and last.shown == int(shown["number"]):
+            text = text[:shown.start()] + "those" + text[shown.end():]
+            q = q.model_copy(update={"question": text})
+        elif not shown["noun"]:
+            raise AmbiguousSelection
     if last.plan and last.plan.subject.source == "labor" and re.fullmatch(
             rf"and (?:{_CRAFT.pattern}) (?:hours?|hrs?)[.!?]*", text):
         text = "what about " + text[4:]

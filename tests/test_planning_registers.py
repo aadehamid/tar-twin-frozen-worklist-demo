@@ -129,6 +129,68 @@ def test_an_average_of_group_counts_is_not_a_single_count(online, prompt):
     assert "counts" in answer["limit"] and not calls
 
 
+@pytest.mark.parametrize("prompt", [
+    "What is the average number of hours per job?", "What is the average float of tasks by area?",
+    "What is the average cost per job?", "What is the average hours per task?",
+])
+def test_an_average_of_a_field_is_not_an_average_of_counts(question, prompt):
+    answer = question(prompt)
+    assert "average those counts" not in answer["limit"]
+    assert answer["tables"], answer["limit"]
+
+
+@pytest.mark.parametrize("prompt", [
+    "What is the average number of people per task?", "What is the average people per task?",
+    "How many people does each task have on average?", "What is the average number of people per activity?",
+])
+def test_an_average_of_people_is_not_refused_as_an_average_of_counts(question, prompt):
+    # The reader has no wording for this average yet. The limit must say
+    # that, not describe the people on a task as a count of records.
+    answer = question(prompt)
+    withheld(answer)
+    assert "counts" not in answer["limit"] and "could not verify" in answer["limit"]
+
+
+@pytest.mark.parametrize("sized,plain", [
+    ("Which of all 200 jobs are optional?", "Which jobs are optional?"),
+    ("Of all 200 jobs, how many are optional?", "Of all jobs, how many are optional?"),
+    ("How many of all 200 jobs are optional?", "How many jobs are optional?"),
+    ("How many of all 26 tasks are critical?", "How many tasks are critical?"),
+    ("Which of all 26 tasks are critical?", "Which tasks are critical?"),
+    ("Which of all 46 jobs in 510-C are optional?", "Which jobs in 510-C are optional?"),
+    ("How many of all 46 jobs in 510-C exceed 1000 hours?", "How many jobs in 510-C exceed 1000 hours?"),
+])
+def test_a_stated_size_counts_the_subject_before_its_predicate(question, sized, plain):
+    expected = question(plain)
+    assert expected["tables"], expected["limit"]
+    result = question(sized)
+    assert [t["records"] for t in result["tables"]] == [t["records"] for t in expected["tables"]], result["limit"]
+    for got, want in zip(result["tables"], expected["tables"]):
+        # A stated whole list may display every matching row.
+        assert got["rows"][:len(want["rows"])] == want["rows"]
+        assert len(got["rows"]) in (len(want["rows"]), len(got["records"]))
+    # The size of the predicate's subset is not the size of the subject.
+    narrowed = len(expected["tables"][0]["records"])
+    wrong = question(sized.replace(next(w for w in sized.split() if w.isdigit()), str(narrowed), 1))
+    withheld(wrong)
+    assert "does not match" in wrong["limit"]
+
+
+@pytest.mark.parametrize("intro,shown,stated", [
+    ("Show the top 3 areas by cost", "Which of those 3 areas has the most optional jobs?",
+     "Which of all 3 areas has the most optional jobs?"),
+    ("Show the top 3 jobs by cost", "What do those 3 cost?", "What do all 3 cost?"),
+])
+def test_all_with_the_displayed_number_refers_to_the_displayed_rows(question, intro, shown, stated):
+    listed = question(intro)
+    expected = question(shown, listed)
+    assert expected["tables"], expected["limit"]
+    result = question(stated, listed)
+    assert result["tables"] == expected["tables"], result["limit"]
+    other = question(stated.replace("all 3", "all 4"), listed)
+    withheld(other)
+
+
 @pytest.mark.parametrize("words", ["all hours", "all the hours", "total hours", "the total hours"])
 @pytest.mark.parametrize("scope", ["across all areas", "in all zones", "across every area", "across all areas on shift 26"])
 def test_an_area_change_preserves_the_named_trade(question, words, scope):
