@@ -367,6 +367,10 @@ _NUMBERED_SET = re.compile(
 _ALL_SHOWN = re.compile(
     r"\ball (?P<number>[1-9]\d{0,2})"
     r"(?= (?P<noun>areas?|zones?)\b| (?:are|is|have|has|do|does|did|costs?|needs?|requires?)\b)")
+# The subject phrase of a stated size ends at its predicate or the clause.
+_SUBJECT_END = re.compile(
+    r"\s+(?:are|is|were|was|have|has|had|need|needs|require|requires|exceed|exceeds|cost|costs|do|does|did|"
+    r"use|uses|that|which|with|without|by|sorted|ranked|and|then)\b|[,;:?!.]|\s+how many\b")
 
 
 def _numbered_members(text, last):
@@ -2059,22 +2063,22 @@ def _shown_register(part, last):
 
 
 def _size_basis(q, request, ref, determiner, last, tag, source):
-    """Return the filters for the subject phrase that a stated size counts.
+    """Return the filters of the subject phrase that a stated size counts.
 
     In "which of all 200 jobs are optional", 200 counts the jobs before
-    the predicate narrows them. A location or year still bounds the subject.
+    the predicate narrows them. Modifiers attached to the noun ("in 510-C",
+    "on shift 24", "in 2025") still bound the subject. A leading phrase such
+    as "In 510-C, " does too. Anything after the predicate verb does not.
     """
-    words = f"list {determiner} {ref['subject']}"
-    if year := re.search(r"\b(?:in|during|for|from) (20\d\d)\b", request):
-        words += f" in {year[1]}"
-    try:
-        if place := separate_selection(request)[0].location:
-            words += " " + place.lower()
-        subject = propose_local(q.model_copy(update={"question": words}), last, tag)
-    except InvalidRead:
-        return None
+    start = ref.start() + len(determiner) + 1
+    tail = request[start:]
+    end = _SUBJECT_END.search(tail)
+    words = f"list {determiner} " + (tail[:end.start()] if end else tail).strip()
+    if lead := re.match(r"(?:in|on|for|during) [^,]+, ", request):
+        words += " " + lead[0].strip(", ")
+    subject = propose_local(q.model_copy(update={"question": words}), last, tag)
     if not subject or len(subject.reads) != 1 or subject.reads[0].source != source:
-        return None
+        raise InvalidRead
     return tuple(subject.reads[0].where)
 
 
@@ -2091,8 +2095,8 @@ def _sized_read(q, text, ref, last, tag):
     for read in plan.reads:
         read._expected_size = int(ref["size"])
         read._all_rows = read.op == "list" and not read.by
-        # A predicate narrows the subject after the size is checked. When
-        # the subject alone cannot be read, check the narrowed selection.
+        # A predicate narrows the subject after the size is checked. A
+        # subject that cannot be read on its own cannot be checked.
         read._size_filters = _size_basis(q, request, ref, determiner, last, tag, read.source)
     return plan
 
@@ -2103,7 +2107,8 @@ def propose_local(q, last: Context, tag: str | None):
     if shown := _ALL_SHOWN.search(text):
         # "All 3" names the displayed rows when no job or task noun follows.
         if last.plan and last.shown == int(shown["number"]):
-            text = text[:shown.start()] + "those" + text[shown.end():]
+            # Keep the number so the reference gets the same checks as "those 3".
+            text = text[:shown.start()] + "those" + text[shown.start() + 3:]
             q = q.model_copy(update={"question": text})
         elif not shown["noun"]:
             raise AmbiguousSelection

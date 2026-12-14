@@ -151,16 +151,22 @@ def test_an_average_of_people_is_not_refused_as_an_average_of_counts(question, p
     assert "counts" not in answer["limit"] and "could not verify" in answer["limit"]
 
 
-@pytest.mark.parametrize("sized,plain", [
-    ("Which of all 200 jobs are optional?", "Which jobs are optional?"),
-    ("Of all 200 jobs, how many are optional?", "Of all jobs, how many are optional?"),
-    ("How many of all 200 jobs are optional?", "How many jobs are optional?"),
-    ("How many of all 26 tasks are critical?", "How many tasks are critical?"),
-    ("Which of all 26 tasks are critical?", "Which tasks are critical?"),
-    ("Which of all 46 jobs in 510-C are optional?", "Which jobs in 510-C are optional?"),
-    ("How many of all 46 jobs in 510-C exceed 1000 hours?", "How many jobs in 510-C exceed 1000 hours?"),
+# Without a stated wrong size, the test uses the size of the predicate's
+# subset. That number describes the answer, not the subject.
+@pytest.mark.parametrize("sized,plain,wrong_size", [
+    ("Which of all 200 jobs are optional?", "Which jobs are optional?", None),
+    ("Of all 200 jobs, how many are optional?", "Of all jobs, how many are optional?", None),
+    ("How many of all 200 jobs are optional?", "How many jobs are optional?", None),
+    ("How many of all 26 tasks are critical?", "How many tasks are critical?", None),
+    ("Which of all 26 tasks are critical?", "Which tasks are critical?", None),
+    ("Which of all 46 jobs in 510-C are optional?", "Which jobs in 510-C are optional?", None),
+    ("How many of all 46 jobs in 510-C exceed 1000 hours?", "How many jobs in 510-C exceed 1000 hours?", None),
+    ("Which of all 200 jobs are in 510-C?", "Which jobs are in 510-C?", None),
+    ("In 510-C, which of all 46 jobs are optional?", "Which jobs in 510-C are optional?", None),
+    ("List all 9 tasks on shift 24", "List all tasks on shift 24", 26),
+    ("List all 2 tasks for welders", "List all tasks for welders", 26),
 ])
-def test_a_stated_size_counts_the_subject_before_its_predicate(question, sized, plain):
+def test_a_stated_size_counts_the_subject_before_its_predicate(question, sized, plain, wrong_size):
     expected = question(plain)
     assert expected["tables"], expected["limit"]
     result = question(sized)
@@ -169,9 +175,9 @@ def test_a_stated_size_counts_the_subject_before_its_predicate(question, sized, 
         # A stated whole list may display every matching row.
         assert got["rows"][:len(want["rows"])] == want["rows"]
         assert len(got["rows"]) in (len(want["rows"]), len(got["records"]))
-    # The size of the predicate's subset is not the size of the subject.
-    narrowed = len(expected["tables"][0]["records"])
-    wrong = question(sized.replace(next(w for w in sized.split() if w.isdigit()), str(narrowed), 1))
+    stated = next(w for w in sized.split() if w.isdigit())
+    wrong_size = wrong_size or len(expected["tables"][0]["records"])
+    wrong = question(sized.replace(stated, str(wrong_size), 1))
     withheld(wrong)
     assert "does not match" in wrong["limit"]
 
@@ -189,6 +195,29 @@ def test_all_with_the_displayed_number_refers_to_the_displayed_rows(question, in
     assert result["tables"] == expected["tables"], result["limit"]
     other = question(stated.replace("all 3", "all 4"), listed)
     withheld(other)
+
+
+def test_all_3_areas_after_3_jobs_is_checked_like_those_3_areas(question):
+    listed = question("Show the top 3 jobs by cost")
+    for words in ("those", "all"):
+        answer = question(f"Which of {words} 3 areas has the most optional jobs?", listed)
+        withheld(answer)
+
+
+@pytest.mark.parametrize("prompt", [
+    "How many jobs cost more than the average?",
+    "What is the average cost per job, and how many jobs are optional?",
+    "What is the average cost per job and how many jobs are there?",
+])
+def test_a_count_beside_an_average_is_not_an_average_of_counts(question, prompt):
+    assert "average those counts" not in question(prompt)["limit"]
+
+
+def test_a_bound_on_the_subject_counts_toward_its_stated_size(question):
+    shift = question("What are the total hours of all 26 tasks on shift 24?")
+    withheld(shift)
+    sized = question("What was the actual cost of all 20 jobs in 2025?")
+    assert sized["tables"][0]["rows"][0][-1] == "$2,346,700"
 
 
 @pytest.mark.parametrize("words", ["all hours", "all the hours", "total hours", "the total hours"])

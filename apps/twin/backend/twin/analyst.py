@@ -323,13 +323,15 @@ def _averages_counts(text):
     if not re.search(r"\b(?:average|mean|avg)\b", text):
         return False
     records = r"(?:jobs?|(?:work )?requests?|tickets?|notifications?|submissions?|activit(?:y|ies)|tasks?)"
+    record = r"(?:job|(?:work )?request|ticket|notification|submission|activity|task)"
     qualifiers = (r"(?:(?:the|those|these|all|high[- ]risk|high|low|risk|mandatory|optional|active|open|"
                   r"critical|noncritical|non-critical|scheduled|planned|issued|work) )*")
-    return bool(re.search(rf"\b(?:number|count) of {qualifiers}{records}\b", text)
-                or re.search(rf"\b{records} counts?\b", text)
-                or re.search(rf"\bhow many {qualifiers}{records}\b", text)
-                or re.search(rf"\b(?:average|mean|avg) {qualifiers}{records} (?:per|by|in each|for each|across|each)\b",
-                             text))
+    # The count must be the thing averaged, in the same clause.
+    average = r"\b(?:average|mean|avg) "
+    return bool(re.search(rf"{average}(?:number|count) of {qualifiers}{records}\b", text)
+                or re.search(rf"{average}{qualifiers}{record} counts?\b", text)
+                or re.search(rf"\bhow many {qualifiers}{records}\b[^,;.?]*\bon average\b", text)
+                or re.search(rf"{average}{qualifiers}{records} (?:per|by|in each|for each|across|each)\b", text))
 
 
 def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
