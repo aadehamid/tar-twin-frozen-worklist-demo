@@ -1950,6 +1950,38 @@ def test_pr96_disjunction_in_unknown_qualifier_and_selected_shift_privacy(live_e
                 "cypher": "MATCH (e:Equipment), (r:Risk) RETURN r.kind AS kind, count(r) AS total LIMIT 10",
             },
         ),
+        (
+            "How many pump risks?",
+            {
+                "action": "execute",
+                "route": "cypher",
+                "cypher": "MATCH (e:Equipment), (r:Risk) WHERE e.tag = 'P-5101A' RETURN count(r) AS total LIMIT 10",
+            },
+        ),
+        (
+            "How many pump risks?",
+            {
+                "action": "execute",
+                "route": "cypher",
+                "cypher": "MATCH (r:Risk) WHERE r.tag = 'C-5101' RETURN count(r) AS total LIMIT 10",
+            },
+        ),
+        (
+            "How many pump risks?",
+            {
+                "action": "execute",
+                "route": "cypher",
+                "cypher": "MATCH (e:Equipment {kind: 'pump'}), (r:Risk)-[:ON_EQUIPMENT]->(e2:Equipment) RETURN count(r) AS total LIMIT 10",
+            },
+        ),
+        (
+            "How many pump risks?",
+            {
+                "action": "execute",
+                "route": "cypher",
+                "cypher": "MATCH (e:Equipment), (r:Risk) WHERE e.kind = 'pump' AND NOT e.tag = r.tag RETURN count(r) AS total LIMIT 10",
+            },
+        ),
     ):
         state["envelopes"] = [bad_bypass_env]
         res_bp = _ask(client, q_bypass, use_live_ai=True)
