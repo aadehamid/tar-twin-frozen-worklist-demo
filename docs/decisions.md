@@ -27,8 +27,8 @@ Short records of the choices behind the design. Each one says what we chose, why
 - **Why.** The audience sees real Cypher run against the real graph when they click a job, with no round trip. It shows the connection rather than a picture of it.
 - **Known limits.** In the browser, Relate can't open a saved database file or URL, and there are no multi-statement transactions, so we seed it from a Cypher script. Neo4j stays the master.
 - **Revisit if.** The phase 0 spike shows seeding or query speed is not good enough at about 5,000 nodes. The fallback is the same panel calling the twin API.
-- **Status.** The phase 0 spike passed on 2026-11-27 ([spike](spikes/relate-wasm.md)). At 5,040 nodes, headless Chromium seeded the store in about 1.4 seconds and ran the chain and the walk in a median of 26 ms, so the fallback isn't needed. Relate's read-only mode can't hold seeded data, so the worker answers only named queries instead.
-- **2026-12-13 note.** D4 governs the in-browser Relate WASM graph panel, which runs both named queries (`relateQueries.ts`) and validated read-only ad-hoc Cypher (`explorer.validate_readonly_cypher`, `/api/v1/explore/adhoc-cypher`). The backend text-to-Cypher route for turnaround questions over all 21 `FIELDS` tables is governed by D25.
+- **Status.** The phase 0 spike passed on 2026-11-27 ([spike](spikes/relate-wasm.md)). At 5,040 nodes, headless Chromium seeded the store in about 1.4 seconds and ran the chain and the walk in a median of 26 ms, so the fallback isn't needed. Relate's read-only mode can't hold seeded data, so the worker runs named queries (`relateQueries.ts`) and server-validated read-only ad-hoc Cypher (`doAdhocReadonly` via `adhoc_readonly` in `relateWorker.ts`).
+- **2026-12-13 note.** D4 governs the in-browser Relate WASM graph panel, which runs both named queries (`relateQueries.ts`) and validated read-only ad-hoc Cypher (`explorer.validate_readonly_cypher`, `/api/v1/explore/adhoc-cypher`, `doAdhocReadonly`). The backend text-to-Cypher route for turnaround questions over all 21 `FIELDS` tables is governed by D25.
 
 ## D5. DEXPI through pyDEXPI
 
