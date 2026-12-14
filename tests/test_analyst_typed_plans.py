@@ -624,6 +624,63 @@ def test_postfix_comparators_unmatched_negation_window_and_ungrounded_inequality
         last=Context(),
         tag=None,
     )
+    validate_typed_plan(
+        TypedTablePlan(reads=[TypedRead(source="work", op="list", limit=8, where=[Filter(field="hours", op=">", value=1000)])]),
+        "Show up to 8 jobs over 1000 hours",
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
+
+    # Default limit=8 MUST NEVER absorb a dropped shift or unit quantity filter
+    with pytest.raises(InvalidRead, match="Bare number 8"):
+        validate_typed_plan(
+            TypedTablePlan(reads=[TypedRead(source="activities", op="list", limit=8)]),
+            "List activities on shift 8",
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+    with pytest.raises(InvalidRead, match="Grounded quantity 8"):
+        validate_typed_plan(
+            TypedTablePlan(reads=[TypedRead(source="activities", op="list", limit=8)]),
+            "List activities that take 8 hours",
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+
+    # Post-comparator field hints ("under 24 hours of float", "over $5k of actual cost") bind in both directions
+    validate_typed_plan(
+        TypedTablePlan(reads=[TypedRead(source="activities", op="count", where=[Filter(field="float_hours", op="<", value=24)])]),
+        "How many activities have under 24 hours of float?",
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
+    with pytest.raises(InvalidRead, match="Comparator field mismatch"):
+        validate_typed_plan(
+            TypedTablePlan(reads=[TypedRead(source="activities", op="count", where=[Filter(field="hours", op="<", value=24)])]),
+            "How many activities have under 24 hours of float?",
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+    validate_typed_plan(
+        TypedTablePlan(reads=[TypedRead(source="history", op="count", where=[Filter(field="actual_cost", op=">", value=5000)])]),
+        "How many history records have over $5k of actual cost?",
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
+    with pytest.raises(InvalidRead, match="Comparator field mismatch"):
+        validate_typed_plan(
+            TypedTablePlan(reads=[TypedRead(source="history", op="count", where=[Filter(field="planned_cost", op=">", value=5000)])]),
+            "How many history records have over $5k of actual cost?",
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
 
     # Ungrounded inequality filter (question has no recognized comparator phrase) fails closed
     with pytest.raises(InvalidRead, match="not grounded by a recognized comparator"):

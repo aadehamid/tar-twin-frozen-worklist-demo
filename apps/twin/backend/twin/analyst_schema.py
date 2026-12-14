@@ -297,6 +297,13 @@ _FIELD_HINTS: dict[str, tuple[str, ...]] = {
     "design_barg": ("design", "pressure", "barg"),
     "operating_barg": ("operating", "pressure", "barg"),
 }
+_ROW_LIMIT_PHRASE = re.compile(
+    r"\b(?:up\s+to|show|list|return|give(?:\s+me)?|first|last)\s+(?P<n>\d+)\s+"
+    r"(?:(?:[a-z0-9_-]+\s+){0,2}?)"
+    r"(?:jobs?|(?:work\s+)?requests?|tasks?|activit(?:y|ies)|orders?|permits?|"
+    r"repairs?|areas?|trades?|records?|items?|rows?|results?|entries|lines?)\b",
+    re.I,
+)
 _UNIT_DEFAULT_FIELD: dict[str, str] = {
     "h": "hours",
     "hr": "hours",
@@ -309,8 +316,6 @@ _UNIT_DEFAULT_FIELD: dict[str, str] = {
     "dollars": "cost",
     "shift": "shift",
     "shifts": "shift",
-    "day": "days",
-    "days": "days",
     "week": "weeks",
     "weeks": "weeks",
 }
@@ -599,11 +604,24 @@ def _validate_grounded_numbers(
     """Verify every number, unit, stated size, and comparator direction in the question is bound."""
     normalized_q = question.replace("\u2019", "'").replace("\u2018", "'").replace("\u02bc", "'")
     cleaned = _ID_TOKEN.sub(" ", normalized_q)
+    # Collect explicit row-limit numbers named in the question so default limit=8 can never absorb a dropped filter.
+    question_row_limits: set[int] = set()
+    for m in _RANK_LIMIT.finditer(cleaned):
+        tok = m.group("n").lower()
+        n = _SPELLED_NUMBERS.get(tok) if tok in _SPELLED_NUMBERS else int(tok)
+        if n is not None:
+            question_row_limits.add(n)
+    for m in _ROW_LIMIT_PHRASE.finditer(cleaned):
+        question_row_limits.add(int(m.group("n")))
+
     plan_filter_nums: list[tuple[str, str, float]] = []
     plan_limits: set[int] = set()
     plan_sizes: set[int] = set()
     for tr in typed_plan.reads:
-        if tr.selection_mode in {"top", "bottom"} or tr.rank_by or tr.op == "list":
+        if tr.selection_mode in {"top", "bottom"} or tr.rank_by:
+            if tr.limit in question_row_limits:
+                plan_limits.add(tr.limit)
+        elif tr.op == "list" and tr.limit in question_row_limits:
             plan_limits.add(tr.limit)
         if tr.expected_subject_size is not None:
             plan_sizes.add(tr.expected_subject_size)
@@ -650,7 +668,7 @@ def _validate_grounded_numbers(
         if matched_any and not matched_unit:
             raise InvalidRead(f"Unit mismatch for {val} {unit}: bound to incompatible field")
         if not matched_any:
-            if not (abs(val - round(val)) < 1e-6 and (int(round(val)) in plan_sizes or int(round(val)) in plan_limits)):
+            if not (abs(val - round(val)) < 1e-6 and int(round(val)) in plan_sizes):
                 raise InvalidRead(f"Grounded quantity {val} {unit} was dropped from plan")
 
     # 4. Exact comparator operator mapping (negated & postfix phrases first; two-pass field-aware binding;
@@ -678,6 +696,35 @@ def _validate_grounded_numbers(
             return None
         if len(best_flds) > 1:
             raise InvalidRead(f"Ambiguous field hint tie across fields {sorted(best_flds)}")
+        return next(iter(best_flds))
+
+    def _post_field_hint(suffix_text: str, candidate_fields: set[str]) -> str | None:
+        # Inspect up to 4 words immediately after the comparator match within the SAME noun phrase
+        # (stop at clause/conjunction boundaries like "with", "and", "where", ",", "?").
+        clause = re.split(r"[,;.?]|\b(?:with|and|or|but|where|that|which|having|who|whose|when|while)\b", suffix_text, maxsplit=1, flags=re.I)[0]
+        words = re.findall(r"[A-Za-z0-9_$']+", clause)[:4]
+        window = " ".join(words).lower()
+        if not window:
+            return None
+        best_key: tuple[int, int] = (10**9, 0)
+        best_flds: set[str] = set()
+        for fld in sorted(candidate_fields):
+            hints = _FIELD_HINTS.get(fld, (fld.replace("_", " "),))
+            for h in hints:
+                pat = re.escape(h) if h == "$" else rf"\b{re.escape(h)}\b"
+                hm = re.search(pat, window)
+                if hm:
+                    # Prefer earliest start, then longest hint
+                    key = (hm.start(), -len(h))
+                    if key < best_key:
+                        best_key = key
+                        best_flds = {fld}
+                    elif key == best_key:
+                        best_flds.add(fld)
+        if not best_flds:
+            return None
+        if len(best_flds) > 1:
+            raise InvalidRead(f"Ambiguous post-comparator field hint tie across fields {sorted(best_flds)}")
         return next(iter(best_flds))
 
     matched_comp_spans: list[tuple[int, int]] = []
@@ -716,8 +763,14 @@ def _validate_grounded_numbers(
                 fld for fld in all_num_fields
                 if comp_unit is None or _unit_compatible(comp_unit, fld)
             }
-            hint_fld = _nearest_field_hint(cleaned[:m.start()], compatible_source_fields)
-            # When no field word precedes the comparator and multiple source fields share the unit,
+            prefix_hint = _nearest_field_hint(cleaned[:m.start()], compatible_source_fields)
+            post_hint = _post_field_hint(cleaned[m.end():], compatible_source_fields)
+            if prefix_hint and post_hint and prefix_hint != post_hint:
+                raise InvalidRead(
+                    f"Conflicting field hints ({prefix_hint} vs {post_hint}) around {want_op} {val}"
+                )
+            hint_fld = prefix_hint or post_hint
+            # When no field word appears on either side and multiple source fields share the unit,
             # default to the unit's base field (e.g. hours -> hours, $ -> cost) or fail closed.
             if hint_fld is None and len(compatible_source_fields) > 1:
                 base_fld = _UNIT_DEFAULT_FIELD.get((comp_unit or "").lower())
