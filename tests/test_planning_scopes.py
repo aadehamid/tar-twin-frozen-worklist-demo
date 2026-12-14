@@ -321,3 +321,76 @@ def test_total_number_and_average_direct_cost_are_independent_questions(question
     cost, = question("What is the average direct cost of jobs?")["tables"]
     assert set(cost["records"]) == identifiers(rows)
     assert cost["rows"][0][-1] == f"${sum(r['estimate_cost_usd'] for r in rows) / len(rows):,.1f}"
+
+
+@pytest.mark.parametrize("intro", ["Show high risk jobs", "Show the top 3 jobs by cost"])
+@pytest.mark.parametrize("narrow", ["How many of those are optional", "How many are mandatory"])
+@pytest.mark.parametrize("first,second", [
+    ("how many exceed 1000 hours", "how many of those are high risk"),
+    ("how many exceed 1000 hours", "what is the total cost of those jobs"),
+    ("what is the total direct cost", "how many of those are high risk"),
+])
+def test_a_bare_measure_and_an_explicit_subset_after_a_count_need_clarification(
+        online, intro, narrow, first, second):
+    client, calls, _ = online
+    listed = ask(client, intro, **PACK)
+    selected = ask(client, narrow + "?", turn=listed["turn"], **PACK)
+    for left, right in ((first, second), (second, first)):
+        prompt = f"{left} and {right}?"
+        for text, turn in [(prompt, selected["turn"]), (f"{intro}. {narrow}? {prompt}", "")]:
+            for live in (False, True):
+                answer = ask(client, text, turn=turn, use_live_ai=live, **PACK)
+                withheld(answer)
+                assert "first" in answer["limit"]
+    assert not calls
+
+
+@pytest.mark.parametrize("noun", ["jobs", "work requests", "requests"])
+def test_numbered_whole_register_uses_issued_size_even_after_a_rank(question, site, noun):
+    rows = jobs(site)
+    total = f"What is the total direct cost of all {len(rows)} {noun}?"
+    check_total(question(total)["tables"][0], rows)
+    previous = question("Show the top 3 jobs by cost")
+    check_total(question(total, previous)["tables"][0], rows)
+    left, right = question(
+        f"How many of those are mandatory and count all {len(rows)} {noun}?", previous)["tables"]
+    assert set(left["records"]) == identifiers(r for r in ranked(rows) if r["mandatory"])
+    assert set(right["records"]) == identifiers(rows)
+    for change in (-1, 1):
+        withheld(question(f"What is the total cost of all {len(rows)+change} {noun}?", previous))
+
+
+@pytest.mark.parametrize("noun", ["tasks", "activities"])
+def test_list_all_tasks_checks_the_issued_count(question, site, noun):
+    activities = site.app.state.schedule_client.get_schedule_and_simops()["activities"]
+    ids = {a["activity_id"] for a in activities}
+    for prior in (None, question("Show the top 3 jobs by cost")):
+        answer = question(f"List all {len(ids)} {noun}", prior)
+        table, = answer["tables"]
+        assert set(table["records"]) == ids
+        assert {row[0] for row in table["rows"]} == ids
+        withheld(question(f"List all {len(ids)+1} {noun}", prior))
+
+
+@pytest.mark.parametrize("lead", ["How many of those start on shift 26", "How many of those exceed 500 hours"])
+def test_a_job_count_following_an_activity_count_can_start_its_own_list(question, site, lead):
+    previous = question("Show critical activities")
+    a = question(lead + "?", previous)
+    b = question(lead + " and how many mandatory jobs are there?", previous)
+    # Zero matches have a fact with the criteria and no table.
+    assert b["facts"][0]["text"] == a["facts"][0]["text"]
+    if "shift 26" in lead:
+        assert "0 of 26 scheduled activities" in b["facts"][0]["text"]
+    assert b["tables"][:-1] == a["tables"]
+    assert set(b["tables"][-1]["records"]) == identifiers(row for row in jobs(site) if row["mandatory"])
+
+
+@pytest.mark.parametrize("prompt", [
+    "What is the average job count per area?", "How many jobs does each area have on average?",
+    "How many jobs are there on average per area?", "What is the mean work request count by area?",
+])
+def test_an_average_of_counts_in_either_word_order_never_returns_the_register_size(online, prompt):
+    client, calls, _ = online
+    answer = ask(client, prompt, use_live_ai=True, **PACK)
+    withheld(answer)
+    assert "counts" in answer["limit"] and not calls

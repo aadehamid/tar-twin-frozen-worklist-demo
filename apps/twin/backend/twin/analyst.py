@@ -313,6 +313,35 @@ def _reference(q, last: Context):
     return q, ""
 
 
+_ALL_RECORDS = re.compile(
+    r"\ball\s+([1-9]\d{0,2})\s+(?:(?P<work>(?:work\s+)?requests|jobs|tickets|notifications|submissions)"
+    r"|activities|tasks)\b", re.I)
+
+
+def _whole_register(e, q, last):
+    """An exact register size can qualify 'all' without referring to an earlier list."""
+    def resolve(match):
+        source = "work" if match["work"] else "activities"
+        size = int(match[1])
+        if last.shown == size and last.plan and last.plan.subject.source == source:
+            return match[0]  # The displayed list still has priority.
+        rows = e.active if source == "work" else e.schedule["activities"]
+        if size != len(rows):
+            raise InvalidRead
+        return re.sub(r"\d+\s+", "", match[0])
+
+    text = _ALL_RECORDS.sub(resolve, q.question)
+    return q.model_copy(update={"question": text}) if text != q.question else q
+
+
+def _averages_counts(text):
+    text = " ".join(text.lower().split())
+    jobs = r"(?:(?:mandatory|optional|active|high[- ]risk|those|these) )*(?:jobs|(?:work )?requests|tickets)"
+    return (re.search(r"\b(?:average|mean|avg) (?:(?:(?:number|count) of )?" + jobs +
+                      r"|(?:job|(?:work )?request|ticket) counts?) (?:per|by|in each|for each|across)\b", text)
+            or re.search(r"\bhow many " + jobs + r"\b.*\bon average\b", text))
+
+
 def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     q = e.q
     live_access = access()
@@ -329,7 +358,14 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         live = False
         q = resolved
     q, pack_limit, bound_pack = simple.pack_observation(q, last.topic)
-    q = e.q = simple.resolve_relative_shift(q)
+    q = simple.resolve_relative_shift(q)
+    try:
+        q = _whole_register(e, q, last)
+    except InvalidRead:
+        reference_limit = "That number does not match the displayed list or the full register. Which jobs or tasks do you mean?"
+    except EvidenceUnavailable as exc:
+        reference_limit = str(exc)
+    e.q = q
     incomplete = last.missing_trial(q.question)
     previous = last.plan.subject if last.plan else None
     prior_source = previous.source if previous else None
@@ -450,9 +486,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     elif _field_status(q.question):
         out.warn("The schedule describes planned work. It cannot confirm field progress or approval. "
                  "Ask “Which shift reviews are pending?” for the issued review records.")
-    elif re.search(r"\b(?:average|mean|avg) (?:(?:number|count) of )?(?:(?:mandatory|optional|active|"
-                   r"high[- ]risk|those|these) )*(?:jobs|(?:work )?requests|tickets) "
-                   r"(?:per|by|in each|for each|across)\b", " ".join(q.question.lower().split())):
+    elif _averages_counts(q.question):
         # Grouping and then averaging would take two aggregation steps.
         out.warn("I can show job counts for each group. I can’t average those counts.")
     elif re.search(r"\b(median|standard deviation|correlation|covariance)\b", q.question.lower()):

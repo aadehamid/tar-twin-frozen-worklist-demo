@@ -107,7 +107,7 @@ _POINT_PREFIX = re.compile(
 _POINT_SUFFIX = re.compile(
     r"^(?:[?.!]*$|[,:–—]?\s*\b(?:in|not in|for|outside|within|on|by|at|with|that|who|which|how|what|show|list|"
     r"start|end|finish|begin|needs?|requires?|has|have|cover|huddle|briefing|roster|crews?|assignments?|activities|tasks?|permits?|"
-    r"and (?:have|are|finish(?:es)?|ends?))\b)", re.I
+    r"and (?:how many|have|are|finish(?:es)?|ends?))\b)", re.I
 )
 DELIVERY_DATE = r"(?P<when>(?:step )?need date|promised date|(?:supplier )?promise)"
 # Clock markers and elapsed measures share numbers. Separate a duration

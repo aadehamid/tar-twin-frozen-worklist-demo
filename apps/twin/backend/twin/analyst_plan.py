@@ -1374,6 +1374,9 @@ def _table_read(q, text, source, tag, last, *, link=""):
     if crafts and (read.op != "sum" or read.measure != "hours"):
         raise InvalidRead
     read._explicit_rank = bool(_RANK.search(text))
+    if (source in _RECORD and read.op == "list" and not by and not read._explicit_rank
+            and re.search(rf"\ball (?:{_RECORD_NOUN[source]})\b", text)):
+        read.limit = 30
     if _PRIOR_JOB.search(text):
         if source != "work" or not prev or prev.op != "list" or last.shown != 1:
             raise InvalidRead
@@ -1874,6 +1877,14 @@ class AmbiguousSelection(InvalidRead):
     """Two reads could supply different rows for the next question."""
 
 
+def _check_siblings(counted, parts):
+    """A bare measure and an explicit reference point to different lists after a narrowing count."""
+    if (len(parts) > 1 and counted._count_basis is not None and set(counted._count_basis) != set(counted.where)
+            and any(_implicit_count(p) or _JOB_MEASURE.fullmatch(p) for p in parts)
+            and any(_follow_up(p)[0] for p in parts)):
+        raise AmbiguousSelection
+
+
 def _combine_clauses(q, last, tag, parts, commands, comparison):
     """Resolve parallel questions against the same list. Follow an explicit chain in order."""
     if len(parts) > 5:
@@ -1900,6 +1911,7 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
     inferred_measure = False
     if work and not shared and not comparison:
         displayed = last.plan.subject
+        _check_siblings(displayed, parts)
         # A bare total refers back. A count naming jobs can stand on
         # its own, so pairing them must not silently narrow that count.
         if ((displayed.where or displayed._explicit_rank or displayed._within)
@@ -1925,7 +1937,7 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
     combined = []
     subject = ""
     selection = None
-    for part in parts:
+    for index, part in enumerate(parts):
         inherited = ""
         location = shared
         if prior and combined and re.search(r"\ball \d+\b", part):
@@ -1933,7 +1945,7 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
         referenced = _follow_up(part)[0]
         counted = _COUNT_SUBJECT.match(part)
         if (prior and combined and not comparison and not referenced
-                and _new_population(part, q, heading=_follow_up(shared)[0])):
+                and (not work and _named_jobs(part) or _new_population(part, q, heading=_follow_up(shared)[0]))):
             # "Those" in a count points to the displayed rows. A later
             # command naming its own jobs starts a separate selection.
             if inferred_measure:
@@ -1995,6 +2007,7 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
                 # A conflicting predicate does not introduce a new
                 # subject. Don't turn it into an empty intersection.
                 _resolve_default(plan.subject, inherited, "", q)
+        _check_siblings(plan.subject, parts[index + 1:])
         combined.extend(plan.reads)
         if plan.subject.source != "work":
             subject, selection = "", None
