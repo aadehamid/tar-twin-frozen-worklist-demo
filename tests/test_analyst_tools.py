@@ -1073,6 +1073,37 @@ def test_tool_categorical_grounding_supplier_zero_slack_roster_person_shifts_and
             evidence=_ev(app_bundle, q_dep_on),
             last=Context(),
         )
+    # "What activities depend on ..." and "Which activities depend on ..." map to successors (not predecessors)
+    for q_succ_dep in (
+        "What activities depend on the catalyst unload?",
+        "Which activities depend on the catalyst unload?",
+    ):
+        ok_sd = validate_tool_call(
+            "path",
+            {"activity": "ACT-5A-100", "direction": "successors"},
+            question=q_succ_dep,
+            evidence=_ev(app_bundle, q_succ_dep),
+            last=Context(),
+        )
+        assert ok_sd.args.direction == "successors"
+        with pytest.raises(InvalidRead, match="direction 'predecessors' is not grounded"):
+            validate_tool_call(
+                "path",
+                {"activity": "ACT-5A-100", "direction": "predecessors"},
+                question=q_succ_dep,
+                evidence=_ev(app_bundle, q_succ_dep),
+                last=Context(),
+            )
+    # Staffing "losing" wording is recognized as a valid lose cue
+    q_losing = "What is the impact of losing 2 scaffolder crews on the night rotation?"
+    ok_losing = validate_tool_call(
+        "staffing",
+        {"trade": "scaffolder", "direction": "lose", "crews": 2, "rotation": "night"},
+        question=q_losing,
+        evidence=_ev(app_bundle, q_losing),
+        last=Context(),
+    )
+    assert ok_losing.args.direction == "lose"
     # Reverse activity grounding on path refuses unrelated ACT-5A-* ID
     with pytest.raises(InvalidRead):
         validate_tool_call(
@@ -1092,16 +1123,20 @@ def test_tool_categorical_grounding_supplier_zero_slack_roster_person_shifts_and
             last=Context(),
         )
 
-    # Roster and timing cannot silently drop a named schedule trade
-    with pytest.raises(InvalidRead, match="Named schedule trade 'scaffolder' was dropped"):
-        validate_tool_call(
-            "roster",
-            {},
-            question="Show the scaffolder crew roster across the outage",
-            evidence=_ev(app_bundle, "Show the scaffolder crew roster across the outage"),
-            last=Context(),
-        )
-    with pytest.raises(InvalidRead, match="Named schedule trade 'inspector' was dropped"):
+    # Roster and timing cannot silently drop a named schedule trade (even alongside equipment nouns like "pipe rack")
+    for q_drop_ros in (
+        "Show the scaffolder crew roster across the outage",
+        "Show the scaffolder crew roster for the pipe rack",
+    ):
+        with pytest.raises(InvalidRead, match="Named schedule trade"):
+            validate_tool_call(
+                "roster",
+                {},
+                question=q_drop_ros,
+                evidence=_ev(app_bundle, q_drop_ros),
+                last=Context(),
+            )
+    with pytest.raises(InvalidRead, match="Named schedule trade"):
         validate_tool_call(
             "timing",
             {},
@@ -1121,14 +1156,27 @@ def test_tool_categorical_grounding_supplier_zero_slack_roster_person_shifts_and
             last=Context(),
         )
 
-    # Timing truncation notice when matching activities exceed 30 rows
-    q_all_timing = "Show all scheduled activities and their timing"
-    ev_at = _ev(app_bundle, q_all_timing)
-    at_call = validate_tool_call("timing", {}, question=q_all_timing, evidence=ev_at, last=Context())
+    # Unconditional timing truncation notice test: > 30 matching rows must cap at 30 and report "showing 30 of 35 rows"
+    from dataclasses import replace as _dc_replace
+    from twin.analyst_tools import TimingArgs, _run_timing
+
+    ev_at = _ev(app_bundle, "Show all scheduled activities and their timing")
+    base_ds = ev_at.dataset("activities")
+    fake_rows = [
+        {**base_ds.rows[i % len(base_ds.rows)], "id": f"ACT-5A-{900 + i}", "activity": f"ACT-5A-{900 + i}"}
+        for i in range(35)
+    ]
+    fake_ds = _dc_replace(base_ds, rows=fake_rows)
+
+    class _Over30Evidence:
+        def dataset(self, name: str):
+            assert name == "activities"
+            return fake_ds
+
     at_out = Result()
-    execute_typed_tool(ev_at, at_out, at_call, last=Context())
-    if len(at_out.tables[0]["rows"]) == 30:
-        assert "showing 30 of" in at_out.tables[0]["basis"]
+    _run_timing(_Over30Evidence(), at_out, TimingArgs())
+    assert len(at_out.tables[0]["rows"]) == 30
+    assert at_out.tables[0]["basis"] == "35 matching scheduled activities (showing 30 of 35 rows)"
 
     # Supplier: "from need" refused; mismatched order_id + tag refused; new_slack == 0 labeled On outage start
     q_need = "Delay PO-REF-A-2027-0122 by 2 weeks from need"

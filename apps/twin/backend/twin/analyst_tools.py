@@ -613,17 +613,17 @@ def _verify_tool_grounding(
 
     # 1b. Ground trade, area, and direction arguments against the question.
     _trade_cues = {
-        "boilermaker": r"\bboiler\w*\b",
+        "boilermaker": r"\bboilermaker\w*\b",
         "catalyst_specialist": r"\bcatalyst\w*\b",
         "crane_rigging": r"\b(?:crane\w*|rigg\w*|lift\w*)\b",
-        "inspector": r"\binspect\w*\b",
+        "inspector": r"\b(?:inspectors?|inspection\s+(?:crew|trade|craft|team))\b",
         "inspector_nde": r"\b(?:inspect\w*|nde|ndt)\b",
         "instrument_tech": r"\b(?:instrument\w*|inst\b|i&c)\b",
         "millwright": r"\bmillwright\w*\b",
         "operator": r"\b(?:operators?|ops\s+crew)\b",
-        "pipefitter": r"\b(?:pipefitt\w*|pipe\b|piping)\b",
-        "scaffolder": r"\bscaffold\w*\b",
-        "welder": r"\bweld\w*\b",
+        "pipefitter": r"\b(?:pipefitt\w*|piping\s+(?:crew|trade|craft|team))\b",
+        "scaffolder": r"\b(?:scaffolder\w*|scaffold(?:ing)?\s+(?:crew|trade|craft|team))\b",
+        "welder": r"\b(?:welders?|welding\s+(?:crew|trade|craft|team))\b",
     }
     _sched_trade_cues = {
         k: _trade_cues[k]
@@ -636,14 +636,14 @@ def _verify_tool_grounding(
             raise InvalidRead(f"Trade {arg_trade!r} is not named in the question.")
     elif isinstance(args, (RosterArgs, TimingArgs)):
         named_sched = [t for t, pat in _sched_trade_cues.items() if re.search(pat, norm_q)]
-        if len(named_sched) == 1:
-            raise InvalidRead(f"Named schedule trade {named_sched[0]!r} was dropped from {tool_name} arguments.")
+        if named_sched:
+            raise InvalidRead(f"Named schedule trade {named_sched!r} was dropped from {tool_name} arguments.")
     if isinstance(args, TimingArgs) and args.area:
         if args.area.upper() not in question.upper():
             raise InvalidRead(f"Area {args.area!r} is not named in the question.")
     if isinstance(args, StaffingArgs):
         has_add = bool(re.search(r"\b(?:add\w*|extra|more|gain\w*|hire\w*|bring\s+in|increase\w*|plus|additional)\b", norm_q))
-        has_lose = bool(re.search(r"\b(?:los[et]\w*|loss\w*|remov\w*|drop\w*|cut\w*|down|short|miss\w*|without|free\w*|minus|fewer|less|pull\w*|absent|unavailable)\b", norm_q))
+        has_lose = bool(re.search(r"\b(?:los(?:e|es|t|ing)|loss\w*|remov\w*|drop\w*|cut\w*|down|short|miss\w*|without|free\w*|minus|fewer|less|pull\w*|absent|unavailable)\b", norm_q))
         if args.direction == "add" and not has_add:
             raise InvalidRead("Staffing direction 'add' is not grounded in the question.")
         if args.direction == "lose" and not has_lose:
@@ -651,7 +651,7 @@ def _verify_tool_grounding(
     if isinstance(args, PathArgs):
         has_what_depends_on = bool(
             re.search(
-                r"\b(?:what|which\s+[a-z\s]{0,20})\s+depend(?:s|ed|ing)?\s+on\b|"
+                r"\b(?:what|which)(?:\s+(?!does\b|do\b|did\b|act-5a-\d+\b)[a-z]+){0,4}\s+depend(?:s|ed|ing)?\s+on\b|"
                 r"\bdepend(?:s|ed|ing)?\s+on\s+(?:act-5a-\d+|it|this|that)\b",
                 norm_q,
                 re.I,
