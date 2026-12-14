@@ -446,18 +446,73 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
             last=Context(),
         )
 
-    # Hedged, bounded, and negated delay premises MUST be refused
+    # Hedged, bounded, negated, range, percentage, and earlier/recovery premises MUST be refused
+    with pytest.raises(HardGuardError):
+        validate_tool_call(
+            "delay",
+            {"activity": "ACT-5A-100", "amount": 3, "unit": "shift"},
+            question="What if ACT-5A-100 starts 2 or 3 shifts late?",
+            evidence=_ev(app_bundle, "What if ACT-5A-100 starts 2 or 3 shifts late?"),
+            last=Context(),
+        )
     for hedged_q in (
         "What if ACT-5A-100 starts at least 2 shifts late?",
         "What if ACT-5A-100 does not start 2 shifts late?",
+        "What if ACT-5A-100 doesn't start 2 shifts late?",
         "What if ACT-5A-100 starts up to 2 shifts late?",
+        "What if ACT-5A-100 starts between 2 and 3 shifts late?",
     ):
+        amt = 3 if "3" in hedged_q else 2
         with pytest.raises(InvalidRead, match="exact positive trial assumption"):
             validate_tool_call(
                 "delay",
-                {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"},
+                {"activity": "ACT-5A-100", "amount": amt, "unit": "shift"},
                 question=hedged_q,
                 evidence=_ev(app_bundle, hedged_q),
+                last=Context(),
+            )
+    with pytest.raises(InvalidRead, match="exact positive trial assumption"):
+        validate_tool_call(
+            "reprice",
+            {"budget_usd": 2500000},
+            question="Reprice scope to 90 percent of $2.5M",
+            evidence=_ev(app_bundle, "Reprice scope to 90 percent of $2.5M"),
+            last=Context(),
+        )
+    # Earlier / recovery direction MUST be refused
+    for earlier_q in (
+        "What if ACT-5A-100 starts 2 shifts earlier?",
+        "What if ACT-5A-100 starts 2 shifts late instead of on time?",
+    ):
+        with pytest.raises(InvalidRead, match="later starts or arrivals only"):
+            validate_tool_call(
+                "delay",
+                {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"},
+                question=earlier_q,
+                evidence=_ev(app_bundle, earlier_q),
+                last=Context(),
+            )
+    # Absolute shift position ("starts on shift 12") MUST NOT bind as a 12-shift delay amount
+    q_pos = "What if ACT-5A-100 starts on shift 12 instead?"
+    with pytest.raises(InvalidRead, match="not grounded|later starts"):
+        validate_tool_call(
+            "delay",
+            {"activity": "ACT-5A-100", "amount": 12, "unit": "shift"},
+            question=q_pos,
+            evidence=_ev(app_bundle, q_pos),
+            last=Context(),
+        )
+    # Outage overrun/duration phrasing MUST be refused under D23
+    for overrun_q in (
+        "What if the turnaround runs 2 shifts late?",
+        "What if the turnaround takes 2 shifts longer?",
+    ):
+        with pytest.raises(InvalidRead, match="start delay|Whole-outage"):
+            validate_tool_call(
+                "delay",
+                {"amount": 2, "unit": "shift"},
+                question=overrun_q,
+                evidence=_ev(app_bundle, overrun_q),
                 last=Context(),
             )
 
@@ -469,7 +524,7 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
     with pytest.raises(InvalidRead, match="E-5101B"):
         validate_tool_call("delay", {"amount": 2, "unit": "shift"}, question=q_tag_drop, evidence=_ev(app_bundle, q_tag_drop), last=Context())
 
-    # Ungrounded invented activity ID for delay MUST be refused
+    # Ungrounded or ambiguous activity name for delay MUST be refused
     q_inv = "Push back the start by 2 shifts"
     with pytest.raises(InvalidRead, match="not named or grounded"):
         validate_tool_call(
@@ -479,20 +534,42 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
             evidence=_ev(app_bundle, q_inv),
             last=Context(),
         )
+    q_ambig_act = "Push back the reactor start by 2 shifts"
+    with pytest.raises(InvalidRead, match="not uniquely identified"):
+        validate_tool_call(
+            "delay",
+            {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"},
+            question=q_ambig_act,
+            evidence=_ev(app_bundle, q_ambig_act),
+            last=Context(),
+        )
+    # Ungrounded remove_ids when question names no WR ID MUST be refused
+    q_no_wr = "Drop that optional job from scope"
+    with pytest.raises(InvalidRead, match="remove_ids"):
+        validate_tool_call(
+            "reprice",
+            {"remove_ids": ["WR-5A-0012"]},
+            question=q_no_wr,
+            evidence=_ev(app_bundle, q_no_wr),
+            last=Context(),
+        )
 
-    # Valid timing shift window ("shifts 10 to 20") grounds cleanly
-    q_win_ok = "Which activities run during shifts 10 to 20?"
-    ev_win_ok = _ev(app_bundle, q_win_ok)
-    w_call = validate_tool_call(
-        "timing",
-        {"shift_start": 10, "shift_end": 20},
-        question=q_win_ok,
-        evidence=ev_win_ok,
-        last=Context(),
-    )
-    w_out = Result()
-    execute_typed_tool(ev_win_ok, w_out, w_call, last=Context())
-    assert w_out.tables and len(w_out.tables[0]["rows"]) > 0
+    # Valid timing shift windows ("shifts 10 to 20" and "shifts 10-20") ground cleanly and filter rows accurately
+    for q_win_ok in ("Which activities run during shifts 10 to 20?", "Which activities run during shifts 10-20?"):
+        ev_win_ok = _ev(app_bundle, q_win_ok)
+        w_call = validate_tool_call(
+            "timing",
+            {"shift_start": 10, "shift_end": 20},
+            question=q_win_ok,
+            evidence=ev_win_ok,
+            last=Context(),
+        )
+        w_out = Result()
+        execute_typed_tool(ev_win_ok, w_out, w_call, last=Context())
+        assert w_out.tables and len(w_out.tables[0]["rows"]) > 0
+        for row in w_out.tables[0]["rows"]:
+            s_start, s_finish = int(row[3]), int(row[4])
+            assert s_finish >= 10 and s_start <= 20
 
 
 def test_staffing_event_only_trades_and_total_people_basis_arithmetic(app_bundle) -> None:
@@ -537,14 +614,25 @@ def test_staffing_event_only_trades_and_total_people_basis_arithmetic(app_bundle
     assert "6 people across 2 crews × 5 shifts × 12 h changes capacity by 360 h" in facts_text
     assert "scheduled activities for this primary trade" in facts_text
 
-    # Basis mismatches (total people without total wording; per crew with total wording) MUST be refused
-    q_per = "Add 2 scaffolder crews of 6 people for 5 shifts"
+    # Unrelated "total shortfall" MUST accept per crew (720 h) and reject total people (360 h)
+    q_total_shortfall = "Add 2 scaffolder crews of 6 people for 5 shifts. What is the total shortfall?"
+    ev_ts = _ev(app_bundle, q_total_shortfall)
+    ts_call = validate_tool_call(
+        "staffing",
+        {"trade": "scaffolder", "direction": "add", "crews": 2, "crew_size": 6, "shifts": 5, "basis": "per crew"},
+        question=q_total_shortfall,
+        evidence=ev_ts,
+        last=Context(),
+    )
+    ts_out = Result()
+    execute_typed_tool(ev_ts, ts_out, ts_call, last=Context())
+    assert "720 h" in " ".join(f["text"] for f in ts_out.brief.facts)
     with pytest.raises(InvalidRead, match="total/combined wording"):
         validate_tool_call(
             "staffing",
             {"trade": "scaffolder", "direction": "add", "crews": 2, "crew_size": 6, "shifts": 5, "basis": "total people"},
-            question=q_per,
-            evidence=_ev(app_bundle, q_per),
+            question=q_total_shortfall,
+            evidence=ev_ts,
             last=Context(),
         )
     with pytest.raises(InvalidRead, match="cannot be 'per crew'"):
@@ -556,7 +644,7 @@ def test_staffing_event_only_trades_and_total_people_basis_arithmetic(app_bundle
             last=Context(),
         )
 
-    # Rotation mismatch (day question vs night rotation arg) MUST be refused
+    # Rotation mismatch and silent rotation="both" MUST be refused
     q_day_loss = "What if we lose 2 scaffolder crews on the day rotation?"
     with pytest.raises(InvalidRead, match="rotation 'night'"):
         validate_tool_call(
@@ -564,5 +652,14 @@ def test_staffing_event_only_trades_and_total_people_basis_arithmetic(app_bundle
             {"trade": "scaffolder", "direction": "lose", "crews": 2, "rotation": "night"},
             question=q_day_loss,
             evidence=_ev(app_bundle, q_day_loss),
+            last=Context(),
+        )
+    q_silent_both = "What if we lose 2 scaffolder crews?"
+    with pytest.raises(InvalidRead, match="rotation 'both'"):
+        validate_tool_call(
+            "staffing",
+            {"trade": "scaffolder", "direction": "lose", "crews": 2, "rotation": "both"},
+            question=q_silent_both,
+            evidence=_ev(app_bundle, q_silent_both),
             last=Context(),
         )

@@ -259,13 +259,33 @@ _TOOL_ID_STRIP = re.compile(
 )
 _TOOL_OUTAGE_WORDS = re.compile(
     r"\b(?:whole\s+(?:outage|turnaround|shutdown|event|plan|schedule)|"
-    r"(?:outage|turnaround|shutdown)\s+(?:start|runs?|takes?|slips?|moves?|delays?)|"
+    r"(?:outage|turnaround|shutdown)\s+(?:start|slips?|moves?|delays?)|"
     r"(?:delay|slip|push)\s+(?:the\s+)?(?:whole\s+)?(?:outage|turnaround|shutdown))\b",
+    re.I,
+)
+_TOOL_EARLIER_RE = re.compile(
+    r"\b(?:earlier|ahead|sooner|faster|speed\s+up|accelerat\w*|recover\w*|"
+    r"shorten\w*|shorter|pull\s+forward|instead\s+of|rather\s+than)\b",
     re.I,
 )
 _TOOL_QUALIFIER_RE = re.compile(
     r"\b(?:not|never|no|except|unless|at\s+least|at\s+most|up\s+to|"
-    r"more\s+than|less\s+than|fewer\s+than|about|around|roughly|approximately|plus|minus)\b|[±%]",
+    r"more\s+than|less\s+than|fewer\s+than|about|around|roughly|approximately|"
+    r"plus|minus|or|either|between|maybe|perhaps|percent|half|quarter|"
+    r"dont|doesnt|didnt|isnt|arent|wasnt|werent|wont|cant|hasnt|havent|wouldnt|shouldnt)\b|"
+    r"\b[a-z]+n't\b|[±%<>+]",
+    re.I,
+)
+_TOTAL_PEOPLE_RE = re.compile(
+    r"\b(?:\d+\s*(?:people|persons?|workers?|members?)\s+"
+    r"(?:in\s+total|total|altogether|combined|across\s+(?:both|all)\s+crews|between\s+them)|"
+    r"(?:total\s+of|combined)\s+\d+\s*(?:people|persons?|workers?|members?))\b",
+    re.I,
+)
+_TOTAL_SHIFTS_RE = re.compile(
+    r"\b(?:\d+\s*shifts?\s+"
+    r"(?:in\s+total|total|altogether|combined|across\s+(?:both|all)\s+crews|between\s+them)|"
+    r"(?:total\s+of|combined)\s+\d+\s*shifts?)\b",
     re.I,
 )
 _TOOL_QUANT_RE = re.compile(
@@ -312,10 +332,10 @@ def _extract_tool_quantities(norm_q: str) -> list[tuple[float, str]]:
             n = float(m.group("mn").replace(",", "")) * mult_map.get(mult, 1.0)
             out.append((n, "$"))
         elif m.group("sw1"):
-            out.append((float(m.group("sw1")), "shift"))
-            out.append((float(m.group("sw2")), "shift"))
+            out.append((float(m.group("sw1")), "shift_index"))
+            out.append((float(m.group("sw2")), "shift_index"))
         elif m.group("snum"):
-            out.append((float(m.group("snum")), "shift"))
+            out.append((float(m.group("snum")), "shift_index"))
         elif m.group("qn"):
             out.append((float(m.group("qn").replace(",", "")), _norm_tool_unit(m.group("qunit"))))
         elif m.group("qn_tight"):
@@ -327,12 +347,16 @@ def _verify_tool_grounding(tool_name: str, args: BaseModel, question: str, evide
     """Verify every explicit ID, qualifier, basis, rotation, and numeric quantity/unit binds between question and args."""
     norm_q = trials.normalized(question)
 
-    # 0. Reject hedged, bounded, percentage, or negated premises on numeric trial tools.
+    # 0. Reject hedged, bounded, percentage, or negated premises on numeric trial tools,
+    #    and reject earlier/recovery/instead-of direction on delay & supplier slip trials.
     if isinstance(args, (DelayArgs, StaffingArgs, SupplierArgs, RepriceArgs, OmissionsArgs)):
         if _TOOL_QUALIFIER_RE.search(norm_q):
             raise InvalidRead(
                 "Give one exact positive trial assumption without negations, bounds, ranges, or percentages."
             )
+    if isinstance(args, (DelayArgs, SupplierArgs)):
+        if _TOOL_EARLIER_RE.search(norm_q):
+            raise InvalidRead("Delay and supplier trials model later starts or arrivals only, not earlier recovery.")
 
     # 1. Bidirectional ID grounding.
     act_ids = sorted(set(re.findall(r"\bACT-5A-\d+\b", question.upper())))
@@ -343,7 +367,7 @@ def _verify_tool_grounding(tool_name: str, args: BaseModel, question: str, evide
         if arg_act != act_ids[0]:
             raise InvalidRead(f"Activity ID {act_ids[0]} named in question must match tool activity argument.")
     elif isinstance(args, DelayArgs) and args.activity is not None:
-        # For delay trials, prevent the model from inventing an arbitrary activity ID not grounded in the question.
+        # For delay trials, prevent the model from inventing or picking an ambiguous activity ID.
         acts = evidence.schedule.get("activities", []) if evidence.schedule.get("schedule_available") else []
         task = next((a for a in acts if a["activity_id"] == args.activity), None)
         if not task:
@@ -351,13 +375,21 @@ def _verify_tool_grounding(tool_name: str, args: BaseModel, question: str, evide
         q_words = set(re.findall(r"[a-z]{4,}", norm_q)) - {
             "what", "shift", "shifts", "start", "starts", "delay", "slip", "slips", "late", "later", "push", "back", "unit",
         }
-        name_words = set(re.findall(r"[a-z]{4,}", task["name"].lower()))
-        if not (q_words & name_words):
+        overlaps: list[tuple[int, str]] = []
+        for a in acts:
+            ov = len(q_words & set(re.findall(r"[a-z]{4,}", a["name"].lower())))
+            if ov > 0:
+                overlaps.append((ov, a["activity_id"]))
+        if not overlaps:
             raise InvalidRead(f"Delay activity {args.activity} is not named or grounded in the question.")
+        best_score = max(s for s, _ in overlaps)
+        best_ids = [aid for s, aid in overlaps if s == best_score]
+        if len(best_ids) != 1 or best_ids[0] != args.activity:
+            raise InvalidRead(f"Delay activity {args.activity} is not uniquely identified by the question.")
 
     wr_ids = sorted(set(re.findall(r"\bWR-5A-\d+\b", question.upper())))
-    if wr_ids:
-        arg_wrs = set(getattr(args, "remove_ids", []))
+    arg_wrs = set(getattr(args, "remove_ids", []))
+    if wr_ids or arg_wrs:
         if set(wr_ids) != arg_wrs:
             raise InvalidRead(f"Work request IDs {wr_ids} in question must match tool remove_ids argument.")
     po_ids = sorted(set(re.findall(r"\bPO-REF-A-\d+-\d+\b", question.upper())))
@@ -388,24 +420,26 @@ def _verify_tool_grounding(tool_name: str, args: BaseModel, question: str, evide
         if not _TOOL_OUTAGE_WORDS.search(norm_q):
             raise InvalidRead("Whole-outage delay requires explicit whole-outage wording or a named activity ID.")
 
-    # 2b. Staffing basis and rotation must match explicit wording in the question.
+    # 2b. Staffing basis and rotation must match explicit wording bound to the quantity/rotation in the question.
     if isinstance(args, StaffingArgs):
-        has_total = bool(
-            re.search(r"\b(?:in\s+total|total|altogether|combined|across\s+(?:both|all)\s+crews|between\s+them)\b", norm_q)
-        )
+        has_total_people = bool(_TOTAL_PEOPLE_RE.search(norm_q))
+        has_total_shifts = bool(_TOTAL_SHIFTS_RE.search(norm_q))
         if args.crews > 1:
-            if args.basis in {"total people", "total shifts"} and not has_total:
-                raise InvalidRead(f"Staffing basis {args.basis!r} requires explicit total/combined wording in the question.")
-            if args.basis == "per crew" and has_total:
+            if args.basis == "total people" and not has_total_people:
+                raise InvalidRead("Staffing basis 'total people' requires total/combined wording next to people count.")
+            if args.basis == "total shifts" and not has_total_shifts:
+                raise InvalidRead("Staffing basis 'total shifts' requires total/combined wording next to shift count.")
+            if args.basis == "per crew" and (has_total_people or has_total_shifts):
                 raise InvalidRead("Question specifies a total across crews; staffing basis cannot be 'per crew'.")
         has_day = bool(re.search(r"\bdays?\b", norm_q))
         has_night = bool(re.search(r"\bnights?\b", norm_q))
+        has_both = bool(re.search(r"\b(?:both\s+rotations?|all\s+shifts|every\s+shift)\b", norm_q)) or (has_day and has_night)
         if args.rotation == "day" and (not has_day or has_night):
             raise InvalidRead("Staffing rotation 'day' does not match day/night wording in the question.")
         if args.rotation == "night" and (not has_night or has_day):
             raise InvalidRead("Staffing rotation 'night' does not match day/night wording in the question.")
-        if args.rotation == "both" and (has_day ^ has_night):
-            raise InvalidRead("Staffing rotation 'both' contradicts single-rotation wording in the question.")
+        if args.rotation == "both" and not has_both:
+            raise InvalidRead("Staffing rotation 'both' requires explicit both-rotation or all-shifts wording.")
 
     # 3. Bidirectional quantity & unit grounding for numeric tools.
     arg_quants: list[tuple[float, str]] = []
@@ -424,14 +458,14 @@ def _verify_tool_grounding(tool_name: str, args: BaseModel, question: str, evide
             arg_quants.append((float(args.budget_usd), "$"))
     elif isinstance(args, RosterArgs):
         if args.shift is not None:
-            arg_quants.append((float(args.shift), "shift"))
+            arg_quants.append((float(args.shift), "shift_index"))
     elif isinstance(args, TimingArgs):
         if args.shift_start is not None:
-            arg_quants.append((float(args.shift_start), "shift"))
+            arg_quants.append((float(args.shift_start), "shift_index"))
         if args.shift_end is not None and args.shift_end != args.shift_start:
-            arg_quants.append((float(args.shift_end), "shift"))
+            arg_quants.append((float(args.shift_end), "shift_index"))
     elif isinstance(args, HuddleArgs):
-        arg_quants.append((float(args.shift), "shift"))
+        arg_quants.append((float(args.shift), "shift_index"))
 
     q_quants = _extract_tool_quantities(norm_q)
     # Match one-to-one between question quantities and argument quantities (for parameterized tools).
@@ -490,7 +524,8 @@ def validate_tool_call(
             bool(trials.changes_finish(norm_q))
             or bool(re.search(
                 r"\b(?:late to (?:finish|complete|return to service|hand ?back)|"
-                r"return to service\b.*\blate|finish(?:es)?\b.*\blate)\b",
+                r"return to service\b.*\blate|finish(?:es)?\b.*\blate|"
+                r"(?:outage|turnaround|shutdown)\s+(?:runs?|takes?)\b|\blonger\b)\b",
                 norm_q,
                 re.I,
             ))
