@@ -800,6 +800,72 @@ def test_postfix_comparators_unmatched_negation_window_and_ungrounded_inequality
                 last=Context(),
                 tag=None,
             )
+    # Earlier-quantity field hints must NOT override the next quantity's post-hint across "but" or comparators
+    q_but = "How many history records had $5k planned cost but $8k actual cost?"
+    validate_typed_plan(
+        TypedTablePlan(
+            reads=[
+                TypedRead(
+                    source="history",
+                    op="count",
+                    where=[Filter(field="planned_cost", op="=", value=5000), Filter(field="actual_cost", op="=", value=8000)],
+                )
+            ]
+        ),
+        q_but,
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
+    with pytest.raises(InvalidRead, match="Grounded quantity 8000"):
+        validate_typed_plan(
+            TypedTablePlan(
+                reads=[
+                    TypedRead(
+                        source="history",
+                        op="count",
+                        where=[Filter(field="planned_cost", op="=", value=5000), Filter(field="planned_cost", op="=", value=8000)],
+                    )
+                ]
+            ),
+            q_but,
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+    q_comp_two = "How many history records have over $5k of planned cost and over $8k of actual cost?"
+    validate_typed_plan(
+        TypedTablePlan(
+            reads=[
+                TypedRead(
+                    source="history",
+                    op="count",
+                    where=[Filter(field="planned_cost", op=">", value=5000), Filter(field="actual_cost", op=">", value=8000)],
+                )
+            ]
+        ),
+        q_comp_two,
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
+    with pytest.raises(InvalidRead, match="Comparator field mismatch"):
+        validate_typed_plan(
+            TypedTablePlan(
+                reads=[
+                    TypedRead(
+                        source="history",
+                        op="count",
+                        where=[Filter(field="planned_cost", op=">", value=5000), Filter(field="planned_cost", op=">", value=8000)],
+                    )
+                ]
+            ),
+            q_comp_two,
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+
     # Single equality field swap and bare-number field swap ("shift 3" -> coverage.day=3) MUST be refused
     with pytest.raises(InvalidRead, match="Grounded quantity 5000"):
         validate_typed_plan(

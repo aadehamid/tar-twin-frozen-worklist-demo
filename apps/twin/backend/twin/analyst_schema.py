@@ -738,6 +738,10 @@ def _validate_grounded_numbers(
             raise InvalidRead(f"Ambiguous post-comparator field hint tie across fields {sorted(best_flds)}")
         return next(iter(best_flds))
 
+    def _clause_prefix(pos: int, prev_end: int = 0) -> str:
+        raw = cleaned[prev_end:pos]
+        return re.split(r"[,;.?]|\b(?:and|but|or|with|vs|versus|while|whereas)\b", raw, flags=re.I)[-1]
+
     matched_comp_spans: list[tuple[int, int]] = []
     parsed_comps: list[tuple[int, str, float, str | None, str | None]] = []
     for regex, want_op in (
@@ -754,7 +758,7 @@ def _validate_grounded_numbers(
             # Do not mistake a row-limit phrase like "up to 5 jobs" for a numeric <= filter,
             # EXCEPT when a numeric field hint precedes "up to" within the same clause (e.g. "score up to 12 ...").
             if m.group(0).lower().startswith("up to") and not m.group("curr") and not m.group("unit"):
-                same_clause = re.split(r"[,;.?]|\band\b", cleaned[:m.start()], flags=re.I)[-1]
+                same_clause = _clause_prefix(m.start())
                 if (
                     _ROW_NOUN_FOLLOW.match(cleaned[m.end():])
                     and _nearest_field_hint(same_clause, all_num_fields) is None
@@ -767,6 +771,8 @@ def _validate_grounded_numbers(
                     raise InvalidRead(
                         f"Negated comparator near '{m.group(0)}' could not be bound unambiguously."
                     )
+            prev_ends = [e for _, e in matched_comp_spans if e <= m.start()]
+            prev_end = max(prev_ends) if prev_ends else 0
             matched_comp_spans.append((m.start(), m.end()))
             if m.group("curr"):
                 val = _parse_float(m.group("cn"), m.group("cmult"))
@@ -780,8 +786,10 @@ def _validate_grounded_numbers(
                 fld for fld in all_num_fields
                 if comp_unit is None or _unit_compatible(comp_unit, fld)
             }
-            prefix_hint = _nearest_field_hint(cleaned[:m.start()], compatible_source_fields)
-            hint_fld = prefix_hint or _post_field_hint(cleaned[m.end():], compatible_source_fields)
+            comp_prefix = _clause_prefix(m.start(), prev_end)
+            prefix_hint = _nearest_field_hint(comp_prefix, compatible_source_fields)
+            post_hint = _post_field_hint(cleaned[m.end():], compatible_source_fields)
+            hint_fld = post_hint if (post_hint and not prefix_hint) else (prefix_hint or post_hint)
             # When no field word appears on either side and multiple source fields share the unit,
             # default to the unit's base field (e.g. hours -> hours, $ -> cost) or fail closed.
             if hint_fld is None and len(compatible_source_fields) > 1:
@@ -839,7 +847,7 @@ def _validate_grounded_numbers(
     for m in _ROW_LIMIT_PHRASE.finditer(cleaned):
         if any(s <= m.start() < e for s, e in matched_comp_spans):
             continue
-        same_clause = re.split(r"[,;.?]|\band\b", cleaned[:m.start()], flags=re.I)[-1]
+        same_clause = _clause_prefix(m.start())
         if _nearest_field_hint(same_clause, all_num_fields) is not None and m.group(0).lower().startswith("up to"):
             continue
         n = int(m.group("n"))
@@ -855,6 +863,7 @@ def _validate_grounded_numbers(
     masked = "".join(chars)
     bare_consumed = set(consumed_filter_idxs)
     unit_spans: list[tuple[int, int]] = []
+    prev_unit_end = 0
     for m in _UNIT_QUANTITY.finditer(masked):
         if m.group("currency"):
             val = _parse_float(m.group("cnum"), m.group("cmult"))
@@ -867,8 +876,11 @@ def _validate_grounded_numbers(
             val = _parse_float(m.group("num"))
             unit = m.group("unit")
         compat = {fld for fld in all_num_fields if _unit_compatible(unit, fld)}
-        clause_prefix = re.split(r"[,;.?]|\band\b", cleaned[:m.start()], flags=re.I)[-1]
-        eq_hint = _nearest_field_hint(clause_prefix, compat) or _post_field_hint(cleaned[m.end():], compat)
+        clause_prefix = _clause_prefix(m.start(), prev_unit_end)
+        post_hint = _post_field_hint(cleaned[m.end():], compat)
+        prefix_hint = _nearest_field_hint(clause_prefix, compat)
+        eq_hint = post_hint if (post_hint and not prefix_hint) else (prefix_hint or post_hint)
+        prev_unit_end = m.end()
         if eq_hint is None and len(compat) > 1:
             base_fld = _UNIT_DEFAULT_FIELD.get(unit.lower())
             if base_fld and base_fld in compat:
@@ -899,11 +911,15 @@ def _validate_grounded_numbers(
         for i in range(rm.start(), rm.end()):
             chars[i] = " "
     remaining = "".join(chars)
+    prior_span_ends = [e for _, e in matched_comp_spans + row_limit_spans + unit_spans]
     for m in _BARE_NUMBER.finditer(remaining):
         val = _parse_float(m.group(0))
         question_filter_vals.append(val)
-        clause_prefix = re.split(r"[,;.?]|\band\b", cleaned[:m.start()], flags=re.I)[-1]
+        earlier_ends = [e for e in prior_span_ends if e <= m.start()]
+        prev_end = max(earlier_ends) if earlier_ends else 0
+        clause_prefix = _clause_prefix(m.start(), prev_end)
         bare_hint = _nearest_field_hint(clause_prefix, all_num_fields) or _post_field_hint(cleaned[m.end():], all_num_fields)
+        prior_span_ends.append(m.end())
         match_idx = next(
             (
                 idx
