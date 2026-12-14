@@ -1183,6 +1183,14 @@ def _validate_grounded_numbers(
         "excursion_hours": ("excursion", "excursion hours"),
         "variance_cost": ("cost variance", "cost overrun"),
     }
+    def _eff_order(tr: TypedRead) -> str:
+        if tr.selection_mode == "top":
+            return "desc"
+        if tr.selection_mode == "bottom":
+            return "asc"
+        return tr.order
+
+    matched_rank_read_idxs: set[int] = set()
     for m in _RANK_LIMIT.finditer(cleaned):
         if _in_disj(m.start()):
             continue
@@ -1190,24 +1198,17 @@ def _validate_grounded_numbers(
         n = _SPELLED_NUMBERS.get(tok) if tok in _SPELLED_NUMBERS else int(tok)
         if n is None:
             continue
-        matching_ranked = [tr for tr in plan_ranked_reads if tr.limit == n]
+        matching_ranked = [(i, tr) for i, tr in enumerate(plan_ranked_reads) if tr.limit == n]
         if not matching_ranked:
             raise InvalidRead(f"Grounded rank limit {n} must bind to an explicitly ranked read (top/bottom or rank_by)")
-        def _eff_order(tr: TypedRead) -> str:
-            if tr.selection_mode == "top":
-                return "desc"
-            if tr.selection_mode == "bottom":
-                return "asc"
-            return tr.order
-
         rank_word = m.group(0).split()[0].lower()
         if rank_word in {"bottom", "lowest", "last"}:
-            dir_matched = [tr for tr in matching_ranked if _eff_order(tr) == "asc"]
+            dir_matched = [(i, tr) for i, tr in matching_ranked if _eff_order(tr) == "asc"]
             if not dir_matched:
                 raise InvalidRead(f"Bottom/lowest rank limit {n} requires effective ascending order")
             matching_ranked = dir_matched
         elif rank_word in {"top", "highest"}:
-            dir_matched = [tr for tr in matching_ranked if _eff_order(tr) == "desc"]
+            dir_matched = [(i, tr) for i, tr in matching_ranked if _eff_order(tr) == "desc"]
             if not dir_matched:
                 raise InvalidRead(f"Top/highest rank limit {n} requires effective descending order")
             matching_ranked = dir_matched
@@ -1228,14 +1229,25 @@ def _validate_grounded_numbers(
                         elif len(h) == best_len:
                             matched_measures.add(fld)
             if matched_measures:
-                if not any(
-                    (tr.measure in matched_measures or tr.rank_by in matched_measures)
-                    for tr in matching_ranked
-                ):
+                meas_matched = [
+                    (i, tr)
+                    for i, tr in matching_ranked
+                    if (tr.measure in matched_measures or tr.rank_by in matched_measures)
+                ]
+                if not meas_matched:
                     raise InvalidRead(
                         f"Rank limit {n} requested 'by {by_phrase}' ({sorted(matched_measures)}), "
                         f"which does not match plan measure/rank_by"
                     )
+                matching_ranked = meas_matched
+        for i, _ in matching_ranked:
+            matched_rank_read_idxs.add(i)
+    for i, tr in enumerate(plan_ranked_reads):
+        if tr.limit in question_rank_limits and i not in matched_rank_read_idxs:
+            raise InvalidRead(
+                f"Ranked read with limit {tr.limit} and effective order {_eff_order(tr)!r} "
+                f"does not match any rank phrase in the question"
+            )
 
     # 2. Stated population sizes ("all 200 jobs", "all 46 jobs in 510-C") ALWAYS bind to expected_subject_size,
     #    even on disjunctive clarification options, and cannot be dropped by sibling unlinked aggregation reads.
@@ -1550,12 +1562,55 @@ def _validate_grounded_numbers(
         r"\b(?:headroom|spare\s+capacity|available\s+capacity)\b",
         question,
     )
-    explicit_zero_word = bool(re.search(r"\bzero\b", question, re.I))
-    explicit_pos_zero = bool(re.search(r"\b(?:non[- ]?zero|above\s+zero|over\s+zero|greater\s+than\s+zero|positive)\b", question, re.I))
-    explicit_neg_zero = bool(re.search(r"\b(?:negative|below\s+zero|under\s+zero|less\s+than\s+zero)\b", question, re.I))
+    _ZERO_EQ_PAT = (
+        r"(?<!non-)(?<!non )(?<!above )(?<!over )(?<!greater than )"
+        r"(?<!below )(?<!under )(?<!less than )\bzero\b"
+    )
+    _POS_ZERO_PAT = r"\b(?:non[- ]?zero|above\s+zero|over\s+zero|greater\s+than\s+zero|positive)\b"
+    _NEG_ZERO_PAT = r"\b(?:negative|below\s+zero|under\s+zero|less\s+than\s+zero)\b"
+    _NON_ZERO_PAT = r"\bnon[- ]?zero\b"
+    _q_clauses = [
+        re.sub(r"\s+", " ", c).strip()
+        for c in re.split(r"[,;.?]|\b(?:and|but|or|while|whereas)\b", question, flags=re.I)
+        if c.strip()
+    ]
+    _zero_field_hints: dict[str, tuple[str, ...]] = {
+        **_FIELD_HINTS,
+        "gap": ("gap", "shortfall", "deficit", "capacity"),
+        "excess": ("excess", "overload", "capacity"),
+        "headroom": ("headroom", "spare capacity", "available capacity"),
+        "slip": ("slip", "slipped", "slipping"),
+        "excursion_hours": ("excursion", "excursions"),
+        "variance_cost": ("variance", "overrun", "underrun", "cost"),
+        "balance_hours": ("balance", "hours"),
+        "balance_cost": ("balance", "cost"),
+        "probability": ("probability", "chance", "likelihood"),
+    }
+
+    def _clause_mentions_field(clause: str, fld: str) -> bool:
+        cl = clause.lower()
+        hints = _zero_field_hints.get(fld, (fld.replace("_", " "),))
+        return any(
+            (h in cl if h == "$" else bool(re.search(rf"\b{re.escape(h)}s?\b", cl)))
+            for h in hints
+        )
+
+    def _field_sign_match(fld: str, pat: str, *, want_neg: bool = False) -> bool:
+        for cl in _q_clauses:
+            if not _clause_mentions_field(cl, fld):
+                continue
+            pos, neg = token_polarity(pat, cl)
+            if want_neg:
+                if neg and not pos:
+                    return True
+            else:
+                if pos and not neg:
+                    return True
+        return False
+
     plan_sources = {tr.source for tr in typed_plan.reads}
     allow_gap_gt0 = oc_gap_pos and not oc_gap_neg and "trades" in plan_sources
-    allow_gap_eq0 = (oc_gap_neg or explicit_zero_word) and "trades" in plan_sources
+    allow_gap_eq0 = oc_gap_neg and not oc_gap_pos and "trades" in plan_sources
     allow_exc_gt0 = oc_exc_pos and not oc_exc_neg and "overload" in plan_sources
     allow_var_gt0 = overrun_pos and not overrun_neg and "history" in plan_sources
     allow_var_lt0 = underrun_pos and not underrun_neg and "history" in plan_sources
@@ -1567,8 +1622,7 @@ def _validate_grounded_numbers(
     allow_float_eq0 = zero_float_pos and not zero_float_neg and "activities" in plan_sources
     allow_float_gt0 = pos_float_pos and not pos_float_neg and "activities" in plan_sources
     allow_headroom_gt0 = headroom_pos and not headroom_neg and "trades" in plan_sources
-    allow_headroom_eq0 = headroom_neg and "trades" in plan_sources
-    allow_headroom_lt0 = explicit_neg_zero and "trades" in plan_sources
+    allow_headroom_eq0 = headroom_neg and not headroom_pos and "trades" in plan_sources
 
     _ZERO_COMPARABLE_FIELDS = frozenset({
         "gap", "excess", "headroom", "variance_hours", "variance_cost",
@@ -1580,11 +1634,15 @@ def _validate_grounded_numbers(
         if abs(fval) >= 1e-6:
             return False
         if fld not in _ZERO_COMPARABLE_FIELDS:
-            return explicit_zero_word and op == "="
+            return op == "=" and _field_sign_match(fld, _ZERO_EQ_PAT)
         # Contradiction guards: never flip explicit negations on zero-threshold predicates.
         if fld == "gap" and op == ">" and oc_gap_neg and not oc_gap_pos:
             return False
         if fld == "excess" and op == ">" and oc_exc_neg and not oc_exc_pos:
+            return False
+        if fld == "headroom" and op == ">" and headroom_neg and not headroom_pos:
+            return False
+        if fld == "slip" and op == ">" and slip_neg and not slip_pos:
             return False
         if fld in {"variance_hours", "variance_cost"} and op == ">" and overrun_neg and not overrun_pos:
             return False
@@ -1598,51 +1656,90 @@ def _validate_grounded_numbers(
             return False
         if fld == "float_hours" and op == ">" and pos_float_neg and not pos_float_pos:
             return False
-        # Require a matching domain cue or explicit zero/sign phrase for the field, operator, and source.
+        # Field-scoped sign phrases (exclusive bare zero vs above-zero vs below-zero, polarity checked).
+        fld_zero_eq = _field_sign_match(fld, _ZERO_EQ_PAT)
+        fld_zero_neq = _field_sign_match(fld, _ZERO_EQ_PAT, want_neg=True) or _field_sign_match(fld, _NON_ZERO_PAT)
+        fld_pos_zero = _field_sign_match(fld, _POS_ZERO_PAT)
+        fld_neg_zero = _field_sign_match(fld, _NEG_ZERO_PAT)
+        # Require a matching domain cue or field-scoped sign phrase for the field, operator, and source.
         if fld == "gap":
             if op == ">":
-                return allow_gap_gt0 or explicit_pos_zero
+                return allow_gap_gt0 or fld_pos_zero
             if op in {"=", "<="}:
-                return allow_gap_eq0
-        elif fld == "excess":
+                return allow_gap_eq0 or fld_zero_eq
+            if op == "!=":
+                return fld_zero_neq
+            return False
+        if fld == "excess":
             if op == ">":
-                return allow_exc_gt0 or explicit_pos_zero
-        elif fld in {"variance_hours", "variance_cost", "balance_hours", "balance_cost"}:
-            if op == ">":
-                return allow_var_gt0 or explicit_pos_zero
-            if op == "<":
-                return allow_var_lt0 or explicit_neg_zero
-        elif fld == "slip":
-            if op == ">":
-                return allow_slip_gt0 or explicit_pos_zero
-        elif fld == "excursion_hours":
-            if op == ">":
-                return allow_exch_gt0 or explicit_pos_zero
+                return allow_exc_gt0 or fld_pos_zero
             if op == "=":
-                return allow_exch_eq0 or explicit_zero_word
-        elif fld == "slack_days":
+                return fld_zero_eq
+            if op == "!=":
+                return fld_zero_neq
+            return False
+        if fld in {"variance_hours", "variance_cost", "balance_hours", "balance_cost"}:
+            if op == ">":
+                return allow_var_gt0 or fld_pos_zero
             if op == "<":
-                return allow_slack_lt0 or explicit_neg_zero
+                return allow_var_lt0 or fld_neg_zero
+            if op == "=":
+                return fld_zero_eq
+            if op == "!=":
+                return fld_zero_neq
+            return False
+        if fld == "slip":
+            if op == ">":
+                return allow_slip_gt0 or fld_pos_zero
+            if op == "=":
+                return fld_zero_eq
+            if op == "!=":
+                return fld_zero_neq
+            return False
+        if fld == "excursion_hours":
+            if op == ">":
+                return allow_exch_gt0 or fld_pos_zero
+            if op == "=":
+                return allow_exch_eq0 or fld_zero_eq
+            if op == "!=":
+                return fld_zero_neq
+            return False
+        if fld == "slack_days":
+            if op == "<":
+                return allow_slack_lt0 or fld_neg_zero
             if op in {">=", ">"}:
-                return allow_slack_ge0 or explicit_pos_zero
-        elif fld == "float_hours":
+                return allow_slack_ge0 or fld_pos_zero
             if op == "=":
-                return allow_float_eq0 or explicit_zero_word
-            if op == ">":
-                return allow_float_gt0 or explicit_pos_zero
-        elif fld == "headroom":
-            if op == ">":
-                return allow_headroom_gt0 or explicit_pos_zero
+                return fld_zero_eq
+            if op == "!=":
+                return fld_zero_neq
+            return False
+        if fld == "float_hours":
             if op == "=":
-                return allow_headroom_eq0 or explicit_zero_word
+                return allow_float_eq0 or fld_zero_eq
+            if op == ">":
+                return allow_float_gt0 or fld_pos_zero
+            if op == "!=":
+                return fld_zero_neq
+            return False
+        if fld == "headroom":
+            if op == ">":
+                return allow_headroom_gt0 or fld_pos_zero
+            if op == "=":
+                return allow_headroom_eq0 or fld_zero_eq
             if op == "<":
-                return allow_headroom_lt0
-        if explicit_zero_word and op in {"=", "!="}:
-            return True
-        if explicit_pos_zero and op == ">":
-            return True
-        if explicit_neg_zero and op == "<":
-            return True
+                return fld_neg_zero
+            if op == "!=":
+                return fld_zero_neq
+            return False
+        if op == "=":
+            return fld_zero_eq
+        if op == "!=":
+            return fld_zero_neq
+        if op == ">":
+            return fld_pos_zero
+        if op == "<":
+            return fld_neg_zero
         return False
 
     for idx, (fld, op, fval) in enumerate(plan_filter_nums):
