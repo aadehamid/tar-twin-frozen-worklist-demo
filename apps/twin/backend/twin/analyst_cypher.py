@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import atexit
 from collections import OrderedDict
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,9 +11,10 @@ import re
 import shutil
 import subprocess
 import tempfile
-from threading import Lock
+from threading import Event, Lock
 from typing import Any
 
+from twin.analyst_guards import HardGuardError, domain_impossibility_guard
 from twin.analyst_query import InvalidRead, Result, name as display_name, show as format_value
 from twin.analyst_sources import FIELDS
 from twin.explorer import validate_readonly_cypher
@@ -41,10 +43,10 @@ TABLE_TO_LABEL: dict[str, str] = {
     "overload": "Overload",
     "handback": "Handback",
 }
-
+LABEL_TO_TABLE: dict[str, str] = {v: k for k, v in TABLE_TO_LABEL.items()}
 CYPHER_NODE_LABELS: frozenset[str] = frozenset(TABLE_TO_LABEL.values())
 
-# Note: intentionally NO (:Permit)-[:FOR_WORK]->(:Work) edge. Permits link to activities, not work requests.
+# Intentionally NO (:Permit)-[:FOR_WORK]->(:Work) edge: permits link to activities, not work requests.
 CYPHER_REL_TYPES: frozenset[str] = frozenset({
     "ON_EQUIPMENT",
     "HAS_REPAIR",
@@ -63,14 +65,22 @@ CYPHER_ALL_PROPS: frozenset[str] = frozenset(
 ) | frozenset({"direction", "line", "sheet"})
 
 _STRING_LIT_RE = re.compile(r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"")
-_SUBQUERY_RE = re.compile(r"\b(?:EXISTS|COUNT|COLLECT)\s*\{", re.I)
-_NODE_PATTERN_RE = re.compile(r"\([^()]*\)")
+_SUBQUERY_OR_CASE_RE = re.compile(r"\b(?:EXISTS|COUNT|COLLECT)\s*\{|\bCASE\b", re.I)
 _REL_PATTERN_RE = re.compile(r"\[[^\[\]]*\]")
-_LABEL_TOKEN_RE = re.compile(r":([A-Za-z_][A-Za-z0-9_]*)")
+_BRACKET_PROP_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\s*\[")
+_LABEL_ANY_RE = re.compile(r"(?<![A-Za-z0-9_$\s{,])\s*:([A-Za-z_][A-Za-z0-9_]*)")
+_COLON_TOKEN_RE = re.compile(r":([A-Za-z_][A-Za-z0-9_]*)")
 _PROP_ACCESS_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\.([A-Za-z_][A-Za-z0-9_]*)\b")
-_MAP_KEY_RE = re.compile(r"\{[^{}]*\}")
 _MAP_PAIR_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*:")
 _VARLEN_RE = re.compile(r"\*(?:(\d+)?(?:\.\.(\d+)?)?)?")
+_PARAM_NAME_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]{0,31}$")
+
+_ENTITY_ID_LIT_RE = re.compile(
+    r"\b(?:WR-5A-\d+|ACT-5A-\d+|ACT-2025-\d+|PO-REF-A-[\d-]+|PTW-5A-\d+|"
+    r"LOTO-5A-\w+|TR-510-\d+|ENV-510-\d+|SIMOPS-(?:5A-)?\d+|IOW-5A-[\w-]+|"
+    r"PSV-\d+[A-Z]?|[A-Z]{1,2}-\d{4}[A-Z]?)\b",
+    re.I,
+)
 
 MAX_VARLEN_HOPS = 3
 
@@ -109,6 +119,45 @@ def _relate_bin() -> str:
     return found
 
 
+def _strip_brace_maps(skeleton: str) -> tuple[str, list[str]]:
+    """Extract balanced {...} map literals and return (text_without_maps, map_bodies)."""
+    out: list[str] = []
+    maps: list[str] = []
+    depth = 0
+    buf: list[str] = []
+    for ch in skeleton:
+        if ch == "{":
+            if depth == 0:
+                buf = []
+                out.append(" ")
+            else:
+                buf.append(ch)
+            depth += 1
+        elif ch == "}":
+            if depth > 0:
+                depth -= 1
+                if depth == 0:
+                    maps.append("".join(buf))
+                else:
+                    buf.append(ch)
+            else:
+                out.append(ch)
+        else:
+            if depth > 0:
+                buf.append(ch)
+            else:
+                out.append(ch)
+    return "".join(out), maps
+
+
+def extract_referenced_labels(validated_cypher: str) -> set[str]:
+    """Extract all valid Unit 5A node labels referenced anywhere in a validated Cypher query."""
+    skeleton = _STRING_LIT_RE.sub(" '' ", validated_cypher)
+    no_maps, _ = _strip_brace_maps(skeleton)
+    no_rels = _REL_PATTERN_RE.sub(" ", no_maps)
+    return {lbl for lbl in _COLON_TOKEN_RE.findall(no_rels) if lbl in CYPHER_NODE_LABELS}
+
+
 def validate_turnaround_cypher(raw: str) -> str:
     """Validate a read-only openCypher query against explorer rules and fixed Unit 5A schema."""
     try:
@@ -118,30 +167,28 @@ def validate_turnaround_cypher(raw: str) -> str:
 
     skeleton = _STRING_LIT_RE.sub(" '' ", normalized)
 
-    if _SUBQUERY_RE.search(skeleton):
-        raise InvalidRead("Subquery expressions (EXISTS/COUNT/COLLECT {}) are not allowed.")
+    if _SUBQUERY_OR_CASE_RE.search(skeleton):
+        raise InvalidRead("Subquery expressions (EXISTS/COUNT/COLLECT {}) and CASE are not allowed.")
 
-    # Validate node labels inside (...)
-    for node_chunk in _NODE_PATTERN_RE.findall(skeleton):
-        # Strip inline map literals before checking labels so {:} inside maps never confuses label scan
-        no_maps = _MAP_KEY_RE.sub(" ", node_chunk)
-        for lbl in _LABEL_TOKEN_RE.findall(no_maps):
-            if lbl not in CYPHER_NODE_LABELS:
-                raise InvalidRead(f"Unknown Cypher node label: {lbl}")
+    # Reject dynamic bracket property access like n['key'] (outside relationship patterns -[...]->)
+    no_rels_for_bracket = re.sub(r"-\[[^\[\]]*\]-", " ", skeleton)
+    if _BRACKET_PROP_RE.search(no_rels_for_bracket):
+        raise InvalidRead("Bracket property lookup (var[...]) is not allowed.")
+
+    no_maps, map_bodies = _strip_brace_maps(skeleton)
 
     # Validate relationship types and variable-length bounds inside [...]
-    for rel_chunk in _REL_PATTERN_RE.findall(skeleton):
-        no_maps = _MAP_KEY_RE.sub(" ", rel_chunk)
-        for rel_spec in re.findall(r":([A-Za-z_][A-Za-z0-9_|]*)", no_maps):
+    for rel_chunk in _REL_PATTERN_RE.findall(no_maps):
+        for rel_spec in re.findall(r":([A-Za-z_][A-Za-z0-9_|]*)", rel_chunk):
             for rtype in rel_spec.split("|"):
                 if rtype not in CYPHER_REL_TYPES:
                     raise InvalidRead(f"Unknown Cypher relationship type: {rtype}")
-        if "*" in no_maps:
-            m = _VARLEN_RE.search(no_maps)
+        if "*" in rel_chunk:
+            m = _VARLEN_RE.search(rel_chunk)
             if not m:
                 raise InvalidRead("Invalid variable-length relationship pattern.")
             low_s, high_s = m.group(1), m.group(2)
-            if ".." in no_maps:
+            if ".." in rel_chunk:
                 if not high_s:
                     raise InvalidRead("Unbounded variable-length paths are not allowed.")
                 low = int(low_s) if low_s else 1
@@ -152,26 +199,23 @@ def validate_turnaround_cypher(raw: str) -> str:
                 if not low_s or int(low_s) < 1 or int(low_s) > MAX_VARLEN_HOPS:
                     raise InvalidRead(f"Variable-length path hops must be between 1 and {MAX_VARLEN_HOPS}.")
 
+    # Validate EVERY node label anywhere outside map literals and relationship brackets
+    # (catches (n:Nope {a: toLower('x')}) AND WHERE n:Nope!).
+    no_maps_or_rels = _REL_PATTERN_RE.sub(" ", no_maps)
+    for lbl in _COLON_TOKEN_RE.findall(no_maps_or_rels):
+        if lbl not in CYPHER_NODE_LABELS:
+            raise InvalidRead(f"Unknown Cypher node label: {lbl}")
+
     # Validate property accesses (var.prop) and inline map property keys ({prop: ...})
     for prop in _PROP_ACCESS_RE.findall(skeleton):
         if prop not in CYPHER_ALL_PROPS:
             raise InvalidRead(f"Unknown Cypher property: {prop}")
-    for m_chunk in _MAP_KEY_RE.findall(skeleton):
-        for prop in _MAP_PAIR_RE.findall(m_chunk):
+    for body in map_bodies:
+        for prop in _MAP_PAIR_RE.findall(body):
             if prop not in CYPHER_ALL_PROPS:
                 raise InvalidRead(f"Unknown Cypher filter property: {prop}")
 
     return normalized
-
-
-def _safe_rows(evidence: Any, table: str) -> list[dict[str, Any]]:
-    try:
-        ds = evidence.dataset(table)
-        if table == "work":
-            evidence.attach_repairs(ds)
-        return [dict(r) for r in ds.rows]
-    except EvidenceUnavailable:
-        return []
 
 
 def _sanitize_row(row: dict[str, Any]) -> dict[str, Any]:
@@ -188,14 +232,38 @@ def _sanitize_row(row: dict[str, Any]) -> dict[str, Any]:
     return clean
 
 
-def build_graph_payload(evidence: Any) -> dict[str, list[dict[str, Any]]]:
-    """Extract all 21 authorized, date/role-scoped tables and typed relationships."""
+def build_graph_payload(evidence: Any) -> tuple[dict[str, list[dict[str, Any]]], frozenset[str], frozenset[str]]:
+    """Extract all 21 authorized, date/role-scoped tables, unavailable labels, and known entity IDs."""
     payload: dict[str, list[dict[str, Any]]] = {}
     raw_tables: dict[str, list[dict[str, Any]]] = {}
-    for tbl in TABLE_TO_LABEL:
-        rows = _safe_rows(evidence, tbl)
+    unavailable: set[str] = set()
+    known_ids: set[str] = set()
+
+    for tbl, lbl in TABLE_TO_LABEL.items():
+        try:
+            ds = evidence.dataset(tbl)
+        except EvidenceUnavailable:
+            raw_tables[tbl] = []
+            payload[tbl] = []
+            unavailable.add(lbl)
+            continue
+        if tbl == "work":
+            try:
+                evidence.attach_repairs(ds)
+            except EvidenceUnavailable:
+                unavailable.add("Repair")
+        rows = [dict(r) for r in ds.rows]
         raw_tables[tbl] = rows
         payload[tbl] = [_sanitize_row(r) for r in rows]
+        for r in rows:
+            for key in ("id", "tag", "request", "activity", "origin", "instrument", "permit", "envelope"):
+                val = r.get(key)
+                if isinstance(val, str):
+                    known_ids.add(val.upper())
+                elif isinstance(val, list):
+                    for item in val:
+                        if isinstance(item, str):
+                            known_ids.add(item.upper())
 
     eq_tags = {r["tag"] for r in raw_tables["equipment"] if r.get("tag")}
     work_ids = {r["id"] for r in raw_tables["work"] if r.get("id")}
@@ -209,24 +277,16 @@ def build_graph_payload(evidence: Any) -> dict[str, list[dict[str, Any]]]:
         return [str(val)] if val else []
 
     payload["work_on_eq"] = [
-        {"src": r["id"], "dst": r["tag"]}
-        for r in raw_tables["work"]
-        if r.get("tag") in eq_tags
+        {"src": r["id"], "dst": r["tag"]} for r in raw_tables["work"] if r.get("tag") in eq_tags
     ]
     payload["work_has_repair"] = [
-        {"src": r["request"], "dst": r["id"]}
-        for r in raw_tables["repairs"]
-        if r.get("request") in work_ids
+        {"src": r["request"], "dst": r["id"]} for r in raw_tables["repairs"] if r.get("request") in work_ids
     ]
     payload["repair_on_eq"] = [
-        {"src": r["id"], "dst": r["tag"]}
-        for r in raw_tables["repairs"]
-        if r.get("tag") in eq_tags
+        {"src": r["id"], "dst": r["tag"]} for r in raw_tables["repairs"] if r.get("tag") in eq_tags
     ]
     payload["order_for_eq"] = [
-        {"src": r["id"], "dst": r["tag"]}
-        for r in raw_tables["orders"]
-        if r.get("tag") in eq_tags
+        {"src": r["id"], "dst": r["tag"]} for r in raw_tables["orders"] if r.get("tag") in eq_tags
     ]
     payload["act_on_eq"] = [
         {"src": r["id"], "dst": t}
@@ -241,39 +301,25 @@ def build_graph_payload(evidence: Any) -> dict[str, list[dict[str, Any]]]:
         if a in act_ids
     ]
     payload["permit_on_eq"] = [
-        {"src": r["id"], "dst": r["tag"]}
-        for r in raw_tables["permits"]
-        if r.get("tag") in eq_tags
+        {"src": r["id"], "dst": r["tag"]} for r in raw_tables["permits"] if r.get("tag") in eq_tags
     ]
     payload["rev_for_act"] = [
-        {"src": r["id"], "dst": r["activity"]}
-        for r in raw_tables["reviews"]
-        if r.get("activity") in act_ids
+        {"src": r["id"], "dst": r["activity"]} for r in raw_tables["reviews"] if r.get("activity") in act_ids
     ]
     payload["rev_for_permit"] = [
-        {"src": r["id"], "dst": r["permit"]}
-        for r in raw_tables["reviews"]
-        if r.get("permit") in permit_ids
+        {"src": r["id"], "dst": r["permit"]} for r in raw_tables["reviews"] if r.get("permit") in permit_ids
     ]
     payload["sig_on_eq"] = [
-        {"src": r["id"], "dst": r["tag"]}
-        for r in raw_tables["signals"]
-        if r.get("tag") in eq_tags
+        {"src": r["id"], "dst": r["tag"]} for r in raw_tables["signals"] if r.get("tag") in eq_tags
     ]
     payload["risk_on_eq"] = [
-        {"src": r["id"], "dst": r["tag"]}
-        for r in raw_tables["risk"]
-        if r.get("tag") in eq_tags
+        {"src": r["id"], "dst": r["tag"]} for r in raw_tables["risk"] if r.get("tag") in eq_tags
     ]
     payload["hist_on_eq"] = [
-        {"src": r["id"], "dst": r["tag"]}
-        for r in raw_tables["history"]
-        if r.get("tag") in eq_tags
+        {"src": r["id"], "dst": r["tag"]} for r in raw_tables["history"] if r.get("tag") in eq_tags
     ]
     payload["relief_protects"] = [
-        {"src": r["id"], "dst": r["tag"]}
-        for r in raw_tables["relief"]
-        if r.get("tag") in eq_tags
+        {"src": r["id"], "dst": r["tag"]} for r in raw_tables["relief"] if r.get("tag") in eq_tags
     ]
     payload["eq_connected"] = [
         {
@@ -299,19 +345,13 @@ def build_graph_payload(evidence: Any) -> dict[str, list[dict[str, Any]]]:
         if req in work_ids
     ]
     payload["labor_for_req"] = [
-        {"src": r["id"], "dst": r["request"]}
-        for r in raw_tables["labor"]
-        if r.get("request") in work_ids
+        {"src": r["id"], "dst": r["request"]} for r in raw_tables["labor"] if r.get("request") in work_ids
     ]
     payload["labor_of_trade"] = [
-        {"src": r["id"], "dst": r["trade"]}
-        for r in raw_tables["labor"]
-        if r.get("trade") in trade_names
+        {"src": r["id"], "dst": r["trade"]} for r in raw_tables["labor"] if r.get("trade") in trade_names
     ]
     payload["cov_for_act"] = [
-        {"src": r["id"], "dst": r["activity"]}
-        for r in raw_tables["coverage"]
-        if r.get("activity") in act_ids
+        {"src": r["id"], "dst": r["activity"]} for r in raw_tables["coverage"] if r.get("activity") in act_ids
     ]
     payload["hb_covers"] = [
         {"src": r["id"], "dst": t}
@@ -319,7 +359,32 @@ def build_graph_payload(evidence: Any) -> dict[str, list[dict[str, Any]]]:
         for t in _as_list(r.get("tag"))
         if t in eq_tags
     ]
-    return payload
+    return payload, frozenset(unavailable), frozenset(known_ids)
+
+
+def default_cache_key(evidence: Any) -> tuple[Any, ...]:
+    """Derive a full scope cache key matching analyst._scope (role, date, scenario, epoch, items)."""
+    q = evidence.q
+    snap = evidence.snapshot or {}
+    versions = [
+        (r.get("request_id"), r.get("version"), r.get("match_status"), r.get("resolved_tag"), r.get("status"))
+        for r in snap.get("items", [])
+    ]
+    revision = hashlib.sha256(json.dumps(versions, separators=(",", ":")).encode()).hexdigest()
+    return (
+        q.exercise_id,
+        q.as_of_month,
+        evidence.state.erp_client.ppc_role,
+        evidence.state.schedule_client.ppc_role,
+        evidence.state.ot_client.ppc_role,
+        q.scenario,
+        q.preset,
+        tuple(q.remove_ids or ()),
+        q.remove_ids is None,
+        snap.get("epoch", 0),
+        snap.get("frozen", False),
+        revision,
+    )
 
 
 def _relate_env() -> dict[str, str]:
@@ -340,57 +405,121 @@ def _parse_jsonl(stdout: str) -> list[dict[str, Any]]:
     return rows
 
 
+class _GraphEntry:
+    def __init__(self, db_path: Path, unavailable: frozenset[str], known_ids: frozenset[str]) -> None:
+        self.db_path = db_path
+        self.unavailable = unavailable
+        self.known_ids = known_ids
+        self.refcount = 0
+        self.evicted = False
+
+
 class CypherGraphCache:
-    """Private LRU cache of role/date/epoch-scoped native Relate directories."""
+    """Thread-safe, reference-counted LRU cache of scoped native Relate directories."""
 
     def __init__(self, max_entries: int = 8) -> None:
         self._lock = Lock()
         self._max_entries = max(1, max_entries)
         self._root = Path(tempfile.mkdtemp(prefix="twin-cypher-"))
-        self._entries: OrderedDict[tuple[Any, ...], Path] = OrderedDict()
+        self._entries: OrderedDict[tuple[Any, ...], _GraphEntry] = OrderedDict()
+        self._building: dict[tuple[Any, ...], Event] = {}
         self._counter = 0
+        self.build_count = 0
+
+    def acquire(self, evidence: Any, *, cache_key: tuple[Any, ...]) -> _GraphEntry:
+        """Return a refcounted _GraphEntry, serializing concurrent builds of the same key."""
+        while True:
+            with self._lock:
+                entry = self._entries.get(cache_key)
+                if entry is not None and entry.db_path.exists():
+                    self._entries.move_to_end(cache_key)
+                    entry.refcount += 1
+                    return entry
+                wait_ev = self._building.get(cache_key)
+                if wait_ev is None:
+                    wait_ev = Event()
+                    self._building[cache_key] = wait_ev
+                    self._counter += 1
+                    slot = self._root / f"g{self._counter}"
+                    break
+            wait_ev.wait(timeout=25.0)
+
+        try:
+            slot.mkdir(parents=True, exist_ok=True)
+            payload, unavailable, known_ids = build_graph_payload(evidence)
+            payload_file = slot / "payload.json"
+            payload_file.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+            db_path = slot / "turnaround.relate"
+            cmd = [
+                _relate_bin(), "query",
+                "--database", str(db_path),
+                "--mode", "jsonl",
+                "--max-rows", "0",
+                "--no-agent-mode",
+                "--fetch-params", f"payload={payload_file}",
+            ]
+            try:
+                res = subprocess.run(
+                    cmd, input=LOAD_ALL_CYPHER, capture_output=True, text=True,
+                    check=False, timeout=20, env=_relate_env(),
+                )
+            except subprocess.TimeoutExpired as exc:
+                shutil.rmtree(slot, ignore_errors=True)
+                raise RuntimeError("Relate graph seed timed out") from exc
+            finally:
+                payload_file.unlink(missing_ok=True)
+            if res.returncode != 0:
+                shutil.rmtree(slot, ignore_errors=True)
+                raise RuntimeError(f"Relate seed failed (exit {res.returncode}): {res.stderr.strip()}")
+
+            entry = _GraphEntry(db_path, unavailable, known_ids)
+            entry.refcount = 1
+            to_delete: list[Path] = []
+            with self._lock:
+                self.build_count += 1
+                self._entries[cache_key] = entry
+                while len(self._entries) > self._max_entries:
+                    _, old = self._entries.popitem(last=False)
+                    old.evicted = True
+                    if old.refcount == 0:
+                        to_delete.append(old.db_path.parent)
+                ev = self._building.pop(cache_key, None)
+                if ev:
+                    ev.set()
+            for path in to_delete:
+                shutil.rmtree(path, ignore_errors=True)
+            return entry
+        except BaseException:
+            with self._lock:
+                ev = self._building.pop(cache_key, None)
+                if ev:
+                    ev.set()
+            raise
+
+    def release(self, entry: _GraphEntry) -> None:
+        delete_dir: Path | None = None
+        with self._lock:
+            entry.refcount = max(0, entry.refcount - 1)
+            if entry.evicted and entry.refcount == 0:
+                delete_dir = entry.db_path.parent
+        if delete_dir is not None:
+            shutil.rmtree(delete_dir, ignore_errors=True)
 
     def get_or_build(self, evidence: Any, *, cache_key: tuple[Any, ...]) -> Path:
-        with self._lock:
-            existing = self._entries.get(cache_key)
-            if existing is not None and existing.exists():
-                self._entries.move_to_end(cache_key)
-                return existing
-            self._counter += 1
-            slot = self._root / f"g{self._counter}"
-            slot.mkdir(parents=True, exist_ok=True)
+        entry = self.acquire(evidence, cache_key=cache_key)
+        path = entry.db_path
+        self.release(entry)
+        return path
 
-        # Build outside the lock to keep concurrent reads non-blocking, then register.
-        payload = build_graph_payload(evidence)
-        payload_file = slot / "payload.json"
-        payload_file.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
-        db_path = slot / "turnaround.relate"
-        cmd = [
-            _relate_bin(), "query",
-            "--database", str(db_path),
-            "--mode", "jsonl",
-            "--max-rows", "0",
-            "--no-agent-mode",
-            "--fetch-params", f"payload={payload_file}",
-        ]
-        res = subprocess.run(
-            cmd, input=LOAD_ALL_CYPHER, capture_output=True, text=True,
-            check=False, timeout=20, env=_relate_env(),
-        )
-        payload_file.unlink(missing_ok=True)
-        if res.returncode != 0:
-            shutil.rmtree(slot, ignore_errors=True)
-            raise RuntimeError(f"Relate seed failed (exit {res.returncode}): {res.stderr.strip()}")
-
-        with self._lock:
-            self._entries[cache_key] = db_path
-            while len(self._entries) > self._max_entries:
-                _, evicted = self._entries.popitem(last=False)
-                shutil.rmtree(evicted.parent, ignore_errors=True)
-        return db_path
-
-    def execute_raw_readonly(self, db_path: Path, cypher: str) -> list[dict[str, Any]]:
+    def execute_raw_readonly(
+        self,
+        db_path: Path,
+        cypher: str,
+        *,
+        params: dict[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
         """Execute a Cypher string against a seeded Relate DB in strict --read-only mode."""
+        param_files: list[Path] = []
         cmd = [
             _relate_bin(), "query",
             "--database", str(db_path),
@@ -401,13 +530,30 @@ class CypherGraphCache:
             "--mode", "jsonl",
             "--no-agent-mode",
         ]
-        res = subprocess.run(
-            cmd, input=cypher, capture_output=True, text=True,
-            check=False, timeout=8, env=_relate_env(),
-        )
-        if res.returncode != 0:
-            raise RuntimeError(f"Relate read-only query failed (exit {res.returncode}): {res.stderr.strip()}")
-        return _parse_jsonl(res.stdout)
+        try:
+            if params:
+                for pname, pval in params.items():
+                    if not _PARAM_NAME_RE.fullmatch(pname):
+                        raise InvalidRead(f"Invalid Cypher parameter name: {pname!r}")
+                    tf = Path(tempfile.NamedTemporaryFile(
+                        mode="w", suffix=".json", prefix="twin-p-", delete=False, encoding="utf-8"
+                    ).name)
+                    tf.write_text(json.dumps(pval), encoding="utf-8")
+                    param_files.append(tf)
+                    cmd.extend(["--fetch-params", f"{pname}={tf}"])
+            try:
+                res = subprocess.run(
+                    cmd, input=cypher, capture_output=True, text=True,
+                    check=False, timeout=8, env=_relate_env(),
+                )
+            except subprocess.TimeoutExpired as exc:
+                raise RuntimeError("Relate read-only query timed out") from exc
+            if res.returncode != 0:
+                raise RuntimeError(f"Relate read-only query failed (exit {res.returncode}): {res.stderr.strip()}")
+            return _parse_jsonl(res.stdout)
+        finally:
+            for pf in param_files:
+                pf.unlink(missing_ok=True)
 
     def close(self) -> None:
         with self._lock:
@@ -428,14 +574,34 @@ def default_cypher_cache() -> CypherGraphCache:
         return _DEFAULT_CACHE
 
 
+def _validate_entity_ids_in_cypher(
+    validated_cypher: str,
+    params: dict[str, Any] | None,
+    known_ids: frozenset[str],
+) -> None:
+    """Refuse unknown Unit 5A entity IDs in literals or params instead of returning a false empty table."""
+    candidates: set[str] = set()
+    for lit in _STRING_LIT_RE.findall(validated_cypher):
+        for m in _ENTITY_ID_LIT_RE.findall(lit):
+            candidates.add(m.upper())
+    if params:
+        for val in params.values():
+            if isinstance(val, str):
+                for m in _ENTITY_ID_LIT_RE.findall(val):
+                    candidates.add(m.upper())
+            elif isinstance(val, list):
+                for item in val:
+                    if isinstance(item, str):
+                        for m in _ENTITY_ID_LIT_RE.findall(item):
+                            candidates.add(m.upper())
+    for cid in sorted(candidates):
+        if cid not in known_ids:
+            raise InvalidRead(f"Unknown or unauthorized entity identifier in Cypher query: {cid}")
+
+
 def render_cypher_reading(validated_cypher: str, row_count: int) -> str:
     """Produce a short, deterministic plain-language description of a validated Cypher query."""
-    labels = sorted(set(
-        lbl
-        for chunk in _NODE_PATTERN_RE.findall(_STRING_LIT_RE.sub(" '' ", validated_cypher))
-        for lbl in _LABEL_TOKEN_RE.findall(_MAP_KEY_RE.sub(" ", chunk))
-        if lbl in CYPHER_NODE_LABELS
-    ))
+    labels = sorted(extract_referenced_labels(validated_cypher))
     scope = ", ".join(labels) if labels else "turnaround graph"
     return f"Read-only cross-table graph query over {scope} ({row_count} returned rows)."
 
@@ -444,22 +610,33 @@ def run_cypher(
     evidence: Any,
     raw_cypher: str,
     *,
+    question: str = "",
+    params: dict[str, Any] | None = None,
     cache: CypherGraphCache | None = None,
     cache_key: tuple[Any, ...] | None = None,
 ) -> tuple[str, list[dict[str, Any]], str]:
     """Validate and run a read-only Cypher query against the scoped Relate graph."""
+    if question:
+        if refusal := domain_impossibility_guard(question, source=None, allow_or_clarify=True):
+            # Permit Cypher OR queries when explicitly intended, but enforce all other domain guards.
+            if refusal.code != "disjunction":
+                raise HardGuardError(refusal)
+
     validated = validate_turnaround_cypher(raw_cypher)
+    referenced = extract_referenced_labels(validated)
     mgr = cache or default_cypher_cache()
-    key = cache_key or (
-        evidence.q.exercise_id,
-        evidence.q.as_of_month,
-        evidence.state.erp_client.ppc_role,
-        evidence.state.schedule_client.ppc_role,
-        evidence.state.ot_client.ppc_role,
-        evidence.snapshot.get("epoch", 0),
-    )
-    db_path = mgr.get_or_build(evidence, cache_key=key)
-    rows = mgr.execute_raw_readonly(db_path, validated)
+    key = cache_key if cache_key is not None else default_cache_key(evidence)
+    entry = mgr.acquire(evidence, cache_key=key)
+    try:
+        missing_labels = sorted(referenced & entry.unavailable)
+        if missing_labels:
+            raise EvidenceUnavailable(
+                f"Required {', '.join(missing_labels)} evidence is unavailable for this role or date cutoff."
+            )
+        _validate_entity_ids_in_cypher(validated, params, entry.known_ids)
+        rows = mgr.execute_raw_readonly(entry.db_path, validated, params=params)
+    finally:
+        mgr.release(entry)
     reading = render_cypher_reading(validated, len(rows))
     return validated, rows, reading
 
@@ -537,7 +714,7 @@ def cypher_schema_prompt() -> str:
     )
     lines.append(
         "Cypher rules: MATCH/OPTIONAL MATCH ... RETURN only; native booleans (true/false); "
-        "always include LIMIT <= 100; no EXISTS/COUNT/COLLECT subqueries; max 3 hops on variable-length paths; "
+        "always include LIMIT <= 100; no EXISTS/COUNT/COLLECT subqueries or CASE; max 3 hops on variable-length paths; "
         "never join Permit directly to Work (permits link to activities)."
     )
     return "\n".join(lines)

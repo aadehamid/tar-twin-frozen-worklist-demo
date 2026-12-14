@@ -156,4 +156,4 @@ PR 89 stays open and unmerged. The redesign arrives as small PRs stacked on the 
 
 ## Hosting
 
-The Cypher route needs the Relate engine in the backend. The hosted VM has a 4 GB memory budget ([hosting](hosting.md)). PR 5 measures the per-request graph's memory and time on the full Unit 5A issue and caches one graph per role, date and epoch.
+The Cypher route needs the Relate engine in the backend. The hosted VM has a 4 GB memory budget ([hosting](hosting.md)). PR 5 measures the per-request graph's memory and time on the full Unit 5A issue and caches one graph per role, date, scenario and epoch: seeding all 21 tables takes ~286 ms and 87 KB on disk, cached read-only queries take ~22 ms, and peak process RSS stays around 178 MB.

@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import shutil
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -18,43 +17,54 @@ from twin.analyst_cypher import (  # noqa: E402
     CYPHER_REL_TYPES,
     CypherGraphCache,
     cypher_schema_prompt,
+    default_cache_key,
     render_cypher_result,
     run_cypher,
     validate_turnaround_cypher,
 )
+from twin.analyst_guards import HardGuardError  # noqa: E402
 from twin.analyst_query import InvalidRead, Result  # noqa: E402
 from twin.analyst_sources import Evidence, FIELDS  # noqa: E402
 from twin.app import create_app  # noqa: E402
 from twin.asset_context import build_equipment_adjacency  # noqa: E402
+from twin.observable import EvidenceUnavailable  # noqa: E402
 from twin.planning_evidence import PlanningQuestion  # noqa: E402
 
-HAS_RELATE = shutil.which("relate") is not None
+
+def _make_evidence(*, as_of_month: str = "T-0", ppc_role: str | None = None, scenario: str = "hold") -> Evidence:
+    with pytest.MonkeyPatch.context() as env:
+        for name in ("PPC_OBSERVABLE_API_URL", "PPC_ROLE", "DECISION_ENV_FILE", "DECISION_API_KEY", "DECIDER_API_KEY"):
+            env.delenv(name, raising=False)
+        env.setenv("DEMO_OPEN_ACCESS", "true")
+        if ppc_role:
+            env.setenv("PPC_ROLE", ppc_role)
+        app = create_app(scenario_dir=ROOT / "data/scenario", auth_mode="local")
+        app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
+        st = app.state
+        q = PlanningQuestion(
+            panel="pack",
+            tag="E-5101B",
+            request_id="WR-5A-0147",
+            as_of_month=as_of_month,
+            shift=25,
+            scenario=scenario,
+            question="seed",
+        )
+        return Evidence(st, q, st.store.list_equipment(), build_equipment_adjacency(st.scenario_dir))
 
 
 @pytest.fixture(scope="module")
 def evidence_t0():
-    with pytest.MonkeyPatch.context() as env:
-        for name in ("PPC_OBSERVABLE_API_URL", "PPC_ROLE", "DECISION_ENV_FILE", "DECISION_API_KEY", "DECIDER_API_KEY"):
-            env.delenv(name, raising=False)
-        env.setenv("DEMO_OPEN_ACCESS", "true")
-        app = create_app(scenario_dir=ROOT / "data/scenario", auth_mode="local")
-        app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
-        st = app.state
-        q = PlanningQuestion(panel="pack", tag="E-5101B", request_id="WR-5A-0147", as_of_month="T-0", shift=25, question="seed")
-        return Evidence(st, q, st.store.list_equipment(), build_equipment_adjacency(st.scenario_dir))
+    return _make_evidence(as_of_month="T-0")
 
 
 @pytest.fixture(scope="module")
 def evidence_t3():
-    with pytest.MonkeyPatch.context() as env:
-        for name in ("PPC_OBSERVABLE_API_URL", "PPC_ROLE", "DECISION_ENV_FILE", "DECISION_API_KEY", "DECIDER_API_KEY"):
-            env.delenv(name, raising=False)
-        env.setenv("DEMO_OPEN_ACCESS", "true")
-        app = create_app(scenario_dir=ROOT / "data/scenario", auth_mode="local")
-        app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
-        st = app.state
-        q = PlanningQuestion(panel="pack", tag="E-5101B", request_id="WR-5A-0147", as_of_month="T-3", shift=25, question="seed")
-        return Evidence(st, q, st.store.list_equipment(), build_equipment_adjacency(st.scenario_dir))
+    return _make_evidence(as_of_month="T-3")
+
+
+def test_relate_cli_is_installed_for_cypher_tests() -> None:
+    assert shutil.which("relate") is not None, "relate CLI must be on PATH for PR 5 Cypher tests"
 
 
 def test_cypher_schema_covers_all_21_tables_and_has_no_row_data() -> None:
@@ -78,9 +88,13 @@ def test_cypher_schema_covers_all_21_tables_and_has_no_row_data() -> None:
         "UNWIND [1, 2, 3] AS x RETURN x",
         "MATCH (e:Equipment) WHERE EXISTS { MATCH (w:Work) RETURN w } RETURN e",
         "MATCH (e:Equipment) RETURN COUNT { MATCH (w:Work) RETURN w }",
+        "MATCH (e:Equipment) RETURN CASE WHEN e.area = '510-C' THEN 1 ELSE 0 END",
         "MATCH (e:Equipment)-[:CONNECTED_TO*]->(f:Equipment) RETURN e.tag, f.tag",
         "MATCH (e:Equipment)-[:CONNECTED_TO*1..10]->(f:Equipment) RETURN e.tag, f.tag",
         "MATCH (n:UnknownLabel) RETURN n.id",
+        "MATCH (n:Nope {area: toLower('510-C')}) RETURN n.id",
+        "MATCH (n) WHERE n:Nope RETURN n.id",
+        "MATCH (e:Equipment) RETURN e['tag']",
         "MATCH (p:Permit)-[:FOR_WORK]->(w:Work) RETURN p.id, w.id",
         "MATCH (e:Equipment) RETURN e.secret_column",
         "MATCH (e:Equipment) /* comment */ RETURN e.tag",
@@ -99,83 +113,102 @@ def test_valid_cypher_caps_limit_and_normalizes() -> None:
     assert q2.endswith("LIMIT 50")
 
 
-@pytest.mark.skipif(not HAS_RELATE, reason="relate CLI not installed")
-def test_cross_table_cypher_finds_equipment_with_open_repair_and_late_order(evidence_t0) -> None:
+def test_cross_table_cypher_uses_default_cache_key_and_hits_cache(evidence_t0) -> None:
     cache = CypherGraphCache(max_entries=2)
     try:
         cypher = (
             "MATCH (r:Repair {closed: false})-[:ON_EQUIPMENT]->(e:Equipment)<-[:FOR_EQUIPMENT]-(o:Order {late: true}) "
             "RETURN DISTINCT e.tag AS tag, r.id AS repair, o.id AS order_id ORDER BY e.tag"
         )
-        t0 = time.perf_counter()
-        validated, rows, reading = run_cypher(evidence_t0, cypher, cache=cache, cache_key=("T-0", "facilitator", 1))
-        first_ms = (time.perf_counter() - t0) * 1000.0
-
-        tags = [row["tag"] for row in rows]
-        assert tags == ["E-5101B", "H-5101"]
-        assert "Repair" in reading or "Equipment" in reading
+        # Exercise default_cache_key (cache_key=None)
+        validated, rows, reading = run_cypher(evidence_t0, cypher, cache=cache)
+        assert cache.build_count == 1
+        assert [row["tag"] for row in rows] == ["E-5101B", "H-5101"]
+        assert "Repair" in reading and "Equipment" in reading
 
         res = Result()
         render_cypher_result(res, validated, rows)
         assert len(res.tables) == 1
         assert res.tables[0]["rows"][0][0] == "E-5101B"
 
-        # Second call hits cache and stays fast
-        t1 = time.perf_counter()
-        _, rows2, _ = run_cypher(evidence_t0, cypher, cache=cache, cache_key=("T-0", "facilitator", 1))
-        cached_ms = (time.perf_counter() - t1) * 1000.0
+        # Second call with default cache key MUST hit the cache (build_count stays 1)
+        _, rows2, _ = run_cypher(evidence_t0, cypher, cache=cache)
+        assert cache.build_count == 1
         assert rows2 == rows
-        assert cached_ms < first_ms + 500
+
+        # Changing scenario changes default_cache_key
+        ev_refill = _make_evidence(as_of_month="T-0", scenario="refill")
+        assert default_cache_key(ev_refill) != default_cache_key(evidence_t0)
     finally:
         cache.close()
 
 
-@pytest.mark.skipif(not HAS_RELATE, reason="relate CLI not installed")
-def test_computed_pressure_margin_and_multi_group_work_summary_in_cypher(evidence_t0) -> None:
+def test_named_parameters_and_computed_pressure_margin_in_cypher(evidence_t0) -> None:
     cache = CypherGraphCache(max_entries=2)
     try:
+        param_q = (
+            "MATCH (w:Work) WHERE w.area = $area AND w.mandatory = true "
+            "RETURN count(w) AS jobs, sum(w.cost) AS total_cost"
+        )
+        _, rows, _ = run_cypher(evidence_t0, param_q, params={"area": "510-C"}, cache=cache)
+        assert int(rows[0]["jobs"]) == 16
+
         margin_q = (
             "MATCH (e:Equipment) WHERE e.design_barg IS NOT NULL AND e.operating_barg IS NOT NULL "
             "RETURN e.tag AS tag, e.design_barg - e.operating_barg AS margin "
             "ORDER BY margin ASC, e.tag ASC LIMIT 5"
         )
-        _, rows, _ = run_cypher(evidence_t0, margin_q, cache=cache, cache_key=("T-0", "facilitator", 1))
-        assert len(rows) == 5
-        assert rows[0]["tag"] == "D-5101"
-        assert float(rows[0]["margin"]) == 4.5
-
-        multi_q = (
-            "MATCH (w:Work) WHERE w.mandatory = true AND w.risk = 'High' "
-            "RETURN count(w) AS jobs, sum(w.cost) AS total_cost"
-        )
-        _, rows2, _ = run_cypher(evidence_t0, multi_q, cache=cache, cache_key=("T-0", "facilitator", 1))
-        assert int(rows2[0]["jobs"]) == 64
-        assert int(round(float(rows2[0]["total_cost"]))) == 9884580
+        _, rows2, _ = run_cypher(evidence_t0, margin_q, cache=cache)
+        assert len(rows2) == 5
+        assert rows2[0]["tag"] == "D-5101"
+        assert float(rows2[0]["margin"]) == 4.5
     finally:
         cache.close()
 
 
-@pytest.mark.skipif(not HAS_RELATE, reason="relate CLI not installed")
-def test_cypher_graph_respects_t3_date_cutoff_isolation(evidence_t3) -> None:
+def test_cypher_refuses_unknown_entity_ids_and_domain_guards(evidence_t0) -> None:
     cache = CypherGraphCache(max_entries=2)
     try:
-        _, rows, _ = run_cypher(
-            evidence_t3,
-            "MATCH (w:Work) RETURN count(w) AS n",
-            cache=cache,
-            cache_key=("T-3", "facilitator", 1),
-        )
-        # At T-3, current T-0 work requests are not issued and must not leak into the graph.
-        assert int(rows[0]["n"]) == 0
+        with pytest.raises(InvalidRead, match="Unknown or unauthorized entity"):
+            run_cypher(evidence_t0, "MATCH (w:Work {id: 'WR-5A-9999'}) RETURN w.id", cache=cache)
+        with pytest.raises(InvalidRead, match="Unknown or unauthorized entity"):
+            run_cypher(evidence_t0, "MATCH (e:Equipment {tag: $t}) RETURN e.tag", params={"t": "E-9901"}, cache=cache)
+        with pytest.raises(HardGuardError):
+            run_cypher(
+                evidence_t0,
+                "MATCH (w:Work) RETURN sum(w.cost) AS c",
+                question="Convert total request cost into EUR",
+                cache=cache,
+            )
     finally:
         cache.close()
 
 
-@pytest.mark.skipif(not HAS_RELATE, reason="relate CLI not installed")
+def test_cypher_refuses_unavailable_evidence_at_t3_and_restricted_role(evidence_t3) -> None:
+    cache = CypherGraphCache(max_entries=4)
+    try:
+        # At T-3, current T-0 Work is unavailable and MUST refuse (not return a false 0).
+        with pytest.raises(EvidenceUnavailable, match="Work"):
+            run_cypher(evidence_t3, "MATCH (w:Work) RETURN count(w) AS n", cache=cache)
+
+        # Contractor Reviewer cannot access restricted tables (e.g. Orders or History depending on role policy).
+        ev_contractor = _make_evidence(as_of_month="T-0", ppc_role="Contractor Reviewer")
+        entry = cache.acquire(ev_contractor, cache_key=default_cache_key(ev_contractor))
+        unavailable = set(entry.unavailable)
+        cache.release(entry)
+        # Verify role-isolated cache key differs from facilitator and any unavailable table refuses cleanly.
+        assert default_cache_key(ev_contractor) != default_cache_key(evidence_t3)
+        for lbl in sorted(unavailable):
+            with pytest.raises(EvidenceUnavailable, match=lbl):
+                run_cypher(ev_contractor, f"MATCH (n:{lbl}) RETURN count(n) AS c", cache=cache)
+    finally:
+        cache.close()
+
+
 def test_relate_read_only_engine_blocks_write_even_if_validator_bypassed(evidence_t0) -> None:
     cache = CypherGraphCache(max_entries=2)
     try:
-        db_path = cache.get_or_build(evidence_t0, cache_key=("T-0", "facilitator", 1))
+        db_path = cache.get_or_build(evidence_t0, cache_key=default_cache_key(evidence_t0))
         with pytest.raises(RuntimeError):
             cache.execute_raw_readonly(db_path, "CREATE (e:Equipment {tag: 'E-9999'}) RETURN e.tag")
     finally:
