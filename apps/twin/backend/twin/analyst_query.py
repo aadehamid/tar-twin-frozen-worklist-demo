@@ -398,8 +398,9 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
         return []
     if (read.by and (read.by not in data.rows[0] or read.by in data.multiple or read.op == "list")
             or (read.measure and read.measure not in data.numeric)
-            or (read._rank_by and (read._rank_by not in data.numeric or read.op != "list"
-                                  or not read._explicit_rank or not read.measure))
+            or (read._rank_by and (read._rank_by not in data.numeric
+                                  or not read._explicit_rank
+                                  or (read.op != "count" and not read.measure)))
             or (read.op not in ("count", "list") and not read.measure)
             or (read.op == "count" and read.measure)):
         raise InvalidRead
@@ -459,15 +460,18 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
         else:
             context.append(f"{name(key)} {op} {show(value)}")
     reverse = read.order == "desc"
-    if read.op == "list" and read.sort_field:
+    if read._rank_by or (read.op == "list" and read.sort_field):
         selected = _ordered(selected, read.sort_field, reverse)
         if (read._explicit_rank and len(selected) > read.limit
                 and selected[read.limit - 1][read.sort_field] == selected[read.limit][read.sort_field]):
             context.append("Ties at the cutoff are ordered by record ID")
         if read._rank_by:
             # The requested value describes the ranked rows only. Use
-            # those same rows for the subtotal, citations and any join.
+            # those same rows for the subtotal, aggregate, citations and any join.
             selected = selected[:read.limit]
+            if read.op != "list":
+                direction = "top" if reverse else "bottom"
+                context.append(f"{direction} {len(selected)} by {name(read._rank_by).lower()}")
     count = len(selected)
     if read.source == "signals" and (read.by == "status" or any(
             condition(clause)[0] == "status" for clause in read.where)):

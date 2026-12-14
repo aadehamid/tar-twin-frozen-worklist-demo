@@ -15,6 +15,7 @@ from pydantic import ValidationError
 from twin import analyst_history as history
 from twin import analyst_briefs as briefs, analyst_network as network, analyst_scenarios as trials, planning_answers as simple
 from twin.analyst_guards import (
+    HardGuardError,
     asks_field_status as _field_status,
     averages_counts as _averages_counts,
     is_blocked as _blocked,
@@ -60,6 +61,7 @@ class Threads:
     def __init__(self):
         self._lock = Lock()
         self._entries = OrderedDict()
+        self._clarifications = OrderedDict()
 
     def load(self, token, scope):
         if not token:
@@ -78,6 +80,43 @@ class Threads:
                 self._entries.popitem(last=False)
             self._entries[key] = (now + 1200, scope, context)
         return key
+
+    def store_clarifications(self, token: str, scope, choices: dict[str, Plan]) -> None:
+        """Store validated clarification plans keyed by (token, scope) without touching prior Context."""
+        with self._lock:
+            now = time.monotonic()
+            while self._clarifications and (
+                len(self._clarifications) >= 256 or next(iter(self._clarifications.values()))[0] <= now
+            ):
+                self._clarifications.popitem(last=False)
+            self._clarifications[token] = (now + 1200, scope, dict(choices))
+
+    def take_clarification(self, token: str, scope, choice_id: str) -> Plan | None:
+        """Look up a stored clarification plan for this turn token and exact scope."""
+        if not token or not choice_id:
+            return None
+        with self._lock:
+            entry = self._clarifications.get(token)
+            if entry and entry[0] > time.monotonic() and entry[1] == scope:
+                return entry[2].get(choice_id)
+        return None
+
+
+_REPAIR_FIELDS = frozenset({"has_repair", "open_repair", "closed_repair"})
+
+
+def _needs_repairs(read: Read) -> bool:
+    """Return True when a work read references any repair flag in where, by, or _within."""
+    if read.source != "work":
+        return False
+    if read.by in _REPAIR_FIELDS:
+        return True
+    if any(condition(c)[0] in _REPAIR_FIELDS for c in read.where):
+        return True
+    for step in read._within:
+        if step.by in _REPAIR_FIELDS or any(condition(c)[0] in _REPAIR_FIELDS for c in step.where):
+            return True
+    return False
 
 
 def _plan(q, last, local, choice, cfg, tag):
@@ -175,7 +214,7 @@ def _run(e, plan, last, tag, shift):
                 selected = None
             else:
                 data = e.dataset(read.source)
-                if read.source == "work" and any("_repair=" in f for f in read.where):
+                if _needs_repairs(read):
                     e.attach_repairs(data)
                 following = plan.reads[i + 1] if i + 1 < len(plan.reads) else None
                 if (read.source == "activities" and following and following.source == "permits"
@@ -219,6 +258,8 @@ def _live_read(e, last, local, choice, cfg, tag, shift):
     try:
         plan, payload, kind, raw, cached = _plan(e.q, last, local, choice, cfg, tag)
         result = _run(e, plan, last, tag, shift)
+    except (SizeMismatch, HardGuardError):
+        raise
     except (InvalidRead, ValidationError, RecursionError):
         return local, Result(), "fallback"
     if not cached:
