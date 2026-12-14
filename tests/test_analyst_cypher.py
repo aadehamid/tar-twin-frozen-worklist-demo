@@ -121,6 +121,10 @@ def test_cypher_schema_covers_all_21_tables_and_has_no_row_data() -> None:
         ("MATCH (e:Equipment)< -[:ON_EQUIPMENT]-(p:Permit) RETURN p.id", "Whitespace inside relationship arrow"),
         ("MATCH (w:Work)- [*3..3]-(a:Activity) RETURN DISTINCT w.id, a.id", "Whitespace inside relationship arrow"),
         ("MATCH (w:Work)- [*]-(a:Activity) RETURN DISTINCT w.id, a.id", "Whitespace inside relationship arrow"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (p:Permit)- -(e:Equipment)- -(w:Work) RETURN p.id, w.id", "Whitespace inside relationship arrow"),
+        ("MATCH (e:Equipment)< --(w:Work) RETURN e.tag, w.id", "Whitespace inside relationship arrow"),
+        ("MATCH (e:Equipment)<- -(w:Work) RETURN e.tag, w.id", "Whitespace inside relationship arrow"),
+        ("MATCH (e:Equipment)- - >(w:Work) RETURN e.tag, w.id", "Whitespace inside relationship arrow"),
         ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (starts:Work) WHERE starts = starts WITH p AS x, starts AS w WHERE x.tag = w.tag RETURN x.id, w.id", "Reserved words 'starts'"),
         ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE p.tag <> w.tag RETURN p.id, w.id", "Permit\\.tag"),
         ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE p.tag STARTS WITH w.tag RETURN p.id, w.id", "Permit\\.tag"),
@@ -165,6 +169,10 @@ def test_valid_cypher_allows_in_list_and_activity_linked_permit_plus_work() -> N
         "MATCH (o:Order) WHERE o.slack_days < -1 RETURN o.id"
     )
     assert "o.slack_days < -1" in q_neg
+    q_sub = validate_turnaround_cypher(
+        "MATCH (w:Work) WHERE w.hours - -1 > 0 RETURN w.id"
+    )
+    assert "w.hours - -1 > 0" in q_sub
 
 
 def test_cross_table_cypher_uses_default_cache_key_and_handles_concurrent_builds(evidence_t0) -> None:

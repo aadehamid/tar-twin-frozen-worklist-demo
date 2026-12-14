@@ -284,9 +284,9 @@ def validate_turnaround_cypher(raw: str) -> str:
 
     no_maps, map_bodies = _strip_brace_maps(skeleton)
 
-    # Refuse whitespace inside relationship arrows (e.g. `- [`, `] -`, `- >`, `< -[`, `< -(`)
-    # while still allowing arithmetic like `x < -1`.
-    if re.search(r"-\s+\[|\]\s+-|-\s+>|<\s+-\s*(?:\[|\()", no_maps):
+    # Refuse whitespace inside relationship arrow tokens (including split dash pairs after `)` or `<`)
+    # while preserving arithmetic like `w.hours - -1` and `o.slack_days < -1`.
+    if re.search(r"-\s+\[|\]\s+-|-\s+>|<\s+-\s*(?:\[|\()|\)\s*-\s+-|\)\s*<\s*-|\)\s*<-\s+-|<\s+--", no_maps):
         raise InvalidRead("Whitespace inside relationship arrow tokens is not allowed.")
 
     # Refuse path variable assignments inside MATCH clauses (e.g. `MATCH p = (...)`, `MATCH (a), p = (...)`)
