@@ -9,6 +9,13 @@ SHIFT_POINT = re.compile(
     r"\b(?:the )?(?:(?:day|night) )?(?:this shift|shift\s*#?\s*(?P<number>\d+))\b", re.I)
 
 
+# An explicit quantity of records is not a clock reading. Four-digit
+# years retain their date meaning, as in "all 2025 jobs".
+ALL_RECORDS = re.compile(
+    r"\ball\s+(?P<size>[1-9]\d{0,2})\s+(?P<subject>(?:(?:high[- ]risk|mandatory|optional|active|critical) )*"
+    r"(?:(?P<work>(?:work )?(?:requests|notifications)|jobs|tickets|submissions)|activities|tasks))\b", re.I)
+
+
 OPERATORS = {"more than": ">", "over": ">", "above": ">", "exceeding": ">", "exceed": ">",
               "less than": "<", "fewer than": "<", "under": "<", "below": "<",
               "at least": ">=", "at most": "<=", "no more than": "<=", "no less than": ">="}
@@ -37,6 +44,7 @@ def quantity_starts(text: str) -> set[int]:
     """
     text = text.lower()
     starts = {value.start(2) for _, value, _ in bounds(text) if value}
+    starts.update(match.start("size") for match in ALL_RECORDS.finditer(text))
     for value in DURATION.finditer(text):
         if value[1].startswith("0"):
             continue

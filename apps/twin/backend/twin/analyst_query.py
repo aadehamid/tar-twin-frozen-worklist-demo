@@ -23,6 +23,10 @@ class InvalidRead(ValueError):
     """A proposed operation has no meaning on this source."""
 
 
+class SizeMismatch(InvalidRead):
+    """A stated number of jobs or tasks disagrees with the selected evidence."""
+
+
 @dataclass(frozen=True)
 class Ranking:
     where: tuple[str, ...]
@@ -53,6 +57,11 @@ class Read(BaseModel):
     # A count can narrow the selected jobs without replacing the input
     # list for the next measure. Empty filters still mean a valid input.
     _count_basis: tuple[str, ...] | None = PrivateAttr(None)
+    # Whole-list requests affect presentation, never the provider's
+    # ranking limit. Check a stated size against this read's selection.
+    _all_rows: bool = PrivateAttr(False)
+    _expected_size: int | None = PrivateAttr(None)
+    _size_filters: tuple[str, ...] | None = PrivateAttr(None)
     # "Of the top jobs, which use a scaffold?" ranks before the link.
     # "Top scaffold users" ranks after it. Preserve that order on replay.
     _link_after: int = PrivateAttr(0)
@@ -429,6 +438,10 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
             if result.tables:
                 context.append(result.tables[-1]["basis"])
     selected = _ranked_selection(data, selected, read._within[read._link_after:], context)
+    if read._expected_size is not None:
+        filters = read.where if read._size_filters is None else read._size_filters
+        if len(matching_rows(data, filters, selected)) != read._expected_size:
+            raise SizeMismatch
     selected = matching_rows(data, read.where, selected)
     if read._single_record and len(selected) != 1:
         raise InvalidRead
@@ -502,7 +515,8 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
         if read._explicit_rank and not read._rank_by:
             basis += f" · A follow-up uses the first {min(read.limit, count)} rows"
         columns = list(map(name, fields))
-        rows = [[show(r[k], k) for k in fields] for r in selected[:read.limit]]
+        visible = selected if read._all_rows and not read._explicit_rank else selected[:read.limit]
+        rows = [[show(r[k], k) for k in fields] for r in visible]
         first = " · ".join(rows[0])
         if read.source == "signals" and read.measure == "excursion_hours":
             instrument, tag, hours, status = rows[0]

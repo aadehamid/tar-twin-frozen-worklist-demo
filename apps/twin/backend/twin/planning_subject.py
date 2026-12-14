@@ -107,10 +107,11 @@ def question_boundaries(text: str) -> str:
     # number that are mandatory”. Recognize it before stripping the
     # introduction so it cannot become a filter on the first request.
     text = re.sub(r"[ \t]+", " ", text)
-    text = re.sub(r"\b(?:the )?(?:number|count) (?:that|which|who) (?=(?:are|have|need|require|cost)\b)",
-                  "how many ", text)
-    text = re.sub(r"\b(?:the )?(?:number|count) of (?=(?:(?:those|these|them)\b|"
-                  r"(?:(?:mandatory|optional|high risk) )?(?:jobs|(?:work )?requests)\b))",
+    count = r"\b(?:what(?: is|['’]s) )?(?:the )?(?:number|count) "
+    text = re.sub(count + r"(?:that|which|who) (?=[a-z])", "how many ", text)
+    text = re.sub(count + r"of (?=(?:(?:those|these|them)\b|"
+                  r"(?:(?:mandatory|optional|high[- ]risk|active|critical) )*"
+                  r"(?:jobs|(?:work )?(?:requests|notifications)|tickets|submissions|activities|tasks)\b))",
                   "count ", text)
     text = _INTRO.sub("", text)
     text = re.sub(r"\bcount (?=how many\b)", "", text)

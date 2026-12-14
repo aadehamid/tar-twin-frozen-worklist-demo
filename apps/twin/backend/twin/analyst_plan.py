@@ -17,7 +17,7 @@ from twin.planning_subject import (
     event_subject, excursion_presence, question_boundaries, repeats_signal_count, scaffold_job_cost, scope_cut_case,
     scope_repair_case, targeted_repairs, unknown_margin, unresolved_asset, work_added,
 )
-from twin.planning_quantities import DELAY_VERB, OPERATORS, SHIFT_POINT, bounds
+from twin.planning_quantities import ALL_RECORDS, DELAY_VERB, OPERATORS, SHIFT_POINT, bounds
 from twin.unit5a_cpm import rotation
 from twin.analyst_selection import (
     MISSING_STATUS, excluded_rotation, finish_comparison, intake_filters, planned_activity, require_resolved, schedule_rotation,
@@ -360,7 +360,7 @@ _NAMED_SIZE = re.compile(
 
 
 _NUMBERED_SET = re.compile(
-    rf"\b(?P<article>the|those|these|all) (?P<number>\d+)"
+    rf"\b(?P<article>the|those|these) (?P<number>\d+)"
     rf"(?: (?P<noun>{_RECORD_NOUN['work']}|{_RECORD_NOUN['activities']}|areas?|zones?)\b"
     r"|(?= (?:are|is|have|has|costs?|needs?|requires?)\b))")
 
@@ -1374,9 +1374,7 @@ def _table_read(q, text, source, tag, last, *, link=""):
     if crafts and (read.op != "sum" or read.measure != "hours"):
         raise InvalidRead
     read._explicit_rank = bool(_RANK.search(text))
-    if (source in _RECORD and read.op == "list" and not by and not read._explicit_rank
-            and re.search(rf"\ball (?:{_RECORD_NOUN[source]})\b", text)):
-        read.limit = 30
+    read._all_rows = _asks_all(text, read)
     if _PRIOR_JOB.search(text):
         if source != "work" or not prev or prev.op != "list" or last.shown != 1:
             raise InvalidRead
@@ -1537,6 +1535,7 @@ def _history_plan(q, text, last, tag):
                 raise InvalidRead
             spec["op"] = "sum"
         read = Read(source="history", where=filters, **spec)
+        read._all_rows = _asks_all(text, read)
         read._single_record = history.single_reference(text)
         read._explicit_rank = bool(_RANK.search(text) or read.op == "list" and read.limit == 1)
         _rank_groups(read, text)
@@ -1691,12 +1690,12 @@ def _crew_selection(prior, where, by, words, resets):
     stated = {condition(c)[0] for c in where}
     # “Total hours?” changes the measure. “The total for shift
     # 26?” asks about a whole shift. Only a named scope can expand it.
-    total = bool(re.search(r"\btotal\b", words))
+    total = bool(re.search(r"\b(?:total|all (?:the )?(?:worker )?hours)\b", words))
     all_staff = bool(re.search(r"\ball (?:the )?(?:staff|workers|people|persons|personnel|headcount)\b", words))
     # When editing an area, the new area replaces the old one. Merely
     # repeating a shift or a measure cannot turn that edit into all staff.
     area_edit = "area" in stated and any(c.startswith("area=") for c in prior.where)
-    whole = (re.search(r"\ball (?:the )?(?:activities|tasks|hours)\b", words)
+    whole = (re.search(r"\ball (?:the )?(?:activities|tasks)\b", words)
              or (total or all_staff) and "shift" in stated and not resets and not area_edit)
     if not (by or total or all_staff or resets or whole) and prior.by not in stated:
         by = prior.by
@@ -1804,17 +1803,24 @@ def _named_jobs(part):
     return re.search(rf"\b(?:{_TABLES['work']})\b", re.sub(r"\bdirect costs?\b", "cost", part))
 
 
-_JOB_MEASURE = re.compile(
-    r"(?:what(?: is| are|['’]s)|how much(?: is| are)?|show|sum|give me) "
-    r"(?:the )?(?:(?:total|combined|estimated|direct|average|mean|planned) )*(?:costs?|hours?)[?.!]*")
+_JOB_UNIT = re.compile(
+    r"(?:(?:what(?: is| are|['’]s)|how (?:much|many)(?: is| are)?|show(?: me)?|sum|give me|tell me) )?"
+    r"(?:the )?(?P<qualifiers>(?:(?:total|combined|estimated|direct|average|mean|planned|work) )*)"
+    r"(?P<unit>costs?|hours?|spend|effort|dollars?)(?: (?:are|is) (?:planned|estimated))?"
+    r"(?: in (?P<display>usd|(?:us )?dollars?|hours?))?(?: per (?:job|work request))?[?.!]*")
 
 
-def _unnamed_measure(part):
-    """Direct cost identifies a work field. It does not name a new set of jobs."""
-    if not _VALUE.search(part):
-        return False
-    subject = re.sub(r"\bdirect costs?\b", "cost", part)
-    return not any(re.search(rf"\b(?:{pattern})\b", subject) for pattern in _TABLES.values())
+def _bare_measure(part):
+    """A unit determines a measure, never a population. Normalize once for both paths."""
+    field = _JOB_UNIT.fullmatch(part)
+    if not field:
+        return ""
+    hours = field["unit"].startswith(("hour", "effort"))
+    if field["display"] and hours != field["display"].startswith("hour"):
+        raise InvalidRead
+    average = re.search(r"\b(?:average|mean)\b", field["qualifiers"]) or " per " in part
+    unit = "hours" if hours else "direct cost"
+    return f"what is the {'average' if average else 'total'} {unit}"
 
 
 def _count_scope(part, counted):
@@ -1880,7 +1886,7 @@ class AmbiguousSelection(InvalidRead):
 def _check_siblings(counted, parts):
     """A bare measure and an explicit reference point to different lists after a narrowing count."""
     if (len(parts) > 1 and counted._count_basis is not None and set(counted._count_basis) != set(counted.where)
-            and any(_implicit_count(p) or _JOB_MEASURE.fullmatch(p) for p in parts)
+            and any(_implicit_count(p) or _bare_measure(p) for p in parts)
             and any(_follow_up(p)[0] for p in parts)):
         raise AmbiguousSelection
 
@@ -1915,20 +1921,21 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
         # A bare total refers back. A count naming jobs can stand on
         # its own, so pairing them must not silently narrow that count.
         if ((displayed.where or displayed._explicit_rank or displayed._within)
-                and any(_JOB_MEASURE.fullmatch(p) for p in parts)
+                and any(_bare_measure(p) or _implicit_count(p) for p in parts)
                 and any(re.match(r"^(?:how many|count)\b", p) and _named_jobs(p)
-                        and not _follow_up(p)[0] for p in parts)
+                        and not _follow_up(p)[0] and not (re.search(r"\b(?:all|every)\b", p)
+                            and _implicit_count(parts[0])) for p in parts)
                 and not any(re.match(r"^(?:list|show|rank)\b", p) and _named_jobs(p) for p in parts)):
             raise AmbiguousSelection
         if not prior and _implicit_count(parts[0]):
             parts[0] = "how many of those " + parts[0][len("how many "):]
             prior = True
-    if not shared and not prior and (later_reference or later_count) and _unnamed_measure(parts[0]):
+    if not shared and not prior and (later_reference or later_count) and _bare_measure(parts[0]):
         # Resolve the single reference before planning either measure,
         # so the order of the questions cannot change the selected jobs.
         if not last.plan or last.plan.subject.source != "work":
             raise AmbiguousSelection
-        parts[0] = "of those, " + parts[0]
+        parts[0] = "of those, " + _bare_measure(parts[0])
         prior = inferred_measure = True
     if prior and (not last.plan or len(last.plan.reads) != 1):
         raise InvalidRead
@@ -1940,9 +1947,7 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
     for index, part in enumerate(parts):
         inherited = ""
         location = shared
-        if prior and combined and re.search(r"\ball \d+\b", part):
-            part = _numbered_members(part, last) or part
-        referenced = _follow_up(part)[0]
+        referenced = _follow_up(part)[0] or _shown_register(part, last)
         counted = _COUNT_SUBJECT.match(part)
         if (prior and combined and not comparison and not referenced
                 and (not work and _named_jobs(part) or _new_population(part, q, heading=_follow_up(shared)[0]))):
@@ -1956,7 +1961,9 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
         context = last if prior or not combined else Context(plan=Plan(reads=combined))
         source = context.plan.subject.source if context.plan and (prior or combined) else ""
         omitted_count = _implicit_count(part)
-        omitted_measure = not (comparison or omitted_count or referenced) and _unnamed_measure(part)
+        omitted_measure = not comparison and _bare_measure(part)
+        if omitted_measure and source == "work":
+            part = omitted_measure
         if not prior and counted and not referenced:
             subject, selection = _count_scope(part, counted), None
         if combined:
@@ -1977,7 +1984,7 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
             elif source == "work" and omitted_count:
                 inherited = subject
                 part = "how many " + (subject or "work requests") + " " + part[len("how many "):]
-            if prior and not _follow_up(location + part)[0]:
+            if prior and not referenced and not _follow_up(location + part)[0]:
                 location = "of those, " + location
         if comparison and source in {"work", "activities"}:
             # The register holds jobs even when the planner is comparing
@@ -2025,6 +2032,48 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
     return Plan(reads=combined)
 
 
+def _asks_all(text, read):
+    if read.op != "list" or read.by or read.source not in {"history", "work", "activities"}:
+        return False
+    noun = _RECORD_NOUN["work" if read.source == "history" else read.source]
+    return bool(re.search(rf"\ball (?:the )?(?:[\w-]+ ){{0,4}}(?:{noun})\b", text))
+
+
+def _shown_register(part, last):
+    """Only an exact reference to a displayed list can replay its rank."""
+    ref = ALL_RECORDS.search(part)
+    if not ref or not last.plan or last.shown != int(ref["size"]) or len(last.plan.reads) != 1:
+        return False
+    prior = last.plan.subject
+    if not ref["work"]:
+        source = "activities"
+    elif re.search(rf"\b(?:{_TABLES['history']})\b", part) or history.refers_to_history(part, prior):
+        source = "history"
+    else:
+        source = "work"
+    return prior.op == "list" and not prior.by and prior.source == source
+
+
+def _sized_read(q, text, ref, last, tag):
+    """Bind a list size to its clause. The query checks it after ranking and filtering."""
+    if ALL_RECORDS.search(text, ref.end()):
+        raise InvalidRead
+    determiner = "those" if _shown_register(text, last) else "all"
+    request = text[:ref.start()] + determiner + " " + ref["subject"] + text[ref.end():]
+    plan = propose_local(q.model_copy(update={"question": request}), last, tag)
+    allowed = {"work", "history"} if ref["work"] else {"activities"}
+    if not plan or any(r.source not in allowed or r.link or r._explicit_rank for r in plan.reads):
+        raise InvalidRead
+    for read in plan.reads:
+        read._expected_size = int(ref["size"])
+        read._all_rows = read.op == "list" and not read.by
+        if read.source == "work" and read.op == "count" and (counted := _COUNT_SUBJECT.match(request)):
+            # In "how many of all 200 jobs are optional", the size
+            # describes the input list, before its optional subset.
+            read._size_filters = tuple(_filters(_count_scope(request, counted), "work", tag, q))
+    return plan
+
+
 def propose_local(q, last: Context, tag: str | None):
     text = excursion_presence(_job_subject(question_boundaries(normalized(q.question))))
     text = scaffold_job_cost(text)
@@ -2045,7 +2094,7 @@ def propose_local(q, last: Context, tag: str | None):
         commands += r"|what"
     parts = re.split(rf",?\s+(?:and|then)\s+(?=(?:{commands})\b)", text)
     if (last.plan and len(last.plan.reads) == 1 and last.plan.subject._count_basis is not None
-            and (_implicit_count(parts[0]) or _JOB_MEASURE.fullmatch(parts[0])) and not _follow_up(text)[0]):
+            and (_implicit_count(parts[0]) or _bare_measure(parts[0])) and not _follow_up(text)[0]):
         # Bare sibling measures use the same input across turns as in
         # one question. An explicit "of those" still selects the count's matches.
         counted = last.plan.subject
@@ -2054,18 +2103,23 @@ def propose_local(q, last: Context, tag: str | None):
         last = Context(plan=Plan(reads=[base]))
     if len(parts) > 1:
         return _combine_clauses(q, last, tag, parts, commands, comparison)
+    if ref := ALL_RECORDS.search(text):
+        return _sized_read(q, text, ref, last, tag)
     if last.plan and last.plan.subject.source == "work":
         # Bind a bare measure before the generic event-price reader
         # can interpret it as a question about a scope option.
         count = _implicit_count(text)
-        if count or _JOB_MEASURE.fullmatch(text):
+        if count or _bare_measure(text):
             if last.plan.has_distinct_lists():
                 raise AmbiguousSelection
             if count:
                 text = "how many of those " + text[len("how many "):]
             else:
-                text = "of those, " + text
+                text = "of those, " + _bare_measure(text)
                 q = q.model_copy(update={"question": text})
+        elif re.fullmatch(r"(?:how much|what) (?:do|will) they cost[?.!]*", text):
+            text = "what is the total direct cost of those jobs?"
+            q = q.model_copy(update={"question": text})
     prior_scope = last.plan and last.plan.subject.source in {"compare", "reprice", "omissions"}
     if scope_cost_case(q.question) or scope_repair_case(q.question) or prior_scope and prior_price(q.question):
         return _one("compare")

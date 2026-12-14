@@ -18,7 +18,7 @@ from twin.analyst_plan import (
     AmbiguousSelection, Context, INSTRUCTIONS, TOOLS, equipment_charge, propose_local, proposes_trial, validate_plan,
     multiple_dimensions, needs_group, needs_list, signal_follow_up, without_groupings,
 )
-from twin.analyst_query import MAX_CONDITIONS, InvalidRead, Plan, Read, Result, condition, matching_rows, query
+from twin.analyst_query import MAX_CONDITIONS, InvalidRead, Plan, Read, Result, SizeMismatch, condition, matching_rows, query
 from twin.analyst_sources import Evidence, FIELDS
 from twin.observable import EvidenceUnavailable
 from twin.planning_evidence import pack_brief, scope_brief
@@ -313,33 +313,19 @@ def _reference(q, last: Context):
     return q, ""
 
 
-_ALL_RECORDS = re.compile(
-    r"\ball\s+([1-9]\d{0,2})\s+(?:(?P<work>(?:work\s+)?requests|jobs|tickets|notifications|submissions)"
-    r"|activities|tasks)\b", re.I)
-
-
-def _whole_register(e, q, last):
-    """An exact register size can qualify 'all' without referring to an earlier list."""
-    def resolve(match):
-        source = "work" if match["work"] else "activities"
-        size = int(match[1])
-        if last.shown == size and last.plan and last.plan.subject.source == source:
-            return match[0]  # The displayed list still has priority.
-        rows = e.active if source == "work" else e.schedule["activities"]
-        if size != len(rows):
-            raise InvalidRead
-        return re.sub(r"\d+\s+", "", match[0])
-
-    text = _ALL_RECORDS.sub(resolve, q.question)
-    return q.model_copy(update={"question": text}) if text != q.question else q
-
-
 def _averages_counts(text):
+    """Recognize a count and an average independently of the record's qualifiers."""
     text = " ".join(text.lower().split())
-    jobs = r"(?:(?:mandatory|optional|active|high[- ]risk|those|these) )*(?:jobs|(?:work )?requests|tickets)"
-    return (re.search(r"\b(?:average|mean|avg) (?:(?:(?:number|count) of )?" + jobs +
-                      r"|(?:job|(?:work )?request|ticket) counts?) (?:per|by|in each|for each|across)\b", text)
-            or re.search(r"\bhow many " + jobs + r"\b.*\bon average\b", text))
+    if not re.search(r"\b(?:average|mean|avg)\b", text):
+        return False
+    records = r"(?:jobs?|requests?|tickets?|notifications?|submissions?|activit(?:y|ies)|tasks?)"
+    if not re.search(rf"\b{records}\b", text):
+        return False
+    if re.search(r"\b(?:counts?|number)\b", text):
+        return True
+    if re.search(r"\b(?:costs?|hours?|spend|price|effort|dollars?|scores?)\b", text):
+        return False
+    return re.search(r"\b(?:how many|per|by|each|across)\b", text)
 
 
 def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
@@ -358,14 +344,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         live = False
         q = resolved
     q, pack_limit, bound_pack = simple.pack_observation(q, last.topic)
-    q = simple.resolve_relative_shift(q)
-    try:
-        q = _whole_register(e, q, last)
-    except InvalidRead:
-        reference_limit = "That number does not match the displayed list or the full register. Which jobs or tasks do you mean?"
-    except EvidenceUnavailable as exc:
-        reference_limit = str(exc)
-    e.q = q
+    q = e.q = simple.resolve_relative_shift(q)
     incomplete = last.missing_trial(q.question)
     previous = last.plan.subject if last.plan else None
     prior_source = previous.source if previous else None
@@ -496,6 +475,13 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
             # A verified handover has its own two-shift evidence. The
             # phrase "crew on nights" must not redirect it to a roster.
             local = None if bound_pack or simple.handover_question(q.question) else propose_local(q, last, tag)
+            # A wrong size invalidates the whole question before either
+            # provider sees it. The reader uses the dated, filtered rows.
+            if local and any(r._expected_size is not None for r in local.reads):
+                _run(e, local, last, tag, shift)
+        except SizeMismatch:
+            local = None
+            out.warn("That number does not match the selected records. Check the list, year and filters.")
         except AmbiguousSelection:
             local = None
             out.warn(LIST_LIMIT)
