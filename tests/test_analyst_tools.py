@@ -1,6 +1,7 @@
 """Tests for D25 typed scenario and schedule tool argument schemas (PR 6)."""
 from __future__ import annotations
 
+import copy
 import sys
 from pathlib import Path
 
@@ -19,7 +20,6 @@ from twin.analyst_sources import Evidence  # noqa: E402
 from twin.analyst_tools import (  # noqa: E402
     TYPED_TOOLS,
     execute_typed_tool,
-    render_tool_reading,
     tool_schema_prompt,
     validate_tool_call,
 )
@@ -29,7 +29,8 @@ from twin.observable import EvidenceUnavailable  # noqa: E402
 from twin.planning_evidence import PlanningQuestion  # noqa: E402
 
 
-def _make_evidence(question: str = "seed", *, as_of_month: str = "T-0") -> Evidence:
+@pytest.fixture(scope="module")
+def app_bundle():
     with pytest.MonkeyPatch.context() as env:
         for name in ("PPC_OBSERVABLE_API_URL", "PPC_ROLE", "DECISION_ENV_FILE", "DECISION_API_KEY", "DECIDER_API_KEY"):
             env.delenv(name, raising=False)
@@ -37,197 +38,364 @@ def _make_evidence(question: str = "seed", *, as_of_month: str = "T-0") -> Evide
         app = create_app(scenario_dir=ROOT / "data/scenario", auth_mode="local")
         app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
         st = app.state
-        q = PlanningQuestion(
-            panel="pack",
-            tag="E-5101B",
-            request_id="WR-5A-0147",
-            as_of_month=as_of_month,
-            shift=25,
-            question=question,
-        )
-        return Evidence(st, q, st.store.list_equipment(), build_equipment_adjacency(st.scenario_dir))
+        return st, st.store.list_equipment(), build_equipment_adjacency(st.scenario_dir)
 
 
-@pytest.fixture(scope="module")
-def evidence():
-    return _make_evidence()
+def _ev(bundle, question: str, *, as_of_month: str = "T-0") -> Evidence:
+    st, equipment, adjacency = bundle
+    q = PlanningQuestion(
+        panel="pack",
+        tag="E-5101B",
+        request_id="WR-5A-0147",
+        as_of_month=as_of_month,
+        shift=25,
+        question=question,
+    )
+    return Evidence(st, q, equipment, adjacency)
 
 
 def test_tool_schema_prompt_lists_typed_tools_without_row_data() -> None:
     prompt = tool_schema_prompt()
-    for name in ("delay", "staffing", "supplier", "reprice", "omissions", "compare", "path", "roster", "timing"):
+    for name in ("delay", "staffing", "supplier", "reprice", "omissions", "compare", "path", "roster", "timing", "lessons"):
         assert name in TYPED_TOOLS
         assert name in prompt
-    for forbidden in ("WR-5A-", "ACT-5A-", "PO-REF-A-", "E-5101B"):
+    for forbidden in ("WR-5A-", "ACT-5A-", "PO-REF-A-", "E-5101B", "ACT-2025-"):
         assert forbidden not in prompt
+    assert "basis" not in prompt.split("supplier:")[1].split("\n")[0]
 
 
-def test_delay_tool_runs_from_typed_args_without_english_parsing_and_enforces_d23(evidence) -> None:
-    # Ad-hoc wording that the old English regexes could miss executes cleanly from typed args
+def test_delay_tool_runs_from_typed_args_and_enforces_d23_case_insensitively(app_bundle) -> None:
+    q = "Push the start of ACT-5A-100 back by two full shifts and show what moves."
+    ev = _ev(app_bundle, q)
     call = validate_tool_call(
         "delay",
         {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"},
-        question="Push the start of ACT-5A-100 back by two full shifts and show what moves.",
-        evidence=evidence,
+        question=q,
+        evidence=ev,
         last=Context(),
     )
     out = Result()
-    reading = execute_typed_tool(evidence, out, call, last=Context())
+    reading = execute_typed_tool(ev, out, call, last=Context())
     assert "ACT-5A-100" in reading and "24 h" in reading
     combined = " ".join(f["text"] for f in out.brief.facts)
     assert "58" in combined and "$1,979,059.40" in combined
 
-    # D23: return-to-service / finish delay (not start delay) MUST be refused
-    with pytest.raises(InvalidRead, match="start delay"):
-        validate_tool_call(
-            "delay",
-            {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"},
-            question="What if ACT-5A-100 is 2 shifts late to return to service?",
-            evidence=evidence,
-            last=Context(),
-        )
+    # D23: ambiguous late / finish / return-to-service phrasing MUST be refused even with uppercase IDs/words
+    for bad_q in (
+        "What if ACT-5A-100 is 2 shifts late?",
+        "What if ACT-5A-100 Finishes 2 shifts late?",
+        "What if ACT-5A-100 is 2 shifts late to return to service?",
+    ):
+        with pytest.raises(InvalidRead, match="start delay"):
+            validate_tool_call(
+                "delay",
+                {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"},
+                question=bad_q,
+                evidence=_ev(app_bundle, bad_q),
+                last=Context(),
+            )
 
     # Unknown activity ID MUST be refused
+    q_unk = "Delay ACT-5A-999 start by 1 shift"
     with pytest.raises(InvalidRead, match="Unknown activity"):
         validate_tool_call(
             "delay",
             {"activity": "ACT-5A-999", "amount": 1, "unit": "shift"},
-            question="Delay ACT-5A-999 by 1 shift",
-            evidence=evidence,
+            question=q_unk,
+            evidence=_ev(app_bundle, q_unk),
             last=Context(),
         )
 
 
-def test_reprice_and_omissions_protect_mandatory_scope_and_reject_foreign_currency(evidence) -> None:
-    # Valid optional omission runs cleanly with typed args (WR-5A-0012 is optional and in original option)
-    call = validate_tool_call(
-        "reprice",
-        {"remove_ids": ["WR-5A-0012"]},
-        question="Leave WR-5A-0012 out of the executable scope and show the cost impact.",
-        evidence=evidence,
-        last=Context(),
-    )
+def test_delay_refuses_missing_shift_hours_and_unavailable_schedule_month(app_bundle) -> None:
+    # Schedule-unavailable month (T-6) MUST raise EvidenceUnavailable
+    q_t6 = "Push the start of ACT-5A-100 back by 1 shift"
+    with pytest.raises(EvidenceUnavailable, match="schedule"):
+        validate_tool_call(
+            "delay",
+            {"activity": "ACT-5A-100", "amount": 1, "unit": "shift"},
+            question=q_t6,
+            evidence=_ev(app_bundle, q_t6, as_of_month="T-6"),
+            last=Context(),
+        )
+
+    # Missing shift_hours must NOT silently default to 12
+    ev = _ev(app_bundle, q_t6)
+    sched_copy = copy.deepcopy(ev.schedule)
+    sched_copy["shift_hours"] = None
+    ev.__dict__["schedule"] = sched_copy
+    with pytest.raises(EvidenceUnavailable, match="shift length"):
+        validate_tool_call(
+            "delay",
+            {"activity": "ACT-5A-100", "amount": 1, "unit": "shift"},
+            question=q_t6,
+            evidence=ev,
+            last=Context(),
+        )
+
+
+def test_reprice_omissions_and_compare_direct_execution_and_boundaries(app_bundle) -> None:
+    # Valid optional omission runs cleanly without English re-parsing
+    q_rep = "Leave WR-5A-0012 out of the executable scope and show the cost impact."
+    ev_rep = _ev(app_bundle, q_rep)
+    call = validate_tool_call("reprice", {"remove_ids": ["WR-5A-0012"]}, question=q_rep, evidence=ev_rep, last=Context())
     out = Result()
-    reading = execute_typed_tool(evidence, out, call, last=Context())
-    assert "WR-5A-0012" in reading
-    assert out.tables
+    reading = execute_typed_tool(ev_rep, out, call, last=Context())
+    assert "WR-5A-0012" in reading and out.tables
 
-    # Removing mandatory WR-5A-0007 is refused by mandatory-scope protection
-    mand_call = validate_tool_call(
-        "reprice",
-        {"remove_ids": ["WR-5A-0007"]},
-        question="Drop WR-5A-0007 from scope",
-        evidence=evidence,
-        last=Context(),
-    )
-    with pytest.raises(EvidenceUnavailable, match="mandatory"):
-        execute_typed_tool(evidence, Result(), mand_call, last=Context())
-
-    # Foreign currency (GBP) is refused by domain guard
-    with pytest.raises(HardGuardError):
+    # Duplicate remove_ids MUST be rejected
+    with pytest.raises(ValidationError, match="Duplicate"):
         validate_tool_call(
             "reprice",
-            {"budget_usd": 2000000},
-            question="Reprice the turnaround to a GBP 2 million cap.",
-            evidence=evidence,
+            {"remove_ids": ["WR-5A-0012", "WR-5A-0012"]},
+            question=q_rep,
+            evidence=ev_rep,
             last=Context(),
         )
+
+    # Removing mandatory WR-5A-0007 is refused by mandatory-scope protection
+    q_mand = "Drop WR-5A-0007 from scope"
+    ev_mand = _ev(app_bundle, q_mand)
+    mand_call = validate_tool_call("reprice", {"remove_ids": ["WR-5A-0007"]}, question=q_mand, evidence=ev_mand, last=Context())
+    with pytest.raises(EvidenceUnavailable, match="mandatory"):
+        execute_typed_tool(ev_mand, Result(), mand_call, last=Context())
+
+    # Foreign currency (GBP) is refused by domain guard
+    q_gbp = "Reprice the turnaround to a GBP 2 million cap."
+    with pytest.raises(HardGuardError):
+        validate_tool_call("reprice", {"budget_usd": 2000000}, question=q_gbp, evidence=_ev(app_bundle, q_gbp), last=Context())
 
     # Cannot combine budget_usd and remove_ids in one reprice call
     with pytest.raises(ValidationError):
         validate_tool_call(
             "reprice",
-            {"budget_usd": 2500000, "remove_ids": ["WR-5A-0088"]},
-            question="Reprice to $2.5M and remove WR-5A-0088",
-            evidence=evidence,
+            {"budget_usd": 2500000, "remove_ids": ["WR-5A-0012"]},
+            question="Reprice to $2.5M and remove WR-5A-0012",
+            evidence=_ev(app_bundle, "Reprice to $2.5M and remove WR-5A-0012"),
             last=Context(),
         )
 
+    # Compare with explicit option runs directly even with generic phrasing
+    q_cmp = "Summarize the hold option."
+    ev_cmp = _ev(app_bundle, q_cmp)
+    cmp_call = validate_tool_call("compare", {"option": "hold"}, question=q_cmp, evidence=ev_cmp, last=Context())
+    cmp_out = Result()
+    cmp_reading = execute_typed_tool(ev_cmp, cmp_out, cmp_call, last=Context())
+    assert "Leave space open" in cmp_reading and cmp_out.tables
 
-def test_supplier_tool_validates_issued_order_and_refuses_unknown_po(evidence) -> None:
-    # Unknown PO ID (e.g. PO-REF-A-001) fails schema or issued-order validation
+    # Omissions without English option phrasing runs directly via typed option
+    q_om = "What discretionary jobs get dropped?"
+    ev_om = _ev(app_bundle, q_om)
+    om_call = validate_tool_call("omissions", {"option": "protect"}, question=q_om, evidence=ev_om, last=Context())
+    om_out = Result()
+    execute_typed_tool(ev_om, om_out, om_call, last=Context())
+    assert om_out.brief.facts and "removes" in " ".join(f["text"] for f in om_out.brief.facts)
+
+
+def test_supplier_validates_issued_order_rejects_basis_and_handles_unknown_slack(app_bundle) -> None:
+    # Removed unsupported basis field must be rejected by strict extra="forbid"
+    q_basis = "Delay PO-REF-A-2027-0122 by 2 weeks from need"
+    with pytest.raises(ValidationError):
+        validate_tool_call(
+            "supplier",
+            {"order_id": "PO-REF-A-2027-0122", "amount": 2, "unit": "week", "basis": "need"},
+            question=q_basis,
+            evidence=_ev(app_bundle, q_basis),
+            last=Context(),
+        )
+
+    # Unknown PO ID fails validation
+    q_unk = "Delay PO-REF-A-2027-9999 by 3 weeks"
     with pytest.raises((ValidationError, InvalidRead)):
         validate_tool_call(
             "supplier",
             {"order_id": "PO-REF-A-2027-9999", "amount": 3, "unit": "week"},
-            question="Delay PO-REF-A-2027-9999 by 3 weeks",
-            evidence=evidence,
+            question=q_unk,
+            evidence=_ev(app_bundle, q_unk),
+            last=Context(),
+        )
+
+    # Unknown equipment tag fails validation
+    q_bad_tag = "Delay orders for X-9999 by 2 weeks"
+    with pytest.raises(InvalidRead, match="Unknown equipment tag"):
+        validate_tool_call(
+            "supplier",
+            {"tag": "X-9999", "amount": 2, "unit": "week"},
+            question=q_bad_tag,
+            evidence=_ev(app_bundle, q_bad_tag),
             last=Context(),
         )
 
     # Valid issued order runs and computes shifted promise / slack
+    q_ok = "Assume PO-REF-A-2027-0122 arrives 2 weeks later."
+    ev_ok = _ev(app_bundle, q_ok)
     call = validate_tool_call(
         "supplier",
         {"order_id": "PO-REF-A-2027-0122", "amount": 2, "unit": "week"},
-        question="Assume PO-REF-A-2027-0122 arrives 2 weeks later.",
-        evidence=evidence,
+        question=q_ok,
+        evidence=ev_ok,
         last=Context(),
     )
     out = Result()
-    reading = execute_typed_tool(evidence, out, call, last=Context())
+    reading = execute_typed_tool(ev_ok, out, call, last=Context())
     assert "PO-REF-A-2027-0122" in reading
     assert out.brief.facts and "PO-REF-A-2027-0122" in " ".join(f["text"] for f in out.brief.facts)
 
+    # Unknown slack_days (None) MUST report Unknown feasibility, never "Ahead of outage start"
+    ev_noslack = _ev(app_bundle, q_ok)
+    orders_ds = copy.deepcopy(ev_noslack.dataset("orders"))
+    for r in orders_ds.rows:
+        if r["id"] == "PO-REF-A-2027-0122":
+            r["slack_days"] = None
+    orig_dataset = ev_noslack.dataset
+    ev_noslack.dataset = lambda name: orders_ds if name == "orders" else orig_dataset(name)  # type: ignore[method-assign]
+    out_ns = Result()
+    execute_typed_tool(ev_noslack, out_ns, call, last=Context())
+    ns_text = " ".join(f["text"] for f in out_ns.brief.facts)
+    assert "Unknown" in ns_text and "Ahead of outage start" not in ns_text
 
-def test_staffing_roster_timing_and_path_execute_cleanly(evidence) -> None:
-    # Staffing: add 1 scaffolder crew of 6 people for 5 shifts
-    s_call = validate_tool_call(
-        "staffing",
-        {"trade": "scaffolder", "direction": "add", "crews": 1, "crew_size": 6, "shifts": 5},
-        question="Add one scaffolder crew of 6 people for 5 shifts",
-        evidence=evidence,
-        last=Context(),
-    )
-    s_out = Result()
-    execute_typed_tool(evidence, s_out, s_call, last=Context())
-    assert s_out.tables and "scaffolder" in " ".join(f["text"] for f in s_out.brief.facts).lower()
 
-    # Roster for shift 26
-    r_call = validate_tool_call(
-        "roster",
-        {"shift": 26},
-        question="Give me the shift 26 roster by crew, trade, and activity.",
-        evidence=evidence,
-        last=Context(),
-    )
-    r_out = Result()
-    execute_typed_tool(evidence, r_out, r_call, last=Context())
-    assert r_out.tables and "96" in " ".join(f["text"] for f in r_out.brief.facts)
-
-    # Timing for ACT-5A-170
-    t_call = validate_tool_call(
-        "timing",
-        {"activity": "ACT-5A-170"},
-        question="When is ACT-5A-170 scheduled, and how much float does it have?",
-        evidence=evidence,
-        last=Context(),
-    )
-    t_out = Result()
-    execute_typed_tool(evidence, t_out, t_call, last=Context())
-    text_t = " ".join(f["text"] for f in t_out.brief.facts)
-    assert "ACT-5A-170" in text_t and "9" in text_t and "21" in text_t and "12" in text_t
-
-    # Critical path
+def test_path_and_lessons_use_typed_args_without_english_reparsing(app_bundle) -> None:
+    # Path with activity + direction="predecessors" even when question text has NO activity ID!
+    q_pred = "Show predecessors of the catalyst unload task."
+    ev_pred = _ev(app_bundle, q_pred)
     p_call = validate_tool_call(
         "path",
-        {},
-        question="Show the current critical path and the activities with zero float on it.",
-        evidence=evidence,
+        {"activity": "ACT-5A-100", "direction": "predecessors"},
+        question=q_pred,
+        evidence=ev_pred,
         last=Context(),
     )
     p_out = Result()
-    execute_typed_tool(evidence, p_out, p_call, last=Context())
-    assert p_out.tables and "ACT-5A-010" in str(p_out.tables)
+    p_reading = execute_typed_tool(ev_pred, p_out, p_call, last=Context())
+    assert p_reading == "Predecessors lookup for ACT-5A-100."
+    assert p_out.tables and p_out.tables[0]["title"] == "Predecessors"
+    assert all(row[1] == "ACT-5A-100" for row in p_out.tables[0]["rows"])
+
+    # Path with mismatched activity + tag MUST be refused
+    q_mismatch = "Show links for ACT-5A-100 on H-5101"
+    with pytest.raises(InvalidRead, match="not linked"):
+        validate_tool_call(
+            "path",
+            {"activity": "ACT-5A-100", "tag": "H-5101"},
+            question=q_mismatch,
+            evidence=_ev(app_bundle, q_mismatch),
+            last=Context(),
+        )
+
+    # Full critical path
+    q_cp = "Show the current critical path and the activities with zero float on it."
+    ev_cp = _ev(app_bundle, q_cp)
+    cp_call = validate_tool_call("path", {}, question=q_cp, evidence=ev_cp, last=Context())
+    cp_out = Result()
+    execute_typed_tool(ev_cp, cp_out, cp_call, last=Context())
+    assert cp_out.tables and "ACT-5A-010" in str(cp_out.tables)
+
+    # Lessons with typed actual_id (NO ID in question text!) executes directly
+    q_les = "What happened on that first 2025 historical opening?"
+    ev_les = _ev(app_bundle, q_les)
+    l_call = validate_tool_call("lessons", {"actual_id": "ACT-2025-01"}, question=q_les, evidence=ev_les, last=Context())
+    l_out = Result()
+    l_reading = execute_typed_tool(ev_les, l_out, l_call, last=Context())
+    assert "ACT-2025-01" in l_reading
+    assert l_out.assumptions.get("actual_id") == "ACT-2025-01"
+    assert l_out.brief.facts
+
+    # Unknown actual_id MUST be refused
+    with pytest.raises(InvalidRead, match="Unknown historical actual"):
+        validate_tool_call("lessons", {"actual_id": "ACT-2025-99"}, question=q_les, evidence=ev_les, last=Context())
 
 
-def test_unknown_tool_and_extra_args_are_rejected(evidence) -> None:
+def test_trade_vocabulary_separation_roster_timing_and_question_mismatch(app_bundle) -> None:
+    # Event-only trade "inspector_nde" MUST be rejected for schedule timing & roster
+    q_insp = "Show inspector activities in the schedule."
+    ev_insp = _ev(app_bundle, q_insp)
+    with pytest.raises(ValidationError):
+        validate_tool_call("timing", {"trade": "inspector_nde"}, question=q_insp, evidence=ev_insp, last=Context())
+    with pytest.raises(ValidationError):
+        validate_tool_call("roster", {"trade": "inspector_nde"}, question=q_insp, evidence=ev_insp, last=Context())
+
+    # Valid schedule trade "inspector" returns the 4 inspector activities
+    t_insp = validate_tool_call("timing", {"trade": "inspector"}, question=q_insp, evidence=ev_insp, last=Context())
+    out_insp = Result()
+    execute_typed_tool(ev_insp, out_insp, t_insp, last=Context())
+    assert len(out_insp.tables[0]["rows"]) == 4
+
+    # Absent schedule trade ("electrician") triggers HardGuardError via tool source="coverage"
+    q_elec = "Which electrician crews work on shift 26?"
+    with pytest.raises(HardGuardError):
+        validate_tool_call("roster", {"shift": 26}, question=q_elec, evidence=_ev(app_bundle, q_elec), last=Context())
+
+    # Roster with contradictory shift (26 = night) and rotation ("day") MUST raise EvidenceUnavailable
+    q_rot = "Show day rotation on shift 26"
+    with pytest.raises(EvidenceUnavailable, match="night shift"):
+        validate_tool_call("roster", {"shift": 26, "rotation": "day"}, question=q_rot, evidence=_ev(app_bundle, q_rot), last=Context())
+
+    # Timing invalid shift windows MUST be rejected
+    q_win = "Activities in shifts"
+    with pytest.raises(ValidationError, match="shift_end"):
+        validate_tool_call("timing", {"shift_start": 10, "shift_end": 5}, question=q_win, evidence=_ev(app_bundle, q_win), last=Context())
+    with pytest.raises(ValidationError, match="shift_start"):
+        validate_tool_call("timing", {"shift_end": 10}, question=q_win, evidence=_ev(app_bundle, q_win), last=Context())
+
+    # Exact timing assertion for ACT-5A-170
+    q_170 = "When is ACT-5A-170 scheduled, and how much float does it have?"
+    ev_170 = _ev(app_bundle, q_170)
+    t_call = validate_tool_call("timing", {"activity": "ACT-5A-170"}, question=q_170, evidence=ev_170, last=Context())
+    t_out = Result()
+    execute_typed_tool(ev_170, t_out, t_call, last=Context())
+    text_t = " ".join(f["text"] for f in t_out.brief.facts)
+    assert "ACT-5A-170" in text_t and "starts on shift 9, finishes on shift 21, float 12 h" in text_t
+
+    # Question mismatch between ValidatedToolCall and Evidence MUST be rejected
+    ev_other = _ev(app_bundle, "A completely different question")
+    with pytest.raises(InvalidRead, match="does not match"):
+        execute_typed_tool(ev_other, Result(), t_call, last=Context())
+
+
+def test_staffing_roster_unknown_tool_and_extra_args(app_bundle) -> None:
+    q_s = "Add one scaffolder crew of 6 people for 5 shifts"
+    ev_s = _ev(app_bundle, q_s)
+    s_call = validate_tool_call(
+        "staffing",
+        {"trade": "scaffolder", "direction": "add", "crews": 1, "crew_size": 6, "shifts": 5},
+        question=q_s,
+        evidence=ev_s,
+        last=Context(),
+    )
+    s_out = Result()
+    execute_typed_tool(ev_s, s_out, s_call, last=Context())
+    assert s_out.tables and "scaffolder" in " ".join(f["text"] for f in s_out.brief.facts).lower()
+
+    # Staffing event-capacity trial with schedule-only trade "operator" MUST be rejected
+    q_op = "Add one operator crew of 4 people for 5 shifts"
+    with pytest.raises(InvalidRead, match="event capacity"):
+        validate_tool_call(
+            "staffing",
+            {"trade": "operator", "direction": "add", "crews": 1, "crew_size": 4, "shifts": 5},
+            question=q_op,
+            evidence=_ev(app_bundle, q_op),
+            last=Context(),
+        )
+
+    # Roster for shift 26
+    q_r = "Give me the shift 26 roster by crew, trade, and activity."
+    ev_r = _ev(app_bundle, q_r)
+    r_call = validate_tool_call("roster", {"shift": 26}, question=q_r, evidence=ev_r, last=Context())
+    r_out = Result()
+    execute_typed_tool(ev_r, r_out, r_call, last=Context())
+    assert r_out.tables and "96" in " ".join(f["text"] for f in r_out.brief.facts)
+
+    # Unknown tool & extra args rejected
+    q_bad = "Delete everything"
     with pytest.raises(InvalidRead, match="Unknown tool"):
-        validate_tool_call("delete_all", {}, question="Delete everything", evidence=evidence, last=Context())
+        validate_tool_call("delete_all", {}, question=q_bad, evidence=_ev(app_bundle, q_bad), last=Context())
+    q_d = "Delay ACT-5A-100 start by 1 shift"
     with pytest.raises(ValidationError):
         validate_tool_call(
             "delay",
             {"activity": "ACT-5A-100", "amount": 1, "unit": "shift", "extra_prose": "nope"},
-            question="Delay ACT-5A-100 by 1 shift",
-            evidence=evidence,
+            question=q_d,
+            evidence=_ev(app_bundle, q_d),
             last=Context(),
         )

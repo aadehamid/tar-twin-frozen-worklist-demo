@@ -14,20 +14,72 @@ from twin import analyst_scenarios as trials
 from twin.analyst_guards import HardGuardError, domain_impossibility_guard
 from twin.analyst_plan import Context
 from twin.analyst_query import InvalidRead, Result
-from twin.analyst_sources import Evidence
+from twin.analyst_sources import Evidence, HISTORY_NOTE
 from twin.observable import EvidenceUnavailable
 from twin.planning_subject import OPTIONS
+from twin.unit5a_cpm import rotation as shift_rotation, solve
 
-_ALL_TRADES = Literal[
+# Separate trade vocabularies matching the issued datasets:
+# - _SCHEDULE_TRADES: P6 baseline primary_craft & daily roster coverage
+# - _EVENT_TRADES: event-level trade capacity in scope comparison cases
+_SCHEDULE_TRADES = Literal[
+    "boilermaker", "inspector", "millwright", "operator",
+    "pipefitter", "scaffolder", "welder",
+]
+_EVENT_TRADES = Literal[
     "boilermaker", "catalyst_specialist", "crane_rigging", "inspector_nde",
     "instrument_tech", "millwright", "pipefitter", "scaffolder",
-    "welder", "inspector", "operator",
 ]
+_STAFFING_TRADES = Literal[
+    "boilermaker", "catalyst_specialist", "crane_rigging", "inspector",
+    "inspector_nde", "instrument_tech", "millwright", "operator",
+    "pipefitter", "scaffolder", "welder",
+]
+_SCHEDULE_TRADE_SET = frozenset({
+    "boilermaker", "inspector", "millwright", "operator",
+    "pipefitter", "scaffolder", "welder",
+})
+_EVENT_TRADE_SET = frozenset({
+    "boilermaker", "catalyst_specialist", "crane_rigging", "inspector_nde",
+    "instrument_tech", "millwright", "pipefitter", "scaffolder",
+})
+_SCOPE_OPTION = Literal["original", "hold", "refill", "protect", "mandatory"]
+
 _AREA_PATTERN = r"^510-[A-G]$"
 _TAG_PATTERN = r"^[A-Z]{1,2}-\d{4}[A-Z]?$"
 _ACT_PATTERN = r"^ACT-5A-\d+$"
-_WR_PATTERN = r"^WR-5A-\d+$"
 _PO_PATTERN = r"^PO-REF-A-\d+-\d+$"
+_ACTUAL_PATTERN = r"^ACT-2025-\d+$"
+
+_TOOL_GUARD_SOURCE: dict[str, str | None] = {
+    "delay": "activities",
+    "staffing": "coverage",
+    "supplier": "orders",
+    "reprice": "work",
+    "omissions": "work",
+    "compare": "work",
+    "path": "activities",
+    "roster": "coverage",
+    "timing": "activities",
+    "asset": None,
+    "huddle": "activities",
+    "lessons": "history",
+    "decisions": None,
+    "resources": "activities",
+    "safety_review": "handback",
+    "freeze": "work",
+    "discovery": None,
+}
+
+
+def _validate_wr_ids(ids: list[str]) -> None:
+    seen: set[str] = set()
+    for wid in ids:
+        if not isinstance(wid, str) or not wid.startswith("WR-5A-") or not wid[6:].isdigit():
+            raise ValueError(f"Invalid work request ID: {wid!r}")
+        if wid in seen:
+            raise ValueError(f"Duplicate work request ID: {wid!r}")
+        seen.add(wid)
 
 
 class DelayArgs(BaseModel):
@@ -39,7 +91,7 @@ class DelayArgs(BaseModel):
 
 class StaffingArgs(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
-    trade: _ALL_TRADES
+    trade: _STAFFING_TRADES
     direction: Literal["add", "lose"]
     crews: int = Field(ge=1, le=200)
     crew_size: int | None = Field(default=None, ge=1, le=200)
@@ -54,7 +106,6 @@ class SupplierArgs(BaseModel):
     tag: str | None = Field(default=None, pattern=_TAG_PATTERN)
     amount: int = Field(ge=1, le=365)
     unit: Literal["day", "week"] = "day"
-    basis: Literal["promise", "need"] = "promise"
 
     @model_validator(mode="after")
     def _has_target(self) -> SupplierArgs:
@@ -70,9 +121,7 @@ class RepriceArgs(BaseModel):
 
     @model_validator(mode="after")
     def _single_mode(self) -> RepriceArgs:
-        for wid in self.remove_ids:
-            if not isinstance(wid, str) or not wid.startswith("WR-5A-") or not wid[6:].isdigit():
-                raise ValueError(f"Invalid work request ID: {wid!r}")
+        _validate_wr_ids(self.remove_ids)
         if self.budget_usd is not None and self.remove_ids:
             raise ValueError("Specify either budget_usd or remove_ids, not both")
         if self.budget_usd is None and not self.remove_ids:
@@ -82,33 +131,41 @@ class RepriceArgs(BaseModel):
 
 class OmissionsArgs(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    option: _SCOPE_OPTION | None = None
     budget_usd: int | None = Field(default=None, ge=1, le=500_000_000)
     remove_ids: list[str] = Field(default_factory=list, max_length=12)
 
     @model_validator(mode="after")
-    def _valid_ids(self) -> OmissionsArgs:
-        for wid in self.remove_ids:
-            if not isinstance(wid, str) or not wid.startswith("WR-5A-") or not wid[6:].isdigit():
-                raise ValueError(f"Invalid work request ID: {wid!r}")
-        if self.budget_usd is not None and self.remove_ids:
-            raise ValueError("Specify either budget_usd or remove_ids, not both")
+    def _single_mode(self) -> OmissionsArgs:
+        _validate_wr_ids(self.remove_ids)
+        modes = sum(bool(x) for x in (self.option is not None, self.budget_usd is not None, bool(self.remove_ids)))
+        if modes > 1:
+            raise ValueError("Specify at most one of option, budget_usd, or remove_ids")
         return self
 
 
 class CompareArgs(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    option: _SCOPE_OPTION | None = None
 
 
 class PathArgs(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
     activity: str | None = Field(default=None, pattern=_ACT_PATTERN)
     tag: str | None = Field(default=None, pattern=_TAG_PATTERN)
+    direction: Literal["all", "predecessors", "successors"] = "all"
+
+    @model_validator(mode="after")
+    def _direction_needs_activity(self) -> PathArgs:
+        if self.direction != "all" and not self.activity:
+            raise ValueError("direction requires an explicit activity ID")
+        return self
 
 
 class RosterArgs(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
     shift: int | None = Field(default=None, ge=1, le=56)
-    trade: _ALL_TRADES | None = None
+    trade: _SCHEDULE_TRADES | None = None
     rotation: Literal["", "day", "night"] = ""
     activity: str | None = Field(default=None, pattern=_ACT_PATTERN)
     tag: str | None = Field(default=None, pattern=_TAG_PATTERN)
@@ -118,10 +175,18 @@ class TimingArgs(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
     activity: str | None = Field(default=None, pattern=_ACT_PATTERN)
     tag: str | None = Field(default=None, pattern=_TAG_PATTERN)
-    trade: _ALL_TRADES | None = None
+    trade: _SCHEDULE_TRADES | None = None
     area: str | None = Field(default=None, pattern=_AREA_PATTERN)
     shift_start: int | None = Field(default=None, ge=1, le=56)
     shift_end: int | None = Field(default=None, ge=1, le=56)
+
+    @model_validator(mode="after")
+    def _valid_shift_window(self) -> TimingArgs:
+        if self.shift_end is not None and self.shift_start is None:
+            raise ValueError("shift_end requires shift_start")
+        if self.shift_start is not None and self.shift_end is not None and self.shift_end < self.shift_start:
+            raise ValueError("shift_end cannot be earlier than shift_start")
+        return self
 
 
 class AssetArgs(BaseModel):
@@ -137,7 +202,7 @@ class HuddleArgs(BaseModel):
 class LessonsArgs(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
     tag: str | None = Field(default=None, pattern=_TAG_PATTERN)
-    actual_id: str | None = Field(default=None, pattern=r"^ACT-2025-\d+$")
+    actual_id: str | None = Field(default=None, pattern=_ACTUAL_PATTERN)
 
 
 class EmptyToolArgs(BaseModel):
@@ -170,6 +235,21 @@ class ValidatedToolCall:
     tool_name: str
     args: BaseModel
     question: str
+    shift_hours: int | None = None
+
+
+def _issued_shift_hours(schedule: dict[str, Any]) -> int:
+    step = schedule.get("shift_hours")
+    if not isinstance(step, int) or isinstance(step, bool) or step <= 0:
+        raise EvidenceUnavailable("No issued shift length is recorded for this schedule.")
+    return step
+
+
+def _require_schedule(evidence: Evidence) -> dict[str, Any]:
+    schedule = evidence.schedule
+    if not schedule.get("schedule_available"):
+        raise EvidenceUnavailable("No schedule is available at this date and access.")
+    return schedule
 
 
 def validate_tool_call(
@@ -186,7 +266,8 @@ def validate_tool_call(
     if tool_name not in TYPED_TOOLS:
         raise InvalidRead(f"Unknown tool: {tool_name!r}")
 
-    if refusal := domain_impossibility_guard(question, source=None, allow_or_clarify=True):
+    guard_source = _TOOL_GUARD_SOURCE.get(tool_name)
+    if refusal := domain_impossibility_guard(question, source=guard_source, allow_or_clarify=True):
         if refusal.code != "disjunction":
             raise HardGuardError(refusal)
 
@@ -200,30 +281,48 @@ def validate_tool_call(
         if t not in valid_tags:
             raise InvalidRead(f"Unknown equipment tag: {t!r}")
 
+    shift_hours: int | None = None
+
     if isinstance(args, DelayArgs):
         # D23: delay trials apply strictly to explicit start delays, never finish/return-to-service targets.
+        norm_q = trials.normalized(question)
         finish_premise = (
-            trials.changes_finish(question)
+            bool(trials.changes_finish(norm_q))
             or bool(re.search(
                 r"\b(?:late to (?:finish|complete|return to service|hand ?back)|"
                 r"return to service\b.*\blate|finish(?:es)?\b.*\blate)\b",
-                question,
+                norm_q,
                 re.I,
             ))
         )
         if finish_premise:
             raise InvalidRead("D23 limits delay trials to explicit start delays, not finish or return-to-service dates.")
-        schedule = evidence.schedule
-        if not schedule.get("schedule_available"):
-            raise EvidenceUnavailable("No schedule is available at this date and access.")
+        schedule = _require_schedule(evidence)
+        step = _issued_shift_hours(schedule)
+        shift_hours = step
         if args.activity:
             valid_acts = {a["activity_id"] for a in schedule["activities"]}
             if args.activity not in valid_acts:
                 raise InvalidRead(f"Unknown activity ID: {args.activity!r}")
-        step = schedule.get("shift_hours") or 12
         hours = args.amount * {"hour": 1, "shift": step, "day": 24}[args.unit]
         if hours > 672:
             raise InvalidRead("Delay trial cannot exceed 28 days (672 hours).")
+
+    elif isinstance(args, StaffingArgs):
+        schedule = _require_schedule(evidence)
+        shift_hours = _issued_shift_hours(schedule)
+        is_event_trial = bool(args.crew_size and args.shifts)
+        is_ppc_loss = args.direction == "lose" and args.rotation in {"day", "night", "both"} and not is_event_trial
+        if is_event_trial and args.trade not in _EVENT_TRADE_SET:
+            raise InvalidRead(
+                f"Trade {args.trade!r} has no issued event capacity record. "
+                f"Event-capacity trades: {', '.join(sorted(_EVENT_TRADE_SET))}."
+            )
+        if is_ppc_loss and args.trade not in _SCHEDULE_TRADE_SET:
+            raise InvalidRead(
+                f"Trade {args.trade!r} is not on the issued daily shift roster. "
+                f"Scheduled trades: {', '.join(sorted(_SCHEDULE_TRADE_SET))}."
+            )
 
     elif isinstance(args, SupplierArgs):
         orders = evidence.dataset("orders").rows
@@ -242,19 +341,41 @@ def validate_tool_call(
                 raise InvalidRead(f"Unknown work request ID(s): {', '.join(unknown)}")
 
     elif isinstance(args, (PathArgs, RosterArgs, TimingArgs)):
+        schedule = _require_schedule(evidence)
         if getattr(args, "activity", None):
-            valid_acts = {a["activity_id"] for a in evidence.schedule.get("activities", [])}
+            valid_acts = {a["activity_id"] for a in schedule.get("activities", [])}
             if args.activity not in valid_acts:
                 raise InvalidRead(f"Unknown activity ID: {args.activity!r}")
+        if isinstance(args, PathArgs) and args.activity and args.tag:
+            task = next(a for a in schedule["activities"] if a["activity_id"] == args.activity)
+            if args.tag not in task.get("equipment_tags", []):
+                raise InvalidRead(f"Activity {args.activity} is not linked to equipment {args.tag}.")
+        if isinstance(args, RosterArgs) and args.shift is not None and args.rotation:
+            actual_rot = shift_rotation(args.shift)
+            if actual_rot != args.rotation:
+                raise EvidenceUnavailable(
+                    f"Shift {args.shift} is a {actual_rot} shift, not a {args.rotation} shift."
+                )
 
-    return ValidatedToolCall(tool_name=tool_name, args=args, question=question)
+    elif isinstance(args, HuddleArgs):
+        _require_schedule(evidence)
+
+    elif isinstance(args, LessonsArgs):
+        actuals = evidence.erp.get("historical_actuals_2025", [])
+        if args.actual_id:
+            if not any(r["actual_id"] == args.actual_id for r in actuals):
+                raise InvalidRead(f"Unknown historical actual ID: {args.actual_id!r}")
+
+    return ValidatedToolCall(tool_name=tool_name, args=args, question=question, shift_hours=shift_hours)
 
 
 def render_tool_reading(call: ValidatedToolCall) -> str:
     """Render a deterministic plain-English reading of a validated tool call."""
     name, args = call.tool_name, call.args
     if isinstance(args, DelayArgs):
-        step = 12
+        if args.unit == "shift" and call.shift_hours is None:
+            raise EvidenceUnavailable("No issued shift length is recorded for this schedule.")
+        step = call.shift_hours or 0
         hours = args.amount * {"hour": 1, "shift": step, "day": 24}[args.unit]
         target = args.activity or "the outage"
         return f"Start-delay trial: shift {target} later by {args.amount} {args.unit}(s) ({hours} h)."
@@ -266,7 +387,7 @@ def render_tool_reading(call: ValidatedToolCall) -> str:
         return f"Staffing trial: {verb} {args.crews} {args.trade} crew(s){extra}."
     if isinstance(args, SupplierArgs):
         target = args.order_id or f"orders for {args.tag}"
-        return f"Supplier slip trial: delay {target} by {args.amount} {args.unit}(s) from {args.basis}."
+        return f"Supplier slip trial: delay {target} by {args.amount} {args.unit}(s) from issued promise."
     if isinstance(args, RepriceArgs):
         if args.remove_ids:
             return f"Scope reprice trial: omit {', '.join(args.remove_ids)} without refilling."
@@ -274,7 +395,15 @@ def render_tool_reading(call: ValidatedToolCall) -> str:
     if isinstance(args, OmissionsArgs):
         if args.remove_ids:
             return f"Omissions impact check for {', '.join(args.remove_ids)}."
-        return "Compare omitted discretionary scope across turnaround options."
+        if args.budget_usd is not None:
+            return f"Omissions impact check at ${args.budget_usd:,} budget."
+        if args.option:
+            return f"Omissions impact check for scope option {OPTIONS[args.option]}."
+        return "Compare omitted discretionary scope for the active turnaround option."
+    if isinstance(args, CompareArgs):
+        if args.option:
+            return f"Scope option summary for {OPTIONS[args.option]}."
+        return "Compare all board turnaround scope options."
     if isinstance(args, RosterArgs):
         parts = []
         if args.shift:
@@ -285,6 +414,8 @@ def render_tool_reading(call: ValidatedToolCall) -> str:
             parts.append(f"{args.rotation} rotation")
         if args.activity:
             parts.append(args.activity)
+        if args.tag:
+            parts.append(args.tag)
         scope = ", ".join(parts) or "current schedule"
         return f"Crew roster lookup for {scope}."
     if isinstance(args, TimingArgs):
@@ -293,22 +424,34 @@ def render_tool_reading(call: ValidatedToolCall) -> str:
             parts.append(f"shifts {args.shift_start}..{args.shift_end or args.shift_start}")
         return f"Schedule timing lookup for {', '.join(parts) or 'scheduled activities'}."
     if isinstance(args, PathArgs):
-        target = args.activity or args.tag or "Unit 5A turnaround"
+        if args.activity:
+            noun = {
+                "predecessors": "Predecessors",
+                "successors": "Successors",
+                "all": "Direct dependencies",
+            }[args.direction]
+            return f"{noun} lookup for {args.activity}."
+        target = args.tag or "Unit 5A turnaround"
         return f"Critical path lookup for {target}."
+    if isinstance(args, LessonsArgs):
+        target = " / ".join(p for p in (args.actual_id, args.tag) if p) or "2025 historical actuals"
+        return f"Historical lessons lookup for {target}."
+    if isinstance(args, AssetArgs):
+        return f"Equipment dossier lookup for {args.tag}."
+    if isinstance(args, HuddleArgs):
+        return f"Shift huddle brief for shift {args.shift}."
     return f"Run validated {name.replace('_', ' ')} brief on issued Unit 5A records."
 
 
 def _run_staffing(e: Evidence, out: Result, args: StaffingArgs, question: str) -> None:
-    schedule = e.schedule
-    if not schedule.get("schedule_available"):
-        raise EvidenceUnavailable("No schedule is available at this date and access.")
+    schedule = _require_schedule(e)
+    step = _issued_shift_hours(schedule)
     add = args.direction == "add"
     if not add and args.rotation in {"day", "night", "both"} and not (args.crew_size and args.shifts):
         if network.crew_loss(schedule, out, args.trade, args.crews, question, None, args.rotation):
             out.assumptions = {"trade": args.trade, "crews": args.crews, "add": False, "rotation": args.rotation}
             return
     if not (args.crew_size and args.shifts):
-        # Default to event capacity notice if crew_size/shifts omitted on an addition or unrotated loss
         out.assumptions = {"trade": args.trade, "crews": args.crews, "add": add, "rotation": args.rotation}
         out.warn(
             "I need crew size (people per crew) and affected shift count to compute event capacity hours. "
@@ -318,9 +461,9 @@ def _run_staffing(e: Evidence, out: Result, args: StaffingArgs, question: str) -
     e.has_scope()
     case = e.comparison["cases"][e.q.scenario]
     rec = case["crafts"].get(args.trade)
-    if not rec or not schedule.get("shift_hours"):
+    if not rec:
         raise EvidenceUnavailable(f"No issued event capacity is recorded for trade {args.trade!r}.")
-    hours = (args.crews if args.basis == "per crew" else 1) * args.crew_size * args.shifts * schedule["shift_hours"]
+    hours = (args.crews if args.basis == "per crew" else 1) * args.crew_size * args.shifts * step
     capacity = rec["capacity"] + (hours if add else -hours)
     if capacity < 0:
         raise EvidenceUnavailable("The assumed loss exceeds all available hours for this trade.")
@@ -330,7 +473,7 @@ def _run_staffing(e: Evidence, out: Result, args: StaffingArgs, question: str) -
     out.fact(
         f"{OPTIONS[e.q.scenario]} · {args.trade.replace('_', ' ')}. The gap changes from {rec['excess_hours']:,} "
         f"to {gap:,} hours. {verb} {args.crews} crew(s) × {args.crew_size} people × {args.shifts} shifts × "
-        f"{schedule['shift_hours']} h changes capacity by {hours:,} h.",
+        f"{step} h changes capacity by {hours:,} h.",
         source,
     )
     out.table(
@@ -373,9 +516,14 @@ def _run_supplier(e: Evidence, out: Result, args: SupplierArgs) -> None:
                 new_promise = dt.strftime("%Y-%m-%d")
             except ValueError:
                 pass
-        new_slack = (old_slack - days) if isinstance(old_slack, (int, float)) else None
-        status_note = "Late past outage start" if (new_slack is not None and new_slack < 0) else "Ahead of outage start"
-        slack_str = f"{int(new_slack):+d} d" if new_slack is not None else "n/a"
+        if isinstance(old_slack, (int, float)) and not isinstance(old_slack, bool):
+            new_slack: int | float | None = old_slack - days
+            status_note = "Late past outage start" if new_slack < 0 else "Ahead of outage start"
+            slack_str = f"{int(new_slack):+d} d"
+        else:
+            new_slack = None
+            status_note = "Unknown (no issued slack)"
+            slack_str = "n/a"
         out.fact(
             f"{o['id']} ({o['tag']} · {o['item']}). Shifting promise from {promise_str} by {days} days moves arrival "
             f"to {new_promise} (trial slack {slack_str}; {status_note}).",
@@ -391,8 +539,186 @@ def _run_supplier(e: Evidence, out: Result, args: SupplierArgs) -> None:
         f"Assumed +{days} day slip from issued supplier promise.",
         rec_ids,
     )
-    out.assumptions = {"order_id": matched[0]["id"], "tag": matched[0]["tag"], "basis": args.basis}
+    out.assumptions = {"order_id": matched[0]["id"], "tag": matched[0]["tag"]}
     out.warn("Materials must confirm physical receipt and staging. A late step does not prove a later restart.")
+
+
+def _run_compare(e: Evidence, out: Result, args: CompareArgs) -> None:
+    e.has_scope()
+    doc = e.comparison
+    source = trials._scope_source(e)
+    if args.option:
+        key = args.option
+        case = doc["cases"][key]
+        out.assumptions = {"scope_option": key}
+        out.fact(trials.budget_statement(key, doc), source)
+        for repair in doc["repairs"]:
+            if repair["repair_id"] in case["outside_repairs"]:
+                out.fact(
+                    f"This option omits {repair['request_id']}, the job that closes open repair "
+                    f"{repair['repair_id']}.",
+                    repair["repair_id"],
+                    document=repair["source_document"],
+                    pages=[repair["page"]],
+                )
+        out.table(
+            "Scope estimate",
+            ["Option", "Hours", "Estimate", "Budget", "Trades over", "Repairs omitted"],
+            [[
+                OPTIONS[key], f"{case['hours']:,}", trials._price(case["cost_usd"]),
+                trials._price(doc["budget_usd"]), str(case["over_capacity_count"]),
+                ", ".join(case["outside_repairs"]) or "None",
+            ]],
+            source,
+            "Includes shared setups once. A budget margin does not establish available crews.",
+            case["included_ids"],
+        )
+        trials._scope_warning(e, out)
+        return
+    rows = []
+    for key, case in doc["cases"].items():
+        rows.append([
+            OPTIONS[key], f"{case['hours']:,}", trials._price(case["cost_usd"]),
+            f"{case['over_capacity_count']}", ", ".join(case["outside_repairs"]) or "None",
+        ])
+    out.table(
+        "Scope options",
+        ["Option", "Hours", "Estimate", "Trades over", "Repairs omitted"],
+        rows,
+        source,
+        f"Each option starts from the same list. Shared setups count once. Budget {trials._price(doc['budget_usd'])}.",
+        doc["selected_ids"],
+    )
+    held, filled = doc["cases"]["hold"], doc["cases"]["refill"]
+    out.fact(
+        f"Refilling after {len(doc['selected_ids'])} cuts adds {len(filled['added_ids'])} jobs. "
+        f"Compared with leaving space open, the change is {filled['hours'] - held['hours']:+,} hours "
+        f"and {filled['cost_usd'] - held['cost_usd']:+,} USD.",
+        source,
+    )
+    viable = [
+        OPTIONS[k] for k, c in doc["cases"].items()
+        if not c["outside_repairs"] and c["within_budget"] and not c["over_capacity_count"]
+    ]
+    if not viable:
+        out.fact("No listed option fits every trade limit, stays within budget and includes every open repair job.", source)
+    else:
+        out.fact(f"Options with all repair jobs within budget and trade limits include {', '.join(viable)}.", source)
+    trials._scope_warning(e, out)
+    out.follow = ["Which trades exceed capacity?", "Which repairs are still open?"]
+
+
+def _run_path(e: Evidence, out: Result, args: PathArgs) -> None:
+    schedule = _require_schedule(e)
+    net, ref = network._issue(schedule)
+    step = _issued_shift_hours(schedule)
+    plan = solve(net, schedule)
+    if args.activity:
+        key = args.activity
+        task = next(a for a in schedule["activities"] if a["activity_id"] == key)
+        slot = plan[key]
+        out.assumptions = {"activity": key}
+        out.fact(
+            f"{key} · {task['name']}. Shifts {network._span(slot)}. Calculated float is "
+            f"{slot.float_shifts * step} h. The scheduler lists {task['total_float_hours']} h.",
+            ref,
+        )
+        if args.direction == "predecessors":
+            links = [r for r in net["links"] if r["successor"] == key]
+            label = "Predecessors"
+        elif args.direction == "successors":
+            links = [r for r in net["links"] if r["predecessor"] == key]
+            label = "Successors"
+        else:
+            links = [r for r in net["links"] if r["successor"] == key or r["predecessor"] == key]
+            label = "Direct dependencies"
+        rows = [[l["predecessor"], l["successor"], l["kind"], str(l["lag"]), l["reason"]] for l in links]
+        if rows:
+            out.table(
+                label,
+                ["Before", "After", "Link", "Lag", "Reason"],
+                rows,
+                ref,
+                "FS waits for finish. SS counts from start. Lag is in elapsed shifts.",
+                [key],
+            )
+        else:
+            out.fact(f"No matching {label.lower()} for {key}.", ref)
+        out.follow = [f"What if {key} slips by 2 shifts?", f"Which crews cover {key}?"]
+        if any(h["activity_id"] == key for h in net["source_holds"]):
+            out.fact(
+                "Operations hold. Three blind installations start before the sweep finishes. "
+                "The dates reproduce the issued schedule only.",
+                ref,
+            )
+    else:
+        selected = schedule["activities"]
+        if args.tag:
+            selected = [a for a in selected if args.tag in a["equipment_tags"]]
+        else:
+            selected = [a for a in selected if plan[a["activity_id"]].float_shifts == 0]
+        rows = []
+        for a in selected:
+            slot = plan[a["activity_id"]]
+            rows.append([
+                a["activity_id"], network._span(slot), ", ".join(slot.drivers) or "Start",
+                str(slot.float_shifts * step), str(a["total_float_hours"]),
+            ])
+        out.fact(
+            f"{len(rows)} matching activities. Handback is planned for the end of shift "
+            f"{plan[net['handback_activity']].last}. An activity with zero calculated float can move that date.",
+            ref,
+        )
+        if rows:
+            out.table(
+                "Route to handback",
+                ["Activity", "Shifts", "Driving task", "Float (h)", "Listed (h)"],
+                rows,
+                ref,
+                "Calculated float measures how late work can start before handback moves.",
+                [r[0] for r in rows],
+            )
+        out.fact(
+            "Operations hold. Three blind installations start before the sweep finishes. "
+            "The dates reproduce the issued schedule only.",
+            ref,
+        )
+        out.follow = ["What if ACT-5A-100 slips by 2 shifts?", "What if we lose two scaffolding crews?"]
+    out.warn(network.LIMIT)
+
+
+def _run_lessons(e: Evidence, out: Result, args: LessonsArgs) -> None:
+    rows = e.erp["historical_actuals_2025"]
+    choices = [
+        r for r in rows
+        if (not args.tag or r["equipment_tag"] == args.tag)
+        and (not args.actual_id or r["actual_id"] == args.actual_id)
+    ]
+    if len(choices) != 1:
+        raise EvidenceUnavailable("Select a single tag with a dated opening or give the prior actual ID.")
+    row = choices[0]
+    delta = row["actual_hours"] - row["planned_hours"]
+    out.fact(
+        f"{row['equipment_tag']} used {row['actual_hours']:,.0f} labor hours against {row['planned_hours']:,.0f} planned "
+        f"({delta:+,.0f} h). Recorded cause · {row['variance_cause'].replace('_', ' ')}.",
+        row["actual_id"],
+    )
+    order = next(
+        (
+            r for r in e.erp["review_records"]
+            if r["kind"] == "work_order"
+            and r["equipment_tag"] == row["equipment_tag"]
+            and r["finding"]["actual_id"] == row["actual_id"]
+        ),
+        None,
+    )
+    if order:
+        finding = order["finding"]
+        out.fact(f"{finding['step_id']} · {finding['change']}", order["record_id"])
+        if not finding.get("comparable_outcome_id"):
+            out.warn("No comparable outcome has been issued for the change.")
+    out.assumptions = {"tag": row["equipment_tag"], "actual_id": row["actual_id"]}
+    out.warn(HISTORY_NOTE)
 
 
 def _run_roster(e: Evidence, out: Result, args: RosterArgs) -> None:
@@ -485,10 +811,12 @@ def execute_typed_tool(
     last: Context,
 ) -> str:
     """Execute a validated typed tool call directly against the calculation engines and return its reading."""
+    if call.question != e.q.question:
+        raise InvalidRead("Validated tool call question does not match the active evidence request.")
     name, args = call.tool_name, call.args
     if isinstance(args, DelayArgs):
-        schedule = e.schedule
-        step = schedule.get("shift_hours") or 12
+        schedule = _require_schedule(e)
+        step = _issued_shift_hours(schedule)
         hours = args.amount * {"hour": 1, "shift": step, "day": 24}[args.unit]
         if args.activity:
             network.delay_activity(schedule, out, args.activity, hours, call.question)
@@ -506,14 +834,15 @@ def execute_typed_tool(
             budget = args.budget_usd if args.budget_usd is not None else e.comparison["budget_usd"]
             trials.reprice(e, out, trial=trials.ScopeTrial(budget, tuple(args.remove_ids)), report=trials._cuts)
         else:
-            prior = last.assumptions if (last.plan and last.plan.reads[0].source in {"compare", "reprice", "omissions"}) else None
-            trials.compare(e, out, prior, cuts=True)
+            e.has_scope()
+            key = args.option or e.q.scenario
+            case = e.comparison["cases"][key]
+            out.assumptions = {"scope_option": key}
+            trials._cuts(e, out, OPTIONS[key], case["outside_repairs"], case["removed_ids"])
     elif isinstance(args, CompareArgs):
-        prior = last.assumptions if (last.plan and last.plan.reads[0].source in {"compare", "reprice", "omissions"}) else None
-        trials.compare(e, out, prior, cuts=False)
+        _run_compare(e, out, args)
     elif isinstance(args, PathArgs):
-        prev = {"activity": args.activity} if args.activity else {}
-        network.path(e, out, prev, args.tag)
+        _run_path(e, out, args)
     elif isinstance(args, RosterArgs):
         _run_roster(e, out, args)
     elif isinstance(args, TimingArgs):
@@ -523,7 +852,7 @@ def execute_typed_tool(
     elif isinstance(args, HuddleArgs):
         briefs.huddle(e, out, args.shift)
     elif isinstance(args, LessonsArgs):
-        briefs.lessons(e, out, args.tag)
+        _run_lessons(e, out, args)
     else:
         {
             "decisions": briefs.decisions,
@@ -541,12 +870,12 @@ def tool_schema_prompt() -> str:
         "Unit 5A Typed Scenario and Schedule Tools (route='tool'):",
         "- delay: {activity?: '<activity_id>' (omit for whole outage), amount: int 1..672, unit: 'hour'|'shift'|'day'}. Start-delay trial only (D23).",
         "- staffing: {trade, direction: 'add'|'lose', crews: int, crew_size?: int, shifts?: int, rotation?: 'day'|'night'|'both', basis?: 'per crew'|'total people'|'total shifts'}.",
-        "- supplier: {order_id?: '<order_id>', tag?: '<equipment_tag>', amount: int, unit: 'day'|'week', basis?: 'promise'|'need'}.",
+        "- supplier: {order_id?: '<order_id>', tag?: '<equipment_tag>', amount: int, unit: 'day'|'week'}. Slip from issued supplier promise.",
         "- reprice: {budget_usd?: int} OR {remove_ids: ['<request_id>']}. Never both together; mandatory work stays protected.",
-        "- omissions: {budget_usd?: int} OR {remove_ids?: ['<request_id>']}. Check omitted discretionary scope and repair impact.",
-        "- compare: {}. Compare board scope options.",
-        "- path: {activity?: '<activity_id>', tag?: '<equipment_tag>'}. Critical path and predecessor/successor chain.",
-        "- roster: {shift?: 1..56, trade?, rotation?: 'day'|'night', activity?, tag?}. Shift crew roster.",
-        "- timing: {activity?, tag?, trade?, area?, shift_start?: 1..56, shift_end?: 1..56}. Activity start, finish, and float.",
+        "- omissions: {option?: 'original'|'hold'|'refill'|'protect'|'mandatory'} OR {budget_usd?: int} OR {remove_ids?: ['<request_id>']}. Check omitted discretionary scope and repair impact.",
+        "- compare: {option?: 'original'|'hold'|'refill'|'protect'|'mandatory'}. Compare all board scope options or summarize one option.",
+        "- path: {activity?: '<activity_id>', tag?: '<equipment_tag>', direction?: 'all'|'predecessors'|'successors'}. Critical path and direct links.",
+        "- roster: {shift?: 1..56, trade?: boilermaker|inspector|millwright|operator|pipefitter|scaffolder|welder, rotation?: 'day'|'night', activity?, tag?}. Shift crew roster.",
+        "- timing: {activity?, tag?, trade?: boilermaker|inspector|millwright|operator|pipefitter|scaffolder|welder, area?, shift_start?: 1..56, shift_end?: 1..56}. Activity timing and float.",
         "- asset: {tag} | huddle: {shift} | lessons: {tag?, actual_id?} | decisions: {} | resources: {} | safety_review: {} | freeze: {} | discovery: {}.",
     ])
