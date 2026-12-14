@@ -2195,10 +2195,35 @@ def test_pr96_disjunction_in_unknown_qualifier_and_selected_shift_privacy(live_e
                 "cypher": "MATCH (e:Equipment {kind: 'pump'})<-[:ON_EQUIPMENT]-(r:Risk {kind: 'pump'}) WITH {tag: e, kind: 'pump'} AS equip, r RETURN r.kind AS kind, count(equip) AS total LIMIT 10",
             },
         ),
+        (
+            "How many pump risks?",
+            {
+                "action": "execute",
+                "route": "cypher",
+                "cypher": "MATCH (r:Risk) WHERE r.status = 'r.kind = \"pump\"' RETURN count(r) AS total LIMIT 10",
+            },
+        ),
+        (
+            "How many pump risks?",
+            {
+                "action": "execute",
+                "route": "cypher",
+                "cypher": "MATCH (e:Equipment {kind: 'pump'}), (r:Risk) WHERE r.status = '(e)-[:ON_EQUIPMENT]->(r)' RETURN count(r) AS total LIMIT 10",
+            },
+        ),
     ):
         state["envelopes"] = [bad_wr_env]
         res_wr = _ask(client, q_wr, use_live_ai=True)
         assert res_wr["explanation"] not in {"live", "clarified"}, (q_wr, bad_wr_env, res_wr)
+
+    # Real r.kind = 'pump' placed after STARTS WITH stays inside mandatory_masked and executes live.
+    state["envelopes"] = [{
+        "action": "execute",
+        "route": "cypher",
+        "cypher": "MATCH (r:Risk) WHERE r.tag STARTS WITH 'P' AND r.kind = 'pump' RETURN count(r) AS total LIMIT 10",
+    }]
+    ok_sw = _ask(client, "How many pump risks?", use_live_ai=True)
+    assert ok_sw["explanation"] == "live" and ok_sw["facts"], ok_sw
 
     # 8. Relative-shift handover brief ("What changes next shift?") never invokes _compose with resolved shift integers.
     state["calls"].clear()

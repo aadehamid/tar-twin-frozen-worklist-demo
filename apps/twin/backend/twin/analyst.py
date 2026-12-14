@@ -1656,43 +1656,105 @@ def _check_unknown_qualifiers(
                     raise InvalidRead("Equipment-kind qualifier must be bound by a matching kind or tag filter on risk.")
     elif route == "cypher" and cypher is not None:
         norm_cyp = " ".join(cypher.split())
-        # Keep only mandatory MATCH (and its attached WHERE) clauses; exclude OPTIONAL MATCH and its WHERE,
-        # and strip NOT EXISTS { ... } subqueries so neither can fake a mandatory kind/tag/join binding.
-        clause_matches = list(re.finditer(r"(?i)\b(?:OPTIONAL MATCH|MATCH|WITH|RETURN)\b", norm_cyp))
-        mandatory_segments: list[str] = []
-        for idx_c, cm in enumerate(clause_matches):
+
+        def _mask_cypher_strings(text: str) -> str:
+            """Replace string literal contents with spaces while keeping opening/closing quotes as sentinels."""
+            chars = list(text)
+            in_q: str | None = None
+            i = 0
+            while i < len(chars):
+                ch = chars[i]
+                if in_q is not None:
+                    if ch == "\\" and i + 1 < len(chars):
+                        chars[i] = " "
+                        chars[i + 1] = " "
+                        i += 2
+                        continue
+                    if ch == in_q:
+                        in_q = None
+                    else:
+                        chars[i] = " "
+                elif ch in {"'", '"'}:
+                    in_q = ch
+                i += 1
+            return "".join(chars)
+
+        def _depth_at_positions(masked: str) -> list[int]:
+            depths: list[int] = []
+            d = 0
+            for ch in masked:
+                depths.append(d)
+                if ch in "([{":
+                    d += 1
+                elif ch in ")]}":
+                    d = max(0, d - 1)
+            return depths
+
+        # Same-length masked copy: every string literal is '   ' or "   " so keywords/patterns inside quotes
+        # are invisible while exact 1-to-1 character offsets still recover real literal values from `norm_cyp`.
+        masked_cyp = _mask_cypher_strings(norm_cyp)
+        cyp_depths = _depth_at_positions(masked_cyp)
+        top_clauses = [
+            m
+            for m in re.finditer(
+                r"(?i)\b(?:OPTIONAL MATCH|MATCH|(?<!STARTS )(?<!ENDS )WITH|WHERE|ORDER BY|LIMIT|SKIP|RETURN)\b",
+                masked_cyp,
+            )
+            if cyp_depths[m.start()] == 0
+        ]
+
+        # Build same-length mandatory_masked (keeping only mandatory MATCH + its attached WHERE, blanking
+        # OPTIONAL MATCH, WITH, RETURN, and NOT EXISTS { ... } subqueries with spaces).
+        mandatory_chars = [" "] * len(masked_cyp)
+        for idx_cl, cm in enumerate(top_clauses):
             if cm.group(0).upper() != "MATCH":
                 continue
-            seg_end = clause_matches[idx_c + 1].start() if idx_c + 1 < len(clause_matches) else len(norm_cyp)
-            mandatory_segments.append(norm_cyp[cm.start():seg_end])
-        mandatory_cyp = " ".join(
-            re.sub(r"\bNOT\s+EXISTS\s*\{[^}]*\}", " ", seg, flags=re.I) for seg in mandatory_segments
+            seg_end = top_clauses[idx_cl + 1].start() if idx_cl + 1 < len(top_clauses) else len(masked_cyp)
+            # Include an immediately attached WHERE clause belonging to this mandatory MATCH.
+            if idx_cl + 1 < len(top_clauses) and top_clauses[idx_cl + 1].group(0).upper() == "WHERE":
+                seg_end = top_clauses[idx_cl + 2].start() if idx_cl + 2 < len(top_clauses) else len(masked_cyp)
+            for pos in range(cm.start(), seg_end):
+                mandatory_chars[pos] = masked_cyp[pos]
+        mandatory_masked = re.sub(
+            r"\bNOT\s+EXISTS\s*\{[^}]*\}",
+            lambda m: " " * len(m.group(0)),
+            "".join(mandatory_chars),
+            flags=re.I,
         )
-        if asks_signals and not re.search(r":\s*Signal\b", mandatory_cyp):
+
+        if asks_signals and not re.search(r":\s*Signal\b", mandatory_masked):
             raise InvalidRead("Signal question cannot be answered without querying :Signal.")
-        if asks_discovery_risk and not re.search(r":\s*Risk\b", mandatory_cyp):
+        if asks_discovery_risk and not re.search(r":\s*Risk\b", mandatory_masked):
             raise InvalidRead("Risk question cannot be answered without querying :Risk.")
+
+        def _extract_unmasked_str(start: int, end: int) -> str:
+            raw = norm_cyp[start:end]
+            if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in {"'", '"'}:
+                return raw[1:-1].strip().lower()
+            return raw.strip().lower()
 
         def _alias_bound_values(alias: str, label: str, prop: str) -> set[str]:
             found: set[str] = set()
             for m_in_map in re.finditer(
-                rf"\(\s*{re.escape(alias)}\s*:\s*{label}\b[^{{)]*\{{([^}}]*)\}}", mandatory_cyp
+                rf"\(\s*{re.escape(alias)}\s*:\s*{label}\b[^{{)]*\{{([^}}]*)\}}", mandatory_masked
             ):
-                if _is_negated_in_cypher(mandatory_cyp, m_in_map.start()):
+                if _is_negated_in_cypher(mandatory_masked, m_in_map.start()):
                     continue
-                for val in re.findall(rf"\b{prop}\s*:\s*['\"]([^'\"]+)['\"]", m_in_map.group(1), re.I):
-                    found.add(val.strip().lower())
+                body_off = m_in_map.start(1)
+                for m_kv in re.finditer(rf"\b{prop}\s*:\s*('[^']*'|\"[^\"]*\")", m_in_map.group(1), re.I):
+                    found.add(_extract_unmasked_str(body_off + m_kv.start(1), body_off + m_kv.end(1)))
             for m_eq in re.finditer(
-                rf"\b{re.escape(alias)}\.{prop}\s*=\s*['\"]([^'\"]+)['\"]", mandatory_cyp, re.I
+                rf"\b{re.escape(alias)}\.{prop}\s*=\s*('[^']*'|\"[^\"]*\")", mandatory_masked, re.I
             ):
-                if not _is_negated_in_cypher(mandatory_cyp, m_eq.start()):
-                    found.add(m_eq.group(1).strip().lower())
+                if not _is_negated_in_cypher(mandatory_masked, m_eq.start()):
+                    found.add(_extract_unmasked_str(m_eq.start(1), m_eq.end(1)))
             for m_in in re.finditer(
-                rf"\b{re.escape(alias)}\.{prop}\s+(?:(NOT)\s+)?IN\s*\[([^\]]*)\]", mandatory_cyp, re.I
+                rf"\b{re.escape(alias)}\.{prop}\s+(?:(NOT)\s+)?IN\s*\[([^\]]*)\]", mandatory_masked, re.I
             ):
-                if m_in.group(1) is None and not _is_negated_in_cypher(mandatory_cyp, m_in.start()):
-                    for iv in re.findall(r"'([^']*)'|\"([^\"]*)\"", m_in.group(2)):
-                        found.add((iv[0] or iv[1]).strip().lower())
+                if m_in.group(1) is None and not _is_negated_in_cypher(mandatory_masked, m_in.start()):
+                    list_off = m_in.start(2)
+                    for m_iv in re.finditer(r"'[^']*'|\"[^\"]*\"", m_in.group(2)):
+                        found.add(_extract_unmasked_str(list_off + m_iv.start(), list_off + m_iv.end()))
             return found
 
         def _alias_satisfies(alias: str, label: str) -> bool:
@@ -1710,62 +1772,20 @@ def _check_unknown_qualifiers(
                 rf"\(\s*{re.escape(tgt_alias)}\b[^)]*\)\s*<?(?:-\[[^\]]*\]-|--)>?\s*\(\s*{re.escape(eq_alias)}\b",
             )
             for pat in rel_pats:
-                for m_rel in re.finditer(pat, mandatory_cyp):
-                    if not _is_negated_in_cypher(mandatory_cyp, m_rel.start()):
+                for m_rel in re.finditer(pat, mandatory_masked):
+                    if not _is_negated_in_cypher(mandatory_masked, m_rel.start()):
                         return True
             eq_pat = (
                 rf"\b(?:{re.escape(eq_alias)}\.tag\s*=\s*{re.escape(tgt_alias)}\.tag|"
                 rf"{re.escape(tgt_alias)}\.tag\s*=\s*{re.escape(eq_alias)}\.tag)\b"
             )
-            for m_eq in re.finditer(eq_pat, mandatory_cyp):
-                if not _is_negated_in_cypher(mandatory_cyp, m_eq.start()):
+            for m_eq in re.finditer(eq_pat, mandatory_masked):
+                if not _is_negated_in_cypher(mandatory_masked, m_eq.start()):
                     return True
             return False
 
-        eq_aliases = sorted(set(re.findall(r"\(\s*(\w+)\s*:\s*Equipment\b", mandatory_cyp)))
-        all_eq_aliases = set(re.findall(r"\(\s*(\w+)\s*:\s*Equipment\b", norm_cyp))
-
-        def _mask_cypher_strings(text: str) -> str:
-            chars = list(text)
-            in_q: str | None = None
-            i = 0
-            while i < len(chars):
-                ch = chars[i]
-                if in_q is not None:
-                    chars[i] = " "
-                    if ch == "\\" and i + 1 < len(chars):
-                        chars[i + 1] = " "
-                        i += 2
-                        continue
-                    if ch == in_q:
-                        in_q = None
-                elif ch in {"'", '"'}:
-                    in_q = ch
-                    chars[i] = " "
-                i += 1
-            return "".join(chars)
-
-        def _depth_at_positions(masked: str) -> list[int]:
-            depths: list[int] = []
-            d = 0
-            for ch in masked:
-                depths.append(d)
-                if ch in "([{":
-                    d += 1
-                elif ch in ")]}":
-                    d = max(0, d - 1)
-            return depths
-
-        masked_cyp = _mask_cypher_strings(norm_cyp)
-        cyp_depths = _depth_at_positions(masked_cyp)
-        top_clauses = [
-            m
-            for m in re.finditer(
-                r"(?i)\b(?:OPTIONAL MATCH|MATCH|(?<!STARTS )(?<!ENDS )WITH|WHERE|ORDER BY|LIMIT|SKIP|RETURN)\b",
-                masked_cyp,
-            )
-            if cyp_depths[m.start()] == 0
-        ]
+        eq_aliases = sorted(set(re.findall(r"\(\s*(\w+)\s*:\s*Equipment\b", mandatory_masked)))
+        all_eq_aliases = set(re.findall(r"\(\s*(\w+)\s*:\s*Equipment\b", masked_cyp))
         ret_clause = ""
         for cm in top_clauses:
             if cm.group(0).upper() == "RETURN":
@@ -1834,12 +1854,12 @@ def _check_unknown_qualifiers(
             ("Signal", "Equipment-kind qualifier cannot be dropped from Signal Cypher query."),
             ("Risk", "Equipment-kind qualifier must be bound by a matching kind or tag filter on Risk Cypher query."),
         ):
-            if not re.search(rf":\s*{target_label}\b", norm_cyp):
+            if not re.search(rf":\s*{target_label}\b", masked_cyp):
                 continue
             # Reject anonymous (:Signal) / (:Risk) unless every node of that label is bound by alias.
-            if re.search(rf"\(\s*:\s*{target_label}\b", norm_cyp):
+            if re.search(rf"\(\s*:\s*{target_label}\b", masked_cyp):
                 raise InvalidRead(err_msg)
-            tgt_aliases = sorted(set(re.findall(rf"\(\s*(\w+)\s*:\s*{target_label}\b", norm_cyp)))
+            tgt_aliases = sorted(set(re.findall(rf"\(\s*(\w+)\s*:\s*{target_label}\b", masked_cyp)))
             if not tgt_aliases:
                 raise InvalidRead(err_msg)
             for ta in tgt_aliases:
