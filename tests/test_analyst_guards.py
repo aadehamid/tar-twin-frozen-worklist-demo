@@ -176,3 +176,65 @@ def test_none_return_with_guard_match_preserves_none_route_in_investigate() -> N
             assert not ans["facts"] and not ans.get("tables")
             # Kept on the local=None path, not mapped to the unsupported tool reply.
             assert "clearer question" in ans["limit"]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Which jobs cost more than EUR100?",
+        "Which jobs cost over GBP100?",
+        "Which jobs cost more than 100000 euros?",
+        "Which jobs cost over 50000 pounds sterling?",
+        "Show jobs over ₹50000",
+        "Show jobs over ₩50000",
+        "Show jobs over ₽50000",
+    ],
+)
+def test_foreign_currency_catches_glued_symbols_and_spelled_units(question: str) -> None:
+    refusal = domain_impossibility_guard(question)
+    assert refusal is not None and refusal.code == "foreign_currency"
+
+
+def test_instrument_observation_questions_not_blocked_as_absent_schedule_trade() -> None:
+    assert domain_impossibility_guard("Which instruments are scheduled on shift 12?") is None
+    assert domain_impossibility_guard("How many instrument excursions happened on shift 24?") is None
+    refusal = domain_impossibility_guard("How many instrument techs are scheduled on shift 12?")
+    assert refusal is not None and refusal.code == "absent_schedule_trade"
+
+
+def test_repair_closure_verbs_and_engineering_judgment_refused_while_closed_state_allowed() -> None:
+    from twin.analyst_guards import _is_single_shift_range, is_blocked
+    from twin.planning_answers import pack_observation
+
+    assert is_blocked(_q("Which jobs close open temporary repairs?"), "2028-04-01T00:00:00Z", {"E-5101B"}) is True
+    assert is_blocked(_q("How many temporary repairs are closed?"), "2028-04-01T00:00:00Z", {"E-5101B"}) is False
+    assert _is_single_shift_range("activities on shifts 20 to 30") is True
+    assert _is_single_shift_range("activities on shifts 20 to 30 and shift 40") is False
+    assert is_blocked(
+        _q("activities on shifts 20 to 30 and shift 40"),
+        "2028-04-01T00:00:00Z",
+        {"E-5101B"},
+        allow_shift_range=True,
+    ) is True
+    refusal = domain_impossibility_guard("Is it safe to defer WR-5A-0001?")
+    assert refusal is not None and refusal.code == "engineering_or_approval_judgment"
+    _, pack_limit, bound = pack_observation(_q("Which handback packages have incomplete punchlists?"))
+    assert not pack_limit and not bound
+
+
+def test_pre_model_guard_blocks_engineering_judgment_and_non_trial_multi_wr() -> None:
+    from test_turnaround_questions import ROOT as TROOT, ask
+    from fastapi.testclient import TestClient
+    from twin.app import create_app
+
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("DEMO_OPEN_ACCESS", "true")
+        app = create_app(scenario_dir=TROOT / "data/scenario", auth_mode="local")
+        app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
+        with TestClient(app) as client:
+            safe_ans = ask(client, "Is it safe to defer WR-5A-0001?", **PACK)
+            assert not safe_ans["facts"] and not safe_ans.get("tables")
+            assert "field safety" in safe_ans["limit"].lower()
+            multi_ans = ask(client, "What is the estimated cost of WR-5A-0001 and WR-5A-0002 without scaffolding?", **PACK)
+            assert not multi_ans["facts"] and not multi_ans.get("tables")
+            assert "one equipment tag or request" in multi_ans["limit"].lower()

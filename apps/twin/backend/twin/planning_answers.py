@@ -336,7 +336,7 @@ def unclear_shift(text: str) -> bool:
         r"\s+(?:(?:night|day)\s+)?shifts?\b|\bshifts\s*#?\s*\d+|\bshift\s*#?\s*\d+[a-z]", text, re.I))
 
 
-_PACK = re.compile(r"\b(?:work[ -]?)?pack(?:age)?(s?)\b", re.I)
+_PACK = re.compile(r"(?<!handback\s)(?<!turnover\s)(?<!pssr\s)\b(?:work[ -]?)?pack(?:age)?(s?)\b", re.I)
 _PACK_SHIFT = re.compile(
     r"\b(?:(?:on|in|for|at|during) (?:the )?(?:shift\s*#?\s*(\d+)|(?:this|current|selected|displayed) shift)"
     r"|this shift)(?:['’]s)?\b", re.I)
