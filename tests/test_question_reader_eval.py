@@ -286,55 +286,104 @@ def test_mixed_read_plan_cannot_satisfy_single_read_oracle() -> None:
     grade, detail = ev.grade_case_outcome(case, [mixed_wrong], require_plan=True)
     assert grade == "wrong" and "no_single_read_matched" in detail
 
+    # Placing mandatory=yes only on a secondary linked read (not the matched read or its predecessor) MUST fail
+    wrong_linked_where = {
+        "facts": [{"text": "87"}],
+        "tables": [{"records": ["WR-5A-0001"], "rows": [["87"]]}],
+        "limit": "Issued.",
+        "validated_plan": {
+            "route": "table",
+            "reads": [
+                {"source": "work", "op": "count", "measure": "", "by": "", "where": [], "link": ""},
+                {"source": "permits", "op": "list", "measure": "", "by": "", "where": ["mandatory=yes"], "link": "activity"},
+            ],
+        },
+    }
+    grade2, detail2 = ev.grade_case_outcome(case, [wrong_linked_where], require_plan=True)
+    assert grade2 == "wrong" and "missing_where" in detail2
 
-def test_live_mode_with_zero_calls_or_fallback_is_not_release_eligible(monkeypatch) -> None:
-    # 1. Unconfigured live mode makes 0 provider calls -> ineligible
-    report = ev.run_evaluation(suite="3", mode="live", repeats=3)
-    assert report["spend"]["calls"] == 0
-    assert report["release_eligible"] is False
-    assert report["passed"] is False
 
-    # 2. Stubbed provider returning decider fallback / local planning -> ineligible even with calls > 0
-    import httpx
-
-    class _FakeResp:
-        status_code = 200
-        def json(self):
-            return {"choices": [{"message": {"content": "not-json"}}], "usage": {"cost": 0.0001}, "model": "stub"}
-
-    monkeypatch.setenv("DECISION_API_KEY", "stub-key")
-    monkeypatch.setenv("DECISION_MODEL", "stub-decider")
-    monkeypatch.setenv("DECISION_ENDPOINT", "https://stub.invalid/decide")
-    monkeypatch.setenv("DECIDER_API_KEY", "stub-key")
-    monkeypatch.setenv("DECIDER_CHAT_URL", "https://stub.invalid/chat")
-    monkeypatch.setenv("REASON_MODEL", "stub-reason")
-    monkeypatch.setattr(httpx, "post", lambda *a, **kw: _FakeResp())
-    fallback_rep = ev.run_evaluation(suite="1", mode="live", repeats=3, smoke=2)
-    assert fallback_rep["release_eligible"] is False
-    assert fallback_rep["passed"] is False
-    assert (
-        fallback_rep["decisions"].get("fallback", 0) > 0
-        or fallback_rep["explanations"].get("fallback", 0) > 0
-        or fallback_rep["non_live_planned_turns"] > 0
+def test_is_release_eligible_pins_every_condition_independently() -> None:
+    base = dict(
+        mode="live",
+        check_plan=True,
+        repeats=3,
+        smoke=0,
+        aborted_reason="",
+        selected_keys=["1", "2", "3", "4"],
+        calls=50,
+        fallback_turns=0,
+        cached_turns=0,
+        non_live_planned_turns=0,
     )
+    assert ev.is_release_eligible(**base) is True
+    for bad_override in (
+        {"mode": "local"},
+        {"check_plan": False},
+        {"repeats": 2},
+        {"smoke": 10},
+        {"aborted_reason": "cap"},
+        {"selected_keys": ["1", "2", "3"]},
+        {"calls": 0},
+        {"fallback_turns": 1},
+        {"cached_turns": 1},
+        {"non_live_planned_turns": 1},
+    ):
+        assert ev.is_release_eligible(**{**base, **bad_override}) is False
 
 
-def test_offline_guard_blocks_relative_url_on_external_httpx_client() -> None:
+def test_local_reference_turns_emit_local_reference_explanation() -> None:
+    with ev._isolated_eval_env(use_live=False, model_override=None):
+        from fastapi.testclient import TestClient
+        from twin.app import create_app
+
+        app = create_app(scenario_dir=REPO_ROOT / "data/scenario", auth_mode="local")
+        app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
+        with TestClient(app) as client:
+            t1 = client.post(
+                "/api/v1/planning/answer",
+                json={
+                    "tag": "E-5101B", "request_id": "WR-5A-0147", "panel": "pack",
+                    "as_of_month": "T-0", "shift": 25, "turn": "",
+                    "question": "How many people work on shift 26?", "use_live_ai": False,
+                },
+            ).json()
+            t2 = client.post(
+                "/api/v1/planning/answer",
+                json={
+                    "tag": "E-5101B", "request_id": "WR-5A-0147", "panel": "pack",
+                    "as_of_month": "T-0", "shift": 25, "turn": t1["turn"],
+                    "question": "Show that shift's roster.", "use_live_ai": False,
+                },
+            ).json()
+            assert t2["explanation"] == "local_reference"
+
+
+def test_offline_guard_and_env_scrub_run_real_harness_helpers(monkeypatch) -> None:
     import httpx
 
+    # Test real harness make_offline_client_guard directly against relative URL on external base_url
     orig = httpx.Client.request
+    guard = ev.make_offline_client_guard(orig)
     with pytest.raises(AssertionError, match="Unexpected external HTTP client call"):
-        def _guard(self, method, url, *args, **kwargs):
-            resolved = self._merge_url(url)
-            if resolved.host == "testserver":
-                return orig(self, method, url, *args, **kwargs)
-            raise AssertionError(f"Unexpected external HTTP client call in local offline mode: {method} {resolved}")
         try:
-            httpx.Client.request = _guard  # type: ignore[method-assign]
+            httpx.Client.request = guard  # type: ignore[method-assign]
             with httpx.Client(base_url="http://example.invalid") as c:
                 c.get("/api/v1/work-requests")
         finally:
             httpx.Client.request = orig  # type: ignore[method-assign]
+
+    # Test real _isolated_eval_env scrubs IMPACTWEB_URL, NEO4J_URI, and TWIN_* and restores them
+    monkeypatch.setenv("IMPACTWEB_URL", "http://example.invalid")
+    monkeypatch.setenv("NEO4J_URI", "bolt://example.invalid:7687")
+    monkeypatch.setenv("TWIN_SYNC_TOKEN", "secret-token")
+    with ev._isolated_eval_env(use_live=False, model_override=None):
+        assert "IMPACTWEB_URL" not in os.environ
+        assert "NEO4J_URI" not in os.environ
+        assert "TWIN_SYNC_TOKEN" not in os.environ
+    assert os.environ["IMPACTWEB_URL"] == "http://example.invalid"
+    assert os.environ["NEO4J_URI"] == "bolt://example.invalid:7687"
+    assert os.environ["TWIN_SYNC_TOKEN"] == "secret-token"
 
 
 def test_local_baseline_runs_offline_restores_env_and_is_not_release_passed() -> None:

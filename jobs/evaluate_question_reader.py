@@ -268,21 +268,25 @@ def _plan_matches_case(plan_meta: Any, case: dict[str, Any], *, require_expectat
             return False
         return True
 
-    matching_reads = [r for r in reads if _read_matches_core(r)]
-    if not matching_reads:
+    matching_indices = [idx for idx, r in enumerate(reads) if _read_matches_core(r)]
+    if not matching_indices:
         return False, (
             f"no_single_read_matched_source={case.get('expected_source')}_"
             f"op={case.get('expected_op')}_measure={case.get('expected_measure')}_by={case.get('expected_by')}"
         )
 
     if must_where := case.get("expected_where_must_include"):
-        # Allow where clauses from the matched read or any read linked to it via link.
-        allowed_where = {clause for r in matching_reads for clause in (r.get("where") or [])}
-        if any(r.get("link") for r in reads):
-            allowed_where |= {clause for r in reads for clause in (r.get("where") or [])}
-        missing = [clause for clause in must_where if clause not in allowed_where]
-        if missing:
-            return False, f"missing_where_{missing}"
+        # Require where clauses on the matched read itself (or its own linked predecessor when it has link).
+        satisfied = False
+        for m_idx in matching_indices:
+            allowed_where = set(reads[m_idx].get("where") or [])
+            if reads[m_idx].get("link") and m_idx > 0:
+                allowed_where |= set(reads[m_idx - 1].get("where") or [])
+            if all(clause in allowed_where for clause in must_where):
+                satisfied = True
+                break
+        if not satisfied:
+            return False, f"missing_where_{must_where}"
     return True, "ok"
 
 
@@ -470,6 +474,46 @@ def _isolated_eval_env(
             sys.path.remove(backend_str)
 
 
+def make_offline_client_guard(orig_client_request):
+    """Build an httpx.Client.request wrapper that permits only TestClient 'testserver' requests."""
+    def _guard(self, method, url, *args, **kwargs):
+        resolved = self._merge_url(url)
+        if resolved.host == "testserver":
+            return orig_client_request(self, method, url, *args, **kwargs)
+        raise AssertionError(
+            f"Unexpected external HTTP client call in local offline mode: {method} {resolved}"
+        )
+    return _guard
+
+
+def is_release_eligible(
+    *,
+    mode: str,
+    check_plan: bool,
+    repeats: int,
+    smoke: int,
+    aborted_reason: str,
+    selected_keys: list[str],
+    calls: int,
+    fallback_turns: int,
+    cached_turns: int,
+    non_live_planned_turns: int,
+) -> bool:
+    """Return True only when a full 3-repeat uncached live run executed without fallbacks."""
+    return (
+        mode == "live"
+        and check_plan
+        and repeats >= 3
+        and smoke == 0
+        and not aborted_reason
+        and set(selected_keys) == set(SUITE_FILES)
+        and calls > 0
+        and fallback_turns == 0
+        and cached_turns == 0
+        and non_live_planned_turns == 0
+    )
+
+
 def _estimate_call_usd(
     kwargs: dict[str, Any], price_in_per_m: float, price_out_per_m: float
 ) -> float:
@@ -551,16 +595,9 @@ def run_evaluation(
         def offline_guard_post(url, *args, **kwargs):
             raise AssertionError(f"Unexpected network call in local offline mode: {url}")
 
-        def offline_guard_client_request(self, method, url, *args, **kwargs):
-            # Resolve against client base_url and permit ONLY Starlette/FastAPI TestClient ASGI host.
-            resolved = self._merge_url(url)
-            if resolved.host == "testserver":
-                return orig_client_request(self, method, url, *args, **kwargs)
-            raise AssertionError(f"Unexpected external HTTP client call in local offline mode: {method} {resolved}")
-
         httpx.post = guarded_post if use_live else offline_guard_post
         if not use_live:
-            httpx.Client.request = offline_guard_client_request  # type: ignore[method-assign]
+            httpx.Client.request = make_offline_client_guard(orig_client_request)  # type: ignore[method-assign]
 
         app = create_app(scenario_dir=REPO_ROOT / "data" / "scenario", auth_mode="local")
         app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
@@ -574,8 +611,8 @@ def run_evaluation(
         try:
             with TestClient(app) as client:
                 for rep in range(1, repeats + 1):
-                    clear_ai_cache()
                     for case in cases:
+                        clear_ai_cache()
                         if spend["aborted"]:
                             raise BudgetExceeded(spend["aborted"])
                         turn_id = ""
@@ -613,7 +650,7 @@ def run_evaluation(
                             turn_decs.append(dec)
                             explanations[exp] += 1
                             decisions[dec] += 1
-                            if ans.get("validated_plan") and exp != "live":
+                            if ans.get("validated_plan") and exp not in {"live", "local_reference"}:
                                 non_live_planned_turns += 1
                             turn_id = ans.get("turn", "")
                         grade, detail = grade_case_outcome(case, turn_answers, require_plan=check_plan)
@@ -639,17 +676,17 @@ def run_evaluation(
     gate_summary = evaluate_gates(records)
     fallback_turns = int(explanations.get("fallback", 0)) + int(decisions.get("fallback", 0))
     cached_turns = int(explanations.get("cached", 0)) + int(decisions.get("cached", 0))
-    release_eligible = (
-        mode == "live"
-        and check_plan
-        and repeats >= 3
-        and smoke == 0
-        and not aborted_reason
-        and set(selected_keys) == set(SUITE_FILES)
-        and spend["calls"] > 0
-        and fallback_turns == 0
-        and cached_turns == 0
-        and non_live_planned_turns == 0
+    release_eligible = is_release_eligible(
+        mode=mode,
+        check_plan=check_plan,
+        repeats=repeats,
+        smoke=smoke,
+        aborted_reason=aborted_reason,
+        selected_keys=selected_keys,
+        calls=spend["calls"],
+        fallback_turns=fallback_turns,
+        cached_turns=cached_turns,
+        non_live_planned_turns=non_live_planned_turns,
     )
     lat_sorted = sorted(latencies_ms)
     latency = {

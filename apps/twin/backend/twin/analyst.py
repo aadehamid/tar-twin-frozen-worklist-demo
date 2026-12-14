@@ -299,9 +299,11 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     scope = _scope(e, member)
     last = threads.load(q.turn, scope)
     resolved, reference_limit = _reference(q, last)
+    resolved_locally = False
     if resolved is not q:
         # Never send a record identifier inferred from an earlier turn.
         live = False
+        resolved_locally = True
         q = resolved
     q, pack_limit, bound_pack = simple.pack_observation(q, last.topic)
     q = e.q = simple.resolve_relative_shift(q)
@@ -322,7 +324,8 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     tag = next(iter(selected)) if len(selected) == 1 else None
     match = re.search(r"\bshift\s*#?\s*(\d+)", q.question.lower())
     shift = int(match[1]) if match else q.shift
-    decision = explanation = "local"
+    decision = "local"
+    explanation = "local_reference" if resolved_locally else "local"
     out = Result()
     plan = None
     topic = "unknown"
@@ -397,7 +400,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
                 live_access = access()
                 if live_access == "available":
                     plan, out, explanation = _live_read(e, last, local, choice, cfg, tag, shift)
-            if plan and explanation in {"local", "fallback"}:
+            if plan and explanation in {"local", "local_reference", "fallback"}:
                 try:
                     out = _run(e, plan, last, tag, shift)
                 except InvalidRead:
