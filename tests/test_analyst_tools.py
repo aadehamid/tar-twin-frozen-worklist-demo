@@ -471,6 +471,8 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
         "What if ACT-5A-100 is delayed by negative 2 shifts?",
         "What if ACT-5A-100 starts a couple of hours late?",
         "What if ACT-5A-100 starts a few days late?",
+        "What if ACT-5A-100 starts some shifts late?",
+        "What if ACT-5A-100 starts many hours late?",
     ):
         amt = 3 if "3" in hedged_q else 2
         with pytest.raises(InvalidRead, match="exact positive trial assumption"):
@@ -481,10 +483,20 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
                 evidence=_ev(app_bundle, hedged_q),
                 last=Context(),
             )
-    # Indefinite article quantities ("an hour", "a day") MUST NOT be silently dropped from trials
+    with pytest.raises(InvalidRead, match="exact positive trial assumption"):
+        validate_tool_call(
+            "staffing",
+            {"trade": "scaffolder", "direction": "lose", "crews": 2, "rotation": "day"},
+            question="What if we lose multiple scaffolder crews on the day rotation?",
+            evidence=_ev(app_bundle, "What if we lose multiple scaffolder crews on the day rotation?"),
+            last=Context(),
+        )
+    # Indefinite article quantities ("an hour", "a day", "a day shift", "a night shift") MUST NOT be silently dropped
     for indef_q in (
         "What if ACT-5A-100 starts 2 shifts and an hour late?",
         "What if ACT-5A-100 starts 2 shifts and a day late?",
+        "What if ACT-5A-100 starts 2 shifts and a day shift late?",
+        "What if ACT-5A-100 starts 2 shifts and a night shift late?",
     ):
         with pytest.raises(InvalidRead, match="was dropped from delay"):
             validate_tool_call(
@@ -494,6 +506,15 @@ def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(a
                 evidence=_ev(app_bundle, indef_q),
                 last=Context(),
             )
+    # Positive single-shift indefinite article ("a day shift late") validates cleanly as 1 shift
+    q_one_ds = "What if ACT-5A-100 starts a day shift late?"
+    validate_tool_call(
+        "delay",
+        {"activity": "ACT-5A-100", "amount": 1, "unit": "shift"},
+        question=q_one_ds,
+        evidence=_ev(app_bundle, q_one_ds),
+        last=Context(),
+    )
     # Spelled numbers > 12, "hundred", and "dozen" MUST be refused on numeric trials
     for spelled_q, tool_n, s_args in (
         ("What if ACT-5A-100 starts 2 shifts and twenty hours late?", "delay", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),

@@ -355,7 +355,7 @@ _TOOL_QUANT_RE = re.compile(
     r"(?P<qunit>hours?|hrs?|h\b|shifts?|days?|weeks?|people|persons?|workers?|members?|crews?|usd|dollars?)\b"
     r"(?![\s-]+(?:hours?|hrs?|shifts?|days?|weeks?|people|persons?|workers?|members?|crews?)\b)|"
     r"(?P<qn_tight>\d[\d,]*(?:\.\d+)?)(?P<qunit_tight>h)\b|"
-    r"\b(?:a|an)\s+(?:(?:full|extra)\s+)?(?P<aunit>hour|shift|day|week)\b"
+    r"\b(?:a|an)\s+(?:(?:full|extra)\s+)?(?:(?:day|night)[\s-]+)?(?P<aunit>hour|shift|day|week)\b"
     r"(?![\s-]+(?:hours?|hrs?|shifts?|days?|weeks?)\b))",
     re.I,
 )
