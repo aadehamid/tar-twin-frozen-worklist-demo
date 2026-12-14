@@ -1586,7 +1586,7 @@ def _check_unknown_qualifiers(
     asks_discovery_risk = bool(
         re.search(
             r"(?<!high-)(?<!high )(?<!medium-high-)(?<!medium-high )(?<!medium-)(?<!medium )(?<!low-)(?<!low )(?<!at-)(?<!at )"
-            r"\brisks?\b(?!\s+(?:tier|level|rating|category|jobs?|work|requests?|orders?))",
+            r"\brisks?\b(?!\s+(?:tier|level|rating|category)\b)",
             question,
             re.I,
         )
@@ -1752,10 +1752,14 @@ def _check_unknown_qualifiers(
                 if not any(re.search(rf"\b{re.escape(ta)}\b", ret_clause) for ta in tgt_aliases):
                     raise InvalidRead(f"RETURN clause must project or aggregate {target_label} rather than Equipment.")
                 if any(
-                    re.search(rf"\bcount\s*\(\s*(?:DISTINCT\s+)?{re.escape(ea)}(?:\.\w+)?\s*\)", ret_clause, re.I)
+                    re.search(
+                        rf"\b(?:count|sum|avg|min|max|size|collect)\s*\([^)]*\b{re.escape(ea)}\b",
+                        ret_clause,
+                        re.I,
+                    )
                     for ea in eq_aliases
                 ):
-                    raise InvalidRead(f"Count query must aggregate {target_label}, not Equipment.")
+                    raise InvalidRead(f"Aggregate query must aggregate {target_label}, not Equipment.")
     elif route == "tool" and tool_call is not None:
         if asks_signals or asks_discovery_risk:
             raise InvalidRead("Signal or discovery-risk questions about equipment kinds must query signals or risk directly.")

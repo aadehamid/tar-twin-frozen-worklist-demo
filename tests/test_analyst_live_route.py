@@ -2093,6 +2093,26 @@ def test_pr96_disjunction_in_unknown_qualifier_and_selected_shift_privacy(live_e
     sig_tool = _ask(client, "How many signals are on this pump?", use_live_ai=True, tag="P-5101A")
     assert sig_tool["explanation"] not in {"live", "clarified"}, sig_tool
 
+    # "risk jobs/orders/tickets/permits" and Cypher size(collect(e)) equipment aggregates fail closed.
+    for noun in ("jobs", "orders", "tickets", "permits"):
+        q_rn = f"How many pump risk {noun}?"
+        for bad_rn_env in (
+            {"action": "execute", "route": "table", "table_plan": {"reads": [{"source": "equipment", "op": "count", "where": [{"field": "kind", "op": "=", "value": "pump"}]}]}},
+            {"action": "execute", "route": "cypher", "cypher": "MATCH (e:Equipment {kind: 'pump'}) RETURN count(e) AS total LIMIT 10"},
+            {"action": "execute", "route": "tool", "tool_name": "asset", "tool_args": {"tag": "P-5101A"}},
+        ):
+            state["envelopes"] = [bad_rn_env]
+            res_rn = _ask(client, q_rn, use_live_ai=True, tag="P-5101A")
+            assert res_rn["explanation"] not in {"live", "clarified"}, (q_rn, bad_rn_env, res_rn)
+
+    state["envelopes"] = [{
+        "action": "execute",
+        "route": "cypher",
+        "cypher": "MATCH (e:Equipment {kind: 'pump'})<-[:ON_EQUIPMENT]-(r:Risk {kind: 'pump'}) RETURN r.kind AS kind, size(collect(e)) AS total LIMIT 10",
+    }]
+    res_collect = _ask(client, "How many pump risks?", use_live_ai=True)
+    assert res_collect["explanation"] not in {"live", "clarified"}, res_collect
+
     # 8. Relative-shift handover brief ("What changes next shift?") never invokes _compose with resolved shift integers.
     state["calls"].clear()
     state["envelopes"] = []
