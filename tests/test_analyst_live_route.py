@@ -1842,3 +1842,72 @@ def test_pr96_disjunction_in_unknown_qualifier_and_selected_shift_privacy(live_e
     state["envelopes"] = [{"action": "execute", "route": "tool", "tool_name": "roster", "tool_args": {"rotation": "night"}}]
     mismatch = _ask(client, "Show the night roster for this shift", use_live_ai=True, shift=25)
     assert not mismatch["facts"] and "day shift" in mismatch["limit"].lower(), mismatch
+
+    # 4. Unknown qualifiers on any position, across table/Cypher/tool, and risk by="kind" without kind=pump filter.
+    for q_unk2, unk_env2 in (
+        (
+            "How many purple-status signals?",
+            {"action": "execute", "route": "table", "table_plan": {"reads": [{"source": "signals", "op": "count"}]}},
+        ),
+        (
+            "How many purple-status signals by status?",
+            {"action": "execute", "route": "table", "table_plan": {"reads": [{"source": "signals", "op": "count", "by": "status"}]}},
+        ),
+        (
+            "How many purple-status jobs?",
+            {"action": "execute", "route": "cypher", "cypher": "MATCH (w:Work) RETURN count(w) AS total LIMIT 10"},
+        ),
+        (
+            "How many pump risks by kind?",
+            {"action": "execute", "route": "table", "table_plan": {"reads": [{"source": "risk", "op": "count", "by": "kind"}]}},
+        ),
+        (
+            "How many pump risks by kind?",
+            {"action": "execute", "route": "cypher", "cypher": "MATCH (r:Risk) RETURN r.kind AS kind, count(r) AS total LIMIT 10"},
+        ),
+    ):
+        state["envelopes"] = [unk_env2]
+        res = _ask(client, q_unk2, use_live_ai=True)
+        assert res["explanation"] != "live", (q_unk2, res)
+
+    # 5. Padded NOT, enclosing NOT (...), and NOT IN must NOT release held disjunction refusal.
+    for bad_not_cyp in (
+        "MATCH (o:Order) WHERE NOT\n          o.status IN ['Ordered', 'In Transit'] RETURN o.id AS id LIMIT 20",
+        "MATCH (o:Order) WHERE o.status NOT IN ['Ordered', 'In Transit'] RETURN o.id AS id LIMIT 20",
+        "MATCH (o:Order) WHERE NOT (o.late = false AND o.status IN ['Ordered', 'In Transit']) RETURN o.id AS id LIMIT 20",
+    ):
+        state["envelopes"] = [{"action": "execute", "route": "cypher", "cypher": bad_not_cyp}]
+        res_not = _ask(client, "Which orders are Ordered or In Transit?", use_live_ai=True)
+        assert not res_not["facts"] and not res_not["tables"] and "or" in res_not["limit"].lower(), (bad_not_cyp, res_not)
+
+    # 6. Relative shift wording ("current/next/previous shift") keeps relative text in prompt and binds offset server-side.
+    state["calls"].clear()
+    state["envelopes"] = [None]
+    cur_blk = _ask(client, "What is blocking the current shift?", use_live_ai=True, shift=25)
+    cur_calls = [kw for kind, kw in state["calls"] if kind == "chat"]
+    assert len(cur_calls) == 1
+    assert "current shift" in cur_calls[0]["user_prompt"].lower()
+    assert "25" not in cur_calls[0]["user_prompt"]
+    assert json.loads(cur_calls[0]["user_prompt"]).get("selected_shift") is True
+    assert cur_blk["facts"] and any("shift 25" in f["text"].lower() or "simops" in f["text"].lower() for f in cur_blk["facts"])
+
+    state["calls"].clear()
+    state["envelopes"] = [{"action": "execute", "route": "tool", "tool_name": "huddle", "tool_args": {}}]
+    next_hud = _ask(client, "Give me the huddle brief for the next shift", use_live_ai=True, shift=25)
+    assert next_hud["explanation"] == "live" and "shift 26" in _said(next_hud).lower(), next_hud
+    next_calls = [kw for kind, kw in state["calls"] if kind == "chat"]
+    assert len(next_calls) == 1 and "25" not in next_calls[0]["user_prompt"] and "26" not in next_calls[0]["user_prompt"]
+    assert json.loads(next_calls[0]["user_prompt"]).get("selected_shift") is True
+
+    state["calls"].clear()
+    state["envelopes"] = [{
+        "action": "execute",
+        "route": "table",
+        "table_plan": {"reads": [{"source": "coverage", "op": "sum", "measure": "people"}]},
+    }]
+    prev_cov = _ask(client, "How many people are assigned on the previous shift?", use_live_ai=True, shift=25)
+    assert prev_cov["explanation"] == "live" and prev_cov["facts"], prev_cov
+    assert "shift=24" in (prev_cov["validated_plan"]["reads"][0]["where"] or [])
+    prev_calls = [kw for kind, kw in state["calls"] if kind == "chat"]
+    assert len(prev_calls) == 1 and "25" not in prev_calls[0]["user_prompt"] and "24" not in prev_calls[0]["user_prompt"]
+    assert json.loads(prev_calls[0]["user_prompt"]).get("selected_shift") is True

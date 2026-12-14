@@ -48,6 +48,7 @@ from twin.analyst_schema import (
     ClarificationDraft,
     Filter,
     ModelEnvelope,
+    RELATIVE_SHIFT_RE,
     TypedRead,
     TypedTablePlan,
     _DIR_GTE,
@@ -56,6 +57,7 @@ from twin.analyst_schema import (
     _DIR_POST_LTE,
     _DIR_STRICT_GT,
     _DIR_STRICT_LT,
+    _ID_TOKEN,
     _NEGATED_HIGH_RISK,
     _NEGATED_MANDATORY,
     _RANK_LIMIT,
@@ -249,7 +251,7 @@ def _d25_system_prompt() -> str:
             "when prior has has_prior_basis=true (the previous turn narrowed a ranked set, e.g. 'How many of those are optional?'), "
             "use 'prior_basis' for a bare sibling measure like 'How many direct hours?' or 'What is the total cost?' to measure the base ranked set; "
             "use 'replace_filter' for 'instead'; use 'leading_group' for 'which of all N areas' or when prior has focus_field set (e.g. 'in that area', 'on that equipment', even across tables). "
-            "When selected_shift is true ('this shift'), omit the shift filter or shift argument and the server binds the selected panel shift automatically. Never invent earlier filter values."
+            "When selected_shift is true ('this/current/next/previous shift'), omit the shift filter or shift argument and the server binds the resolved panel shift automatically. Never invent earlier filter values."
         ),
         schema_prompt_summary(),
         cypher_schema_prompt(),
@@ -323,24 +325,26 @@ def _plan_envelope(
     cfg,
     tag: str | None,
     *,
+    model_question: str | None = None,
     retry_error: str | None = None,
 ) -> tuple[ModelEnvelope, dict, str, str, bool]:
     """Call the live planner model with zero row data and parse a strict ModelEnvelope."""
+    q_text = model_question if model_question is not None else q.question
     request: dict[str, Any] = {
-        "question": q.question,
+        "question": q_text,
         "view": q.panel,
         "intent": "analysis" if local else choice,
         "prior": _redacted_prior(last),
         "leading_group": last.focus.partition("=")[0] if "=" in last.focus else "",
     }
-    if SELECTED_TAG.search(q.question.lower()):
+    if SELECTED_TAG.search(q_text.lower()):
         request["selected_tag"] = True
-    if "this shift" in q.question.lower():
+    if RELATIVE_SHIFT_RE.search(q_text):
         request["selected_shift"] = True
     if retry_error:
         request["previous_validation_error"] = retry_error
     prompt = json.dumps(request, ensure_ascii=False)
-    require_synthetic_input(q.question)
+    require_synthetic_input(q_text)
     kind = "turnaround-d25-v1"
     effort = (os.getenv("REASON_EFFORT") or "").strip() or None
     raw, cached = simple.call_live_ai_chat(
@@ -1476,50 +1480,192 @@ def _verify_cypher_grounding(
                 raise InvalidRead("Named 'high risk' filter was dropped from Cypher WHERE.")
 
 
+_ALLOWED_HYPHEN_COMPOUNDS = frozenset({
+    "ad-hoc", "air-cooler", "air-coolers", "at-least", "at-risk", "back-ordered", "blind-list",
+    "bundle-pull", "by-area", "carry-forward", "change-out", "confined-space", "critical-iow",
+    "critical-path", "cross-area", "cut-line", "day-shift", "day-shifts", "de-blinded",
+    "end-to-end", "feed-effluent", "fin-fan", "fin-fans", "fixed-equipment", "follow-up",
+    "hand-over", "heavy-lift", "high-risk", "hot-work", "in-flight", "in-place", "in-transit",
+    "knock-on", "labor-hours", "labour-hours", "late-add", "late-finishing", "long-lead",
+    "look-ahead", "low-risk", "man-hour", "man-hours", "mandatory-only", "medium-high",
+    "medium-risk", "more-than", "multi-shift", "night-shift", "night-shifts", "no-refill",
+    "non-critical", "non-downtime", "non-high-risk", "non-mandatory", "non-normal",
+    "non-repair", "non-zero", "off-normal", "off-page", "on-demand", "on-hand", "one-shift",
+    "out-of-area", "out-of-range", "over-capacity", "per-shift", "person-days", "person-hours",
+    "person-hrs", "person-shifts", "post-freeze", "pre-freeze", "re-added", "recycle-gas",
+    "return-to-service", "round-trip", "self-service", "shell-and-tube", "shell-side",
+    "short-lead", "sign-off", "single-shift", "six-thirty", "stand-up", "start-delay",
+    "start-up", "steam-out", "sub-critical-path", "three-shell", "tie-in", "tie-ins",
+    "two-day", "un-kitted", "what-if", "whole-outage", "whole-plant", "work-at-height",
+    "work-hours", "work-list", "work-request", "work-requests", "worker-hours", "x-ray",
+})
+_ALLOWED_HYPHEN_RE = re.compile(
+    r"^(?:"
+    r"(?:highest|lowest|largest|smallest|longest|shortest|top|bottom|zero|positive|negative|"
+    r"most|least|direct|total|planned|actual|estimated|man|craft|labor|trade|shift)-"
+    r"(?:hours?|costs?|float|risk|score|lead|slip|slack|gap|headroom|excess|duration|people|shifts?)|"
+    r"(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)-"
+    r"(?:one|two|three|four|five|six|seven|eight|nine|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)"
+    r")$",
+    re.I,
+)
+_EQUIP_NOUN_TO_KIND: tuple[tuple[str, str | None], ...] = (
+    (r"\bair[- ]?coolers?\b", "air_cooler"),
+    (r"\b(?:columns?|towers?)\b", "column"),
+    (r"\bcompressors?\b", "compressor"),
+    (r"\bexchangers?\b", "exchanger"),
+    (r"\b(?:filters?|strainers?)\b", "filter"),
+    (r"\b(?:heaters?|furnaces?)\b", "heater"),
+    (r"\bpumps?\b", "pump"),
+    (r"\breactors?\b", "reactor"),
+    (r"\bturbines?\b", "turbine"),
+    (r"\b(?:vessels?|drums?)\b", "vessel"),
+    (r"\b(?:pipes?|flanges?|tanks?|boilers?|motors?|valves?)\b", None),
+)
+
+
+def _check_unknown_qualifiers(
+    question: str,
+    *,
+    route: str,
+    plan: Plan | None = None,
+    cypher: str | None = None,
+    tool_call: ValidatedToolCall | None = None,
+) -> None:
+    """Reject unmodeled hyphen compounds, unresolved deictic objects, or unbound equipment nouns on every route."""
+    cleaned_ids = _ID_TOKEN.sub(" ", question)
+    for m_h in re.finditer(r"\b([a-z]+(?:-[a-z]+)+)\b", cleaned_ids, re.I):
+        tok = m_h.group(1).lower()
+        if tok not in _ALLOWED_HYPHEN_COMPOUNDS and not _ALLOWED_HYPHEN_RE.fullmatch(tok):
+            raise InvalidRead(f"Unmodeled qualifier {m_h.group(1)!r} cannot be dropped from the {route} plan.")
+
+    if re.search(
+        r"\b(?:this|that|the\s+selected|the\s+current)\s+"
+        r"(?:assembly|unit\s+section|skid|package\s+unit|loop)|"
+        r"\bthe\s+item\s+I\s+selected\b",
+        question,
+        re.I,
+    ):
+        raise InvalidRead("Unresolved equipment reference cannot read the whole unit.")
+
+    refers_col_filt_tower = bool(
+        re.search(r"\b(?:this|that|the\s+selected|the\s+current)\s+(?:column|filter|tower)\b", question, re.I)
+    )
+    if refers_col_filt_tower:
+        if route == "table" and plan is not None:
+            if not any(condition(c)[0] == "tag" for r in plan.reads for c in r.where):
+                raise InvalidRead("Selected equipment reference must bind a tag filter.")
+        elif route == "cypher" and cypher is not None:
+            if not re.search(r"['\"][A-Z]{1,2}-5\d{3}[A-Z]?['\"]", cypher):
+                raise InvalidRead("Selected equipment reference must bind a tag filter in Cypher.")
+        elif route == "tool" and tool_call is not None:
+            if not getattr(tool_call.args, "tag", None):
+                raise InvalidRead("Selected equipment reference must bind a tag argument.")
+
+    named_nouns = [
+        kind for pat, kind in _EQUIP_NOUN_TO_KIND if re.search(pat, question, re.I)
+    ]
+    if not named_nouns:
+        return
+
+    if route == "table" and plan is not None:
+        has_equip_join = any(r.source == "equipment" for r in plan.reads)
+        if not has_equip_join:
+            for r in plan.reads:
+                if r.source == "signals":
+                    if not any(condition(c)[0] == "tag" for c in r.where):
+                        raise InvalidRead("Equipment-kind qualifier cannot be dropped from signals read.")
+                elif r.source == "risk":
+                    if any(condition(c)[0] == "tag" for c in r.where):
+                        continue
+                    bound_kinds = {
+                        p.strip().lower()
+                        for c in r.where
+                        if condition(c)[0] == "kind" and condition(c)[1] in {"=", "in"}
+                        for p in condition(c)[2].split(",")
+                    }
+                    if any(k is None or k not in bound_kinds for k in named_nouns):
+                        raise InvalidRead("Equipment-kind qualifier must be bound by a matching kind or tag filter on risk.")
+    elif route == "cypher" and cypher is not None:
+        has_equip_label = bool(re.search(r":Equipment\b", cypher))
+        if not has_equip_label:
+            has_tag_lit = bool(re.search(r"['\"][A-Z]{1,2}-5\d{3}[A-Z]?['\"]", cypher))
+            if re.search(r":Signal\b", cypher) and not has_tag_lit:
+                raise InvalidRead("Equipment-kind qualifier cannot be dropped from Signal Cypher query.")
+            if re.search(r":Risk\b", cypher) and not has_tag_lit:
+                cyp_low = cypher.lower()
+                bound_kinds = set(
+                    re.findall(r"\.kind\s*=\s*['\"]([a-z_]+)['\"]|\bkind\s*:\s*['\"]([a-z_]+)['\"]", cyp_low)
+                )
+                flat_kinds = {a or b for a, b in bound_kinds}
+                for fld, vals in extract_cypher_in_lists(cypher):
+                    if fld == "kind":
+                        flat_kinds.update(v.lower() for v in vals)
+                if any(k is None or k not in flat_kinds for k in named_nouns):
+                    raise InvalidRead("Equipment-kind qualifier must be bound by a matching kind or tag filter on Risk Cypher query.")
+
+
 def _compile_clarification_option(
-    e: Evidence, opt: ClarificationDraft, last: Context, tag: str | None
+    e: Evidence,
+    opt: ClarificationDraft,
+    last: Context,
+    tag: str | None,
+    *,
+    model_question: str | None = None,
+    selected_shift: int | None = None,
 ) -> _ClarificationChoice:
+    q_text = model_question if model_question is not None else e.q.question
     if opt.route == "table" and opt.table_plan is not None:
         plan = validate_typed_plan(
-            opt.table_plan, e.q.question, evidence=e, last=last, tag=tag, allow_or_clarify=True
+            opt.table_plan,
+            q_text,
+            evidence=e,
+            last=last,
+            tag=tag,
+            allow_or_clarify=True,
+            selected_shift=selected_shift,
         )
+        _check_unknown_qualifiers(q_text, route="table", plan=plan)
         label = render_plan_sentence(plan)
         return _ClarificationChoice(
             route="table",
             label=label,
             plan_meta=_serialize_plan(plan) or {"route": "table", "reads": []},
             plan=plan,
-            question=e.q.question,
+            question=q_text,
         )
     if opt.route == "cypher" and opt.cypher:
-        if refusal := domain_impossibility_guard(e.q.question, source=None, allow_or_clarify=True):
+        if refusal := domain_impossibility_guard(q_text, source=None, allow_or_clarify=True):
             raise HardGuardError(refusal)
         validated = validate_turnaround_cypher(opt.cypher)
-        _verify_cypher_grounding(e.q.question, validated, allow_or_clarify=True, selected_tag=tag)
+        _verify_cypher_grounding(q_text, validated, allow_or_clarify=True, selected_tag=tag)
+        _check_unknown_qualifiers(q_text, route="cypher", cypher=validated)
         label = render_cypher_reading(validated)
         return _ClarificationChoice(
             route="cypher",
             label=label,
             plan_meta={"route": "cypher", "cypher": validated},
             cypher=validated,
-            question=e.q.question,
+            question=q_text,
         )
     if opt.route == "tool" and opt.tool_name:
         call = validate_tool_call(
             opt.tool_name,
             opt.tool_args,
-            question=e.q.question,
+            question=q_text,
             evidence=e,
             last=last,
             allow_or_clarify=True,
+            selected_shift=selected_shift,
         )
+        _check_unknown_qualifiers(q_text, route="tool", tool_call=call)
         label = render_tool_reading(call)
         return _ClarificationChoice(
             route="tool",
             label=label,
             plan_meta=_serialize_tool(call),
             tool_call=call,
-            question=e.q.question,
+            question=q_text,
         )
     raise InvalidRead("Invalid clarification option payload.")
 
@@ -1585,17 +1731,19 @@ def _live_read(
     shift: int,
     *,
     local_raised_invalid: bool = False,
+    model_question: str | None = None,
 ) -> tuple[Plan | None, Result, str, str, dict[str, Any] | None, dict[str, _ClarificationChoice]]:
     """Run the D25 model-first planner, validate strictly, and execute locally.
 
     Returns (context_plan, result, explanation, reading, validated_plan, clarification_choices).
     """
+    q_model = model_question if model_question is not None else e.q.question
     retry_error: str | None = None
     prev_raw: str | None = None
     for attempt in (0, 1, 2):
         try:
             envelope, payload, kind, raw, cached = _plan_envelope(
-                e.q, last, local, choice, cfg, tag, retry_error=retry_error
+                e.q, last, local, choice, cfg, tag, model_question=q_model, retry_error=retry_error
             )
         except (SizeMismatch, HardGuardError):
             raise
@@ -1633,7 +1781,9 @@ def _live_read(
             seen_labels: set[str] = set()
             for opt in envelope.options or ():
                 try:
-                    compiled = _compile_clarification_option(e, opt, last, tag)
+                    compiled = _compile_clarification_option(
+                        e, opt, last, tag, model_question=q_model, selected_shift=shift
+                    )
                 except (SizeMismatch, HardGuardError):
                     raise
                 except (InvalidRead, ValidationError, RecursionError):
@@ -1657,7 +1807,7 @@ def _live_read(
         try:
             if envelope.route == "table" and envelope.table_plan is not None:
                 model_plan = validate_typed_plan(
-                    envelope.table_plan, e.q.question, evidence=e, last=last, tag=tag
+                    envelope.table_plan, q_model, evidence=e, last=last, tag=tag, selected_shift=shift
                 )
                 local_rejected = local_raised_invalid or (
                     local is not None and bool(local.reads) and all(r.source == "unsupported" for r in local.reads)
@@ -1668,7 +1818,7 @@ def _live_read(
                     r"(?P<measure>(?:number\s+of\s+)?(?:people|headcount|crew\s+size)|float(?:\s+hours?)?|(?:planned\s+)?hours?)\s+"
                     r"(?:per|for\s+each|across(?:\s+all)?|of(?:\s+all)?)\s+"
                     r"(?:scheduled\s+)?(?:tasks?|activit(?:y|ies))\s*[.?!]*\s*",
-                    e.q.question,
+                    q_model,
                     re.I,
                 )
                 _expected_avg_measure: str | None = None
@@ -1690,72 +1840,15 @@ def _live_read(
                     and not model_plan.reads[0].by
                     and not model_plan.reads[0]._explicit_rank
                 )
-                has_bound_tag = any(condition(c)[0] == "tag" for r in model_plan.reads for c in r.where)
-                has_equipment_join = any(r.source == "equipment" for r in model_plan.reads)
-                _equip_noun_in_q = bool(
-                    re.search(
-                        r"\b(?:pipes?|pumps?|exchangers?|compressors?|vessels?|drums?|columns?|heaters?|reactors?|filters?|flanges?|tanks?|boilers?|motors?|valves?)\b",
-                        e.q.question,
-                        re.I,
-                    )
-                )
-                unbound_equip_noun = _equip_noun_in_q and not has_equipment_join and (
-                    any(
-                        r.source == "signals" and not any(condition(c)[0] == "tag" for c in r.where)
-                        for r in model_plan.reads
-                    )
-                    or any(
-                        r.source == "risk"
-                        and r.by != "kind"
-                        and not any(condition(c)[0] in {"kind", "tag"} for c in r.where)
-                        for r in model_plan.reads
-                    )
-                )
-                has_unknown_qualifier = (
-                    bool(
-                        re.search(
-                            r"\b(?!high-risk|medium-risk|low-risk|medium-high|long-lead|short-lead|non-critical|non-mandatory|"
-                            r"on-hand|in-transit|at-risk|hot-work|confined-space|heavy-lift|fixed-equipment|"
-                            r"work-at-height|day-shift|night-shift|tie-in|no-refill|mandatory-only|"
-                            r"(?:highest|lowest|largest|smallest|longest|shortest|top|bottom|zero|positive|negative|"
-                            r"most|least|direct|total|planned|actual|estimated|man|craft|labor|trade|shift)-"
-                            r"(?:hours?|costs?|float|risk|score|lead|slip|slack|gap|headroom|excess|duration|people|shifts?)|"
-                            r"510-[a-z]|wr-5a|act-5a|ptw-5a|tr-510|po-ref|env-510|psv-\d+)"
-                            r"[a-z]+-[a-z]+\s+(?:jobs?|work|requests?|tasks?|activit(?:y|ies)|orders?|permits?)\b",
-                            e.q.question,
-                            re.I,
-                        )
-                    )
-                    or bool(
-                        re.search(
-                            r"\b(?:this|that|the\s+selected|the\s+current)\s+"
-                            r"(?:assembly|unit\s+section|skid|package\s+unit|loop)|"
-                            r"\bthe\s+item\s+I\s+selected\b",
-                            e.q.question,
-                            re.I,
-                        )
-                    )
-                    or (
-                        not has_bound_tag
-                        and bool(
-                            re.search(
-                                r"\b(?:this|that|the\s+selected|the\s+current)\s+(?:column|filter|tower)\b",
-                                e.q.question,
-                                re.I,
-                            )
-                        )
-                    )
-                    or unbound_equip_noun
-                    or (
-                        _expected_avg_measure is not None
-                        and len(model_plan.reads) == 1
-                        and model_plan.reads[0].source == "activities"
-                        and model_plan.reads[0].op == "avg"
-                        and model_plan.reads[0].measure != _expected_avg_measure
-                    )
-                )
-                if has_unknown_qualifier:
-                    raise InvalidRead("Question contains an unmodeled qualifier or equipment filter not bound in the plan.")
+                _check_unknown_qualifiers(q_model, route="table", plan=model_plan)
+                if (
+                    _expected_avg_measure is not None
+                    and len(model_plan.reads) == 1
+                    and model_plan.reads[0].source == "activities"
+                    and model_plan.reads[0].op == "avg"
+                    and model_plan.reads[0].measure != _expected_avg_measure
+                ):
+                    raise InvalidRead("Activity average measure does not match the question.")
                 if local_rejected and not is_explicit_activity_avg and all(
                     not r.where and not r.by and not r._explicit_rank and not (r.op == "list" and r.measure)
                     for r in model_plan.reads
@@ -1805,14 +1898,15 @@ def _live_read(
                 return model_plan, model_result, ("cached" if cached else "live"), reading, emitted, {}
 
             if envelope.route == "cypher" and envelope.cypher:
-                has_cypher_in = disjunction_covered_by_in(e.q.question, extract_cypher_in_lists(envelope.cypher))
-                if refusal := domain_impossibility_guard(e.q.question, source=None, allow_or_clarify=has_cypher_in):
+                has_cypher_in = disjunction_covered_by_in(q_model, extract_cypher_in_lists(envelope.cypher))
+                if refusal := domain_impossibility_guard(q_model, source=None, allow_or_clarify=has_cypher_in):
                     raise HardGuardError(refusal)
                 pre_validated = validate_turnaround_cypher(envelope.cypher)
-                _verify_cypher_grounding(e.q.question, pre_validated, allow_or_clarify=False, selected_tag=tag)
+                _verify_cypher_grounding(q_model, pre_validated, allow_or_clarify=False, selected_tag=tag)
+                _check_unknown_qualifiers(q_model, route="cypher", cypher=pre_validated)
                 out = Result()
                 try:
-                    validated, rows, reading = run_cypher(e, envelope.cypher, question=e.q.question)
+                    validated, rows, reading = run_cypher(e, envelope.cypher, question=q_model)
                     render_cypher_result(out, validated, rows)
                     if rows:
                         # Record a single-value area/tag focus from the returned rows for multi-turn follow-ups.
@@ -1842,10 +1936,12 @@ def _live_read(
                     call = validate_tool_call(
                         envelope.tool_name,
                         envelope.tool_args,
-                        question=e.q.question,
+                        question=q_model,
                         evidence=e,
                         last=last,
+                        selected_shift=shift,
                     )
+                    _check_unknown_qualifiers(q_model, route="tool", tool_call=call)
                     reading = execute_typed_tool(e, out, call, last=last)
                     if not out.brief.limit:
                         out.warn("Planning evidence only.")
@@ -1906,7 +2002,8 @@ _BRIEF_COMMON_WORDS = frozenset({
 _BRIEF_TOPIC_WORDS: dict[str, frozenset[str]] = {
     "shift": frozenset({
         "shift", "shifts", "blocker", "blockers", "blocking", "blocked", "simops", "conflict",
-        "conflicts", "huddle", "plan", "handoff", "next",
+        "conflicts", "huddle", "plan", "handoff", "next", "previous", "prior", "following",
+        "upcoming", "coming",
     }),
     "materials": frozenset({
         "material", "materials", "po", "order", "orders", "purchase", "spare", "spares", "part",
@@ -2047,6 +2144,9 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         resolved_locally = True
         q = resolved
     q, pack_limit, bound_pack = simple.pack_observation(q, last.topic)
+    # Keep relative shift wording ("current/next/previous shift") intact for external LLM prompts
+    # while resolving the panel offset locally for deterministic guards, fallback, and server-side binding.
+    model_question = q.question
     q = e.q = simple.resolve_relative_shift(q)
     incomplete = last.missing_trial(q.question)
     previous = last.plan.subject if last.plan else None
@@ -2181,7 +2281,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
             analytical = not direct and not bound_pack and not simple.handover_question(q.question) and bool(
                 local or local_raised_invalid or table_request or query_request or hint == "unknown"
             )
-            choice, decision = simple._choose(q, q.question, cfg, analytical=analytical, bound_pack=bound_pack)
+            choice, decision = simple._choose(q, model_question, cfg, analytical=analytical, bound_pack=bound_pack)
         # A broad classification (e.g. "scope") is not evidence for an unfamiliar question.
         # Request an explicit read instead of showing an unrelated panel summary.
         unfamiliar = not direct and hint == "unknown" and choice != "unknown"
@@ -2212,7 +2312,15 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
                 if live_access == "available":
                     try:
                         plan, out, explanation, reading, emitted_plan, clarification_choices = _live_read(
-                            e, last, local, choice, cfg, tag, shift, local_raised_invalid=local_raised_invalid
+                            e,
+                            last,
+                            local,
+                            choice,
+                            cfg,
+                            tag,
+                            shift,
+                            local_raised_invalid=local_raised_invalid,
+                            model_question=model_question,
                         )
                     except SizeMismatch:
                         plan, out, explanation, reading, emitted_plan, clarification_choices = (
@@ -2302,7 +2410,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
             elif live and decision != "fallback" and len(out.brief.facts) >= 2 and simple.chat_ready(cfg):
                 live_access = access()
                 if live_access == "available":
-                    explanation = simple._compose(q.question, choice, out.brief, cfg)
+                    explanation = simple._compose(model_question, choice, out.brief, cfg)
     if not out.brief.limit:
         if not live and local_parse_miss and not hard_refused:
             out.warn(_parse_miss_message(live_access))

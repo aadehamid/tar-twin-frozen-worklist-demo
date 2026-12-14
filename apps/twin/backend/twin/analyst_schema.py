@@ -850,6 +850,10 @@ _OR_TRAIL_STRIP = re.compile(
     r"(?:\s+(?:risk|tier|status|area|trade|craft|kind|type|shift|group|driver|kitting|severity|rotation|jobs?|orders?|permits?|activities|tasks?|equipment))+$",
     re.I,
 )
+RELATIVE_SHIFT_RE = re.compile(
+    r"\b(?:this|current|next|following|upcoming|coming|previous|prior)\s+shift\b",
+    re.I,
+)
 
 
 def _value_cue_pattern(field: str, value: str) -> str:
@@ -898,15 +902,33 @@ def _match_value_at_start(text: str, cues: list[tuple[str, str]]) -> tuple[str, 
     return None
 
 
+def _is_negated_in_cypher(norm: str, pos: int) -> bool:
+    """Return True when `pos` in whitespace-collapsed Cypher is negated by NOT or an enclosing NOT (...)."""
+    if re.search(r"\bNOT(?:\s*\()*\s*$", norm[:pos], re.I):
+        return True
+    depth = 0
+    for i in range(pos - 1, -1, -1):
+        ch = norm[i]
+        if ch == ")":
+            depth += 1
+        elif ch == "(":
+            if depth == 0:
+                if re.search(r"\bNOT\s*$", norm[:i], re.I):
+                    return True
+            else:
+                depth -= 1
+    return False
+
+
 def extract_cypher_in_lists(cypher: str) -> list[tuple[str, list[str]]]:
-    """Extract positive `alias.field IN [...]` lists from a Cypher query (ignoring negated NOT ... IN)."""
+    """Extract positive `alias.field IN [...]` lists from Cypher (ignoring NOT IN and padded/enclosing NOT)."""
+    norm = " ".join(cypher.split())
     out: list[tuple[str, list[str]]] = []
-    for m in re.finditer(r"\b[A-Za-z_]\w*\.([A-Za-z_]\w*)\s+IN\s*\[([^\]]*)\]", cypher, re.I):
-        prefix = cypher[max(0, m.start() - 12):m.start()].upper()
-        if re.search(r"\bNOT\s*\(?\s*$", prefix):
+    for m in re.finditer(r"\b[A-Za-z_]\w*\.([A-Za-z_]\w*)\s+(?:(NOT)\s+)?IN\s*\[([^\]]*)\]", norm, re.I):
+        if m.group(2) is not None or _is_negated_in_cypher(norm, m.start()):
             continue
         field = m.group(1).lower()
-        raw_items = m.group(2)
+        raw_items = m.group(3)
         vals = [
             (im.group(1) if im.group(1) is not None else im.group(2) if im.group(2) is not None else im.group(3)).strip()
             for im in re.finditer(r"'([^']*)'|\"([^\"]*)\"|(-?\d+(?:\.\d+)?)", raw_items)
@@ -2164,9 +2186,9 @@ def _validate_read_semantics(
             tr.source == "activities"
             and tr.measure in {"hours", "people"}
             and re.search(
-                r"\b(?:(?:scheduled|assigned)\s+(?:to\s+\S+\s+)?on\s+(?:shift\s*#?\s*\d+|this\s+shift)|"
-                r"(?:worker|activity)\s+hours\b[^?]*\bon\s+(?:shift\s*#?\s*\d+|this\s+shift)|"
-                r"people\s+(?:are\s+)?assigned\b[^?]*\bon\s+(?:shift\s*#?\s*\d+|this\s+shift))\b",
+                r"\b(?:(?:scheduled|assigned)\s+(?:to\s+\S+\s+)?on\s+(?:the\s+)?(?:shift\s*#?\s*\d+|(?:this|current|next|following|upcoming|coming|previous|prior)\s+shift)|"
+                r"(?:worker|activity)\s+hours\b[^?]*\bon\s+(?:the\s+)?(?:shift\s*#?\s*\d+|(?:this|current|next|following|upcoming|coming|previous|prior)\s+shift)|"
+                r"people\s+(?:are\s+)?assigned\b[^?]*\bon\s+(?:the\s+)?(?:shift\s*#?\s*\d+|(?:this|current|next|following|upcoming|coming|previous|prior)\s+shift))\b",
                 q_low,
             )
         ):
@@ -2363,6 +2385,7 @@ def validate_typed_plan(
     last: Context,
     tag: str | None,
     allow_or_clarify: bool = False,
+    selected_shift: int | None = None,
 ) -> Plan:
     """Validate a model-proposed TypedTablePlan and compile it into an executable Plan."""
     # Only allow partial-branch relaxation when the question actually contains a disjunctive 'or'.
@@ -2579,17 +2602,19 @@ def validate_typed_plan(
             and not any(condition(c)[0] == "match" for c in clauses)
         ):
             clauses.append("match=accepted")
-        # Bind selected panel shift server-side for "this shift" questions so the panel shift ID is never sent to the LLM.
+        # Bind resolved shift server-side for relative shift questions ("this/current/next/previous shift")
+        # so the panel shift ID is never sent to the external LLM.
+        eff_shift = selected_shift if selected_shift is not None else getattr(getattr(evidence, "q", None), "shift", None)
         if (
             "shift" in allowed
             and tr.by != "shift"
-            and re.search(r"\bthis\s+shift\b", q_low)
+            and RELATIVE_SHIFT_RE.search(q_low)
             and not re.search(r"\bshift\s*#?\s*\d+\b", q_low)
             and not any(condition(c)[0] == "shift" for c in clauses)
-            and isinstance(getattr(getattr(evidence, "q", None), "shift", None), int)
-            and 1 <= evidence.q.shift <= 56
+            and isinstance(eff_shift, int)
+            and 1 <= eff_shift <= 56
         ):
-            clauses.append(f"shift={evidence.q.shift}")
+            clauses.append(f"shift={eff_shift}")
 
         _validate_read_semantics(
             tr,

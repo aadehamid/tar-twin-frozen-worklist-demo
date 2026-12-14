@@ -11,9 +11,11 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from twin import analyst_briefs as briefs
 from twin import analyst_network as network
 from twin import analyst_scenarios as trials
+from twin import planning_answers as simple
 from twin.analyst_guards import HardGuardError, domain_impossibility_guard
 from twin.analyst_plan import Context
 from twin.analyst_query import InvalidRead, Result
+from twin.analyst_schema import RELATIVE_SHIFT_RE
 from twin.analyst_sources import Evidence, HISTORY_NOTE
 from twin.observable import EvidenceUnavailable
 from twin.planning_subject import OPTIONS, implicit_budget, scope_cost_case
@@ -464,7 +466,10 @@ def _verify_tool_grounding(
             or getattr(args, "shift_end", None) is not None
             or bool(re.search(r"\bshifts?\b", cleaned_q, re.I))
         )
-        if _LOOKUP_NEG_RE.search(cleaned_q) or (has_shift_filter and _LOOKUP_NEG_OR_REL_RE.search(cleaned_q)):
+        rel_check_q = cleaned_q
+        if not re.search(r"\bshift\s*#?\s*\d+\b", cleaned_q, re.I) and RELATIVE_SHIFT_RE.search(cleaned_q):
+            rel_check_q = RELATIVE_SHIFT_RE.sub("this shift", cleaned_q, count=1)
+        if _LOOKUP_NEG_RE.search(cleaned_q) or (has_shift_filter and _LOOKUP_NEG_OR_REL_RE.search(rel_check_q)):
             raise InvalidRead(
                 "Roster, timing, and huddle lookups require positive shift or window filters without negations or before/after bounds."
             )
@@ -860,6 +865,7 @@ def validate_tool_call(
     evidence: Evidence,
     last: Context,
     allow_or_clarify: bool = False,
+    selected_shift: int | None = None,
 ) -> ValidatedToolCall:
     """Validate a model-proposed tool name and typed arguments against issued Unit 5A evidence."""
     if not question or not question.strip():
@@ -1086,14 +1092,11 @@ def validate_tool_call(
     elif isinstance(args, (PathArgs, RosterArgs, TimingArgs)):
         schedule = _require_schedule(evidence)
         uses_selected_shift = bool(
-            re.search(r"\bthis\s+shift\b", question, re.I)
+            RELATIVE_SHIFT_RE.search(question)
             and not re.search(r"\bshift\s*#?\s*\d+\b", question, re.I)
         )
-        panel_shift = (
-            evidence.q.shift
-            if isinstance(getattr(evidence.q, "shift", None), int) and 1 <= evidence.q.shift <= 56
-            else None
-        )
+        raw_shift = selected_shift if selected_shift is not None else getattr(evidence.q, "shift", None)
+        panel_shift = raw_shift if isinstance(raw_shift, int) and 1 <= raw_shift <= 56 else None
         if isinstance(args, RosterArgs) and args.shift is None and uses_selected_shift and panel_shift is not None:
             args = args.model_copy(update={"shift": panel_shift})
         elif isinstance(args, TimingArgs) and args.shift_start is None and uses_selected_shift and panel_shift is not None:
@@ -1116,11 +1119,8 @@ def validate_tool_call(
     elif isinstance(args, HuddleArgs):
         _require_schedule(evidence)
         if args.shift is None:
-            panel_shift = (
-                evidence.q.shift
-                if isinstance(getattr(evidence.q, "shift", None), int) and 1 <= evidence.q.shift <= 56
-                else None
-            )
+            raw_shift = selected_shift if selected_shift is not None else getattr(evidence.q, "shift", None)
+            panel_shift = raw_shift if isinstance(raw_shift, int) and 1 <= raw_shift <= 56 else None
             if panel_shift is None:
                 raise InvalidRead("Huddle requires a shift number or a selected panel shift.")
             args = args.model_copy(update={"shift": panel_shift})
@@ -1622,7 +1622,10 @@ def execute_typed_tool(
     last: Context,
 ) -> str:
     """Execute a validated typed tool call directly against the calculation engines and return its reading."""
-    if call.question != e.q.question:
+    if (
+        call.question != e.q.question
+        and simple.resolve_relative_shift(e.q.model_copy(update={"question": call.question})).question != e.q.question
+    ):
         raise InvalidRead("Validated tool call question does not match the active evidence request.")
     expected_cls = TYPED_TOOLS.get(call.tool_name)
     if expected_cls is None or not isinstance(call.args, expected_cls):
