@@ -263,8 +263,16 @@ _TOOL_OUTAGE_WORDS = re.compile(
     r"(?:delay|slip|push)\s+(?:the\s+)?(?:whole\s+)?(?:outage|turnaround|shutdown))\b",
     re.I,
 )
+_TOOL_LATER_RE = re.compile(
+    r"\b(?:late|later|delay\w*|slip\w*|postpone\w*|push\w*\s+(?:[a-z0-9-]+\s+){0,4}?back|behind|defer\w*)\b",
+    re.I,
+)
+_TOOL_START_PREMISE_RE = re.compile(
+    r"\b(?:start\w*|delay\w*|slip\w*|postpone\w*|push\w*\s+(?:[a-z0-9-]+\s+){0,4}?back)\b",
+    re.I,
+)
 _TOOL_EARLIER_RE = re.compile(
-    r"\b(?:early|earlier|ahead|before|in\s+advance|sooner|faster|speed\s+up|"
+    r"\b(?:early|earlier|ahead|before|beforehand|prior|in\s+advance|sooner|faster|quicker|speed\s+up|"
     r"accelerat\w*|advance\w*|recover\w*|shorten\w*|shorter|"
     r"(?:pull|bring|brought|move)\w*\s+(?:[a-z]+\s+)?(?:forward|up|in)|"
     r"instead\s+of|rather\s+than)\b",
@@ -281,6 +289,7 @@ _TOOL_QUALIFIER_RE = re.compile(
 )
 _LOOKUP_NEG_OR_REL_RE = re.compile(
     r"\b(?:not|never|no|except|excluding|without|after|before|until|since|prior\s+to|"
+    r"beyond|past|later\s+than|earlier\s+than|onwards?|other\s+than|outside|"
     r"dont|doesnt|didnt|isnt|arent|wasnt|werent|wont|cant|hasnt|havent)\b|"
     r"\b[a-z]+n['\u2019\u02bc]t\b",
     re.I,
@@ -303,8 +312,8 @@ _TOOL_QUANT_RE = re.compile(
     r"\bshifts?\s*#?\s*(?P<sw1>\d+)\s*(?:to|through|-|\u2013)\s*(?P<sw2>\d+)\b|"
     r"\bshift\s*#?\s*(?P<snum>\d+)\b|"
     r"(?P<qn>\d[\d,]*(?:\.\d+)?)\s+(?:(?:full|extra|additional|more|fewer)\s+)?"
-    r"(?:(?:[a-z_]+\s+){0,2}?)(?P<qunit>hours?|hrs?|h\b|shifts?|days?|weeks?|people|persons?|workers?|members?|crews?|usd|dollars?)\b"
-    r"(?!\s+(?:hours?|hrs?|shifts?|days?|weeks?|people|persons?|workers?|members?|crews?)\b)|"
+    r"(?:(?:[a-z_]+[\s-]+){0,2}?)(?P<qunit>hours?|hrs?|h\b|shifts?|days?|weeks?|people|persons?|workers?|members?|crews?|usd|dollars?)\b"
+    r"(?![\s-]+(?:hours?|hrs?|shifts?|days?|weeks?|people|persons?|workers?|members?|crews?)\b)|"
     r"(?P<qn_tight>\d[\d,]*(?:\.\d+)?)(?P<qunit_tight>h)\b)",
     re.I,
 )
@@ -372,7 +381,7 @@ def _verify_tool_grounding(tool_name: str, args: BaseModel, question: str, evide
                 "Roster and timing lookups require positive shift or window filters without negations or before/after bounds."
             )
     if isinstance(args, (DelayArgs, SupplierArgs)):
-        if _TOOL_EARLIER_RE.search(cleaned_q):
+        if _TOOL_EARLIER_RE.search(cleaned_q) or not _TOOL_LATER_RE.search(cleaned_q):
             raise InvalidRead("Delay and supplier trials model later starts or arrivals only, not earlier recovery.")
 
     # 1. Bidirectional ID grounding.
@@ -510,8 +519,15 @@ def _verify_tool_grounding(tool_name: str, args: BaseModel, question: str, evide
         arg_quants.append((float(args.shift), "shift_index"))
 
     q_quants = _extract_tool_quantities(norm_q)
-    # Match one-to-one between question quantities and argument quantities (for parameterized tools).
+    # Match one-to-one between question quantities and argument quantities (for parameterized tools),
+    # and fail closed if any bare digit remains outside IDs and matched quantities (e.g. "shift 26 and 27").
     if isinstance(args, (DelayArgs, StaffingArgs, SupplierArgs, RepriceArgs, OmissionsArgs, RosterArgs, TimingArgs, HuddleArgs)):
+        leftover_text = _TOOL_QUANT_RE.sub(" ", cleaned_q)
+        leftover_digits = re.findall(r"\b\d+(?:\.\d+)?\b", leftover_text)
+        if leftover_digits:
+            raise InvalidRead(
+                f"Unbound number(s) {', '.join(leftover_digits)} in question cannot be dropped by {tool_name}."
+            )
         remaining_q = list(q_quants)
         for aval, aunit in arg_quants:
             idx = next((i for i, (qv, qu) in enumerate(remaining_q) if qu == aunit and abs(qv - aval) < 1e-4), None)
@@ -567,10 +583,12 @@ def validate_tool_call(
             or bool(re.search(
                 r"\b(?:finish\w*|complet\w*|end(?:s|ed|ing)?|hand\s*back|"
                 r"return\s+to\s+service|restart\w*|startup|start\s*up|"
-                r"overrun\w*|extend\w*|longer|(?:outage|turnaround|shutdown)\s+(?:runs?|takes?))\b",
+                r"overrun\w*|extend\w*|longer|duration|takes?|taking|lasts?|lasting|"
+                r"extra|more|additional|needs?|(?:outage|turnaround|shutdown)\s+(?:runs?|takes?))\b",
                 norm_q,
                 re.I,
             ))
+            or not _TOOL_START_PREMISE_RE.search(norm_q)
         )
         if finish_premise:
             raise InvalidRead("D23 limits delay trials to explicit start delays, not finish or return-to-service dates.")
