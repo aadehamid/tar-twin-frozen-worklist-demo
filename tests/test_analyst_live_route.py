@@ -2147,6 +2147,22 @@ def test_pr96_disjunction_in_unknown_qualifier_and_selected_shift_privacy(live_e
                 "cypher": "MATCH (r:Risk {kind: 'pump'}) OPTIONAL MATCH (r)-[:ON_EQUIPMENT]->(e:Equipment) RETURN r.kind AS kind, size(collect(e)) AS total LIMIT 10",
             },
         ),
+        (
+            "How many pump risks?",
+            {
+                "action": "execute",
+                "route": "cypher",
+                "cypher": "MATCH (e:Equipment {kind: 'pump'})<-[:ON_EQUIPMENT]-(r:Risk {kind: 'pump'}) WITH e AS equip, r ORDER BY equip.tag RETURN r.kind AS kind, count(equip) AS total LIMIT 10",
+            },
+        ),
+        (
+            "How many pump risks?",
+            {
+                "action": "execute",
+                "route": "cypher",
+                "cypher": "MATCH (e:Equipment {kind: 'pump'})<-[:ON_EQUIPMENT]-(r:Risk {kind: 'pump'}) WITH e AS equip, r, count(equip) AS n ORDER BY n RETURN r.kind AS kind, n LIMIT 10",
+            },
+        ),
     ):
         state["envelopes"] = [bad_wr_env]
         res_wr = _ask(client, q_wr, use_live_ai=True)

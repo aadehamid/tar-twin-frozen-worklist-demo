@@ -1745,16 +1745,39 @@ def _check_unknown_qualifiers(
                     return True
             return False
 
-        # Propagate Equipment aliases across WITH renames (e.g. WITH e AS equip) and flag WITH aggregates on Equipment.
+        # Propagate Equipment aliases across WITH renames (ignoring STARTS/ENDS WITH, cutting ORDER BY/LIMIT/SKIP)
+        # and flag WITH aggregates referencing any original or renamed Equipment alias.
+        def _split_top_commas(text: str) -> list[str]:
+            parts: list[str] = []
+            buf: list[str] = []
+            depth = 0
+            for ch in text:
+                if ch == "(":
+                    depth += 1
+                    buf.append(ch)
+                elif ch == ")":
+                    depth = max(0, depth - 1)
+                    buf.append(ch)
+                elif ch == "," and depth == 0:
+                    parts.append("".join(buf))
+                    buf = []
+                else:
+                    buf.append(ch)
+            if buf:
+                parts.append("".join(buf))
+            return parts
+
         eq_agg_in_with = False
-        for wm in re.finditer(r"(?i)\bWITH\b(.*?)(?=\b(?:OPTIONAL MATCH|MATCH|WITH|WHERE|RETURN)\b|$)", norm_cyp):
+        for wm in re.finditer(
+            r"(?i)(?<!\bSTARTS\s)(?<!\bENDS\s)\bWITH\b(.*?)"
+            r"(?=\b(?:OPTIONAL MATCH|MATCH|WITH|WHERE|ORDER\s+BY|LIMIT|SKIP|RETURN)\b|$)",
+            norm_cyp,
+        ):
             with_body = wm.group(1)
-            if _agg_uses_alias(with_body, all_eq_aliases):
-                eq_agg_in_with = True
             changed = True
             while changed:
                 changed = False
-                for item in with_body.split(","):
+                for item in _split_top_commas(with_body):
                     as_m = re.search(r"^(.*?)\bAS\s+(\w+)\s*$", item.strip(), re.I)
                     if as_m:
                         expr, new_al = as_m.group(1), as_m.group(2)
@@ -1763,8 +1786,8 @@ def _check_unknown_qualifiers(
                         ):
                             all_eq_aliases.add(new_al)
                             changed = True
-                            if _agg_uses_alias(expr, all_eq_aliases):
-                                eq_agg_in_with = True
+            if _agg_uses_alias(with_body, all_eq_aliases):
+                eq_agg_in_with = True
         for target_label, err_msg in (
             ("Signal", "Equipment-kind qualifier cannot be dropped from Signal Cypher query."),
             ("Risk", "Equipment-kind qualifier must be bound by a matching kind or tag filter on Risk Cypher query."),
