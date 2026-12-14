@@ -109,13 +109,21 @@ def test_cypher_schema_covers_all_21_tables_and_has_no_row_data() -> None:
         ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work)-[:ON_EQUIPMENT]->(e:Equipment) WHERE (p)-[:ON_EQUIPMENT]->(e) RETURN p.id, w.id", "FOR_ACTIVITY"),
         ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (p2:Permit)-[:FOR_ACTIVITY|ON_EQUIPMENT]->(e:Equipment)<-[:ON_EQUIPMENT]-(w:Work) RETURN p2.id, w.id", "FOR_ACTIVITY"),
         ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE p.tag = w.tag RETURN p.id, w.id", "Permit\\.tag|Activity"),
-        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity) MATCH (w:Work {tag: p.tag}) RETURN p.id, w.id", "map literals|Permit"),
-        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work)-[:ON_EQUIPMENT]->(e:Equipment) WITH p AS x, w, e WHERE (x)-[:ON_EQUIPMENT]->(e) RETURN x.id, w.id", "Aliasing Permit"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity) MATCH (w:Work {tag: p.tag}) RETURN p.id, w.id", "map literals"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work)-[:ON_EQUIPMENT]->(e:Equipment) WITH p AS x, w, e WHERE (x)-[:ON_EQUIPMENT]->(e) RETURN x.id, w.id", "WITH clauses are not allowed"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work)-[:ON_EQUIPMENT]->(e:Equipment) WITH coalesce(p) AS x, w, e WHERE (x)-[:ON_EQUIPMENT]->(e) RETURN x.id, w.id", "WITH clauses are not allowed"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WITH collect(p) AS ps, w WHERE any(q IN ps WHERE q.tag = w.tag) RETURN w.id", "WITH clauses are not allowed"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WITH head(collect(p)) AS x, w RETURN x.id, w.id", "WITH clauses are not allowed"),
+        ("MATCH (w:Work)-[:ON_EQUIPMENT|FOR_ACTIVITY*3..3]-(a:Activity) RETURN DISTINCT w.id, a.id", "Variable-length paths traversing Permit and Work"),
+        ("MATCH path = (w:Work)-[:ON_EQUIPMENT]->(e:Equipment) RETURN nodes(path)", "Path variable assignments"),
+        ("MATCH (w:Work)-[:ON_EQUIPMENT]->(e:Equipment) RETURN nodes(w)", "Path inspection functions"),
         ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE p.tag <> w.tag RETURN p.id, w.id", "Permit\\.tag"),
         ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE p.tag STARTS WITH w.tag RETURN p.id, w.id", "Permit\\.tag"),
         ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE w.tag IN [p.tag] RETURN p.id, w.id", "Permit\\.tag"),
         ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE trim(p.tag) = w.tag RETURN p.id, w.id", "Permit\\.tag"),
-        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WITH p.tag AS t, p, w WHERE w.tag = t RETURN p.id, w.id", "Aliasing Permit"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE w.area = p.area RETURN p.id, w.id", "only allow literal comparisons"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE trim(p.area) = w.area RETURN p.id, w.id", "outside literal filters"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WITH p.tag AS t, p, w WHERE w.tag = t RETURN p.id, w.id", "WITH clauses are not allowed"),
         ("MATCH (x:Equipment|Nope) RETURN x.id", "Label expressions"),
         ("MATCH (e:Equipment) WHERE (e)<-[:ON_EQUIPMENT]-() RETURN e.tag", "Anonymous unlabeled"),
         ("MATCH (w:Work) WHERE NOT (w)-->() RETURN count(w)", "Unlabeled relationship"),
@@ -138,12 +146,12 @@ def test_valid_cypher_allows_in_list_and_activity_linked_permit_plus_work() -> N
     q_lim = validate_turnaround_cypher("MATCH (e:Equipment) RETURN e.tag ORDER BY e.tag LIMIT 999")
     assert "LIMIT 100" in q_lim
 
-    # Permit linked through Activity (:FOR_ACTIVITY) alongside Equipment-linked Work is valid
+    # Permit linked through Activity (:FOR_ACTIVITY) alongside Equipment-linked Work + literal Permit filter is valid
     q_act = validate_turnaround_cypher(
         "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity)-[:ON_EQUIPMENT]->(e:Equipment)<-[:ON_EQUIPMENT]-(w:Work) "
-        "WHERE w.risk = 'High' RETURN DISTINCT a.id AS act"
+        "WHERE p.status = 'Open' AND w.risk = 'High' RETURN DISTINCT a.id AS act"
     )
-    assert ":FOR_ACTIVITY" in q_act
+    assert ":FOR_ACTIVITY" in q_act and "p.status = 'Open'" in q_act
 
 
 def test_cross_table_cypher_uses_default_cache_key_and_handles_concurrent_builds(evidence_t0) -> None:
@@ -292,11 +300,18 @@ def test_cypher_refuses_unavailable_tables_and_repair_flags_on_t3_and_contractor
                 question="Count labor lines with no trade",
                 cache=cache,
             )
-        with pytest.raises(EvidenceUnavailable, match="Repair"):
+        with pytest.raises(InvalidRead, match="Variable-length paths traversing Permit and Work"):
             run_cypher(
                 ev_contractor,
                 "MATCH (w:Work)-[:HAS_REPAIR|ON_EQUIPMENT*2..2]->(e:Equipment) RETURN count(e) AS c",
-                question="Count equipment reachable via repair or work",
+                question="Count equipment reachable via two hops",
+                cache=cache,
+            )
+        with pytest.raises(EvidenceUnavailable, match="Repair"):
+            run_cypher(
+                ev_contractor,
+                "MATCH (w:Work)-[:HAS_REPAIR*1..2]-(w2:Work) RETURN count(w2) AS c",
+                question="Count work requests linked via repair",
                 cache=cache,
             )
         # Unlabeled variable in WHERE touching an unavailable endpoint raises EvidenceUnavailable

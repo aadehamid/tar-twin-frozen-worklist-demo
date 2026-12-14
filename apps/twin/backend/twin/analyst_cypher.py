@@ -275,6 +275,10 @@ def validate_turnaround_cypher(raw: str) -> str:
 
     if _SUBQUERY_OR_CASE_RE.search(skeleton):
         raise InvalidRead("Subquery expressions (EXISTS/COUNT/COLLECT {}) and CASE are not allowed.")
+    if re.search(r"\b[A-Za-z_][A-Za-z0-9_]*\s*=\s*\(", no_maps := _strip_brace_maps(skeleton)[0]):
+        raise InvalidRead("Path variable assignments (p = (...)) are not allowed.")
+    if re.search(r"\b(?:nodes|relationships)\s*\(", skeleton, re.I):
+        raise InvalidRead("Path inspection functions (nodes()/relationships()) are not allowed.")
 
     _check_tokens_and_brackets(skeleton)
 
@@ -293,15 +297,18 @@ def validate_turnaround_cypher(raw: str) -> str:
 
     # Validate relationship types and variable-length bounds inside -[...]-
     rel_types_seen: set[str] = set()
+    varlen_implied_labels: set[str] = set()
     for rel_inner in _REL_PATTERN_RE.findall(no_maps):
         rel_specs = re.findall(r":([A-Za-z_][A-Za-z0-9_|]*)", rel_inner)
         if not rel_specs:
             raise InvalidRead("Every relationship pattern must declare an explicit allowed relationship type.")
+        rtypes_here: list[str] = []
         for rel_spec in rel_specs:
             for rtype in rel_spec.split("|"):
                 if rtype not in CYPHER_REL_TYPES:
                     raise InvalidRead(f"Unknown Cypher relationship type: {rtype}")
                 rel_types_seen.add(rtype)
+                rtypes_here.append(rtype)
         if "*" in rel_inner:
             m = _VARLEN_RE.search(rel_inner)
             if not m:
@@ -317,6 +324,8 @@ def validate_turnaround_cypher(raw: str) -> str:
             else:
                 if not low_s or int(low_s) < 1 or int(low_s) > MAX_VARLEN_HOPS:
                     raise InvalidRead(f"Variable-length path hops must be between 1 and {MAX_VARLEN_HOPS}.")
+            for rtype in rtypes_here:
+                varlen_implied_labels.update(REL_IMPLIES_LABELS.get(rtype, ()))
 
     # Validate EVERY node label anywhere outside map literals and relationship brackets (e.g. WHERE n:Nope)
     no_maps_or_rels = _REL_PATTERN_RE.sub(" ", no_maps)
@@ -326,13 +335,20 @@ def validate_turnaround_cypher(raw: str) -> str:
             raise InvalidRead(f"Unknown Cypher node label: {lbl}")
         all_labels.add(lbl)
 
-    # Structural domain boundary (variable-aware across MATCH and WHERE):
-    # Permits link to Activity via :FOR_ACTIVITY, never directly to Work (nor via Permit-[:ON_EQUIPMENT]
-    # or direct property equality like p.tag = w.tag when Work is also queried).
-    if "Permit" in all_labels and "Work" in all_labels:
+    # Structural domain boundary (variable-aware across MATCH and WHERE, including varlen-implied labels):
+    # Permits link to Activity via :FOR_ACTIVITY, never directly to Work (nor via Permit-[:ON_EQUIPMENT],
+    # varlen hops traversing Permit, WITH aliasing, or property joins).
+    effective_labels = all_labels | varlen_implied_labels
+    if "Permit" in effective_labels and "Work" in effective_labels:
+        if "Permit" in varlen_implied_labels:
+            raise InvalidRead(
+                "Variable-length paths traversing Permit and Work nodes are not allowed; join Permit via Activity."
+            )
+        before_return = re.split(r"\bRETURN\b", skeleton, maxsplit=1, flags=re.I)[0]
+        for wm in re.finditer(r"\bWITH\b", before_return, re.I):
+            if not re.search(r"\b(?:STARTS|ENDS)\s+$", before_return[:wm.start()], re.I):
+                raise InvalidRead("WITH clauses are not allowed when querying both Permit and Work.")
         permit_vars = {v for v, ls in var_labels.items() if "Permit" in ls}
-        work_vars = {v for v, ls in var_labels.items() if "Work" in ls}
-        act_vars = {v for v, ls in var_labels.items() if "Activity" in ls}
 
         def _node_labels(node_txt: str) -> set[str]:
             txt = node_txt.strip()
@@ -351,6 +367,8 @@ def validate_turnaround_cypher(raw: str) -> str:
         for m in re.finditer(r"(?=\(([^()]*)\)\s*<?-\[([^\[\]]*)\]->?\s*\(([^()]*)\))", no_maps):
             l_txt, r_txt, rhs_txt = m.group(1), m.group(2), m.group(3)
             l_ls, rhs_ls = _node_labels(l_txt), _node_labels(rhs_txt)
+            if not l_ls or not rhs_ls:
+                raise InvalidRead("Every node in a Permit and Work query must carry a declared label.")
             rtypes = {
                 rt
                 for spec in re.findall(r":([A-Za-z_][A-Za-z0-9_|]*)", r_txt)
@@ -371,15 +389,10 @@ def validate_turnaround_cypher(raw: str) -> str:
         if not permit_vars and not permits_with_act:
             raise InvalidRead("Permits link to scheduled activities via :FOR_ACTIVITY, not directly to work requests.")
 
-        # Structural fail-closed guard on Permit variables/properties before RETURN/ORDER BY:
-        # 1. Refuse WITH aliasing of any Permit variable or Permit property (blocks `WITH p AS x` / `WITH p.tag AS t`).
-        # 2. Refuse ANY Permit property reference outside RETURN/ORDER BY (including map literals like `{tag: p.tag}`,
-        #    non-equality operators, functions, or IN lists) unless it is a pure literal filter on non-tag Permit fields.
+        # Structural fail-closed guard on Permit properties before RETURN/ORDER BY:
+        # Refuse Permit property refs in map literals, any Permit.tag outside RETURN, and any non-literal comparison.
         if permit_vars:
             pv_pat = "|".join(re.escape(v) for v in sorted(permit_vars, key=len, reverse=True))
-            before_return = re.split(r"\bRETURN\b", skeleton, maxsplit=1, flags=re.I)[0]
-            if re.search(rf"\bWITH\b[^;]*\b(?:{pv_pat})\b(?:\.[A-Za-z_][A-Za-z0-9_]*)?\s+AS\b", before_return, re.I):
-                raise InvalidRead("Aliasing Permit variables or properties via WITH is not allowed in Work queries.")
             for body in map_bodies:
                 if re.search(rf"\b(?:{pv_pat})\.[A-Za-z_][A-Za-z0-9_]*\b", body):
                     raise InvalidRead("Permit property references inside map literals are not allowed in Work queries.")
@@ -387,7 +400,6 @@ def validate_turnaround_cypher(raw: str) -> str:
                 prop_name = pm.group(1)
                 if prop_name == "tag":
                     raise InvalidRead("Permit.tag cannot be referenced outside RETURN in Work queries; join via Activity.")
-                # Check immediately preceding token (no function wrapper like trim(p.area)) and RHS literal comparison
                 prefix = before_return[:pm.start()].rstrip()
                 if prefix.endswith("(") or prefix.endswith("["):
                     raise InvalidRead("Permit property expressions outside literal filters are not allowed in Work queries.")
