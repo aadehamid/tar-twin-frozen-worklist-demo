@@ -47,8 +47,12 @@ def _q(text: str, **extra) -> PlanningQuestion:
         ("What percentage of jobs are optional?", "unsupported_ratio"),
         ("What fraction of tasks are critical?", "unsupported_ratio"),
         ("What share of all jobs are mandatory?", "unsupported_ratio"),
+        ("What percentage of jobs have a discovery probability above 50%?", "unsupported_ratio"),
+        ("What share of jobs came within 10 percent of the estimate?", "unsupported_ratio"),
         ("Show jobs that are high risk or in 510-C", "disjunction"),
         ("How many jobs are in 510-B or 510-C?", "disjunction"),
+        ("Which tasks start before shift 20 or after shift 30?", "disjunction"),
+        ("Which jobs cost under $10,000 or more than $100,000?", "disjunction"),
         ("Which work requests are open?", "unissued_work_status"),
         ("How many jobs are closed?", "unissued_work_status"),
     ],
@@ -78,6 +82,7 @@ def test_domain_impossibility_guard_flags_hard_refusals(prompt: str, code: str) 
         # Issued permit kinds on activities are valid
         ("Which activities have a hot work permit?", "permits"),
         ("Which activities have confined space permits?", "permits"),
+        ("Which activities have a radiography permit?", "permits"),
         # Non-disjunction phrasing and common English idioms with "or"
         ("How many mandatory jobs are in 510-C?", "work"),
         ("What is the average number of people per task?", "activities"),

@@ -80,7 +80,7 @@ _FOREIGN_CURRENCY = re.compile(
     re.IGNORECASE,
 )
 _UNKNOWN_PERMIT_KIND = re.compile(
-    r"\b(?:cold\s+work|excavation|radiation|radiography\s+permit|diving|electrical\s+isolation\s+permit)\b",
+    r"\b(?:cold\s+work|excavation|radiation|diving|electrical\s+isolation\s+permit)\b",
     re.IGNORECASE,
 )
 _ABSENT_SCHEDULE_TRADE = re.compile(
@@ -104,13 +104,16 @@ _UNSUPPORTED_RATIO = re.compile(
 )
 _OR_IDIOMS = re.compile(
     r"\b(?:no\s+(?:more|less)\s+than|more\s+or\s+less|"
-    r"(?:one|two|three|four|five|\d+)\s+or\s+(?:more|fewer|less)|"
+    r"(?:one|two|three|four|five|\d[\w,$]*)\s+(?:[a-z]+\s+)?or\s+(?:more|less|fewer|later|earlier)(?!\s+than\b)|"
     r"on\s+or\s+(?:before|after)|"
-    r"or\s+(?:more|less|fewer|later|earlier|before|after)|"
     r"day\s+or\s+night)\b",
     re.IGNORECASE,
 )
-_TOLERANCE_PERCENT = re.compile(r"\bwithin\s+\d+(?:\.\d+)?\s*(?:percent|%)\s+of\b", re.IGNORECASE)
+_TOLERANCE_PERCENT = re.compile(
+    r"\b(?:within\s+\d+(?:\.\d+)?\s*(?:percent|%)\s+of|"
+    r"discovery\s+(?:probability|likelihood)\s+(?:percentage|percent))\b",
+    re.IGNORECASE,
+)
 _WORK_NOUN = re.compile(
     r"\b(?:work\s+requests?|jobs?|tickets?|notifications?|submissions?|scope\s+items?|wr-5a-\d+)\b",
     re.IGNORECASE,
@@ -258,9 +261,7 @@ def domain_impossibility_guard(
                 "absent_schedule_trade",
                 "That trade is not in the issued shift schedule. Check work-list craft hours instead.",
             )
-    if (_UNSUPPORTED_RATIO.search(lower)
-            and not re.search(r"\b(?:discovery|probability|likelihood)\b", lower)
-            and not _TOLERANCE_PERCENT.search(lower)):
+    if _UNSUPPORTED_RATIO.search(_TOLERANCE_PERCENT.sub(" ", lower)):
         return GuardRefusal(
             "unsupported_ratio",
             "I can verify counts, totals, averages and rankings. Ratios and shares are not computed directly.",
