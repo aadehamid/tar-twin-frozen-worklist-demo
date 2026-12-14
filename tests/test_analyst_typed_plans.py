@@ -512,13 +512,18 @@ def test_postfix_comparators_unmatched_negation_window_and_ungrounded_inequality
             tag=None,
         )
 
-    # 4-word fail-closed negation window catches intervening adverbs AND negated non-strict/postfix comparators
+    # 4-word fail-closed negation & exclusion window catches adverbs, negated postfix, and exclusions
     for tricky_q, op in (
         ("How many jobs doesn't really exceed 1000 hours?", ">"),
         ("How many jobs hasn't dropped below 1000 hours?", "<"),
         ("How many jobs don't have 1000 hours or more?", ">="),
         ("How many jobs are not at or above 1000 hours?", ">="),
         ("How many jobs don't have at least 1000 hours?", ">="),
+        ("How many jobs excluding those over 1000 hours?", ">"),
+        ("How many jobs except those over 1000 hours?", ">"),
+        ("How many jobs other than those over 1000 hours?", ">"),
+        ("How many jobs apart from those over 1000 hours?", ">"),
+        ("How many jobs besides those over 1000 hours?", ">"),
     ):
         with pytest.raises(InvalidRead, match="Negated comparator"):
             validate_typed_plan(
@@ -528,6 +533,46 @@ def test_postfix_comparators_unmatched_negation_window_and_ungrounded_inequality
                 last=Context(),
                 tag=None,
             )
+
+    # Specific multi-word field hints (planned_hours vs actual_hours, planned_cost vs actual_cost) bind bidirectionally
+    for q_hist, good_fld, bad_fld, val in (
+        ("How many history records have planned hours over 100 hours?", "planned_hours", "actual_hours", 100),
+        ("How many history records have actual hours over 100 hours?", "actual_hours", "planned_hours", 100),
+        ("How many history records have planned cost over $50k?", "planned_cost", "actual_cost", 50000),
+        ("How many history records have actual cost over $50k?", "actual_cost", "planned_cost", 50000),
+    ):
+        validate_typed_plan(
+            TypedTablePlan(reads=[TypedRead(source="history", op="count", where=[Filter(field=good_fld, op=">", value=val)])]),
+            q_hist,
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+        with pytest.raises(InvalidRead, match="Comparator field mismatch"):
+            validate_typed_plan(
+                TypedTablePlan(reads=[TypedRead(source="history", op="count", where=[Filter(field=bad_fld, op=">", value=val)])]),
+                q_hist,
+                evidence=evidence,
+                last=Context(),
+                tag=None,
+            )
+
+    # Unhinted "activities under 24 hours" binds to base field hours, rejecting float_hours<24
+    validate_typed_plan(
+        TypedTablePlan(reads=[TypedRead(source="activities", op="count", where=[Filter(field="hours", op="<", value=24)])]),
+        "How many activities run under 24 hours?",
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
+    with pytest.raises(InvalidRead, match="Comparator field mismatch"):
+        validate_typed_plan(
+            TypedTablePlan(reads=[TypedRead(source="activities", op="count", where=[Filter(field="float_hours", op="<", value=24)])]),
+            "How many activities run under 24 hours?",
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
 
     # Single-filter field mismatch MUST fail closed ("float under 24 hours" cannot bind to hours<24; "score above 12" cannot bind to hours>12)
     with pytest.raises(InvalidRead, match="Comparator field mismatch"):

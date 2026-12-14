@@ -253,7 +253,11 @@ _GT_WORDS = r"(?:(?:go(?:es|ing)?\s+)?(?:over|above)|more than|greater than|exce
 _LT_WORDS = r"(?:(?:(?:drop|fall|go)(?:s|ping|ing)?\s+)?(?:under|below)|less than|fewer than|lower than)"
 _BARE_NEG_CONTR = r"dont|doesnt|didnt|isnt|arent|wasnt|werent|wont|cant|hasnt|havent|wouldnt|shouldnt|couldnt"
 _NEG_PREFIX = rf"(?:not\s+to|without|no|not|never|cannot|[a-z]+n't|{_BARE_NEG_CONTR})\s+"
-_NEG_TOKEN = re.compile(rf"\b(?:no|not|never|without|cannot|{_BARE_NEG_CONTR})\b|\b[a-z]+n't\b", re.I)
+_NEG_TOKEN = re.compile(
+    rf"\b(?:no|not|never|without|cannot|excluding|exclude|except|besides|{_BARE_NEG_CONTR})\b|"
+    r"\b[a-z]+n't\b|\bother\s+than\b|\bapart\s+from\b",
+    re.I,
+)
 _ROW_NOUN_FOLLOW = re.compile(
     r"^\s+(?:jobs?|(?:work\s+)?requests?|tasks?|activit(?:y|ies)|orders?|permits?|"
     r"repairs?|areas?|trades?|records?|items?|rows?|results?|entries|lines?)\b",
@@ -275,11 +279,11 @@ _DIR_STRICT_LT = re.compile(rf"\b{_LT_WORDS}\s+{_MULT_NUM}", re.I)
 _FIELD_HINTS: dict[str, tuple[str, ...]] = {
     "float_hours": ("float", "slack"),
     "hours": ("hours", "hour", "hrs", "duration", "labor", "labour", "effort"),
-    "actual_hours": ("actual hours", "actual", "hours"),
+    "actual_hours": ("actual hours", "actual"),
     "planned_hours": ("planned hours", "planned"),
     "variance_hours": ("variance", "overrun"),
     "cost": ("cost", "dollars", "usd", "budget", "spend", "price", "estimate", "$"),
-    "actual_cost": ("actual cost", "cost", "spend"),
+    "actual_cost": ("actual cost", "actual spend"),
     "planned_cost": ("planned cost", "planned"),
     "score": ("score", "priority"),
     "shift": ("shift", "shifts"),
@@ -292,6 +296,23 @@ _FIELD_HINTS: dict[str, tuple[str, ...]] = {
     "total_people": ("people", "headcount"),
     "design_barg": ("design", "pressure", "barg"),
     "operating_barg": ("operating", "pressure", "barg"),
+}
+_UNIT_DEFAULT_FIELD: dict[str, str] = {
+    "h": "hours",
+    "hr": "hours",
+    "hrs": "hours",
+    "hour": "hours",
+    "hours": "hours",
+    "$": "cost",
+    "usd": "cost",
+    "dollar": "cost",
+    "dollars": "cost",
+    "shift": "shift",
+    "shifts": "shift",
+    "day": "days",
+    "days": "days",
+    "week": "weeks",
+    "weeks": "weeks",
 }
 _AREA_IN_TEXT = re.compile(r"\b510-[A-G]\b", re.I)
 _EXPLICIT_ID_IN_TEXT = re.compile(
@@ -582,7 +603,7 @@ def _validate_grounded_numbers(
     plan_limits: set[int] = set()
     plan_sizes: set[int] = set()
     for tr in typed_plan.reads:
-        if tr.selection_mode in {"top", "bottom"} or tr.rank_by or (tr.op == "list" and tr.limit != 8):
+        if tr.selection_mode in {"top", "bottom"} or tr.rank_by or tr.op == "list":
             plan_limits.add(tr.limit)
         if tr.expected_subject_size is not None:
             plan_sizes.add(tr.expected_subject_size)
@@ -640,16 +661,24 @@ def _validate_grounded_numbers(
 
     def _nearest_field_hint(prefix_text: str, candidate_fields: set[str]) -> str | None:
         window = prefix_text[-48:].lower()
-        best_pos = -1
-        best_fld: str | None = None
-        for fld in candidate_fields:
+        best_key: tuple[int, int] = (-1, -1)
+        best_flds: set[str] = set()
+        for fld in sorted(candidate_fields):
             hints = _FIELD_HINTS.get(fld, (fld.replace("_", " "),))
             for h in hints:
-                idx = window.rfind(h)
-                if idx > best_pos or (idx == best_pos and idx >= 0 and len(h) > len(best_fld or "")):
-                    best_pos = idx
-                    best_fld = fld
-        return best_fld if best_pos >= 0 else None
+                pat = re.escape(h) if h == "$" else rf"\b{re.escape(h)}\b"
+                for hm in re.finditer(pat, window):
+                    key = (hm.end(), len(h))
+                    if key > best_key:
+                        best_key = key
+                        best_flds = {fld}
+                    elif key == best_key:
+                        best_flds.add(fld)
+        if not best_flds:
+            return None
+        if len(best_flds) > 1:
+            raise InvalidRead(f"Ambiguous field hint tie across fields {sorted(best_flds)}")
+        return next(iter(best_flds))
 
     matched_comp_spans: list[tuple[int, int]] = []
     parsed_comps: list[tuple[int, str, float, str | None, str | None]] = []
@@ -668,10 +697,10 @@ def _validate_grounded_numbers(
             if m.group(0).lower().startswith("up to") and not m.group("curr") and not m.group("unit"):
                 if _ROW_NOUN_FOLLOW.match(cleaned[m.end():]):
                     continue
-            # Apply the 4-word negation window to EVERY match unless the match itself starts with _NEG_PREFIX.
+            # Apply the 4-word negation/exclusion window to EVERY match unless it starts with _NEG_PREFIX.
             if not re.match(_NEG_PREFIX, m.group(0), re.I):
-                prefix_words = re.findall(r"[A-Za-z']+", cleaned[:m.start()])[-4:]
-                if any(_NEG_TOKEN.search(w) for w in prefix_words):
+                prefix_window = " ".join(re.findall(r"[A-Za-z']+", cleaned[:m.start()])[-4:])
+                if _NEG_TOKEN.search(prefix_window):
                     raise InvalidRead(
                         f"Negated comparator near '{m.group(0)}' could not be bound unambiguously."
                     )
@@ -688,6 +717,16 @@ def _validate_grounded_numbers(
                 if comp_unit is None or _unit_compatible(comp_unit, fld)
             }
             hint_fld = _nearest_field_hint(cleaned[:m.start()], compatible_source_fields)
+            # When no field word precedes the comparator and multiple source fields share the unit,
+            # default to the unit's base field (e.g. hours -> hours, $ -> cost) or fail closed.
+            if hint_fld is None and len(compatible_source_fields) > 1:
+                base_fld = _UNIT_DEFAULT_FIELD.get((comp_unit or "").lower())
+                if base_fld and base_fld in compatible_source_fields:
+                    hint_fld = base_fld
+                else:
+                    raise InvalidRead(
+                        f"Ambiguous unhinted comparator for {want_op} {val} across fields {sorted(compatible_source_fields)}"
+                    )
             parsed_comps.append((m.start(), want_op, val, comp_unit, hint_fld))
 
     # Pass A: bind explicitly hinted comparators first; Pass B: bind unhinted comparators to remaining filters.
