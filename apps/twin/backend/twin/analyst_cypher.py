@@ -412,39 +412,62 @@ def validate_turnaround_cypher(raw: str) -> str:
         if not permit_vars and not permits_with_act:
             raise InvalidRead("Permits link to scheduled activities via :FOR_ACTIVITY, not directly to work requests.")
 
-        # Structural fail-closed guard on Permit properties before RETURN/ORDER BY:
-        # Refuse Permit variable wrapping (lists/functions/comprehensions), Permit property refs in map literals,
-        # any Permit.tag outside RETURN, and any non-literal comparison.
+        # Structural fail-closed allowlist on Permit variables before RETURN/ORDER BY:
+        # Outside :Permit/:FOR_ACTIVITY node patterns, a Permit variable may appear ONLY as a bare
+        # `var.prop` literal comparison (never Permit.tag, never wrapped in lists/functions/parens).
         if permit_vars:
             pv_pat = "|".join(re.escape(v) for v in sorted(permit_vars, key=len, reverse=True))
             for body in map_bodies:
-                if re.search(rf"\b(?:{pv_pat})\.[A-Za-z_][A-Za-z0-9_]*\b", body):
-                    raise InvalidRead("Permit property references inside map literals are not allowed in Work queries.")
+                if re.search(rf"\b(?:{pv_pat})\b", body):
+                    raise InvalidRead("Permit references inside map literals are not allowed in Work queries.")
             for pm in re.finditer(rf"\b(?:{pv_pat})\.([A-Za-z_][A-Za-z0-9_]*)\b", before_return):
-                prop_name = pm.group(1)
-                if prop_name == "tag":
-                    raise InvalidRead("Permit.tag cannot be referenced outside RETURN in Work queries; join via Activity.")
-            if re.search(rf"\[\s*[^\]]*\b(?:{pv_pat})\b[^\]]*\]", before_return):
-                raise InvalidRead("Permit variables cannot be wrapped inside list expressions in Work queries.")
-            if re.search(
-                rf"\b(?:properties|head|last|tail|collect|keys|labels|any|all|single|none)\s*\([^)]*\b(?:{pv_pat})\b",
-                before_return,
-                re.I,
-            ):
-                raise InvalidRead("Permit variables cannot be passed to functions or list predicates before RETURN in Work queries.")
-            for pm in re.finditer(rf"\b(?:{pv_pat})\.([A-Za-z_][A-Za-z0-9_]*)\b", before_return):
-                prop_name = pm.group(1)
-                prefix = before_return[:pm.start()].rstrip()
-                if prefix.endswith("(") or prefix.endswith("["):
-                    raise InvalidRead("Permit property expressions outside literal filters are not allowed in Work queries.")
-                tail = before_return[pm.end():].lstrip()
-                lit_cmp = re.match(
-                    r"(?:=|!=|<>|<=|>=|<|>|IN)\s*(?:''|-?\d+(?:\.\d+)?|true|false|\[\s*(?:''|-?\d+(?:\.\d+)?)(?:\s*,\s*(?:''|-?\d+(?:\.\d+)?))*\s*\])(?:\s|$|\))",
-                    tail,
-                    re.I,
+                if pm.group(1) == "tag":
+                    raise InvalidRead(
+                        "Permit.tag cannot be referenced outside RETURN in Work queries; join via Activity."
+                    )
+            for vm in re.finditer(rf"(?<![.:])\b(?:{pv_pat})\b", before_return):
+                pre = before_return[:vm.start()].rstrip()
+                post = before_return[vm.end():]
+                # 1. Node declaration `(p:Permit ...)`
+                if pre.endswith("(") and re.match(r"^\s*:Permit\b", post):
+                    continue
+                # 2. Graph edge endpoint `(p)-[:FOR_ACTIVITY...` or `...FOR_ACTIVITY]->(p)` (never `(p).prop`)
+                if (
+                    pre.endswith("(")
+                    and re.match(r"^\s*\)\s*(?:<-\[|-\[)", post)
+                ) or (
+                    re.search(r"(?:\]->|\]-)\s*\($", pre)
+                    and re.match(r"^\s*\)(?!\s*\.)", post)
+                ):
+                    continue
+                # 3. Bare `p.prop` literal filter directly after WHERE / AND / NOT
+                pm = re.match(r"^\.([A-Za-z_][A-Za-z0-9_]*)\b", post)
+                if pm:
+                    if pre.endswith("(") or pre.endswith("["):
+                        raise InvalidRead(
+                            "Permit property expressions outside literal filters are not allowed in Work queries."
+                        )
+                    if not re.search(r"(?:^|\b(?:WHERE|AND|NOT))\s*$", pre, re.I):
+                        raise InvalidRead(
+                            "Permit properties outside RETURN in Work queries only allow literal comparisons."
+                        )
+                    tail = post[pm.end():].lstrip()
+                    lit_cmp = re.match(
+                        r"(?:=|!=|<>|<=|>=|<|>|IN)\s*(?:''|-?\d+(?:\.\d+)?|true|false|"
+                        r"\[\s*(?:''|-?\d+(?:\.\d+)?)(?:\s*,\s*(?:''|-?\d+(?:\.\d+)?))*\s*\])(?:\s|$|\))|"
+                        r"IS\s+(?:NOT\s+)?NULL(?:\s|$|\))",
+                        tail,
+                        re.I,
+                    )
+                    if not lit_cmp:
+                        raise InvalidRead(
+                            "Permit properties outside RETURN in Work queries only allow literal comparisons."
+                        )
+                    continue
+                raise InvalidRead(
+                    "Permit variables before RETURN in Work queries may only appear in :Permit/:FOR_ACTIVITY "
+                    "patterns or bare literal property filters."
                 )
-                if not lit_cmp:
-                    raise InvalidRead("Permit properties outside RETURN in Work queries only allow literal comparisons.")
 
     # Validate property accesses (var.prop) and inline map property keys ({prop: ...})
     for prop in _PROP_ACCESS_RE.findall(skeleton):

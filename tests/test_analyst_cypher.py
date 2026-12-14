@@ -374,15 +374,27 @@ def test_relate_read_only_engine_blocks_write_even_if_validator_bypassed(evidenc
 
 
 def test_permit_variable_wrapping_and_alias_start_finish_guards() -> None:
-    # Wrapped Permit expressions before RETURN must not bypass the Permit-to-Work join guard
+    # Flat, nested, function-wrapped, and parenthesized Permit expressions before RETURN
+    # must ALL be refused by the structural allowlist in Work queries.
     for bad_q in (
         "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE head([p]).tag = w.tag RETURN p.id, w.id LIMIT 10",
         "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE any(x IN [p] WHERE x.tag = w.tag) RETURN p.id, w.id LIMIT 10",
         "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE properties(p).tag = w.tag RETURN p.id, w.id LIMIT 10",
         "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE w.area IN [head([p]).area] RETURN p.id, w.id LIMIT 10",
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE last([head([1]), p]).tag = w.tag RETURN p.id, w.id LIMIT 10",
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE any(x IN [head([1]), p] WHERE x.tag = w.tag) RETURN p.id, w.id LIMIT 10",
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE coalesce(p).tag = w.tag RETURN p.id, w.id LIMIT 10",
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE (p).tag = w.tag RETURN p.id, w.id LIMIT 10",
     ):
-        with pytest.raises(InvalidRead):
+        with pytest.raises(InvalidRead, match="Permit variables before RETURN"):
             validate_turnaround_cypher(bad_q)
+
+    # Legitimate Permit literal filter + Activity/Equipment bridge in a Work query still passes
+    ok_bridge = (
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity)-[:ON_EQUIPMENT]->(e:Equipment)<-[:ON_EQUIPMENT]-(w:Work) "
+        "WHERE p.status = 'issued' RETURN p.id, w.id LIMIT 10"
+    )
+    assert validate_turnaround_cypher(ok_bridge) == ok_bridge
 
     # Aliasing .start and .finish as `AS start` / `AS finish` must not be rejected as forbidden Cypher keywords
     ok_q = "MATCH (a:Activity) RETURN a.id AS id, a.start AS start, a.finish AS finish LIMIT 10"
