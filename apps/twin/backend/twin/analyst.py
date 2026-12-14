@@ -330,7 +330,8 @@ def _averages_counts(text):
     average = r"\b(?:average|mean|avg) "
     return bool(re.search(rf"{average}(?:number|count) of {qualifiers}{records}\b", text)
                 or re.search(rf"{average}{qualifiers}{record} counts?\b", text)
-                or re.search(rf"\bhow many {qualifiers}{records}\b[^,;.?]*\bon average\b", text)
+                or re.search(rf"\bhow many {qualifiers}{records}\b(?:(?!, and\b)[^;.?])*\bon average\b", text)
+                or re.search(rf"\bon average,? how many {qualifiers}{records}\b", text)
                 or re.search(rf"{average}{qualifiers}{records} (?:per|by|in each|for each|across|each)\b", text))
 
 

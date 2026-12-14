@@ -108,7 +108,8 @@ def question_boundaries(text: str) -> str:
     # introduction so it cannot become a filter on the first request.
     text = re.sub(r"[ \t]+", " ", text)
     count = r"\b(?:what(?: is|['’]s) )?(?:the )?(?:number|count) "
-    text = re.sub(count + r"(?:that|which|who) (?=[a-z])", "how many ", text)
+    text = re.sub(count + r"(?:that|which|who) (?=(?:are|is|were|was|have|has|had|need|needs|require|requires|"
+                  r"cost|costs|exceed|exceeds|use|uses)\b)", "how many ", text)
     text = re.sub(count + r"of (?=(?:(?:those|these|them)\b|"
                   r"(?:(?:mandatory|optional|high[- ]risk|active|critical) )*"
                   r"(?:jobs|(?:work )?(?:requests|notifications)|tickets|submissions|activities|tasks)\b))",

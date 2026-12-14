@@ -121,6 +121,7 @@ def test_all_displayed_tasks_preserves_the_rank_and_the_row_count(question, coun
     "What is the average number of work requests by equipment?",
     "What is the average mandatory request count by area?",
     "Average high-risk jobs per area", "Average number of critical activities per area",
+    "How many jobs does each area have, on average?", "On average, how many jobs does each area have?",
 ])
 def test_an_average_of_group_counts_is_not_a_single_count(online, prompt):
     client, calls, _ = online
@@ -165,6 +166,11 @@ def test_an_average_of_people_is_not_refused_as_an_average_of_counts(question, p
     ("In 510-C, which of all 46 jobs are optional?", "Which jobs in 510-C are optional?", None),
     ("List all 9 tasks on shift 24", "List all tasks on shift 24", 26),
     ("List all 2 tasks for welders", "List all tasks for welders", 26),
+    ("Which of all 200 jobs belong to 510-C?", "Which jobs belong to 510-C?", None),
+    # Outside a partitive question, a relative clause is part of the stated set.
+    ("List all 113 jobs that are optional", "List all jobs that are optional", 200),
+    ("What is the total direct cost of all 103 jobs with high risk?",
+     "What is the total direct cost of jobs with high risk?", 200),
 ])
 def test_a_stated_size_counts_the_subject_before_its_predicate(question, sized, plain, wrong_size):
     expected = question(plain)
@@ -211,6 +217,14 @@ def test_all_3_areas_after_3_jobs_is_checked_like_those_3_areas(question):
 ])
 def test_a_count_beside_an_average_is_not_an_average_of_counts(question, prompt):
     assert "average those counts" not in question(prompt)["limit"]
+
+
+@pytest.mark.parametrize("prompt", [
+    "What is the total cost of all 99 510-C jobs?", "List all 99 noncritical tasks",
+    "List all 9 open work requests",
+])
+def test_a_stated_size_that_no_read_checks_is_refused(question, prompt):
+    withheld(question(prompt))
 
 
 def test_a_bound_on_the_subject_counts_toward_its_stated_size(question):

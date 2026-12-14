@@ -367,10 +367,17 @@ _NUMBERED_SET = re.compile(
 _ALL_SHOWN = re.compile(
     r"\ball (?P<number>[1-9]\d{0,2})"
     r"(?= (?P<noun>areas?|zones?)\b| (?:are|is|have|has|do|does|did|costs?|needs?|requires?)\b)")
-# The subject phrase of a stated size ends at its predicate or the clause.
-_SUBJECT_END = re.compile(
-    r"\s+(?:are|is|were|was|have|has|had|need|needs|require|requires|exceed|exceeds|cost|costs|do|does|did|"
-    r"use|uses|that|which|with|without|by|sorted|ranked|and|then)\b|[,;:?!.]|\s+how many\b")
+# "Which of all 200 jobs …" and "Of all 200 jobs, …" state the size of a
+# whole subject that a predicate then narrows. Other uses of "all 200 jobs"
+# state the size of the selected rows.
+_PARTITIVE = re.compile(r"(?:^|\b(?:which|how many|how much|many|any|none|one|each|what))\s*(?:of|among|from) $")
+# Only these bounds attach to the noun of a partitive subject: an area, a
+# shift, a year or one word such as a trade. Any other words are the predicate.
+_SUBJECT_BOUND = re.compile(
+    r"(?: (?:in|on|for|during|from|within|outside) (?:the )?(?:shift \d+|510-[a-z]|20\d\d|[a-z]+))*")
+# A stated number of jobs or tasks that no size check would bind.
+_STATED_SIZE = re.compile(
+    rf"\ball [1-9]\d{{0,2}} (?:[\w-]+ ){{0,3}}?(?:{_RECORD_NOUN['work']}|{_RECORD_NOUN['activities']})\b")
 
 
 def _numbered_members(text, last):
@@ -2063,17 +2070,17 @@ def _shown_register(part, last):
 
 
 def _size_basis(q, request, ref, determiner, last, tag, source):
-    """Return the filters of the subject phrase that a stated size counts.
+    """Return the filters for the size stated in a partitive subject.
 
-    In "which of all 200 jobs are optional", 200 counts the jobs before
-    the predicate narrows them. Modifiers attached to the noun ("in 510-C",
-    "on shift 24", "in 2025") still bound the subject. A leading phrase such
-    as "In 510-C, " does too. Anything after the predicate verb does not.
+    In "which of all 200 jobs are optional", 200 counts the jobs before the
+    predicate narrows them. Bounds attached to the noun ("in 510-C", "on
+    shift 24", "in 2025") and a leading phrase ("In 510-C, ") still count.
+    Any other form states the size of the selected rows, so it returns None.
     """
-    start = ref.start() + len(determiner) + 1
-    tail = request[start:]
-    end = _SUBJECT_END.search(tail)
-    words = f"list {determiner} " + (tail[:end.start()] if end else tail).strip()
+    if not _PARTITIVE.search(request[:ref.start()]):
+        return None
+    start = ref.start() + len(determiner) + 1 + len(ref["subject"])
+    words = f"list {determiner} {ref['subject']}" + _SUBJECT_BOUND.match(request, start)[0]
     if lead := re.match(r"(?:in|on|for|during) [^,]+, ", request):
         words += " " + lead[0].strip(", ")
     subject = propose_local(q.model_copy(update={"question": words}), last, tag)
@@ -2095,8 +2102,8 @@ def _sized_read(q, text, ref, last, tag):
     for read in plan.reads:
         read._expected_size = int(ref["size"])
         read._all_rows = read.op == "list" and not read.by
-        # A predicate narrows the subject after the size is checked. A
-        # subject that cannot be read on its own cannot be checked.
+        # In a partitive question the predicate narrows the subject after the
+        # size is checked. A subject that cannot be read alone is refused.
         read._size_filters = _size_basis(q, request, ref, determiner, last, tag, read.source)
     return plan
 
@@ -2138,6 +2145,9 @@ def propose_local(q, last: Context, tag: str | None):
         last = Context(plan=Plan(reads=[base]))
     if len(parts) > 1:
         return _combine_clauses(q, last, tag, parts, commands, comparison)
+    if any(not ALL_RECORDS.match(text, m.start()) for m in _STATED_SIZE.finditer(text)):
+        # "All 99 510-C jobs" states a size that no read would check.
+        raise InvalidRead
     if ref := ALL_RECORDS.search(text):
         return _sized_read(q, text, ref, last, tag)
     if last.plan and last.plan.subject.source == "work":
