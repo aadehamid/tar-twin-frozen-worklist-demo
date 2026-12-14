@@ -1379,13 +1379,80 @@ def test_rank_limit_requires_explicit_rank_and_matching_by_measure(evidence) -> 
     wrong_dir = TypedTablePlan(
         reads=[TypedRead(source="work", op="list", limit=3, selection_mode="top", measure="hours")]
     )
-    with pytest.raises(InvalidRead, match="bottom selection or ascending"):
+    with pytest.raises(InvalidRead, match="effective ascending order"):
         validate_typed_plan(wrong_dir, q_bottom, evidence=evidence, last=Context(), tag=None)
+
+    # selection_mode='top' overwrites raw order='asc' at compile time, so it MUST be refused for 'bottom 3'
+    overwritten_asc = TypedTablePlan(
+        reads=[TypedRead(source="work", op="list", limit=3, selection_mode="top", order="asc", measure="hours")]
+    )
+    with pytest.raises(InvalidRead, match="effective ascending order"):
+        validate_typed_plan(overwritten_asc, q_bottom, evidence=evidence, last=Context(), tag=None)
+
+    # selection_mode='default' with rank_by and order='asc' stays ascending, so it MUST be refused for 'top three'
+    wrong_top_asc = TypedTablePlan(
+        reads=[TypedRead(source="work", op="list", limit=3, selection_mode="default", rank_by="cost", order="asc")]
+    )
+    with pytest.raises(InvalidRead, match="effective descending order"):
+        validate_typed_plan(wrong_top_asc, q, evidence=evidence, last=Context(), tag=None)
 
     ok_bottom = TypedTablePlan(
         reads=[TypedRead(source="work", op="list", limit=3, selection_mode="bottom", measure="hours")]
     )
     validate_typed_plan(ok_bottom, q_bottom, evidence=evidence, last=Context(), tag=None)
+
+    # Ungrounded zero-threshold filters (hours > 0 or slack_days < 0 without cue) MUST be refused
+    with pytest.raises(InvalidRead, match="not grounded"):
+        validate_typed_plan(
+            TypedTablePlan(
+                reads=[
+                    TypedRead(
+                        source="work",
+                        op="count",
+                        where=[Filter(field="area", op="=", value="510-C"), Filter(field="hours", op=">", value=0)],
+                    )
+                ]
+            ),
+            "How many jobs are in 510-C?",
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+    with pytest.raises(InvalidRead, match="not grounded"):
+        validate_typed_plan(
+            TypedTablePlan(
+                reads=[
+                    TypedRead(
+                        source="orders",
+                        op="list",
+                        where=[Filter(field="slack_days", op="<", value=0)],
+                    )
+                ]
+            ),
+            "List purchase orders",
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+    # Grounded zero-threshold domain cues (late orders -> slack_days < 0, over-capacity trades -> gap > 0) pass
+    validate_typed_plan(
+        TypedTablePlan(
+            reads=[TypedRead(source="orders", op="list", where=[Filter(field="slack_days", op="<", value=0)])]
+        ),
+        "Which purchase orders are late?",
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
+    validate_typed_plan(
+        TypedTablePlan(
+            reads=[TypedRead(source="trades", op="list", where=[Filter(field="gap", op=">", value=0)])]
+        ),
+        "Which trades are over capacity?",
+        evidence=evidence,
+        last=Context(),
+        tag=None,
+    )
 
 
 def test_filter_coercion_link_normalization_and_duplicate_read_rejection(evidence) -> None:
