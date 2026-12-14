@@ -69,7 +69,14 @@ def test_counting_optional_jobs_does_not_replace_a_ranked_list(question, site, p
 def test_a_new_population_is_independent_of_the_previous_ranking(question, site, command, new_subject):
     previous = question("Show the top 3 jobs by cost")
     prompt = "How many of those are mandatory and " + command + new_subject + "?"
-    count, fresh = question(prompt, previous)["tables"]
+    answer = question(prompt, previous)
+    if not new_subject.startswith(("all ", "the entire ")):
+        # A qualified noun in a separate clause can mean the jobs in
+        # the ranking or a fresh population. Ask, then check the explicit scope.
+        withheld(answer)
+        assert "first" in answer["limit"]
+        answer = question("How many of those are mandatory and " + command + "all " + new_subject + "?", previous)
+    count, fresh = answer["tables"]
     rows = jobs(site)
     assert set(count["records"]) == identifiers(row for row in ranked(rows) if row["mandatory"])
     if new_subject == "jobs in 510-B":
@@ -182,7 +189,11 @@ def test_repeating_a_noun_does_not_choose_a_different_population(question, site,
 ])
 def test_a_bare_total_cannot_mix_the_ranked_three_with_the_complete_register(question, site, prompt):
     initial = question("Show the top 3 jobs by cost")
-    amount, count = question(prompt, initial)["tables"]
+    answer = question(prompt, initial)
+    withheld(answer)
+    assert "first" in answer["limit"]
+    explicit = question("Of those jobs, " + prompt.lower(), initial)
+    amount, count = explicit["tables"]
     chosen = ranked(jobs(site))
     check_total(amount, chosen)
     assert set(count["records"]) == identifiers(r for r in chosen if "optional" not in prompt or not r["mandatory"])
@@ -226,9 +237,14 @@ def test_asking_for_a_number_first_keeps_the_same_jobs_as_asking_for_cost_first(
     total = "what is the total direct cost"
     a = question(f"{total} and {count}?", previous)
     b = question(f"{count} and {total}?", previous)
-    assert len(a["tables"]) == len(b["tables"]) == 2
-    check_total(a["tables"][0], ranked(jobs(site)))
-    assert a["tables"] == b["tables"][::-1]
+    withheld(a)
+    withheld(b)
+    assert a["limit"] == b["limit"] and "first" in a["limit"]
+    explicit_a = question(f"Of those jobs, {total} and {count}?", previous)
+    explicit_b = question(f"Of those jobs, {count} and {total}?", previous)
+    assert len(explicit_a["tables"]) == len(explicit_b["tables"]) == 2
+    check_total(explicit_a["tables"][0], ranked(jobs(site)))
+    assert explicit_a["tables"] == explicit_b["tables"][::-1]
 
 
 @pytest.mark.parametrize("count", ["count optional jobs", "how many optional jobs are there"])
@@ -237,3 +253,71 @@ def test_an_explicit_leading_list_governs_a_second_filter_on_that_list(question,
     count1, count2 = question(f"Of those jobs, how many are mandatory and {count}?", previous)["tables"]
     assert set(count1["records"]) == {"WR-5A-0152", "WR-5A-0007"}
     assert count2["records"] == ["WR-5A-0012"]
+
+
+@pytest.mark.parametrize("intro", ["Show high risk jobs", "Show the top 3 jobs by cost"])
+@pytest.mark.parametrize("narrow", ["How many of those are optional", "How many are mandatory"])
+@pytest.mark.parametrize("measure", [
+    "How many exceed 1000 hours", "How many are high risk", "What is the total direct cost", "What are the total hours",
+])
+def test_a_count_and_a_later_measure_reuse_the_list_across_turns(question, site, intro, narrow, measure):
+    first = question(intro)
+    filtered = question(narrow + "?", first)
+    back = question(measure + "?", filtered)
+    together = question(f"{intro}. {narrow}? {measure}?")
+    assert len(together["tables"]) == 3
+    assert together["tables"][1] == filtered["tables"][0]
+    assert back["tables"] == together["tables"][2:]
+    rows = jobs(site)
+    selected = ranked(rows) if "top" in intro else [r for r in rows if r["rbi_tier"] == "High"]
+    if "total" in measure:
+        check_total(back["tables"][0], selected, measure.split()[-1])
+    elif "exceed" in measure:
+        assert members(back) == identifiers(r for r in selected if r["estimate_hours"] > 1000)
+    else:
+        assert members(back) == identifiers(r for r in selected if r["rbi_tier"] == "High")
+    # An explicit reference still narrows the last answer.
+    same = question("What is the total cost of those jobs?", filtered)
+    check_total(same["tables"][0], [row for row in selected if row["request_id"] in members(filtered)])
+
+
+@pytest.mark.parametrize("n", ["three", "3", "two", "4", "30", "103"])
+@pytest.mark.parametrize("prefix", ["", "How many of those are mandatory and "])
+def test_a_numbered_all_reference_needs_the_exact_displayed_size(question, site, n, prefix):
+    previous = question("Show the top 3 jobs by cost")
+    answer = question(f"{prefix}what is the total direct cost of all {n} jobs?", previous)
+    if n in {"3", "three"}:
+        check_total(answer["tables"][-1], ranked(jobs(site)))
+        assert len(answer["tables"]) == (2 if prefix else 1)
+    else:
+        withheld(answer)
+
+
+@pytest.mark.parametrize("name", ["optional jobs", "jobs in 510-B", "high risk jobs"])
+def test_an_unattached_second_qualifier_needs_a_subject_before_any_ai(online, name):
+    client, calls, _ = online
+    previous = ask(client, "Show the top 3 jobs by cost", **PACK)
+    result = ask(client, f"How many of those are mandatory and how many {name} are there?",
+                 turn=previous["turn"], use_live_ai=True, **PACK)
+    withheld(result)
+    assert "first" in result["limit"] and not calls
+
+
+@pytest.mark.parametrize("text", [
+    "Average number of jobs per area", "What is the mean count of work requests by area?",
+    "Average jobs per area", "What is the average number of mandatory jobs per area?",
+])
+def test_an_average_of_job_counts_is_not_the_register_size(online, text):
+    client, calls, _ = online
+    answer = ask(client, text, use_live_ai=True, **PACK)
+    withheld(answer)
+    assert "counts" in answer["limit"] and not calls
+
+
+def test_total_number_and_average_direct_cost_are_independent_questions(question, site):
+    rows = jobs(site)
+    count, = question("What is the total number of jobs?")["tables"]
+    assert count["rows"][0][-1] == str(len(rows))
+    cost, = question("What is the average direct cost of jobs?")["tables"]
+    assert set(cost["records"]) == identifiers(rows)
+    assert cost["rows"][0][-1] == f"${sum(r['estimate_cost_usd'] for r in rows) / len(rows):,.1f}"

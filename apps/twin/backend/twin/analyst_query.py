@@ -50,6 +50,9 @@ class Read(BaseModel):
     _explicit_rank: bool = PrivateAttr(False)
     _leading_groups: bool = PrivateAttr(False)
     _within: tuple[Ranking, ...] = PrivateAttr(())
+    # A count can narrow the selected jobs without replacing the input
+    # list for the next measure. Empty filters still mean a valid input.
+    _count_basis: tuple[str, ...] | None = PrivateAttr(None)
     # "Of the top jobs, which use a scaffold?" ranks before the link.
     # "Top scaffold users" ranks after it. Preserve that order on replay.
     _link_after: int = PrivateAttr(0)

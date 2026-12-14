@@ -450,6 +450,11 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     elif _field_status(q.question):
         out.warn("The schedule describes planned work. It cannot confirm field progress or approval. "
                  "Ask “Which shift reviews are pending?” for the issued review records.")
+    elif re.search(r"\b(?:average|mean|avg) (?:(?:number|count) of )?(?:(?:mandatory|optional|active|"
+                   r"high[- ]risk|those|these) )*(?:jobs|(?:work )?requests|tickets) "
+                   r"(?:per|by|in each|for each|across)\b", " ".join(q.question.lower().split())):
+        # Grouping and then averaging would take two aggregation steps.
+        out.warn("I can show job counts for each group. I can’t average those counts.")
     elif re.search(r"\b(median|standard deviation|correlation|covariance)\b", q.question.lower()):
         out.warn("I can verify counts, totals, averages and rankings. This statistic is unavailable.")
     else:

@@ -360,7 +360,7 @@ _NAMED_SIZE = re.compile(
 
 
 _NUMBERED_SET = re.compile(
-    rf"\b(?P<article>the|those|these) (?P<number>\d+)"
+    rf"\b(?P<article>the|those|these|all) (?P<number>\d+)"
     rf"(?: (?P<noun>{_RECORD_NOUN['work']}|{_RECORD_NOUN['activities']}|areas?|zones?)\b"
     r"|(?= (?:are|is|have|has|costs?|needs?|requires?)\b))")
 
@@ -1403,6 +1403,9 @@ def _table_read(q, text, source, tag, last, *, link=""):
                 read._rank_by = prev._rank_by
         else:
             read.follow(prev)
+            if (source == "work" and read.op == "count" and not prev.by and not prev.link
+                    and read.shares_input(prev)):
+                read._count_basis = tuple(prev.where)
     if target.rank_on:
         if read._explicit_rank:
             read._rank_by = target.rank_on
@@ -1835,8 +1838,11 @@ def _new_population(part, q, *, heading=False):
     subject = _count_scope(part, counted) if counted else part
     if re.search(r"\b(?:all|every)\b", subject):
         return True
-    # A leading “of those” governs every filter under its heading.
-    return not heading and bool(_filters(subject, "work", None, q))
+    # Under a heading, "optional jobs" filters the named list. Without
+    # one it could also name a fresh population. Require an explicit scope.
+    if not heading and _filters(subject, "work", None, q):
+        raise AmbiguousSelection
+    return False
 
 
 def _resolve_default(read, shared, part, q):
@@ -1890,17 +1896,20 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
     later_reference = any(_REFERRED_ROWS.search(p) for p in parts[1:])
     repeated = prior and later_reference
     work = last.plan and last.plan.subject.source == "work"
-    later_count = work and any(_implicit_count(p) or _named_jobs(p) for p in parts[1:])
+    later_count = work and any(_implicit_count(p) for p in parts[1:])
     inferred_measure = False
-    if not shared and not prior and work:
-        if _implicit_count(parts[0]):
+    if work and not shared and not comparison:
+        displayed = last.plan.subject
+        # A bare total refers back. A count naming jobs can stand on
+        # its own, so pairing them must not silently narrow that count.
+        if ((displayed.where or displayed._explicit_rank or displayed._within)
+                and any(_JOB_MEASURE.fullmatch(p) for p in parts)
+                and any(re.match(r"^(?:how many|count)\b", p) and _named_jobs(p)
+                        and not _follow_up(p)[0] for p in parts)
+                and not any(re.match(r"^(?:list|show|rank)\b", p) and _named_jobs(p) for p in parts)):
+            raise AmbiguousSelection
+        if not prior and _implicit_count(parts[0]):
             parts[0] = "how many of those " + parts[0][len("how many "):]
-            prior = True
-        elif (re.match(r"^(?:how many|count)\b", parts[0]) and _named_jobs(parts[0])
-              and any(_JOB_MEASURE.fullmatch(p) for p in parts[1:]) and not _new_population(parts[0], q)):
-            # The number and total of the displayed jobs have one
-            # subject, regardless of which measure comes first.
-            parts[0] = "of those, " + parts[0]
             prior = True
     if not shared and not prior and (later_reference or later_count) and _unnamed_measure(parts[0]):
         # Resolve the single reference before planning either measure,
@@ -1919,6 +1928,8 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
     for part in parts:
         inherited = ""
         location = shared
+        if prior and combined and re.search(r"\ball \d+\b", part):
+            part = _numbered_members(part, last) or part
         referenced = _follow_up(part)[0]
         counted = _COUNT_SUBJECT.match(part)
         if (prior and combined and not comparison and not referenced
@@ -2020,6 +2031,14 @@ def propose_local(q, last: Context, tag: str | None):
                                   or last.plan and last.plan.subject.source == "work"):
         commands += r"|what"
     parts = re.split(rf",?\s+(?:and|then)\s+(?=(?:{commands})\b)", text)
+    if (last.plan and len(last.plan.reads) == 1 and last.plan.subject._count_basis is not None
+            and (_implicit_count(parts[0]) or _JOB_MEASURE.fullmatch(parts[0])) and not _follow_up(text)[0]):
+        # Bare sibling measures use the same input across turns as in
+        # one question. An explicit "of those" still selects the count's matches.
+        counted = last.plan.subject
+        base = Read(source="work", where=list(counted._count_basis))
+        base._within = counted._within
+        last = Context(plan=Plan(reads=[base]))
     if len(parts) > 1:
         return _combine_clauses(q, last, tag, parts, commands, comparison)
     if last.plan and last.plan.subject.source == "work":
