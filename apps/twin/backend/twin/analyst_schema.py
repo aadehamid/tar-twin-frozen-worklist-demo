@@ -1570,12 +1570,12 @@ def _validate_grounded_numbers(
     )
     _ZERO_LTE_RE = re.compile(
         rf"\b(?:at\s+most|up\s+to|at\s+or\s+below|(?:a\s+)?maximum(?:\s+of)?|{_NEG_PREFIX}{_GT_WORDS})\s+zero\b|"
-        r"\bzero\s+or\s+(?:less|fewer|lower)\b",
+        r"\bzero\s+(?:[a-z]+\s+)?or\s+(?:less|fewer|lower)\b",
         re.I,
     )
     _ZERO_GTE_RE = re.compile(
         rf"\b(?:at\s+least|at\s+or\s+above|(?:a\s+)?minimum(?:\s+of)?|{_NEG_PREFIX}{_LT_WORDS})\s+zero\b|"
-        r"\bzero\s+or\s+(?:more|greater|higher)\b",
+        r"\bzero\s+(?:[a-z]+\s+)?or\s+(?:more|greater|higher)\b",
         re.I,
     )
     _ZERO_GT_RE = re.compile(rf"\b(?:{_GT_WORDS}\s+zero|non[- ]?zero|positive)\b", re.I)
@@ -1621,12 +1621,17 @@ def _validate_grounded_numbers(
             if not _clause_mentions_field(cl, fld):
                 continue
             rem = cl
-            if _ZERO_LTE_RE.search(rem):
-                ops.add("<=")
-                rem = _ZERO_LTE_RE.sub(" ", rem)
-            if _ZERO_GTE_RE.search(rem):
-                ops.add(">=")
-                rem = _ZERO_GTE_RE.sub(" ", rem)
+            for z_re, z_op in ((_ZERO_LTE_RE, "<="), (_ZERO_GTE_RE, ">=")):
+                matched_any = False
+                for zm in z_re.finditer(rem):
+                    matched_any = True
+                    if not re.match(_NEG_PREFIX, zm.group(0), re.I):
+                        pre_w = " ".join(re.findall(r"[A-Za-z']+", rem[:zm.start()])[-4:])
+                        if _NEG_TOKEN.search(pre_w):
+                            continue
+                    ops.add(z_op)
+                if matched_any:
+                    rem = z_re.sub(" ", rem)
             pos_gt, neg_gt = token_polarity(_ZERO_GT_RE.pattern, rem)
             if pos_gt and not neg_gt:
                 ops.add(">")

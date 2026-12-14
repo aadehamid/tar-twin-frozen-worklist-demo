@@ -1465,10 +1465,15 @@ def test_rank_limit_requires_explicit_rank_and_matching_by_measure(evidence) -> 
         ("How many jobs have hours no more than zero?", "work", Filter(field="hours", op=">", value=0)),
         ("How many jobs have hours no less than zero?", "work", Filter(field="hours", op="<", value=0)),
         ("How many jobs have hours zero or less?", "work", Filter(field="hours", op="=", value=0)),
+        ("How many jobs have zero hours or less?", "work", Filter(field="hours", op="=", value=0)),
         ("How many jobs have hours zero or more?", "work", Filter(field="hours", op="=", value=0)),
+        ("How many jobs have zero hours or more?", "work", Filter(field="hours", op="=", value=0)),
         ("How many jobs have hours zero or more?", "work", Filter(field="hours", op="<", value=0)),
         ("How many jobs have hours at or below zero?", "work", Filter(field="hours", op="=", value=0)),
         ("How many jobs have hours at or above zero?", "work", Filter(field="hours", op="=", value=0)),
+        ("How many jobs have hours not at or below zero?", "work", Filter(field="hours", op="<=", value=0)),
+        ("How many jobs have hours not zero or less?", "work", Filter(field="hours", op="<=", value=0)),
+        ("How many jobs have hours not at or above zero?", "work", Filter(field="hours", op=">=", value=0)),
         ("How many jobs have hours that are not positive?", "work", Filter(field="hours", op=">", value=0)),
         ("Which trades have no headroom but positive gap?", "trades", Filter(field="headroom", op=">", value=0)),
         ("Which activities have not slipped with positive float?", "activities", Filter(field="slip", op=">", value=0)),
@@ -1516,7 +1521,9 @@ def test_rank_limit_requires_explicit_rank_and_matching_by_measure(evidence) -> 
     )
     for q_z_ok, op_z_ok in (
         ("How many jobs have hours zero or less?", "<="),
+        ("How many jobs have zero hours or less?", "<="),
         ("How many jobs have hours zero or more?", ">="),
+        ("How many jobs have zero hours or more?", ">="),
         ("How many jobs have hours at or below zero?", "<="),
         ("How many jobs have hours at or above zero?", ">="),
     ):
