@@ -1687,8 +1687,11 @@ def _crew_selection(prior, where, by, words, resets):
     # 26?” asks about a whole shift. Only a named scope can expand it.
     total = bool(re.search(r"\btotal\b", words))
     all_staff = bool(re.search(r"\ball (?:the )?(?:staff|workers|people|persons|personnel|headcount)\b", words))
+    # When editing an area, the new area replaces the old one. Merely
+    # repeating a shift or a measure cannot turn that edit into all staff.
+    area_edit = "area" in stated and any(c.startswith("area=") for c in prior.where)
     whole = (re.search(r"\ball (?:the )?(?:activities|tasks|hours)\b", words)
-             or (total or all_staff) and "shift" in stated and not resets)
+             or (total or all_staff) and "shift" in stated and not resets and not area_edit)
     if not (by or total or all_staff or resets or whole) and prior.by not in stated:
         by = prior.by
     # A task, area or equipment identifier changes the physical scope.
@@ -1700,7 +1703,7 @@ def _crew_selection(prior, where, by, words, resets):
         replace.update(("rotation", "day"))
     if whole or stated & location or "area" in resets:
         replace.update(location)
-    if whole or all_staff or (total and stated & location):
+    if whole or all_staff or (total and stated & location and not area_edit):
         replace.add("trade")
     where.extend(c for c in prior.where if condition(c)[0] not in replace)
     # Use the same order as a direct read, including the basis line.
@@ -1776,7 +1779,7 @@ def _shift_demand(q, text, tag, prior=None):
 # predicate of this count starts at the first independent verb.
 _COUNT_SUBJECT = re.compile(
     rf"^how many (?P<subject>.*?\b(?:{_RECORD_NOUN['work']})\b.*?) "
-    r"(?<!that )(?<!which )(?<!and )(?<!but )(?<!also )(?=(?:are|have|need|require|do)\b)")
+    r"(?<!that )(?<!which )(?<!and )(?<!but )(?<!also )(?=(?:are|have|need|require|do|exceed|cost)\b)")
 
 
 def _implicit_count(part):
@@ -1820,6 +1823,20 @@ def _count_scope(part, counted):
         if place:
             subject += " " + place.lower()
     return subject
+
+
+def _new_population(part, q, *, heading=False):
+    """A repeated noun keeps its qualifier. A new subject can replace it."""
+    if not _named_jobs(part):
+        return False
+    # Predicates partition the subject. Only the subject itself can
+    # name a different set. A field, a rank or the noun alone cannot.
+    counted = _COUNT_SUBJECT.match(part)
+    subject = _count_scope(part, counted) if counted else part
+    if re.search(r"\b(?:all|every)\b", subject):
+        return True
+    # A leading “of those” governs every filter under its heading.
+    return not heading and bool(_filters(subject, "work", None, q))
 
 
 def _resolve_default(read, shared, part, q):
@@ -1873,17 +1890,25 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
     later_reference = any(_REFERRED_ROWS.search(p) for p in parts[1:])
     repeated = prior and later_reference
     work = last.plan and last.plan.subject.source == "work"
-    later_count = work and any(_implicit_count(p) for p in parts[1:])
-    if not shared and not prior and work and _implicit_count(parts[0]):
-        parts[0] = "how many of those " + parts[0][len("how many "):]
-        prior = True
+    later_count = work and any(_implicit_count(p) or _named_jobs(p) for p in parts[1:])
+    inferred_measure = False
+    if not shared and not prior and work:
+        if _implicit_count(parts[0]):
+            parts[0] = "how many of those " + parts[0][len("how many "):]
+            prior = True
+        elif (re.match(r"^(?:how many|count)\b", parts[0]) and _named_jobs(parts[0])
+              and any(_JOB_MEASURE.fullmatch(p) for p in parts[1:]) and not _new_population(parts[0], q)):
+            # The number and total of the displayed jobs have one
+            # subject, regardless of which measure comes first.
+            parts[0] = "of those, " + parts[0]
+            prior = True
     if not shared and not prior and (later_reference or later_count) and _unnamed_measure(parts[0]):
         # Resolve the single reference before planning either measure,
         # so the order of the questions cannot change the selected jobs.
         if not last.plan or last.plan.subject.source != "work":
             raise AmbiguousSelection
         parts[0] = "of those, " + parts[0]
-        prior = True
+        prior = inferred_measure = True
     if prior and (not last.plan or len(last.plan.reads) != 1):
         raise InvalidRead
     # Bind each count when we reach it. A later named group must
@@ -1895,9 +1920,13 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
         inherited = ""
         location = shared
         referenced = _follow_up(part)[0]
-        if prior and combined and not comparison and not referenced and _named_jobs(part):
+        counted = _COUNT_SUBJECT.match(part)
+        if (prior and combined and not comparison and not referenced
+                and _new_population(part, q, heading=_follow_up(shared)[0])):
             # "Those" in a count points to the displayed rows. A later
             # command naming its own jobs starts a separate selection.
+            if inferred_measure:
+                raise AmbiguousSelection
             prior = False
             if _follow_up(shared)[0]:
                 location = shared = ""
@@ -1905,7 +1934,6 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
         source = context.plan.subject.source if context.plan and (prior or combined) else ""
         omitted_count = _implicit_count(part)
         omitted_measure = not (comparison or omitted_count or referenced) and _unnamed_measure(part)
-        counted = _COUNT_SUBJECT.match(part)
         if not prior and counted and not referenced:
             subject, selection = _count_scope(part, counted), None
         if combined:

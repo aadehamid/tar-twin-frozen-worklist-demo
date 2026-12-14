@@ -153,3 +153,87 @@ def test_explicit_all_jobs_overrides_a_leading_reference(question, site, left, r
     assert set(fresh["records"]) == identifiers(rows)
     if "cost" in right:
         check_total(fresh, rows)
+
+
+@pytest.mark.parametrize("lead", ["Of those jobs, how many are mandatory", "How many of those are mandatory"])
+@pytest.mark.parametrize("second,expected", [
+    ("how many jobs are optional", 1),
+    ("how many requests exceed 500 hours", 3),
+    ("how many work requests are mandatory", 2),
+    ("count jobs", 3),
+    ("what is the total cost of the jobs", 3),
+])
+def test_repeating_a_noun_does_not_choose_a_different_population(question, site, lead, second, expected):
+    original = question("Show the top 3 jobs by cost")
+    chosen = ranked(jobs(site))
+    left, right = question(lead + " and " + second + "?", original)["tables"]
+    assert set(left["records"]) == identifiers(r for r in chosen if r["mandatory"])
+    assert len(right["records"]) == expected
+    assert set(right["records"]) <= identifiers(chosen)
+
+
+@pytest.mark.parametrize("prompt", [
+    "What is the total cost and how many jobs are there?",
+    "What is the total cost and the number of jobs?",
+    "What is the total direct cost and how many work requests are there?",
+    "What is the total cost and count jobs?",
+    "What is the total cost and how many jobs are optional?",
+    "What is the total cost and how many jobs exceed 500 hours?",
+])
+def test_a_bare_total_cannot_mix_the_ranked_three_with_the_complete_register(question, site, prompt):
+    initial = question("Show the top 3 jobs by cost")
+    amount, count = question(prompt, initial)["tables"]
+    chosen = ranked(jobs(site))
+    check_total(amount, chosen)
+    assert set(count["records"]) == identifiers(r for r in chosen if "optional" not in prompt or not r["mandatory"])
+
+
+@pytest.mark.parametrize("prompt", [
+    "Of those jobs, how many are mandatory and which job has the most hours?",
+    "What is the total cost and count all jobs?",
+    "What is the total cost and how many high risk jobs are there?",
+])
+def test_an_unresolved_switch_of_population_is_not_a_whole_register_answer(online, prompt):
+    client, calls, _ = online
+    previous = ask(client, "Show the top 3 jobs by cost", **PACK)
+    response = ask(client, prompt, turn=previous["turn"], use_live_ai=True, **PACK)
+    withheld(response)
+    assert "first" in response["limit"] and not calls
+
+
+@pytest.mark.parametrize("unit", ["headcount", "people", "personnel", "hours"])
+@pytest.mark.parametrize("point", ["", " on shift 26"])
+def test_moving_between_areas_retains_the_selected_craft(question, unit, point):
+    original = question("How many pipefitters work in 510-B on shift 26?")
+    moved = question(f"What about total {unit} in 510-C{point}?", original)
+    assert not moved["tables"]
+    assert "Trade = pipefitter" in moved["facts"][0]["text"] and "Area = 510-C" in moved["facts"][0]["text"]
+    back = question(f"What about total {unit} in 510-B{point}?", original)
+    assert members(back) == members(original)
+    assert back["tables"][0]["rows"][0][-1] == ("120" if unit == "hours" else "10")
+    all_staff = question(f"What about all staff in 510-C{point}?", original)
+    direct = question("How many people are assigned in 510-C on shift 26?")
+    assert members(all_staff) == members(direct)
+    assert all_staff["tables"][0]["rows"] == [["Crew shifts", "20"]]
+
+
+@pytest.mark.parametrize("count", [
+    "how many jobs are there", "the number of jobs", "how many work requests are there",
+    "count jobs", "how many jobs are optional", "how many jobs exceed 500 hours",
+])
+def test_asking_for_a_number_first_keeps_the_same_jobs_as_asking_for_cost_first(question, site, count):
+    previous = question("Show the top 3 jobs by cost")
+    total = "what is the total direct cost"
+    a = question(f"{total} and {count}?", previous)
+    b = question(f"{count} and {total}?", previous)
+    assert len(a["tables"]) == len(b["tables"]) == 2
+    check_total(a["tables"][0], ranked(jobs(site)))
+    assert a["tables"] == b["tables"][::-1]
+
+
+@pytest.mark.parametrize("count", ["count optional jobs", "how many optional jobs are there"])
+def test_an_explicit_leading_list_governs_a_second_filter_on_that_list(question, count):
+    previous = question("Show the top 3 jobs by cost")
+    count1, count2 = question(f"Of those jobs, how many are mandatory and {count}?", previous)["tables"]
+    assert set(count1["records"]) == {"WR-5A-0152", "WR-5A-0007"}
+    assert count2["records"] == ["WR-5A-0012"]
