@@ -332,7 +332,12 @@ def test_is_release_eligible_pins_every_condition_independently() -> None:
         assert ev.is_release_eligible(**{**base, **bad_override}) is False
 
 
-def test_local_reference_turns_emit_local_reference_explanation() -> None:
+def test_local_reference_turns_keep_local_explanation_and_flag_reference_resolved() -> None:
+    assert ev.counts_as_non_live_planned({"validated_plan": {"route": "table"}, "explanation": "local", "reference_resolved": False}) is True
+    assert ev.counts_as_non_live_planned({"validated_plan": {"route": "table"}, "explanation": "local", "reference_resolved": True}) is False
+    assert ev.counts_as_non_live_planned({"validated_plan": {"route": "table"}, "explanation": "live", "reference_resolved": False}) is False
+    assert ev.counts_as_non_live_planned({"validated_plan": None, "explanation": "local", "reference_resolved": False}) is False
+
     with ev._isolated_eval_env(use_live=False, model_override=None):
         from fastapi.testclient import TestClient
         from twin.app import create_app
@@ -348,6 +353,8 @@ def test_local_reference_turns_emit_local_reference_explanation() -> None:
                     "question": "How many people work on shift 26?", "use_live_ai": False,
                 },
             ).json()
+            assert t1["explanation"] == "local"
+            assert t1["reference_resolved"] is False
             t2 = client.post(
                 "/api/v1/planning/answer",
                 json={

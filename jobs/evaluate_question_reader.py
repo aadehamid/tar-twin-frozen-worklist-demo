@@ -486,6 +486,11 @@ def make_offline_client_guard(orig_client_request):
     return _guard
 
 
+def counts_as_non_live_planned(ans: dict[str, Any]) -> bool:
+    """Return True when an answer emitted a validated_plan without a live model or local reference."""
+    return bool(ans.get("validated_plan")) and str(ans.get("explanation") or "") != "live" and not bool(ans.get("reference_resolved"))
+
+
 def is_release_eligible(
     *,
     mode: str,
@@ -607,6 +612,7 @@ def run_evaluation(
         explanations = Counter()
         decisions = Counter()
         non_live_planned_turns = 0
+        reference_resolved_turns = 0
         aborted_reason = ""
         try:
             with TestClient(app) as client:
@@ -650,7 +656,9 @@ def run_evaluation(
                             turn_decs.append(dec)
                             explanations[exp] += 1
                             decisions[dec] += 1
-                            if ans.get("validated_plan") and exp != "live" and not ans.get("reference_resolved"):
+                            if ans.get("reference_resolved"):
+                                reference_resolved_turns += 1
+                            if counts_as_non_live_planned(ans):
                                 non_live_planned_turns += 1
                             turn_id = ans.get("turn", "")
                         grade, detail = grade_case_outcome(case, turn_answers, require_plan=check_plan)
@@ -707,6 +715,7 @@ def run_evaluation(
         "decisions": dict(decisions),
         "explanations": dict(explanations),
         "non_live_planned_turns": non_live_planned_turns,
+        "reference_resolved_turns": reference_resolved_turns,
         "spend": {"calls": spend["calls"], "usd": round(spend["usd"], 6), "models": dict(spend["models"])},
         "latency": latency,
         **gate_summary,
