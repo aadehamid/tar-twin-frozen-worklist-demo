@@ -408,3 +408,104 @@ def test_local_baseline_runs_offline_restores_env_and_is_not_release_passed() ->
     refused_ids = {r["id"] for r in report["refused_answerable"]}
     assert "S1-016" in refused_ids
     assert "S1-039" in refused_ids
+
+
+def test_plan_grading_whole_word_cypher_labels_filters_and_tool_routes() -> None:
+    # Whole-word Cypher label matching prevents :Work matching :WorkRequest
+    ok, reason = ev._plan_matches_case(
+        {"route": "cypher", "cypher": "MATCH (w:WorkRequest) RETURN count(w) LIMIT 10"},
+        {"expected_route": "cypher", "expected_cypher_labels": ["Work"]},
+    )
+    assert not ok and reason == "missing_cypher_label_Work"
+
+    # Cypher answering a table case checks where filters and aggregate op
+    ok_bad_op, reason_op = ev._plan_matches_case(
+        {"route": "cypher", "cypher": "MATCH (w:Work) WHERE w.mandatory = true RETURN w.id LIMIT 10"},
+        {"expected_route": "table", "expected_source": "work", "expected_op": "count", "expected_where_must_include": ["mandatory=yes"]},
+    )
+    assert not ok_bad_op and reason_op == "missing_cypher_op_count"
+
+    ok_good_cyp, _ = ev._plan_matches_case(
+        {"route": "cypher", "cypher": "MATCH (w:Work) WHERE w.mandatory = true RETURN count(w) AS total LIMIT 10"},
+        {"expected_route": "table", "expected_source": "work", "expected_op": "count", "expected_where_must_include": ["mandatory=yes"]},
+    )
+    assert ok_good_cyp
+
+    # Scenario tools require route="tool", while factual lookup tools accept equivalent table reads
+    ok_scen, reason_scen = ev._plan_matches_case(
+        {"route": "table", "reads": [{"source": "delay", "op": "list", "where": []}]},
+        {"expected_route": "tool", "expected_source": "delay"},
+    )
+    assert not ok_scen and reason_scen == "wrong_route_table_expected_tool"
+
+    ok_timing, _ = ev._plan_matches_case(
+        {"route": "table", "reads": [{"source": "activities", "op": "list", "where": ["activity=ACT-5A-010"]}]},
+        {"expected_route": "tool", "expected_source": "timing"},
+    )
+    assert ok_timing
+
+    # Humanized snake_case enum values match table output
+    ans = {"facts": [{"text": "fixed equipment leads with 42 jobs."}], "tables": []}
+    assert ev._token_matches("fixed_equipment", ans) is True
+
+    # Whole-token numeric boundary prevents '9' from matching '9,244' while keeping '9,244' and '9, ...'
+    assert ev._token_matches("9", {"facts": [{"text": "Total cost is 9,244 USD."}], "tables": []}) is False
+    assert ev._token_matches("9", {"facts": [{"text": "Count is 9, including ties."}], "tables": []}) is True
+    assert ev._token_matches("9,244", {"facts": [{"text": "Total cost is 9244 USD."}], "tables": []}) is True
+
+    # Cypher operator/polarity checks for =no, !=, and >
+    ok_no_bad, _ = ev._plan_matches_case(
+        {"route": "cypher", "cypher": "MATCH (node:Work) RETURN count(node) LIMIT 10"},
+        {"expected_route": "table", "expected_source": "work", "expected_op": "count", "expected_where_must_include": ["mandatory=no"]},
+    )
+    assert not ok_no_bad
+    ok_neq_bad, _ = ev._plan_matches_case(
+        {"route": "cypher", "cypher": "MATCH (w:Work) WHERE w.area = '510-C' RETURN count(w) LIMIT 10"},
+        {"expected_route": "table", "expected_source": "work", "expected_op": "count", "expected_where_must_include": ["area!=510-C"]},
+    )
+    assert not ok_neq_bad
+    ok_gt_bad, _ = ev._plan_matches_case(
+        {"route": "cypher", "cypher": "MATCH (w:Work) WHERE w.hours < 1000 RETURN count(w) LIMIT 10"},
+        {"expected_route": "table", "expected_source": "work", "expected_op": "count", "expected_where_must_include": ["hours>1000"]},
+    )
+    assert not ok_gt_bad
+    ok_gt_good, _ = ev._plan_matches_case(
+        {"route": "cypher", "cypher": "MATCH (w:Work) WHERE w.hours > 1000 RETURN count(w) LIMIT 10"},
+        {"expected_route": "table", "expected_source": "work", "expected_op": "count", "expected_where_must_include": ["hours>1000"]},
+    )
+    assert ok_gt_good
+
+    # expected_route='cypher' rejects table plans even when expected_cypher_labels is omitted
+    ok_cyp_route, reason_cr = ev._plan_matches_case(
+        {"route": "table", "reads": [{"source": "equipment", "op": "list", "where": []}]},
+        {"expected_route": "cypher"},
+    )
+    assert not ok_cyp_route and reason_cr == "wrong_route_table_expected_cypher"
+
+    # Negation parity: NOT-inverted Cypher predicates must fail
+    for bad_cyp, must_clause in (
+        ("MATCH (w:Work) WHERE NOT w.mandatory = true RETURN count(w) LIMIT 10", "mandatory=yes"),
+        ("MATCH (w:Work) WHERE NOT w.mandatory = false RETURN count(w) LIMIT 10", "mandatory=no"),
+        ("MATCH (w:Work)-[:HAS_REPAIR]->(r:Repair) WHERE NOT r.closed = false RETURN count(w) LIMIT 10", "open_repair=yes"),
+        ("MATCH (w:Work) WHERE NOT w.area != '510-C' RETURN count(w) LIMIT 10", "area!=510-C"),
+        ("MATCH (w:Work) WHERE NOT w.hours > 1000 RETURN count(w) LIMIT 10", "hours>1000"),
+    ):
+        ok_neg, _ = ev._plan_matches_case(
+            {"route": "cypher", "cypher": bad_cyp},
+            {"expected_route": "table", "expected_source": "work", "expected_op": "count", "expected_where_must_include": [must_clause]},
+        )
+        assert not ok_neg, (bad_cyp, must_clause)
+
+    # Mixed connections + work table reads cannot pass a Cypher Equipment-label case
+    ok_mix, _ = ev._plan_matches_case(
+        {"route": "table", "reads": [{"source": "connections", "op": "list"}, {"source": "work", "op": "list"}]},
+        {"expected_route": "cypher", "expected_cypher_labels": ["Equipment"]},
+    )
+    assert not ok_mix
+
+    # path tool stays strictly on route='tool'
+    ok_path, reason_p = ev._plan_matches_case(
+        {"route": "table", "reads": [{"source": "activities", "op": "list", "where": []}]},
+        {"expected_route": "tool", "expected_source": "path"},
+    )
+    assert not ok_path and reason_p == "wrong_route_table_expected_tool"

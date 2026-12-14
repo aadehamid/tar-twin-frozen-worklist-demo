@@ -7,13 +7,16 @@ and plan-level grading, and optional owner-supplied extra questions.
 from __future__ import annotations
 
 import argparse
+import base64
 from collections import Counter
 from contextlib import contextmanager
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
 import re
+import secrets
 import statistics
 import sys
 import time
@@ -159,16 +162,25 @@ def _token_matches(want: str, answer: dict[str, Any]) -> bool:
         if cell.lower() == target_lower:
             return True
     text = _response_text(answer)
-    # Use strict alphanumeric/sign/id boundaries on both sides of the token.
+    # Use strict alphanumeric/sign/id/thousands-comma boundaries on both sides of the token.
     escaped = re.escape(target)
-    pattern = re.compile(rf"(?<![A-Za-z0-9._$,-]){escaped}(?![A-Za-z0-9._-])", re.IGNORECASE)
+    pattern = re.compile(rf"(?<![A-Za-z0-9._$,-]){escaped}(?![A-Za-z0-9._-]|,\d)", re.IGNORECASE)
     if pattern.search(text):
         return True
     # Allow integer/currency equivalence without commas (e.g. "9,244" vs "9244", "$2,600" vs "$2,600.00")
     stripped = target.replace(",", "")
     if stripped != target:
-        alt = re.compile(rf"(?<![A-Za-z0-9._$,-]){re.escape(stripped)}(?![A-Za-z0-9._-])", re.IGNORECASE)
+        alt = re.compile(rf"(?<![A-Za-z0-9._$,-]){re.escape(stripped)}(?![A-Za-z0-9._-]|,\d)", re.IGNORECASE)
         if alt.search(text):
+            return True
+    # Allow humanized snake_case enum tokens (analyst_query.show renders "_" as " ", e.g. fixed_equipment -> fixed equipment).
+    if "_" in target:
+        humanized = target.replace("_", " ")
+        for cell in _table_cells(answer):
+            if cell.lower() == humanized.lower():
+                return True
+        alt_h = re.compile(rf"(?<![A-Za-z0-9._$,-]){re.escape(humanized)}(?![A-Za-z0-9._-]|,\d)", re.IGNORECASE)
+        if alt_h.search(text):
             return True
     return False
 
@@ -228,22 +240,115 @@ def _plan_matches_case(plan_meta: Any, case: dict[str, Any], *, require_expectat
     reads = [r for r in (plan_meta.get("reads") or []) if isinstance(r, dict)]
     cypher_text = str(plan_meta.get("cypher") or "")
 
-    # Cypher-route validation: verify required node labels appear in the executed query.
+    # Cypher-route validation: verify required node labels, filters, and aggregate ops/measures/groupings.
     if got_route == "cypher":
         if case.get("expected_route") == "tool":
             return False, "wrong_route_cypher_expected_tool"
+        if not cypher_text:
+            return False, "missing_cypher_query"
+        if case.get("expected_where_must_include"):
+            cypher_low = cypher_text.lower()
+            # Helper matching `(NOT )* var.field <rest>` with exact negation parity (even=positive, odd=negated).
+            def _has_pred_with_parity(
+                fld_pat: str, rest_pat: str, *, want_odd: bool, map_pat: str | None = None
+            ) -> bool:
+                if not want_odd and map_pat and re.search(rf"\{{[^}}]*\b{fld_pat}\s*:\s*{map_pat}", cypher_low):
+                    return True
+                for pm in re.finditer(rf"(?P<nots>(?:\bnot\s+)*)\b[a-z_][a-z0-9_]*\.{fld_pat}\b\s*{rest_pat}", cypher_low):
+                    n_not = len(re.findall(r"\bnot\b", pm.group("nots") or ""))
+                    if (n_not % 2 == 1) == want_odd:
+                        return True
+                return False
+
+            for clause in case["expected_where_must_include"]:
+                cm = re.match(r"^\s*([a-z_][a-z0-9_]*)\s*(!=|>=|<=|=|>|<|\bin\b)\s*(.+?)\s*$", clause, re.I)
+                if not cm:
+                    return False, f"missing_cypher_where_{clause}"
+                fld, op_s, rhs_raw = cm.group(1).lower(), cm.group(2).lower(), cm.group(3).strip().lower()
+                if fld == "open_repair" and op_s == "=" and rhs_raw == "yes":
+                    has_open_rep = (
+                        _has_pred_with_parity("open_repair", r"=\s*(?:true|'yes')\b", want_odd=False, map_pat=r"(?:true|'yes')\b")
+                        or (
+                            bool(re.search(r":repair\b", cypher_low))
+                            and (
+                                _has_pred_with_parity("closed", r"=\s*false\b", want_odd=False, map_pat=r"false\b")
+                                or _has_pred_with_parity("closed", r"(?!\s*(?:=|!=|<>|<|>|\bin\b))", want_odd=True)
+                            )
+                        )
+                    )
+                    if has_open_rep:
+                        continue
+                    return False, f"missing_cypher_where_{clause}"
+                fld_esc = re.escape(fld)
+                if op_s == "=":
+                    if rhs_raw == "yes":
+                        ok_c = _has_pred_with_parity(fld_esc, r"=\s*(?:true|'yes')\b", want_odd=False, map_pat=r"(?:true|'yes')\b")
+                    elif rhs_raw == "no":
+                        ok_c = (
+                            _has_pred_with_parity(fld_esc, r"=\s*(?:false|'no')\b", want_odd=False, map_pat=r"(?:false|'no')\b")
+                            or _has_pred_with_parity(fld_esc, r"(?!\s*(?:=|!=|<>|<|>|\bin\b))", want_odd=True)
+                        )
+                    else:
+                        rhs_esc = re.escape(rhs_raw)
+                        ok_c = _has_pred_with_parity(
+                            fld_esc,
+                            rf"=\s*'?{rhs_esc}'?(?![a-z0-9_-])",
+                            want_odd=False,
+                            map_pat=rf"'{rhs_esc}'(?![a-z0-9_-])",
+                        )
+                elif op_s == "!=":
+                    rhs_esc = re.escape(rhs_raw)
+                    ok_c = (
+                        _has_pred_with_parity(fld_esc, rf"(?:<>|!=)\s*'?{rhs_esc}'?(?![a-z0-9_-])", want_odd=False)
+                        or _has_pred_with_parity(fld_esc, rf"=\s*'?{rhs_esc}'?(?![a-z0-9_-])", want_odd=True)
+                    )
+                elif op_s in {">", ">=", "<", "<="}:
+                    rhs_esc = re.escape(rhs_raw)
+                    op_esc = re.escape(op_s)
+                    ok_c = _has_pred_with_parity(fld_esc, rf"{op_esc}\s*{rhs_esc}(?![0-9.])", want_odd=False)
+                else:
+                    parts = [p.strip() for p in rhs_raw.split(",") if p.strip()]
+                    ok_c = _has_pred_with_parity(fld_esc, r"in\s*\[", want_odd=False) and all(
+                        bool(re.search(rf"'{re.escape(p)}'|\b{re.escape(p)}\b", cypher_low)) for p in parts
+                    )
+                if not ok_c:
+                    return False, f"missing_cypher_where_{clause}"
+        exp_op = case.get("expected_op")
+        if exp_op in {"count", "sum", "avg", "min", "max"} and f"{exp_op}(" not in cypher_text.lower():
+            return False, f"missing_cypher_op_{exp_op}"
+        exp_meas = case.get("expected_measure")
+        if exp_meas and not re.search(rf"\b{re.escape(exp_meas.lower())}\b", cypher_text.lower()):
+            return False, f"missing_cypher_measure_{exp_meas}"
+        exp_by = case.get("expected_by")
+        if exp_by and not re.search(rf"\b{re.escape(exp_by.lower())}\b", cypher_text.lower()):
+            return False, f"missing_cypher_by_{exp_by}"
         req_labels = list(case.get("expected_cypher_labels") or [])
         if not req_labels and (exp_src := case.get("expected_source")) in _TABLE_TO_LABEL:
             req_labels = [_TABLE_TO_LABEL[exp_src]]
-        if not cypher_text:
-            return False, "missing_cypher_query"
+        _label_edge_equivalents = {
+            "Connection": r":CONNECTED_TO\b",
+            "Relief": r":PROTECTS\b",
+        }
         for lbl in req_labels:
-            if f":{lbl}" not in cypher_text:
-                return False, f"missing_cypher_label_{lbl}"
+            if re.search(rf":{re.escape(lbl)}\b", cypher_text):
+                continue
+            alt_pat = _label_edge_equivalents.get(lbl)
+            if alt_pat and re.search(alt_pat, cypher_text):
+                continue
+            return False, f"missing_cypher_label_{lbl}"
         return True, "ok"
 
-    # If the case explicitly requires Cypher cross-table labels, a non-Cypher route fails unless expected_source matches.
-    if case.get("expected_cypher_labels") and not case.get("expected_source"):
+    # If the case explicitly requires Cypher (via expected_route='cypher' or expected_cypher_labels without expected_source),
+    # reject non-Cypher routes except an exact table projection of Equipment/Connection via the connections table.
+    exp_lbls = set(case.get("expected_cypher_labels") or [])
+    is_conn_equiv = (
+        bool(exp_lbls)
+        and exp_lbls <= {"Equipment", "Connection"}
+        and len(reads) == 1
+        and reads[0].get("source") == "connections"
+        and reads[0].get("op") == "list"
+    )
+    if (case.get("expected_route") == "cypher" or (exp_lbls and not case.get("expected_source"))) and not is_conn_equiv:
         return False, f"wrong_route_{got_route or 'table'}_expected_cypher"
 
     if not reads:
@@ -255,11 +360,25 @@ def _plan_matches_case(plan_meta: Any, case: dict[str, Any], *, require_expectat
             return False, f"wrong_route_{got_route}_expected_{case['expected_route']}"
         return True, "ok"
 
+    _SCENARIO_ONLY_TOOLS = frozenset({"delay", "staffing", "supplier", "reprice", "omissions", "compare", "path"})
+    _FACTUAL_TOOL_TABLE_EQUIV = {
+        "timing": "activities",
+        "roster": "coverage",
+        "lessons": "history",
+        "asset": "equipment",
+    }
+    if case.get("expected_route") == "tool" and got_route != "tool":
+        if case.get("expected_source") in _SCENARIO_ONLY_TOOLS:
+            return False, f"wrong_route_{got_route or 'table'}_expected_tool"
+
     # Require ONE single read in reads to satisfy source, op, measure, and by together
     # (preventing mixed-read false positives across a two-read plan).
     def _read_matches_core(r: dict[str, Any]) -> bool:
-        if case.get("expected_source") and r.get("source") != case["expected_source"]:
-            return False
+        exp_src = case.get("expected_source")
+        if exp_src:
+            equiv_src = _FACTUAL_TOOL_TABLE_EQUIV.get(exp_src) if case.get("expected_route") == "tool" else None
+            if r.get("source") != exp_src and (not equiv_src or r.get("source") != equiv_src):
+                return False
         if case.get("expected_op") and r.get("op") != case["expected_op"]:
             return False
         if case.get("expected_measure") and r.get("measure") != case["expected_measure"]:
@@ -282,7 +401,19 @@ def _plan_matches_case(plan_meta: Any, case: dict[str, Any], *, require_expectat
             allowed_where = set(reads[m_idx].get("where") or [])
             if reads[m_idx].get("link") and m_idx > 0:
                 allowed_where |= set(reads[m_idx - 1].get("where") or [])
-            if all(clause in allowed_where for clause in must_where):
+            src_name = reads[m_idx].get("source")
+            def _clause_ok(clause: str) -> bool:
+                if clause in allowed_where:
+                    return True
+                # On signals, status in critical_exceedance,standard_exceedance or excursion_hours>0 equals status!=normal.
+                if src_name == "signals" and clause.replace(" ", "") == "status!=normal" and any(
+                    c.replace(" ", "") == "excursion_hours>0"
+                    or (c.startswith("status in ") and "critical_exceedance" in c and "standard_exceedance" in c)
+                    for c in allowed_where
+                ):
+                    return True
+                return False
+            if all(_clause_ok(clause) for clause in must_where):
                 satisfied = True
                 break
         if not satisfied:
@@ -448,6 +579,38 @@ def evaluate_gates(records: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+class _EvalImpactWebClient:
+    """In-process exercise policy and membership reader for standalone live evaluation."""
+
+    def get_exercise(self, exercise_id: str) -> dict[str, Any]:
+        return {"id": exercise_id, "allow_external_ai": True}
+
+    def list_memberships(self, exercise_id: str) -> list[dict[str, Any]]:
+        return [
+            {
+                "user_id": "usr-facilitator",
+                "email": "facilitator@demo.local",
+                "full_name": "A. Facilitator",
+                "role": "facilitator",
+                "is_global_admin": True,
+            }
+        ]
+
+
+def _mint_eval_admin_token(secret: str) -> str:
+    """Sign an ephemeral HS256 JWT for standalone facilitator admin auth during live evaluation."""
+    header = base64.urlsafe_b64encode(b'{"alg":"HS256","typ":"JWT"}').decode("ascii").rstrip("=")
+    body = json.dumps(
+        {"sub": "usr-facilitator", "email": "facilitator@demo.local", "exp": int(time.time()) + 14400},
+        separators=(",", ":"),
+    ).encode("utf-8")
+    payload = base64.urlsafe_b64encode(body).decode("ascii").rstrip("=")
+    sig = base64.urlsafe_b64encode(
+        hmac.new(secret.encode("utf-8"), f"{header}.{payload}".encode("ascii"), hashlib.sha256).digest()
+    ).decode("ascii").rstrip("=")
+    return f"{header}.{payload}.{sig}"
+
+
 @contextmanager
 def _isolated_eval_env(
     *, use_live: bool, model_override: str | None
@@ -459,11 +622,12 @@ def _isolated_eval_env(
         sys.path.insert(0, backend_str)
     saved_env = dict(os.environ)
     try:
-        if not use_live:
-            for k in tuple(os.environ):
-                if k.startswith(("DECISION_", "DECIDER_", "REASON_", "PPC_", "TWIN_")) or k in {"IMPACTWEB_URL", "NEO4J_URI"}:
-                    os.environ.pop(k, None)
-        elif model_override:
+        for k in tuple(os.environ):
+            if k.startswith(("PPC_", "TWIN_")) or k in {"IMPACTWEB_URL", "NEO4J_URI"}:
+                os.environ.pop(k, None)
+            elif not use_live and k.startswith(("DECISION_", "DECIDER_", "REASON_")):
+                os.environ.pop(k, None)
+        if use_live and model_override:
             os.environ["REASON_MODEL"] = model_override
         os.environ["DEMO_OPEN_ACCESS"] = "true"
         yield
@@ -604,7 +768,19 @@ def run_evaluation(
         if not use_live:
             httpx.Client.request = make_offline_client_guard(orig_client_request)  # type: ignore[method-assign]
 
-        app = create_app(scenario_dir=REPO_ROOT / "data" / "scenario", auth_mode="local")
+        eval_jwt_secret = secrets.token_urlsafe(32) if use_live else ""
+        eval_headers = (
+            {"Authorization": f"Bearer {_mint_eval_admin_token(eval_jwt_secret)}"} if use_live else {}
+        )
+        app = create_app(
+            scenario_dir=REPO_ROOT / "data" / "scenario",
+            auth_mode="local",
+            jwt_secret=eval_jwt_secret,
+            impactweb_client=_EvalImpactWebClient() if use_live else None,
+        )
+        if use_live:
+            # Keep local scenario sync in-process while app policy and JWT auth use _EvalImpactWebClient.
+            app.state.sync_engine.impactweb_client = None
         app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
 
         records: list[dict[str, Any]] = []
@@ -639,7 +815,7 @@ def run_evaluation(
                                 "use_live_ai": use_live,
                             }
                             t0 = time.perf_counter()
-                            r = client.post("/api/v1/planning/answer", json=payload)
+                            r = client.post("/api/v1/planning/answer", json=payload, headers=eval_headers)
                             latencies_ms.append((time.perf_counter() - t0) * 1000.0)
                             if spend["aborted"]:
                                 raise BudgetExceeded(spend["aborted"])
