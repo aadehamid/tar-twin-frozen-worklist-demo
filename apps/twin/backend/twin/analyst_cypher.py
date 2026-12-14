@@ -46,18 +46,19 @@ TABLE_TO_LABEL: dict[str, str] = {
 CYPHER_NODE_LABELS: frozenset[str] = frozenset(TABLE_TO_LABEL.values())
 
 # Intentionally NO (:Permit)-[:FOR_WORK]->(:Work) edge: permits link to activities, not work requests.
-CYPHER_REL_TYPES: frozenset[str] = frozenset({
-    "ON_EQUIPMENT",
-    "HAS_REPAIR",
-    "FOR_EQUIPMENT",
-    "FOR_ACTIVITY",
-    "FOR_PERMIT",
-    "FOR_REQUEST",
-    "OF_TRADE",
-    "PROTECTS",
-    "CONNECTED_TO",
-    "COVERS",
-})
+REL_IMPLIES_LABELS: dict[str, frozenset[str]] = {
+    "ON_EQUIPMENT": frozenset({"Equipment"}),
+    "HAS_REPAIR": frozenset({"Work", "Repair"}),
+    "FOR_EQUIPMENT": frozenset({"Equipment"}),
+    "FOR_ACTIVITY": frozenset({"Activity"}),
+    "FOR_PERMIT": frozenset({"Review", "Permit"}),
+    "FOR_REQUEST": frozenset({"Work"}),
+    "OF_TRADE": frozenset({"Labor", "Trade"}),
+    "PROTECTS": frozenset({"Relief", "Equipment"}),
+    "CONNECTED_TO": frozenset({"Equipment"}),
+    "COVERS": frozenset({"Handback", "Equipment"}),
+}
+CYPHER_REL_TYPES: frozenset[str] = frozenset(REL_IMPLIES_LABELS)
 
 CYPHER_ALL_PROPS: frozenset[str] = frozenset(
     col for cols in FIELDS.values() for col in cols.split()
@@ -211,15 +212,23 @@ def _check_match_node_labels(no_maps: str) -> set[str]:
                             raise InvalidRead(f"Unknown Cypher node label: {lbl}")
                         found_labels.add(lbl)
                     start = -1
+        if depth != 0:
+            raise InvalidRead("Unbalanced parentheses in MATCH clause.")
     return found_labels
 
 
 def extract_referenced_labels(validated_cypher: str) -> set[str]:
-    """Extract all valid Unit 5A node labels referenced anywhere in a validated Cypher query."""
+    """Extract all valid Unit 5A node labels referenced directly or implied by relationship types."""
     skeleton = _STRING_LIT_RE.sub(" '' ", validated_cypher)
     no_maps, _ = _strip_brace_maps(skeleton)
+    labels: set[str] = set()
+    for rel_inner in _REL_PATTERN_RE.findall(no_maps):
+        for rel_spec in re.findall(r":([A-Za-z_][A-Za-z0-9_|]*)", rel_inner):
+            for rtype in rel_spec.split("|"):
+                labels.update(REL_IMPLIES_LABELS.get(rtype, ()))
     no_rels = _REL_PATTERN_RE.sub(" ", no_maps)
-    return {lbl for lbl in _COLON_TOKEN_RE.findall(no_rels) if lbl in CYPHER_NODE_LABELS}
+    labels.update(lbl for lbl in _COLON_TOKEN_RE.findall(no_rels) if lbl in CYPHER_NODE_LABELS)
+    return labels
 
 
 def extract_referenced_props(validated_cypher: str) -> set[str]:
@@ -247,6 +256,10 @@ def validate_turnaround_cypher(raw: str) -> str:
     _check_tokens_and_brackets(skeleton)
 
     no_maps, map_bodies = _strip_brace_maps(skeleton)
+
+    # Disallow unlabeled relationships (-->, <--, --) ANYWHERE in the query (including WHERE)
+    if _UNLABELED_REL_RE.search(no_maps):
+        raise InvalidRead("Unlabeled relationship patterns (-->, <--, --) are not allowed.")
 
     # Require explicit labels on every MATCH node and disallow unlabeled relationships
     match_labels = _check_match_node_labels(no_maps)
@@ -287,11 +300,26 @@ def validate_turnaround_cypher(raw: str) -> str:
         all_labels.add(lbl)
 
     # Structural domain boundary: Permit links to Activity, never directly to Work.
-    # If a query touches both Permit and Work, it must join Permit through Activity (:FOR_ACTIVITY).
+    # If a query touches both Permit and Work, every Permit pattern must traverse :FOR_ACTIVITY
+    # directly (never Permit-[:ON_EQUIPMENT]->Equipment<-[:ON_EQUIPMENT]-Work).
     if "Permit" in all_labels and "Work" in all_labels:
-        if "Activity" not in all_labels or "FOR_ACTIVITY" not in rel_types_seen:
+        permit_on_eq = re.search(
+            r"\([^()]*:Permit[^()]*\)\s*<?-\[[^\]]*:ON_EQUIPMENT[^\]]*\]->?",
+            no_maps,
+        ) or re.search(
+            r"<?-\[[^\]]*:ON_EQUIPMENT[^\]]*\]->?\s*\([^()]*:Permit[^()]*\)",
+            no_maps,
+        )
+        permit_for_act = re.search(
+            r"\([^()]*:Permit[^()]*\)\s*-\[[^\]]*:FOR_ACTIVITY[^\]]*\]->\s*\([^()]*:Activity[^()]*\)",
+            no_maps,
+        ) or re.search(
+            r"\([^()]*:Activity[^()]*\)\s*<-\[[^\]]*:FOR_ACTIVITY[^\]]*\]-\s*\([^()]*:Permit[^()]*\)",
+            no_maps,
+        )
+        if permit_on_eq or not permit_for_act:
             raise InvalidRead(
-                "Permits link to scheduled activities, not directly to work requests."
+                "Permits link to scheduled activities via :FOR_ACTIVITY, not directly to work requests."
             )
 
     # Validate property accesses (var.prop) and inline map property keys ({prop: ...})

@@ -104,6 +104,8 @@ def test_cypher_schema_covers_all_21_tables_and_has_no_row_data() -> None:
         "MATCH (e:Equipment) RETURN properties(e)['x']",
         "MATCH (p:Permit)-[:FOR_WORK]->(w:Work) RETURN p.id, w.id",
         "MATCH (p:Permit)-[:ON_EQUIPMENT]->(e:Equipment)<-[:ON_EQUIPMENT]-(w:Work) RETURN p.id, w.id",
+        "MATCH (p:Permit)-[:ON_EQUIPMENT]->(e:Equipment)<-[:ON_EQUIPMENT]-(w:Work), (c:Coverage)-[:FOR_ACTIVITY]->(a:Activity) RETURN p.id, w.id",
+        "MATCH (w:Work) WHERE NOT (w)-->() RETURN count(w)",
         "MATCH (e:Equipment) RETURN e.secret_column",
         "MATCH (e:Equipment) /* comment */ RETURN e.tag",
         "CALL db.labels() YIELD label RETURN label",
@@ -260,6 +262,21 @@ def test_cypher_refuses_unavailable_tables_and_repair_flags_on_t3_and_contractor
                 ev_contractor,
                 "MATCH (w:Work) WHERE w.open_repair = true RETURN count(w) AS c",
                 question="Count jobs with open temporary repairs",
+                cache=cache,
+            )
+        # Reaching unavailable Repair or Trade via relationship pattern in WHERE also refuses cleanly
+        with pytest.raises(EvidenceUnavailable, match="Repair"):
+            run_cypher(
+                ev_contractor,
+                "MATCH (w:Work) WHERE NOT (w)-[:HAS_REPAIR]->() RETURN count(w) AS c",
+                question="Count jobs with no temporary repairs",
+                cache=cache,
+            )
+        with pytest.raises(EvidenceUnavailable, match="Trade"):
+            run_cypher(
+                ev_contractor,
+                "MATCH (lb:Labor) WHERE NOT (lb)-[:OF_TRADE]->() RETURN count(lb) AS c",
+                question="Count labor lines with no trade",
                 cache=cache,
             )
     finally:
