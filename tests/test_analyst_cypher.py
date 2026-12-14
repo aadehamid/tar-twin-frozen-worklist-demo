@@ -371,3 +371,19 @@ def test_relate_read_only_engine_blocks_write_even_if_validator_bypassed(evidenc
             cache.execute_raw_readonly(db_path, "CREATE (e:Equipment {tag: 'E-9999'}) RETURN e.tag")
     finally:
         cache.close()
+
+
+def test_permit_variable_wrapping_and_alias_start_finish_guards() -> None:
+    # Wrapped Permit expressions before RETURN must not bypass the Permit-to-Work join guard
+    for bad_q in (
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE head([p]).tag = w.tag RETURN p.id, w.id LIMIT 10",
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE any(x IN [p] WHERE x.tag = w.tag) RETURN p.id, w.id LIMIT 10",
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE properties(p).tag = w.tag RETURN p.id, w.id LIMIT 10",
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE w.area IN [head([p]).area] RETURN p.id, w.id LIMIT 10",
+    ):
+        with pytest.raises(InvalidRead):
+            validate_turnaround_cypher(bad_q)
+
+    # Aliasing .start and .finish as `AS start` / `AS finish` must not be rejected as forbidden Cypher keywords
+    ok_q = "MATCH (a:Activity) RETURN a.id AS id, a.start AS start, a.finish AS finish LIMIT 10"
+    assert validate_turnaround_cypher(ok_q) == ok_q

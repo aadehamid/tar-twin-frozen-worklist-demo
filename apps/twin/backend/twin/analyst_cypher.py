@@ -212,6 +212,10 @@ def _check_match_node_labels(no_maps: str) -> tuple[set[str], dict[str, set[str]
                         raise InvalidRead("Label expressions (|, &, !) inside node patterns are not allowed.")
                     labels = _COLON_TOKEN_RE.findall(node_inner)
                     if not labels:
+                        bare_var = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*)", node_inner)
+                        if bare_var and bare_var.group(1) in var_labels:
+                            start = -1
+                            continue
                         raise InvalidRead("Every node in MATCH must declare an explicit Unit 5A label.")
                     for lbl in labels:
                         if lbl not in CYPHER_NODE_LABELS:
@@ -224,6 +228,20 @@ def _check_match_node_labels(no_maps: str) -> tuple[set[str], dict[str, set[str]
         if depth != 0:
             raise InvalidRead("Unbalanced parentheses in MATCH clause.")
     return found_labels, var_labels
+
+
+def extract_rel_types(rel_inner: str) -> list[str]:
+    """Extract all relationship types from a -[...]- body (after map stripping), supporting spaced '|' alternation."""
+    head = rel_inner.split("*", 1)[0].strip()
+    if ":" not in head:
+        return []
+    spec = head.split(":", 1)[1].strip()
+    if not spec:
+        raise InvalidRead(f"Empty Cypher relationship type specification: {rel_inner!r}")
+    parts = [p.strip() for p in re.split(r"\s*\|\s*:?", spec)]
+    if not parts or any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", p) for p in parts):
+        raise InvalidRead(f"Invalid Cypher relationship type specification: {rel_inner!r}")
+    return parts
 
 
 def extract_referenced_labels(validated_cypher: str) -> set[str]:
@@ -247,10 +265,9 @@ def extract_referenced_labels(validated_cypher: str) -> set[str]:
         lhs_unknown = not _known_labels(lhs)
         rhs_unknown = not _known_labels(rhs)
         is_varlen = "*" in rel_inner
-        for rel_spec in re.findall(r":([A-Za-z_][A-Za-z0-9_|]*)", rel_inner):
-            for rtype in rel_spec.split("|"):
-                if is_varlen or lhs_unknown or rhs_unknown:
-                    labels.update(REL_IMPLIES_LABELS.get(rtype, ()))
+        for rtype in extract_rel_types(rel_inner):
+            if is_varlen or lhs_unknown or rhs_unknown:
+                labels.update(REL_IMPLIES_LABELS.get(rtype, ()))
     no_rels = _REL_PATTERN_RE.sub(" ", no_maps)
     labels.update(lbl for lbl in _COLON_TOKEN_RE.findall(no_rels) if lbl in CYPHER_NODE_LABELS)
     return labels
@@ -310,16 +327,13 @@ def validate_turnaround_cypher(raw: str) -> str:
     rel_types_seen: set[str] = set()
     varlen_implied_labels: set[str] = set()
     for rel_inner in _REL_PATTERN_RE.findall(no_maps):
-        rel_specs = re.findall(r":([A-Za-z_][A-Za-z0-9_|]*)", rel_inner)
-        if not rel_specs:
+        rtypes_here = extract_rel_types(rel_inner)
+        if not rtypes_here:
             raise InvalidRead("Every relationship pattern must declare an explicit allowed relationship type.")
-        rtypes_here: list[str] = []
-        for rel_spec in rel_specs:
-            for rtype in rel_spec.split("|"):
-                if rtype not in CYPHER_REL_TYPES:
-                    raise InvalidRead(f"Unknown Cypher relationship type: {rtype}")
-                rel_types_seen.add(rtype)
-                rtypes_here.append(rtype)
+        for rtype in rtypes_here:
+            if rtype not in CYPHER_REL_TYPES:
+                raise InvalidRead(f"Unknown Cypher relationship type: {rtype}")
+            rel_types_seen.add(rtype)
         if "*" in rel_inner:
             m = _VARLEN_RE.search(rel_inner)
             if not m:
@@ -382,11 +396,7 @@ def validate_turnaround_cypher(raw: str) -> str:
             l_ls, rhs_ls = _node_labels(l_txt), _node_labels(rhs_txt)
             if not l_ls or not rhs_ls:
                 raise InvalidRead("Every node in a Permit and Work query must carry a declared label.")
-            rtypes = {
-                rt
-                for spec in re.findall(r":([A-Za-z_][A-Za-z0-9_|]*)", r_txt)
-                for rt in spec.split("|")
-            }
+            rtypes = set(extract_rel_types(r_txt))
             if "Permit" in l_ls or "Permit" in rhs_ls:
                 if "ON_EQUIPMENT" in rtypes or "Work" in l_ls or "Work" in rhs_ls:
                     raise InvalidRead(
@@ -403,7 +413,8 @@ def validate_turnaround_cypher(raw: str) -> str:
             raise InvalidRead("Permits link to scheduled activities via :FOR_ACTIVITY, not directly to work requests.")
 
         # Structural fail-closed guard on Permit properties before RETURN/ORDER BY:
-        # Refuse Permit property refs in map literals, any Permit.tag outside RETURN, and any non-literal comparison.
+        # Refuse Permit variable wrapping (lists/functions/comprehensions), Permit property refs in map literals,
+        # any Permit.tag outside RETURN, and any non-literal comparison.
         if permit_vars:
             pv_pat = "|".join(re.escape(v) for v in sorted(permit_vars, key=len, reverse=True))
             for body in map_bodies:
@@ -413,6 +424,16 @@ def validate_turnaround_cypher(raw: str) -> str:
                 prop_name = pm.group(1)
                 if prop_name == "tag":
                     raise InvalidRead("Permit.tag cannot be referenced outside RETURN in Work queries; join via Activity.")
+            if re.search(rf"\[\s*[^\]]*\b(?:{pv_pat})\b[^\]]*\]", before_return):
+                raise InvalidRead("Permit variables cannot be wrapped inside list expressions in Work queries.")
+            if re.search(
+                rf"\b(?:properties|head|last|tail|collect|keys|labels|any|all|single|none)\s*\([^)]*\b(?:{pv_pat})\b",
+                before_return,
+                re.I,
+            ):
+                raise InvalidRead("Permit variables cannot be passed to functions or list predicates before RETURN in Work queries.")
+            for pm in re.finditer(rf"\b(?:{pv_pat})\.([A-Za-z_][A-Za-z0-9_]*)\b", before_return):
+                prop_name = pm.group(1)
                 prefix = before_return[:pm.start()].rstrip()
                 if prefix.endswith("(") or prefix.endswith("["):
                     raise InvalidRead("Permit property expressions outside literal filters are not allowed in Work queries.")
@@ -829,11 +850,47 @@ def _validate_entity_ids_in_cypher(
             raise InvalidRead(f"Unknown or unauthorized entity identifier in Cypher query: {cid}")
 
 
-def render_cypher_reading(validated_cypher: str, row_count: int) -> str:
+def _cypher_filter_summary(validated_cypher: str) -> str:
+    """Extract concise filter literals from MATCH/WHERE (excluding LIMIT), preserving NOT and IN lists."""
+    body = re.sub(r"\bLIMIT\s+\d+\s*$", "", validated_cypher, flags=re.I)
+    bits: list[str] = []
+    # Inline map literals like {tag: 'E-5101B'} or {area: '510-B'}
+    for m in re.finditer(r"(\w+)\s*:\s*'([^']{1,40})'", body):
+        bits.append(f"{m.group(1)} = {m.group(2)}")
+    # WHERE comparisons, preserving optional leading NOT (e.g. NOT w.area = '510-B', w.area <> '510-C', w.hours > 500)
+    for m in re.finditer(
+        r"(\bNOT\s+(?:\(\s*)?)?\b\w+\.(\w+)\s*(>=|<=|<>|!=|=|>|<)\s*(?:'([^']{1,40})'|(-?\d+(?:\.\d+)?)|(true|false))",
+        body,
+        re.I,
+    ):
+        neg = "NOT " if m.group(1) else ""
+        val = (
+            m.group(4)
+            if m.group(4) is not None
+            else (m.group(5) if m.group(5) is not None else m.group(6))
+        )
+        bits.append(f"{neg}{m.group(2)} {m.group(3)} {val}")
+    # WHERE IN lists, preserving optional leading NOT (e.g. w.area IN ['510-A', '510-B'])
+    for m in re.finditer(
+        r"(\bNOT\s+(?:\(\s*)?)?\b\w+\.(\w+)\s+IN\s+\[([^\]]{1,80})\]",
+        body,
+        re.I,
+    ):
+        neg = "NOT " if m.group(1) else ""
+        bits.append(f"{neg}{m.group(2)} IN [{m.group(3).strip()}]")
+    dedup = list(dict.fromkeys(bits))[:4]
+    return "; ".join(dedup)
+
+
+def render_cypher_reading(validated_cypher: str, row_count: int | None = None) -> str:
     """Produce a short, deterministic plain-language description of a validated Cypher query."""
     labels = sorted(extract_referenced_labels(validated_cypher))
     scope = ", ".join(labels) if labels else "turnaround graph"
-    return f"Read-only cross-table graph query over {scope} ({row_count} returned rows)."
+    filters = _cypher_filter_summary(validated_cypher)
+    detail = f" where {filters}" if filters else ""
+    if row_count is None:
+        return f"Read-only cross-table graph query over {scope}{detail}."
+    return f"Read-only cross-table graph query over {scope}{detail} ({row_count} returned rows)."
 
 
 def run_cypher(
@@ -950,8 +1007,14 @@ def cypher_schema_prompt() -> str:
         "(:Coverage)-[:FOR_ACTIVITY]->(:Activity), (:Handback)-[:COVERS]->(:Equipment)."
     )
     lines.append(
-        "Cypher rules: MATCH/OPTIONAL MATCH ... RETURN only; every MATCH node must declare a label and every relationship must declare a type; "
-        "native booleans (true/false); list membership via IN ['a', 'b'] is allowed; always include LIMIT <= 100; "
+        "Cypher rules: MATCH/OPTIONAL MATCH ... RETURN only; NEVER use OR or XOR in WHERE (ALWAYS use IN [...], e.g. WHERE o.status IN ['Ordered', 'In Transit']); "
+        "NEVER use EXISTS { ... } subqueries or CASE (use MATCH / OPTIONAL MATCH / NOT (w)-[:HAS_REPAIR]->(:Repair) pattern predicates instead); "
+        "every node in every MATCH clause MUST declare its explicit :Label (even when reusing a variable across MATCH clauses, e.g. (e:Equipment), never bare (n)) and every relationship must declare a type; "
+        "Activity.shift is a list of shift integers (check WHERE 24 IN a.shift); "
+        "on (a:Equipment)-[c:CONNECTED_TO]->(b:Equipment), c.direction='downstream' means b is downstream of a and c.direction='upstream' means b is upstream of a (use undirected -[:CONNECTED_TO]- for general connectivity); "
+        "Repair nodes are already temporary repairs (use r.closed = false for open repairs, NEVER filter r.condition = 'temporary'); "
+        "native booleans (true/false); string enums use exact casing from Table Schema (e.g. 'At Risk', 'High', 'critical_exceedance', 'evidence_incomplete'); "
+        "list membership via IN ['a', 'b'] is allowed; always include identifying fields (tag, area, id) in RETURN and include LIMIT <= 100; "
         "no EXISTS/COUNT/COLLECT subqueries, CASE, or comprehensions; max 3 hops on variable-length paths; "
         "never join Permit directly to Work (permits link to activities via :FOR_ACTIVITY)."
     )
