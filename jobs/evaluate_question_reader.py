@@ -259,13 +259,41 @@ def _plan_matches_case(
             return False, "degenerate_cypher_where_false"
         ret_parts = re.split(r"\breturn\b", cypher_nostr, flags=re.I)
         ret_body = re.split(r"\b(?:order\s+by|skip|limit)\b", ret_parts[-1], flags=re.I)[0] if len(ret_parts) > 1 else ""
-        if not (re.search(r"\b[a-z_][a-z0-9_]*\.[a-z_]", ret_body, re.I) or re.search(r"\b(?:count|sum|avg|min|max)\s*\(", ret_body, re.I)):
+        ret_items: list[str] = []
+        depth = 0
+        buf: list[str] = []
+        for ch in ret_body:
+            if ch in "([":
+                depth += 1
+            elif ch in ")]" and depth > 0:
+                depth -= 1
+            if ch == "," and depth == 0:
+                ret_items.append("".join(buf).strip())
+                buf = []
+            else:
+                buf.append(ch)
+        if "".join(buf).strip():
+            ret_items.append("".join(buf).strip())
+        if not ret_items:
             return False, "degenerate_cypher_literal_return"
+        for item in ret_items:
+            expr = re.sub(r"^distinct\s+", "", item, flags=re.I).strip()
+            expr = re.sub(r"\s+as\s+[a-z_][a-z0-9_]*$", "", expr, flags=re.I).strip()
+            if (
+                not expr
+                or "''" in expr
+                or re.fullmatch(r"[+-]?\d+(?:\.\d+)?", expr)
+                or expr.lower() in {"true", "false", "null"}
+            ):
+                return False, "degenerate_cypher_literal_return"
         if (
             len(re.findall(r":[A-Za-z_][A-Za-z0-9_]*\b", cypher_nostr)) >= 2
-            and "-[" not in cypher_nostr
-            and "]-" not in cypher_nostr
-            and not re.search(r"\bwhere\b", cypher_nostr, re.I)
+            and not re.search(r"-\[|\]-|<--|-->|--", cypher_nostr)
+            and not re.search(
+                r"\b([a-z_][a-z0-9_]*)\.[a-z_][a-z0-9_]*\s*(?:=|!=|<>|<=|>=|<|>|\bin\b)\s*(?!\1\b)([a-z_][a-z0-9_]*)\.[a-z_]",
+                cypher_nostr,
+                re.I,
+            )
         ):
             return False, "degenerate_cypher_unjoined"
         if case.get("expected_where_must_include"):
@@ -439,6 +467,63 @@ def _plan_matches_case(
         "asset": "equipment",
     }
     _ID_ALIASES = {"work": "request", "activities": "activity", "equipment": "tag", "trades": "trade"}
+
+    def _tool_args_match_where(raw_args: dict[str, Any], must_where: list[str], exp_src: str | None) -> bool:
+        arg_where: set[str] = set()
+        actual_lists: dict[str, set[str]] = {}
+        for k, v in raw_args.items():
+            if v is None or v == "":
+                continue
+            kl = str(k).lower()
+            if isinstance(v, list):
+                items = [str(x).strip().lower() for x in v if x is not None and str(x).strip()]
+                actual_lists[kl] = set(items)
+            elif isinstance(v, bool):
+                arg_where.add(f"{kl}={'yes' if v else 'no'}")
+                arg_where.add(f"{kl}={str(v).lower()}")
+            else:
+                arg_where.add(f"{kl}={str(v).strip().lower()}")
+        want_lists: dict[str, set[str]] = {}
+        for clause in must_where:
+            if "=" in clause:
+                ck, cv = clause.split("=", 1)
+                ck_l = ck.strip().lower()
+                if ck_l in actual_lists:
+                    want_lists.setdefault(ck_l, set()).update(
+                        p.strip().lower() for p in cv.split(",") if p.strip()
+                    )
+        for lk, want_set in want_lists.items():
+            if actual_lists.get(lk) != want_set:
+                return False
+        alias = _ID_ALIASES.get(str(exp_src or ""))
+        unit_hours = {"hour": 1, "shift": 12, "day": 24, "week": 168}
+        want_amt = next((c.split("=", 1)[1].strip().lower() for c in must_where if c.lower().startswith("amount=")), "")
+        want_unit = next((c.split("=", 1)[1].strip().lower() for c in must_where if c.lower().startswith("unit=")), "")
+        raw_amt = raw_args.get("amount")
+        raw_unit = str(raw_args.get("unit") or "").lower()
+        equiv_duration = (
+            want_amt.isdigit()
+            and want_unit in unit_hours
+            and isinstance(raw_amt, int)
+            and not isinstance(raw_amt, bool)
+            and raw_unit in unit_hours
+            and int(want_amt) * unit_hours[want_unit] == raw_amt * unit_hours[raw_unit]
+        )
+        for clause in must_where:
+            cl = clause.strip().lower()
+            if "=" in cl and cl.split("=", 1)[0].strip() in want_lists:
+                continue
+            if cl in arg_where:
+                continue
+            if equiv_duration and (cl.startswith("amount=") or cl.startswith("unit=")):
+                continue
+            if alias and cl.startswith("id=") and f"{alias}={cl[3:]}" in arg_where:
+                continue
+            if alias and cl.startswith(f"{alias}=") and f"id={cl[len(alias) + 1:]}" in arg_where:
+                continue
+            return False
+        return True
+
     if not reads:
         # Tool route without reads array
         got_source = plan_meta.get("tool") or plan_meta.get("source") or got_route
@@ -463,44 +548,13 @@ def _plan_matches_case(
             return False, f"tool_cannot_satisfy_measure_{case.get('expected_measure')}"
         if must_where := case.get("expected_where_must_include"):
             raw_args = plan_meta.get("args") if isinstance(plan_meta.get("args"), dict) else {}
-            arg_where: set[str] = set()
-            for k, v in raw_args.items():
-                if v is None or v == "":
-                    continue
-                kl = str(k).lower()
-                if isinstance(v, list):
-                    items = [str(x).strip().lower() for x in v if x is not None and str(x).strip()]
-                    for it in items:
-                        arg_where.add(f"{kl}={it}")
-                    if items:
-                        arg_where.add(f"{kl}={','.join(items)}")
-                elif isinstance(v, bool):
-                    arg_where.add(f"{kl}={'yes' if v else 'no'}")
-                    arg_where.add(f"{kl}={str(v).lower()}")
-                else:
-                    arg_where.add(f"{kl}={str(v).strip().lower()}")
-            alias = _ID_ALIASES.get(str(exp_src or ""))
-            unit_hours = {"hour": 1, "shift": 12, "day": 24, "week": 168}
-            want_amt = next((c.split("=", 1)[1].strip().lower() for c in must_where if c.lower().startswith("amount=")), "")
-            want_unit = next((c.split("=", 1)[1].strip().lower() for c in must_where if c.lower().startswith("unit=")), "")
-            equiv_duration = False
-            if want_amt.isdigit() and want_unit in unit_hours and raw_args.get("amount") and str(raw_args.get("unit") or "").lower() in unit_hours:
-                try:
-                    equiv_duration = int(want_amt) * unit_hours[want_unit] == int(raw_args["amount"]) * unit_hours[str(raw_args["unit"]).lower()]
-                except (ValueError, TypeError):
-                    equiv_duration = False
-            for clause in must_where:
-                cl = clause.strip().lower()
-                if cl in arg_where:
-                    continue
-                if equiv_duration and (cl.startswith("amount=") or cl.startswith("unit=")):
-                    continue
-                if alias and cl.startswith("id=") and f"{alias}={cl[3:]}" in arg_where:
-                    continue
-                if alias and cl.startswith(f"{alias}=") and f"id={cl[len(alias) + 1:]}" in arg_where:
-                    continue
+            if not _tool_args_match_where(raw_args, must_where, exp_src):
                 return False, f"missing_where_{must_where}"
         return True, "ok"
+
+    if isinstance(plan_meta.get("args"), dict) and (must_where := case.get("expected_where_must_include")):
+        if not _tool_args_match_where(plan_meta["args"], must_where, case.get("expected_source")):
+            return False, f"missing_where_{must_where}"
 
     _SCENARIO_ONLY_TOOLS = frozenset({"delay", "staffing", "supplier", "reprice", "omissions", "compare", "path"})
     if case.get("expected_route") == "tool" and got_route != "tool":

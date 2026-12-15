@@ -715,31 +715,54 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
     )
     assert not ok_lit and r_lit == "degenerate_cypher_literal_return"
 
+    # Mixed property + constant literal in RETURN must also fail
+    ok_mixed_lit, r_mixed_lit = ev._plan_matches_case(
+        {"route": "cypher", "cypher": "MATCH (r:Repair)-[:ON_EQUIPMENT]-(e:Equipment) RETURN r.id, 'C-5101' LIMIT 10"},
+        {"expected_route": "cypher", "expected_cypher_labels": ["Repair", "Equipment"]},
+    )
+    assert not ok_mixed_lit and r_mixed_lit == "degenerate_cypher_literal_return"
+
     ok_false, r_false = ev._plan_matches_case(
         {"route": "cypher", "cypher": "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE false RETURN a.id LIMIT 10"},
         {"expected_route": "cypher", "expected_cypher_labels": ["Activity", "Repair"]},
     )
     assert not ok_false and r_false == "degenerate_cypher_where_false"
 
-    ok_cart, r_cart = ev._plan_matches_case(
-        {"route": "cypher", "cypher": "MATCH (r:Repair), (o:Order) RETURN r.id, o.id LIMIT 10"},
-        {"expected_route": "cypher", "expected_cypher_labels": ["Repair", "Order"]},
-    )
-    assert not ok_cart and r_cart == "degenerate_cypher_unjoined"
+    # Unjoined Cartesian product fails even with WHERE true or single-variable filters
+    for bad_cart in (
+        "MATCH (r:Repair), (o:Order) RETURN r.id, o.id LIMIT 10",
+        "MATCH (r:Repair), (o:Order) WHERE true RETURN r.id, o.id LIMIT 10",
+        "MATCH (r:Repair), (o:Order) WHERE r.closed = false RETURN r.id, o.id LIMIT 10",
+    ):
+        ok_cart, r_cart = ev._plan_matches_case(
+            {"route": "cypher", "cypher": bad_cart},
+            {"expected_route": "cypher", "expected_cypher_labels": ["Repair", "Order"]},
+        )
+        assert not ok_cart and r_cart == "degenerate_cypher_unjoined"
 
-    # Valid joined WHERE without edge (e.g. Overload + Coverage by day) still passes
-    ok_where_join, _ = ev._plan_matches_case(
-        {"route": "cypher", "cypher": "MATCH (o:Overload), (c:Coverage) WHERE o.day = c.day RETURN o.day, c.crew LIMIT 10"},
-        {"expected_route": "cypher", "expected_cypher_labels": ["Overload", "Coverage"]},
-    )
-    assert ok_where_join
+    # Valid joined WHERE without edge (e.g. Overload + Coverage by day) and plain --> edge both pass
+    for good_join in (
+        "MATCH (o:Overload), (c:Coverage) WHERE o.day = c.day RETURN o.day, c.crew LIMIT 10",
+        "MATCH (o:Overload)-->(c:Coverage) RETURN o.day, c.crew LIMIT 10",
+    ):
+        ok_where_join, _ = ev._plan_matches_case(
+            {"route": "cypher", "cypher": good_join},
+            {"expected_route": "cypher", "expected_cypher_labels": ["Overload", "Coverage"]},
+        )
+        assert ok_where_join
 
-    # Tool arg pins reject wrong activity/amount/trade and accept matching args (including list remove_ids and equiv duration)
+    # Tool arg pins reject wrong activity/amount/trade, non-integer amounts, extra remove_ids, and mismatched args alongside reads
     ok_bad_delay, _ = ev._plan_matches_case(
         {"route": "tool", "tool": "delay", "args": {"activity": "ACT-5A-999", "amount": 9, "unit": "shift"}},
         {"expected_route": "tool", "expected_source": "delay", "expected_where_must_include": ["activity=ACT-5A-010", "amount=2", "unit=shift"]},
     )
     assert not ok_bad_delay
+
+    ok_float_delay, _ = ev._plan_matches_case(
+        {"route": "tool", "tool": "delay", "args": {"activity": "ACT-5A-010", "amount": 1.9, "unit": "day"}},
+        {"expected_route": "tool", "expected_source": "delay", "expected_where_must_include": ["activity=ACT-5A-010", "amount=2", "unit=shift"]},
+    )
+    assert not ok_float_delay
 
     ok_good_delay_equiv, _ = ev._plan_matches_case(
         {"route": "tool", "tool": "delay", "args": {"activity": "ACT-5A-010", "amount": 1, "unit": "day"}},
@@ -747,11 +770,28 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
     )
     assert ok_good_delay_equiv
 
-    ok_remove_list, _ = ev._plan_matches_case(
+    ok_remove_exact, _ = ev._plan_matches_case(
+        {"route": "tool", "tool": "reprice", "args": {"remove_ids": ["WR-5A-0001", "WR-5A-0002"]}},
+        {"expected_route": "tool", "expected_source": "reprice", "expected_where_must_include": ["remove_ids=WR-5A-0002", "remove_ids=WR-5A-0001"]},
+    )
+    assert ok_remove_exact
+
+    ok_remove_extra, _ = ev._plan_matches_case(
         {"route": "tool", "tool": "reprice", "args": {"remove_ids": ["WR-5A-0001", "WR-5A-0002"]}},
         {"expected_route": "tool", "expected_source": "reprice", "expected_where_must_include": ["remove_ids=WR-5A-0001"]},
     )
-    assert ok_remove_list
+    assert not ok_remove_extra
+
+    ok_args_mismatch_with_reads, _ = ev._plan_matches_case(
+        {
+            "route": "tool",
+            "tool": "delay",
+            "args": {"activity": "ACT-5A-999", "amount": 9, "unit": "shift"},
+            "reads": [{"source": "delay", "op": "list", "where": ["activity=ACT-5A-010", "amount=2", "unit=shift"]}],
+        },
+        {"expected_route": "tool", "expected_source": "delay", "expected_where_must_include": ["activity=ACT-5A-010", "amount=2", "unit=shift"]},
+    )
+    assert not ok_args_mismatch_with_reads
 
 
 
