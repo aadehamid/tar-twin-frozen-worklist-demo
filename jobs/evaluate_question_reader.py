@@ -1131,8 +1131,9 @@ def _plan_matches_case(
                         return valid[0]
                 return None
 
-            # Verify every equivalence-class domain is non-empty and extract singleton values
+            # Verify every equivalence-class domain is non-empty, extract singletons and finite candidate sets
             root_singletons: dict[str, tuple[str, Any] | None] = {}
+            feasible_vals: dict[str, set[tuple[str, Any]] | None] = {}
             for root in groups:
                 g_types = grp_types.get(root, set())
                 g_eq = grp_eq.get(root, set())
@@ -1142,9 +1143,145 @@ def _plan_matches_case(
                 g_str_lo, g_str_hi = grp_str_lo.get(root), grp_str_hi.get(root)
                 if not _domain_nonempty(g_types, g_eq, g_ne, g_in, g_num_lo, g_num_hi, g_str_lo, g_str_hi):
                     return False
-                root_singletons[root] = _singleton_value(root)
+                sv = _singleton_value(root)
+                root_singletons[root] = sv
+                if sv is not None:
+                    feasible_vals[root] = {sv}
+                elif g_in:
+                    cands = set(g_in[0])
+                    for nxt in g_in[1:]:
+                        cands &= nxt
+                    feasible_vals[root] = {
+                        c for c in cands
+                        if _cand_ok_domain(c, g_types, g_eq, g_ne, g_num_lo, g_num_hi, g_str_lo, g_str_hi)
+                    }
+                elif g_types == {"bool"}:
+                    feasible_vals[root] = {("bool", True), ("bool", False)} - g_ne
+                else:
+                    feasible_vals[root] = None
 
-            # Unify membership (ident IN list and scalar/$param IN list) using roots and resolved singletons
+            def _str_matches(s_val: str, op_k: str, sub: str) -> bool:
+                if op_k == "starts with":
+                    return s_val.startswith(sub)
+                if op_k == "ends with":
+                    return s_val.endswith(sub)
+                return sub in s_val
+
+            def _resolve_sc(sc: tuple[str, Any]) -> tuple[str, Any]:
+                if sc[0] == "param":
+                    pr = _uf_find("$" + sc[1])
+                    sv = root_singletons.get(pr)
+                    return sv if sv is not None else ("param", pr)
+                return sc
+
+            # Fixed-point propagation across finite candidate sets, membership P/N sets, <> singletons, and string predicates
+            fp_changed = True
+            while fp_changed:
+                fp_changed = False
+                list_P: dict[str, set[tuple[str, Any]]] = {}
+                list_N: dict[str, set[tuple[str, Any]]] = {}
+                for l_k, sc in elem_in:
+                    lr = _uf_find(l_k)
+                    r_sc = _resolve_sc(sc)
+                    if r_sc[0] != "param":
+                        list_P.setdefault(lr, set()).add(r_sc)
+                for l_k, sc in elem_not_in:
+                    lr = _uf_find(l_k)
+                    r_sc = _resolve_sc(sc)
+                    if r_sc[0] != "param":
+                        list_N.setdefault(lr, set()).add(r_sc)
+                for a_k, b_k in ident_in:
+                    er, lr = _uf_find(a_k), _uf_find(b_k)
+                    if (sv := root_singletons.get(er)) is not None:
+                        list_P.setdefault(lr, set()).add(sv)
+                for a_k, b_k in ident_not_in:
+                    er, lr = _uf_find(a_k), _uf_find(b_k)
+                    if (sv := root_singletons.get(er)) is not None:
+                        list_N.setdefault(lr, set()).add(sv)
+                for lr in set(list_P) & set(list_N):
+                    if list_P[lr] & list_N[lr]:
+                        return False
+
+                for a_k, b_k in ident_in:
+                    er, lr = _uf_find(a_k), _uf_find(b_k)
+                    if (fv := feasible_vals.get(er)) is not None and (bad := list_N.get(lr)):
+                        before = len(fv)
+                        fv -= bad
+                        if not fv:
+                            return False
+                        if len(fv) < before:
+                            fp_changed = True
+                for a_k, b_k in ident_not_in:
+                    er, lr = _uf_find(a_k), _uf_find(b_k)
+                    if (fv := feasible_vals.get(er)) is not None and (bad := list_P.get(lr)):
+                        before = len(fv)
+                        fv -= bad
+                        if not fv:
+                            return False
+                        if len(fv) < before:
+                            fp_changed = True
+                for pair in neq_pairs:
+                    ra, rb = tuple(pair)
+                    sa, sb = root_singletons.get(ra), root_singletons.get(rb)
+                    if sa is not None and sb is not None and sa == sb:
+                        return False
+                    if sb is not None and (fva := feasible_vals.get(ra)) is not None and sb in fva:
+                        fva.discard(sb)
+                        if not fva:
+                            return False
+                        fp_changed = True
+                    if sa is not None and (fvb := feasible_vals.get(rb)) is not None and sa in fvb:
+                        fvb.discard(sa)
+                        if not fvb:
+                            return False
+                        fp_changed = True
+                for k, op_k, sc in str_pred_pos:
+                    rk = _uf_find(k)
+                    r_sc = _resolve_sc(sc)
+                    if r_sc[0] == "str" and (fv := feasible_vals.get(rk)) is not None:
+                        before = len(fv)
+                        fv.intersection_update({c for c in fv if c[0] == "str" and _str_matches(c[1], op_k, r_sc[1])})
+                        if not fv:
+                            return False
+                        if len(fv) < before:
+                            fp_changed = True
+                for k, op_k, sc in str_pred_neg:
+                    rk = _uf_find(k)
+                    r_sc = _resolve_sc(sc)
+                    if r_sc[0] == "str" and (fv := feasible_vals.get(rk)) is not None:
+                        before = len(fv)
+                        fv.intersection_update({c for c in fv if c[0] == "str" and not _str_matches(c[1], op_k, r_sc[1])})
+                        if not fv:
+                            return False
+                        if len(fv) < before:
+                            fp_changed = True
+                for r1, out_edges in edges.items():
+                    for r2, is_strict in out_edges:
+                        fv1, fv2 = feasible_vals.get(r1), feasible_vals.get(r2)
+                        if fv1 is not None and fv2 is not None:
+                            t1 = {c[0] for c in fv1}
+                            t2 = {c[0] for c in fv2}
+                            if len(t1) == 1 and t1 == t2 and next(iter(t1)) in {"num", "str"}:
+                                min1 = min(c[1] for c in fv1)
+                                max2 = max(c[1] for c in fv2)
+                                b2 = len(fv2)
+                                fv2.intersection_update({c for c in fv2 if (c[1] > min1 if is_strict else c[1] >= min1)})
+                                if not fv2:
+                                    return False
+                                if len(fv2) < b2:
+                                    fp_changed = True
+                                b1 = len(fv1)
+                                fv1.intersection_update({c for c in fv1 if (c[1] < max2 if is_strict else c[1] <= max2)})
+                                if not fv1:
+                                    return False
+                                if len(fv1) < b1:
+                                    fp_changed = True
+                for root, fv in feasible_vals.items():
+                    if fv is not None and len(fv) == 1 and root_singletons.get(root) is None:
+                        root_singletons[root] = next(iter(fv))
+                        fp_changed = True
+
+            # Unify root-level membership (ident IN list and $param IN list)
             def _mem_keys(is_ident_pair: bool, a_item: Any, b_item: Any) -> set[tuple[str, Any, str]]:
                 out_m: set[tuple[str, Any, str]] = set()
                 if is_ident_pair:
@@ -1176,43 +1313,62 @@ def _plan_matches_case(
             if mem_pos & mem_neg:
                 return False
 
-            # Resolve $param needles in STARTS WITH / ENDS WITH / CONTAINS to class singletons and check contradictions
-            def _resolve_sc(sc: tuple[str, Any]) -> tuple[str, Any]:
-                if sc[0] == "param":
-                    pr = _uf_find("$" + sc[1])
-                    sv = root_singletons.get(pr)
-                    return sv if sv is not None else ("param", pr)
-                return sc
-
+            # Check STARTS WITH / ENDS WITH / CONTAINS contradictions, empty/self negations, implications, and bounds
             str_pos_r = {(_uf_find(k), op_k, _resolve_sc(sc)) for k, op_k, sc in str_pred_pos}
             str_neg_r = {(_uf_find(k), op_k, _resolve_sc(sc)) for k, op_k, sc in str_pred_neg}
             if str_pos_r & str_neg_r:
                 return False
 
-            def _str_matches(s_val: str, op_k: str, sub: str) -> bool:
-                if op_k == "starts with":
-                    return s_val.startswith(sub)
-                if op_k == "ends with":
-                    return s_val.endswith(sub)
-                return sub in s_val
-
+            pos_by_root: dict[str, list[tuple[str, tuple[str, Any]]]] = {}
             for r_k, op_k, sc in str_pos_r:
+                pos_by_root.setdefault(r_k, []).append((op_k, sc))
                 sv = root_singletons.get(r_k)
                 if sv is not None and sv[0] == "str" and sc[0] == "str" and not _str_matches(sv[1], op_k, sc[1]):
                     return False
-            for r_k, op_k, sc in str_neg_r:
-                if sc[0] == "param" and sc[1] == r_k:
+                if op_k == "starts with" and sc[0] == "str":
+                    p = sc[1]
+                    if (shi := grp_str_hi.get(r_k)) is not None and (shi[0] < p or (shi[0] == p and shi[1])):
+                        return False
+                    if p and (slo := grp_str_lo.get(r_k)) is not None and p < slo[0][: len(p)]:
+                        return False
+
+            # Two positive prefixes (or two positive suffixes) on the same root must have one extend the other
+            for r_k, preds in pos_by_root.items():
+                prefixes = [sc[1] for op_k, sc in preds if op_k == "starts with" and sc[0] == "str"]
+                for i_p in range(len(prefixes)):
+                    for j_p in range(i_p + 1, len(prefixes)):
+                        if not (prefixes[i_p].startswith(prefixes[j_p]) or prefixes[j_p].startswith(prefixes[i_p])):
+                            return False
+                suffixes = [sc[1] for op_k, sc in preds if op_k == "ends with" and sc[0] == "str"]
+                for i_s in range(len(suffixes)):
+                    for j_s in range(i_s + 1, len(suffixes)):
+                        if not (suffixes[i_s].endswith(suffixes[j_s]) or suffixes[j_s].endswith(suffixes[i_s])):
+                            return False
+
+            def _str_pred_implies(pos_op: str, pos_sc: tuple[str, Any], neg_op: str, neg_sc: tuple[str, Any]) -> bool:
+                if pos_sc == neg_sc:
+                    return pos_op == neg_op or (pos_op in {"starts with", "ends with"} and neg_op == "contains")
+                if pos_sc[0] == "str" and neg_sc[0] == "str":
+                    p, q = pos_sc[1], neg_sc[1]
+                    if neg_op == "contains":
+                        return q in p
+                    if pos_op == "starts with" and neg_op == "starts with":
+                        return p.startswith(q)
+                    if pos_op == "ends with" and neg_op == "ends with":
+                        return p.endswith(q)
+                return False
+
+            for r_k, neg_op, neg_sc in str_neg_r:
+                if neg_sc == ("str", ""):
+                    return False
+                if neg_sc[0] == "param" and neg_sc[1] == r_k:
                     return False
                 sv = root_singletons.get(r_k)
-                if sv is not None and sv[0] == "str" and sc[0] == "str" and _str_matches(sv[1], op_k, sc[1]):
+                if sv is not None and sv[0] == "str" and neg_sc[0] == "str" and _str_matches(sv[1], neg_op, neg_sc[1]):
                     return False
-
-            # Reject `r1 <> r2` when both roots collapse to the same singleton value (literal, collapsed bound, or singleton IN)
-            for pair in neq_pairs:
-                ra, rb = tuple(pair)
-                sa, sb = root_singletons.get(ra), root_singletons.get(rb)
-                if sa is not None and sb is not None and sa == sb:
-                    return False
+                for pos_op, pos_sc in pos_by_root.get(r_k, []):
+                    if _str_pred_implies(pos_op, pos_sc, neg_op, neg_sc):
+                        return False
             return True
 
         # Walk MATCH, OPTIONAL MATCH, WITH, and WHERE clauses in query order, carrying surviving domain across WITH
