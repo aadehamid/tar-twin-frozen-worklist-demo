@@ -162,6 +162,29 @@ FLOAT_OPTIONS = re.compile(
     r"(?:which|what) (?:scheduled )?(?:tasks|activities) (?:may|could|can|might) slip "
     r"without (?:moving|delaying|affecting) (?:the )?(?:planned )?handback[.?!]?", re.I)
 
+_LINK_NEGATORS = frozenset({"not", "no", "without", "except"})
+_NEG_LINK_PHRASE = re.compile(
+    r"(?:,\s*)?\b(?:not|no|without|except)\b(?:\s+(?:its|the|any|direct|their|these|those))*\s+"
+    r"(?:predecessors?|successors?|dependenc(?:y|ies))\b",
+    re.I,
+)
+
+
+def has_positive_link_cue(
+    text: str,
+    prefixes: tuple[str, ...] = ("predecessor", "successor", "depend"),
+) -> bool:
+    """Return True when a dependency-link cue appears without an earlier negation in the same clause."""
+    for clause in re.split(r"[,;.?!]+", text.lower()):
+        seen_neg = False
+        for raw_tok in clause.split():
+            tok = raw_tok.strip(".,?!:;()[]\"'")
+            if tok in _LINK_NEGATORS:
+                seen_neg = True
+            elif tok.startswith(prefixes) and not seen_neg:
+                return True
+    return False
+
 
 def path(e, out: Result, previous, tag):
     schedule = e.schedule
@@ -170,9 +193,10 @@ def path(e, out: Result, previous, tag):
     key = _activity(text, previous if not tag else {})
     if key and key.lower() not in text:
         text = re.sub(rf"\b{ACTIVITY_NOUN}\b", key.lower(), text)
-    before = bool(re.search(r"\bpredecessors?\b", text))
-    after = bool(re.search(r"\bsuccessors?\b", text))
-    relation = re.search(r"\bdepends? on\b", text)
+    text = _NEG_LINK_PHRASE.sub(" ", text)
+    before = has_positive_link_cue(text, ("predecessor",))
+    after = has_positive_link_cue(text, ("successor",))
+    relation = re.search(r"\bdepends? on\b", text) if has_positive_link_cue(text, ("depend",)) else None
     if relation:
         # In "For X, what depends on it?" the object of "on" repeats X.
         # A pronoun in a different clause cannot supply that object.
@@ -189,7 +213,7 @@ def path(e, out: Result, previous, tag):
             raise EvidenceUnavailable("Name the activity that you want to trace.")
     if re.fullmatch(r"(?:show |list )?(?:the )?(?:predecessors?|successors?|dependencies)[.!?]?", text):
         key = previous.get("activity")
-    dependency = re.search(r"\bdependenc(?:y|ies)\b", text)
+    dependency = re.search(r"\bdependenc(?:y|ies)\b", text) if has_positive_link_cue(text, ("dependenc",)) else None
     if (before or after or relation or dependency) and not key:
         raise EvidenceUnavailable("Name an activity ID to trace the requested links.")
     plan = solve(network, schedule)

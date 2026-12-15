@@ -682,11 +682,17 @@ def test_path_roster_timing_prior_binding_requires_explicit_prior_reference(app_
     local_out_after_path = Result()
     _tool(_ev(app_bundle, q_cp_it), local_out_after_path, "path", None, 25, prior_path_ctx)
     assert local_out_after_path.tables and local_out_after_path.tables[0]["title"] == "Route to handback"
-    # "independent of it" must NOT match "depend" and must return Route to handback
-    local_indep = Result()
-    _tool(_ev(app_bundle, "Show the current critical path and the activities independent of it."), local_indep, "path", None, 25, prior_path_ctx)
-    assert local_indep.tables and local_indep.tables[0]["title"] == "Route to handback"
-    # Local follow-up naming both a dependency and the critical path keeps the prior activity and returns its successors
+    # "independent of it" and negated link phrases must NOT inherit prior activity and must return Route to handback
+    for q_cp_only in (
+        "Show the current critical path and the activities independent of it.",
+        "Show the current critical path, not its predecessors.",
+        "Show the current critical path without its successors.",
+        "Show the current critical path except its predecessors.",
+    ):
+        local_cp_only = Result()
+        _tool(_ev(app_bundle, q_cp_only), local_cp_only, "path", None, 25, prior_path_ctx)
+        assert local_cp_only.tables and local_cp_only.tables[0]["title"] == "Route to handback", q_cp_only
+    # Local follow-up naming both a positive dependency cue and the critical path keeps prior activity and returns links
     local_dep_after_path = Result()
     _tool(_ev(app_bundle, "Which tasks depend on it?"), local_dep_after_path, "path", None, 25, prior_path_ctx)
     assert local_dep_after_path.tables and "ACT-5A-090" in str(local_dep_after_path.tables)
