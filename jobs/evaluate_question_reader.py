@@ -476,10 +476,10 @@ def _plan_matches_case(
                     if left is _NULL_VAL or right is _NULL_VAL:
                         left = _NULL_VAL
                     elif op == "*":
-                        if left is _NONLINEAR or right is _NONLINEAR:
-                            left = _NONLINEAR
-                        elif _is_zero(left) or _is_zero(right):
+                        if _is_zero(left) or _is_zero(right):
                             left = (Fraction(0), {})
+                        elif left is _NONLINEAR or right is _NONLINEAR:
+                            left = _NONLINEAR
                         elif not left[1]:
                             c = left[0]
                             left = (c * right[0], {k: c * v for k, v in right[1].items()})
@@ -545,7 +545,7 @@ def _plan_matches_case(
                 res = _parse_expr()
             except ValueError:
                 return None
-            if idx != len(tokens) or res is _NONLINEAR:
+            if idx != len(tokens):
                 return None
             if res is _NULL_VAL:
                 return _NULL_VAL
@@ -554,6 +554,8 @@ def _plan_matches_case(
             has_arith = bool(touched) and any(
                 (kind == "op" and val in {"-", "*", "/", "%"}) or kind == "num" for kind, val in tokens
             )
+            if res is _NONLINEAR:
+                return ("__num_expr__", touched) if has_arith else None
             return (res[0], tuple(sorted(res[1].items())), touched, has_arith)
 
         def _is_single_bracketed(s: str, open_ch: str, close_ch: str) -> bool:
@@ -658,6 +660,8 @@ def _plan_matches_case(
             lin = _eval_linear_arith(s)
             if lin is _NULL_VAL:
                 return ("null", None)
+            if isinstance(lin, tuple) and len(lin) == 2 and lin[0] == "__num_expr__":
+                return ("num_expr", lin[1])
             if lin is not None:
                 return ("lin", lin)
             return ("raw", re.sub(r"\s+", " ", s))
@@ -741,7 +745,9 @@ def _plan_matches_case(
             return None
 
         def _is_numeric_lin(op_val: tuple[str, Any], numeric_vars: set[str]) -> bool:
-            """Return True when a 'lin' operand's non-null runtime value must be numeric."""
+            """Return True when a 'lin' or 'num_expr' operand's non-null runtime value must be numeric."""
+            if op_val[0] == "num_expr":
+                return True
             if op_val[0] != "lin":
                 return False
             _, lvars, ltouched, l_arith = op_val[1]
@@ -749,8 +755,21 @@ def _plan_matches_case(
                 return True
             return bool(ltouched) and all(k in numeric_vars for k in ltouched)
 
+        def _lin_forced_null(op_val: tuple[str, Any], nonnumeric_vars: set[str]) -> bool:
+            """Return True when strict numeric arithmetic touches a variable already proven non-numeric."""
+            if not nonnumeric_vars:
+                return False
+            if op_val[0] == "num_expr":
+                return bool(op_val[1] & nonnumeric_vars)
+            if op_val[0] == "lin":
+                _, _, ltouched, l_arith = op_val[1]
+                return bool(l_arith and (ltouched & nonnumeric_vars))
+            return False
+
         def _lin_maybe_null(op_val: tuple[str, Any], nonnull_vars: set[str], numeric_vars: set[str]) -> bool:
-            """A cancelled or arithmetic linear term can still be null until every touched variable is proven numeric."""
+            """A cancelled, non-linear, or arithmetic term can still be null until every touched variable is proven numeric."""
+            if op_val[0] == "num_expr":
+                return True
             if op_val[0] != "lin" or not op_val[1][2]:
                 return False
             _, lvars, ltouched, l_arith = op_val[1]
@@ -763,18 +782,20 @@ def _plan_matches_case(
             b: tuple[str, Any],
             numeric_vars: set[str] | None = None,
             nonnull_vars: set[str] | None = None,
+            nonnumeric_vars: set[str] | None = None,
         ) -> frozenset[str]:
             """Return the set of possible Cypher 3-valued equality outcomes (a = b) over constants and structures."""
             num_v = numeric_vars or set()
             nn_v = nonnull_vars or set()
-            if a[0] == "null" or b[0] == "null":
+            nonnum_v = nonnumeric_vars or set()
+            if a[0] == "null" or b[0] == "null" or _lin_forced_null(a, nonnum_v) or _lin_forced_null(b, nonnum_v):
                 return frozenset({"N"})
             if a[0] == "list" and b[0] == "list":
                 if len(a[1]) != len(b[1]):
                     return frozenset({"F"})
                 acc = frozenset({"T"})
                 for x, y in zip(a[1], b[1]):
-                    acc = _3v_and(acc, _eq_3v(x, y, num_v, nn_v))
+                    acc = _3v_and(acc, _eq_3v(x, y, num_v, nn_v, nonnum_v))
                 return acc
             if a[0] == "map" and b[0] == "map":
                 da, db = dict(a[1]), dict(b[1])
@@ -782,7 +803,7 @@ def _plan_matches_case(
                     return frozenset({"F"})
                 acc = frozenset({"T"})
                 for k in da:
-                    acc = _3v_and(acc, _eq_3v(da[k], db[k], num_v, nn_v))
+                    acc = _3v_and(acc, _eq_3v(da[k], db[k], num_v, nn_v, nonnum_v))
                 return acc
             if a[0] == "lin" and b[0] == "lin":
                 lc, lvars, ltouched, _ = a[1]
@@ -810,20 +831,22 @@ def _plan_matches_case(
             op_c: str,
             numeric_vars: set[str] | None = None,
             nonnull_vars: set[str] | None = None,
+            nonnumeric_vars: set[str] | None = None,
         ) -> frozenset[str]:
             """Cypher 3-valued ordering (<, <=, >, >=) including lexicographic list ordering."""
             num_v = numeric_vars or set()
             nn_v = nonnull_vars or set()
-            if a[0] == "null" or b[0] == "null":
+            nonnum_v = nonnumeric_vars or set()
+            if a[0] == "null" or b[0] == "null" or _lin_forced_null(a, nonnum_v) or _lin_forced_null(b, nonnum_v):
                 return frozenset({"N"})
             if a[0] == "list" and b[0] == "list":
                 carry_n = False
                 for x, y in zip(a[1], b[1]):
-                    eq = _eq_3v(x, y, num_v, nn_v)
+                    eq = _eq_3v(x, y, num_v, nn_v, nonnum_v)
                     if eq == frozenset({"N"}):
                         return frozenset({"N"})
                     if "T" not in eq:
-                        res_el = _cmp_order_3v(x, y, op_c, num_v, nn_v)
+                        res_el = _cmp_order_3v(x, y, op_c, num_v, nn_v, nonnum_v)
                         return res_el | (frozenset({"N"}) if (carry_n or "N" in eq) else frozenset())
                     if "F" not in eq:
                         if "N" in eq:
@@ -973,6 +996,24 @@ def _plan_matches_case(
 
         _NEG_OP_MAP = {"=": "!=", "!=": "=", "<": ">=", ">=": "<", ">": "<=", "<=": ">"}
 
+        def _collect_arith_vars(op_val: tuple[str, Any]) -> set[str]:
+            """Collect variables appearing inside strict numeric arithmetic, recursing into list/map literals."""
+            if op_val[0] == "num_expr":
+                return set(op_val[1])
+            if op_val[0] == "lin" and op_val[1][3]:
+                return set(op_val[1][2])
+            if op_val[0] == "list":
+                out: set[str] = set()
+                for el in op_val[1]:
+                    out.update(_collect_arith_vars(el))
+                return out
+            if op_val[0] == "map":
+                out = set()
+                for _, v in op_val[1]:
+                    out.update(_collect_arith_vars(v))
+                return out
+            return set()
+
         def _vars_proven_by_conjunct(expr: str) -> tuple[set[str], set[str], set[str]]:
             """Return (nonnull_vars, numeric_vars, nonnumeric_vars) guaranteed by a single top-level conjunct holding true."""
             nn: set[str] = set()
@@ -983,6 +1024,17 @@ def _plan_matches_case(
             if m_not := re.fullmatch(r"not(?:\s+|(?=\())(.*)", s, re.I | re.S):
                 is_not = True
                 s = _unwrap_parens(m_not.group(1))
+            in_parts = _split_top_level(s, r"\bin\b")
+            if len(in_parts) == 2:
+                lhs = _norm_cmp_operand(in_parts[0])
+                rhs_s = _unwrap_parens(in_parts[1])
+                if not is_not and _is_single_bracketed(rhs_s, "[", "]") and rhs_s[1:-1].strip():
+                    a_vars = _collect_arith_vars(lhs)
+                    nn.update(a_vars)
+                    num.update(a_vars)
+                    if lhs[0] == "lin" and lhs[1][2]:
+                        nn.update(lhs[1][2])
+                return nn, num, nonnum
             cmp_sides = _split_top_level(s, r"<>|!=|<=|>=|=|<|>")
             if len(cmp_sides) == 2:
                 op_m = re.search(r"<>|!=|<=|>=|=|<|>", s[len(cmp_sides[0]):])
@@ -993,11 +1045,15 @@ def _plan_matches_case(
                 lhs = _norm_cmp_operand(cmp_sides[0])
                 rhs = _norm_cmp_operand(cmp_sides[1])
                 for side, other in ((lhs, rhs), (rhs, lhs)):
+                    if eff_op == "=" or side[0] in {"lin", "num_expr"}:
+                        a_vars = _collect_arith_vars(side)
+                        nn.update(a_vars)
+                        num.update(a_vars)
                     if side[0] == "lin" and side[1][2]:
                         sc, svars, touched, has_arith = side[1]
                         nn.update(touched)
-                        other_is_num = other[0] == "lin" and (
-                            (not other[1][1] and not other[1][2]) or other[1][3]
+                        other_is_num = (other[0] == "num_expr") or (
+                            other[0] == "lin" and ((not other[1][1] and not other[1][2]) or other[1][3])
                         )
                         if has_arith or (eff_op in {"=", "<", "<=", ">", ">="} and other_is_num):
                             num.update(touched)
@@ -1023,6 +1079,7 @@ def _plan_matches_case(
                 ],
                 set[str],
                 set[str],
+                set[str],
             ]
             | None = None,
         ) -> frozenset[str]:
@@ -1030,6 +1087,7 @@ def _plan_matches_case(
             intervals = env[0] if env is not None else None
             nonnull_vars = env[1] if env is not None else set()
             numeric_vars = env[2] if env is not None else set()
+            nonnumeric_vars = env[3] if env is not None else set()
             e = _unwrap_parens(expr)
             if re.fullmatch(r"true", e, re.I):
                 return frozenset({"T"})
@@ -1086,7 +1144,7 @@ def _plan_matches_case(
                 non_lin_parts: list[str] = []
                 merged_nn = set(nonnull_vars)
                 merged_num = set(numeric_vars)
-                merged_nonnum: set[str] = set()
+                merged_nonnum = set(nonnumeric_vars)
                 for p in flat_parts:
                     ps = _const_bool_set(p, env)
                     acc = _3v_and(acc, ps)
@@ -1124,8 +1182,8 @@ def _plan_matches_case(
                     if not _interval_nonempty(lo, hi, ne_vals):
                         acc = _3v_and(acc, frozenset({"F", "N"}))
                     merged_iv[base_v] = (lo, hi, ne_vals)
-                if "T" in acc and (merged_iv or merged_nn or merged_num):
-                    merged_env = (merged_iv, merged_nn, merged_num)
+                if "T" in acc and (merged_iv or merged_nn or merged_num or merged_nonnum):
+                    merged_env = (merged_iv, merged_nn, merged_num, merged_nonnum)
                     for rem_p in non_lin_parts:
                         rem_s = _const_bool_set(rem_p, merged_env)
                         if "T" not in rem_s:
@@ -1155,7 +1213,7 @@ def _plan_matches_case(
                     inner_s = rhs_s[1:-1].strip()
                     if not inner_s:
                         return frozenset({"F"})
-                    if lhs[0] == "null":
+                    if lhs[0] == "null" or _lin_forced_null(lhs, nonnumeric_vars):
                         return frozenset({"N"})
                     lhs_iv_info: tuple[
                         tuple[tuple[Fraction, bool] | None, tuple[Fraction, bool] | None, set[Fraction]],
@@ -1185,7 +1243,7 @@ def _plan_matches_case(
                         elif (lhs_iv_info is not None or lhs_is_numeric) and it[0] == "null":
                             el_eq = frozenset({"N"})
                         else:
-                            el_eq = _eq_3v(lhs, it, numeric_vars, nonnull_vars)
+                            el_eq = _eq_3v(lhs, it, numeric_vars, nonnull_vars, nonnumeric_vars)
                         acc = _3v_or(acc, el_eq)
                     return acc
                 return _ALL_3V
@@ -1199,12 +1257,12 @@ def _plan_matches_case(
                 if lhs[0] == "null" or rhs[0] == "null":
                     return frozenset({"N"})
                 base_res = (
-                    _eq_3v(lhs, rhs, numeric_vars, nonnull_vars)
+                    _eq_3v(lhs, rhs, numeric_vars, nonnull_vars, nonnumeric_vars)
                     if op_c == "="
                     else (
-                        _3v_not(_eq_3v(lhs, rhs, numeric_vars, nonnull_vars))
+                        _3v_not(_eq_3v(lhs, rhs, numeric_vars, nonnull_vars, nonnumeric_vars))
                         if op_c in {"<>", "!="}
-                        else _cmp_order_3v(lhs, rhs, op_c, numeric_vars, nonnull_vars)
+                        else _cmp_order_3v(lhs, rhs, op_c, numeric_vars, nonnull_vars, nonnumeric_vars)
                     )
                 )
                 if len(base_res) > 1:
