@@ -353,10 +353,10 @@ def _plan_envelope(
 def _tool(e, out, key, tag, shift, last):
     previous_tool = last.plan.reads[0].source if last.plan and len(last.plan.reads) == 1 else None
     prev = last.assumptions if previous_tool == key else {}
-    if key in {"delay", "roster", "path"} and (subject := last.activity()):
-        q_low = e.q.question.lower()
-        if key != "path" or any(w in q_low for w in ("predecessor", "successor", "same one")):
-            prev = last.assumptions if key == "delay" and trials.delay_correction(e.q.question) else {"activity": subject}
+    if key == "path" and not any(w in e.q.question.lower() for w in ("predecessor", "successor", "same one")):
+        prev = {}
+    elif key in {"delay", "roster", "path"} and (subject := last.activity()):
+        prev = last.assumptions if key == "delay" and trials.delay_correction(e.q.question) else {"activity": subject}
     if key == "unsupported":
         refusal = unsupported_message(e.q.question)
         out.warn(refusal.message)

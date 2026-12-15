@@ -673,8 +673,17 @@ def test_path_roster_timing_prior_binding_requires_explicit_prior_reference(app_
     local_out = Result()
     _tool(_ev(app_bundle, q_cp_it), local_out, "path", None, 25, prior_act_ctx)
     assert local_out.tables and local_out.tables[0]["title"] == "Route to handback"
+    # Even when the previous turn was itself a path read, standalone critical-path wording returns Route to handback
+    prior_path_ctx = Context(
+        plan=Plan(reads=[Read(source="path")]),
+        focus="activity=ACT-5A-090",
+        assumptions={"activity": "ACT-5A-090"},
+    )
+    local_out_after_path = Result()
+    _tool(_ev(app_bundle, q_cp_it), local_out_after_path, "path", None, 25, prior_path_ctx)
+    assert local_out_after_path.tables and local_out_after_path.tables[0]["title"] == "Route to handback"
 
-    # Standalone roster with empty args must NOT inherit prior activity, while deictic roster with empty args MUST
+    # Standalone roster with empty args must NOT inherit prior activity, while use_prior=True MUST
     c_ros_plain = validate_tool_call(
         "roster",
         {},
@@ -686,22 +695,27 @@ def test_path_roster_timing_prior_binding_requires_explicit_prior_reference(app_
 
     c_ros_deictic = validate_tool_call(
         "roster",
-        {},
+        {"use_prior": True},
         question="Show its crew",
         evidence=_ev(app_bundle, "Show its crew"),
         last=prior_act_ctx,
     )
     assert c_ros_deictic.args.activity == "ACT-5A-090"
 
-    # Explicit predecessors/successors follow-up binds prior activity server-side
-    c_follow = validate_tool_call(
-        "path",
-        {"direction": "predecessors"},
-        question="Show its predecessors",
-        evidence=_ev(app_bundle, "Show its predecessors"),
-        last=prior_act_ctx,
-    )
-    assert c_follow.args.activity == "ACT-5A-090"
+    # Explicit use_prior=True binds prior activity regardless of English phrasing ("come before it", "successors on the critical path")
+    for q_dep, direction in (
+        ("Show its predecessors", "predecessors"),
+        ("Which activities come before it?", "predecessors"),
+        ("Show its successors on the critical path", "successors"),
+    ):
+        c_follow = validate_tool_call(
+            "path",
+            {"direction": direction, "use_prior": True},
+            question=q_dep,
+            evidence=_ev(app_bundle, q_dep),
+            last=prior_act_ctx,
+        )
+        assert c_follow.args.activity == "ACT-5A-090"
 
 
 

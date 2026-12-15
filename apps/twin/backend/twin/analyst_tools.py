@@ -294,8 +294,7 @@ def validate_tool_call(
             cleaned_raw["tag"] = t_up
             if t_up.startswith("PO-") and not t_up.startswith("PO-REF-A-") and t_up in q_tokens:
                 raise EvidenceUnavailable(f"Unknown purchase order ID: {t_up!r}")
-    q_words = {tok.strip(".,?!:;()[]\"'") for tok in question.lower().split()}
-    refers_to_prior = bool(q_words & {"it", "its", "that", "this", "those", "these", "same", "them", "there"})
+    use_prior = bool(cleaned_raw.pop("use_prior", False))
     if last:
         prior_po = last.assumptions.get("order_id") if isinstance(last.assumptions, dict) else None
         prior_tag = (
@@ -310,17 +309,11 @@ def validate_tool_call(
                 cleaned_raw["tag"] = prior_tag
         elif tool_name == "asset" and not cleaned_raw.get("tag") and prior_tag:
             cleaned_raw["tag"] = prior_tag
-        elif (
-            tool_name == "path"
-            and refers_to_prior
-            and cleaned_raw.get("direction") in {"predecessors", "successors"}
-            and ("predecessor" in question.lower() or "successor" in question.lower())
-            and "critical path" not in question.lower()
-            and not cleaned_raw.get("activity")
-            and not cleaned_raw.get("tag")
-        ):
+        elif tool_name == "path" and use_prior and not cleaned_raw.get("activity") and not cleaned_raw.get("tag"):
             if prior_act := last.activity():
                 cleaned_raw["activity"] = prior_act
+            elif prior_tag and cleaned_raw.get("direction") not in {"predecessors", "successors"}:
+                cleaned_raw["tag"] = prior_tag
     args = model_cls.model_validate(cleaned_raw)
 
     # Choose guard source after parsing args so event-capacity staffing uses "work" instead of "coverage".
@@ -439,8 +432,8 @@ def validate_tool_call(
             args = args.model_copy(update={"shift": panel_shift})
         elif isinstance(args, TimingArgs) and args.shift_start is None and uses_selected_shift and panel_shift is not None:
             args = args.model_copy(update={"shift_start": panel_shift, "shift_end": panel_shift})
-        # Server-side prior-turn activity/tag binding for deictic roster/timing follow-ups only
-        # when all target selectors (including rotation, whose default is "") are omitted.
+        # Server-side prior-turn activity/tag binding for roster/timing follow-ups ONLY when
+        # the model sets use_prior=true and omits all target selectors (zero English keyword sniffing).
         no_target = (
             isinstance(args, (RosterArgs, TimingArgs))
             and args.activity is None
@@ -452,7 +445,7 @@ def validate_tool_call(
             and getattr(args, "area", None) is None
             and not getattr(args, "rotation", None)
         )
-        if no_target and last and refers_to_prior:
+        if no_target and last and use_prior:
             if prior_act := last.activity():
                 args = args.model_copy(update={"activity": prior_act})
             elif last.focus.startswith("tag="):
@@ -1047,8 +1040,8 @@ def tool_schema_prompt() -> str:
         "- reprice: {budget_usd?: int} OR {remove_ids: ['<request_id>']}. Never both together; ALWAYS call 'reprice' for budget-cap repricing or removing specific WR IDs (even if the budget cap is below the mandatory floor or a named WR is mandatory — NEVER return unsupported; the tool computes the mandatory floor and protects mandatory work).",
         "- omissions: {option?: 'original'|'hold'|'refill'|'protect'|'mandatory'} OR {budget_usd?: int} OR {remove_ids?: ['<request_id>']}. Use 'omissions' ONLY when specifically asking which jobs get omitted/cut/dropped or which repairs lose coverage under a named option or budget cap (use 'reprice' for cost/headroom/scope-count trials or removing specific WR IDs).",
         "- compare: {option?: 'original'|'hold'|'refill'|'protect'|'mandatory'}. Compare all board scope options or summarize one option.",
-        "- path: {activity?: '<activity_id>', tag?: '<equipment_tag>', direction?: 'all'|'predecessors'|'successors'}. Critical path and direct links.",
-        "- roster: {shift?: 1..56, trade?: boilermaker|inspector|millwright|operator|pipefitter|scaffolder|welder, rotation?: 'day'|'night', activity?, tag?}. Shift crew roster.",
-        "- timing: {activity?, tag?, trade?: boilermaker|inspector|millwright|operator|pipefitter|scaffolder|welder, area?, shift_start?: 1..56, shift_end?: 1..56}. Activity timing, exact working shifts, and float.",
+        "- path: {activity?: '<activity_id>', tag?: '<equipment_tag>', direction?: 'all'|'predecessors'|'successors', use_prior?: bool}. Critical path and direct links (set use_prior: true ONLY when referring back to the prior turn's activity/tag, never for standalone critical-path queries).",
+        "- roster: {shift?: 1..56, trade?: boilermaker|inspector|millwright|operator|pipefitter|scaffolder|welder, rotation?: 'day'|'night', activity?, tag?, use_prior?: bool}. Shift crew roster (set use_prior: true ONLY when referring back to the prior turn's activity/tag).",
+        "- timing: {activity?, tag?, trade?: boilermaker|inspector|millwright|operator|pipefitter|scaffolder|welder, area?, shift_start?: 1..56, shift_end?: 1..56, use_prior?: bool}. Activity timing, exact working shifts, and float (set use_prior: true ONLY when referring back to the prior turn's activity/tag).",
         "- asset: {tag} | huddle: {shift?} (omit shift when selected_shift is true) | lessons: {tag?, actual_id?} | decisions: {} | resources: {} | safety_review: {} | freeze: {} | discovery: {} (ONLY for the turnaround-wide illustrative discovery allowance brief; for equipment discovery probabilities, status, or excursion_hours ALWAYS use route='table' on 'risk').",
     ])
