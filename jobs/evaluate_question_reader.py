@@ -401,162 +401,6 @@ def _plan_matches_case(
                 out.append(tail)
             return out
 
-        _ARITH_TOK_RE = re.compile(
-            r"\s*(?:(?P<num>\d+(?:\.\d+)?)|(?P<ident>[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?)|(?P<op>[+\-*/%()]))",
-            re.I,
-        )
-        _ARITH_RESERVED = frozenset({"and", "or", "xor", "not", "in", "is", "true", "false"})
-        _NULL_VAL = object()
-
-        def _eval_linear_arith(side: str) -> Any:
-            """Parse and fold arithmetic (+,-,*,/,%) over numbers, null, and identifiers using exact Fraction."""
-            s = side.strip()
-            if not s:
-                return None
-            tokens: list[tuple[str, str]] = []
-            pos = 0
-            while pos < len(s):
-                m = _ARITH_TOK_RE.match(s, pos)
-                if not m:
-                    return None
-                pos = m.end()
-                if m.group("num") is not None:
-                    tokens.append(("num", m.group("num")))
-                elif m.group("ident") is not None:
-                    ident = m.group("ident")
-                    ident_low = ident.lower()
-                    if ident_low == "null":
-                        tokens.append(("null", "null"))
-                    elif ident_low in _ARITH_RESERVED:
-                        return None
-                    else:
-                        tokens.append(("ident", ident))
-                else:
-                    tokens.append(("op", m.group("op")))
-            if not tokens:
-                return None
-
-            idx = 0
-
-            def _is_zero(val: Any) -> bool:
-                return val is not _NULL_VAL and val[0] == 0 and not val[1]
-
-            def _canon_basis(val: tuple[Fraction, dict[str, Fraction]]) -> str:
-                items = ",".join(f"{k}:{v}" for k, v in sorted(val[1].items()))
-                return f"{val[0]}|{items}"
-
-            def _parse_expr() -> Any:
-                nonlocal idx
-                left = _parse_term()
-                while idx < len(tokens) and tokens[idx] in {("op", "+"), ("op", "-")}:
-                    op = tokens[idx][1]
-                    idx += 1
-                    right = _parse_term()
-                    if left is _NULL_VAL or right is _NULL_VAL:
-                        left = _NULL_VAL
-                    else:
-                        sign = 1 if op == "+" else -1
-                        const = left[0] + sign * right[0]
-                        coeffs = dict(left[1])
-                        for k, v in right[1].items():
-                            nv = coeffs.get(k, Fraction(0)) + sign * v
-                            if nv == 0:
-                                coeffs.pop(k, None)
-                            else:
-                                coeffs[k] = nv
-                        left = (const, coeffs)
-                return left
-
-            def _parse_term() -> Any:
-                nonlocal idx
-                left = _parse_unary()
-                while idx < len(tokens) and tokens[idx] in {("op", "*"), ("op", "/"), ("op", "%")}:
-                    op = tokens[idx][1]
-                    idx += 1
-                    right = _parse_unary()
-                    if left is _NULL_VAL or right is _NULL_VAL:
-                        left = _NULL_VAL
-                    elif op == "*":
-                        if _is_zero(left) or _is_zero(right):
-                            left = (Fraction(0), {})
-                        elif not left[1]:
-                            c = left[0]
-                            left = (c * right[0], {k: c * v for k, v in right[1].items()})
-                        elif not right[1]:
-                            c = right[0]
-                            left = (c * left[0], {k: c * v for k, v in left[1].items()})
-                        else:
-                            # Canonical commutative product basis key so (a*b)-(b*a) cancels and a*b<>a*b folds.
-                            ka, kb = sorted((_canon_basis(left), _canon_basis(right)))
-                            left = (Fraction(0), {f"(*,{ka},{kb})": Fraction(1)})
-                    elif op == "/":
-                        if _is_zero(right):
-                            left = _NULL_VAL
-                        elif right[1]:
-                            left = (Fraction(0), {f"(/,{_canon_basis(left)},{_canon_basis(right)})": Fraction(1)})
-                        else:
-                            c = right[0]
-                            left = (left[0] / c, {k: v / c for k, v in left[1].items()})
-                    else:
-                        if _is_zero(right):
-                            left = _NULL_VAL
-                        elif left[1] or right[1]:
-                            left = (Fraction(0), {f"(%,{_canon_basis(left)},{_canon_basis(right)})": Fraction(1)})
-                        else:
-                            # Cypher remainder truncates toward zero (sign follows dividend, not divisor).
-                            a_v, b_v = left[0], right[0]
-                            left = (a_v - b_v * int(a_v / b_v), {})
-                return left
-
-            def _parse_unary() -> Any:
-                nonlocal idx
-                if idx < len(tokens) and tokens[idx] in {("op", "+"), ("op", "-")}:
-                    op = tokens[idx][1]
-                    idx += 1
-                    val = _parse_unary()
-                    if val is _NULL_VAL or op == "+":
-                        return val
-                    return (-val[0], {k: -v for k, v in val[1].items()})
-                return _parse_primary()
-
-            def _parse_primary() -> Any:
-                nonlocal idx
-                if idx >= len(tokens):
-                    raise ValueError("eof")
-                kind, val = tokens[idx]
-                if kind == "num":
-                    idx += 1
-                    return (Fraction(val), {})
-                if kind == "null":
-                    idx += 1
-                    return _NULL_VAL
-                if kind == "ident":
-                    idx += 1
-                    return (Fraction(0), {val: Fraction(1)})
-                if kind == "op" and val == "(":
-                    idx += 1
-                    inner = _parse_expr()
-                    if idx >= len(tokens) or tokens[idx] != ("op", ")"):
-                        raise ValueError("unclosed")
-                    idx += 1
-                    return inner
-                raise ValueError("unexpected")
-
-            try:
-                res = _parse_expr()
-            except ValueError:
-                return None
-            if idx != len(tokens):
-                return None
-            if res is _NULL_VAL:
-                return _NULL_VAL
-            touched = frozenset(val for kind, val in tokens if kind == "ident")
-            # -, *, /, %, or any numeric literal combined with an identifier requires numeric operands (bare a + b can concat strings).
-            has_arith = bool(touched) and any(
-                (kind == "op" and val in {"-", "*", "/", "%"}) or kind == "num" for kind, val in tokens
-            )
-            return (res[0], tuple(sorted(res[1].items())), touched, has_arith)
-
         def _is_single_bracketed(s: str, open_ch: str, close_ch: str) -> bool:
             if len(s) < 2 or s[0] != open_ch or s[-1] != close_ch:
                 return False
@@ -584,689 +428,6 @@ def _plan_matches_case(
                         return False
                 i += 1
             return depth == 0 and quote is None
-
-        def _is_const_val(op_val: tuple[str, Any]) -> bool:
-            if op_val[0] in {"bool", "str"}:
-                return True
-            if op_val[0] == "lin":
-                return not op_val[1][1] and not op_val[1][2]
-            if op_val[0] == "list":
-                return all(it[0] == "null" or _is_const_val(it) for it in op_val[1])
-            if op_val[0] == "map":
-                return all(v[0] == "null" or _is_const_val(v) for _, v in op_val[1])
-            return False
-
-        def _norm_cmp_operand(side: str) -> tuple[str, Any]:
-            s = _unwrap_parens(side)
-            sl = s.lower()
-            if sl == "null":
-                return ("null", None)
-            if sl in {"true", "false"}:
-                return ("bool", sl == "true")
-            if len(s) >= 2 and s[0] == s[-1] and s[0] in {"'", '"'}:
-                q = s[0]
-                inner = s[1:-1]
-                # Ensure this is one single quoted literal and unescape \', \", \\
-                unesc: list[str] = []
-                esc = False
-                single_lit = True
-                for ch in inner:
-                    if esc:
-                        if ch in {"'", '"', "\\"}:
-                            unesc.append(ch)
-                        else:
-                            unesc.append("\\" + ch)
-                        esc = False
-                    elif ch == "\\":
-                        esc = True
-                    elif ch == q:
-                        single_lit = False
-                        break
-                    else:
-                        unesc.append(ch)
-                if esc:
-                    unesc.append("\\")
-                if single_lit:
-                    return ("str", "".join(unesc))
-            if _is_single_bracketed(s, "[", "]"):
-                inner_l = s[1:-1].strip()
-                if not inner_l:
-                    return ("list", ())
-                return ("list", tuple(_norm_cmp_operand(it) for it in _split_top_level(inner_l, r",")))
-            if _is_single_bracketed(s, "{", "}"):
-                inner_m = s[1:-1].strip()
-                if not inner_m:
-                    return ("map", ())
-                pairs: list[tuple[str, tuple[str, Any]]] = []
-                ok_map = True
-                for entry in _split_top_level(inner_m, r","):
-                    kv = _split_top_level(entry, r":")
-                    if len(kv) != 2:
-                        ok_map = False
-                        break
-                    k_raw = kv[0].strip()
-                    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k_raw):
-                        k_name = k_raw
-                    else:
-                        k_op = _norm_cmp_operand(k_raw)
-                        if k_op[0] != "str":
-                            ok_map = False
-                            break
-                        k_name = k_op[1]
-                    pairs.append((k_name, _norm_cmp_operand(kv[1])))
-                if ok_map:
-                    return ("map", tuple(sorted(pairs, key=lambda kv_p: kv_p[0])))
-            lin = _eval_linear_arith(s)
-            if lin is _NULL_VAL:
-                return ("null", None)
-            if lin is not None:
-                return ("lin", lin)
-            return ("raw", re.sub(r"\s+", " ", s))
-
-        def _canon_bool_key(expr: str) -> tuple[bool, Any]:
-            """Return (is_negated, canonical_positive_atom_key) so complementary/equivalent linear arms share one atom."""
-            e = _unwrap_parens(expr)
-            if m_not := re.fullmatch(r"not(?:\s+|(?=\())(.*)", e, re.I | re.S):
-                neg, atom = _canon_bool_key(m_not.group(1))
-                return (not neg, atom)
-            if m_null := re.fullmatch(r"(.+?)\s+is\s+(not\s+)?null", e, re.I | re.S):
-                return (bool(m_null.group(2)), ("is_null", _norm_cmp_operand(m_null.group(1))))
-            cmp_sides = _split_top_level(e, r"<>|!=|<=|>=|=|<|>")
-            if len(cmp_sides) == 2:
-                op_m = re.search(r"<>|!=|<=|>=|=|<|>", e[len(cmp_sides[0]):])
-                op_c = op_m.group(0) if op_m else ""
-                op_norm = "!=" if op_c in {"<>", "!="} else op_c
-                lhs = _norm_cmp_operand(cmp_sides[0])
-                rhs = _norm_cmp_operand(cmp_sides[1])
-                if lhs[0] == "lin" and rhs[0] == "lin":
-                    lc, lvars = lhs[1][0], lhs[1][1]
-                    rc, rvars = rhs[1][0], rhs[1][1]
-                    d_const = lc - rc
-                    d_coeffs = dict(lvars)
-                    for k, v in rvars:
-                        nv = d_coeffs.get(k, Fraction(0)) - v
-                        if nv == 0:
-                            d_coeffs.pop(k, None)
-                        else:
-                            d_coeffs[k] = nv
-                    if d_coeffs:
-                        items = sorted(d_coeffs.items())
-                        lead = items[0][1]
-                        if op_norm in {"=", "!="}:
-                            norm_c = d_const / lead
-                            norm_v = tuple((k, v / lead) for k, v in items)
-                            return (op_norm == "!=", ("cmp_lin", "=", norm_c, norm_v))
-                        # Normalize linear ordering to `norm_v · x + norm_c < 0` with |lead| = 1.
-                        if op_norm in {"<", ">="}:
-                            scale = abs(lead)
-                            norm_c = d_const / scale
-                            norm_v = tuple((k, v / scale) for k, v in items)
-                            return (op_norm == ">=", ("cmp_lin", "<", norm_c, norm_v))
-                        if op_norm in {">", "<="}:
-                            scale = abs(lead)
-                            norm_c = -d_const / scale
-                            norm_v = tuple((k, -v / scale) for k, v in items)
-                            return (op_norm == "<=", ("cmp_lin", "<", norm_c, norm_v))
-                if op_norm in {"=", "!="}:
-                    pair = tuple(sorted((lhs, rhs), key=repr))
-                    return (op_norm == "!=", ("cmp", "=", pair[0], pair[1]))
-                if op_norm == "<":
-                    return (False, ("cmp", "<", lhs, rhs))
-                if op_norm == ">=":
-                    return (True, ("cmp", "<", lhs, rhs))
-                if op_norm == ">":
-                    return (False, ("cmp", "<", rhs, lhs))
-                if op_norm == "<=":
-                    return (True, ("cmp", "<", rhs, lhs))
-            return (False, ("expr", re.sub(r"\s+", " ", e)))
-
-        _ALL_3V = frozenset({"T", "F", "N"})
-
-        def _3v_not(vals: frozenset[str]) -> frozenset[str]:
-            return frozenset({"T": "F", "F": "T", "N": "N"}[v] for v in vals)
-
-        def _3v_or(a: frozenset[str], b: frozenset[str]) -> frozenset[str]:
-            return frozenset("T" if ("T" in (x, y)) else ("N" if "N" in (x, y) else "F") for x in a for y in b)
-
-        def _3v_and(a: frozenset[str], b: frozenset[str]) -> frozenset[str]:
-            return frozenset("F" if ("F" in (x, y)) else ("N" if "N" in (x, y) else "T") for x in a for y in b)
-
-        def _3v_xor(a: frozenset[str], b: frozenset[str]) -> frozenset[str]:
-            return frozenset("N" if ("N" in (x, y)) else ("F" if x == y else "T") for x in a for y in b)
-
-        def _known_type(op_val: tuple[str, Any]) -> str | None:
-            if op_val[0] in {"bool", "str", "list", "map"}:
-                return op_val[0]
-            if op_val[0] == "lin" and not op_val[1][1] and not op_val[1][2]:
-                return "lin"
-            return None
-
-        def _is_numeric_lin(op_val: tuple[str, Any], numeric_vars: set[str]) -> bool:
-            """Return True when a 'lin' operand's non-null runtime value must be numeric."""
-            if op_val[0] != "lin":
-                return False
-            _, lvars, ltouched, l_arith = op_val[1]
-            if not lvars or l_arith:
-                return True
-            return bool(ltouched) and all(k in numeric_vars for k in ltouched)
-
-        def _lin_forced_null(op_val: tuple[str, Any], nonnumeric_vars: set[str]) -> bool:
-            """Return True when strict numeric arithmetic touches a variable already proven non-numeric."""
-            if not nonnumeric_vars or op_val[0] != "lin":
-                return False
-            _, _, ltouched, l_arith = op_val[1]
-            return bool(l_arith and (ltouched & nonnumeric_vars))
-
-        def _lin_maybe_null(op_val: tuple[str, Any], nonnull_vars: set[str], numeric_vars: set[str]) -> bool:
-            """A cancelled, non-linear, or arithmetic term can still be null until every touched variable is proven numeric."""
-            if op_val[0] != "lin" or not op_val[1][2]:
-                return False
-            _, lvars, ltouched, l_arith = op_val[1]
-            if any(k.startswith(("(/,", "(%,")) for k, _ in lvars):
-                return True
-            if l_arith or not lvars:
-                return not all(k in numeric_vars for k in ltouched)
-            return not all(k in nonnull_vars for k in ltouched)
-
-        def _eq_3v(
-            a: tuple[str, Any],
-            b: tuple[str, Any],
-            numeric_vars: set[str] | None = None,
-            nonnull_vars: set[str] | None = None,
-            nonnumeric_vars: set[str] | None = None,
-        ) -> frozenset[str]:
-            """Return the set of possible Cypher 3-valued equality outcomes (a = b) over constants and structures."""
-            num_v = numeric_vars or set()
-            nn_v = nonnull_vars or set()
-            nonnum_v = nonnumeric_vars or set()
-            if a[0] == "null" or b[0] == "null" or _lin_forced_null(a, nonnum_v) or _lin_forced_null(b, nonnum_v):
-                return frozenset({"N"})
-            if a[0] == "list" and b[0] == "list":
-                if len(a[1]) != len(b[1]):
-                    return frozenset({"F"})
-                acc = frozenset({"T"})
-                for x, y in zip(a[1], b[1]):
-                    acc = _3v_and(acc, _eq_3v(x, y, num_v, nn_v, nonnum_v))
-                return acc
-            if a[0] == "map" and b[0] == "map":
-                da, db = dict(a[1]), dict(b[1])
-                if set(da.keys()) != set(db.keys()):
-                    return frozenset({"F"})
-                acc = frozenset({"T"})
-                for k in da:
-                    acc = _3v_and(acc, _eq_3v(da[k], db[k], num_v, nn_v, nonnum_v))
-                return acc
-            if a[0] == "lin" and b[0] == "lin":
-                lc, lvars, ltouched, _ = a[1]
-                rc, rvars, rtouched, _ = b[1]
-                if lvars == rvars:
-                    res = "T" if lc == rc else "F"
-                    maybe_n = _lin_maybe_null(a, nn_v, num_v) or _lin_maybe_null(b, nn_v, num_v)
-                    return frozenset({res, "N"}) if maybe_n else frozenset({res})
-                return _ALL_3V
-            ta, tb = _known_type(a), _known_type(b)
-            if ta is not None and tb is not None:
-                if ta != tb:
-                    return frozenset({"F"})
-                return frozenset({"T" if a == b else "F"})
-            if (_is_numeric_lin(a, num_v) and tb not in {None, "lin"}) or (
-                _is_numeric_lin(b, num_v) and ta not in {None, "lin"}
-            ):
-                maybe_n = _lin_maybe_null(a, nn_v, num_v) or _lin_maybe_null(b, nn_v, num_v)
-                return frozenset({"F", "N"}) if maybe_n else frozenset({"F"})
-            return _ALL_3V
-
-        def _cmp_order_3v(
-            a: tuple[str, Any],
-            b: tuple[str, Any],
-            op_c: str,
-            numeric_vars: set[str] | None = None,
-            nonnull_vars: set[str] | None = None,
-            nonnumeric_vars: set[str] | None = None,
-        ) -> frozenset[str]:
-            """Cypher 3-valued ordering (<, <=, >, >=) including lexicographic list ordering."""
-            num_v = numeric_vars or set()
-            nn_v = nonnull_vars or set()
-            nonnum_v = nonnumeric_vars or set()
-            if a[0] == "null" or b[0] == "null" or _lin_forced_null(a, nonnum_v) or _lin_forced_null(b, nonnum_v):
-                return frozenset({"N"})
-            if a[0] == "list" and b[0] == "list":
-                carry_n = False
-                for x, y in zip(a[1], b[1]):
-                    eq = _eq_3v(x, y, num_v, nn_v, nonnum_v)
-                    if eq == frozenset({"N"}):
-                        return frozenset({"N"})
-                    if "T" not in eq:
-                        res_el = _cmp_order_3v(x, y, op_c, num_v, nn_v, nonnum_v)
-                        return res_el | (frozenset({"N"}) if (carry_n or "N" in eq) else frozenset())
-                    if "F" not in eq:
-                        if "N" in eq:
-                            carry_n = True
-                        continue
-                    return _ALL_3V
-                la, lb = len(a[1]), len(b[1])
-                res = {"<": la < lb, ">": la > lb, "<=": la <= lb, ">=": la >= lb}[op_c]
-                return frozenset({"T" if res else "F"} | ({"N"} if carry_n else set()))
-            if a[0] == "lin" and b[0] == "lin":
-                lc, lvars, ltouched, _ = a[1]
-                rc, rvars, rtouched, _ = b[1]
-                if lvars == rvars:
-                    d = lc - rc
-                    res = {"<": d < 0, ">": d > 0, "<=": d <= 0, ">=": d >= 0}[op_c]
-                    maybe_n = _lin_maybe_null(a, nn_v, num_v) or _lin_maybe_null(b, nn_v, num_v)
-                    return frozenset({"T" if res else "F", "N"}) if maybe_n else frozenset({"T" if res else "F"})
-                return _ALL_3V
-            if a[0] == "bool" and b[0] == "bool":
-                res = {"<": a[1] < b[1], ">": a[1] > b[1], "<=": a[1] <= b[1], ">=": a[1] >= b[1]}[op_c]
-                return frozenset({"T" if res else "F"})
-            if a[0] == "str" and b[0] == "str":
-                res = {"<": a[1] < b[1], ">": a[1] > b[1], "<=": a[1] <= b[1], ">=": a[1] >= b[1]}[op_c]
-                return frozenset({"T" if res else "F"})
-            ta, tb = _known_type(a), _known_type(b)
-            if ta is not None and tb is not None and (ta != tb or ta == "map"):
-                return frozenset({"N"})
-            if (_is_numeric_lin(a, num_v) and tb not in {None, "lin"}) or (
-                _is_numeric_lin(b, num_v) and ta not in {None, "lin"}
-            ):
-                return frozenset({"N"})
-            return _ALL_3V
-
-        def _lin_bound_from_expr(expr: str) -> tuple[tuple[tuple[str, Fraction], ...], str, Fraction] | None:
-            """Extract canonical `(base_v, op, rhs_val)` with positive leading coeff from a single linear comparison."""
-            neg, atom = _canon_bool_key(expr)
-            if not (isinstance(atom, tuple) and len(atom) == 4 and atom[0] == "cmp_lin"):
-                return None
-            kind_l, norm_c, norm_v = atom[1], atom[2], atom[3]
-            if norm_v[0][1] > 0:
-                base_v = norm_v
-                rhs_val = -norm_c
-                flipped = False
-            else:
-                base_v = tuple((k, -v) for k, v in norm_v)
-                rhs_val = norm_c
-                flipped = True
-            if kind_l == "=":
-                return (base_v, "!=" if neg else "=", rhs_val)
-            if kind_l == "<":
-                op_b = ("<=" if flipped else ">=") if neg else (">" if flipped else "<")
-                return (base_v, op_b, rhs_val)
-            return None
-
-        def _simplify_bool_expr(expr: str) -> str:
-            """Peel constant OR/XOR/AND identities and double NOT (all exact in Cypher 3-valued logic)."""
-            e = _unwrap_parens(expr)
-            or_p = _split_top_level(e, r"\bor\b")
-            if len(or_p) > 1:
-                live = [sub for sub in or_p if _const_bool_set(sub) != frozenset({"F"})]
-                if not live:
-                    return "false"
-                if len(live) == 1:
-                    return _simplify_bool_expr(live[0])
-                return e
-            xor_p = _split_top_level(e, r"\bxor\b")
-            if len(xor_p) > 1:
-                live_x: list[str] = []
-                flips = 0
-                for sub in xor_p:
-                    sv = _const_bool_set(sub)
-                    if sv == frozenset({"F"}):
-                        continue
-                    if sv == frozenset({"T"}):
-                        flips += 1
-                    else:
-                        live_x.append(sub)
-                if not live_x:
-                    return "true" if flips % 2 == 1 else "false"
-                if len(live_x) == 1:
-                    inner = _simplify_bool_expr(live_x[0])
-                    return _simplify_bool_expr(f"NOT ({inner})") if flips % 2 == 1 else inner
-                return e
-            and_p = _split_top_level(e, r"\band\b")
-            if len(and_p) > 1:
-                live_a = [sub for sub in and_p if _const_bool_set(sub) != frozenset({"T"})]
-                if not live_a:
-                    return "true"
-                if len(live_a) == 1:
-                    return _simplify_bool_expr(live_a[0])
-                return e
-            if m_not := re.fullmatch(r"not(?:\s+|(?=\())(.*)", e, re.I | re.S):
-                inner = _simplify_bool_expr(m_not.group(1))
-                if m_inner_not := re.fullmatch(r"not(?:\s+|(?=\())(.*)", inner, re.I | re.S):
-                    return _simplify_bool_expr(m_inner_not.group(1))
-                return f"NOT ({inner})"
-            return e
-
-        def _flatten_and_conjuncts(expr: str) -> list[str]:
-            """Flatten nested ANDs following Cypher precedence (OR < XOR < AND) after peeling identity constants."""
-            e = _simplify_bool_expr(expr)
-            if len(_split_top_level(e, r"\bor\b")) > 1 or len(_split_top_level(e, r"\bxor\b")) > 1:
-                return [e]
-            and_p = _split_top_level(e, r"\band\b")
-            if len(and_p) > 1:
-                out: list[str] = []
-                for sub in and_p:
-                    if _const_bool_set(sub) == frozenset({"T"}):
-                        continue
-                    out.extend(_flatten_and_conjuncts(sub))
-                return out or ["true"]
-            return [e]
-
-        def _apply_lin_bounds(
-            lo: tuple[Fraction, bool] | None,
-            hi: tuple[Fraction, bool] | None,
-            ne_vals: set[Fraction],
-            bounds: list[tuple[str, Fraction]],
-        ) -> tuple[tuple[Fraction, bool] | None, tuple[Fraction, bool] | None, set[Fraction]]:
-            ne_out = set(ne_vals)
-            for b_op, b_val in bounds:
-                if b_op == "!=":
-                    ne_out.add(b_val)
-                    continue
-                if b_op in {">", ">=", "="}:
-                    st = b_op == ">"
-                    if lo is None or b_val > lo[0] or (b_val == lo[0] and st):
-                        lo = (b_val, st)
-                if b_op in {"<", "<=", "="}:
-                    st = b_op == "<"
-                    if hi is None or b_val < hi[0] or (b_val == hi[0] and st):
-                        hi = (b_val, st)
-            return lo, hi, ne_out
-
-        def _interval_nonempty(
-            lo: tuple[Fraction, bool] | None,
-            hi: tuple[Fraction, bool] | None,
-            ne_vals: set[Fraction],
-        ) -> bool:
-            if lo is None or hi is None:
-                return True
-            if lo[0] > hi[0]:
-                return False
-            if lo[0] == hi[0] and (lo[1] or hi[1] or lo[0] in ne_vals):
-                return False
-            return True
-
-        _NEG_OP_MAP = {"=": "!=", "!=": "=", "<": ">=", ">=": "<", ">": "<=", "<=": ">"}
-
-        def _collect_arith_vars(op_val: tuple[str, Any]) -> set[str]:
-            """Collect variables appearing inside strict numeric arithmetic, recursing into list/map literals."""
-            if op_val[0] == "lin" and op_val[1][3]:
-                return set(op_val[1][2])
-            if op_val[0] == "list":
-                out: set[str] = set()
-                for el in op_val[1]:
-                    out.update(_collect_arith_vars(el))
-                return out
-            if op_val[0] == "map":
-                out = set()
-                for _, v in op_val[1]:
-                    out.update(_collect_arith_vars(v))
-                return out
-            return set()
-
-        def _vars_proven_by_conjunct(expr: str) -> tuple[set[str], set[str], set[str]]:
-            """Return (nonnull_vars, numeric_vars, nonnumeric_vars) guaranteed by a single top-level conjunct holding true."""
-            nn: set[str] = set()
-            num: set[str] = set()
-            nonnum: set[str] = set()
-            s = _simplify_bool_expr(expr)
-            is_not = False
-            if m_not := re.fullmatch(r"not(?:\s+|(?=\())(.*)", s, re.I | re.S):
-                is_not = True
-                s = _unwrap_parens(m_not.group(1))
-            in_parts = _split_top_level(s, r"\bin\b")
-            if len(in_parts) == 2:
-                lhs = _norm_cmp_operand(in_parts[0])
-                rhs_s = _unwrap_parens(in_parts[1])
-                if not is_not and _is_single_bracketed(rhs_s, "[", "]") and rhs_s[1:-1].strip():
-                    a_vars = _collect_arith_vars(lhs)
-                    nn.update(a_vars)
-                    num.update(a_vars)
-                    if lhs[0] == "lin" and lhs[1][2]:
-                        nn.update(lhs[1][2])
-                return nn, num, nonnum
-            cmp_sides = _split_top_level(s, r"<>|!=|<=|>=|=|<|>")
-            if len(cmp_sides) == 2:
-                op_m = re.search(r"<>|!=|<=|>=|=|<|>", s[len(cmp_sides[0]):])
-                op_c = op_m.group(0) if op_m else ""
-                eff_op = "!=" if op_c in {"<>", "!="} else op_c
-                if is_not and eff_op in _NEG_OP_MAP:
-                    eff_op = _NEG_OP_MAP[eff_op]
-                lhs = _norm_cmp_operand(cmp_sides[0])
-                rhs = _norm_cmp_operand(cmp_sides[1])
-                for side, other in ((lhs, rhs), (rhs, lhs)):
-                    if eff_op == "=" or side[0] == "lin":
-                        a_vars = _collect_arith_vars(side)
-                        nn.update(a_vars)
-                        num.update(a_vars)
-                    if side[0] == "lin" and side[1][2]:
-                        sc, svars, touched, has_arith = side[1]
-                        nn.update(touched)
-                        other_is_num = other[0] == "lin" and (
-                            (not other[1][1] and not other[1][2]) or other[1][3]
-                        )
-                        if has_arith or (eff_op in {"=", "<", "<=", ">", ">="} and other_is_num):
-                            num.update(touched)
-                        elif (
-                            not has_arith
-                            and sc == 0
-                            and len(svars) == 1
-                            and svars[0][1] == 1
-                            and (
-                                (eff_op == "=" and _known_type(other) in {"str", "bool", "list", "map"})
-                                or (eff_op in {"<", "<=", ">", ">="} and _known_type(other) in {"str", "bool", "list"})
-                            )
-                        ):
-                            nonnum.add(svars[0][0])
-            return nn, num, nonnum
-
-        def _const_bool_set(
-            expr: str,
-            env: tuple[
-                dict[
-                    tuple[tuple[str, Fraction], ...],
-                    tuple[tuple[Fraction, bool] | None, tuple[Fraction, bool] | None, set[Fraction]],
-                ],
-                set[str],
-                set[str],
-                set[str],
-            ]
-            | None = None,
-        ) -> frozenset[str]:
-            """Return the set of possible Cypher 3-valued outcomes (subset of {'T', 'F', 'N'})."""
-            intervals = env[0] if env is not None else None
-            nonnull_vars = env[1] if env is not None else set()
-            numeric_vars = env[2] if env is not None else set()
-            nonnumeric_vars = env[3] if env is not None else set()
-            e = _unwrap_parens(expr)
-            if re.fullmatch(r"true", e, re.I):
-                return frozenset({"T"})
-            if re.fullmatch(r"false", e, re.I):
-                return frozenset({"F"})
-            if re.fullmatch(r"null", e, re.I):
-                return frozenset({"N"})
-            or_parts = _split_top_level(e, r"\bor\b")
-            if len(or_parts) > 1:
-                acc = frozenset({"F"})
-                seen_or: dict[Any, tuple[set[bool], frozenset[str]]] = {}
-                for p in or_parts:
-                    ps = _const_bool_set(p, env)
-                    acc = _3v_or(acc, ps)
-                    if len(ps) > 1:
-                        neg, atom = _canon_bool_key(p)
-                        signs, base_ps = seen_or.setdefault(atom, (set(), ps))
-                        signs.add(neg)
-                        if len(signs) == 2:
-                            acc = _3v_or(acc, frozenset({"T", "N"}) if "N" in base_ps else frozenset({"T"}))
-                return acc
-            xor_parts = _split_top_level(e, r"\bxor\b")
-            if len(xor_parts) > 1:
-                # In Cypher 3-valued logic, NOT P === P XOR true, and P XOR P is {'F', 'N'} (or {'F'} if non-null).
-                acc = frozenset({"F"})
-                unknown_atoms: dict[Any, list[frozenset[str]]] = {}
-                for p in xor_parts:
-                    ps = _const_bool_set(p, env)
-                    if len(ps) == 1:
-                        acc = _3v_xor(acc, ps)
-                    else:
-                        neg, atom = _canon_bool_key(p)
-                        if neg:
-                            acc = _3v_xor(acc, frozenset({"T"}))
-                            ps = _3v_not(ps)
-                        unknown_atoms.setdefault(atom, []).append(ps)
-                for ps_list in unknown_atoms.values():
-                    if len(ps_list) >= 2:
-                        pair_set = frozenset({"F", "N"}) if "N" in ps_list[0] else frozenset({"F"})
-                        acc = _3v_xor(acc, pair_set)
-                    if len(ps_list) % 2 == 1:
-                        acc = _3v_xor(acc, ps_list[0])
-                return acc
-            and_parts = _split_top_level(e, r"\band\b")
-            if len(and_parts) > 1:
-                flat_parts = _flatten_and_conjuncts(e)
-                if len(flat_parts) == 1 and flat_parts[0] != e:
-                    return _const_bool_set(flat_parts[0], env)
-                acc = frozenset({"T"})
-                seen_and: dict[Any, tuple[set[bool], frozenset[str]]] = {}
-                pos_lt_pairs: set[tuple[Any, Any]] = set()
-                pos_eq_pairs: set[frozenset[Any]] = set()
-                lin_bounds: dict[tuple[tuple[str, Fraction], ...], list[tuple[str, Fraction]]] = {}
-                non_lin_parts: list[str] = []
-                merged_nn = set(nonnull_vars)
-                merged_num = set(numeric_vars)
-                merged_nonnum = set(nonnumeric_vars)
-                for p in flat_parts:
-                    ps = _const_bool_set(p, env)
-                    acc = _3v_and(acc, ps)
-                    p_nn, p_num, p_nonnum = _vars_proven_by_conjunct(p)
-                    merged_nn.update(p_nn)
-                    merged_num.update(p_num)
-                    merged_nonnum.update(p_nonnum)
-                    if len(ps) > 1:
-                        neg, atom = _canon_bool_key(p)
-                        signs, base_ps = seen_and.setdefault(atom, (set(), ps))
-                        signs.add(neg)
-                        if len(signs) == 2:
-                            acc = _3v_and(acc, frozenset({"F", "N"}) if "N" in base_ps else frozenset({"F"}))
-                        if not neg and isinstance(atom, tuple) and len(atom) == 4 and atom[0] == "cmp":
-                            if atom[1] == "<":
-                                pos_lt_pairs.add((atom[2], atom[3]))
-                            elif atom[1] == "=":
-                                pos_eq_pairs.add(frozenset({atom[2], atom[3]}))
-                        if lb := _lin_bound_from_expr(p):
-                            lin_bounds.setdefault(lb[0], []).append((lb[1], lb[2]))
-                        else:
-                            non_lin_parts.append(p)
-                if merged_num & merged_nonnum:
-                    acc = _3v_and(acc, frozenset({"F", "N"}))
-                for x, y in pos_lt_pairs:
-                    if (y, x) in pos_lt_pairs or frozenset({x, y}) in pos_eq_pairs:
-                        acc = _3v_and(acc, frozenset({"F", "N"}))
-                merged_iv: dict[
-                    tuple[tuple[str, Fraction], ...],
-                    tuple[tuple[Fraction, bool] | None, tuple[Fraction, bool] | None, set[Fraction]],
-                ] = {k: (v[0], v[1], set(v[2])) for k, v in (intervals or {}).items()}
-                for base_v, b_list in lin_bounds.items():
-                    lo0, hi0, ne0 = merged_iv.get(base_v, (None, None, set()))
-                    lo, hi, ne_vals = _apply_lin_bounds(lo0, hi0, ne0, b_list)
-                    if not _interval_nonempty(lo, hi, ne_vals):
-                        acc = _3v_and(acc, frozenset({"F", "N"}))
-                    merged_iv[base_v] = (lo, hi, ne_vals)
-                if "T" in acc and (merged_iv or merged_nn or merged_num or merged_nonnum):
-                    merged_env = (merged_iv, merged_nn, merged_num, merged_nonnum)
-                    for rem_p in non_lin_parts:
-                        rem_s = _const_bool_set(rem_p, merged_env)
-                        if "T" not in rem_s:
-                            acc = _3v_and(acc, frozenset({"F", "N"}))
-                            break
-                return acc
-            if m_not := re.fullmatch(r"not(?:\s+|(?=\())(.*)", e, re.I | re.S):
-                return _3v_not(_const_bool_set(m_not.group(1), env))
-            if m_null := re.fullmatch(r"(.+?)\s+is\s+(not\s+)?null", e, re.I | re.S):
-                op_val = _norm_cmp_operand(m_null.group(1))
-                neg = bool(m_null.group(2))
-                if op_val[0] == "null" or _lin_forced_null(op_val, nonnumeric_vars):
-                    return frozenset({"F" if neg else "T"})
-                if op_val[0] in {"list", "map"} or _is_const_val(op_val):
-                    return frozenset({"T" if neg else "F"})
-                if op_val[0] == "lin" and op_val[1][2] and not _lin_maybe_null(op_val, nonnull_vars, numeric_vars):
-                    return frozenset({"T" if neg else "F"})
-                return frozenset({"T", "F"})
-            in_parts = _split_top_level(e, r"\bin\b")
-            if len(in_parts) == 2:
-                lhs = _norm_cmp_operand(in_parts[0])
-                rhs_s = _unwrap_parens(in_parts[1])
-                if rhs_s.lower() == "null":
-                    return frozenset({"N"})
-                if _is_single_bracketed(rhs_s, "[", "]"):
-                    inner_s = rhs_s[1:-1].strip()
-                    if not inner_s:
-                        return frozenset({"F"})
-                    if lhs[0] == "null" or _lin_forced_null(lhs, nonnumeric_vars):
-                        return frozenset({"N"})
-                    lhs_iv_info: tuple[
-                        tuple[tuple[Fraction, bool] | None, tuple[Fraction, bool] | None, set[Fraction]],
-                        Fraction,
-                        Fraction,
-                    ] | None = None
-                    if intervals and lhs[0] == "lin" and lhs[1][1]:
-                        lc, lvars = lhs[1][0], lhs[1][1]
-                        lead = lvars[0][1]
-                        base_v = tuple((k, v / lead) for k, v in lvars)
-                        if base_v in intervals:
-                            lhs_iv_info = (intervals[base_v], lead, lc)
-                    lhs_is_numeric = _is_numeric_lin(lhs, numeric_vars)
-                    lhs_maybe_null = _lin_maybe_null(lhs, nonnull_vars, numeric_vars)
-                    acc = frozenset({"F"})
-                    for it_raw in _split_top_level(inner_s, r","):
-                        it = _norm_cmp_operand(it_raw)
-                        if lhs_iv_info is not None and it[0] == "lin" and not it[1][1] and not it[1][2]:
-                            iv_b, lead, lc = lhs_iv_info
-                            lo, hi, ne_vals = iv_b
-                            target = (it[1][0] - lc) / lead
-                            can_t = _interval_nonempty(*_apply_lin_bounds(lo, hi, ne_vals, [("=", target)]))
-                            can_f = _interval_nonempty(*_apply_lin_bounds(lo, hi, ne_vals, [("!=", target)]))
-                            el_eq = frozenset({"F"}) if not can_t else (frozenset({"T"}) if not can_f else frozenset({"T", "F"}))
-                        elif lhs_is_numeric and _known_type(it) not in {None, "lin"}:
-                            el_eq = frozenset({"F", "N"}) if lhs_maybe_null else frozenset({"F"})
-                        elif (lhs_iv_info is not None or lhs_is_numeric) and it[0] == "null":
-                            el_eq = frozenset({"N"})
-                        else:
-                            el_eq = _eq_3v(lhs, it, numeric_vars, nonnull_vars, nonnumeric_vars)
-                        acc = _3v_or(acc, el_eq)
-                    return acc
-                return _ALL_3V
-            # Split top-level binary comparison and evaluate normalized linear/decimal/bool/string/list/map operands
-            cmp_sides = _split_top_level(e, r"<>|!=|<=|>=|=|<|>")
-            if len(cmp_sides) == 2:
-                op_m = re.search(r"<>|!=|<=|>=|=|<|>", e[len(cmp_sides[0]):])
-                op_c = op_m.group(0) if op_m else ""
-                lhs = _norm_cmp_operand(cmp_sides[0])
-                rhs = _norm_cmp_operand(cmp_sides[1])
-                if lhs[0] == "null" or rhs[0] == "null":
-                    return frozenset({"N"})
-                base_res = (
-                    _eq_3v(lhs, rhs, numeric_vars, nonnull_vars, nonnumeric_vars)
-                    if op_c == "="
-                    else (
-                        _3v_not(_eq_3v(lhs, rhs, numeric_vars, nonnull_vars, nonnumeric_vars))
-                        if op_c in {"<>", "!="}
-                        else _cmp_order_3v(lhs, rhs, op_c, numeric_vars, nonnull_vars, nonnumeric_vars)
-                    )
-                )
-                if len(base_res) > 1:
-                    if intervals and (lb := _lin_bound_from_expr(e)):
-                        vec, op_b, val_b = lb
-                        if vec in intervals:
-                            lo, hi, ne_vals = intervals[vec]
-                            can_t = _interval_nonempty(*_apply_lin_bounds(lo, hi, ne_vals, [(op_b, val_b)]))
-                            can_f = _interval_nonempty(*_apply_lin_bounds(lo, hi, ne_vals, [(_NEG_OP_MAP[op_b], val_b)]))
-                            if not can_t:
-                                return frozenset({"F"})
-                            if not can_f:
-                                return frozenset({"T"})
-                            return frozenset({"T", "F"})
-                return base_res
-            return _ALL_3V
 
         def _extract_clause_bodies(raw_q: str, start_kw: str, end_kws: str) -> list[str]:
             """Extract raw clause bodies using quote-, bracket-, and token-boundary-aware scanning."""
@@ -1317,27 +478,7 @@ def _plan_matches_case(
                 bodies.append(raw_q[body_start:].strip())
             return bodies
 
-        if re.search(r"\bcase\b", cypher_nostr, re.I):
-            return False, "degenerate_cypher_where_false"
-
-        # 1. Reject WHERE clauses with any top-level constant-false conjunct (comment-, quote-, and boundary-aware)
-        where_bodies_raw = _extract_clause_bodies(
-            cypher_code, r"where", r"with|return|order\s+by|skip|limit|optional\s+match|match"
-        )
-        where_join_pairs: list[tuple[str, str]] = []
-        for wb in where_bodies_raw:
-            if "T" not in _const_bool_set(wb):
-                return False, "degenerate_cypher_where_false"
-            for conj in _split_top_level(wb, r"\band\b"):
-                c_un = _unwrap_parens(conj)
-                # Accept ONLY a whole-conjunct positive equijoin `a.prop = b.prop` (case-sensitive a != b)
-                if jm := re.fullmatch(
-                    r"([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*\s*=\s*(?!\1\b)([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*",
-                    c_un,
-                ):
-                    where_join_pairs.append((jm.group(1), jm.group(2)))
-
-        # 2. Strict allowlist on EVERY WITH and RETURN projection item: ONLY bare identifier, bare property, or bare aggregate
+        # 1. Strict allowlist on EVERY WITH and RETURN projection item: ONLY bare identifier, bare property, or bare aggregate
         _ALLOWED_RET_RE = re.compile(
             r"^(?:[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?|"
             r"(?:count|sum|avg|min|max|collect)\s*\(\s*(?:distinct\s+)?(?:[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?|\*)\s*\))$",
@@ -1364,7 +505,29 @@ def _plan_matches_case(
                 ):
                     return False, "degenerate_cypher_literal_return"
 
-        # 3. Require every comma-separated MATCH pattern component to be connected via shared vars or top-level WHERE joins
+        # 2. Require every comma-separated MATCH pattern component to be connected via shared vars or positive WHERE joins
+        where_bodies_raw = _extract_clause_bodies(
+            cypher_code, r"where", r"with|return|order\s+by|skip|limit|optional\s+match|match"
+        )
+        where_join_pairs: list[tuple[str, str]] = []
+        for wb in where_bodies_raw:
+            wb_nostr = _strip_cypher_comments(wb, strip_strings=True)
+            if re.search(r"\b(?:or|xor)\b", wb_nostr, re.I):
+                continue
+            for conj in _split_top_level(wb, r"\band\b"):
+                c_un = _unwrap_parens(conj)
+                # Accept ONLY a whole-conjunct positive equijoin `a.prop = b.prop` or `a.prop IN b.prop` (case-sensitive a != b)
+                if jm := re.fullmatch(
+                    r"([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*\s*(?:=|\bIN\b)\s*(?!\1\b)([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*",
+                    c_un,
+                ):
+                    where_join_pairs.append((jm.group(1), jm.group(2)))
+                elif jm_in := re.fullmatch(
+                    r"([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*\s+[Ii][Nn]\s+(?!\1\b)([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*",
+                    c_un,
+                ):
+                    where_join_pairs.append((jm_in.group(1), jm_in.group(2)))
+
         match_bodies = _extract_clause_bodies(
             cypher_nostr, r"(?:optional\s+)?match", r"where|with|return|order\s+by|skip|limit|optional\s+match|match"
         )
@@ -1400,6 +563,417 @@ def _plan_matches_case(
                         _union(x, y)
             if len({_find(i) for i in range(len(pat_var_sets))}) > 1:
                 return False, "degenerate_cypher_unjoined"
+
+        # 3. Strict WHERE grammar allowlist (matching analyst_cypher.py: no OR/XOR/CASE/arithmetic/constant-folds)
+        #    plus finite per-property and equivalence-class domain contradiction checking.
+        if re.search(r"\b(?:or|xor|case)\b", cypher_nostr, re.I):
+            return False, "degenerate_cypher_where_false"
+
+        _WHERE_RESERVED = frozenset({
+            "true", "false", "null", "and", "or", "xor", "not", "in", "is",
+            "case", "when", "then", "else", "end", "starts", "ends", "contains", "with",
+        })
+        _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?$")
+        _NUM_LIT_RE = re.compile(r"^[+-]?\d+(?:\.\d+)?$")
+        _PARAM_RE = re.compile(r"^\$[A-Za-z_][A-Za-z0-9_]*$")
+        _REL_PRED_RE = re.compile(
+            r"^\(\s*(?:[A-Za-z_][A-Za-z0-9_]*)?(?:\s*:[A-Za-z_][A-Za-z0-9_]*)?\s*\)\s*"
+            r"<?-\[\s*(?:[A-Za-z_][A-Za-z0-9_]*)?\s*:[A-Za-z_][A-Za-z0-9_]*\s*\]->?\s*"
+            r"\(\s*(?:[A-Za-z_][A-Za-z0-9_]*)?(?:\s*:[A-Za-z_][A-Za-z0-9_]*)?\s*\)$"
+        )
+        _NEG_OP = {"=": "!=", "!=": "=", "<": ">=", ">=": "<", ">": "<=", "<=": ">"}
+        _FLIP_OP = {"=": "=", "!=": "!=", "<": ">", ">": "<", "<=": ">=", ">=": "<="}
+
+        def _parse_ident(raw: str) -> str | None:
+            s = _unwrap_parens(raw)
+            if not _IDENT_RE.fullmatch(s):
+                return None
+            root = s.split(".", 1)[0].lower()
+            if s.lower() in _WHERE_RESERVED or root in _WHERE_RESERVED:
+                return None
+            return s
+
+        def _parse_scalar(raw: str) -> tuple[str, Any] | None:
+            s = _unwrap_parens(raw)
+            sl = s.lower()
+            if sl in {"true", "false"}:
+                return ("bool", sl == "true")
+            if _NUM_LIT_RE.fullmatch(s):
+                return ("num", Fraction(s))
+            if _PARAM_RE.fullmatch(s):
+                return ("param", s[1:])
+            if len(s) >= 2 and s[0] == s[-1] and s[0] in {"'", '"'}:
+                q = s[0]
+                unesc: list[str] = []
+                esc = False
+                for ch in s[1:-1]:
+                    if esc:
+                        unesc.append(ch if ch in {"'", '"', "\\"} else "\\" + ch)
+                        esc = False
+                    elif ch == "\\":
+                        esc = True
+                    elif ch == q:
+                        return None
+                    else:
+                        unesc.append(ch)
+                if esc:
+                    return None
+                return ("str", "".join(unesc))
+            return None
+
+        def _flatten_and(raw: str) -> list[str]:
+            e = _unwrap_parens(raw)
+            parts = _split_top_level(e, r"\band\b")
+            if len(parts) > 1:
+                out: list[str] = []
+                for p in parts:
+                    out.extend(_flatten_and(p))
+                return out
+            return [e]
+
+        def _tighten_interval(
+            lo: tuple[Any, bool] | None,
+            hi: tuple[Any, bool] | None,
+            op: str,
+            val: Any,
+        ) -> tuple[tuple[Any, bool] | None, tuple[Any, bool] | None]:
+            if op in {">", ">=", "="}:
+                st = op == ">"
+                if lo is None or val > lo[0] or (val == lo[0] and st):
+                    lo = (val, st)
+            if op in {"<", "<=", "="}:
+                st = op == "<"
+                if hi is None or val < hi[0] or (val == hi[0] and st):
+                    hi = (val, st)
+            return lo, hi
+
+        def _where_body_is_valid(wb: str) -> bool:
+            atoms = _flatten_and(wb)
+            if not atoms or any(not a for a in atoms):
+                return False
+            # Per-identifier finite domain state
+            must_null: set[str] = set()
+            must_nonnull: set[str] = set()
+            req_types: dict[str, set[str]] = {}
+            eq_vals: dict[str, set[tuple[str, Any]]] = {}
+            ne_vals: dict[str, set[tuple[str, Any]]] = {}
+            in_sets: dict[str, list[set[tuple[str, Any]]]] = {}
+            not_in_vals: dict[str, set[tuple[str, Any]]] = {}
+            num_iv: dict[str, tuple[tuple[Fraction, bool] | None, tuple[Fraction, bool] | None]] = {}
+            str_iv: dict[str, tuple[tuple[str, bool] | None, tuple[str, bool] | None]] = {}
+            elem_in: dict[str, set[tuple[str, Any]]] = {}
+            elem_not_in: dict[str, set[tuple[str, Any]]] = {}
+            ident_in: set[tuple[str, str]] = set()
+            ident_not_in: set[tuple[str, str]] = set()
+            str_pred_pos: set[tuple[str, str, str]] = set()
+            str_pred_neg: set[tuple[str, str, str]] = set()
+            pair_rels: list[tuple[str, str, str]] = []
+            eq_parent: dict[str, str] = {}
+
+            def _uf_find(x: str) -> str:
+                eq_parent.setdefault(x, x)
+                while eq_parent[x] != x:
+                    eq_parent[x] = eq_parent[eq_parent[x]]
+                    x = eq_parent[x]
+                return x
+
+            def _uf_union(x: str, y: str) -> None:
+                rx, ry = _uf_find(x), _uf_find(y)
+                if rx != ry:
+                    eq_parent[rx] = ry
+
+            for raw_atom in atoms:
+                a = _unwrap_parens(raw_atom)
+                neg = False
+                while m_not := re.fullmatch(r"not(?:\s+|(?=\())(.*)", a, re.I | re.S):
+                    neg = not neg
+                    a = _unwrap_parens(m_not.group(1))
+                if not a:
+                    return False
+
+                # Form 7: negated single-hop relationship pattern (NOT (a)-[:REL]-(b))
+                if neg and _REL_PRED_RE.fullmatch(a):
+                    continue
+
+                # Form 4: IDENT IS [NOT] NULL
+                if m_null := re.fullmatch(r"(.+?)\s+is\s+(not\s+)?null", a, re.I | re.S):
+                    ident = _parse_ident(m_null.group(1))
+                    if ident is None:
+                        return False
+                    is_not_null = bool(m_null.group(2)) ^ neg
+                    if is_not_null:
+                        must_nonnull.add(ident)
+                    else:
+                        must_null.add(ident)
+                    continue
+
+                # Form 6: IDENT (STARTS WITH | ENDS WITH | CONTAINS) ('str' | $param)
+                if m_str := re.fullmatch(r"(.+?)\s+(starts\s+with|ends\s+with|contains)\s+(.+)", a, re.I | re.S):
+                    ident = _parse_ident(m_str.group(1))
+                    sc = _parse_scalar(m_str.group(3))
+                    if ident is None or sc is None or sc[0] not in {"str", "param"}:
+                        return False
+                    must_nonnull.add(ident)
+                    req_types.setdefault(ident, set()).add("str")
+                    if sc[0] == "str":
+                        op_k = " ".join(m_str.group(2).lower().split())
+                        (str_pred_neg if neg else str_pred_pos).add((ident, op_k, sc[1]))
+                    continue
+
+                # Form 3: membership (IDENT [NOT] IN [...]/$param, SCALAR [NOT] IN IDENT, IDENT1 [NOT] IN IDENT2)
+                in_m = _split_top_level(a, r"(?:\bnot\s+)?\bin\b")
+                if len(in_m) == 2:
+                    mid = a[len(in_m[0]): len(a) - len(in_m[1])]
+                    eff_neg = neg ^ bool(re.search(r"\bnot\b", mid, re.I))
+                    lhs_id = _parse_ident(in_m[0])
+                    rhs_raw = _unwrap_parens(in_m[1])
+                    if lhs_id is not None:
+                        must_nonnull.add(lhs_id)
+                        if _PARAM_RE.fullmatch(rhs_raw):
+                            continue
+                        if _is_single_bracketed(rhs_raw, "[", "]"):
+                            inner_l = rhs_raw[1:-1].strip()
+                            if not inner_l:
+                                return False
+                            parsed_items: list[tuple[str, Any]] = []
+                            has_param = False
+                            for it_raw in _split_top_level(inner_l, r","):
+                                sc = _parse_scalar(it_raw)
+                                if sc is None:
+                                    return False
+                                if sc[0] == "param":
+                                    has_param = True
+                                else:
+                                    parsed_items.append(sc)
+                            if not has_param:
+                                if eff_neg:
+                                    not_in_vals.setdefault(lhs_id, set()).update(parsed_items)
+                                else:
+                                    in_sets.setdefault(lhs_id, []).append(set(parsed_items))
+                            continue
+                        rhs_id = _parse_ident(rhs_raw)
+                        if rhs_id is not None and rhs_id != lhs_id:
+                            must_nonnull.add(rhs_id)
+                            (ident_not_in if eff_neg else ident_in).add((lhs_id, rhs_id))
+                            continue
+                        return False
+                    lhs_sc = _parse_scalar(in_m[0])
+                    rhs_id = _parse_ident(rhs_raw)
+                    if lhs_sc is not None and rhs_id is not None:
+                        must_nonnull.add(rhs_id)
+                        if lhs_sc[0] != "param":
+                            (elem_not_in if eff_neg else elem_in).setdefault(rhs_id, set()).add(lhs_sc)
+                        continue
+                    return False
+
+                # Form 1 & Form 2: binary comparison (IDENT op SCALAR, SCALAR op IDENT, or IDENT1 op IDENT2 with IDENT1 != IDENT2)
+                cmp_sides = _split_top_level(a, r"<>|!=|<=|>=|=|<|>")
+                if len(cmp_sides) == 2:
+                    op_m = re.search(r"<>|!=|<=|>=|=|<|>", a[len(cmp_sides[0]):])
+                    if not op_m:
+                        return False
+                    op_c = "!=" if op_m.group(0) in {"<>", "!="} else op_m.group(0)
+                    lhs_id = _parse_ident(cmp_sides[0])
+                    rhs_id = _parse_ident(cmp_sides[1])
+                    if lhs_id is not None and rhs_id is not None:
+                        if lhs_id == rhs_id:
+                            return False
+                        eff_op = _NEG_OP[op_c] if neg else op_c
+                        must_nonnull.add(lhs_id)
+                        must_nonnull.add(rhs_id)
+                        pair_rels.append((lhs_id, rhs_id, eff_op))
+                        if eff_op == "=":
+                            _uf_union(lhs_id, rhs_id)
+                        continue
+                    lhs_sc = _parse_scalar(cmp_sides[0]) if lhs_id is None else None
+                    rhs_sc = _parse_scalar(cmp_sides[1]) if rhs_id is None else None
+                    if lhs_id is not None and rhs_sc is not None:
+                        ident, sc, norm_op = lhs_id, rhs_sc, op_c
+                    elif rhs_id is not None and lhs_sc is not None:
+                        ident, sc, norm_op = rhs_id, lhs_sc, _FLIP_OP[op_c]
+                    else:
+                        return False
+                    if sc[0] == "bool" and norm_op not in {"=", "!="}:
+                        return False
+                    eff_op = _NEG_OP[norm_op] if neg else norm_op
+                    must_nonnull.add(ident)
+                    if sc[0] == "param":
+                        continue
+                    if eff_op == "=":
+                        eq_vals.setdefault(ident, set()).add(sc)
+                        req_types.setdefault(ident, set()).add(sc[0])
+                        if sc[0] == "num":
+                            lo0, hi0 = num_iv.get(ident, (None, None))
+                            num_iv[ident] = _tighten_interval(lo0, hi0, "=", sc[1])
+                        elif sc[0] == "str":
+                            lo0, hi0 = str_iv.get(ident, (None, None))
+                            str_iv[ident] = _tighten_interval(lo0, hi0, "=", sc[1])
+                    elif eff_op == "!=":
+                        ne_vals.setdefault(ident, set()).add(sc)
+                    else:
+                        req_types.setdefault(ident, set()).add(sc[0])
+                        if sc[0] == "num":
+                            lo0, hi0 = num_iv.get(ident, (None, None))
+                            num_iv[ident] = _tighten_interval(lo0, hi0, eff_op, sc[1])
+                        elif sc[0] == "str":
+                            lo0, hi0 = str_iv.get(ident, (None, None))
+                            str_iv[ident] = _tighten_interval(lo0, hi0, eff_op, sc[1])
+                    continue
+
+                # Form 5: bare boolean property `var.prop` (must contain `.` so bare true/false/null/var fails)
+                bare_id = _parse_ident(a)
+                if bare_id is not None and "." in bare_id:
+                    val_b = ("bool", not neg)
+                    must_nonnull.add(bare_id)
+                    eq_vals.setdefault(bare_id, set()).add(val_b)
+                    req_types.setdefault(bare_id, set()).add("bool")
+                    continue
+
+                return False
+
+            # Check element-in / string-predicate direct contradictions
+            for k, pos_s in elem_in.items():
+                if pos_s & elem_not_in.get(k, set()):
+                    return False
+            if ident_in & ident_not_in:
+                return False
+            if str_pred_pos & str_pred_neg:
+                return False
+
+            # Merge per-identifier domain constraints across equality equivalence classes (`p1 = p2`)
+            all_ids = (
+                must_null | must_nonnull | set(req_types) | set(eq_vals) | set(ne_vals)
+                | set(in_sets) | set(not_in_vals) | set(num_iv) | set(str_iv) | set(eq_parent)
+            )
+            groups: dict[str, set[str]] = {}
+            for ident in all_ids:
+                groups.setdefault(_uf_find(ident), set()).add(ident)
+
+            for members in groups.values():
+                g_null = any(m in must_null for m in members)
+                g_nonnull = any(m in must_nonnull for m in members)
+                if g_null and g_nonnull:
+                    return False
+                g_types: set[str] = set()
+                g_eq: set[tuple[str, Any]] = set()
+                g_ne: set[tuple[str, Any]] = set()
+                g_in: list[set[tuple[str, Any]]] = []
+                g_num_lo: tuple[Fraction, bool] | None = None
+                g_num_hi: tuple[Fraction, bool] | None = None
+                g_str_lo: tuple[str, bool] | None = None
+                g_str_hi: tuple[str, bool] | None = None
+                for m in members:
+                    g_types.update(req_types.get(m, set()))
+                    g_eq.update(eq_vals.get(m, set()))
+                    g_ne.update(ne_vals.get(m, set()))
+                    g_ne.update(not_in_vals.get(m, set()))
+                    g_in.extend(in_sets.get(m, []))
+                    if m in num_iv:
+                        lo_m, hi_m = num_iv[m]
+                        if lo_m is not None:
+                            g_num_lo, g_num_hi = _tighten_interval(g_num_lo, g_num_hi, ">" if lo_m[1] else ">=", lo_m[0])
+                        if hi_m is not None:
+                            g_num_lo, g_num_hi = _tighten_interval(g_num_lo, g_num_hi, "<" if hi_m[1] else "<=", hi_m[0])
+                    if m in str_iv:
+                        lo_m, hi_m = str_iv[m]
+                        if lo_m is not None:
+                            g_str_lo, g_str_hi = _tighten_interval(g_str_lo, g_str_hi, ">" if lo_m[1] else ">=", lo_m[0])
+                        if hi_m is not None:
+                            g_str_lo, g_str_hi = _tighten_interval(g_str_lo, g_str_hi, "<" if hi_m[1] else "<=", hi_m[0])
+                if len(g_types) > 1 or len(g_eq) > 1 or (g_eq & g_ne):
+                    return False
+                if g_num_lo is not None and g_num_hi is not None:
+                    if g_num_lo[0] > g_num_hi[0] or (
+                        g_num_lo[0] == g_num_hi[0]
+                        and (g_num_lo[1] or g_num_hi[1] or ("num", g_num_lo[0]) in g_ne)
+                    ):
+                        return False
+                if g_str_lo is not None and g_str_hi is not None:
+                    if g_str_lo[0] > g_str_hi[0] or (
+                        g_str_lo[0] == g_str_hi[0]
+                        and (g_str_lo[1] or g_str_hi[1] or ("str", g_str_lo[0]) in g_ne)
+                    ):
+                        return False
+                if g_types == {"bool"} and ("bool", True) in g_ne and ("bool", False) in g_ne:
+                    return False
+                if g_in:
+                    cands = set(g_in[0])
+                    for nxt in g_in[1:]:
+                        cands &= nxt
+                    def _cand_ok(c: tuple[str, Any]) -> bool:
+                        if c in g_ne:
+                            return False
+                        if g_eq and c not in g_eq:
+                            return False
+                        if g_types and c[0] not in g_types:
+                            return False
+                        if c[0] == "num":
+                            if g_num_lo is not None and (c[1] < g_num_lo[0] or (c[1] == g_num_lo[0] and g_num_lo[1])):
+                                return False
+                            if g_num_hi is not None and (c[1] > g_num_hi[0] or (c[1] == g_num_hi[0] and g_num_hi[1])):
+                                return False
+                        if c[0] == "str":
+                            if g_str_lo is not None and (c[1] < g_str_lo[0] or (c[1] == g_str_lo[0] and g_str_lo[1])):
+                                return False
+                            if g_str_hi is not None and (c[1] > g_str_hi[0] or (c[1] == g_str_hi[0] and g_str_hi[1])):
+                                return False
+                        return True
+                    if not any(_cand_ok(c) for c in cands):
+                        return False
+
+            # Check cross-identifier ordering/equality contradictions (including transitive `<`/`<=` cycles)
+            edges: dict[str, list[tuple[str, bool]]] = {}  # src -> [(dst, is_strict)]
+            neq_pairs: set[frozenset[str]] = set()
+            for id1, id2, op in pair_rels:
+                r1, r2 = _uf_find(id1), _uf_find(id2)
+                if r1 == r2:
+                    if op in {"!=", "<", ">"}:
+                        return False
+                    continue
+                if op == "!=":
+                    neq_pairs.add(frozenset({r1, r2}))
+                elif op == "<":
+                    edges.setdefault(r1, []).append((r2, True))
+                elif op == "<=":
+                    edges.setdefault(r1, []).append((r2, False))
+                elif op == ">":
+                    edges.setdefault(r2, []).append((r1, True))
+                elif op == ">=":
+                    edges.setdefault(r2, []).append((r1, False))
+            # Reject any cycle containing a strict `<` edge or a pair of mutually `<=` roots that are also `!=`
+            for start in list(edges):
+                # BFS tracking (node, saw_strict)
+                seen_state: set[tuple[str, bool]] = set()
+                queue: list[tuple[str, bool]] = [(start, False)]
+                while queue:
+                    cur, strict_so_far = queue.pop()
+                    for nxt, is_strict in edges.get(cur, []):
+                        ns = strict_so_far or is_strict
+                        if nxt == start and ns:
+                            return False
+                        if (nxt, ns) not in seen_state:
+                            seen_state.add((nxt, ns))
+                            queue.append((nxt, ns))
+                for pair in neq_pairs:
+                    if start in pair:
+                        other = next(iter(pair - {start}))
+                        if any(n == other for n, _ in seen_state):
+                            # Check reverse reachability from other -> start
+                            rev_seen: set[str] = {other}
+                            rev_q = [other]
+                            while rev_q:
+                                c2 = rev_q.pop()
+                                for n2, _ in edges.get(c2, []):
+                                    if n2 == start:
+                                        return False
+                                    if n2 not in rev_seen:
+                                        rev_seen.add(n2)
+                                        rev_q.append(n2)
+            return True
+
+        for wb in where_bodies_raw:
+            if not _where_body_is_valid(wb):
+                return False, "degenerate_cypher_where_false"
         if case.get("expected_where_must_include"):
             cypher_low = cypher_code.lower()
             if isinstance(plan_meta.get("params"), dict):

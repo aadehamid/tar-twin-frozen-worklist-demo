@@ -731,6 +731,7 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         "MATCH (r:Repair), (o:Order) RETURN r.id = o.id LIMIT 10",
         "MATCH (w:Work) WHERE w.area = '510-A' WITH 'C-5101' AS id LIMIT 1 RETURN id LIMIT 10",
         "MATCH (w:Work) WHERE w.area = '510-A'WITH 'C-5101' AS id RETURN id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) RETURN CASE WHEN true THEN 12 ELSE count(a) END LIMIT 10",
     ):
         ok_mixed_lit, r_mixed_lit = ev._plan_matches_case(
             {"route": "cypher", "cypher": bad_ret},
@@ -859,6 +860,12 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours * r.cost <> a.hours * r.cost RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE (a.hours * r.cost) - (a.hours * r.cost) = 1 RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours % 2 > a.hours % 2 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours >= 1 AND a.hours % 2 IS NULL RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours >= 1 AND r.cost >= 1 AND a.hours / r.cost IS NULL RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE (2 * (a.hours * r.cost)) - ((2 * a.hours) * r.cost) = 1 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE ((a.hours * r.cost) * x.flag) - (a.hours * (r.cost * x.flag)) = 1 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours = r.cost AND a.hours = 1 AND r.cost = 2 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours < r.cost AND r.cost < a.hours RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours >= 1 AND a.hours <= 1 AND (a.hours = 2 OR (a.hours < 1 OR a.hours > 1)) RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours >= 1 AND a.hours <= 1 AND ((a.hours < 1 AND true) OR (a.hours > 1 AND true)) RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE NOT (a.hours + 1 < 2 XOR a.hours >= 1) RETURN a.id LIMIT 10",
@@ -876,7 +883,6 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WITH a.hours AS hours WHERE NOT hours <= hours RETURN hours LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE CASE WHEN true THEN false ELSE true END RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.id = null RETURN a.id LIMIT 10",
-        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) RETURN CASE WHEN true THEN 12 ELSE count(a) END LIMIT 10",
     ):
         ok_false, r_false = ev._plan_matches_case(
             {"route": "cypher", "cypher": bad_false},
@@ -884,28 +890,10 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         )
         assert not ok_false and r_false == "degenerate_cypher_where_false", bad_false
 
-    # Passing controls: valid Cypher modulo signs, case-sensitive identifiers, and constant-true arithmetic must NOT be rejected
+    # Passing controls: valid Unit 5A Cypher predicates allowed by analyst_cypher.py must NOT be rejected
     for ok_where in (
-        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours * 0 = 0 RETURN a.id LIMIT 10",
-        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 2 * 2.5 = 5 RETURN a.id LIMIT 10",
-        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE -5 % 3 = -2 RETURN a.id LIMIT 10",
-        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 5 % -2 = 1 RETURN a.id LIMIT 10",
-        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.Hours = 0 XOR a.hours = 0 RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE NOT a.Hours = a.hours RETURN a.id LIMIT 10",
-        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE true OR null RETURN a.id LIMIT 10",
-        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE null IS NULL RETURN a.id LIMIT 10",
-        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 1 <> '1' RETURN a.id LIMIT 10",
-        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE (a.area = '510-A' OR null) XOR false RETURN a.id LIMIT 10",
-        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE [1] IN [[1]] RETURN a.id LIMIT 10",
-        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE [1] = [1] RETURN a.id LIMIT 10",
-        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE [a.id] = [r.id] RETURN a.id LIMIT 10",
-        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours < 1 OR a.hours >= 1 RETURN a.id LIMIT 10",
-        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE [1] <= [1] RETURN a.id LIMIT 10",
-        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE [1] < [2] RETURN a.id LIMIT 10",
-        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE [1] < [1, 2] RETURN a.id LIMIT 10",
-        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours >= 1 AND a.hours <= 1 AND (a.hours = 1 OR a.hours = 2) RETURN a.id LIMIT 10",
-        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE true AND (a.hours = 1 OR false AND a.hours = 2) RETURN a.id LIMIT 10",
-        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours >= 1 AND a.hours <= 2 AND (a.hours < 1 OR a.area = '510-A') RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours >= 1 AND a.hours <= 10 RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours >= 1 AND a.other IS NULL RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours <> 1 AND a.hours = 'x' RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours <> 1 AND a.hours IN ['x'] RETURN a.id LIMIT 10",
@@ -913,9 +901,9 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours = r.cost AND a.hours = 'x' RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours > r.cost AND a.hours = 'x' RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours = r.cost AND a.hours IN ['x'] RETURN a.id LIMIT 10",
-        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours + r.cost = 'ab' AND a.hours = 'a' RETURN a.id LIMIT 10",
-        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours = 'y' AND a.hours * 0 IS NULL RETURN a.id LIMIT 10",
-        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours % 2 > a.hours * 2 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 24 IN a.shift AND NOT r.closed RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.area = '510-A' AND NOT (a)-[:FOR_ACTIVITY]-(:Permit) RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.name CONTAINS 'catalyst' RETURN a.id LIMIT 10",
     ):
         ok_ctrl, r_ctrl = ev._plan_matches_case(
             {"route": "cypher", "cypher": ok_where},
@@ -926,12 +914,12 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
     # Pins and labels hidden inside comments or quoted strings (including prior turns) must NEVER pass
     for spoof_q, spoof_case, expected_prefix in (
         (
-            "MATCH (w:Work) WHERE true RETURN count(w) LIMIT 10 // w.mandatory = true",
+            "MATCH (w:Work) WHERE w.area = '510-A' RETURN count(w) LIMIT 10 // w.mandatory = true",
             {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["mandatory=yes"]},
             "missing_cypher_where_",
         ),
         (
-            "MATCH (w:Work) WHERE true /* w.mandatory = true */ RETURN count(w) LIMIT 10",
+            "MATCH (w:Work) WHERE w.area = '510-A' /* w.mandatory = true */ RETURN count(w) LIMIT 10",
             {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["mandatory=yes"]},
             "missing_cypher_where_",
         ),
