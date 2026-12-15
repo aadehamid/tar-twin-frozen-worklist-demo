@@ -312,7 +312,10 @@ def validate_tool_call(
             cleaned_raw["tag"] = prior_tag
         elif (
             tool_name == "path"
+            and refers_to_prior
             and cleaned_raw.get("direction") in {"predecessors", "successors"}
+            and ("predecessor" in question.lower() or "successor" in question.lower())
+            and "critical path" not in question.lower()
             and not cleaned_raw.get("activity")
             and not cleaned_raw.get("tag")
         ):

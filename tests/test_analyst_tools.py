@@ -642,7 +642,9 @@ def test_path_roster_timing_prior_binding_requires_explicit_prior_reference(app_
     )
     assert c_path_tag.args.activity is None and c_path_tag.args.tag is None
 
-    # Critical path wording containing 'on it' must still NOT inherit prior activity
+    # Critical path wording containing 'on it' must still NOT inherit prior activity (even if direction is passed or via local _tool)
+    from pydantic import ValidationError
+    from twin.analyst import _tool
     q_cp_it = "Show the current critical path and the activities with zero float on it."
     c_cp_it = validate_tool_call(
         "path",
@@ -652,6 +654,25 @@ def test_path_roster_timing_prior_binding_requires_explicit_prior_reference(app_
         last=prior_act_ctx,
     )
     assert c_cp_it.args.activity is None and c_cp_it.args.tag is None
+    with pytest.raises(ValidationError):
+        validate_tool_call(
+            "path",
+            {"direction": "predecessors"},
+            question=q_cp_it,
+            evidence=_ev(app_bundle, q_cp_it),
+            last=prior_act_ctx,
+        )
+    with pytest.raises(ValidationError):
+        validate_tool_call(
+            "path",
+            {"direction": "predecessors"},
+            question="Show predecessors of the catalyst reload",
+            evidence=_ev(app_bundle, "Show predecessors of the catalyst reload"),
+            last=prior_act_ctx,
+        )
+    local_out = Result()
+    _tool(_ev(app_bundle, q_cp_it), local_out, "path", None, 25, prior_act_ctx)
+    assert local_out.tables and local_out.tables[0]["title"] == "Route to handback"
 
     # Standalone roster with empty args must NOT inherit prior activity, while deictic roster with empty args MUST
     c_ros_plain = validate_tool_call(
