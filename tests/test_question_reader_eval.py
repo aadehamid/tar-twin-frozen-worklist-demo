@@ -866,6 +866,13 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE ((a.hours * r.cost) * x.flag) - (a.hours * (r.cost * x.flag)) = 1 RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours = r.cost AND a.hours = 1 AND r.cost = 2 RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours < r.cost AND r.cost < a.hours RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours > 5 AND a.hours < r.cost AND r.cost < 1 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 1 IN a.tags AND a.tags = r.tags AND NOT 1 IN r.tags RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.name STARTS WITH 'ab' AND a.name = r.name AND NOT r.name STARTS WITH 'ab' RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours = $n AND a.hours <> $n RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours = 1 AND NOT a.hours IN [1, $p] RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours > $n AND a.hours < $n RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WITH a.hours AS h, a.hours AS g WHERE h >= 1 AND g < 1 RETURN h LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours >= 1 AND a.hours <= 1 AND (a.hours = 2 OR (a.hours < 1 OR a.hours > 1)) RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours >= 1 AND a.hours <= 1 AND ((a.hours < 1 AND true) OR (a.hours > 1 AND true)) RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE NOT (a.hours + 1 < 2 XOR a.hours >= 1) RETURN a.id LIMIT 10",
@@ -904,6 +911,7 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 24 IN a.shift AND NOT r.closed RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.area = '510-A' AND NOT (a)-[:FOR_ACTIVITY]-(:Permit) RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.name CONTAINS 'catalyst' RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.name STARTS WITH 'ACT-' AND a.name ENDS WITH '01' RETURN a.id LIMIT 10",
     ):
         ok_ctrl, r_ctrl = ev._plan_matches_case(
             {"route": "cypher", "cypher": ok_where},

@@ -429,16 +429,16 @@ def _plan_matches_case(
                 i += 1
             return depth == 0 and quote is None
 
-        def _extract_clause_bodies(raw_q: str, start_kw: str, end_kws: str) -> list[str]:
-            """Extract raw clause bodies using quote-, bracket-, and token-boundary-aware scanning."""
-            bodies: list[str] = []
+        def _extract_clauses_ordered(raw_q: str, kws: str) -> list[tuple[str, str]]:
+            """Extract (keyword_lower, body) pairs in query order using quote-, bracket-, and boundary-aware scanning."""
+            out: list[tuple[str, str]] = []
             depth = 0
             quote: str | None = None
+            cur_kw: str | None = None
             body_start: int | None = None
             i = 0
             n = len(raw_q)
-            start_re = re.compile(rf"{start_kw}\b", re.I)
-            end_re = re.compile(rf"(?:{end_kws})\b", re.I)
+            kw_re = re.compile(rf"({kws})\b", re.I)
             while i < n:
                 ch = raw_q[i]
                 if quote is not None:
@@ -460,23 +460,27 @@ def _plan_matches_case(
                     i += 1
                 elif depth == 0:
                     prev_ok = i == 0 or not (raw_q[i - 1].isalnum() or raw_q[i - 1] in "_.")
-                    if body_start is None and prev_ok and (ms := start_re.match(raw_q, i)):
-                        body_start = ms.end()
-                        i = ms.end()
-                        continue
-                    if body_start is not None and prev_ok and (me := end_re.match(raw_q, i)):
-                        bodies.append(raw_q[body_start:i].strip())
-                        body_start = None
-                        if start_re.match(raw_q, i):
-                            body_start = me.end()
-                        i = me.end()
+                    if prev_ok and (mk := kw_re.match(raw_q, i)):
+                        matched_kw = " ".join(mk.group(1).lower().split())
+                        if matched_kw == "with" and re.search(r"(?<![A-Za-z0-9_.])(?:starts|ends)\s+$", raw_q[:i], re.I):
+                            i += 1
+                            continue
+                        if cur_kw is not None and body_start is not None:
+                            out.append((cur_kw, raw_q[body_start:i].strip()))
+                        cur_kw = matched_kw
+                        body_start = mk.end()
+                        i = mk.end()
                         continue
                     i += 1
                 else:
                     i += 1
-            if body_start is not None:
-                bodies.append(raw_q[body_start:].strip())
-            return bodies
+            if cur_kw is not None and body_start is not None:
+                out.append((cur_kw, raw_q[body_start:].strip()))
+            return out
+
+        _CLAUSE_KWS = r"optional\s+match|match|where|with|return|order\s+by|skip|limit"
+        clauses_nostr = _extract_clauses_ordered(cypher_nostr, _CLAUSE_KWS)
+        clauses_code = _extract_clauses_ordered(cypher_code, _CLAUSE_KWS)
 
         # 1. Strict allowlist on EVERY WITH and RETURN projection item: ONLY bare identifier, bare property, or bare aggregate
         _ALLOWED_RET_RE = re.compile(
@@ -484,10 +488,8 @@ def _plan_matches_case(
             r"(?:count|sum|avg|min|max|collect)\s*\(\s*(?:distinct\s+)?(?:[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?|\*)\s*\))$",
             re.I,
         )
-        with_bodies = _extract_clause_bodies(
-            cypher_nostr, r"with", r"where|with|return|order\s+by|skip|limit|optional\s+match|match"
-        )
-        ret_bodies = _extract_clause_bodies(cypher_nostr, r"return", r"order\s+by|skip|limit")
+        with_bodies = [body for kw, body in clauses_nostr if kw == "with"]
+        ret_bodies = [body for kw, body in clauses_nostr if kw == "return"]
         if not ret_bodies:
             return False, "degenerate_cypher_literal_return"
         for proj_body in (*with_bodies, ret_bodies[-1]):
@@ -506,9 +508,7 @@ def _plan_matches_case(
                     return False, "degenerate_cypher_literal_return"
 
         # 2. Require every comma-separated MATCH pattern component to be connected via shared vars or positive WHERE joins
-        where_bodies_raw = _extract_clause_bodies(
-            cypher_code, r"where", r"with|return|order\s+by|skip|limit|optional\s+match|match"
-        )
+        where_bodies_raw = [body for kw, body in clauses_code if kw == "where"]
         where_join_pairs: list[tuple[str, str]] = []
         for wb in where_bodies_raw:
             wb_nostr = _strip_cypher_comments(wb, strip_strings=True)
@@ -518,19 +518,12 @@ def _plan_matches_case(
                 c_un = _unwrap_parens(conj)
                 # Accept ONLY a whole-conjunct positive equijoin `a.prop = b.prop` or `a.prop IN b.prop` (case-sensitive a != b)
                 if jm := re.fullmatch(
-                    r"([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*\s*(?:=|\bIN\b)\s*(?!\1\b)([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*",
+                    r"([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*\s*(?:=|[Ii][Nn])\s*(?!\1\b)([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*",
                     c_un,
                 ):
                     where_join_pairs.append((jm.group(1), jm.group(2)))
-                elif jm_in := re.fullmatch(
-                    r"([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*\s+[Ii][Nn]\s+(?!\1\b)([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*",
-                    c_un,
-                ):
-                    where_join_pairs.append((jm_in.group(1), jm_in.group(2)))
 
-        match_bodies = _extract_clause_bodies(
-            cypher_nostr, r"(?:optional\s+)?match", r"where|with|return|order\s+by|skip|limit|optional\s+match|match"
-        )
+        match_bodies = [body for kw, body in clauses_nostr if kw in {"match", "optional match"}]
         pat_var_sets: list[set[str]] = []
         for mb in match_bodies:
             for comp in _split_top_level(mb, r","):
@@ -647,7 +640,7 @@ def _plan_matches_case(
                     hi = (val, st)
             return lo, hi
 
-        def _where_body_is_valid(wb: str) -> bool:
+        def _where_body_is_valid(wb: str, active_aliases: dict[str, str]) -> bool:
             atoms = _flatten_and(wb)
             if not atoms or any(not a for a in atoms):
                 return False
@@ -661,12 +654,12 @@ def _plan_matches_case(
             not_in_vals: dict[str, set[tuple[str, Any]]] = {}
             num_iv: dict[str, tuple[tuple[Fraction, bool] | None, tuple[Fraction, bool] | None]] = {}
             str_iv: dict[str, tuple[tuple[str, bool] | None, tuple[str, bool] | None]] = {}
-            elem_in: dict[str, set[tuple[str, Any]]] = {}
-            elem_not_in: dict[str, set[tuple[str, Any]]] = {}
-            ident_in: set[tuple[str, str]] = set()
-            ident_not_in: set[tuple[str, str]] = set()
-            str_pred_pos: set[tuple[str, str, str]] = set()
-            str_pred_neg: set[tuple[str, str, str]] = set()
+            elem_in: list[tuple[str, tuple[str, Any]]] = []
+            elem_not_in: list[tuple[str, tuple[str, Any]]] = []
+            ident_in: list[tuple[str, str]] = []
+            ident_not_in: list[tuple[str, str]] = []
+            str_pred_pos: list[tuple[str, str, tuple[str, Any]]] = []
+            str_pred_neg: list[tuple[str, str, tuple[str, Any]]] = []
             pair_rels: list[tuple[str, str, str]] = []
             eq_parent: dict[str, str] = {}
 
@@ -681,6 +674,9 @@ def _plan_matches_case(
                 rx, ry = _uf_find(x), _uf_find(y)
                 if rx != ry:
                     eq_parent[rx] = ry
+
+            for alias_name, src_expr in active_aliases.items():
+                _uf_union(alias_name, src_expr)
 
             for raw_atom in atoms:
                 a = _unwrap_parens(raw_atom)
@@ -715,9 +711,8 @@ def _plan_matches_case(
                         return False
                     must_nonnull.add(ident)
                     req_types.setdefault(ident, set()).add("str")
-                    if sc[0] == "str":
-                        op_k = " ".join(m_str.group(2).lower().split())
-                        (str_pred_neg if neg else str_pred_pos).add((ident, op_k, sc[1]))
+                    op_k = " ".join(m_str.group(2).lower().split())
+                    (str_pred_neg if neg else str_pred_pos).append((ident, op_k, sc))
                     continue
 
                 # Form 3: membership (IDENT [NOT] IN [...]/$param, SCALAR [NOT] IN IDENT, IDENT1 [NOT] IN IDENT2)
@@ -730,39 +725,41 @@ def _plan_matches_case(
                     if lhs_id is not None:
                         must_nonnull.add(lhs_id)
                         if _PARAM_RE.fullmatch(rhs_raw):
+                            (ident_not_in if eff_neg else ident_in).append((lhs_id, rhs_raw))
                             continue
                         if _is_single_bracketed(rhs_raw, "[", "]"):
                             inner_l = rhs_raw[1:-1].strip()
                             if not inner_l:
                                 return False
-                            parsed_items: list[tuple[str, Any]] = []
-                            has_param = False
+                            parsed_lits: list[tuple[str, Any]] = []
+                            parsed_params: list[str] = []
                             for it_raw in _split_top_level(inner_l, r","):
                                 sc = _parse_scalar(it_raw)
                                 if sc is None:
                                     return False
                                 if sc[0] == "param":
-                                    has_param = True
+                                    parsed_params.append("$" + sc[1])
                                 else:
-                                    parsed_items.append(sc)
-                            if not has_param:
-                                if eff_neg:
-                                    not_in_vals.setdefault(lhs_id, set()).update(parsed_items)
-                                else:
-                                    in_sets.setdefault(lhs_id, []).append(set(parsed_items))
+                                    parsed_lits.append(sc)
+                            if eff_neg:
+                                if parsed_lits:
+                                    not_in_vals.setdefault(lhs_id, set()).update(parsed_lits)
+                                for p_node in parsed_params:
+                                    pair_rels.append((lhs_id, p_node, "!="))
+                            elif not parsed_params:
+                                in_sets.setdefault(lhs_id, []).append(set(parsed_lits))
                             continue
                         rhs_id = _parse_ident(rhs_raw)
                         if rhs_id is not None and rhs_id != lhs_id:
                             must_nonnull.add(rhs_id)
-                            (ident_not_in if eff_neg else ident_in).add((lhs_id, rhs_id))
+                            (ident_not_in if eff_neg else ident_in).append((lhs_id, rhs_id))
                             continue
                         return False
                     lhs_sc = _parse_scalar(in_m[0])
                     rhs_id = _parse_ident(rhs_raw)
                     if lhs_sc is not None and rhs_id is not None:
                         must_nonnull.add(rhs_id)
-                        if lhs_sc[0] != "param":
-                            (elem_not_in if eff_neg else elem_in).setdefault(rhs_id, set()).add(lhs_sc)
+                        (elem_not_in if eff_neg else elem_in).append((rhs_id, lhs_sc))
                         continue
                     return False
 
@@ -798,6 +795,11 @@ def _plan_matches_case(
                     eff_op = _NEG_OP[norm_op] if neg else norm_op
                     must_nonnull.add(ident)
                     if sc[0] == "param":
+                        p_node = "$" + sc[1]
+                        must_nonnull.add(p_node)
+                        pair_rels.append((ident, p_node, eff_op))
+                        if eff_op == "=":
+                            _uf_union(ident, p_node)
                         continue
                     if eff_op == "=":
                         eq_vals.setdefault(ident, set()).add(sc)
@@ -831,16 +833,21 @@ def _plan_matches_case(
 
                 return False
 
-            # Check element-in / string-predicate direct contradictions
-            for k, pos_s in elem_in.items():
-                if pos_s & elem_not_in.get(k, set()):
-                    return False
-            if ident_in & ident_not_in:
+            # Check root-keyed membership and string-predicate contradictions (respecting `=` and WITH alias unions)
+            elem_in_r = {(_uf_find(k), v) for k, v in elem_in}
+            elem_not_in_r = {(_uf_find(k), v) for k, v in elem_not_in}
+            if elem_in_r & elem_not_in_r:
                 return False
-            if str_pred_pos & str_pred_neg:
+            ident_in_r = {(_uf_find(a_k), _uf_find(b_k)) for a_k, b_k in ident_in}
+            ident_not_in_r = {(_uf_find(a_k), _uf_find(b_k)) for a_k, b_k in ident_not_in}
+            if ident_in_r & ident_not_in_r:
+                return False
+            str_pos_r = {(_uf_find(k), op_k, sc) for k, op_k, sc in str_pred_pos}
+            str_neg_r = {(_uf_find(k), op_k, sc) for k, op_k, sc in str_pred_neg}
+            if str_pos_r & str_neg_r:
                 return False
 
-            # Merge per-identifier domain constraints across equality equivalence classes (`p1 = p2`)
+            # Merge per-identifier domain constraints across equality equivalence classes (`p1 = p2` and WITH aliases)
             all_ids = (
                 must_null | must_nonnull | set(req_types) | set(eq_vals) | set(ne_vals)
                 | set(in_sets) | set(not_in_vals) | set(num_iv) | set(str_iv) | set(eq_parent)
@@ -849,10 +856,17 @@ def _plan_matches_case(
             for ident in all_ids:
                 groups.setdefault(_uf_find(ident), set()).add(ident)
 
-            for members in groups.values():
-                g_null = any(m in must_null for m in members)
-                g_nonnull = any(m in must_nonnull for m in members)
-                if g_null and g_nonnull:
+            grp_types: dict[str, set[str]] = {}
+            grp_eq: dict[str, set[tuple[str, Any]]] = {}
+            grp_ne: dict[str, set[tuple[str, Any]]] = {}
+            grp_in: dict[str, list[set[tuple[str, Any]]]] = {}
+            grp_num_lo: dict[str, tuple[Fraction, bool] | None] = {}
+            grp_num_hi: dict[str, tuple[Fraction, bool] | None] = {}
+            grp_str_lo: dict[str, tuple[str, bool] | None] = {}
+            grp_str_hi: dict[str, tuple[str, bool] | None] = {}
+
+            for root, members in groups.items():
+                if any(m in must_null for m in members) and any(m in must_nonnull for m in members):
                     return False
                 g_types: set[str] = set()
                 g_eq: set[tuple[str, Any]] = set()
@@ -880,6 +894,106 @@ def _plan_matches_case(
                             g_str_lo, g_str_hi = _tighten_interval(g_str_lo, g_str_hi, ">" if lo_m[1] else ">=", lo_m[0])
                         if hi_m is not None:
                             g_str_lo, g_str_hi = _tighten_interval(g_str_lo, g_str_hi, "<" if hi_m[1] else "<=", hi_m[0])
+                grp_types[root] = g_types
+                grp_eq[root] = g_eq
+                grp_ne[root] = g_ne
+                grp_in[root] = g_in
+                grp_num_lo[root] = g_num_lo
+                grp_num_hi[root] = g_num_hi
+                grp_str_lo[root] = g_str_lo
+                grp_str_hi[root] = g_str_hi
+
+            # Build ordering edges across equivalence-class roots and propagate lower/upper bounds & types transitively
+            edges: dict[str, list[tuple[str, bool]]] = {}  # src -> [(dst, is_strict)]
+            neq_pairs: set[frozenset[str]] = set()
+            for id1, id2, op in pair_rels:
+                r1, r2 = _uf_find(id1), _uf_find(id2)
+                if r1 == r2:
+                    if op in {"!=", "<", ">"}:
+                        return False
+                    continue
+                if op == "!=":
+                    neq_pairs.add(frozenset({r1, r2}))
+                elif op == "<":
+                    edges.setdefault(r1, []).append((r2, True))
+                elif op == "<=":
+                    edges.setdefault(r1, []).append((r2, False))
+                elif op == ">":
+                    edges.setdefault(r2, []).append((r1, True))
+                elif op == ">=":
+                    edges.setdefault(r2, []).append((r1, False))
+
+            # Reject strict `<`/`<=` cycles and mutually `<=` roots that are also `!=`
+            for start in list(edges):
+                seen_state: set[tuple[str, bool]] = set()
+                queue: list[tuple[str, bool]] = [(start, False)]
+                while queue:
+                    cur, strict_so_far = queue.pop()
+                    for nxt, is_strict in edges.get(cur, []):
+                        ns = strict_so_far or is_strict
+                        if nxt == start and ns:
+                            return False
+                        if (nxt, ns) not in seen_state:
+                            seen_state.add((nxt, ns))
+                            queue.append((nxt, ns))
+                for pair in neq_pairs:
+                    if start in pair:
+                        other = next(iter(pair - {start}))
+                        if any(n == other for n, _ in seen_state):
+                            rev_seen: set[str] = {other}
+                            rev_q = [other]
+                            while rev_q:
+                                c2 = rev_q.pop()
+                                for n2, _ in edges.get(c2, []):
+                                    if n2 == start:
+                                        return False
+                                    if n2 not in rev_seen:
+                                        rev_seen.add(n2)
+                                        rev_q.append(n2)
+
+            # Transitive fixed-point propagation of types and numeric/string bounds along `r1 < r2` / `r1 <= r2`
+            changed = True
+            while changed:
+                changed = False
+                for r1, out_edges in edges.items():
+                    for r2, is_strict in out_edges:
+                        for t in list(grp_types.get(r1, set())):
+                            if t in {"num", "str"} and t not in grp_types.setdefault(r2, set()):
+                                grp_types[r2].add(t)
+                                changed = True
+                        for t in list(grp_types.get(r2, set())):
+                            if t in {"num", "str"} and t not in grp_types.setdefault(r1, set()):
+                                grp_types[r1].add(t)
+                                changed = True
+                        if (lo1 := grp_num_lo.get(r1)) is not None:
+                            new_lo, _ = _tighten_interval(grp_num_lo.get(r2), grp_num_hi.get(r2), ">" if (lo1[1] or is_strict) else ">=", lo1[0])
+                            if new_lo != grp_num_lo.get(r2):
+                                grp_num_lo[r2] = new_lo
+                                changed = True
+                        if (hi2 := grp_num_hi.get(r2)) is not None:
+                            _, new_hi = _tighten_interval(grp_num_lo.get(r1), grp_num_hi.get(r1), "<" if (hi2[1] or is_strict) else "<=", hi2[0])
+                            if new_hi != grp_num_hi.get(r1):
+                                grp_num_hi[r1] = new_hi
+                                changed = True
+                        if (lo1s := grp_str_lo.get(r1)) is not None:
+                            new_lo_s, _ = _tighten_interval(grp_str_lo.get(r2), grp_str_hi.get(r2), ">" if (lo1s[1] or is_strict) else ">=", lo1s[0])
+                            if new_lo_s != grp_str_lo.get(r2):
+                                grp_str_lo[r2] = new_lo_s
+                                changed = True
+                        if (hi2s := grp_str_hi.get(r2)) is not None:
+                            _, new_hi_s = _tighten_interval(grp_str_lo.get(r1), grp_str_hi.get(r1), "<" if (hi2s[1] or is_strict) else "<=", hi2s[0])
+                            if new_hi_s != grp_str_hi.get(r1):
+                                grp_str_hi[r1] = new_hi_s
+                                changed = True
+
+            # Verify every equivalence-class domain is non-empty after transitive propagation
+            for root in groups:
+                g_types = grp_types.get(root, set())
+                g_eq = grp_eq.get(root, set())
+                g_ne = grp_ne.get(root, set())
+                g_in = grp_in.get(root, [])
+                g_num_lo, g_num_hi = grp_num_lo.get(root), grp_num_hi.get(root)
+                g_str_lo, g_str_hi = grp_str_lo.get(root), grp_str_hi.get(root)
                 if len(g_types) > 1 or len(g_eq) > 1 or (g_eq & g_ne):
                     return False
                 if g_num_lo is not None and g_num_hi is not None:
@@ -920,60 +1034,24 @@ def _plan_matches_case(
                         return True
                     if not any(_cand_ok(c) for c in cands):
                         return False
-
-            # Check cross-identifier ordering/equality contradictions (including transitive `<`/`<=` cycles)
-            edges: dict[str, list[tuple[str, bool]]] = {}  # src -> [(dst, is_strict)]
-            neq_pairs: set[frozenset[str]] = set()
-            for id1, id2, op in pair_rels:
-                r1, r2 = _uf_find(id1), _uf_find(id2)
-                if r1 == r2:
-                    if op in {"!=", "<", ">"}:
-                        return False
-                    continue
-                if op == "!=":
-                    neq_pairs.add(frozenset({r1, r2}))
-                elif op == "<":
-                    edges.setdefault(r1, []).append((r2, True))
-                elif op == "<=":
-                    edges.setdefault(r1, []).append((r2, False))
-                elif op == ">":
-                    edges.setdefault(r2, []).append((r1, True))
-                elif op == ">=":
-                    edges.setdefault(r2, []).append((r1, False))
-            # Reject any cycle containing a strict `<` edge or a pair of mutually `<=` roots that are also `!=`
-            for start in list(edges):
-                # BFS tracking (node, saw_strict)
-                seen_state: set[tuple[str, bool]] = set()
-                queue: list[tuple[str, bool]] = [(start, False)]
-                while queue:
-                    cur, strict_so_far = queue.pop()
-                    for nxt, is_strict in edges.get(cur, []):
-                        ns = strict_so_far or is_strict
-                        if nxt == start and ns:
-                            return False
-                        if (nxt, ns) not in seen_state:
-                            seen_state.add((nxt, ns))
-                            queue.append((nxt, ns))
-                for pair in neq_pairs:
-                    if start in pair:
-                        other = next(iter(pair - {start}))
-                        if any(n == other for n, _ in seen_state):
-                            # Check reverse reachability from other -> start
-                            rev_seen: set[str] = {other}
-                            rev_q = [other]
-                            while rev_q:
-                                c2 = rev_q.pop()
-                                for n2, _ in edges.get(c2, []):
-                                    if n2 == start:
-                                        return False
-                                    if n2 not in rev_seen:
-                                        rev_seen.add(n2)
-                                        rev_q.append(n2)
             return True
 
-        for wb in where_bodies_raw:
-            if not _where_body_is_valid(wb):
-                return False, "degenerate_cypher_where_false"
+        # Walk WITH and WHERE clauses in query order so `WITH expr AS alias` unions into the subsequent WHERE
+        active_with_aliases: dict[str, str] = {}
+        for kw, body in clauses_code:
+            if kw == "with":
+                next_aliases: dict[str, str] = {}
+                for item in _split_top_level(body, r","):
+                    it_clean = re.sub(r"^distinct\s+", "", item, flags=re.I).strip()
+                    if m_as := re.fullmatch(r"(.+?)\s+as\s+([A-Za-z_][A-Za-z0-9_]*)", it_clean, re.I):
+                        src_id = _parse_ident(m_as.group(1))
+                        dst_id = _parse_ident(m_as.group(2))
+                        if src_id is not None and dst_id is not None and dst_id != src_id:
+                            next_aliases[dst_id] = active_with_aliases.get(src_id, src_id)
+                active_with_aliases = next_aliases
+            elif kw == "where":
+                if not _where_body_is_valid(body, active_with_aliases):
+                    return False, "degenerate_cypher_where_false"
         if case.get("expected_where_must_include"):
             cypher_low = cypher_code.lower()
             if isinstance(plan_meta.get("params"), dict):
