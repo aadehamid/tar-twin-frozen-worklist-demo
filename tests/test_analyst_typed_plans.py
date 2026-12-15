@@ -1694,12 +1694,15 @@ def test_measure_unit_strip_preserves_asked_unit_and_in_disjunction_coverage(evi
         tag=None,
     )
 
-    # Orders kitting=Kitted rejects "missing", "not staged", "not yet staged", "not staging", "aren't staged", and bare questions.
+    # Orders kitting=Kitted rejects "missing", "not staged", "not yet staged", "not staging", "aren't staged",
+    # mixed positive/negated ("ready but aren't staged"), bare "kitting status", and ungrounded questions.
     for q_not_kit in (
         "Which orders are not staged?",
         "Which orders are not yet staged?",
         "Which orders are not staging?",
         "Which orders aren't staged?",
+        "Which orders are ready but aren't staged?",
+        "What is the kitting status?",
         "Which orders have missing items?",
         "Which POs are promised after the TAR start?",
     ):

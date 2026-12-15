@@ -1051,9 +1051,10 @@ def _is_categorical_grounded(
                 ):
                     return False
             if field == "kitting" and val_low == "kitted" and not is_neg_op:
-                kit_pos, _kit_neg = token_polarity(r"\b(?:kitt\w*|stag(?:ed|ing)|ready)\b", q_low)
+                kit_pos, kit_neg = token_polarity(r"\b(?:kitted|staged|staging|ready)\b", q_low)
                 if (
                     not kit_pos
+                    or kit_neg
                     or re.search(
                         r"\b(?:un[- ]?kitt\w*|back[- ]?order\w*|missing|partial\w*|substitut\w*)\b",
                         q_low,

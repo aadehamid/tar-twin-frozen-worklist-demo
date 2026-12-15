@@ -2225,6 +2225,22 @@ def test_pr96_disjunction_in_unknown_qualifier_and_selected_shift_privacy(live_e
     ok_sw = _ask(client, "How many pump risks?", use_live_ai=True)
     assert ok_sw["explanation"] == "live" and ok_sw["facts"], ok_sw
 
+    # "Which POs are promised past the TAR start?" must NOT ground :History and MUST ground :Order.
+    state["envelopes"] = [{
+        "action": "execute",
+        "route": "cypher",
+        "cypher": "MATCH (h:History) RETURN count(h) AS total LIMIT 10",
+    }]
+    bad_hist_po = _ask(client, "Which POs are promised past the TAR start?", use_live_ai=True)
+    assert bad_hist_po["explanation"] != "live", bad_hist_po
+    state["envelopes"] = [{
+        "action": "execute",
+        "route": "cypher",
+        "cypher": "MATCH (o:Order) WHERE o.late = true RETURN o.id AS id LIMIT 20",
+    }]
+    ok_ord_po = _ask(client, "Which POs are promised past the TAR start?", use_live_ai=True)
+    assert ok_ord_po["explanation"] == "live" and ok_ord_po["facts"], ok_ord_po
+
     # 8. Relative-shift handover brief ("What changes next shift?") never invokes _compose with resolved shift integers.
     state["calls"].clear()
     state["envelopes"] = []
