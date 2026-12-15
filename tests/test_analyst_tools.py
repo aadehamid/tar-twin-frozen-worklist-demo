@@ -574,3 +574,33 @@ def test_timing_truncation_supplier_invariants_roster_person_shifts_and_compare_
                 last=Context(),
             )
 
+
+def test_supplier_non_id_strings_fail_schema_not_evidence_unavailable(app_bundle) -> None:
+    from pydantic import ValidationError
+    from twin.observable import EvidenceUnavailable
+
+    q = "What if the supplier slips by 7 days past the supplier promise?"
+    ev = _ev(app_bundle, q)
+    # Substring words like 'DAY', '7', or 'A' must raise ValidationError (retryable), never EvidenceUnavailable
+    for bogus in ("DAY", "7", "A"):
+        with pytest.raises(ValidationError):
+            validate_tool_call(
+                "supplier",
+                {"order_id": bogus, "amount": 7, "unit": "day"},
+                question=q,
+                evidence=ev,
+                last=Context(),
+            )
+
+    # A verbatim unknown ID-shaped token in the question raises EvidenceUnavailable
+    q_unk = "What if PO-9999 slips by 7 days past the supplier promise?"
+    with pytest.raises(EvidenceUnavailable, match="Unknown purchase order ID"):
+        validate_tool_call(
+            "supplier",
+            {"order_id": "PO-9999", "amount": 7, "unit": "day"},
+            question=q_unk,
+            evidence=_ev(app_bundle, q_unk),
+            last=Context(),
+        )
+
+

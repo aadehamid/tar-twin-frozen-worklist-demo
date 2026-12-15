@@ -463,3 +463,13 @@ def test_prior_cypher_params_and_two_stage_setup_work_aggregation(evidence_t0) -
             expected[a] = (c + row["cost"], h + row["hours"], n + len(row["request"]))
     assert by_area == expected
 
+    # _run on a single activity with multiple tags preserves both activity and tags in assumptions for $prior_tags
+    from twin.analyst import _run
+    multi_act = next(r for r in evidence_t0.dataset("activities").rows if len(r.get("tag") or []) >= 2)
+    run_out = _run(evidence_t0, Plan(reads=[Read(source="activities", op="list", where=[f"activity={multi_act['activity']}"])]), Context(), None, 25)
+    assert run_out.assumptions.get("activity") == multi_act["activity"]
+    assert run_out.assumptions.get("tags") == sorted(multi_act["tag"])
+    run_params = extract_prior_cypher_params(Context(focus=run_out.focus, assumptions=run_out.assumptions))
+    assert run_params["prior_activity"] == multi_act["activity"]
+    assert run_params["prior_tags"] == sorted(multi_act["tag"])
+

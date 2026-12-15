@@ -432,15 +432,15 @@ def _run(e, plan, last, tag, shift):
                 if read._supports_previous:
                     out.focus = focus
                 if read.source == "orders" and len(selected) == 1 and read.op == "list" and not read.by:
-                    out.assumptions = {"order_id": selected[0]["id"]}
+                    out.assumptions["order_id"] = selected[0]["id"]
                 if read.source == "setups" and len(selected) == 1 and read.op == "list" and not read.by:
-                    out.assumptions = {"setup_id": selected[0]["id"]}
+                    out.assumptions["setup_id"] = selected[0]["id"]
                 if read.source in {"activities", "reviews"} and len(selected) == 1 and selected[0].get("activity"):
-                    out.assumptions = {"activity": selected[0]["activity"]}
+                    out.assumptions["activity"] = selected[0]["activity"]
                 if read.source == "permits" and selected:
                     for clause in read.where:
                         if match := re.fullmatch(r"activity=(ACT-5A-\d+)", clause, re.I):
-                            out.assumptions = {"activity": match[1].upper()}
+                            out.assumptions["activity"] = match[1].upper()
         except EvidenceUnavailable as exc:
             selected = []
             out.warn(str(exc))
