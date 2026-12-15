@@ -682,16 +682,29 @@ def test_path_roster_timing_prior_binding_requires_explicit_prior_reference(app_
     local_out_after_path = Result()
     _tool(_ev(app_bundle, q_cp_it), local_out_after_path, "path", None, 25, prior_path_ctx)
     assert local_out_after_path.tables and local_out_after_path.tables[0]["title"] == "Route to handback"
-    # "independent of it" and negated link phrases must NOT inherit prior activity and must return Route to handback
+    # Non-link words ("independent", "depending") and negated link phrases (single or coordinated) return Route to handback
     for q_cp_only in (
         "Show the current critical path and the activities independent of it.",
+        "Show the current critical path depending on it.",
         "Show the current critical path, not its predecessors.",
+        "Show the current critical path, not its predecessors or successors.",
         "Show the current critical path without its successors.",
+        "Show the current critical path without its successors or predecessors.",
         "Show the current critical path except its predecessors.",
     ):
         local_cp_only = Result()
         _tool(_ev(app_bundle, q_cp_only), local_cp_only, "path", None, 25, prior_path_ctx)
         assert local_cp_only.tables and local_cp_only.tables[0]["title"] == "Route to handback", q_cp_only
+    # Unrelated "no"/"not" earlier in the clause must NOT suppress a positive link cue
+    from twin.analyst_network import has_positive_link_cue
+
+    assert has_positive_link_cue("Show the current critical path with no float and its predecessors.")
+    with pytest.raises(InvalidRead):
+        _tool(_ev(app_bundle, "Show the current critical path with no float and its predecessors."), Result(), "path", None, 25, prior_path_ctx)
+    local_not_cp_pred = Result()
+    _tool(_ev(app_bundle, "Show its predecessors not on the critical path"), local_not_cp_pred, "path", None, 25, prior_path_ctx)
+    assert local_not_cp_pred.assumptions.get("activity") == "ACT-5A-090"
+    assert not any(t["title"] == "Route to handback" for t in local_not_cp_pred.tables)
     # Local follow-up naming both a positive dependency cue and the critical path keeps prior activity and returns links
     local_dep_after_path = Result()
     _tool(_ev(app_bundle, "Which tasks depend on it?"), local_dep_after_path, "path", None, 25, prior_path_ctx)
