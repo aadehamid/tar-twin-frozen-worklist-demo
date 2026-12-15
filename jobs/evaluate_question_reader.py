@@ -1035,10 +1035,8 @@ def _plan_matches_case(
                 if op_val[0] in {"list", "map"} or _is_const_val(op_val):
                     return frozenset({"T" if neg else "F"})
                 if intervals and op_val[0] == "lin" and op_val[1][1]:
-                    lvars = op_val[1][1]
-                    lead = lvars[0][1]
-                    base_v = tuple((k, v / lead) for k, v in lvars)
-                    if base_v in intervals:
+                    constrained_vars = {k for vec in intervals for k, _ in vec}
+                    if all(k in constrained_vars for k, _ in op_val[1][1]):
                         return frozenset({"T" if neg else "F"})
                 return frozenset({"T", "F"})
             in_parts = _split_top_level(e, r"\bin\b")
@@ -1058,12 +1056,17 @@ def _plan_matches_case(
                         Fraction,
                         Fraction,
                     ] | None = None
+                    lhs_vars_constrained = False
                     if intervals and lhs[0] == "lin" and lhs[1][1]:
                         lc, lvars = lhs[1]
                         lead = lvars[0][1]
                         base_v = tuple((k, v / lead) for k, v in lvars)
                         if base_v in intervals:
                             lhs_iv_info = (intervals[base_v], lead, lc)
+                            lhs_vars_constrained = True
+                        else:
+                            constrained_vars = {k for vec in intervals for k, _ in vec}
+                            lhs_vars_constrained = all(k in constrained_vars for k, _ in lvars)
                     acc = frozenset({"F"})
                     for it_raw in _split_top_level(inner_s, r","):
                         it = _norm_cmp_operand(it_raw)
@@ -1077,6 +1080,13 @@ def _plan_matches_case(
                                 can_t = _interval_nonempty(*_apply_lin_bounds(lo, hi, ne_vals, [("=", target)]))
                                 can_f = _interval_nonempty(*_apply_lin_bounds(lo, hi, ne_vals, [("!=", target)]))
                                 el_eq = frozenset({"F"}) if not can_t else (frozenset({"T"}) if not can_f else frozenset({"T", "F"}))
+                            elif _known_type(it) not in {None, "lin"}:
+                                el_eq = frozenset({"F"})
+                            else:
+                                el_eq = _eq_3v(lhs, it)
+                        elif lhs_vars_constrained:
+                            if it[0] == "null":
+                                el_eq = frozenset({"N"})
                             elif _known_type(it) not in {None, "lin"}:
                                 el_eq = frozenset({"F"})
                             else:
@@ -1096,17 +1106,29 @@ def _plan_matches_case(
                 if lhs[0] == "null" or rhs[0] == "null":
                     return frozenset({"N"})
                 base_res = _eq_3v(lhs, rhs) if op_c == "=" else (_3v_not(_eq_3v(lhs, rhs)) if op_c in {"<>", "!="} else _cmp_order_3v(lhs, rhs, op_c))
-                if intervals and len(base_res) > 1 and (lb := _lin_bound_from_expr(e)):
-                    vec, op_b, val_b = lb
-                    if vec in intervals:
-                        lo, hi, ne_vals = intervals[vec]
-                        can_t = _interval_nonempty(*_apply_lin_bounds(lo, hi, ne_vals, [(op_b, val_b)]))
-                        can_f = _interval_nonempty(*_apply_lin_bounds(lo, hi, ne_vals, [(_NEG_OP_MAP[op_b], val_b)]))
-                        if not can_t:
+                if intervals and len(base_res) > 1:
+                    if lb := _lin_bound_from_expr(e):
+                        vec, op_b, val_b = lb
+                        if vec in intervals:
+                            lo, hi, ne_vals = intervals[vec]
+                            can_t = _interval_nonempty(*_apply_lin_bounds(lo, hi, ne_vals, [(op_b, val_b)]))
+                            can_f = _interval_nonempty(*_apply_lin_bounds(lo, hi, ne_vals, [(_NEG_OP_MAP[op_b], val_b)]))
+                            if not can_t:
+                                return frozenset({"F"})
+                            if not can_f:
+                                return frozenset({"T"})
+                            return frozenset({"T", "F"})
+                    constrained_vars = {k for vec in intervals for k, _ in vec}
+                    lhs_num = lhs[0] == "lin" and lhs[1][1] and all(k in constrained_vars for k, _ in lhs[1][1])
+                    rhs_num = rhs[0] == "lin" and rhs[1][1] and all(k in constrained_vars for k, _ in rhs[1][1])
+                    if (lhs_num and _known_type(rhs) not in {None, "lin"}) or (
+                        rhs_num and _known_type(lhs) not in {None, "lin"}
+                    ):
+                        if op_c == "=":
                             return frozenset({"F"})
-                        if not can_f:
+                        if op_c in {"<>", "!="}:
                             return frozenset({"T"})
-                        return frozenset({"T", "F"})
+                        return frozenset({"N"})
                 return base_res
             return _ALL_3V
 
