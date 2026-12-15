@@ -355,7 +355,10 @@ def domain_impossibility_guard(
     if refusal := _engineering_judgment_refusal(lower):
         return refusal
     if re.search(r"\bpermits?\b", lower):
-        if _WORK_NOUN.search(lower) and source in {None, "work", "permits"}:
+        has_bridge = source is None and bool(
+            re.search(r"\b(?:activit(?:y|ies)|tasks?|schedule|equipment|tags?)\b", lower)
+        )
+        if _WORK_NOUN.search(lower) and source in {None, "work", "permits"} and not has_bridge:
             return GuardRefusal(
                 "permit_work_request_join",
                 "The issued links connect permits to activities. They do not identify individual work requests.",

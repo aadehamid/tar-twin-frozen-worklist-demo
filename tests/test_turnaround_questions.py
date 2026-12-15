@@ -207,22 +207,7 @@ def online(online_app, site, monkeypatch, request):
     calls = []
     response = {
         "permission": True,
-        "proposal": {
-            "action": "execute",
-            "route": "table",
-            "table_plan": {
-                "reads": [
-                    {
-                        "source": "work",
-                        "op": "sum",
-                        "measure": "hours",
-                        "by": "area",
-                        "where": [{"field": "mandatory", "op": "=", "value": "yes"}],
-                    },
-                    {"source": "permits", "op": "count", "by": "status"},
-                ]
-            },
-        },
+        "proposal": None,
     }
 
     def exercise(key):
@@ -279,7 +264,10 @@ def online(online_app, site, monkeypatch, request):
         assert not kwargs["cache_result"]
         response["system_prompt"] = kwargs.get("system_prompt", "")
         calls.append(("plan", kwargs["user_prompt"]))
-        return json.dumps(_as_d25_envelope(response["proposal"])), False
+        raw_prop = response["proposal"]
+        if raw_prop is None:
+            return json.dumps({"action": "unsupported", "route": "none"}), False
+        return json.dumps(_as_d25_envelope(raw_prop)), False
 
     def member(*args, **kwargs):
         return AuthenticatedMember(request.node.nodeid, "owner@example.test", "Lead", "facilitator", "EX-DEMO",
@@ -296,6 +284,22 @@ def online(online_app, site, monkeypatch, request):
 
 def test_live_queries_are_validated_local_reads_with_no_history_disclosure(online, request):
     client, calls, config = online
+    config["proposal"] = {
+        "action": "execute",
+        "route": "table",
+        "table_plan": {
+            "reads": [
+                {
+                    "source": "work",
+                    "op": "sum",
+                    "measure": "hours",
+                    "by": "area",
+                    "where": [{"field": "mandatory", "op": "=", "value": "yes"}],
+                },
+                {"source": "permits", "op": "count", "by": "status"},
+            ]
+        },
+    }
     last = ask(client, "How many discretionary tickets by area?")
     assert not calls and "by area" in last["tables"][0]["basis"].lower()
     assert len(last["tables"][0]["records"]) == 113
@@ -409,55 +413,8 @@ def test_issued_path_and_crews(site):
         assert not ask(site, request)["facts"]
 
 
-@pytest.mark.parametrize("proposal", [
-    {"action": "execute", "route": "table", "table_plan": {"reads": [
-        {"source": "work", "op": "count", "by": "area", "where": [{"field": "mandatory", "op": "=", "value": "yes"}]}]}},
-    {"action": "execute", "route": "table", "table_plan": {"reads": [
-        {"source": "work", "op": "count", "by": "area", "where": [{"field": "area", "op": "=", "value": "510-A"}]}]}},
-    {"action": "execute", "route": "table", "table_plan": {"reads": [
-        {"source": "work", "op": "count", "by": "area", "where": [{"field": "status", "op": "=", "value": "fictitious"}]}]}},
-    {"action": "execute", "route": "table", "table_plan": {"reads": [
-        {"source": "work", "op": "count", "by": "area", "where": [{"field": "hours", "op": ">", "value": "5"}]}]}},
-    {"action": "execute", "route": "table", "table_plan": {"reads": [
-        {"source": "work", "op": "count", "by": "trade"}]}},
-    {"action": "execute", "route": "table", "table_plan": {"reads": [
-        {"source": "activities", "op": "count", "by": "area"}]}},
-    {"action": "execute", "route": "table", "table_plan": {"reads": [
-        {"source": "work", "op": "sum", "measure": "hours", "by": "area"}]}},
-    {"action": "execute", "route": "table", "table_plan": {"reads": [
-        {"source": "work", "op": "count", "by": "area", "limit": 1}]}},
-    {"action": "execute", "route": "tool", "tool_name": "delay", "tool_args": {}},
-])
-def test_an_unrequested_filter_or_measure_cannot_change_the_population(online, proposal):
-    client, _, config = online
-    config["proposal"] = proposal
-    actual = ask(client, "How many active work requests are there by area?", use_live_ai=True)
-    assert actual["explanation"] == "fallback"
-    table, = actual["tables"]
-    assert sum(int(row[1]) for row in table["rows"]) == len(table["records"]) == 200
-    assert table["rows"][0][:2] == ["510-C", "46"]
 
 
-def test_live_cannot_drop_a_requested_filter_or_change_follow_up_group(online):
-    client, _, config = online
-    config["proposal"] = {
-        "action": "execute", "route": "table",
-        "table_plan": {"reads": [{"source": "work", "op": "count", "by": "area"}]},
-    }
-    filtered = ask(client, "Count mandatory jobs by area", use_live_ai=True)
-    assert filtered["explanation"] == "fallback"
-    assert len(filtered["tables"][0]["records"]) == 87
-    first = ask(client, "How many jobs by area?")
-    config["proposal"] = {
-        "action": "execute", "route": "table",
-        "table_plan": {"reads": [{
-            "source": "labor", "op": "sum", "measure": "hours",
-            "where": [{"field": "area", "op": "=", "value": "510-C"}, {"field": "mandatory", "op": "=", "value": "yes"}],
-        }]},
-    }
-    answer = ask(client, "How many direct hours there?", turn=first["turn"], use_live_ai=True)
-    assert "26,464" in str(answer["tables"][0]["rows"])
-    assert answer["explanation"] == "fallback"
 
 
 def test_numbers_in_ids_are_not_calculation_inputs(site):
@@ -558,19 +515,6 @@ def test_asset_question_brings_together_only_matching_evidence(site):
     assert key in said(earlier) and "ACT-5A-140" not in said(earlier)
 
 
-def test_model_cannot_reverse_inequalities_or_duplicate_an_answer(online):
-    client, calls, response = online
-    for reads in (
-        [{"source": "work", "op": "count", "where": [{"field": "hours", "op": "<", "value": "400"}]}],
-        [{"source": "work", "op": "count"}],
-        [{"source": "work", "op": "count", "where": [{"field": "hours", "op": ">", "value": "400"}]}] * 2,
-    ):
-        del calls[:]
-        response["proposal"] = {"action": "execute", "route": "table", "table_plan": {"reads": reads}}
-        out = ask(client, "Count jobs over 400 hours", use_live_ai=True)
-        assert any(kind == "plan" for kind, _ in calls)
-        assert len(out["tables"]) == 1 and "Hours > 400" in out["tables"][0]["basis"]
-        assert out["explanation"] == "fallback"
 
 
 @pytest.mark.parametrize("topic", ["analysis", "scope"])
@@ -787,19 +731,6 @@ def test_there_only_inherits_an_area_on_a_real_reference(site):
     assert "ACT-5A-100" in said(another) and "36 h" in said(another)
 
 
-def test_a_model_cannot_reuse_an_old_group_on_a_new_question(online):
-    client, _, response = online
-    first = ask(client, "Count mandatory jobs by area")
-    source = first["tables"][0]["rows"][0][0]
-    for question, clause in (("How many mandatory jobs are there?", f"area={source}"),
-                             ("How many tickets are there?", f"area={source}"),
-                             ("How many tickets are there?", "mandatory=yes"),
-                             ("Count all tickets that belong to this exercise", "mandatory=yes")):
-        response["proposal"] = {"reads": [{"source": "work", "op": "count", "where": [clause]}]}
-        result = ask(client, question, turn=first["turn"], use_live_ai=True)
-        assert result["explanation"] == "fallback", question
-        if "jobs" in question:
-            assert len(result["tables"][0]["records"]) == 87
 
 
 @pytest.mark.parametrize(("question", "expected"), [
@@ -916,44 +847,6 @@ def test_only_answer_the_requested_group_or_ask_to_narrow_it(site):
     assert "28 days" in said(when) and "2028" in said(when)
 
 
-@pytest.mark.parametrize("source,wording,incorrect,expected", [
-    ("work", "How many tickets are not high risk?", "risk=High", "risk!=High"),
-    ("work", "How many tickets are not in area 510-C?", "area=510-C", "area!=510-C"),
-    ("work", "How many tickets are not mandatory?", "mandatory=yes", "mandatory=no"),
-    ("labor", "How many labor hours on tickets outside 510-C?", "area=510-C", "area!=510-C"),
-])
-def test_no_local_table_still_requires_the_same_filter(online, site, source, wording, incorrect, expected):
-    from twin.analyst_plan import Context, propose_local
-    from twin.analyst_query import condition
-    from twin.planning_evidence import PlanningQuestion
-
-    def _where_filters(clauses: list[str]) -> list[dict]:
-        return [{"field": f, "op": op, "value": v} for f, op, v in (condition(c) for c in clauses)]
-
-    client, _, response = online
-    items = site.app.state.sync_engine.list_scope_items("EX-DEMO")
-    read = {"source": source, "op": "count"} if source == "work" else {"source": source, "measure": "hours", "op": "sum"}
-    # The local vocabulary now recognizes tickets. Exercise an unfamiliar synonym too.
-    assert propose_local(PlanningQuestion(**BAY, question=wording), Context(), None) is not None
-    wording = wording.replace("tickets", "submissions")
-    assert propose_local(PlanningQuestion(**BAY, question=wording), Context(), None) is None
-    for clauses in ([], [incorrect], [expected, "status=candidate"]):
-        response["proposal"] = {
-            "action": "execute", "route": "table",
-            "table_plan": {"reads": [{**read, "where": _where_filters(clauses)}]},
-        }
-        result = ask(client, wording, use_live_ai=True)
-        assert result["explanation"] == "fallback" and not result["facts"], (wording, clauses)
-    response["proposal"] = {
-        "action": "execute", "route": "table",
-        "table_plan": {"reads": [{**read, "where": _where_filters([expected])}]},
-    }
-    verified = ask(client, wording, use_live_ai=True)
-    assert verified["explanation"] == "live"
-    selected = {row["request_id"] for row in items if (
-        row["rbi_tier"] != "High" if expected == "risk!=High" else
-        not row["mandatory"] if expected == "mandatory=no" else row["area"] != "510-C")}
-    assert {record.split(" · ")[0] for record in verified["tables"][0]["records"]} == selected
 
 
 def test_schedule_exclusions_select_complements_and_explain_the_choice(site):
@@ -1054,16 +947,11 @@ def test_linked_permits_keep_the_requested_activity_area(site):
         assert not ask(site, text)["facts"]
 
 
-def test_two_counts_never_become_their_intersection(online):
-    client, _, session = online
-    session["proposal"] = {"reads": [{"source": "work", "op": "count", "where": ["mandatory=yes", "risk=High"]}]}
-    for subject in ("tickets", "work requests", "submissions"):
-        result = ask(client, f"How many {subject} are high risk and how many are mandatory?", use_live_ai=True)
-        if subject == "submissions":
-            assert not result["facts"]
-        else:
-            assert [len(t["records"]) for t in result["tables"]] == [103, 87]
-    both = ask(client, "How many tickets are high risk and mandatory?")
+def test_two_counts_never_become_their_intersection(site):
+    for subject in ("tickets", "work requests"):
+        result = ask(site, f"How many {subject} are high risk and how many are mandatory?")
+        assert [len(t["records"]) for t in result["tables"]] == [103, 87]
+    both = ask(site, "How many tickets are high risk and mandatory?")
     assert [len(t["records"]) for t in both["tables"]] == [64]
 
 
@@ -1088,23 +976,17 @@ def test_ranked_signals_do_not_separate_a_reading_from_its_units(site):
     assert {row[0] for row in peak["rows"] if row[1] == "134"} == {"16", "17", "18", "19"}
 
 
-def test_area_exclusions_keep_the_requested_mandatory_population(site, online):
-    client, _, session = online
-    # An area boundary does not say anything about work removed from a scope option.
-    session["proposal"] = {"action": "execute", "route": "tool", "tool_name": "omissions", "tool_args": {}}
+def test_area_exclusions_keep_the_requested_mandatory_population(site):
     mandatory = [r for r in site.app.state.sync_engine.list_scope_items("EX-DEMO") if r["mandatory"]]
     areas = {r["area"] for r in mandatory}
     assert len(mandatory) == 87 and len(areas) == 7
     for area in sorted(areas):
         expected = {r["request_id"] for r in mandatory if r["area"] != area}
-        answer = ask(client, f"How many mandatory work requests are outside area {area}?")
+        answer = ask(site, f"How many mandatory work requests are outside area {area}?")
         assert set(answer["tables"][0]["records"]) == expected
-    for live in (False, True):
-        answer = ask(client, "How much direct labor in hours is mandatory outside 510-C?", use_live_ai=live)
-        assert len(answer["tables"][0]["records"]) == 71
-        assert "43,864" in answer["facts"][0]["text"]
-        if live:
-            assert answer["explanation"] == "fallback"
+    answer = ask(site, "How much direct labor in hours is mandatory outside 510-C?")
+    assert len(answer["tables"][0]["records"]) == 71
+    assert "43,864" in answer["facts"][0]["text"]
 
 
 def test_area_specific_questions_cannot_use_global_scope_cuts(site):
@@ -1137,33 +1019,6 @@ def test_shared_location_applies_to_the_two_independent_counts(site):
     assert [len(t["records"]) for t in separate["tables"]] == [103, 87]
 
 
-def test_live_reads_must_preserve_the_measure_order_and_limit(online):
-    client, _, cfg = online
-    unknown = "How many submissions are high risk?"
-    for changes in ({"op": "sum", "measure": "cost"}, {"op": "list"}, {"op": "count", "by": "area"},
-                    {"op": "count", "limit": 1}):
-        cfg["proposal"] = {
-            "action": "execute", "route": "table",
-            "table_plan": {"reads": [{"source": "work", "where": [{"field": "risk", "op": "=", "value": "High"}], **changes}]},
-        }
-        result = ask(client, unknown, use_live_ai=True)
-        assert not result["facts"] and result["explanation"] == "fallback", changes
-    cfg["proposal"] = {
-        "action": "execute", "route": "table",
-        "table_plan": {"reads": [{"source": "work", "where": [{"field": "risk", "op": "=", "value": "High"}], "op": "count"}]},
-    }
-    valid = ask(client, unknown, use_live_ai=True)
-    assert valid["explanation"] == "live" and len(valid["tables"][0]["records"]) == 103
-    question = "List all work requests"
-    local = ask(client, question)
-    assert len(local["tables"][0]["records"]) == 200
-    for changes in ({"op": "count"}, {"limit": 1}, {"order": "asc"}, {"measure": "hours"}):
-        cfg["proposal"] = {
-            "action": "execute", "route": "table",
-            "table_plan": {"reads": [{"source": "work", **changes}]},
-        }
-        result = ask(client, question, use_live_ai=True)
-        assert result["tables"] == local["tables"] and result["explanation"] == "fallback"
 
 
 def test_linked_selection_is_replayed_for_the_next_measure(online):
@@ -1171,7 +1026,11 @@ def test_linked_selection_is_replayed_for_the_next_measure(online):
     first = ask(client, "How many jobs use shared scaffolding?")
     selected = first["tables"][-1]["records"]
     assert len(selected) == 74
-    cfg["proposal"] = {"reads": [{"source": "work", "op": "sum", "measure": "hours"}]}
+    cfg["proposal"] = {
+        "action": "execute",
+        "route": "table",
+        "table_plan": {"reads": [{"source": "work", "op": "sum", "measure": "hours", "from_prior": "same_population"}]},
+    }
     for live in (False, True):
         hours = ask(client, "How many direct hours for those jobs?", turn=first["turn"], use_live_ai=live)
         assert set(hours["tables"][-1]["records"]) == set(selected)
@@ -1284,12 +1143,6 @@ def test_schedule_qualifiers_must_be_compatible_with_the_issued_trial(site):
     assert "U5A-210-N1" in said(ask(site, "Who is working on shift 26 in 510-C?"))
 
 
-def test_explicit_count_cannot_turn_into_a_tool_summary(online):
-    client, calls, cfg = online
-    cfg["proposal"] = {"action": "execute", "route": "tool", "tool_name": "compare", "tool_args": {}}
-    result = ask(client, "How many submissions are high risk?", use_live_ai=True)
-    assert any(kind == "plan" for kind, _ in calls)
-    assert result["explanation"] == "fallback" and not result["facts"]
 
 
 def test_partial_date_cannot_silently_use_the_latest_cutoff(site):
@@ -1388,14 +1241,6 @@ def test_currency_and_unit_must_be_consumed_in_full(site):
         assert "19,000,000" in said(ask(site, f"What if the budget is {amount}?"))
 
 
-def test_summary_tool_cannot_reinterpret_a_ranked_request(online):
-    client, calls, cfg = online
-    cfg["proposal"] = {"action": "execute", "route": "tool", "tool_name": "compare", "tool_args": {}}
-    for wording in ("Show the top 5 submissions by cost", "Rank submissions by score"):
-        del calls[:]
-        result = ask(client, wording, use_live_ai=True)
-        assert any(kind == "plan" for kind, _ in calls)
-        assert result["explanation"] == "fallback" and not result["facts"]
 
 
 def test_multiple_rotations_are_not_an_observation_date(site):

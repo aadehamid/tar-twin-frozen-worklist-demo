@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import base64
 from collections import Counter
+import concurrent.futures
 from contextlib import contextmanager
 import hashlib
 import hmac
@@ -882,8 +883,18 @@ def run_evaluation(
                             "explanations": turn_exps,
                             "final_limit": (turn_answers[-1].get("limit") or "")[:180] if turn_answers else "",
                         })
-        except BudgetExceeded as exc:
-            aborted_reason = str(exc)
+                        if use_live and (len(records) % 25 == 0 or len(records) == len(cases) * repeats):
+                            wrong_so_far = sum(1 for rec in records if rec["grade"] == "wrong")
+                            print(
+                                f"[eval {len(records)}/{len(cases) * repeats}] calls={spend['calls']} "
+                                f"usd=${spend['usd']:.4f} wrong={wrong_so_far}",
+                                file=sys.stderr,
+                                flush=True,
+                            )
+        except (BudgetExceeded, concurrent.futures.CancelledError) as exc:
+            if not isinstance(exc, BudgetExceeded) and not spend["aborted"]:
+                raise
+            aborted_reason = spend["aborted"] or str(exc)
         finally:
             httpx.post = orig_post
             httpx.Client.request = orig_client_request  # type: ignore[method-assign]
