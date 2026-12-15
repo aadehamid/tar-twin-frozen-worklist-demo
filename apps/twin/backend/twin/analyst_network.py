@@ -283,6 +283,8 @@ def path(e, out: Result, previous, tag):
             out.table(label, ["Before", "After", "Link", "Lag", "Reason"], rows, ref,
                       "FS waits for finish. SS counts from start. Lag is in elapsed shifts. "
                       "Partial handoffs can also require a minimum amount of work.", [key])
+        elif not want_before and not want_after:
+            out.fact(f"The question excluded every link direction for {key}.", ref)
         else:
             out.fact(f"No matching {label.lower()} for {key}.", ref)
         out.follow = [f"What if {key} slips by 2 shifts?", f"Which crews cover {key}?"]
