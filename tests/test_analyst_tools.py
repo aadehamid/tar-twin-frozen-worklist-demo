@@ -604,3 +604,53 @@ def test_supplier_non_id_strings_fail_schema_not_evidence_unavailable(app_bundle
         )
 
 
+def test_path_roster_timing_prior_binding_requires_explicit_prior_reference(app_bundle) -> None:
+    from twin.analyst_plan import Plan, Read
+
+    prior_act_ctx = Context(
+        plan=Plan(reads=[Read(source="activities", op="list", where=["activity=ACT-5A-090"])]),
+        focus="activity=ACT-5A-090",
+        assumptions={"activity": "ACT-5A-090"},
+    )
+    prior_tag_ctx = Context(focus="tag=E-5101B")
+
+    # Standalone questions after a prior activity/tag turn must NOT silently inherit the prior subject
+    c_ros = validate_tool_call(
+        "roster",
+        {"rotation": "day"},
+        question="Show the day crew roster",
+        evidence=_ev(app_bundle, "Show the day crew roster"),
+        last=prior_act_ctx,
+    )
+    assert c_ros.args.activity is None and c_ros.args.tag is None
+
+    c_path_act = validate_tool_call(
+        "path",
+        {},
+        question="What is the critical path?",
+        evidence=_ev(app_bundle, "What is the critical path?"),
+        last=prior_act_ctx,
+    )
+    assert c_path_act.args.activity is None and c_path_act.args.tag is None
+
+    c_path_tag = validate_tool_call(
+        "path",
+        {},
+        question="What is the critical path?",
+        evidence=_ev(app_bundle, "What is the critical path?"),
+        last=prior_tag_ctx,
+    )
+    assert c_path_tag.args.activity is None and c_path_tag.args.tag is None
+
+    # Explicit deictic follow-ups still bind prior activity / tag server-side
+    c_follow = validate_tool_call(
+        "path",
+        {"direction": "predecessors"},
+        question="Show its predecessors",
+        evidence=_ev(app_bundle, "Show its predecessors"),
+        last=prior_act_ctx,
+    )
+    assert c_follow.args.activity == "ACT-5A-090"
+
+
+

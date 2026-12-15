@@ -294,6 +294,8 @@ def validate_tool_call(
             cleaned_raw["tag"] = t_up
             if t_up.startswith("PO-") and not t_up.startswith("PO-REF-A-") and t_up in q_tokens:
                 raise EvidenceUnavailable(f"Unknown purchase order ID: {t_up!r}")
+    q_words = {tok.strip(".,?!:;()[]\"'") for tok in question.lower().split()}
+    refers_to_prior = bool(q_words & {"it", "its", "that", "this", "those", "these", "same", "them", "there"})
     if last:
         prior_po = last.assumptions.get("order_id") if isinstance(last.assumptions, dict) else None
         prior_tag = (
@@ -308,6 +310,11 @@ def validate_tool_call(
                 cleaned_raw["tag"] = prior_tag
         elif tool_name == "asset" and not cleaned_raw.get("tag") and prior_tag:
             cleaned_raw["tag"] = prior_tag
+        elif tool_name == "path" and refers_to_prior and not cleaned_raw.get("activity") and not cleaned_raw.get("tag"):
+            if prior_act := last.activity():
+                cleaned_raw["activity"] = prior_act
+            elif prior_tag:
+                cleaned_raw["tag"] = prior_tag
     args = model_cls.model_validate(cleaned_raw)
 
     # Choose guard source after parsing args so event-capacity staffing uses "work" instead of "coverage".
@@ -426,7 +433,8 @@ def validate_tool_call(
             args = args.model_copy(update={"shift": panel_shift})
         elif isinstance(args, TimingArgs) and args.shift_start is None and uses_selected_shift and panel_shift is not None:
             args = args.model_copy(update={"shift_start": panel_shift, "shift_end": panel_shift})
-        # Server-side prior-turn activity/tag binding when all target selectors were omitted on a follow-up.
+        # Server-side prior-turn activity/tag binding ONLY when all target selectors (including rotation)
+        # are omitted AND the question explicitly refers back to the prior subject.
         no_target = (
             args.activity is None
             and args.tag is None
@@ -435,8 +443,9 @@ def validate_tool_call(
             and getattr(args, "shift_start", None) is None
             and getattr(args, "shift_end", None) is None
             and getattr(args, "area", None) is None
+            and getattr(args, "rotation", None) is None
         )
-        if no_target and last:
+        if no_target and last and refers_to_prior:
             if prior_act := last.activity():
                 args = args.model_copy(update={"activity": prior_act})
             elif last.focus.startswith("tag="):
