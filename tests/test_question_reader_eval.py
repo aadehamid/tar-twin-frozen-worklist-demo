@@ -715,30 +715,46 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
     )
     assert not ok_lit and r_lit == "degenerate_cypher_literal_return"
 
-    # Mixed property + constant literal in RETURN must also fail
-    ok_mixed_lit, r_mixed_lit = ev._plan_matches_case(
-        {"route": "cypher", "cypher": "MATCH (r:Repair)-[:ON_EQUIPMENT]-(e:Equipment) RETURN r.id, 'C-5101' LIMIT 10"},
-        {"expected_route": "cypher", "expected_cypher_labels": ["Repair", "Equipment"]},
-    )
-    assert not ok_mixed_lit and r_mixed_lit == "degenerate_cypher_literal_return"
+    # Mixed property + constant literal, parenthesized literals, and constant arithmetic on aggregates must all fail
+    for bad_ret in (
+        "MATCH (r:Repair)-[:ON_EQUIPMENT]-(e:Equipment) RETURN r.id, 'C-5101' LIMIT 10",
+        "MATCH (w:Work) RETURN (1) LIMIT 10",
+        "MATCH (w:Work) RETURN (true) LIMIT 10",
+        "MATCH (w:Work) RETURN (null) LIMIT 10",
+        "MATCH (w:Work) RETURN count(w)*0+12 LIMIT 10",
+    ):
+        ok_mixed_lit, r_mixed_lit = ev._plan_matches_case(
+            {"route": "cypher", "cypher": bad_ret},
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"] if "Work" in bad_ret else ["Repair", "Equipment"]},
+        )
+        assert not ok_mixed_lit and r_mixed_lit == "degenerate_cypher_literal_return", bad_ret
 
-    ok_false, r_false = ev._plan_matches_case(
-        {"route": "cypher", "cypher": "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE false RETURN a.id LIMIT 10"},
-        {"expected_route": "cypher", "expected_cypher_labels": ["Activity", "Repair"]},
-    )
-    assert not ok_false and r_false == "degenerate_cypher_where_false"
+    # WHERE false and equivalent constant-false filters must fail
+    for bad_false in (
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE false RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE NOT true RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE true AND false RETURN a.id LIMIT 10",
+    ):
+        ok_false, r_false = ev._plan_matches_case(
+            {"route": "cypher", "cypher": bad_false},
+            {"expected_route": "cypher", "expected_cypher_labels": ["Activity", "Repair"]},
+        )
+        assert not ok_false and r_false == "degenerate_cypher_where_false", bad_false
 
-    # Unjoined Cartesian product fails even with WHERE true or single-variable filters
+    # Unjoined Cartesian product fails even with WHERE true, OR true, comparison in RETURN, or partial edge on one side
     for bad_cart in (
         "MATCH (r:Repair), (o:Order) RETURN r.id, o.id LIMIT 10",
         "MATCH (r:Repair), (o:Order) WHERE true RETURN r.id, o.id LIMIT 10",
         "MATCH (r:Repair), (o:Order) WHERE r.closed = false RETURN r.id, o.id LIMIT 10",
+        "MATCH (r:Repair), (o:Order) WHERE true OR r.id = o.id RETURN r.id LIMIT 10",
+        "MATCH (r:Repair), (o:Order) RETURN r.id = o.id LIMIT 10",
+        "MATCH (r:Repair)-[:ON_EQUIPMENT]->(e:Equipment), (o:Order) RETURN r.id LIMIT 10",
     ):
         ok_cart, r_cart = ev._plan_matches_case(
             {"route": "cypher", "cypher": bad_cart},
             {"expected_route": "cypher", "expected_cypher_labels": ["Repair", "Order"]},
         )
-        assert not ok_cart and r_cart == "degenerate_cypher_unjoined"
+        assert not ok_cart and r_cart == "degenerate_cypher_unjoined", bad_cart
 
     # Valid joined WHERE without edge (e.g. Overload + Coverage by day) and plain --> edge both pass
     for good_join in (
@@ -792,6 +808,15 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         {"expected_route": "tool", "expected_source": "delay", "expected_where_must_include": ["activity=ACT-5A-010", "amount=2", "unit=shift"]},
     )
     assert not ok_args_mismatch_with_reads
+
+    ok_reads_extra_remove, _ = ev._plan_matches_case(
+        {
+            "route": "table",
+            "reads": [{"source": "reprice", "op": "list", "where": ["remove_ids=WR-5A-0001", "remove_ids=WR-5A-0002"]}],
+        },
+        {"expected_route": "tool", "expected_source": "reprice", "expected_where_must_include": ["remove_ids=WR-5A-0001"]},
+    )
+    assert not ok_reads_extra_remove
 
 
 

@@ -255,47 +255,142 @@ def _plan_matches_case(
         if not cypher_text:
             return False, "missing_cypher_query"
         cypher_nostr = re.sub(r"'[^']*'|\"[^\"]*\"", "''", cypher_text)
-        if re.search(r"\bwhere\s+(?:\(\s*)*false\b", cypher_nostr, re.I):
-            return False, "degenerate_cypher_where_false"
+
+        def _unwrap_parens(s: str) -> str:
+            s = s.strip()
+            while s.startswith("(") and s.endswith(")"):
+                d = 0
+                balanced = True
+                for idx, c in enumerate(s):
+                    if c == "(":
+                        d += 1
+                    elif c == ")":
+                        d -= 1
+                        if d == 0 and idx < len(s) - 1:
+                            balanced = False
+                            break
+                if not balanced or d != 0:
+                    break
+                s = s[1:-1].strip()
+            return s
+
+        def _split_top_level(s: str, sep_re: str) -> list[str]:
+            out: list[str] = []
+            depth = 0
+            last_i = 0
+            i = 0
+            n = len(s)
+            pat = re.compile(sep_re, re.I)
+            while i < n:
+                ch = s[i]
+                if ch in "([":
+                    depth += 1
+                    i += 1
+                elif ch in ")]" and depth > 0:
+                    depth -= 1
+                    i += 1
+                elif depth == 0 and (m := pat.match(s, i)):
+                    out.append(s[last_i:i].strip())
+                    i = m.end()
+                    last_i = i
+                else:
+                    i += 1
+            tail = s[last_i:].strip()
+            if tail:
+                out.append(tail)
+            return out
+
+        # 1. Reject WHERE clauses with any top-level false conjunct (WHERE false, NOT true, true AND false)
+        where_bodies = [
+            m.group(1)
+            for m in re.finditer(
+                r"\bwhere\b(.*?)(?=\b(?:with|return|order\s+by|skip|limit|optional\s+match|match)\b|$)",
+                cypher_nostr,
+                re.I | re.S,
+            )
+        ]
+        where_join_pairs: list[tuple[str, str]] = []
+        for wb in where_bodies:
+            for conj in _split_top_level(wb, r"\band\b"):
+                c_un = _unwrap_parens(conj)
+                if re.fullmatch(r"false", c_un, re.I):
+                    return False, "degenerate_cypher_where_false"
+                if m_not := re.fullmatch(r"not\s+(.*)", c_un, re.I | re.S):
+                    if re.fullmatch(r"true", _unwrap_parens(m_not.group(1)), re.I):
+                        return False, "degenerate_cypher_where_false"
+                if re.fullmatch(r"(?:0\s*=\s*1|1\s*=\s*0)", c_un):
+                    return False, "degenerate_cypher_where_false"
+                # Collect cross-alias join pairs ONLY from top-level WHERE conjuncts with no top-level OR
+                if len(_split_top_level(c_un, r"\bor\b")) == 1:
+                    for jm in re.finditer(
+                        r"\b([a-z_][a-z0-9_]*)\.[a-z_][a-z0-9_]*\s*(?:=|!=|<>|<=|>=|<|>|\bin\b)\s*(?!\1\b)([a-z_][a-z0-9_]*)\.[a-z_]",
+                        c_un,
+                        re.I,
+                    ):
+                        where_join_pairs.append((jm.group(1).lower(), jm.group(2).lower()))
+
+        # 2. Reject RETURN items that are literals, constant expressions, or aggregates combined with constant arithmetic
         ret_parts = re.split(r"\breturn\b", cypher_nostr, flags=re.I)
         ret_body = re.split(r"\b(?:order\s+by|skip|limit)\b", ret_parts[-1], flags=re.I)[0] if len(ret_parts) > 1 else ""
-        ret_items: list[str] = []
-        depth = 0
-        buf: list[str] = []
-        for ch in ret_body:
-            if ch in "([":
-                depth += 1
-            elif ch in ")]" and depth > 0:
-                depth -= 1
-            if ch == "," and depth == 0:
-                ret_items.append("".join(buf).strip())
-                buf = []
-            else:
-                buf.append(ch)
-        if "".join(buf).strip():
-            ret_items.append("".join(buf).strip())
+        ret_items = _split_top_level(ret_body, r",")
         if not ret_items:
             return False, "degenerate_cypher_literal_return"
         for item in ret_items:
             expr = re.sub(r"^distinct\s+", "", item, flags=re.I).strip()
             expr = re.sub(r"\s+as\s+[a-z_][a-z0-9_]*$", "", expr, flags=re.I).strip()
-            if (
-                not expr
-                or "''" in expr
-                or re.fullmatch(r"[+-]?\d+(?:\.\d+)?", expr)
-                or expr.lower() in {"true", "false", "null"}
+            expr = _unwrap_parens(expr)
+            if not expr or "''" in expr:
+                return False, "degenerate_cypher_literal_return"
+            idents = [tok.lower() for tok in re.findall(r"\b[a-z_][a-z0-9_]*\b", expr, re.I)]
+            real_idents = [tok for tok in idents if tok not in {"true", "false", "null", "distinct", "and", "or", "not", "in", "is"}]
+            if not real_idents:
+                return False, "degenerate_cypher_literal_return"
+            if re.search(r"\b(?:count|sum|avg|min|max)\s*\(", expr, re.I) and re.search(
+                r"(?:[+\-*/]\s*\d|\d\s*[+\-*/])", expr
             ):
                 return False, "degenerate_cypher_literal_return"
-        if (
-            len(re.findall(r":[A-Za-z_][A-Za-z0-9_]*\b", cypher_nostr)) >= 2
-            and not re.search(r"-\[|\]-|<--|-->|--", cypher_nostr)
-            and not re.search(
-                r"\b([a-z_][a-z0-9_]*)\.[a-z_][a-z0-9_]*\s*(?:=|!=|<>|<=|>=|<|>|\bin\b)\s*(?!\1\b)([a-z_][a-z0-9_]*)\.[a-z_]",
+
+        # 3. Require every comma-separated MATCH pattern component to be connected via shared vars or top-level WHERE joins
+        match_bodies = [
+            m.group(1)
+            for m in re.finditer(
+                r"\b(?:optional\s+)?match\b(.*?)(?=\b(?:where|with|return|order\s+by|skip|limit|optional\s+match|match)\b|$)",
                 cypher_nostr,
-                re.I,
+                re.I | re.S,
             )
-        ):
-            return False, "degenerate_cypher_unjoined"
+        ]
+        pat_var_sets: list[set[str]] = []
+        for mb in match_bodies:
+            for comp in _split_top_level(mb, r","):
+                comp_vars = {
+                    nm.group(1).lower()
+                    for nm in re.finditer(r"\(\s*([a-z_][a-z0-9_]*)\s*(?::|\)|\{)", comp, re.I)
+                }
+                if comp_vars or ":" in comp:
+                    pat_var_sets.append(comp_vars)
+        if len(pat_var_sets) >= 2:
+            parent = list(range(len(pat_var_sets)))
+            def _find(x: int) -> int:
+                while parent[x] != x:
+                    parent[x] = parent[parent[x]]
+                    x = parent[x]
+                return x
+            def _union(x: int, y: int) -> None:
+                rx, ry = _find(x), _find(y)
+                if rx != ry:
+                    parent[rx] = ry
+            for i in range(len(pat_var_sets)):
+                for j in range(i + 1, len(pat_var_sets)):
+                    if pat_var_sets[i] & pat_var_sets[j]:
+                        _union(i, j)
+            for va, vb in where_join_pairs:
+                ia = [idx for idx, vs in enumerate(pat_var_sets) if va in vs]
+                ib = [idx for idx, vs in enumerate(pat_var_sets) if vb in vs]
+                for x in ia:
+                    for y in ib:
+                        _union(x, y)
+            if len({_find(i) for i in range(len(pat_var_sets))}) > 1:
+                return False, "degenerate_cypher_unjoined"
         if case.get("expected_where_must_include"):
             cypher_low = cypher_text.lower()
             if isinstance(plan_meta.get("params"), dict):
@@ -653,6 +748,22 @@ def _plan_matches_case(
                             return True
                 return False
             if all(_clause_ok(clause) for clause in must_where):
+                want_rem = {
+                    p.strip().lower()
+                    for c in must_where
+                    if c.lower().startswith("remove_ids=")
+                    for p in c.split("=", 1)[1].split(",")
+                    if p.strip()
+                }
+                got_rem = {
+                    p.strip().lower()
+                    for c in allowed_where
+                    if c.lower().startswith("remove_ids=")
+                    for p in c.split("=", 1)[1].split(",")
+                    if p.strip()
+                }
+                if want_rem and got_rem != want_rem:
+                    continue
                 satisfied = True
                 break
         if not satisfied:
