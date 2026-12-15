@@ -648,7 +648,6 @@ def _plan_matches_case(
                 "eq_vals": {},
                 "ne_vals": {},
                 "in_sets": {},
-                "in_param_lists": {},
                 "not_in_vals": {},
                 "num_iv": {},
                 "str_iv": {},
@@ -670,7 +669,6 @@ def _plan_matches_case(
                 "eq_vals": {k: set(v) for k, v in dom["eq_vals"].items()},
                 "ne_vals": {k: set(v) for k, v in dom["ne_vals"].items()},
                 "in_sets": {k: [set(s) for s in v] for k, v in dom["in_sets"].items()},
-                "in_param_lists": {k: list(v) for k, v in dom["in_param_lists"].items()},
                 "not_in_vals": {k: set(v) for k, v in dom["not_in_vals"].items()},
                 "num_iv": dict(dom["num_iv"]),
                 "str_iv": dict(dom["str_iv"]),
@@ -703,7 +701,6 @@ def _plan_matches_case(
             eq_vals: dict[str, set[tuple[str, Any]]] = dom["eq_vals"]
             ne_vals: dict[str, set[tuple[str, Any]]] = dom["ne_vals"]
             in_sets: dict[str, list[set[tuple[str, Any]]]] = dom["in_sets"]
-            in_param_lists: dict[str, list[tuple[frozenset[tuple[str, Any]], frozenset[str]]]] = dom["in_param_lists"]
             not_in_vals: dict[str, set[tuple[str, Any]]] = dom["not_in_vals"]
             num_iv: dict[str, tuple[tuple[Fraction, bool] | None, tuple[Fraction, bool] | None]] = dom["num_iv"]
             str_iv: dict[str, tuple[tuple[str, bool] | None, tuple[str, bool] | None]] = dom["str_iv"]
@@ -786,29 +783,17 @@ def _plan_matches_case(
                             inner_l = rhs_raw[1:-1].strip()
                             if not inner_l:
                                 return False
+                            # Bracketed IN lists require concrete scalar literals (list parameters use `IDENT IN $param`)
                             parsed_lits: list[tuple[str, Any]] = []
-                            parsed_params: list[str] = []
                             for it_raw in _split_top_level(inner_l, r","):
                                 sc = _parse_scalar(it_raw)
-                                if sc is None:
+                                if sc is None or sc[0] == "param":
                                     return False
-                                if sc[0] == "param":
-                                    parsed_params.append("$" + sc[1])
-                                else:
-                                    parsed_lits.append(sc)
+                                parsed_lits.append(sc)
                             if eff_neg:
-                                if parsed_lits:
-                                    not_in_vals.setdefault(lhs_id, set()).update(parsed_lits)
-                                for p_node in parsed_params:
-                                    pair_rels.append((lhs_id, p_node, "!="))
-                            elif not parsed_params:
-                                in_sets.setdefault(lhs_id, []).append(set(parsed_lits))
+                                not_in_vals.setdefault(lhs_id, set()).update(parsed_lits)
                             else:
-                                for p_node in parsed_params:
-                                    _uf_find(p_node)
-                                in_param_lists.setdefault(lhs_id, []).append(
-                                    (frozenset(parsed_lits), frozenset(parsed_params))
-                                )
+                                in_sets.setdefault(lhs_id, []).append(set(parsed_lits))
                             continue
                         rhs_raw_id = _parse_ident(rhs_raw)
                         if rhs_raw_id is not None and rhs_raw_id != lhs_raw_id:
@@ -898,25 +883,27 @@ def _plan_matches_case(
 
                 return False
 
+            def _norm_sc(sc: tuple[str, Any]) -> tuple[str, Any]:
+                return ("param", _uf_find("$" + sc[1])) if sc[0] == "param" else sc
+
             # Check root-keyed membership and string-predicate contradictions (respecting `=` and WITH alias unions)
-            elem_in_r = {(_uf_find(k), v) for k, v in elem_in}
-            elem_not_in_r = {(_uf_find(k), v) for k, v in elem_not_in}
+            elem_in_r = {(_uf_find(k), _norm_sc(v)) for k, v in elem_in}
+            elem_not_in_r = {(_uf_find(k), _norm_sc(v)) for k, v in elem_not_in}
             if elem_in_r & elem_not_in_r:
                 return False
             ident_in_r = {(_uf_find(a_k), _uf_find(b_k)) for a_k, b_k in ident_in}
             ident_not_in_r = {(_uf_find(a_k), _uf_find(b_k)) for a_k, b_k in ident_not_in}
             if ident_in_r & ident_not_in_r:
                 return False
-            str_pos_r = {(_uf_find(k), op_k, sc) for k, op_k, sc in str_pred_pos}
-            str_neg_r = {(_uf_find(k), op_k, sc) for k, op_k, sc in str_pred_neg}
+            str_pos_r = {(_uf_find(k), op_k, _norm_sc(sc)) for k, op_k, sc in str_pred_pos}
+            str_neg_r = {(_uf_find(k), op_k, _norm_sc(sc)) for k, op_k, sc in str_pred_neg}
             if str_pos_r & str_neg_r:
                 return False
 
             # Merge per-identifier domain constraints across equality equivalence classes (`p1 = p2` and WITH aliases)
             all_ids = (
                 must_null | must_nonnull | set(req_types) | set(eq_vals) | set(ne_vals)
-                | set(in_sets) | set(in_param_lists) | set(not_in_vals)
-                | set(num_iv) | set(str_iv) | set(eq_parent)
+                | set(in_sets) | set(not_in_vals) | set(num_iv) | set(str_iv) | set(eq_parent)
             )
             groups: dict[str, set[str]] = {}
             for ident in all_ids:
@@ -926,7 +913,6 @@ def _plan_matches_case(
             grp_eq: dict[str, set[tuple[str, Any]]] = {}
             grp_ne: dict[str, set[tuple[str, Any]]] = {}
             grp_in: dict[str, list[set[tuple[str, Any]]]] = {}
-            grp_in_param: dict[str, list[tuple[frozenset[tuple[str, Any]], frozenset[str]]]] = {}
             grp_num_lo: dict[str, tuple[Fraction, bool] | None] = {}
             grp_num_hi: dict[str, tuple[Fraction, bool] | None] = {}
             grp_str_lo: dict[str, tuple[str, bool] | None] = {}
@@ -939,7 +925,6 @@ def _plan_matches_case(
                 g_eq: set[tuple[str, Any]] = set()
                 g_ne: set[tuple[str, Any]] = set()
                 g_in: list[set[tuple[str, Any]]] = []
-                g_in_p: list[tuple[frozenset[tuple[str, Any]], frozenset[str]]] = []
                 g_num_lo: tuple[Fraction, bool] | None = None
                 g_num_hi: tuple[Fraction, bool] | None = None
                 g_str_lo: tuple[str, bool] | None = None
@@ -950,7 +935,6 @@ def _plan_matches_case(
                     g_ne.update(ne_vals.get(m, set()))
                     g_ne.update(not_in_vals.get(m, set()))
                     g_in.extend(in_sets.get(m, []))
-                    g_in_p.extend(in_param_lists.get(m, []))
                     if m in num_iv:
                         lo_m, hi_m = num_iv[m]
                         if lo_m is not None:
@@ -983,7 +967,6 @@ def _plan_matches_case(
                 grp_eq[root] = g_eq
                 grp_ne[root] = g_ne
                 grp_in[root] = g_in
-                grp_in_param[root] = g_in_p
                 grp_num_lo[root] = g_num_lo
                 grp_num_hi[root] = g_num_hi
                 grp_str_lo[root] = g_str_lo
@@ -1009,14 +992,12 @@ def _plan_matches_case(
                 elif op == ">=":
                     edges.setdefault(r2, []).append((r1, False))
 
-            # Precompute reachability (any `<=`/`<` path and strict `<` path) for cycles, `<=`+`!=`, and param compatibility
+            # Precompute reachability for strict `<` cycles and mutually `<=` roots that are also `!=`
             reach_any: dict[str, set[str]] = {}
-            reach_strict: dict[str, set[str]] = {}
             for start in list(edges):
                 seen_state: set[tuple[str, bool]] = set()
                 queue: list[tuple[str, bool]] = [(start, False)]
                 r_any: set[str] = set()
-                r_str: set[str] = set()
                 while queue:
                     cur, strict_so_far = queue.pop()
                     for nxt, is_strict in edges.get(cur, []):
@@ -1024,13 +1005,10 @@ def _plan_matches_case(
                         if nxt == start and ns:
                             return False
                         r_any.add(nxt)
-                        if ns:
-                            r_str.add(nxt)
                         if (nxt, ns) not in seen_state:
                             seen_state.add((nxt, ns))
                             queue.append((nxt, ns))
                 reach_any[start] = r_any
-                reach_strict[start] = r_str
             for pair in neq_pairs:
                 ra, rb = tuple(pair)
                 if rb in reach_any.get(ra, set()) and ra in reach_any.get(rb, set()):
@@ -1133,43 +1111,7 @@ def _plan_matches_case(
                         return False
                 return True
 
-            def _roots_compatible(r1: str, r2: str) -> bool:
-                if r1 == r2:
-                    return True
-                if frozenset({r1, r2}) in neq_pairs:
-                    return False
-                if r2 in reach_strict.get(r1, set()) or r1 in reach_strict.get(r2, set()):
-                    return False
-                c_types = grp_types.get(r1, set()) | grp_types.get(r2, set())
-                c_eq = grp_eq.get(r1, set()) | grp_eq.get(r2, set())
-                c_ne = grp_ne.get(r1, set()) | grp_ne.get(r2, set())
-                c_in = grp_in.get(r1, []) + grp_in.get(r2, [])
-                c_nlo, c_nhi = grp_num_lo.get(r1), grp_num_hi.get(r1)
-                if (lo2 := grp_num_lo.get(r2)) is not None:
-                    c_nlo, c_nhi = _tighten_interval(c_nlo, c_nhi, ">" if lo2[1] else ">=", lo2[0])
-                if (hi2 := grp_num_hi.get(r2)) is not None:
-                    c_nlo, c_nhi = _tighten_interval(c_nlo, c_nhi, "<" if hi2[1] else "<=", hi2[0])
-                c_slo, c_shi = grp_str_lo.get(r1), grp_str_hi.get(r1)
-                if (lo2s := grp_str_lo.get(r2)) is not None:
-                    c_slo, c_shi = _tighten_interval(c_slo, c_shi, ">" if lo2s[1] else ">=", lo2s[0])
-                if (hi2s := grp_str_hi.get(r2)) is not None:
-                    c_slo, c_shi = _tighten_interval(c_slo, c_shi, "<" if hi2s[1] else "<=", hi2s[0])
-                if not _domain_nonempty(c_types, c_eq, c_ne, c_in, c_nlo, c_nhi, c_slo, c_shi):
-                    return False
-                ms = next(iter(c_eq)) if len(c_eq) == 1 else (
-                    ("num", c_nlo[0]) if c_nlo is not None and c_nhi is not None and c_nlo[0] == c_nhi[0] and not c_nlo[1] and not c_nhi[1] else (
-                        ("str", c_slo[0]) if c_slo is not None and c_shi is not None and c_slo[0] == c_shi[0] and not c_slo[1] and not c_shi[1] else None
-                    )
-                )
-                if ms is not None:
-                    for pair in neq_pairs:
-                        if r1 in pair or r2 in pair:
-                            other = next(iter(pair - {r1, r2}), None)
-                            if other is not None and base_singletons.get(other) == ms:
-                                return False
-                return True
-
-            def _singleton_value(root: str, extra_in: list[set[tuple[str, Any]]]) -> tuple[str, Any] | None:
+            def _singleton_value(root: str) -> tuple[str, Any] | None:
                 g_eq = grp_eq.get(root, set())
                 if len(g_eq) == 1:
                     return next(iter(g_eq))
@@ -1186,7 +1128,7 @@ def _plan_matches_case(
                         return ("bool", True)
                     if ("bool", True) in g_ne:
                         return ("bool", False)
-                all_in = grp_in.get(root, []) + extra_in
+                all_in = grp_in.get(root, [])
                 if all_in:
                     cands = set(all_in[0])
                     for nxt in all_in[1:]:
@@ -1199,8 +1141,7 @@ def _plan_matches_case(
                         return valid[0]
                 return None
 
-            # Verify every equivalence-class domain is non-empty, including positive IN lists containing $params
-            base_singletons: dict[str, tuple[str, Any] | None] = {r: _singleton_value(r, []) for r in groups}
+            # Verify every equivalence-class domain is non-empty and extract singleton values
             root_singletons: dict[str, tuple[str, Any] | None] = {}
             for root in groups:
                 g_types = grp_types.get(root, set())
@@ -1211,18 +1152,24 @@ def _plan_matches_case(
                 g_str_lo, g_str_hi = grp_str_lo.get(root), grp_str_hi.get(root)
                 if not _domain_nonempty(g_types, g_eq, g_ne, g_in, g_num_lo, g_num_hi, g_str_lo, g_str_hi):
                     return False
-                reduced_in: list[set[tuple[str, Any]]] = []
-                for lits_fs, params_fs in grp_in_param.get(root, []):
-                    any_param_ok = any(_roots_compatible(root, _uf_find(pn)) for pn in params_fs)
-                    if not any_param_ok:
-                        if not lits_fs:
-                            return False
-                        reduced_in.append(set(lits_fs))
-                if reduced_in and not _domain_nonempty(
-                    g_types, g_eq, g_ne, g_in + reduced_in, g_num_lo, g_num_hi, g_str_lo, g_str_hi
-                ):
+                root_singletons[root] = _singleton_value(root)
+
+            # Check concrete string singletons against STARTS WITH / ENDS WITH / CONTAINS predicates
+            def _str_matches(s_val: str, op_k: str, sub: str) -> bool:
+                if op_k == "starts with":
+                    return s_val.startswith(sub)
+                if op_k == "ends with":
+                    return s_val.endswith(sub)
+                return sub in s_val
+
+            for r_k, op_k, sc in str_pos_r:
+                sv = root_singletons.get(r_k)
+                if sv is not None and sv[0] == "str" and sc[0] == "str" and not _str_matches(sv[1], op_k, sc[1]):
                     return False
-                root_singletons[root] = _singleton_value(root, reduced_in)
+            for r_k, op_k, sc in str_neg_r:
+                sv = root_singletons.get(r_k)
+                if sv is not None and sv[0] == "str" and sc[0] == "str" and _str_matches(sv[1], op_k, sc[1]):
+                    return False
 
             # Reject `r1 <> r2` when both roots collapse to the same singleton value (literal, collapsed bound, or singleton IN)
             for pair in neq_pairs:
