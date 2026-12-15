@@ -475,7 +475,9 @@ def pre_model_guard(
                 )
             )
         )
-        if not self_contained_live_join:
+        if not self_contained_live_join and not (
+            live and (last.focus or last.activity() or last.assumptions.get("order_id"))
+        ):
             return GuardRefusal("needs_group", "I need a specific group for that question. Name the area, tag or group you mean.")
     if len(selected) > 1 or len(ids) > 1 and not re.search(
         r"\b(?:defer|cut|drop|remove|exclude|omit(?:ting)?|pull|take\s+out|leave\s+out|skip|reprice|"

@@ -191,6 +191,7 @@ def _d25_system_prompt() -> str:
             '"where": [{"field": "<f>", "op": "=|!=|>|>=|<|<=|in", "value": "<v>"}], '
             '"order": "desc|asc", "limit": 8, "link": "", '
             '"from_prior": "none|same_population|leading_group|prior_basis|replace_filter|regroup_leaders|regroup_all", '
+            '"drop_fields": [], '
             '"selection_mode": "default|top|bottom|extreme", "rank_by": "<numeric field or empty string>", '
             '"expected_subject_size": null, "subject_where": null, "exclude_unmatched": true, "show_all_rows": false}]}\n'
             '  (Rules: ALWAYS set measure="" and rank_by="" for op="count" and unranked op="list"; NEVER put "id", "tag", or "request" in measure or rank_by. '
@@ -227,7 +228,7 @@ def _d25_system_prompt() -> str:
             "use 'same_population' for 'of those'/'of them' narrowing or direct follow-up measures when has_prior_basis is false; "
             "when prior has has_prior_basis=true (the previous turn narrowed a ranked set, e.g. 'How many of those are optional?'), "
             "use 'prior_basis' for a bare sibling measure like 'How many direct hours?' or 'What is the total cost?' to measure the base ranked set; "
-            "use 'replace_filter' for 'instead'; use 'leading_group' for 'which of all N areas' or when prior has focus_field set (e.g. 'in that area', 'on that equipment', even across tables). "
+            "use 'replace_filter' for 'instead' or widening a prior filter (set drop_fields=['area'] when widening 'across all areas' while keeping other prior filters); use 'leading_group' for 'which of all N areas' or when prior has focus_field or has_activity set (e.g. 'in that area', 'on that equipment', 'for that activity', even across tables). "
             "When selected_shift is true ('this/current/next/previous shift'), omit the shift filter or shift argument and the server binds the resolved panel shift automatically. Never invent earlier filter values."
         ),
         schema_prompt_summary(),
@@ -251,6 +252,7 @@ def _redacted_prior(last: Context) -> list[dict[str, Any]] | str:
             "ranked": bool(r._explicit_rank or r._rank_by or r._leading_groups),
             "has_prior_basis": bool(r._within and r.op == "count"),
             "focus_field": focus_field,
+            "has_activity": bool(last.activity()),
             "link": r.link,
         }
         for r in last.plan.reads
@@ -478,15 +480,50 @@ _CYPHER_ID_RE = re.compile(
 _CYPHER_IN_LIST_RE = re.compile(r"\b(?:NOT\s+)?\w+\.\w+\s+IN\s*\[([^\]]+)\]", re.I)
 
 
+def _split_cypher_list_items(raw_items: str) -> list[str]:
+    """Split a Cypher IN [...] body on commas outside single/double quotes."""
+    items: list[str] = []
+    buf: list[str] = []
+    quote: str | None = None
+    escaped = False
+    for ch in raw_items:
+        if escaped:
+            buf.append(ch)
+            escaped = False
+            continue
+        if quote is not None:
+            if ch == "\\":
+                escaped = True
+                buf.append(ch)
+            elif ch == quote:
+                quote = None
+            else:
+                buf.append(ch)
+            continue
+        if ch in {"'", '"'}:
+            quote = ch
+        elif ch == ",":
+            tok = "".join(buf).strip().lower()
+            if tok:
+                items.append(tok)
+            buf = []
+        else:
+            buf.append(ch)
+    tok = "".join(buf).strip().lower()
+    if tok:
+        items.append(tok)
+    return items
+
+
 def _has_cypher_multi_in(cypher: str) -> bool:
     """Return True when a Cypher query uses a positive IN [...] list with at least two distinct values."""
     for m in _CYPHER_IN_LIST_RE.finditer(cypher):
         if m.group(0).lstrip().upper().startswith("NOT "):
             continue
         prefix = cypher[: m.start()].upper()
-        # Reject enclosing NOT (...) negation around the IN predicate.
+        # Reject any enclosing NOT (...) at any parenthesis nesting depth.
         depth = 0
-        negated = False
+        neg_count = 0
         for idx in range(len(prefix) - 1, -1, -1):
             ch = prefix[idx]
             if ch == ")":
@@ -495,12 +532,12 @@ def _has_cypher_multi_in(cypher: str) -> bool:
                 if depth > 0:
                     depth -= 1
                 else:
-                    if prefix[:idx].rstrip().endswith("NOT"):
-                        negated = True
-                    break
-        if negated:
+                    before = prefix[:idx].rstrip()
+                    if re.search(r"\bNOT$", before):
+                        neg_count += 1
+        if neg_count % 2 == 1:
             continue
-        items = {p.strip().strip("'\"").lower() for p in m.group(1).split(",") if p.strip().strip("'\"")}
+        items = set(_split_cypher_list_items(m.group(1)))
         if len(items) >= 2:
             return True
     return False
@@ -589,8 +626,8 @@ def _execute_clarification_choice(
             )
             render_cypher_result(out, validated, rows)
             emitted = {"route": "cypher", "cypher": validated}
-        except EvidenceUnavailable as exc:
-            out.warn(str(exc))
+        except (EvidenceUnavailable, RuntimeError) as exc:
+            out.warn(str(exc) if isinstance(exc, EvidenceUnavailable) else "I could not run that stored option on the current plan.")
             reading = ""
             emitted = None
         return None, out, reading, emitted
@@ -601,8 +638,8 @@ def _execute_clarification_choice(
             reading = execute_typed_tool(e, out, picked.tool_call, last=last)
             emitted = _serialize_tool(picked.tool_call) if (out.brief.facts or out.tables) else None
             ctx_plan = Plan(reads=[Read(source=picked.tool_call.tool_name)])
-        except EvidenceUnavailable as exc:
-            out.warn(str(exc))
+        except (EvidenceUnavailable, RuntimeError) as exc:
+            out.warn(str(exc) if isinstance(exc, EvidenceUnavailable) else "I could not run that stored option on the current plan.")
             reading = ""
             emitted = None
             ctx_plan = None
@@ -720,13 +757,18 @@ def _live_read(
                     validated, rows, reading = run_cypher(e, envelope.cypher, question=q_model)
                     render_cypher_result(out, validated, rows)
                     if rows:
-                        # Record a single-value area/tag focus from the returned rows for multi-turn follow-ups.
-                        area_vals = {str(r[k]) for r in rows for k in r if k.lower().endswith("area") and isinstance(r[k], str) and re.fullmatch(r"\d{3}-[A-Z]", str(r[k]))}
-                        tag_vals = {str(r[k]) for r in rows for k in r if k.lower().endswith("tag") and isinstance(r[k], str) and re.fullmatch(r"[A-Z]{1,2}-\d{4}[A-Z]?", str(r[k]))}
+                        # Record a single-value area/tag/activity focus from returned rows for multi-turn follow-ups.
+                        area_vals = {str(v) for r in rows for v in r.values() if isinstance(v, str) and re.fullmatch(r"\d{3}-[A-Z]", v)}
+                        tag_vals = {str(v) for r in rows for v in r.values() if isinstance(v, str) and re.fullmatch(r"[A-Z]{1,2}-\d{4}[A-Z]?", v)}
+                        act_vals = {str(v) for r in rows for v in r.values() if isinstance(v, str) and re.fullmatch(r"ACT-5A-\d+", v)}
+                        if len(act_vals) == 1:
+                            out.assumptions.setdefault("activity", next(iter(act_vals)))
                         if len(tag_vals) == 1:
                             out.focus = f"tag={next(iter(tag_vals))}"
                         elif len(area_vals) == 1:
                             out.focus = f"area={next(iter(area_vals))}"
+                        elif len(act_vals) == 1:
+                            out.focus = f"activity={next(iter(act_vals))}"
                     emitted = {"route": "cypher", "cypher": validated}
                     expl = "cached" if cached else "live"
                 except EvidenceUnavailable as exc:
@@ -767,6 +809,8 @@ def _live_read(
                                 out.focus = f"tag={tag_arg}"
                             elif area_arg := getattr(call.args, "area", None):
                                 out.focus = f"area={area_arg}"
+                            elif act_arg := out.assumptions.get("activity"):
+                                out.focus = f"activity={act_arg}"
                     expl = "cached" if cached else "live"
                 except EvidenceUnavailable as exc:
                     out.warn(str(exc))
@@ -1077,7 +1121,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
             )
         )
         q_words = set(re.findall(r"\w+", q.question.lower()))
-        live_unresolved_cost = (
+        live_unresolved_cost = not historical and (
             past_event(q.question)
             or prior_price(q.question)
             or unknown_margin(q.question)
@@ -1086,7 +1130,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         if out.brief.limit:
             # An unresolved choice of records cannot be delegated.
             choice = "unknown"
-        elif not local and missing and not table_request and not (live_model_ready and query_request):
+        elif not local and missing and not table_request and not (live_model_ready and (query_request or last.plan is not None)):
             out.warn(missing)
         elif not local and (
             live_unresolved_cost

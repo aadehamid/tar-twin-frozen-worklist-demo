@@ -294,6 +294,8 @@ def validate_turnaround_cypher(raw: str) -> str:
 
     if _SUBQUERY_OR_CASE_RE.search(skeleton):
         raise InvalidRead("Subquery expressions (EXISTS/COUNT/COLLECT {}) and CASE are not allowed.")
+    if re.search(r"\b(?:OR|XOR)\b", skeleton, re.I):
+        raise InvalidRead("Boolean OR/XOR operators are not allowed in Cypher; use IN [...] for same-field sets.")
     if re.search(r"\b(?:nodes|relationships)\s*\(", skeleton, re.I):
         raise InvalidRead("Path inspection functions (nodes()/relationships()) are not allowed.")
 

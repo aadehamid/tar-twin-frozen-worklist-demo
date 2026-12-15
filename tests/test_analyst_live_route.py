@@ -823,6 +823,18 @@ def test_live_route_disjunction_in_runtime_error_and_compare_deictic(live_env, m
             {"action": "execute", "route": "cypher", "cypher": "MATCH (o:Order) WHERE NOT (o.late = false AND o.status IN ['Ordered', 'In Transit']) RETURN o.id AS id LIMIT 20"},
         ),
         (
+            "Which orders are Ordered or In Transit?",
+            {"action": "execute", "route": "cypher", "cypher": "MATCH (o:Order) WHERE NOT ((o.status IN ['Ordered', 'In Transit'])) RETURN o.id AS id LIMIT 20"},
+        ),
+        (
+            "Which orders are Ordered or In Transit?",
+            {"action": "execute", "route": "cypher", "cypher": "MATCH (o:Order) WHERE o.status IN ['Ordered, In Transit'] RETURN o.id AS id LIMIT 20"},
+        ),
+        (
+            "Which orders are Ordered or In Transit?",
+            {"action": "execute", "route": "cypher", "cypher": "MATCH (o:Order) WHERE o.status IN ['Ordered', 'In Transit'] OR o.late = true RETURN o.id AS id LIMIT 20"},
+        ),
+        (
             "Compare the hold or refill scope options",
             {"action": "execute", "route": "tool", "tool_name": "compare", "tool_args": {"option": "hold"}},
         ),
@@ -856,6 +868,44 @@ def test_live_route_disjunction_in_runtime_error_and_compare_deictic(live_env, m
     }]
     err_cyp = _ask(client, "How many jobs are in 510-B?", use_live_ai=True)
     assert err_cyp["explanation"] != "live"
+
+    # 5b. RuntimeError during stored Cypher clarification replay is caught gracefully (no HTTP 500).
+    state["envelopes"] = [{
+        "action": "clarify",
+        "route": "none",
+        "options": [
+            {"route": "cypher", "cypher": "MATCH (w:Work) WHERE w.risk = 'High' RETURN count(w) AS total LIMIT 10"},
+            {"route": "cypher", "cypher": "MATCH (w:Work) WHERE w.mandatory = true RETURN count(w) AS total LIMIT 10"},
+        ],
+    }]
+    clar = _ask(client, "Show high risk or mandatory jobs", use_live_ai=True)
+    assert clar["clarifications"]
+    pick = _ask(
+        client,
+        "Show high risk or mandatory jobs",
+        use_live_ai=True,
+        turn=clar["turn"],
+        choice_id=clar["clarifications"][0]["choice_id"],
+    )
+    assert not pick["facts"] and "could not run" in pick["limit"].lower()
+
+    # 5c. drop_fields widens a prior filter cleanly while keeping other prior filters (zero row data leaked).
+    state["envelopes"] = [{
+        "action": "execute",
+        "route": "table",
+        "table_plan": {"reads": [{"source": "coverage", "op": "sum", "measure": "people", "where": [{"field": "trade", "op": "=", "value": "pipefitter"}, {"field": "area", "op": "=", "value": "510-B"}, {"field": "shift", "op": "=", "value": "26"}]}]},
+    }]
+    cov0 = _ask(client, "How many pipefitters work in 510-B on shift 26?", use_live_ai=True)
+    assert cov0["explanation"] == "live" and "10" in _said(cov0), cov0
+    state["envelopes"] = [{
+        "action": "execute",
+        "route": "table",
+        "table_plan": {"reads": [{"source": "coverage", "op": "sum", "measure": "hours", "from_prior": "replace_filter", "drop_fields": ["area"]}]},
+    }]
+    cov1 = _ask(client, "What about all hours across all areas?", use_live_ai=True, turn=cov0["turn"])
+    assert cov1["explanation"] == "live" and "120" in _said(cov1), cov1
+    assert "area=510-B" not in (cov1["validated_plan"]["reads"][0]["where"] or [])
+    assert "trade=pipefitter" in (cov1["validated_plan"]["reads"][0]["where"] or [])
 
     # 6. EvidenceUnavailable from validate_tool_call is caught as refused (no HTTP 503).
     def _unavail_tool(*_args, **_kwargs):

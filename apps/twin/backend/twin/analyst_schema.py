@@ -298,6 +298,7 @@ class TypedRead(BaseModel):
         return v
 
     from_prior: FromPriorMode = "none"
+    drop_fields: list[str] = Field(default_factory=list, max_length=4)
     exclude_unmatched: bool = True
     show_all_rows: bool = False
 
@@ -624,16 +625,26 @@ def validate_typed_plan(
         # Server-side expansion of prior turn context (never echoes prior IDs or values to the model).
         if tr.from_prior != "none":
             focus_field = last.focus.partition("=")[0] if last.focus else ""
-            if not last.plan:
+            prior_act = last.activity()
+            prior_po = last.assumptions.get("order_id") if isinstance(last.assumptions, dict) else None
+            def _cross_table_binding() -> str | None:
                 if last.focus and focus_field in allowed:
-                    read.where = list(dict.fromkeys([last.focus, *read.where]))
+                    return last.focus
+                if prior_act and "activity" in allowed:
+                    return f"activity={prior_act}"
+                if prior_po and tr.source == "orders":
+                    return f"id={prior_po}"
+                return None
+            if not last.plan:
+                if binding := _cross_table_binding():
+                    read.where = list(dict.fromkeys([binding, *read.where]))
                 else:
                     raise InvalidRead("from_prior requested without an active prior plan")
             else:
                 prior = last.plan.subject
                 if prior.source != tr.source:
-                    if tr.from_prior in {"leading_group", "same_population"} and last.focus and focus_field in allowed:
-                        read.where = list(dict.fromkeys([last.focus, *read.where]))
+                    if tr.from_prior in {"leading_group", "same_population", "prior_basis"} and (binding := _cross_table_binding()):
+                        read.where = list(dict.fromkeys([binding, *read.where]))
                     else:
                         raise InvalidRead(
                             f"from_prior cannot switch tables from {prior.source!r} to {tr.source!r}"
@@ -668,8 +679,8 @@ def validate_typed_plan(
                         if tr.from_prior == "same_population" and read.op == "count" and (prior._explicit_rank or prior._within):
                             read._count_basis = tuple(prior.where)
                     elif tr.from_prior == "replace_filter":
-                        new_keys = {condition(c)[0] for c in read.where}
-                        kept = [c for c in prior.where if condition(c)[0] not in new_keys]
+                        drop_keys = {condition(c)[0] for c in read.where} | {f.strip() for f in tr.drop_fields if f.strip()}
+                        kept = [c for c in prior.where if condition(c)[0] not in drop_keys]
                         read.where = list(dict.fromkeys([*kept, *read.where]))
                         read.follow(prior)
 
@@ -825,19 +836,21 @@ def schema_prompt_summary() -> str:
         "Field rules: never sum or average calendar/index keys (shift, day, start, finish, revision); "
         "only sum additive quantities (hours, cost, gap, headroom, excess, history hours/cost, single-shift coverage people); "
         "boolean filters use yes/no; valid zero-match enums (work.risk=Low, repairs.closed=yes, reviews.status=approved) return 0. "
-        "Table semantics: 'work' is the current/2028 active work list (do NOT add status=candidate for 'active work requests'; "
+        "Table semantics: 'work' is the current/2028 active work list — ALL questions about 'direct hours', 'direct labor', or 'direct cost' by area/risk/mandatory use 'work' (NEVER 'activities'); do NOT add status=candidate for 'active work requests'; "
         "'high risk' means risk='High' only, never 'in High,Medium-High'; proposed=yes means AI-proposed/suggested equipment match, "
-        "and match=needs_review means unconfirmed/pending match); "
-        "use 'history' ONLY when the question explicitly mentions 2025 or prior/last turnaround (2025 actual/planned hours and costs); "
+        "and match=needs_review means unconfirmed/pending match; "
+        "use 'history' ONLY when the question explicitly mentions 2025 or prior/last turnaround (2025 actual_hours/planned_hours/actual_cost/planned_cost; total 2025 actual cost uses op='sum', measure='actual_cost', by=''); "
         "'repairs' holds temporary repairs (closed=no is open, closed=yes is closed; never filter condition='temporary'; "
         "to count temporary repairs per equipment tag use 'repairs' op='count' by='tag'); "
         "'reviews' pending shift reviews use status='review_required' (never 'pending'); "
-        "for single-shift headcount ('how many people work on shift N') use 'coverage' op='sum' measure='people' where shift=N (NOT op='list', never 'loading'); "
+        "for single-shift headcount ('how many people work on shift N') use 'coverage' op='sum' measure='people' where shift=N (never 'loading'); "
+        "for listing crews/people on a shift or ranking shifts by people use 'coverage' op='list' measure='people'; "
         "for scheduled activity hours by trade/area/criticality use 'activities' op='sum' measure='hours' (use 'coverage' for shift-by-shift crew rosters, rotation hours, or per-shift people); "
         "'risk' covers ALL equipment including status='no_iow_stream' (equipment with no IOW stream); 'signals' only holds the 11 monitored instruments; "
+        "for single-row superlatives without grouping ('Which equipment has the highest discovery probability?', 'Which job has the lowest score?') use op='max' or op='min' with measure='<field>', by='' so tied leaders are preserved; "
         "'work' has boolean fields has_repair, open_repair, closed_repair (for counting/listing work requests with or without repairs, prefer route='table' on 'work'); "
         "for day/night shifts filter rotation='day'/'night' (never list shift numbers in shift= or shift in); "
-        "in 'trades', gap is excess hours over capacity (gap > 0 means over capacity) and headroom is spare hours (headroom >= 0); if asked explicitly for negative headroom (< 0), filter headroom < 0 honestly to return 0; "
+        "in 'trades', gap is excess hours over capacity (to list over-capacity trades use 'trades' op='list' measure='gap' where gap > 0) and headroom is spare hours (headroom >= 0); if asked explicitly for negative headroom (< 0), filter headroom < 0 honestly to return 0; "
         "handback fields mechanical/punchlist/blinds/moc are booleans (yes/no, e.g. punchlist=no for incomplete punchlists, never > 0); "
         "conflicts.severity is a string enum (not numeric, never put in rank_by); "
         "activities.shift is a list (filter shift=N, never aggregate shift); permits has no rotation field; "

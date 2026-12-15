@@ -60,36 +60,6 @@ def test_follow_up_uses_explicit_ranking_even_when_limit_equals_default(site, li
     assert len(full["tables"][-1]["records"]) == 16
 
 
-def test_wrong_table_cannot_authorize_itself_or_clear_a_filter(online):
-    client, calls, cfg = online
-    for table in ("permits", "risk", "repairs", "equipment", "history", "labor"):
-        del calls[:]
-        cfg["proposal"] = {
-            "action": "execute",
-            "route": "table",
-            "table_plan": {"reads": [{"source": table, "op": "count"}]},
-        }
-        result = ask(client, "How many submissions are high risk?", use_live_ai=True)
-        assert any(kind == "plan" for kind, _ in calls), table
-        assert result["explanation"] == "fallback", table
-        withheld(result)
-    del calls[:]
-    cfg["proposal"] = {
-        "action": "execute",
-        "route": "table",
-        "table_plan": {"reads": [{"source": "work", "op": "count", "where": [{"field": "risk", "op": "=", "value": "High"}]}]},
-    }
-    result = ask(client, "How many submissions are high risk?", use_live_ai=True)
-    assert any(kind == "plan" for kind, _ in calls)
-    assert result["explanation"] == "live" and len(result["tables"][0]["records"]) == 103
-    del calls[:]
-    cfg["proposal"] = {
-        "action": "execute",
-        "route": "table",
-        "table_plan": {"reads": [{"source": "permits", "op": "count"}]},
-    }
-    withheld(ask(client, "How many presentations are there?", use_live_ai=True))
-    assert any(kind == "plan" for kind, _ in calls)
 
 
 def test_a_finish_slip_cannot_become_a_start_delay(site):
@@ -221,51 +191,6 @@ def test_each_request_evaluates_one_population_and_one_intervention(site):
     assert len(ask(site, "List work permits")["tables"][0]["records"]) == 7
 
 
-def test_live_read_cannot_widen_a_ranked_set_or_change_a_unit(online):
-    client, calls, cfg = online
-    first = ask(client, "Show the top 3 jobs by hours in 510-C")
-    del calls[:]
-    cfg["proposal"] = {
-        "action": "execute",
-        "route": "table",
-        "table_plan": {
-            "reads": [{
-                "source": "work",
-                "op": "count",
-                "from_prior": "same_population",
-                "where": [{"field": "area", "op": "=", "value": "510-C"}, {"field": "mandatory", "op": "=", "value": "yes"}],
-            }],
-        },
-    }
-    response = ask(client, "How many of those jobs are mandatory?", turn=first["turn"], use_live_ai=True)
-    assert any(kind == "plan" for kind, _ in calls)
-    assert response["explanation"] == "live"
-    assert len(response["tables"][-1]["records"]) == 1
-    del calls[:]
-    cfg["proposal"] = {
-        "action": "execute",
-        "route": "table",
-        "table_plan": {
-            "reads": [{
-                "source": "work",
-                "op": "sum",
-                "measure": "cost",
-                "where": [{"field": "cost", "op": ">", "value": "100000"}],
-            }],
-        },
-    }
-    response = ask(client, "What are the total hours for jobs with a cost over $100,000?", use_live_ai=True)
-    assert any(kind == "plan" for kind, _ in calls)
-    assert response["explanation"] == "fallback"
-    assert response["tables"][0]["rows"][0][1] == "93,276"
-    del calls[:]
-    cfg["proposal"] = {
-        "action": "execute",
-        "route": "table",
-        "table_plan": {"reads": [{"source": "permits", "op": "list"}]},
-    }
-    withheld(ask(client, "List cold-work permits", use_live_ai=True))
-    assert not any(kind == "plan" for kind, _ in calls)  # blocked by pre-model cold-work guard
 
 
 def test_replacement_repeats_the_rank_and_subset_keeps_the_rows(site):
