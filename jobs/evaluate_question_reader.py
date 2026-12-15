@@ -658,7 +658,7 @@ def _plan_matches_case(
             return ("raw", re.sub(r"\s+", " ", s))
 
         def _canon_bool_key(expr: str) -> tuple[bool, Any]:
-            """Return (is_negated, canonical_positive_atom_key) so complementary arms share one atom key."""
+            """Return (is_negated, canonical_positive_atom_key) so complementary/equivalent linear arms share one atom."""
             e = _unwrap_parens(expr)
             if m_not := re.fullmatch(r"not(?:\s+|(?=\())(.*)", e, re.I | re.S):
                 neg, atom = _canon_bool_key(m_not.group(1))
@@ -672,6 +672,35 @@ def _plan_matches_case(
                 op_norm = "!=" if op_c in {"<>", "!="} else op_c
                 lhs = _norm_cmp_operand(cmp_sides[0])
                 rhs = _norm_cmp_operand(cmp_sides[1])
+                if lhs[0] == "lin" and rhs[0] == "lin":
+                    lc, lvars = lhs[1]
+                    rc, rvars = rhs[1]
+                    d_const = lc - rc
+                    d_coeffs = dict(lvars)
+                    for k, v in rvars:
+                        nv = d_coeffs.get(k, Fraction(0)) - v
+                        if nv == 0:
+                            d_coeffs.pop(k, None)
+                        else:
+                            d_coeffs[k] = nv
+                    if d_coeffs:
+                        items = sorted(d_coeffs.items())
+                        lead = items[0][1]
+                        if op_norm in {"=", "!="}:
+                            norm_c = d_const / lead
+                            norm_v = tuple((k, v / lead) for k, v in items)
+                            return (op_norm == "!=", ("cmp_lin", "=", norm_c, norm_v))
+                        # Normalize linear ordering to `norm_v · x + norm_c < 0` with |lead| = 1.
+                        if op_norm in {"<", ">="}:
+                            scale = abs(lead)
+                            norm_c = d_const / scale
+                            norm_v = tuple((k, v / scale) for k, v in items)
+                            return (op_norm == ">=", ("cmp_lin", "<", norm_c, norm_v))
+                        if op_norm in {">", "<="}:
+                            scale = abs(lead)
+                            norm_c = -d_const / scale
+                            norm_v = tuple((k, -v / scale) for k, v in items)
+                            return (op_norm == "<=", ("cmp_lin", "<", norm_c, norm_v))
                 if op_norm in {"=", "!="}:
                     pair = tuple(sorted((lhs, rhs), key=repr))
                     return (op_norm == "!=", ("cmp", "=", pair[0], pair[1]))
@@ -739,6 +768,42 @@ def _plan_matches_case(
                 return frozenset({"T" if a == b else "F"})
             return _ALL_3V
 
+        def _cmp_order_3v(a: tuple[str, Any], b: tuple[str, Any], op_c: str) -> frozenset[str]:
+            """Cypher 3-valued ordering (<, <=, >, >=) including lexicographic list ordering."""
+            if a[0] == "null" or b[0] == "null":
+                return frozenset({"N"})
+            if a[0] == "list" and b[0] == "list":
+                for x, y in zip(a[1], b[1]):
+                    eq = _eq_3v(x, y)
+                    if eq == frozenset({"T"}):
+                        continue
+                    if eq == frozenset({"N"}):
+                        return frozenset({"N"})
+                    if eq == frozenset({"F"}):
+                        return _cmp_order_3v(x, y, op_c)
+                    return _ALL_3V
+                la, lb = len(a[1]), len(b[1])
+                res = {"<": la < lb, ">": la > lb, "<=": la <= lb, ">=": la >= lb}[op_c]
+                return frozenset({"T" if res else "F"})
+            if a[0] == "lin" and b[0] == "lin":
+                lc, lvars = a[1]
+                rc, rvars = b[1]
+                if lvars == rvars:
+                    d = lc - rc
+                    res = {"<": d < 0, ">": d > 0, "<=": d <= 0, ">=": d >= 0}[op_c]
+                    return frozenset({"T" if res else "F", "N"}) if lvars else frozenset({"T" if res else "F"})
+                return _ALL_3V
+            if a[0] == "bool" and b[0] == "bool":
+                res = {"<": a[1] < b[1], ">": a[1] > b[1], "<=": a[1] <= b[1], ">=": a[1] >= b[1]}[op_c]
+                return frozenset({"T" if res else "F"})
+            if a[0] == "str" and b[0] == "str":
+                res = {"<": a[1] < b[1], ">": a[1] > b[1], "<=": a[1] <= b[1], ">=": a[1] >= b[1]}[op_c]
+                return frozenset({"T" if res else "F"})
+            ta, tb = _known_type(a), _known_type(b)
+            if ta is not None and tb is not None and (ta != tb or ta == "map"):
+                return frozenset({"N"})
+            return _ALL_3V
+
         def _const_bool_set(expr: str) -> frozenset[str]:
             """Return the set of possible Cypher 3-valued outcomes (subset of {'T', 'F', 'N'})."""
             e = _unwrap_parens(expr)
@@ -790,6 +855,8 @@ def _plan_matches_case(
                 seen_and: dict[Any, tuple[set[bool], frozenset[str]]] = {}
                 pos_lt_pairs: set[tuple[Any, Any]] = set()
                 pos_eq_pairs: set[frozenset[Any]] = set()
+                # Track normalized linear bounds `v · x < bound` / `<= bound` / `> bound` / `>= bound` / `= bound`
+                lin_bounds: dict[tuple[tuple[str, Fraction], ...], list[tuple[str, Fraction]]] = {}
                 for p in and_parts:
                     ps = _const_bool_set(p)
                     acc = _3v_and(acc, ps)
@@ -804,9 +871,42 @@ def _plan_matches_case(
                                 pos_lt_pairs.add((atom[2], atom[3]))
                             elif atom[1] == "=":
                                 pos_eq_pairs.add(frozenset({atom[2], atom[3]}))
+                        if isinstance(atom, tuple) and len(atom) == 4 and atom[0] == "cmp_lin":
+                            kind_l, norm_c, norm_v = atom[1], atom[2], atom[3]
+                            # Canonicalize direction so leading coeff is +1: `base_v · x op rhs_val`
+                            if norm_v[0][1] > 0:
+                                base_v = norm_v
+                                rhs_val = -norm_c
+                                flipped = False
+                            else:
+                                base_v = tuple((k, -v) for k, v in norm_v)
+                                rhs_val = norm_c
+                                flipped = True
+                            if kind_l == "=" and not neg:
+                                lin_bounds.setdefault(base_v, []).append(("=", rhs_val))
+                            elif kind_l == "<":
+                                if not neg:
+                                    lin_bounds.setdefault(base_v, []).append((">" if flipped else "<", rhs_val))
+                                else:
+                                    lin_bounds.setdefault(base_v, []).append(("<=" if flipped else ">=", rhs_val))
                 for x, y in pos_lt_pairs:
                     if (y, x) in pos_lt_pairs or frozenset({x, y}) in pos_eq_pairs:
                         acc = _3v_and(acc, frozenset({"F", "N"}))
+                for b_list in lin_bounds.values():
+                    lo: tuple[Fraction, bool] | None = None  # (val, strict)
+                    hi: tuple[Fraction, bool] | None = None
+                    for b_op, b_val in b_list:
+                        if b_op in {">", ">=", "="}:
+                            st = b_op == ">"
+                            if lo is None or b_val > lo[0] or (b_val == lo[0] and st):
+                                lo = (b_val, st)
+                        if b_op in {"<", "<=", "="}:
+                            st = b_op == "<"
+                            if hi is None or b_val < hi[0] or (b_val == hi[0] and st):
+                                hi = (b_val, st)
+                    if lo is not None and hi is not None:
+                        if lo[0] > hi[0] or (lo[0] == hi[0] and (lo[1] or hi[1])):
+                            acc = _3v_and(acc, frozenset({"F", "N"}))
                 return acc
             if m_not := re.fullmatch(r"not(?:\s+|(?=\())(.*)", e, re.I | re.S):
                 return _3v_not(_const_bool_set(m_not.group(1)))
@@ -848,23 +948,7 @@ def _plan_matches_case(
                     return _eq_3v(lhs, rhs)
                 if op_c in {"<>", "!="}:
                     return _3v_not(_eq_3v(lhs, rhs))
-                if lhs[0] == "lin" and rhs[0] == "lin":
-                    lc, lvars = lhs[1]
-                    rc, rvars = rhs[1]
-                    if lvars == rvars:
-                        d = lc - rc
-                        res = {"<": d < 0, ">": d > 0, "<=": d <= 0, ">=": d >= 0}[op_c]
-                        return frozenset({"T" if res else "F", "N"}) if lvars else frozenset({"T" if res else "F"})
-                if lhs[0] == "bool" and rhs[0] == "bool":
-                    res = {"<": lhs[1] < rhs[1], ">": lhs[1] > rhs[1], "<=": lhs[1] <= rhs[1], ">=": lhs[1] >= rhs[1]}[op_c]
-                    return frozenset({"T" if res else "F"})
-                if lhs[0] == "str" and rhs[0] == "str":
-                    ls, rs = lhs[1], rhs[1]
-                    res = {"<": ls < rs, ">": ls > rs, "<=": ls <= rs, ">=": ls >= rs}[op_c]
-                    return frozenset({"T" if res else "F"})
-                tl, tr = _known_type(lhs), _known_type(rhs)
-                if tl is not None and tr is not None and (tl != tr or tl in {"list", "map"}):
-                    return frozenset({"N"})
+                return _cmp_order_3v(lhs, rhs, op_c)
             return _ALL_3V
 
         def _extract_clause_bodies(raw_q: str, start_kw: str, end_kws: str) -> list[str]:
