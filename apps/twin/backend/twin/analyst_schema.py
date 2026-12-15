@@ -2131,27 +2131,27 @@ _NEGATED_MANDATORY = re.compile(r"\b(?:not\s+|non[- ]?)mandatory\b", re.I)
 
 
 _TABLE_SOURCE_CUES: dict[str, str] = {
-    "work": r"\b(?:work|jobs?|requests?|tickets?|scope|submissions?|items?|backlog|pile|notifications?|mandatory|wr-5a|areas?|zones?|cost|hours?|budget|originator|discipline)\b",
-    "labor": r"\b(?:labor|labour|crafts?|trades?|scaffolder|pipefitter|welder|millwright|insulator|boilermaker|manhours?|hours?)\b",
-    "equipment": r"\b(?:equip(?:ment)?|tags?|assets?|vessels?|drums?|exchangers?|pumps?|towers?|columns?|compressors?|heaters?|filters?|pipes?|p&ids?|sheets?|profile|operating|design|[a-z]{1,2}-\d{4}[a-z]?)\b",
-    "connections": r"\b(?:connections?|lines?|piping|connect(?:ed|s|ing)?|p&ids?|upstream|downstream|neighbors?|neighbours?|sheets?)\b",
-    "relief": r"\b(?:relief|psvs?|prvs?|safety\s+valves?|valves?|protect(?:s|ed|ing)?)\b",
-    "setups": r"\b(?:setups?|scaffolds?|cranes?|blinds?|rigging|staging|support)\b",
+    "work": r"\b(?:work|jobs?|requests?|tickets?|scope|submissions?|items?|backlog|pile|notifications?|mandatory|optional|discretionary|downtime|high[- ]risk|medium[- ]risk|low[- ]risk|wr-5a|areas?|zones?|510-[a-g]|cost\w*|hours?|budget|originator|discipline|repairs?|score|match\w*)\b",
+    "labor": r"\b(?:labor|labour|crafts?|trades?|boilermaker\w*|catalyst\w*|crane\w*|rigg\w*|inspector\w*|nde|instrument\w*|millwright\w*|pipefitt\w*|scaffolder\w*|welder\w*|insulator\w*|operator\w*|manhours?|hours?)\b",
+    "equipment": r"\b(?:equip(?:ment)?|tags?|assets?|vessels?|drums?|exchangers?|pumps?|towers?|columns?|compressors?|heaters?|reactors?|turbines?|coolers?|furnaces?|filters?|pipes?|valves?|p&ids?|sheets?|profile|operating|design|envelopes?|[a-z]{1,2}-\d{4}[a-z]?)\b",
+    "connections": r"\b(?:connections?|lines?|piping|pipes?|connect(?:ed|s|ing)?|p&ids?|upstream|downstream|neighbors?|neighbours?|sheets?|feeds?|fed\s+by|flows?)\b",
+    "relief": r"\b(?:relief|psvs?|prvs?|safety\s+valves?|valves?|protect(?:s|ed|ing)?|set\s+pressure)\b",
+    "setups": r"\b(?:setups?|scaffolds?|scaffolding|cranes?|blinds?|isolation|access|rigging|staging|support|bundles?|shared)\b",
     "repairs": r"\b(?:repairs?|clamps?|clips?|tr-510|temporary)\b",
-    "orders": r"\b(?:orders?|po\b|pos\b|po-ref|spares?|parts?|materials?|suppliers?|vendors?|kits?|kitting|back[- ]?order(?:ed|s)?|transit|deliver(?:y|ies|ed)?|lead|at[- ]risk|on[- ]hand|promise(?:d)?|slack)\b",
-    "history": r"\b(?:2025|histor(?:y|ical)|prior|previous|past|last\s+turnaround|actuals?|variance|overrun|spend|spent|plan(?:ned)?|estimate)\b",
-    "signals": r"\b(?:signals?|iow|excursions?|monitoring|alarms?|alerts?|sensors?|operating\s+limits?|limits?|windows?|tiers?|temperatures?|pressures?)\b",
-    "risk": r"\b(?:discovery|likelihood|probability|failure|extra\s+work|additional\s+work|excursions?|risk\s+register|hazards?)\b",
-    "activities": r"\b(?:activit(?:y|ies)|tasks?|schedule|scheduled|critical|float|slip|act-5a|duration|milestones?|shifts?)\b",
-    "permits": r"\b(?:permits?|ptw|loto|isolation|envelopes?)\b",
-    "logistics": r"\b(?:logistics?|cranes?|lifts?|staging|laydown|deliver(?:y|ies)|hazards?|shifts?)\b",
-    "conflicts": r"\b(?:conflicts?|simops|clashes?|blockers?|blocking|shifts?)\b",
-    "reviews": r"\b(?:reviews?|simops|pending|shifts?|act-5a|ptw-5a)\b",
-    "loading": r"\b(?:loading|headcount|staffing|manpower|people|workforce|shifts?)\b",
-    "coverage": r"\b(?:shifts?|crews?|rosters?|people|headcount|staff|workers?|activit(?:y|ies)|tasks?|coverage|day|night|hours?)\b",
-    "overload": r"\b(?:overloads?|overloaded|bottlenecks?|excess|over\s+capacity|capacity|trades?|shifts?)\b",
-    "handback": r"\b(?:handbacks?|punches?|punchlist|turnovers?|mechanical\s+completion|blinds?|moc)\b",
-    "trades": r"\b(?:trades?|crafts?|capacity|headroom|gap|labor|labour|hours?)\b",
+    "orders": r"\b(?:orders?|po\b|pos\b|po-ref|spares?|parts?|materials?|suppliers?|vendors?|kits?|kitted|kitting|back[- ]?order\w*|transit|deliver\w*|lead|at[- ]risk|on[- ]hand|promise\w*|slack|long[- ]?lead|late|overdue|feasibilit\w*|stag(?:ed|ing))\b",
+    "history": r"\b(?:2025|histor(?:y|ical)|last\s+(?:turnaround|outage|event)|prior\s+(?:turnaround|outage|event)|previous\s+(?:turnaround|outage|event)|actuals?|act-2025-\d+|lessons?|variance\w*|overrun\w*|underrun\w*|above\s+the\s+estimate)\b",
+    "signals": r"\b(?:signals?|iow|excursions?|exceed\w*|monitoring|alarms?|alerts?|sensors?|instruments?|operating\s+limits?|limits?|windows?|tiers?|temperatures?|pressures?|readings?)\b",
+    "risk": r"\b(?:risk\w*|discovery|likelihood|probability|failure\w*|extra\s+work|additional\s+work|excursions?|hazards?|openings?)\b",
+    "activities": r"\b(?:activit(?:y|ies)|tasks?|schedule\w*|critical|float|slip\w*|act-5a|duration|milestones?|shifts?|days?|nights?|rotations?|hours?|people|crew\w*|start\w*|finish\w*)\b",
+    "permits": r"\b(?:permits?|ptw|loto|isolation|envelopes?|hot[- ]?work|confined[- ]?space|heavy[- ]?lift|radiography)\b",
+    "logistics": r"\b(?:logistics?|cranes?|lifts?|staging|laydown|deliver\w*|hazards?|radiography|scaffold\w*|congestion|height|shifts?)\b",
+    "conflicts": r"\b(?:conflicts?|simops|clashes?|blockers?|blocking|shifts?|severity)\b",
+    "reviews": r"\b(?:reviews?|simops|pending|approved|shifts?|act-5a|ptw-5a|owners?)\b",
+    "loading": r"\b(?:loading|headcount|staffing|manpower|people|workforce|workers?|shifts?|days?)\b",
+    "coverage": r"\b(?:shifts?|crews?|rosters?|people|headcount|staff\w*|workers?|activit(?:y|ies)|tasks?|coverage|day|night|rotations?|hours?|trades?|crafts?)\b",
+    "overload": r"\b(?:overloads?|overloaded|bottlenecks?|excess|over\s+capacity|capacity|trades?|crafts?|shifts?|days?)\b",
+    "handback": r"\b(?:handbacks?|punches?|punchlist\w*|turnovers?|mechanical|blinds?|moc|ready|incomplete|pssr)\b",
+    "trades": r"\b(?:trades?|crafts?|capacity|headroom|gap|shortfall\w*|labor|labour|hours?|over\s+capacity)\b",
 }
 _NAMED_TRADES = ("scaffolder", "pipefitter", "welder", "millwright", "insulator", "boilermaker")
 
@@ -2197,6 +2197,10 @@ def _validate_read_semantics(
         and not _DOMAIN_NOUN_RE.search(q_low)
     ):
         raise InvalidRead(f"Unfiltered {tr.source!r} read is not grounded in any Unit 5A turnaround term")
+    if tr.from_prior == "none" and not tr.link:
+        src_cue = _TABLE_SOURCE_CUES.get(tr.source)
+        if src_cue and not re.search(src_cue, q_low, re.I):
+            raise InvalidRead(f"Table source {tr.source!r} is not grounded in the question")
     if tr.from_prior == "none":
         if (
             tr.source == "activities"
