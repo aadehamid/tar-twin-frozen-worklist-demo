@@ -234,3 +234,11 @@ def test_pre_model_guard_blocks_engineering_judgment_and_non_trial_multi_wr() ->
             multi_ans = ask(client, "What is the estimated cost of WR-5A-0001 and WR-5A-0002 without scaffolding?", **PACK)
             assert not multi_ans["facts"] and not multi_ans.get("tables")
             assert "one equipment tag or request" in multi_ans["limit"].lower()
+
+
+def test_direct_unissued_work_status_refused_even_when_repair_is_mentioned() -> None:
+    refusal = domain_impossibility_guard("Show open jobs that also mention temporary repair work")
+    assert refusal is not None and refusal.code == "unissued_work_status"
+    # Legitimate question about work requests with open temporary repairs still passes
+    assert domain_impossibility_guard("Which work requests have an open temporary repair?") is None
+

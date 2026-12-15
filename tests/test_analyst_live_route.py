@@ -1011,3 +1011,54 @@ def test_selected_shift_and_relative_shift_privacy(live_env) -> None:
     handover_ans = _ask(client, "What changes next shift?", use_live_ai=True, shift=25, panel="shift")
     assert handover_ans["facts"]
     assert not [kw for kind, kw in state["calls"] if kind == "chat"], state["calls"]
+
+
+def test_risk_failure_column_s3_021_no_fallback_prompt_cache_and_prior_bindings(live_env):
+    client, state = live_env
+
+    # 1. risk list with measure='excursion_hours' keeps all 5 columns including Failure mode
+    state["calls"].clear()
+    state["envelopes"] = [{
+        "action": "execute",
+        "route": "table",
+        "table_plan": {"reads": [{"source": "risk", "op": "list", "measure": "excursion_hours", "where": [{"field": "excursion_hours", "op": ">", "value": "0"}]}]},
+    }]
+    rk = _ask(client, "Show discovery risk rows with positive excursion hours", use_live_ai=True)
+    assert rk["explanation"] == "live" and rk["tables"], rk
+    assert "Failure" in " ".join(rk["tables"][0]["columns"])
+    assert state["calls"][0][1].get("cache_system_prompt") is True
+
+    # 2. Invalid calendar avg(shift) followed by unsupported returns refused (never fallback)
+    state["calls"].clear()
+    state["envelopes"] = [
+        {"action": "execute", "route": "table", "table_plan": {"reads": [{"source": "activities", "op": "avg", "measure": "shift"}]}},
+        {"action": "unsupported", "route": "none", "reason_code": "unsupported_operation"},
+    ]
+    s3 = _ask(client, "What is the average shift number across all activities?", use_live_ai=True)
+    assert s3["explanation"] == "refused", s3
+    assert not s3["facts"] and not s3["tables"]
+
+    # 3. Multi-turn Cypher receives prior_params names only (never tag values) and binds $prior_tag server-side
+    state["calls"].clear()
+    state["envelopes"] = [
+        {"action": "execute", "route": "table", "table_plan": {"reads": [{"source": "equipment", "op": "list", "where": [{"field": "tag", "op": "=", "value": "E-5101B"}]}]}},
+        {"action": "execute", "route": "cypher", "cypher": "MATCH (e:Equipment {tag: $prior_tag})-[:ON_EQUIPMENT]-(rk:Risk) RETURN e.tag, rk.probability LIMIT 10"},
+    ]
+    t0 = _ask(client, "Show equipment E-5101B", use_live_ai=True)
+    assert t0["explanation"] == "live"
+    t1 = _ask(client, "What is its discovery risk?", use_live_ai=True, turn=t0["turn"])
+    assert t1["explanation"] == "live" and t1["tables"]
+    t1_user = state["calls"][-1][1]["user_prompt"]
+    assert "prior_tag" in t1_user and "E-5101B" not in t1_user
+
+    # 4. Supplier tool follow-up after an orders turn binds prior order_id server-side
+    state["calls"].clear()
+    state["envelopes"] = [
+        {"action": "execute", "route": "table", "table_plan": {"reads": [{"source": "orders", "op": "list", "where": [{"field": "id", "op": "=", "value": "PO-REF-A-2027-0122"}]}]}},
+        {"action": "execute", "route": "tool", "tool_name": "supplier", "tool_args": {"amount": 7, "unit": "day"}},
+    ]
+    o0 = _ask(client, "Show order PO-REF-A-2027-0122", use_live_ai=True)
+    assert o0["explanation"] == "live"
+    o1 = _ask(client, "What if the supplier slips 7 days past the supplier promise?", use_live_ai=True, turn=o0["turn"])
+    assert o1["explanation"] == "live" and o1["facts"] and o1["validated_plan"]["args"]["order_id"] == "PO-REF-A-2027-0122", o1.get("limit")
+

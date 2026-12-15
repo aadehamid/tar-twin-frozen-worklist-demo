@@ -19,11 +19,8 @@ from pydantic import ValidationError
 from twin import analyst_history as history
 from twin import analyst_briefs as briefs, analyst_network as network, analyst_scenarios as trials, planning_answers as simple
 from twin.analyst_cypher import (
-    cypher_schema_prompt,
-    render_cypher_reading,
-    render_cypher_result,
-    run_cypher,
-    validate_turnaround_cypher,
+    cypher_schema_prompt, extract_prior_cypher_params, record_prior_tags,
+    render_cypher_reading, render_cypher_result, run_cypher, validate_turnaround_cypher,
 )
 from twin.analyst_guards import (
     HardGuardError,
@@ -40,20 +37,12 @@ from twin.analyst_plan import (
 )
 from twin.analyst_query import MAX_CONDITIONS, InvalidRead, Plan, Read, Result, SizeMismatch, condition, matching_rows, query
 from twin.analyst_schema import (
-    ClarificationDraft,
-    ModelEnvelope,
-    RELATIVE_SHIFT_RE,
-    render_plan_sentence,
-    schema_prompt_summary,
-    validate_typed_plan,
+    ClarificationDraft, ModelEnvelope, RELATIVE_SHIFT_RE,
+    render_plan_sentence, schema_prompt_summary, validate_typed_plan,
 )
 from twin.analyst_sources import Evidence, FIELDS
 from twin.analyst_tools import (
-    ValidatedToolCall,
-    execute_typed_tool,
-    render_tool_reading,
-    tool_schema_prompt,
-    validate_tool_call,
+    ValidatedToolCall, execute_typed_tool, render_tool_reading, tool_schema_prompt, validate_tool_call,
 )
 from twin.observable import EvidenceUnavailable
 from twin.planning_evidence import pack_brief, scope_brief
@@ -196,9 +185,9 @@ def _d25_system_prompt() -> str:
             '"expected_subject_size": null, "subject_where": null, "exclude_unmatched": true, "show_all_rows": false}]}\n'
             '  (Rules: ALWAYS set measure="" and rank_by="" for op="count"; NEVER put "id", "tag", or "request" in measure or rank_by. '
             'On op="list", set measure="<numeric field>" when sorting/ranking or displaying a specific numeric column (e.g. trades op="list" measure="gap" for over-capacity trades, coverage op="list" measure="people" for headcount rosters), and set measure="" for plain ID/status lists. '
-            'ALWAYS set order="desc" unless the question explicitly asks for lowest, fewest, shortest, earliest, tightest, or ascending order. '
+            'ALWAYS set order="desc" unless the question explicitly asks for lowest, least, smallest, minimum, fewest, shortest, earliest, tightest, most constrained, or ascending order. '
             'Keep limit=8 unless the question states a rank count like "top 3" or "top 20" (ALWAYS set selection_mode="top" or "bottom" with limit=N for top/bottom N rankings), or limit=1 for a single superlative; '
-            'set show_all_rows=true (with limit=30) on op="list" whenever listing matching records ("Which activities/trades/orders/equipment...", "List...", "Show all...") without a top-N rank count so rows past #8 are not truncated (NEVER switch op="count" to op="list"). '
+            'set show_all_rows=true (with limit=30) on op="list" whenever listing all matching records ("Which work requests/jobs/activities/trades/orders/equipment...", "List...", "Show all...") without a top-N rank count so rows past #8 are not truncated (NEVER switch op="count" to op="list"). '
             'link is "" unless joining a second read via "activity", "request", "area", or "tag". '
             'by must be "" (never null). Omit expected_subject_size/subject_where or set null unless the question states an explicit count '
             'like "all 200 jobs" or "all 20 jobs in 2025". For partitive "Which of all N jobs are <filter>?", set expected_subject_size=N '
@@ -211,25 +200,25 @@ def _d25_system_prompt() -> str:
         ),
         (
             "Routing and accuracy rules:\n"
-            "1. Prefer route='table' for single-table counts, sums, averages, min/max, lists, rankings, "
-            "rank-then-aggregate (use rank_by + selection_mode='top'|'bottom' + limit), and follow-ups (set from_prior).\n"
-            "2. Use route='cypher' for cross-table multi-hop joins, P&ID :CONNECTED_TO traversal, or NOT-EXISTS questions.\n"
+            "1. ALWAYS use route='table' for single-table queries (counts, sums, averages, min/max, lists, rankings, "
+            "rank-then-aggregate via rank_by + selection_mode='top'|'bottom' + limit, and same-table follow-ups with from_prior, including setups — for shared setup/isolation/scaffold cost and hours totals by area use route='table' on 'setups' with op='sum' by='area' using two reads in table_plan.reads when both cost and hours are asked — work with has_repair/open_repair/closed_repair, repairs, permits, reviews, activities, orders, signals, risk, logistics, conflicts) — EXCEPT (a) when a single-table question specifically asks to COUNT distinct/unique values (such as 'how many distinct/unique crews...'), use route='cypher' with count(DISTINCT ...) (keep permit/repair listings and counts by kind/issuer/status on route='table'), and (b) when a follow-up references the prior turn's entity/tag set on a DIFFERENT table than prior[0].source (use route='cypher' per Rule 2).\n"
+            "2. ALWAYS use route='cypher' when a question joins two or more tables (such as Setup + Work via :FOR_REQUEST, work + orders, equipment + repairs + signals, permits + activities, conflicts + logistics + activities, connections + relief, reviews + permits, history + work, risk + activities, handback + repairs, signals + risk), traverses P&ID :CONNECTED_TO paths, asks for count(DISTINCT ...), asks NOT-EXISTS across tables, OR switches to a DIFFERENT table than prior[0].source while referencing the prior turn's entity/tag set (reference ONLY bound names in prior_params, e.g. $prior_tag, $prior_tags via e.tag IN $prior_tags, $prior_area, $prior_activity, $prior_setup_id, $prior_order_id; for example after a signals turn, querying discovery risk for that equipment MUST use route='cypher' with MATCH (s:Signal)-[:ON_EQUIPMENT]-(e:Equipment {tag: $prior_tag})-[:ON_EQUIPMENT]-(rk:Risk) ...; NEVER invent raw IDs or placeholders).\n"
             "3. Use route='tool' for what-if scenarios (delay, staffing, supplier, reprice), scope comparisons/omissions, "
             "schedule network (path, roster, timing, resources — prefer tool_name='timing' for 'When is ACT-5A-xxx scheduled?' or activity timing/float), "
             "and structured briefs (asset, huddle, lessons, decisions, safety_review, freeze, discovery).\n"
-            "4. Use action='clarify' ONLY when the question is genuinely ambiguous (such as an OR between different filter "
-            "fields, an unnamed measure like 'best' or 'biggest', or an ambiguous reference without a single prior focus) and provide 2 to 3 concrete structured options instead of guessing. Do NOT clarify unambiguous questions "
-            "(2025 job cost/hours always use 'history'; shared setups always use 'setups'; top areas by cost always use 'work').\n"
-            "5. Use action='unsupported' for out-of-scope, write/approval, forecast, or impossible requests.\n"
-            "6. Never drop any number, comparator direction (>, >=, <, <=), area code, or entity ID named in the question. "
+            "4. Use action='clarify' ONLY when the question is genuinely ambiguous (an OR between different filter fields, "
+            "an unmapped subjective qualifier like 'best'/'worst'/'most urgent'/'highest priority'/'fix first'/'need attention'/'most critical' on a table that lacks that column, an ambiguous reference without a prior focus, or asking which temporary repairs/clamps are in scope/covered/omitted/addressed/need removal without naming a scope option or concrete schema column) and provide 2 to 3 concrete structured options instead of guessing or listing all repairs/clamps. "
+            "NEVER clarify questions with a clear schema measure or follow-ups on an existing list (especially follow-ups on prior signals/risk/trades/overload) when the filter or measure is in the schema (biggest/highest overload -> overload op='list' measure='excess' order='desc' limit=1, signals -> excursion_hours, pending reviews -> status='review_required', 2025 -> history, shared setups -> setups, area cost -> work).\n"
+            "5. Use action='unsupported' for out-of-scope, write/approval, forecast, or impossible requests, or questions asking for fields, judgments, or confirmations absent from the schema (a linked work request NEVER proves a temporary repair is closed, fixed, completed, cleared, removed, remediated, safe, permanent, or no longer needed — NEVER run Cypher over Repair+Work for such questions; return action='unsupported' or 'clarify').\n"
+            "6. Never drop any number, comparator direction (>, >=, <, <=), area code, or entity ID named in the question, and never answer an ambiguous or unmapped subjective qualifier (such as 'urgent', 'priority', 'best', 'worst', or a requested approval/field absent from the table) by silently returning an unfiltered list (use action='clarify' or action='unsupported' instead). "
+            "When looking up a work request with an open temporary repair on route='table' (including follow-ups after a repairs/Repair turn), ALWAYS include BOTH the request filter AND where open_repair='yes' so repair status is verified. "
             "Never invent unrequested filters. For stated population sizes ('all N jobs', 'of the N jobs in <area>', 'all N areas'), "
             "set expected_subject_size (and subject_where=[] when filtering a subset of all N records).\n"
-            "7. For follow-up questions referring to the prior turn's equipment, area, or subset, ALWAYS use route='table' with from_prior "
-            "(NEVER write placeholders like '{{prior.tag}}' in Cypher; the server injects the prior focus automatically on route='table' with from_prior='leading_group' even across tables): "
-            "use 'same_population' for 'of those'/'of them' narrowing or direct follow-up measures when has_prior_basis is false; "
+            "7. For single-table follow-up questions referring to the prior turn's subset, ranking, or focus, use route='table' with from_prior; NEVER use a 2-read table plan or table switch when joining a DIFFERENT table onto the prior turn's records (e.g. handback -> repairs, history -> work, risk -> activities, signals -> risk: after a signals turn, asking about discovery risk for that equipment MUST use route='cypher' joining (:Signal)-[:ON_EQUIPMENT]-(e:Equipment {tag: $prior_tag})-[:ON_EQUIPMENT]-(:Risk)) — ALWAYS use route='cypher' with $prior_tags / $prior_tag / $prior_area / $prior_activity from prior_params: "
+            "ALWAYS use 'same_population' for 'of those'/'of them' narrowing, bare follow-up measures after a ranked/filtered list when has_prior_basis is false (e.g. 'What is the total estimated cost in USD?' after 'top 3 jobs by cost'), or grouping/breaking down those same records by a field (e.g. 'break down their cost by area' -> from_prior='same_population', by='area'), EVEN if a new filter contradicts a prior filter on the same field (so the intersection honestly returns 0, never 'replace_filter'); "
             "when prior has has_prior_basis=true (the previous turn narrowed a ranked set, e.g. 'How many of those are optional?'), "
             "use 'prior_basis' for a bare sibling measure like 'How many direct hours?' or 'What is the total cost?' to measure the base ranked set; "
-            "use 'replace_filter' for 'instead' or widening a prior filter (set drop_fields=['area'] when widening 'across all areas' while keeping other prior filters); use 'regroup_leaders' when prior has ranked=true and by is set (e.g. 'which of all 3 areas has the most optional jobs?' after 'top 3 areas by cost'); use 'leading_group' when prior has focus_field or has_activity set (e.g. 'in that area', 'on that equipment', 'for that activity', even across tables). "
+            "use 'replace_filter' for 'instead' or widening a prior filter (set drop_fields=['area'] when widening 'across all areas' while keeping other prior filters); use 'regroup_leaders' when prior has ranked=true and by is set (e.g. 'which of all 3 areas has the most optional jobs?' after 'top 3 areas by cost'); use 'leading_group' when prior has focus_field or has_activity set (e.g. 'in that area', 'on that equipment', 'for that activity', even across tables) — note leading_group binds the #1 group in prior.order ('desc'=highest, 'asc'=lowest), so if a follow-up asks for the opposite extreme do NOT use leading_group. "
             "When selected_shift is true ('this/current/next/previous shift'), omit the shift filter or shift argument and the server binds the resolved panel shift automatically. Never invent earlier filter values."
         ),
         schema_prompt_summary(),
@@ -249,6 +238,7 @@ def _redacted_prior(last: Context) -> list[dict[str, Any]] | str:
             "op": r.op,
             "measure": r.measure,
             "by": r.by,
+            "order": r.order,
             "filtered_fields": [condition(c)[0] for c in r.where],
             "ranked": bool(r._explicit_rank or r._rank_by or r._leading_groups),
             "has_prior_basis": bool(r._within and r.op == "count"),
@@ -264,8 +254,15 @@ def _strip_json_fences(raw: str) -> str:
     text = raw.strip()
     if text.startswith("```"):
         text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.I)
-        text = re.sub(r"\s*```$", "", text)
-    return text.strip()
+        text = re.sub(r"\s*```$", "", text).strip()
+    brace = text.find("{")
+    if brace >= 0:
+        try:
+            _, end = json.JSONDecoder().raw_decode(text, brace)
+            return text[brace:end]
+        except ValueError:
+            pass
+    return text
 
 
 class _EmptyPlannerReply(InvalidRead):
@@ -284,6 +281,8 @@ def _sanitize_retry_error(exc: Exception) -> str | None:
             elif etype == "value_error" and err.get("msg"):
                 msg_clean = str(err["msg"]).removeprefix("Value error, ").strip()[:100]
                 parts.append(f"{loc}: {msg_clean}" if loc else msg_clean)
+            elif etype == "string_pattern_mismatch" and loc in {"order_id", "tag", "activity"}:
+                parts.append(f"{loc}: invalid format; if no exact ID is given, omit {loc} and pass tag instead (or omit on follow-ups)")
             else:
                 parts.append(f"{loc}: {etype}" if loc else etype)
         text = "Schema error on " + "; ".join(parts)
@@ -317,6 +316,8 @@ def _plan_envelope(
         "prior": _redacted_prior(last),
         "leading_group": last.focus.partition("=")[0] if "=" in last.focus else "",
     }
+    if prior_params := sorted(extract_prior_cypher_params(last)):
+        request["prior_params"] = prior_params
     if SELECTED_TAG.search(q_text.lower()):
         request["selected_tag"] = True
     if RELATIVE_SHIFT_RE.search(q_text):
@@ -340,6 +341,7 @@ def _plan_envelope(
         temperature=0.0,
         reasoning_effort=effort,
         response_mode="json_object",
+        cache_system_prompt=True,
     )
     if not raw or len(raw) > 12000:
         raise _EmptyPlannerReply("Planner returned an empty or oversized reply.")
@@ -426,11 +428,14 @@ def _run(e, plan, last, tag, shift):
                     raise EvidenceUnavailable("The activity-to-permit links are unavailable for this issue.")
                 focus = out.focus
                 selected = query(out, read, data, selected)
+                record_prior_tags(out, selected)
                 if read._supports_previous:
                     out.focus = focus
                 if read.source == "orders" and len(selected) == 1 and read.op == "list" and not read.by:
                     out.assumptions = {"order_id": selected[0]["id"]}
-                if read.source == "activities" and len(selected) == 1:
+                if read.source == "setups" and len(selected) == 1 and read.op == "list" and not read.by:
+                    out.assumptions = {"setup_id": selected[0]["id"]}
+                if read.source in {"activities", "reviews"} and len(selected) == 1 and selected[0].get("activity"):
                     out.assumptions = {"activity": selected[0]["activity"]}
                 if read.source == "permits" and selected:
                     for clause in read.where:
@@ -729,8 +734,12 @@ def _live_read(
         prev_raw = raw
 
         if envelope.action == "unsupported":
-            # If the local reader already produced a valid plan, fall back to it instead of declining.
-            if local is not None and bool(local.reads) and not all(r.source == "unsupported" for r in local.reads):
+            local_ok = (local and local.reads and not all(r.source == "unsupported" for r in local.reads)
+                        and not any(r.op in {"sum", "avg", "min", "max"} and (not r.measure or r.measure in {"shift", "day", "start", "finish", "revision"}) for r in local.reads))
+            if local_ok:
+                if attempt == 0 and not cached and not repeated_raw:
+                    retry_error = "A valid read-only execute plan exists on the issued Unit 5A schema; emit action='execute' (not unsupported or clarify)."
+                    continue
                 return local, Result(), "fallback", "", None, {}
             out = Result()
             refusal = unsupported_message(e.q.question)
@@ -788,22 +797,29 @@ def _live_read(
                 validate_turnaround_cypher(envelope.cypher)
                 out = Result()
                 try:
-                    validated, rows, reading = run_cypher(e, envelope.cypher, question=q_model)
+                    cypher_params = extract_prior_cypher_params(last)
+                    validated, rows, reading = run_cypher(e, envelope.cypher, question=q_model, params=cypher_params or None)
                     render_cypher_result(out, validated, rows)
                     if rows:
-                        # Record a single-value area/tag/activity focus from returned rows for multi-turn follow-ups.
-                        area_vals = {str(v) for r in rows for v in r.values() if isinstance(v, str) and re.fullmatch(r"\d{3}-[A-Z]", v)}
-                        tag_vals = {str(v) for r in rows for v in r.values() if isinstance(v, str) and re.fullmatch(r"[A-Z]{1,2}-\d{4}[A-Z]?", v)}
-                        act_vals = {str(v) for r in rows for v in r.values() if isinstance(v, str) and re.fullmatch(r"ACT-5A-\d+", v)}
+                        # Record single-value area/tag/activity/setup focus from returned rows for multi-turn follow-ups.
+                        vals = [str(v) for r in rows for v in r.values() if isinstance(v, str)]
+                        area_vals = {v for v in vals if re.fullmatch(r"\d{3}-[A-Z]", v)}
+                        tag_vals = {v for v in vals if re.fullmatch(r"[A-Z]{1,2}-\d{4}[A-Z]?", v)}
+                        act_vals = {v for v in vals if re.fullmatch(r"ACT-5A-\d+", v)}
+                        setup_vals = {v for v in vals if v.startswith(("CL-", "ENV-510-"))}
                         if len(act_vals) == 1:
                             out.assumptions.setdefault("activity", next(iter(act_vals)))
+                        if len(setup_vals) == 1:
+                            out.assumptions.setdefault("setup_id", next(iter(setup_vals)))
+                        if 1 <= len(tag_vals) <= 40:
+                            out.assumptions["tags"] = sorted(tag_vals)
                         if len(tag_vals) == 1:
                             out.focus = f"tag={next(iter(tag_vals))}"
                         elif len(area_vals) == 1:
                             out.focus = f"area={next(iter(area_vals))}"
                         elif len(act_vals) == 1:
                             out.focus = f"activity={next(iter(act_vals))}"
-                    emitted = {"route": "cypher", "cypher": validated}
+                    emitted = {"route": "cypher", "cypher": validated, **({"params": cypher_params} if cypher_params else {})}
                     expl = "cached" if cached else "live"
                 except EvidenceUnavailable as exc:
                     out.warn(str(exc))
@@ -834,17 +850,15 @@ def _live_read(
                     emitted = _serialize_tool(call) if (out.brief.facts or out.tables) else None
                     ctx_plan = Plan(reads=[Read(source=call.tool_name)]) if (out.brief.facts or out.tables) else None
                     if out.brief.facts or out.tables:
-                        if act_arg := getattr(call.args, "activity", None):
-                            out.assumptions.setdefault("activity", act_arg)
-                        if opt_arg := getattr(call.args, "option", None):
-                            out.assumptions.setdefault("scope_option", opt_arg)
+                        for ak, attr in (("activity", "activity"), ("scope_option", "option"), ("trade", "trade"), ("order_id", "order_id")):
+                            if av := getattr(call.args, attr, None):
+                                out.assumptions.setdefault(ak, av)
                         if not out.focus:
-                            if tag_arg := getattr(call.args, "tag", None):
-                                out.focus = f"tag={tag_arg}"
-                            elif area_arg := getattr(call.args, "area", None):
-                                out.focus = f"area={area_arg}"
-                            elif act_arg := out.assumptions.get("activity"):
-                                out.focus = f"activity={act_arg}"
+                            for fk, fv in (("tag", getattr(call.args, "tag", None)), ("area", getattr(call.args, "area", None)),
+                                           ("activity", out.assumptions.get("activity")), ("trade", out.assumptions.get("trade"))):
+                                if fv:
+                                    out.focus = f"{fk}={fv}"
+                                    break
                     expl = "cached" if cached else "live"
                 except EvidenceUnavailable as exc:
                     out.warn(str(exc))
@@ -1156,9 +1170,9 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         )
         q_words = set(re.findall(r"\w+", q.question.lower()))
         live_unresolved_cost = not historical and (
-            past_event(q.question)
+            (past_event(q.question) and bool(q_words & {"did", "was", "were", "had", "spent", "actual"}) and not (q_words & {"which", "list", "show", "count", "jobs", "work", "requests", "activities", "equipment", "orders", "setups"}))
             or prior_price(q.question)
-            or unknown_margin(q.question)
+            or (unknown_margin(q.question) and not (q_words & {"trade", "trades", "craft", "crafts", "area", "areas", "job", "jobs", "work", "request", "requests", "setup", "setups", "order", "orders", "history", "2025", "equipment", "tag", "tags", "mandatory", "optional", "risk", "activity", "activities", "repair", "repairs", "variance", "planned", "actual", "direct"}))
             or ("2028" in q_words and bool(q_words & {"did", "actual", "spent", "spend"}) and bool(q_words & {"cost", "spend", "spent"}))
         )
         if out.brief.limit:
@@ -1218,26 +1232,15 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
                 if live_access == "available":
                     try:
                         plan, out, explanation, reading, emitted_plan, clarification_choices = _live_read(
-                            e,
-                            last,
-                            local,
-                            choice,
-                            cfg,
-                            tag,
-                            shift,
-                            local_raised_invalid=local_raised_invalid,
-                            model_question=model_question,
+                            e, last, local, choice, cfg, tag, shift,
+                            local_raised_invalid=local_raised_invalid, model_question=model_question,
                         )
                     except SizeMismatch:
-                        plan, out, explanation, reading, emitted_plan, clarification_choices = (
-                            None, Result(), "refused", "", None, {}
-                        )
+                        plan, out, explanation, reading, emitted_plan, clarification_choices = None, Result(), "refused", "", None, {}
                         hard_refused = True
                         out.warn("That number does not match the selected records. Check the list, year and filters.")
                     except HardGuardError as exc:
-                        plan, out, explanation, reading, emitted_plan, clarification_choices = (
-                            None, Result(), "refused", "", None, {}
-                        )
+                        plan, out, explanation, reading, emitted_plan, clarification_choices = None, Result(), "refused", "", None, {}
                         hard_refused = True
                         out.warn(exc.refusal.message)
                         if exc.refusal.follow:

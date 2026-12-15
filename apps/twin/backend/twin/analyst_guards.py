@@ -389,8 +389,14 @@ def domain_impossibility_guard(
                 "disjunction",
                 "Ask about one condition at a time, or split an “or” question into separate clauses.",
             )
-    if (source in {None, "work"} and _WORK_NOUN.search(lower) and not _REPAIR_OR_REVIEW_NOUN.search(lower)
-            and (MISSING_STATUS.search(lower) or re.search(r"\b(?:open|closed|outstanding|resolved)\b", lower))):
+    direct_unissued_work = bool(re.search(
+        r"\b(?:open|closed|outstanding|resolved|approved|completed|deferred|cancelled|canceled)\s+"
+        r"(?:work\s+requests?|jobs?|tickets?|notifications?|submissions?|scope\s+items?)\b",
+        lower,
+    ))
+    if (source in {None, "work"} and _WORK_NOUN.search(lower)
+            and (direct_unissued_work or (not _REPAIR_OR_REVIEW_NOUN.search(lower)
+                 and (MISSING_STATUS.search(lower) or re.search(r"\b(?:open|closed|outstanding|resolved)\b", lower))))):
         return GuardRefusal(
             "unissued_work_status",
             "Work requests have no open or closed field status in this issue. "

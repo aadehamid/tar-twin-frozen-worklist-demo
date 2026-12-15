@@ -89,7 +89,7 @@ def _schedule(source, schedule):
                      rotation=sorted({rotation(s) for s in a["scheduled_shifts"]}),
                      start=a["current_start_shift"], finish=a["current_finish_shift"], slip=a["slip_shifts"],
                      float_hours=a["total_float_hours"]) for a in schedule["activities"]]
-        return _rows("Scheduled activities", ref, rows, "id name trade hours", SCHEDULE_NOTE,
+        return _rows("Scheduled activities", ref, rows, "id name area tag trade hours start finish float_hours critical", SCHEDULE_NOTE,
                      "hours people start finish slip float_hours", "tag shift rotation")
     if source == "permits":
         network = schedule.get("network")
@@ -110,7 +110,7 @@ def _schedule(source, schedule):
         rows = [dict(id=r["record_id"], activity=r["activity_id"], permit=r["permit_id"],
                      resource=r["resource_id"], status=r["status"], reviewers=r["reviewers"],
                      **_window(r, "start_shift", "end_shift")) for r in schedule["shift_reviews"]]
-        return _rows("Issued shift reviews", ref, rows, "id activity status reviewers",
+        return _rows("Issued shift reviews", ref, rows, "id activity permit resource status reviewers start finish shift",
                      "The review window includes gaps between working shifts. It grants no clearance.",
                      "start finish", "reviewers shift")
     if source == "conflicts":
@@ -123,7 +123,7 @@ def _schedule(source, schedule):
         rows = [dict(id=r["object_id"], area=r.get("affected_areas") or [r["area"]], kind=r["type"],
                      name=r["name"], hazard=r["hazard_type"], **_window(r, "active_start_shift", "active_end_shift"))
                 for r in schedule["logistics_objects"]]
-        return _rows("Logistics windows", ref, rows, "id area start finish", SCHEDULE_NOTE, "start finish", "area shift")
+        return _rows("Logistics windows", ref, rows, "id kind name area hazard start finish", SCHEDULE_NOTE, "start finish", "area shift")
     if source == "loading":
         rows = [dict(id=str(r["shift"]), shift=r["shift"], people=r["total_headcount"])
                 for r in schedule["shift_loading"]]
@@ -223,7 +223,7 @@ class Evidence:
             rows = [dict(id=f"{origin} · {way} · {r['tag']}", origin=origin, tag=r["tag"], direction=way,
                          sheet=r["sheet"], line=r["line_number"])
                     for origin, ends in self.adjacency.items() for way, neighbours in ends.items() for r in neighbours]
-            return _rows("Process neighbours", graph, rows, "origin direction tag line",
+            return _rows("Process neighbours", graph, rows, "origin direction tag line sheet",
                          "Schematic connectivity does not establish isolation.")
         if source == "relief":
             result = self.state.store.list_relief_protections()
@@ -238,7 +238,8 @@ class Evidence:
                      blinds=r["blinds_removed_verified"], moc=r["moc_closures_verified"])
                 for r in self.state.cow_client.preview_handback(self.q.exercise_id, self.snapshot["epoch"])]
         return _rows("Handback envelopes", f"Operations · {self.q.exercise_id} · epoch {self.snapshot['epoch']}",
-                     rows, "id revision status", "An unstarted review shows incomplete evidence. Only Operations can accept.",
+                     rows, "id tag revision status mechanical punchlist blinds moc",
+                     "An unstarted review shows incomplete evidence. Only Operations can accept.",
                      "revision", "tag")
 
     def _intake(self, source):
@@ -257,7 +258,7 @@ class Evidence:
             rows = [dict(id=g["id"], kind=g["type"], area=g["area"], tag=g["equipment_tags"], request=g["request_ids"],
                          hours=g["shared_hours"], cost=g["shared_cost_usd"])
                     for category in ("scaffold_clusters", "isolation_clusters", "access_clusters") for g in self.groups[category]]
-            return _rows("Shared setups", key, rows, "id kind hours request",
+            return _rows("Shared setups", key, rows, "id kind area tag hours cost request",
                          "One charge for each setup in the active intake. No saving until the last user leaves.",
                          "hours cost", "tag request")
         if source == "labor":
@@ -317,7 +318,7 @@ class Evidence:
                          units=r["unit"], value=r["latest_value_as_of"], status=r["latest_iow_status_as_of"],
                          excursion_hours=r["cumulative_excursion_hours_as_of"], tier=r["iow_tier"],
                          limits=_signal_limits(r)) for r in self.ot["streams"]]
-            display = "instrument value units status"
+            display = "instrument tag value units status tier"
             if re.search(r"\b(?:operating|iow) (?:limits?|windows?)\b", self.q.question, re.I):
                 display = "instrument tag limits units"
                 if re.search(r"\b(?:readings?|values?|conditions?|status)\b", self.q.question, re.I):

@@ -329,6 +329,20 @@ class TypedTablePlan(BaseModel):
         return data
 
 
+def _normalize_envelope_dict(data: Any) -> Any:
+    if not isinstance(data, dict):
+        return data
+    out = dict(data)
+    for k in ("cypher", "tool_name"):
+        if out.get(k) == "":
+            out[k] = None
+    if out.get("route") != "tool" and out.get("tool_args") == {}:
+        out["tool_args"] = None
+    if out.get("action") != "clarify" and out.get("options") == []:
+        out["options"] = None
+    return out
+
+
 class ClarificationDraft(BaseModel):
     """Structured clarification candidate. Zero model prose: code renders option labels."""
 
@@ -337,7 +351,12 @@ class ClarificationDraft(BaseModel):
     table_plan: TypedTablePlan | None = None
     cypher: str | None = Field(default=None, max_length=1200)
     tool_name: str | None = Field(default=None, pattern=r"^[a-z_]{1,24}$")
-    tool_args: dict[str, str | int | float | bool | list[str] | list[int]] | None = None
+    tool_args: dict[str, str | int | float | bool | list[str] | list[int] | None] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_unused_empty(cls, data: Any) -> Any:
+        return _normalize_envelope_dict(data)
 
     @model_validator(mode="after")
     def _exactly_one_payload(self) -> ClarificationDraft:
@@ -359,11 +378,16 @@ class ModelEnvelope(BaseModel):
     table_plan: TypedTablePlan | None = None
     cypher: str | None = Field(default=None, max_length=1200)
     tool_name: str | None = Field(default=None, pattern=r"^[a-z_]{1,24}$")
-    tool_args: dict[str, str | int | float | bool | list[str] | list[int]] | None = None
+    tool_args: dict[str, str | int | float | bool | list[str] | list[int] | None] | None = None
     options: list[ClarificationDraft] | None = None
     reason_code: Literal[
         "", "out_of_scope", "ambiguous", "unsupported_operation", "missing_evidence"
     ] = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_unused_empty(cls, data: Any) -> Any:
+        return _normalize_envelope_dict(data)
 
     @model_validator(mode="after")
     def _discriminated_shape(self) -> ModelEnvelope:
@@ -482,7 +506,8 @@ def _validate_filters(
             candidates = [p.strip() for p in norm_val.split(",")] if f.op == "in" else [norm_val]
             for cand in candidates:
                 if cand.upper() not in authorized:
-                    raise InvalidRead(f"Unknown {f.field} value {cand!r} on {source}")
+                    hint = " (use id for setup IDs, request for WR-5A-xxxx, tag for equipment tags)" if source == "setups" else ""
+                    raise InvalidRead(f"Unknown {f.field} value {cand!r} on {source}{hint}")
         if f.op == "in":
             clauses.append(f"{f.field} in {norm_val}")
         else:
@@ -496,7 +521,10 @@ def _validate_field_classes(tr: TypedRead, clauses: list[str], numeric_fields: f
     if tr.op in {"sum", "avg", "max", "min"} and not tr.measure:
         raise InvalidRead(f"Operation {tr.op} requires a numeric measure")
     if tr.measure and tr.measure not in numeric_fields:
-        raise InvalidRead(f"Measure {tr.measure!r} is not numeric on {tr.source}")
+        raise InvalidRead(
+            f"Measure {tr.measure!r} is not numeric on {tr.source}; "
+            f"numeric measures are {sorted(numeric_fields)} (or set measure='' for op='list'/'count')."
+        )
     if tr.rank_by and tr.rank_by not in numeric_fields:
         raise InvalidRead(f"rank_by {tr.rank_by!r} is not numeric on {tr.source}")
     if tr.op in {"sum", "avg"} and tr.measure in FILTERABLE_ONLY_NUMERIC:
@@ -580,14 +608,15 @@ def validate_typed_plan(
             clauses.append("match=accepted")
 
         # Bind selected equipment tag server-side so panel selection never leaks to external models.
+        tag_field = "origin" if tr.source == "connections" else "tag"
         if (
             tag
-            and "tag" in allowed
+            and tag_field in allowed
             and SELECTED_TAG.search(q_low)
-            and not any(condition(c)[0] == "tag" for c in clauses)
-            and tr.by != "tag"
+            and not any(condition(c)[0] == tag_field for c in clauses)
+            and tr.by != tag_field
         ):
-            clauses.append(f"tag={tag}")
+            clauses.append(f"{tag_field}={tag}")
 
         # Bind resolved shift server-side for relative shift questions ("this/current/next/previous shift")
         # so the panel shift ID is never sent to the external LLM.
@@ -605,11 +634,7 @@ def validate_typed_plan(
 
         _validate_field_classes(tr, clauses, numeric_fields)
 
-        order = tr.order
-        if tr.selection_mode == "top":
-            order = "desc"
-        elif tr.selection_mode == "bottom":
-            order = "asc"
+        order = "asc" if tr.selection_mode == "bottom" else tr.order
 
         read = Read(
             source=tr.source,
@@ -626,14 +651,29 @@ def validate_typed_plan(
         if tr.from_prior != "none":
             focus_field = last.focus.partition("=")[0] if last.focus else ""
             prior_act = last.activity()
-            prior_po = last.assumptions.get("order_id") if isinstance(last.assumptions, dict) else None
+            assump = last.assumptions if isinstance(last.assumptions, dict) else {}
             def _cross_table_binding() -> str | None:
+                if prior_act and "activity" in allowed and (focus_field == "activity" or not last.focus):
+                    return f"activity={prior_act}"
+                if tr.source == "connections" and last.focus.startswith("tag="):
+                    return f"origin={last.focus.partition('=')[2]}"
                 if last.focus and focus_field in allowed:
                     return last.focus
                 if prior_act and "activity" in allowed:
                     return f"activity={prior_act}"
-                if prior_po and tr.source == "orders":
-                    return f"id={prior_po}"
+                if assump.get("order_id") and tr.source == "orders":
+                    return f"id={assump['order_id']}"
+                if assump.get("setup_id") and tr.source == "setups":
+                    return f"id={assump['setup_id']}"
+                if assump.get("trade") and "trade" in allowed:
+                    return f"trade={assump['trade']}"
+                if last.plan:
+                    for c in last.plan.subject.where:
+                        k, op_c, v = condition(c)
+                        if op_c == "=" and k in {"area", "tag", "activity", "trade", "request"}:
+                            dst = "origin" if (tr.source == "connections" and k == "tag") else k
+                            if dst in allowed:
+                                return f"{dst}={v}"
                 return None
             if not last.plan:
                 if binding := _cross_table_binding():
@@ -643,6 +683,11 @@ def validate_typed_plan(
             else:
                 prior = last.plan.subject
                 if prior.source != tr.source:
+                    if prior.source in FIELDS and prior.source not in {"overload", "trades", "loading"} and tr.source not in {"overload", "trades", "loading"}:
+                        raise InvalidRead(
+                            f"from_prior cannot switch tables from {prior.source!r} to {tr.source!r}; "
+                            "use route='cypher' with the bound $prior_* parameters in prior_params."
+                        )
                     if tr.from_prior in {"leading_group", "same_population", "prior_basis"} and (binding := _cross_table_binding()):
                         read.where = list(dict.fromkeys([binding, *read.where]))
                     else:
@@ -705,7 +750,7 @@ def validate_typed_plan(
                 raise InvalidRead("selection_mode='extreme' requires a measure")
             read.keep_extreme(read.order == "desc", read.measure)
 
-        if tr.show_all_rows:
+        if tr.show_all_rows or (read.op == "list" and tr.selection_mode == "default" and not tr.rank_by and not read.measure and read.limit == 8):
             read._all_rows = True
 
         # Stated subject size and anti-cheat subject_where enforcement:
@@ -753,14 +798,7 @@ def validate_typed_plan(
 def render_plan_sentence(plan: Plan, result: Result | None = None) -> str:
     """Render a deterministic plain-English reading of a validated Plan, including inherited rankings and size checks."""
     parts: list[str] = []
-    op_words = {
-        "list": "List",
-        "count": "Count",
-        "sum": "Total",
-        "avg": "Average",
-        "max": "Maximum",
-        "min": "Minimum",
-    }
+    op_words = {"list": "List", "count": "Count", "sum": "Total", "avg": "Average", "max": "Maximum", "min": "Minimum"}
     for idx, r in enumerate(plan.reads):
         verb = op_words[r.op]
         noun = r.source.replace("_", " ")
@@ -806,18 +844,7 @@ def canonical_plan(plan: Plan) -> tuple:
         ranked = r._explicit_rank or bool(r._rank_by) or r._leading_groups
         eff_limit = r.limit if ranked else None
         eff_order = r.order if (ranked or (r.op == "list" and r.measure)) else None
-        sig.append((
-            r.source,
-            r.op,
-            r.measure,
-            r.by,
-            frozenset(r.where),
-            r.link,
-            r._within,
-            r._rank_by,
-            eff_limit,
-            eff_order,
-        ))
+        sig.append((r.source, r.op, r.measure, r.by, frozenset(r.where), r.link, r._within, r._rank_by, eff_limit, eff_order))
     return tuple(sig)
 
 
@@ -843,16 +870,19 @@ def schema_prompt_summary() -> str:
         "and match=needs_review means unconfirmed/pending match; "
         "use 'history' ONLY when the question explicitly mentions 2025 or prior/last turnaround (2025 actual_hours/planned_hours/actual_cost/planned_cost; total 2025 actual cost uses op='sum', measure='actual_cost', by=''); "
         "'repairs' holds temporary repairs (closed=no is open, closed=yes is closed; never filter condition='temporary'; "
-        "to count temporary repairs per equipment tag use 'repairs' op='count' by='tag'); "
-        "'reviews' pending shift reviews use status='review_required' (never 'pending'); "
+        "on 'repairs', ALWAYS use op='count' by='tag' whenever asked to count or summarize temporary repairs per equipment tag or by tag, NEVER op='list'); "
+        "'setups' holds shared scaffold/isolation/access clusters (multiple setups can share the same area, so for shared setup cost and/or hours totals by area or kind, use route='table' on 'setups' with op='sum' by='area'|'kind' — two reads for both cost and hours — OR if also counting linked Work requests, use Cypher two-stage WITH s, count(DISTINCT w) AS work_count RETURN s.area AS area, sum(s.cost) AS total_cost, sum(s.hours) AS total_hours, sum(work_count) AS linked_work; NEVER return un-summed individual setup rows for area totals); "
+        "'permits' only has status='draft_planned' (for draft/unapproved permits filter status='draft_planned', never status!='approved'); "
+        "'reviews' holds SIMOPS-5A-xx shift reviews (pending reviews use status='review_required', never 'pending'); 'conflicts' holds SIMOPS-xxx clash records; 'logistics' holds CR-5A-xx/LD/RT-ZONE site objects (never setup cluster IDs, which belong to 'setups'); "
+        "in 'connections', origin is the starting equipment and tag is the neighbor (direction='downstream' = what origin feeds; direction='upstream' = what feeds origin; never group by 'origin' when already filtering by 'origin' — use op='list', group by 'direction'/'tag', or use Cypher :CONNECTED_TO to cover both directions touching a tag); "
         "for single-shift headcount ('how many people work on shift N') use 'coverage' op='sum' measure='people' where shift=N (never 'loading'); "
-        "for listing crews/people on a shift or ranking shifts by people use 'coverage' op='list' measure='people'; "
-        "for scheduled activity hours by trade/area/criticality use 'activities' op='sum' measure='hours' (use 'coverage' for shift-by-shift crew rosters, rotation hours, or per-shift people); "
-        "'risk' covers ALL equipment including status='no_iow_stream' (equipment with no IOW stream); 'signals' only holds the 11 monitored instruments; "
-        "for single-row superlatives without grouping ('Which equipment has the highest discovery probability?', 'Which job has the lowest score?') use op='max' or op='min' with measure='<field>', by='' so tied leaders are preserved; "
-        "'work' has boolean fields has_repair, open_repair, closed_repair (for counting/listing work requests with or without repairs, prefer route='table' on 'work'); "
+        "for ranking shifts by total people use 'loading' op='list' measure='people' (or 'coverage' op='sum' measure='people' by='shift'); use 'coverage' op='list' measure='people' ONLY for listing individual crew assignments on a shift; "
+        "for scheduled activity hours by trade/area/criticality use 'activities' op='sum' measure='hours', and for average people/float per task use 'activities' op='avg' measure='people'|'float_hours' (use 'coverage' for shift-by-shift crew rosters, rotation hours, or per-shift people); "
+        "'risk' covers ALL equipment including status='no_iow_stream' (equipment with no IOW stream); 'signals' only holds the 11 monitored instruments (on 'signals', NEVER set measure='excursion_hours' when filtering or grouping by status, use op='list' with measure='' instead, and NEVER use op='sum' measure='excursion_hours' across multiple signals); "
+        "for single-entity superlatives ('Which equipment has the highest discovery probability?', 'Which area has the most jobs?') use op='max'/'min'/'sum'/'count' with by='tag'/'area'/'trade' and limit=1 (preserves ties and sets focus for follow-ups); for record-level superlatives ('Which job has the lowest score?') use op='list', measure='<field>', selection_mode='extreme', order='desc'|'asc'; "
+        "'work' has boolean fields has_repair, open_repair, closed_repair (for counting/listing work requests with or without repairs, prefer route='table' on 'work'; on any 'work' lookup about requests with open repairs, including follow-ups after a repairs turn, include where open_repair=yes so repair flags are populated); "
         "for day/night shifts filter rotation='day'/'night' (never list shift numbers in shift= or shift in); "
-        "in 'trades', gap is excess hours over capacity (to list over-capacity trades use 'trades' op='list' measure='gap' where gap > 0) and headroom is spare hours (headroom >= 0); if asked explicitly for negative headroom (< 0), filter headroom < 0 honestly to return 0; "
+        "in 'trades', gap is excess hours over capacity and headroom is spare hours (headroom is clamped >= 0; if asked explicitly for negative headroom (< 0) and combined gap, filter headroom < 0 honestly with op='sum', measure='gap', by='' so it returns 0; otherwise over-capacity trades use where gap > 0, and combined craft shortfall uses op='sum', measure='gap', by=''; on 'trades' op='list', set measure='gap' for shortfalls or measure='headroom' for spare capacity); "
         "handback fields mechanical/punchlist/blinds/moc are booleans (yes/no, e.g. punchlist=no for incomplete punchlists, never > 0); "
         "conflicts.severity is a string enum (not numeric, never put in rank_by); "
         "activities.shift is a list (filter shift=N, never aggregate shift); permits has no rotation field; "

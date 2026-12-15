@@ -652,6 +652,7 @@ def call_live_ai_chat(
     temperature: float = 0.1,
     reasoning_effort: str | None = None,
     response_mode: Literal["json_schema", "json_object"] = "json_schema",
+    cache_system_prompt: bool = False,
 ) -> tuple[str | None, bool]:
     """Call explanation model chat completion via bounded LRU+TTL cache. Returns (text, from_cache)."""
     if not chat_ready(cfg):
@@ -683,13 +684,18 @@ def call_live_ai_chat(
     elif reasoning_effort is not None:
         options["reasoning"] = {"effort": reasoning_effort, "exclude": True}
     try:
+        sys_msg: dict[str, Any] = (
+            {"role": "system", "content": [{"type": "text", "text": system_prompt, "cache_control": {"type": "ephemeral"}}]}
+            if cache_system_prompt
+            else {"role": "system", "content": system_prompt}
+        )
         r = httpx.post(
             cfg.chat_url,
             headers={"Authorization": f"Bearer {cfg.api_key}", "Content-Type": "application/json"},
             json={
                 "model": cfg.reason_model,
                 "messages": [
-                    {"role": "system", "content": system_prompt},
+                    sys_msg,
                     {"role": "user", "content": user_prompt},
                 ],
                 "max_tokens": max_tokens,

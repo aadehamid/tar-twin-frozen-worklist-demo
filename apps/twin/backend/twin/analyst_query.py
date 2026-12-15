@@ -81,7 +81,7 @@ class Read(BaseModel):
     def keep_extreme(self, descending: bool, measure: str):
         """Retain the extremum as a filter so subsequent reads also include all ties."""
         if len(self._within) >= 5 or not measure:
-            raise InvalidRead
+            raise InvalidRead("Extreme ranking requires a measure and at most 5 nested rankings.")
         self._within += (Ranking(tuple(self.where), measure, descending, 1, include_ties=True),)
         self._own_extreme = True
 
@@ -117,13 +117,13 @@ class Read(BaseModel):
             # Replay the comparison before applying any new filter. A named
             # number selects exactly those groups, a superlative keeps ties.
             if len(self._within) >= 5:
-                raise InvalidRead
+                raise InvalidRead("Too many nested rankings in follow-up chain.")
             self._within += (Ranking(tuple(prior.where), prior.measure, prior.order == "desc",
                                      prior.limit if prior._explicit_rank else 1,
                                      include_ties=prior._leading_groups, by=prior.by, op=prior.op),)
         elif prior._explicit_rank:
             if prior.op != "list" or len(self._within) >= 5:
-                raise InvalidRead
+                raise InvalidRead("Cannot chain ranked follow-up from a non-list read.")
             self._within += (Ranking(tuple(prior.where), prior.sort_field, prior.order == "desc", prior.limit),)
         if self.link and not prior.link:
             self._link_after = len(self._within)
@@ -156,7 +156,7 @@ class Plan(BaseModel):
             if (prior._events_requested or prior.source != subject.source or prior.where != subject.where or prior._within != subject._within
                     or prior.by != subject.by or prior.op != subject.op or prior.link
                     or len(self.reads) > 1 and (prior.op == "list" or prior._explicit_rank)):
-                raise InvalidRead
+                raise InvalidRead("Cannot regroup this prior multi-read or ranked plan.")
             op = prior.op if prior.op != "list" else "sum" if prior.measure else "count"
             where = list(dict.fromkeys([*prior.where, *filters]))
             read = Read(source=prior.source, op=op, by=dimension, measure=prior.measure, where=where, order=prior.order)
@@ -245,7 +245,7 @@ def condition(text: str) -> tuple[str, str, str]:
         return group.groups()
     match = re.fullmatch(r"([a-z_]{1,24})\s*(>=|<=|!=|=|>|<|~)\s*([a-zA-Z0-9][a-zA-Z0-9 ,&./_+-]{0,74}|-\d+(?:\.\d+)?)", text)
     if not match:
-        raise InvalidRead
+        raise InvalidRead(f"Invalid filter clause {text[:40]!r}; use field=value or at most 8 values for 'in'.")
     return match.groups()
 
 
@@ -255,21 +255,21 @@ def _norm(value):
 
 def _predicate(data: Dataset, key, op, value):
     if key not in data.rows[0]:
-        raise InvalidRead
+        raise InvalidRead(f"Unknown filter field {key!r} on {data.title}.")
     if op == "in":
         if key in data.numeric:
-            raise InvalidRead
+            raise InvalidRead(f"'in' operator is not supported on numeric field {key!r}.")
         choices = frozenset(_norm(p.strip()) for p in value.split(",") if p.strip())
         if len(choices) < 2:
-            raise InvalidRead
+            raise InvalidRead(f"'in' list requires at least 2 distinct values for {key!r}.")
         if key in data.multiple:
             return lambda row: any(_norm(v) in choices for v in (row[key] or []))
         return lambda row: row[key] is not None and _norm(row[key]) in choices
     if key in data.numeric or key == "shift":
         if not re.fullmatch(r"-?\d{1,12}(\.\d{1,4})?", value) or op == "~":
-            raise InvalidRead
+            raise InvalidRead(f"Numeric field {key!r} requires a numeric comparison value.")
         if key == "shift" and (not value.isdigit() or not 1 <= int(value) <= 56):
-            raise InvalidRead
+            raise InvalidRead("Shift filter must be an integer between 1 and 56.")
         target = Decimal(value)
 
         def test(n):
@@ -278,7 +278,7 @@ def _predicate(data: Dataset, key, op, value):
                     ">=": n >= target, "<=": n <= target}[op]
     else:
         if op not in {"=", "!=", "~"}:
-            raise InvalidRead
+            raise InvalidRead(f"Comparator {op!r} is invalid on non-numeric field {key!r}.")
         target = _norm(value)
 
         def test(v):
@@ -314,7 +314,7 @@ def _ordered(rows, measure, descending):
 
 def _link_values(row, key):
     if key not in row:
-        raise InvalidRead
+        raise InvalidRead(f"Link field {key!r} is not present on the selected table.")
     v = row[key]
     return set(v) if isinstance(v, (tuple, list)) else {v} if v else set()
 
@@ -338,7 +338,7 @@ def _group_stats(rows, read: Read | Ranking, descending):
         groups[row[read.by]].append(row)
     stats = [(k, _stat(v, read)) for k, v in groups.items()]
     if any(value is None for _, value in stats):
-        raise InvalidRead
+        raise InvalidRead(f"Missing numeric values for {read.measure!r} in grouped {read.source} read.")
     stats.sort(key=lambda kv: str(kv[0]))
     stats.sort(key=lambda kv: kv[1], reverse=descending)
     best = stats[0][1] if stats else None
@@ -420,14 +420,26 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
     if not data.rows:
         result.warn(f"No {data.title.lower()} available for this date and access.")
         return []
-    if (read.by and (read.by not in data.rows[0] or read.by in data.multiple or read.op == "list")
-            or (read.measure and read.measure not in data.numeric)
-            or (read._rank_by and (read._rank_by not in data.numeric
-                                  or not read._explicit_rank
-                                  or (read.op != "count" and not read.measure)))
-            or (read.op not in ("count", "list") and not read.measure)
-            or (read.op == "count" and read.measure)):
-        raise InvalidRead
+    if read.by and read.op == "list":
+        raise InvalidRead("op='list' cannot set 'by'; omit 'by' or use count/sum/avg/max/min.")
+    if read.by and read.by in data.multiple:
+        raise InvalidRead(
+            f"Cannot group by multi-value fields {sorted(data.multiple)} on {read.source}; "
+            "MUST set op='list' and by='' (empty string) to show rows."
+        )
+    if read.by and read.by not in data.rows[0]:
+        raise InvalidRead(f"Unknown group-by field {read.by!r} on {read.source}.")
+    if read.measure and read.measure not in data.numeric:
+        raise InvalidRead(
+            f"Measure {read.measure!r} is not numeric on {read.source}; "
+            f"numeric measures are {list(data.numeric)} (or set measure='' for op='list'/'count')."
+        )
+    if read._rank_by and (read._rank_by not in data.numeric or not read._explicit_rank or (read.op != "count" and not read.measure)):
+        raise InvalidRead(f"rank_by {read._rank_by!r} requires a numeric field, explicit rank, and a measure for non-count ops.")
+    if read.op not in ("count", "list") and not read.measure:
+        raise InvalidRead(f"Operation {read.op!r} requires a numeric measure.")
+    if read.op == "count" and read.measure:
+        raise InvalidRead("Count reads must not set a measure.")
 
     if read.source == "orders":
         # A role may see the orders without the calendar. Filtering out
@@ -454,7 +466,7 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
     selected = _ranked_selection(data, selected, read._within[:read._link_after], context)
     if read.link:
         if prior is None:
-            raise InvalidRead
+            raise InvalidRead("A linked read requires a preceding read in the same plan (or use Cypher / from_prior).")
         keys = {v for row in prior for v in _link_values(row, read.link)}
         selected = [row for row in selected if keys & _link_values(row, read.link)]
         context.append(f"linked by {read.link} to all {len(prior)} selected records in the preceding table in this answer")
@@ -474,7 +486,7 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
             raise SizeMismatch
     selected = matching_rows(data, read.where, selected)
     if read._single_record and len(selected) != 1:
-        raise InvalidRead
+        raise InvalidRead("Single-record read requires exactly one matching row.")
     for clause in read.where:
         key, op, value = condition(clause)
         if read.source == "permits" and key == "activity" and op == "=":
@@ -546,6 +558,8 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
                 ][:4]
             elif job_detail:
                 fields = ["id", read.measure, "area", "tag"]
+            elif read.source == "risk":
+                fields = list(dict.fromkeys(["id", read.measure, *fields]))[:5]
             elif read.source != "loading":
                 fields = list(dict.fromkeys(["id", read.measure, *fields]))[:4]
             basis += f" · {name(read.sort_field)} {'high to low' if reverse else 'low to high'}"
@@ -649,6 +663,37 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
                        else " The signal recorded no time outside the operating limits.")
         else:
             answer += f" {affected} of {count} {population} recorded time outside the operating limits."
+    single_winner = None
+    if not read.by and not result.focus:
+        if count == 1:
+            single_winner = selected[0]
+        elif read.op == "list" and len(selected) >= 2 and read.sort_field and (
+            read.limit == 1 or (read.source == "signals" and read.sort_field == "excursion_hours")
+            or (read.source == "trades" and read.sort_field in {"headroom", "gap"})
+        ):
+            top_val = selected[0][read.sort_field]
+            tied_top = [r for r in selected if r[read.sort_field] == top_val]
+            if len(tied_top) == 1:
+                single_winner = tied_top[0]
+            elif read.source in {"overload", "trades"}:
+                trades_top = {r.get("trade") for r in tied_top if isinstance(r.get("trade"), str) and r.get("trade")}
+                if len(trades_top) == 1:
+                    result.focus = f"trade={next(iter(trades_top))}"
+            elif read.source in {"equipment", "risk", "signals", "orders", "repairs", "relief", "work", "history"}:
+                tags_top = {r.get("tag") for r in tied_top if isinstance(r.get("tag"), str) and r.get("tag")}
+                if len(tags_top) == 1:
+                    result.focus = f"tag={next(iter(tags_top))}"
+    if single_winner is not None:
+        if read.source in {"activities", "reviews"} and isinstance(single_winner.get("activity"), str):
+            result.focus = f"activity={single_winner['activity']}"
+        elif isinstance(single_winner.get("tag"), str) and single_winner["tag"] and read.source in {
+            "equipment", "risk", "signals", "orders", "repairs", "relief", "work", "history",
+        }:
+            result.focus = f"tag={single_winner['tag']}"
+        elif isinstance(single_winner.get("area"), str) and single_winner["area"] and read.source in {"conflicts"}:
+            result.focus = f"area={single_winner['area']}"
+        elif isinstance(single_winner.get("trade"), str) and single_winner["trade"] and read.source in {"overload", "trades"}:
+            result.focus = f"trade={single_winner['trade']}"
     if context:
         answer += " " + " · ".join(context) + "."
     result.fact(answer, data.source)

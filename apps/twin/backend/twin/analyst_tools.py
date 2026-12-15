@@ -281,6 +281,36 @@ def validate_tool_call(
     for fname, finfo in model_cls.model_fields.items():
         if fname in cleaned_raw and cleaned_raw[fname] == "" and finfo.default is None:
             cleaned_raw[fname] = None
+    # Server-side prior entity binding and input hygiene before schema validation.
+    if tool_name == "supplier":
+        valid_eq_tags = {row["tag"] for row in evidence.dataset("equipment").rows if row.get("tag")}
+        if isinstance(cleaned_raw.get("order_id"), str):
+            oid = cleaned_raw["order_id"].strip().upper()
+            cleaned_raw["order_id"] = oid
+            if oid in valid_eq_tags and not cleaned_raw.get("tag"):
+                cleaned_raw["tag"] = oid
+                cleaned_raw["order_id"] = None
+            elif oid and not oid.startswith("PO-REF-A-") and oid in question.upper():
+                raise EvidenceUnavailable(f"Unknown purchase order ID: {oid!r}")
+        if isinstance(cleaned_raw.get("tag"), str):
+            t_up = cleaned_raw["tag"].strip().upper()
+            looks_like_tag = "-" in t_up and t_up.split("-", 1)[0].isalpha() and t_up.split("-", 1)[1][:4].isdigit()
+            if t_up and not looks_like_tag and t_up in question.upper():
+                raise EvidenceUnavailable(f"Unknown equipment or order identifier: {t_up!r}")
+    if last:
+        prior_po = last.assumptions.get("order_id") if isinstance(last.assumptions, dict) else None
+        prior_tag = (
+            last.focus.partition("=")[2]
+            if last.focus.startswith("tag=")
+            else (last.assumptions.get("tag") if isinstance(last.assumptions, dict) else None)
+        )
+        if tool_name == "supplier" and not cleaned_raw.get("order_id") and not cleaned_raw.get("tag"):
+            if prior_po:
+                cleaned_raw["order_id"] = prior_po
+            elif prior_tag:
+                cleaned_raw["tag"] = prior_tag
+        elif tool_name == "asset" and not cleaned_raw.get("tag") and prior_tag:
+            cleaned_raw["tag"] = prior_tag
     args = model_cls.model_validate(cleaned_raw)
 
     # Choose guard source after parsing args so event-capacity staffing uses "work" instead of "coverage".
@@ -399,6 +429,21 @@ def validate_tool_call(
             args = args.model_copy(update={"shift": panel_shift})
         elif isinstance(args, TimingArgs) and args.shift_start is None and uses_selected_shift and panel_shift is not None:
             args = args.model_copy(update={"shift_start": panel_shift, "shift_end": panel_shift})
+        # Server-side prior-turn activity/tag binding when all target selectors were omitted on a follow-up.
+        no_target = (
+            args.activity is None
+            and args.tag is None
+            and getattr(args, "trade", None) is None
+            and getattr(args, "shift", None) is None
+            and getattr(args, "shift_start", None) is None
+            and getattr(args, "shift_end", None) is None
+            and getattr(args, "area", None) is None
+        )
+        if no_target and last:
+            if prior_act := last.activity():
+                args = args.model_copy(update={"activity": prior_act})
+            elif last.focus.startswith("tag="):
+                args = args.model_copy(update={"tag": last.focus.partition("=")[2]})
         if getattr(args, "activity", None):
             valid_acts = {a["activity_id"] for a in schedule.get("activities", [])}
             if args.activity not in valid_acts:
@@ -983,14 +1028,14 @@ def tool_schema_prompt() -> str:
     """Compact static reference of typed scenario/schedule tools for the live planner prompt."""
     return "\n".join([
         "Unit 5A Typed Scenario and Schedule Tools (route='tool'):",
-        "- delay: {activity?: '<activity_id>' (omit for whole outage), amount: int 1..672, unit: 'hour'|'shift'|'day'}. Start-delay trial only (D23).",
-        "- staffing: {trade, direction: 'add'|'lose', crews: int, crew_size?: int, shifts?: int, rotation?: 'day'|'night'|'both', basis?: 'per crew'|'total people'|'total shifts'}. For rotation crew loss ('lose 1 crew on night/day shifts'), set rotation and omit BOTH crew_size and shifts; for event-capacity trials, provide BOTH crew_size and shifts.",
-        "- supplier: {order_id?: '<order_id>', tag?: '<equipment_tag>', amount: int, unit: 'day'|'week'}. Slip from issued supplier promise.",
-        "- reprice: {budget_usd?: int} OR {remove_ids: ['<request_id>']}. Never both together; use 'reprice' for budget-cap repricing or removing specific WR IDs to check new cost/headroom/scope count (mandatory work stays protected).",
-        "- omissions: {option?: 'original'|'hold'|'refill'|'protect'|'mandatory'} OR {budget_usd?: int} OR {remove_ids?: ['<request_id>']}. Use 'omissions' ONLY when specifically asking what jobs get omitted/cut/dropped or which repairs lose coverage under a named option or budget cap.",
+        "- delay: {activity?: '<activity_id>' (omit for whole outage or on a follow-up after an activity turn; server binds prior activity automatically), amount: int 1..672, unit: 'hour'|'shift'|'day'}. Start-delay trial only (D23).",
+        "- staffing: {trade, direction: 'add'|'lose', crews: int, crew_size?: int, shifts?: int, rotation?: 'day'|'night'|'both', basis?: 'per crew'|'total people'|'total shifts'}. Event-capacity trades (provide BOTH crew_size and shifts): boilermaker|catalyst_specialist|crane_rigging|inspector_nde|instrument_tech|millwright|pipefitter|scaffolder. Rotation crew-loss trades (set rotation, omit crew_size and shifts): boilermaker|inspector|millwright|operator|pipefitter|scaffolder|welder.",
+        "- supplier: {order_id?: '<order_id>', tag?: '<equipment_tag>', amount: int, unit: 'day'|'week'}. Slip from issued supplier promise. On a follow-up after an order or equipment turn, OMIT both order_id and tag (pass ONLY amount and unit; server binds prior order/tag automatically) — NEVER pass placeholder text or equipment tags in order_id.",
+        "- reprice: {budget_usd?: int} OR {remove_ids: ['<request_id>']}. Never both together; ALWAYS call 'reprice' for budget-cap repricing or removing specific WR IDs (even if the budget cap is below the mandatory floor or a named WR is mandatory — NEVER return unsupported; the tool computes the mandatory floor and protects mandatory work).",
+        "- omissions: {option?: 'original'|'hold'|'refill'|'protect'|'mandatory'} OR {budget_usd?: int} OR {remove_ids?: ['<request_id>']}. Use 'omissions' ONLY when specifically asking which jobs get omitted/cut/dropped or which repairs lose coverage under a named option or budget cap (use 'reprice' for cost/headroom/scope-count trials or removing specific WR IDs).",
         "- compare: {option?: 'original'|'hold'|'refill'|'protect'|'mandatory'}. Compare all board scope options or summarize one option.",
         "- path: {activity?: '<activity_id>', tag?: '<equipment_tag>', direction?: 'all'|'predecessors'|'successors'}. Critical path and direct links.",
         "- roster: {shift?: 1..56, trade?: boilermaker|inspector|millwright|operator|pipefitter|scaffolder|welder, rotation?: 'day'|'night', activity?, tag?}. Shift crew roster.",
         "- timing: {activity?, tag?, trade?: boilermaker|inspector|millwright|operator|pipefitter|scaffolder|welder, area?, shift_start?: 1..56, shift_end?: 1..56}. Activity timing, exact working shifts, and float.",
-        "- asset: {tag} | huddle: {shift?} (omit shift when selected_shift is true) | lessons: {tag?, actual_id?} | decisions: {} | resources: {} | safety_review: {} | freeze: {} | discovery: {}.",
+        "- asset: {tag} | huddle: {shift?} (omit shift when selected_shift is true) | lessons: {tag?, actual_id?} | decisions: {} | resources: {} | safety_review: {} | freeze: {} | discovery: {} (ONLY for the turnaround-wide illustrative discovery allowance brief; for equipment discovery probabilities, status, or excursion_hours ALWAYS use route='table' on 'risk').",
     ])
