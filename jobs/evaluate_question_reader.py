@@ -277,13 +277,25 @@ def _plan_matches_case(
         def _split_top_level(s: str, sep_re: str) -> list[str]:
             out: list[str] = []
             depth = 0
+            quote: str | None = None
             last_i = 0
             i = 0
             n = len(s)
             pat = re.compile(sep_re, re.I)
             while i < n:
                 ch = s[i]
-                if ch in "([{":
+                if quote is not None:
+                    if ch == "\\" and i + 1 < n:
+                        i += 2
+                        continue
+                    if ch == quote:
+                        quote = None
+                    i += 1
+                    continue
+                if ch in {"'", '"'}:
+                    quote = ch
+                    i += 1
+                elif ch in "([{":
                     depth += 1
                     i += 1
                 elif ch in ")]}" and depth > 0:
@@ -306,7 +318,7 @@ def _plan_matches_case(
                 return True
             if re.fullmatch(r"false", e, re.I):
                 return False
-            if m_not := re.fullmatch(r"not\s+(.*)", e, re.I | re.S):
+            if m_not := re.fullmatch(r"not(?:\s+|(?=\())(.*)", e, re.I | re.S):
                 inner = _const_bool_value(m_not.group(1))
                 return None if inner is None else (not inner)
             if m_cmp := re.fullmatch(r"([+-]?\d+)\s*(=|<>|!=|<=|>=|<|>)\s*([+-]?\d+)", e):
@@ -320,6 +332,9 @@ def _plan_matches_case(
                     "<=": lhs <= rhs,
                     ">=": lhs >= rhs,
                 }[op_c]
+            if m_scmp := re.fullmatch(r"('[^']*'|\"[^\"]*\")\s*(=|<>|!=)\s*('[^']*'|\"[^\"]*\")", e):
+                ls, op_c, rs = m_scmp.group(1)[1:-1], m_scmp.group(2), m_scmp.group(3)[1:-1]
+                return (ls == rs) if op_c == "=" else (ls != rs)
             or_parts = _split_top_level(e, r"\bor\b")
             if len(or_parts) > 1:
                 vals = [_const_bool_value(p) for p in or_parts]
@@ -338,31 +353,30 @@ def _plan_matches_case(
                 return None
             return None
 
-        # 1. Reject WHERE clauses with any top-level constant-false conjunct
-        where_bodies = [
+        # 1. Reject WHERE clauses with any top-level constant-false conjunct (evaluated on raw text so literals stay distinct)
+        where_bodies_raw = [
             m.group(1)
             for m in re.finditer(
                 r"\bwhere\b(.*?)(?=\b(?:with|return|order\s+by|skip|limit|optional\s+match|match)\b|$)",
-                cypher_nostr,
+                cypher_text,
                 re.I | re.S,
             )
         ]
         where_join_pairs: list[tuple[str, str]] = []
-        for wb in where_bodies:
+        for wb in where_bodies_raw:
             for conj in _split_top_level(wb, r"\band\b"):
                 c_un = _unwrap_parens(conj)
                 if _const_bool_value(c_un) is False:
                     return False, "degenerate_cypher_where_false"
-                # Collect cross-alias equijoin pairs ONLY from top-level WHERE conjuncts with no top-level OR
-                if len(_split_top_level(c_un, r"\bor\b")) == 1:
-                    for jm in re.finditer(
-                        r"\b([a-z_][a-z0-9_]*)\.[a-z_][a-z0-9_]*\s*=\s*(?!\1\b)([a-z_][a-z0-9_]*)\.[a-z_]",
-                        c_un,
-                        re.I,
-                    ):
-                        where_join_pairs.append((jm.group(1).lower(), jm.group(2).lower()))
+                # Accept ONLY a whole-conjunct positive equijoin `a.prop = b.prop` (a != b), never NOT or arithmetic
+                if jm := re.fullmatch(
+                    r"([a-z_][a-z0-9_]*)\.[a-z_][a-z0-9_]*\s*=\s*(?!\1\b)([a-z_][a-z0-9_]*)\.[a-z_][a-z0-9_]*",
+                    c_un,
+                    re.I,
+                ):
+                    where_join_pairs.append((jm.group(1).lower(), jm.group(2).lower()))
 
-        # 2. Reject RETURN items that are literals, constant expressions, or arithmetic over aggregates
+        # 2. Reject RETURN items that are literals, CASE expressions, or non-bare aggregates
         ret_parts = re.split(r"\breturn\b", cypher_nostr, flags=re.I)
         ret_body = re.split(r"\b(?:order\s+by|skip|limit)\b", ret_parts[-1], flags=re.I)[0] if len(ret_parts) > 1 else ""
         ret_items = _split_top_level(ret_body, r",")
@@ -372,13 +386,17 @@ def _plan_matches_case(
             expr = re.sub(r"^distinct\s+", "", item, flags=re.I).strip()
             expr = re.sub(r"\s+as\s+[a-z_][a-z0-9_]*$", "", expr, flags=re.I).strip()
             expr = _unwrap_parens(expr)
-            if not expr or "''" in expr:
+            if not expr or "''" in expr or re.search(r"\bcase\b", expr, re.I):
                 return False, "degenerate_cypher_literal_return"
             idents = [tok.lower() for tok in re.findall(r"\b[a-z_][a-z0-9_]*\b", expr, re.I)]
             real_idents = [tok for tok in idents if tok not in {"true", "false", "null", "distinct", "and", "or", "not", "in", "is"}]
             if not real_idents:
                 return False, "degenerate_cypher_literal_return"
-            if re.search(r"\b(?:count|sum|avg|min|max)\s*\(", expr, re.I) and re.search(r"[+\-*/]", expr):
+            if re.search(r"\b(?:count|sum|avg|min|max)\s*\(", expr, re.I) and not re.fullmatch(
+                r"(?:count|sum|avg|min|max)\s*\(\s*(?:distinct\s+)?(?:[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?|\*)\s*\)",
+                expr,
+                re.I,
+            ):
                 return False, "degenerate_cypher_literal_return"
 
         # 3. Require every comma-separated MATCH pattern component to be connected via shared vars or top-level WHERE joins

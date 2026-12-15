@@ -715,7 +715,7 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
     )
     assert not ok_lit and r_lit == "degenerate_cypher_literal_return"
 
-    # Mixed property + constant literal, parenthesized literals, and arithmetic on aggregates must all fail
+    # Mixed property + constant literal, parenthesized literals, CASE, and non-bare aggregates must all fail
     for bad_ret in (
         "MATCH (r:Repair)-[:ON_EQUIPMENT]-(e:Equipment) RETURN r.id, 'C-5101' LIMIT 10",
         "MATCH (w:Work) RETURN (1) LIMIT 10",
@@ -723,6 +723,8 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         "MATCH (w:Work) RETURN (null) LIMIT 10",
         "MATCH (w:Work) RETURN count(w)*0+12 LIMIT 10",
         "MATCH (w:Work) RETURN count(w)-count(w) LIMIT 10",
+        "MATCH (w:Work) RETURN count(w)%1 LIMIT 10",
+        "MATCH (w:Work) RETURN CASE WHEN true THEN 12 ELSE count(w) END LIMIT 10",
     ):
         ok_mixed_lit, r_mixed_lit = ev._plan_matches_case(
             {"route": "cypher", "cypher": bad_ret},
@@ -730,7 +732,7 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         )
         assert not ok_mixed_lit and r_mixed_lit == "degenerate_cypher_literal_return", bad_ret
 
-    # WHERE false and equivalent constant-false filters must fail
+    # WHERE false and equivalent constant-false filters (including unspaced NOT( and string comparisons) must fail
     for bad_false in (
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE false RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE NOT true RETURN a.id LIMIT 10",
@@ -740,6 +742,9 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 1 <> 1 RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE false OR false RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE NOT (1 = 1) RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE NOT(1 = 1) RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 'a' <> 'a' RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 'a' = 'b' RETURN a.id LIMIT 10",
     ):
         ok_false, r_false = ev._plan_matches_case(
             {"route": "cypher", "cypher": bad_false},
@@ -747,13 +752,15 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         )
         assert not ok_false and r_false == "degenerate_cypher_where_false", bad_false
 
-    # Unjoined Cartesian product fails even with WHERE true, OR true, non-equijoin <>, comparison in RETURN, or partial edge
+    # Unjoined Cartesian product fails even with WHERE true, OR true, NOT =, arithmetic =, <>, RETURN =, or partial edge
     for bad_cart in (
         "MATCH (r:Repair), (o:Order) RETURN r.id, o.id LIMIT 10",
         "MATCH (r:Repair), (o:Order) WHERE true RETURN r.id, o.id LIMIT 10",
         "MATCH (r:Repair), (o:Order) WHERE r.closed = false RETURN r.id, o.id LIMIT 10",
         "MATCH (r:Repair), (o:Order) WHERE true OR r.id = o.id RETURN r.id LIMIT 10",
         "MATCH (r:Repair), (o:Order) WHERE r.id <> o.id RETURN r.id LIMIT 10",
+        "MATCH (r:Repair), (o:Order) WHERE NOT r.id = o.id RETURN r.id LIMIT 10",
+        "MATCH (r:Repair), (o:Order) WHERE r.id = o.id * 0 RETURN r.id LIMIT 10",
         "MATCH (r:Repair), (o:Order) RETURN r.id = o.id LIMIT 10",
         "MATCH (r:Repair)-[:ON_EQUIPMENT]->(e:Equipment), (o:Order) RETURN r.id LIMIT 10",
     ):
