@@ -808,6 +808,46 @@ def _plan_matches_case(
                 return frozenset({"N"})
             return _ALL_3V
 
+        def _lin_bound_from_expr(expr: str) -> tuple[tuple[tuple[str, Fraction], ...], str, Fraction] | None:
+            """Extract canonical `(base_v, op, rhs_val)` with positive leading coeff from a single linear comparison."""
+            neg, atom = _canon_bool_key(expr)
+            if not (isinstance(atom, tuple) and len(atom) == 4 and atom[0] == "cmp_lin"):
+                return None
+            kind_l, norm_c, norm_v = atom[1], atom[2], atom[3]
+            if norm_v[0][1] > 0:
+                base_v = norm_v
+                rhs_val = -norm_c
+                flipped = False
+            else:
+                base_v = tuple((k, -v) for k, v in norm_v)
+                rhs_val = norm_c
+                flipped = True
+            if kind_l == "=":
+                return (base_v, "!=" if neg else "=", rhs_val)
+            if kind_l == "<":
+                op_b = ("<=" if flipped else ">=") if neg else (">" if flipped else "<")
+                return (base_v, op_b, rhs_val)
+            return None
+
+        def _flatten_and_conjuncts(expr: str) -> list[str]:
+            """Flatten nested parenthesized ANDs and simplify `P OR <always-false>` to `P` (exact in 3-valued logic)."""
+            e = _unwrap_parens(expr)
+            and_p = _split_top_level(e, r"\band\b")
+            if len(and_p) > 1:
+                out: list[str] = []
+                for sub in and_p:
+                    out.extend(_flatten_and_conjuncts(sub))
+                return out
+            or_p = _split_top_level(e, r"\bor\b")
+            if len(or_p) > 1:
+                live = [sub for sub in or_p if _const_bool_set(sub) != frozenset({"F"})]
+                if len(live) == 1:
+                    return _flatten_and_conjuncts(live[0])
+            return [e]
+
+        def _point_satisfies(pt: Fraction, b_op: str, b_val: Fraction) -> bool:
+            return {"=": pt == b_val, "!=": pt != b_val, "<": pt < b_val, "<=": pt <= b_val, ">": pt > b_val, ">=": pt >= b_val}[b_op]
+
         def _const_bool_set(expr: str) -> frozenset[str]:
             """Return the set of possible Cypher 3-valued outcomes (subset of {'T', 'F', 'N'})."""
             e = _unwrap_parens(expr)
@@ -855,13 +895,14 @@ def _plan_matches_case(
                 return acc
             and_parts = _split_top_level(e, r"\band\b")
             if len(and_parts) > 1:
+                flat_parts = _flatten_and_conjuncts(e)
                 acc = frozenset({"T"})
                 seen_and: dict[Any, tuple[set[bool], frozenset[str]]] = {}
                 pos_lt_pairs: set[tuple[Any, Any]] = set()
                 pos_eq_pairs: set[frozenset[Any]] = set()
-                # Track normalized linear bounds `v · x < bound` / `<= bound` / `> bound` / `>= bound` / `= bound`
                 lin_bounds: dict[tuple[tuple[str, Fraction], ...], list[tuple[str, Fraction]]] = {}
-                for p in and_parts:
+                or_lin_filters: dict[tuple[tuple[str, Fraction], ...], list[list[tuple[str, Fraction]]]] = {}
+                for p in flat_parts:
                     ps = _const_bool_set(p)
                     acc = _3v_and(acc, ps)
                     if len(ps) > 1:
@@ -875,28 +916,24 @@ def _plan_matches_case(
                                 pos_lt_pairs.add((atom[2], atom[3]))
                             elif atom[1] == "=":
                                 pos_eq_pairs.add(frozenset({atom[2], atom[3]}))
-                        if isinstance(atom, tuple) and len(atom) == 4 and atom[0] == "cmp_lin":
-                            kind_l, norm_c, norm_v = atom[1], atom[2], atom[3]
-                            # Canonicalize direction so leading coeff is +1: `base_v · x op rhs_val`
-                            if norm_v[0][1] > 0:
-                                base_v = norm_v
-                                rhs_val = -norm_c
-                                flipped = False
-                            else:
-                                base_v = tuple((k, -v) for k, v in norm_v)
-                                rhs_val = norm_c
-                                flipped = True
-                            if kind_l == "=":
-                                lin_bounds.setdefault(base_v, []).append(("!=" if neg else "=", rhs_val))
-                            elif kind_l == "<":
-                                if not neg:
-                                    lin_bounds.setdefault(base_v, []).append((">" if flipped else "<", rhs_val))
-                                else:
-                                    lin_bounds.setdefault(base_v, []).append(("<=" if flipped else ">=", rhs_val))
+                        if lb := _lin_bound_from_expr(p):
+                            lin_bounds.setdefault(lb[0], []).append((lb[1], lb[2]))
+                        else:
+                            sub_or = _split_top_level(_unwrap_parens(p), r"\bor\b")
+                            if len(sub_or) > 1:
+                                live_or = [s for s in sub_or if _const_bool_set(s) != frozenset({"F"})]
+                                parsed_or = [_lin_bound_from_expr(s) for s in live_or]
+                                if parsed_or and all(x is not None for x in parsed_or):
+                                    vecs = {x[0] for x in parsed_or if x is not None}
+                                    if len(vecs) == 1:
+                                        vec = next(iter(vecs))
+                                        or_lin_filters.setdefault(vec, []).append(
+                                            [(x[1], x[2]) for x in parsed_or if x is not None]
+                                        )
                 for x, y in pos_lt_pairs:
                     if (y, x) in pos_lt_pairs or frozenset({x, y}) in pos_eq_pairs:
                         acc = _3v_and(acc, frozenset({"F", "N"}))
-                for b_list in lin_bounds.values():
+                for base_v, b_list in lin_bounds.items():
                     lo: tuple[Fraction, bool] | None = None  # (val, strict)
                     hi: tuple[Fraction, bool] | None = None
                     ne_vals: set[Fraction] = set()
@@ -913,7 +950,19 @@ def _plan_matches_case(
                             if hi is None or b_val < hi[0] or (b_val == hi[0] and st):
                                 hi = (b_val, st)
                     if lo is not None and hi is not None:
-                        if lo[0] > hi[0] or (lo[0] == hi[0] and (lo[1] or hi[1] or lo[0] in ne_vals)):
+                        point_excluded = (
+                            lo[0] == hi[0]
+                            and not lo[1]
+                            and not hi[1]
+                            and (
+                                lo[0] in ne_vals
+                                or any(
+                                    not any(_point_satisfies(lo[0], op_o, val_o) for op_o, val_o in arms)
+                                    for arms in or_lin_filters.get(base_v, [])
+                                )
+                            )
+                        )
+                        if lo[0] > hi[0] or (lo[0] == hi[0] and (lo[1] or hi[1])) or point_excluded:
                             acc = _3v_and(acc, frozenset({"F", "N"}))
                 return acc
             if m_not := re.fullmatch(r"not(?:\s+|(?=\())(.*)", e, re.I | re.S):
