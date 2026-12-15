@@ -405,12 +405,12 @@ def _plan_matches_case(
             r"\s*(?:(?P<num>\d+(?:\.\d+)?)|(?P<ident>[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?)|(?P<op>[+\-*/%()]))",
             re.I,
         )
-        _ARITH_RESERVED = frozenset({"and", "or", "xor", "not", "in", "is", "true", "false", "null"})
+        _ARITH_RESERVED = frozenset({"and", "or", "xor", "not", "in", "is", "true", "false"})
         _NONLINEAR = object()
         _NULL_VAL = object()
 
         def _eval_linear_arith(side: str) -> Any:
-            """Parse and fold linear arithmetic (+,-,*,/,%) over numbers and identifiers using exact Fraction."""
+            """Parse and fold linear arithmetic (+,-,*,/,%) over numbers, null, and identifiers using exact Fraction."""
             s = side.strip()
             if not s:
                 return None
@@ -425,9 +425,13 @@ def _plan_matches_case(
                     tokens.append(("num", m.group("num")))
                 elif m.group("ident") is not None:
                     ident = m.group("ident")
-                    if ident.lower() in _ARITH_RESERVED:
+                    ident_low = ident.lower()
+                    if ident_low == "null":
+                        tokens.append(("null", "null"))
+                    elif ident_low in _ARITH_RESERVED:
                         return None
-                    tokens.append(("ident", ident))
+                    else:
+                        tokens.append(("ident", ident))
                 else:
                     tokens.append(("op", m.group("op")))
             if not tokens:
@@ -522,6 +526,9 @@ def _plan_matches_case(
                 if kind == "num":
                     idx += 1
                     return (Fraction(val), {})
+                if kind == "null":
+                    idx += 1
+                    return _NULL_VAL
                 if kind == "ident":
                     idx += 1
                     return (Fraction(0), {val: Fraction(1)})
@@ -602,12 +609,15 @@ def _plan_matches_case(
                 return ("cmp", op_norm, lhs, rhs)
             return ("expr", re.sub(r"\s+", " ", e))
 
-        def _const_bool_value(expr: str) -> bool | None:
+        def _const_bool_value(expr: str) -> Any:
+            """Return True, False, _NULL_VAL (Cypher three-valued logic), or None (unknown/row-dependent)."""
             e = _unwrap_parens(expr)
             if re.fullmatch(r"true", e, re.I):
                 return True
             if re.fullmatch(r"false", e, re.I):
                 return False
+            if re.fullmatch(r"null", e, re.I):
+                return _NULL_VAL
             or_parts = _split_top_level(e, r"\bor\b")
             if len(or_parts) > 1:
                 vals = [_const_bool_value(p) for p in or_parts]
@@ -615,6 +625,8 @@ def _plan_matches_case(
                     return True
                 if all(v is False for v in vals):
                     return False
+                if all(v is False or v is _NULL_VAL for v in vals):
+                    return _NULL_VAL
                 return None
             xor_parts = _split_top_level(e, r"\bxor\b")
             if len(xor_parts) > 1:
@@ -622,6 +634,8 @@ def _plan_matches_case(
                 unknown_counts: dict[Any, int] = {}
                 for p in xor_parts:
                     v = _const_bool_value(p)
+                    if v is _NULL_VAL:
+                        return _NULL_VAL
                     if v is None:
                         key = _canon_bool_key(p)
                         unknown_counts[key] = unknown_counts.get(key, 0) + 1
@@ -638,9 +652,13 @@ def _plan_matches_case(
                     return False
                 if all(v is True for v in vals):
                     return True
+                if all(v is True or v is _NULL_VAL for v in vals):
+                    return _NULL_VAL
                 return None
             if m_not := re.fullmatch(r"not(?:\s+|(?=\())(.*)", e, re.I | re.S):
                 inner = _const_bool_value(m_not.group(1))
+                if inner is _NULL_VAL:
+                    return _NULL_VAL
                 return None if inner is None else (not inner)
             # Split top-level binary comparison and evaluate normalized linear/decimal/bool/string operands
             cmp_sides = _split_top_level(e, r"<>|!=|<=|>=|=|<|>")
@@ -650,7 +668,7 @@ def _plan_matches_case(
                 lhs = _norm_cmp_operand(cmp_sides[0])
                 rhs = _norm_cmp_operand(cmp_sides[1])
                 if lhs[0] == "null" or rhs[0] == "null":
-                    return False
+                    return _NULL_VAL
                 if lhs[0] == "lin" and rhs[0] == "lin":
                     lc, lvars = lhs[1]
                     rc, rvars = rhs[1]
@@ -724,15 +742,15 @@ def _plan_matches_case(
         for wb in where_bodies_raw:
             for conj in _split_top_level(wb, r"\band\b"):
                 c_un = _unwrap_parens(conj)
-                if _const_bool_value(c_un) is False:
+                c_val = _const_bool_value(c_un)
+                if c_val is False or c_val is _NULL_VAL:
                     return False, "degenerate_cypher_where_false"
-                # Accept ONLY a whole-conjunct positive equijoin `a.prop = b.prop` (a != b), never NOT or arithmetic
+                # Accept ONLY a whole-conjunct positive equijoin `a.prop = b.prop` (case-sensitive a != b)
                 if jm := re.fullmatch(
-                    r"([a-z_][a-z0-9_]*)\.[a-z_][a-z0-9_]*\s*=\s*(?!\1\b)([a-z_][a-z0-9_]*)\.[a-z_][a-z0-9_]*",
+                    r"([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*\s*=\s*(?!\1\b)([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*",
                     c_un,
-                    re.I,
                 ):
-                    where_join_pairs.append((jm.group(1).lower(), jm.group(2).lower()))
+                    where_join_pairs.append((jm.group(1), jm.group(2)))
 
         # 2. Strict allowlist on EVERY WITH and RETURN projection item: ONLY bare identifier, bare property, or bare aggregate
         _ALLOWED_RET_RE = re.compile(
@@ -769,8 +787,8 @@ def _plan_matches_case(
         for mb in match_bodies:
             for comp in _split_top_level(mb, r","):
                 comp_vars = {
-                    nm.group(1).lower()
-                    for nm in re.finditer(r"\(\s*([a-z_][a-z0-9_]*)\s*(?::|\)|\{)", comp, re.I)
+                    nm.group(1)
+                    for nm in re.finditer(r"\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::|\)|\{)", comp)
                 }
                 if comp_vars or ":" in comp:
                     pat_var_sets.append(comp_vars)

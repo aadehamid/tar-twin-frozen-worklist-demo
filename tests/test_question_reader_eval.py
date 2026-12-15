@@ -786,6 +786,12 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 0 * (1 / 0) <> 1 RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 0 * (1 / 0) = 0 RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 5 % 0 = 0 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE NOT (1 / 0 = 1) RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE NOT (a.id = null) RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE true XOR (5 % 0 = 0) RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 0 * null = 0 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE false OR null RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE true AND null RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours * 0 + 0 = 1 RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours + 1 = a.hours RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WITH a.hours AS hours WHERE NOT hours <= hours RETURN hours LIMIT 10",
@@ -807,6 +813,7 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 5 % -2 = 1 RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.Hours = 0 XOR a.hours = 0 RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE NOT a.Hours = a.hours RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE true OR null RETURN a.id LIMIT 10",
     ):
         ok_ctrl, r_ctrl = ev._plan_matches_case(
             {"route": "cypher", "cypher": ok_where},
@@ -890,6 +897,7 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         "MATCH (r:Repair), (o:Order) WHERE NOT r.id = o.id RETURN r.id LIMIT 10",
         "MATCH (r:Repair), (o:Order) WHERE r.id = o.id * 0 RETURN r.id LIMIT 10",
         "MATCH (r:Repair)-[:ON_EQUIPMENT]->(e:Equipment), (o:Order) RETURN r.id LIMIT 10",
+        "MATCH (A:Repair), (a:Order) RETURN A.id, a.id LIMIT 10",
     ):
         ok_cart, r_cart = ev._plan_matches_case(
             {"route": "cypher", "cypher": bad_cart},
@@ -897,9 +905,10 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         )
         assert not ok_cart and r_cart == "degenerate_cypher_unjoined", bad_cart
 
-    # Valid joined WHERE without edge, plain --> edge, and multi-key map literal inside a single pattern all pass
+    # Valid joined WHERE without edge (including case-distinct variables), plain --> edge, and multi-key map literal pass
     for good_join, req_lbls in (
         ("MATCH (o:Overload), (c:Coverage) WHERE o.day = c.day RETURN o.day, c.crew LIMIT 10", ["Overload", "Coverage"]),
+        ("MATCH (A:Repair), (a:Order) WHERE A.id = a.id RETURN A.id, a.id LIMIT 10", ["Repair", "Order"]),
         ("MATCH (o:Overload)-->(c:Coverage) RETURN o.day, c.crew LIMIT 10", ["Overload", "Coverage"]),
         ("MATCH (o:Overload {day: 1, crew: 2}) RETURN o.day LIMIT 10", ["Overload"]),
     ):
