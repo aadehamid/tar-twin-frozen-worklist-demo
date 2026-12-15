@@ -561,18 +561,72 @@ def test_plan_grading_prior_params_symmetric_equivalences_and_id_aliases() -> No
     )
     assert not ok_multi_lbl and reason_ml == "wrong_route_table_expected_cypher"
 
-    # Symmetric factual tool answering a list table case passes; aggregate table case still rejects tool
+    # Symmetric factual tool answering a list table case checks args/where and rejects measures/aggregates
     ok_tool_tbl, _ = ev._plan_matches_case(
-        {"route": "tool", "tool": "timing"},
-        {"expected_route": "table", "expected_source": "activities", "expected_op": "list"},
+        {"route": "tool", "tool": "timing", "args": {"activity": "ACT-5A-010"}},
+        {
+            "expected_route": "table",
+            "expected_source": "activities",
+            "expected_op": "list",
+            "expected_where_must_include": ["activity=ACT-5A-010"],
+        },
     )
     assert ok_tool_tbl
+
+    ok_tool_missing_filter, reason_tmf = ev._plan_matches_case(
+        {"route": "tool", "tool": "timing", "args": {}},
+        {
+            "expected_route": "table",
+            "expected_source": "activities",
+            "expected_op": "list",
+            "expected_where_must_include": ["activity=ACT-5A-010"],
+        },
+    )
+    assert not ok_tool_missing_filter and "missing_where" in reason_tmf
+
+    ok_tool_meas, _ = ev._plan_matches_case(
+        {"route": "tool", "tool": "timing", "args": {}},
+        {"expected_route": "table", "expected_source": "activities", "expected_op": "list", "expected_measure": "hours"},
+    )
+    assert not ok_tool_meas
 
     ok_tool_agg, _ = ev._plan_matches_case(
         {"route": "tool", "tool": "timing"},
         {"expected_route": "table", "expected_source": "activities", "expected_op": "count"},
     )
     assert not ok_tool_agg
+
+    # Reverse direction: table read answering a factual tool case must be list-only with no by/measure
+    ok_tbl_count_for_tool, _ = ev._plan_matches_case(
+        {"route": "table", "reads": [{"source": "activities", "op": "count", "measure": "", "by": "", "where": []}]},
+        {"expected_route": "tool", "expected_source": "timing"},
+    )
+    assert not ok_tbl_count_for_tool
+
+    # Tool read inside reads array answering a list table case checks where filters
+    ok_tool_in_reads, _ = ev._plan_matches_case(
+        {"route": "table", "reads": [{"source": "timing", "op": "list", "measure": "", "by": "", "where": ["activity=ACT-5A-010"]}]},
+        {
+            "expected_route": "table",
+            "expected_source": "activities",
+            "expected_op": "list",
+            "expected_where_must_include": ["activity=ACT-5A-010"],
+        },
+    )
+    assert ok_tool_in_reads
+
+    # Numeric equality boundary prevents 1.5 (literal or expanded $prior_*) from matching hours=1
+    ok_dec_lit, _ = ev._plan_matches_case(
+        {"route": "cypher", "cypher": "MATCH (w:Work) WHERE w.hours = 1.5 RETURN w.id LIMIT 10"},
+        {"expected_route": "table", "expected_source": "work", "expected_where_must_include": ["hours=1"]},
+    )
+    assert not ok_dec_lit
+
+    ok_dec_param, _ = ev._plan_matches_case(
+        {"route": "cypher", "cypher": "MATCH (w:Work) WHERE w.hours = $prior_hours RETURN w.id LIMIT 10", "params": {"prior_hours": 1.5}},
+        {"expected_route": "table", "expected_source": "work", "expected_where_must_include": ["hours=1"]},
+    )
+    assert not ok_dec_param
 
     # Single-table identity column aliases (id <-> request/activity/tag/trade)
     ok_alias, _ = ev._plan_matches_case(
@@ -587,4 +641,18 @@ def test_plan_grading_prior_params_symmetric_equivalences_and_id_aliases() -> No
         {"expected_route": "table", "expected_source": "connections", "expected_where_must_include": ["origin=E-5101A", "direction=upstream"]},
     )
     assert ok_conn_flip
+
+
+def test_budget_cap_aborts_cleanly_without_propagating_cancelled_error(monkeypatch) -> None:
+    # Live run with max_calls=0 should hit BudgetExceeded inside the request and return aborted_reason cleanly.
+    monkeypatch.setenv("DECIDER_API_KEY", "test-key")
+    monkeypatch.setenv("DECIDER_URL", "https://example.invalid/v1/decide")
+    monkeypatch.setenv("DECIDER_MODEL", "test/decider")
+    monkeypatch.setenv("DECIDER_CHAT_URL", "https://example.invalid/v1/chat/completions")
+    monkeypatch.setenv("REASON_MODEL", "test/model")
+    report = ev.run_evaluation(suite="1", mode="live", repeats=1, smoke=2, max_calls=0, max_usd=0.01)
+    assert "Reached hard call cap: 0" in report["aborted_reason"]
+    assert report["release_eligible"] is False
+    assert report["passed"] is False
+
 

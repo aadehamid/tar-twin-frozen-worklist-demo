@@ -7,6 +7,7 @@ and plan-level grading, and optional owner-supplied extra questions.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import base64
 from collections import Counter
 import concurrent.futures
@@ -333,9 +334,9 @@ def _plan_matches_case(
                         ok_c = (
                             _has_pred_with_parity(
                                 fld_esc,
-                                rf"=\s*'?{rhs_esc}'?(?![a-z0-9_-])",
+                                rf"=\s*'?{rhs_esc}'?(?![a-z0-9_.-])",
                                 want_odd=False,
-                                map_pat=rf"'{rhs_esc}'(?![a-z0-9_-])",
+                                map_pat=rf"'{rhs_esc}'(?![a-z0-9_.-])",
                             )
                             or any(
                                 _preceding_not_count(cypher_low, pm.start()) % 2 == 0
@@ -348,8 +349,8 @@ def _plan_matches_case(
                 elif op_s == "!=":
                     rhs_esc = re.escape(rhs_raw)
                     ok_c = (
-                        _has_pred_with_parity(fld_esc, rf"(?:<>|!=)\s*'?{rhs_esc}'?(?![a-z0-9_-])", want_odd=False)
-                        or _has_pred_with_parity(fld_esc, rf"=\s*'?{rhs_esc}'?(?![a-z0-9_-])", want_odd=True)
+                        _has_pred_with_parity(fld_esc, rf"(?:<>|!=)\s*'?{rhs_esc}'?(?![a-z0-9_.-])", want_odd=False)
+                        or _has_pred_with_parity(fld_esc, rf"=\s*'?{rhs_esc}'?(?![a-z0-9_.-])", want_odd=True)
                     )
                 elif op_s in {">", ">=", "<", "<="}:
                     rhs_esc = re.escape(rhs_raw)
@@ -423,6 +424,7 @@ def _plan_matches_case(
         "lessons": "history",
         "asset": "equipment",
     }
+    _ID_ALIASES = {"work": "request", "activities": "activity", "equipment": "tag", "trades": "trade"}
     if not reads:
         # Tool route without reads array
         got_source = plan_meta.get("tool") or plan_meta.get("source") or got_route
@@ -433,11 +435,24 @@ def _plan_matches_case(
             and _FACTUAL_TOOL_TABLE_EQUIV.get(str(got_source)) == exp_src
             and case.get("expected_op") in {None, "list"}
             and not case.get("expected_by")
+            and not case.get("expected_measure")
         )
         if exp_src and got_source != exp_src and not factual_table_ok:
             return False, f"wrong_source_{got_source}_expected_{exp_src}"
         if case.get("expected_route") and got_route != case["expected_route"] and not factual_table_ok:
             return False, f"wrong_route_{got_route}_expected_{case['expected_route']}"
+        if must_where := case.get("expected_where_must_include"):
+            raw_args = plan_meta.get("args") if isinstance(plan_meta.get("args"), dict) else {}
+            arg_where = {f"{k}={v}" for k, v in raw_args.items() if v is not None and v != ""}
+            alias = _ID_ALIASES.get(str(exp_src or ""))
+            for clause in must_where:
+                if clause in arg_where:
+                    continue
+                if alias and clause.startswith("id=") and f"{alias}={clause[3:]}" in arg_where:
+                    continue
+                if alias and clause.startswith(f"{alias}=") and f"id={clause[len(alias) + 1:]}" in arg_where:
+                    continue
+                return False, f"missing_where_{must_where}"
         return True, "ok"
 
     _SCENARIO_ONLY_TOOLS = frozenset({"delay", "staffing", "supplier", "reprice", "omissions", "compare", "path"})
@@ -450,9 +465,26 @@ def _plan_matches_case(
     def _read_matches_core(r: dict[str, Any]) -> bool:
         exp_src = case.get("expected_source")
         if exp_src:
-            equiv_src = _FACTUAL_TOOL_TABLE_EQUIV.get(exp_src) if case.get("expected_route") == "tool" else None
-            if r.get("source") != exp_src and (not equiv_src or r.get("source") != equiv_src):
-                return False
+            r_src = str(r.get("source") or "")
+            if r_src != exp_src:
+                tbl_for_tool = _FACTUAL_TOOL_TABLE_EQUIV.get(exp_src) if case.get("expected_route") == "tool" else None
+                tool_for_tbl = _FACTUAL_TOOL_TABLE_EQUIV.get(r_src)
+                table_answering_tool = (
+                    bool(tbl_for_tool)
+                    and r_src == tbl_for_tool
+                    and r.get("op") == "list"
+                    and not r.get("by")
+                    and not r.get("measure")
+                )
+                tool_answering_table = (
+                    tool_for_tbl == exp_src
+                    and r.get("op") == "list"
+                    and case.get("expected_op") in {None, "list"}
+                    and not case.get("expected_by")
+                    and not case.get("expected_measure")
+                )
+                if not (table_answering_tool or tool_answering_table):
+                    return False
         if case.get("expected_op") and r.get("op") != case["expected_op"]:
             return False
         if case.get("expected_measure") and r.get("measure") != case["expected_measure"]:
@@ -967,7 +999,7 @@ def run_evaluation(
                                 file=sys.stderr,
                                 flush=True,
                             )
-        except (BudgetExceeded, concurrent.futures.CancelledError) as exc:
+        except (BudgetExceeded, concurrent.futures.CancelledError, asyncio.CancelledError) as exc:
             if not isinstance(exc, BudgetExceeded) and not spend["aborted"]:
                 raise
             aborted_reason = spend["aborted"] or str(exc)
