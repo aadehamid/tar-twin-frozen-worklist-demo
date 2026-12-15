@@ -549,7 +549,9 @@ def _plan_matches_case(
                 return None
             if res is _NULL_VAL:
                 return _NULL_VAL
-            return (res[0], tuple(sorted(res[1].items())))
+            touched = frozenset(val for kind, val in tokens if kind == "ident")
+            has_arith = any(kind == "op" and val in {"+", "-", "*", "/", "%"} for kind, val in tokens)
+            return (res[0], tuple(sorted(res[1].items())), touched, has_arith)
 
         def _is_single_bracketed(s: str, open_ch: str, close_ch: str) -> bool:
             if len(s) < 2 or s[0] != open_ch or s[-1] != close_ch:
@@ -583,7 +585,7 @@ def _plan_matches_case(
             if op_val[0] in {"bool", "str"}:
                 return True
             if op_val[0] == "lin":
-                return not op_val[1][1]
+                return not op_val[1][1] and not op_val[1][2]
             if op_val[0] == "list":
                 return all(it[0] == "null" or _is_const_val(it) for it in op_val[1])
             if op_val[0] == "map":
@@ -673,8 +675,8 @@ def _plan_matches_case(
                 lhs = _norm_cmp_operand(cmp_sides[0])
                 rhs = _norm_cmp_operand(cmp_sides[1])
                 if lhs[0] == "lin" and rhs[0] == "lin":
-                    lc, lvars = lhs[1]
-                    rc, rvars = rhs[1]
+                    lc, lvars = lhs[1][0], lhs[1][1]
+                    rc, rvars = rhs[1][0], rhs[1][1]
                     d_const = lc - rc
                     d_coeffs = dict(lvars)
                     for k, v in rvars:
@@ -731,7 +733,7 @@ def _plan_matches_case(
         def _known_type(op_val: tuple[str, Any]) -> str | None:
             if op_val[0] in {"bool", "str", "list", "map"}:
                 return op_val[0]
-            if op_val[0] == "lin" and not op_val[1][1]:
+            if op_val[0] == "lin" and not op_val[1][1] and not op_val[1][2]:
                 return "lin"
             return None
 
@@ -755,11 +757,11 @@ def _plan_matches_case(
                     acc = _3v_and(acc, _eq_3v(da[k], db[k]))
                 return acc
             if a[0] == "lin" and b[0] == "lin":
-                lc, lvars = a[1]
-                rc, rvars = b[1]
+                lc, lvars, ltouched, _ = a[1]
+                rc, rvars, rtouched, _ = b[1]
                 if lvars == rvars:
                     res = "T" if lc == rc else "F"
-                    return frozenset({res, "N"}) if lvars else frozenset({res})
+                    return frozenset({res, "N"}) if (lvars or ltouched or rtouched) else frozenset({res})
                 return _ALL_3V
             ta, tb = _known_type(a), _known_type(b)
             if ta is not None and tb is not None:
@@ -790,12 +792,12 @@ def _plan_matches_case(
                 res = {"<": la < lb, ">": la > lb, "<=": la <= lb, ">=": la >= lb}[op_c]
                 return frozenset({"T" if res else "F"} | ({"N"} if carry_n else set()))
             if a[0] == "lin" and b[0] == "lin":
-                lc, lvars = a[1]
-                rc, rvars = b[1]
+                lc, lvars, ltouched, _ = a[1]
+                rc, rvars, rtouched, _ = b[1]
                 if lvars == rvars:
                     d = lc - rc
                     res = {"<": d < 0, ">": d > 0, "<=": d <= 0, ">=": d >= 0}[op_c]
-                    return frozenset({"T" if res else "F", "N"}) if lvars else frozenset({"T" if res else "F"})
+                    return frozenset({"T" if res else "F", "N"}) if (lvars or ltouched or rtouched) else frozenset({"T" if res else "F"})
                 return _ALL_3V
             if a[0] == "bool" and b[0] == "bool":
                 res = {"<": a[1] < b[1], ">": a[1] > b[1], "<=": a[1] <= b[1], ">=": a[1] >= b[1]}[op_c]
@@ -924,15 +926,49 @@ def _plan_matches_case(
 
         _NEG_OP_MAP = {"=": "!=", "!=": "=", "<": ">=", ">=": "<", ">": "<=", "<=": ">"}
 
+        def _vars_proven_by_conjunct(expr: str) -> tuple[set[str], set[str]]:
+            """Return (nonnull_vars, numeric_vars) guaranteed by a single top-level conjunct holding true."""
+            nn: set[str] = set()
+            num: set[str] = set()
+            s = _simplify_bool_expr(expr)
+            is_not = False
+            if m_not := re.fullmatch(r"not(?:\s+|(?=\())(.*)", s, re.I | re.S):
+                is_not = True
+                s = _unwrap_parens(m_not.group(1))
+            cmp_sides = _split_top_level(s, r"<>|!=|<=|>=|=|<|>")
+            if len(cmp_sides) == 2:
+                op_m = re.search(r"<>|!=|<=|>=|=|<|>", s[len(cmp_sides[0]):])
+                op_c = op_m.group(0) if op_m else ""
+                eff_op = "!=" if op_c in {"<>", "!="} else op_c
+                if is_not and eff_op in _NEG_OP_MAP:
+                    eff_op = _NEG_OP_MAP[eff_op]
+                lhs = _norm_cmp_operand(cmp_sides[0])
+                rhs = _norm_cmp_operand(cmp_sides[1])
+                for side, other in ((lhs, rhs), (rhs, lhs)):
+                    if side[0] == "lin" and side[1][2]:
+                        touched, has_arith = side[1][2], side[1][3]
+                        nn.update(touched)
+                        # `!=` against a number holds for strings/bools in Cypher; require =/</<=/etc. or arithmetic.
+                        if has_arith or (eff_op in {"=", "<", "<=", ">", ">="} and other[0] == "lin"):
+                            num.update(touched)
+            return nn, num
+
         def _const_bool_set(
             expr: str,
-            intervals: dict[
-                tuple[tuple[str, Fraction], ...],
-                tuple[tuple[Fraction, bool] | None, tuple[Fraction, bool] | None, set[Fraction]],
+            env: tuple[
+                dict[
+                    tuple[tuple[str, Fraction], ...],
+                    tuple[tuple[Fraction, bool] | None, tuple[Fraction, bool] | None, set[Fraction]],
+                ],
+                set[str],
+                set[str],
             ]
             | None = None,
         ) -> frozenset[str]:
             """Return the set of possible Cypher 3-valued outcomes (subset of {'T', 'F', 'N'})."""
+            intervals = env[0] if env is not None else None
+            nonnull_vars = env[1] if env is not None else set()
+            numeric_vars = env[2] if env is not None else set()
             e = _unwrap_parens(expr)
             if re.fullmatch(r"true", e, re.I):
                 return frozenset({"T"})
@@ -945,7 +981,7 @@ def _plan_matches_case(
                 acc = frozenset({"F"})
                 seen_or: dict[Any, tuple[set[bool], frozenset[str]]] = {}
                 for p in or_parts:
-                    ps = _const_bool_set(p, intervals)
+                    ps = _const_bool_set(p, env)
                     acc = _3v_or(acc, ps)
                     if len(ps) > 1:
                         neg, atom = _canon_bool_key(p)
@@ -960,7 +996,7 @@ def _plan_matches_case(
                 acc = frozenset({"F"})
                 unknown_atoms: dict[Any, list[frozenset[str]]] = {}
                 for p in xor_parts:
-                    ps = _const_bool_set(p, intervals)
+                    ps = _const_bool_set(p, env)
                     if len(ps) == 1:
                         acc = _3v_xor(acc, ps)
                     else:
@@ -980,16 +1016,21 @@ def _plan_matches_case(
             if len(and_parts) > 1:
                 flat_parts = _flatten_and_conjuncts(e)
                 if len(flat_parts) == 1 and flat_parts[0] != e:
-                    return _const_bool_set(flat_parts[0], intervals)
+                    return _const_bool_set(flat_parts[0], env)
                 acc = frozenset({"T"})
                 seen_and: dict[Any, tuple[set[bool], frozenset[str]]] = {}
                 pos_lt_pairs: set[tuple[Any, Any]] = set()
                 pos_eq_pairs: set[frozenset[Any]] = set()
                 lin_bounds: dict[tuple[tuple[str, Fraction], ...], list[tuple[str, Fraction]]] = {}
                 non_lin_parts: list[str] = []
+                merged_nn = set(nonnull_vars)
+                merged_num = set(numeric_vars)
                 for p in flat_parts:
-                    ps = _const_bool_set(p, intervals)
+                    ps = _const_bool_set(p, env)
                     acc = _3v_and(acc, ps)
+                    p_nn, p_num = _vars_proven_by_conjunct(p)
+                    merged_nn.update(p_nn)
+                    merged_num.update(p_num)
                     if len(ps) > 1:
                         neg, atom = _canon_bool_key(p)
                         signs, base_ps = seen_and.setdefault(atom, (set(), ps))
@@ -1018,15 +1059,16 @@ def _plan_matches_case(
                     if not _interval_nonempty(lo, hi, ne_vals):
                         acc = _3v_and(acc, frozenset({"F", "N"}))
                     merged_iv[base_v] = (lo, hi, ne_vals)
-                if "T" in acc and merged_iv:
+                if "T" in acc and (merged_iv or merged_nn or merged_num):
+                    merged_env = (merged_iv, merged_nn, merged_num)
                     for rem_p in non_lin_parts:
-                        rem_s = _const_bool_set(rem_p, merged_iv)
+                        rem_s = _const_bool_set(rem_p, merged_env)
                         if "T" not in rem_s:
                             acc = _3v_and(acc, frozenset({"F", "N"}))
                             break
                 return acc
             if m_not := re.fullmatch(r"not(?:\s+|(?=\())(.*)", e, re.I | re.S):
-                return _3v_not(_const_bool_set(m_not.group(1), intervals))
+                return _3v_not(_const_bool_set(m_not.group(1), env))
             if m_null := re.fullmatch(r"(.+?)\s+is\s+(not\s+)?null", e, re.I | re.S):
                 op_val = _norm_cmp_operand(m_null.group(1))
                 neg = bool(m_null.group(2))
@@ -1034,9 +1076,8 @@ def _plan_matches_case(
                     return frozenset({"F" if neg else "T"})
                 if op_val[0] in {"list", "map"} or _is_const_val(op_val):
                     return frozenset({"T" if neg else "F"})
-                if intervals and op_val[0] == "lin" and op_val[1][1]:
-                    constrained_vars = {k for vec in intervals for k, _ in vec}
-                    if all(k in constrained_vars for k, _ in op_val[1][1]):
+                if nonnull_vars and op_val[0] == "lin" and op_val[1][2]:
+                    if all(k in nonnull_vars for k in op_val[1][2]):
                         return frozenset({"T" if neg else "F"})
                 return frozenset({"T", "F"})
             in_parts = _split_top_level(e, r"\bin\b")
@@ -1056,41 +1097,28 @@ def _plan_matches_case(
                         Fraction,
                         Fraction,
                     ] | None = None
-                    lhs_vars_constrained = False
-                    if intervals and lhs[0] == "lin" and lhs[1][1]:
-                        lc, lvars = lhs[1]
+                    lhs_is_numeric = False
+                    if env is not None and lhs[0] == "lin" and lhs[1][1]:
+                        lc, lvars, ltouched, l_arith = lhs[1]
                         lead = lvars[0][1]
                         base_v = tuple((k, v / lead) for k, v in lvars)
-                        if base_v in intervals:
+                        if intervals and base_v in intervals:
                             lhs_iv_info = (intervals[base_v], lead, lc)
-                            lhs_vars_constrained = True
-                        else:
-                            constrained_vars = {k for vec in intervals for k, _ in vec}
-                            lhs_vars_constrained = all(k in constrained_vars for k, _ in lvars)
+                        lhs_is_numeric = bool(ltouched) and (l_arith or all(k in numeric_vars for k in ltouched))
                     acc = frozenset({"F"})
                     for it_raw in _split_top_level(inner_s, r","):
                         it = _norm_cmp_operand(it_raw)
-                        if lhs_iv_info is not None:
+                        if lhs_iv_info is not None and it[0] == "lin" and not it[1][1] and not it[1][2]:
                             iv_b, lead, lc = lhs_iv_info
                             lo, hi, ne_vals = iv_b
-                            if it[0] == "null":
-                                el_eq = frozenset({"N"})
-                            elif it[0] == "lin" and not it[1][1]:
-                                target = (it[1][0] - lc) / lead
-                                can_t = _interval_nonempty(*_apply_lin_bounds(lo, hi, ne_vals, [("=", target)]))
-                                can_f = _interval_nonempty(*_apply_lin_bounds(lo, hi, ne_vals, [("!=", target)]))
-                                el_eq = frozenset({"F"}) if not can_t else (frozenset({"T"}) if not can_f else frozenset({"T", "F"}))
-                            elif _known_type(it) not in {None, "lin"}:
-                                el_eq = frozenset({"F"})
-                            else:
-                                el_eq = _eq_3v(lhs, it)
-                        elif lhs_vars_constrained:
-                            if it[0] == "null":
-                                el_eq = frozenset({"N"})
-                            elif _known_type(it) not in {None, "lin"}:
-                                el_eq = frozenset({"F"})
-                            else:
-                                el_eq = _eq_3v(lhs, it)
+                            target = (it[1][0] - lc) / lead
+                            can_t = _interval_nonempty(*_apply_lin_bounds(lo, hi, ne_vals, [("=", target)]))
+                            can_f = _interval_nonempty(*_apply_lin_bounds(lo, hi, ne_vals, [("!=", target)]))
+                            el_eq = frozenset({"F"}) if not can_t else (frozenset({"T"}) if not can_f else frozenset({"T", "F"}))
+                        elif lhs_is_numeric and _known_type(it) not in {None, "lin"}:
+                            el_eq = frozenset({"F"})
+                        elif (lhs_iv_info is not None or lhs_is_numeric) and it[0] == "null":
+                            el_eq = frozenset({"N"})
                         else:
                             el_eq = _eq_3v(lhs, it)
                         acc = _3v_or(acc, el_eq)
@@ -1106,8 +1134,8 @@ def _plan_matches_case(
                 if lhs[0] == "null" or rhs[0] == "null":
                     return frozenset({"N"})
                 base_res = _eq_3v(lhs, rhs) if op_c == "=" else (_3v_not(_eq_3v(lhs, rhs)) if op_c in {"<>", "!="} else _cmp_order_3v(lhs, rhs, op_c))
-                if intervals and len(base_res) > 1:
-                    if lb := _lin_bound_from_expr(e):
+                if env is not None and len(base_res) > 1:
+                    if intervals and (lb := _lin_bound_from_expr(e)):
                         vec, op_b, val_b = lb
                         if vec in intervals:
                             lo, hi, ne_vals = intervals[vec]
@@ -1118,9 +1146,8 @@ def _plan_matches_case(
                             if not can_f:
                                 return frozenset({"T"})
                             return frozenset({"T", "F"})
-                    constrained_vars = {k for vec in intervals for k, _ in vec}
-                    lhs_num = lhs[0] == "lin" and lhs[1][1] and all(k in constrained_vars for k, _ in lhs[1][1])
-                    rhs_num = rhs[0] == "lin" and rhs[1][1] and all(k in constrained_vars for k, _ in rhs[1][1])
+                    lhs_num = lhs[0] == "lin" and bool(lhs[1][2]) and (lhs[1][3] or all(k in numeric_vars for k in lhs[1][2]))
+                    rhs_num = rhs[0] == "lin" and bool(rhs[1][2]) and (rhs[1][3] or all(k in numeric_vars for k in rhs[1][2]))
                     if (lhs_num and _known_type(rhs) not in {None, "lin"}) or (
                         rhs_num and _known_type(lhs) not in {None, "lin"}
                     ):
