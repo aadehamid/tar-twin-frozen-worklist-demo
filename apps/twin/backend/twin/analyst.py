@@ -353,7 +353,7 @@ def _plan_envelope(
 def _tool(e, out, key, tag, shift, last):
     previous_tool = last.plan.reads[0].source if last.plan and len(last.plan.reads) == 1 else None
     prev = last.assumptions if previous_tool == key else {}
-    if key == "path" and not any(w in e.q.question.lower() for w in ("predecessor", "successor", "same one")):
+    if key == "path" and "critical path" in e.q.question.lower():
         prev = {}
     elif key in {"delay", "roster", "path"} and (subject := last.activity()):
         prev = last.assumptions if key == "delay" and trials.delay_correction(e.q.question) else {"activity": subject}
