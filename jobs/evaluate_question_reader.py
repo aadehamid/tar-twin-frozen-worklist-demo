@@ -1004,41 +1004,6 @@ def _plan_matches_case(
                 if rb in reach_any.get(ra, set()) and ra in reach_any.get(rb, set()):
                     return False
 
-            # Transitive fixed-point propagation of types and numeric/string bounds along `r1 < r2` / `r1 <= r2`
-            changed = True
-            while changed:
-                changed = False
-                for r1, out_edges in edges.items():
-                    for r2, is_strict in out_edges:
-                        for t in list(grp_types.get(r1, set())):
-                            if t in {"num", "str"} and t not in grp_types.setdefault(r2, set()):
-                                grp_types[r2].add(t)
-                                changed = True
-                        for t in list(grp_types.get(r2, set())):
-                            if t in {"num", "str"} and t not in grp_types.setdefault(r1, set()):
-                                grp_types[r1].add(t)
-                                changed = True
-                        if (lo1 := grp_num_lo.get(r1)) is not None:
-                            new_lo, _ = _tighten_interval(grp_num_lo.get(r2), grp_num_hi.get(r2), ">" if (lo1[1] or is_strict) else ">=", lo1[0])
-                            if new_lo != grp_num_lo.get(r2):
-                                grp_num_lo[r2] = new_lo
-                                changed = True
-                        if (hi2 := grp_num_hi.get(r2)) is not None:
-                            _, new_hi = _tighten_interval(grp_num_lo.get(r1), grp_num_hi.get(r1), "<" if (hi2[1] or is_strict) else "<=", hi2[0])
-                            if new_hi != grp_num_hi.get(r1):
-                                grp_num_hi[r1] = new_hi
-                                changed = True
-                        if (lo1s := grp_str_lo.get(r1)) is not None:
-                            new_lo_s, _ = _tighten_interval(grp_str_lo.get(r2), grp_str_hi.get(r2), ">" if (lo1s[1] or is_strict) else ">=", lo1s[0])
-                            if new_lo_s != grp_str_lo.get(r2):
-                                grp_str_lo[r2] = new_lo_s
-                                changed = True
-                        if (hi2s := grp_str_hi.get(r2)) is not None:
-                            _, new_hi_s = _tighten_interval(grp_str_lo.get(r1), grp_str_hi.get(r1), "<" if (hi2s[1] or is_strict) else "<=", hi2s[0])
-                            if new_hi_s != grp_str_hi.get(r1):
-                                grp_str_hi[r1] = new_hi_s
-                                changed = True
-
             def _cand_ok_domain(
                 c: tuple[str, Any],
                 d_types: set[str],
@@ -1118,20 +1083,22 @@ def _plan_matches_case(
                         return ("bool", True)
                     if ("bool", True) in g_ne:
                         return ("bool", False)
-                all_in = grp_in.get(root, [])
-                if all_in:
-                    cands = set(all_in[0])
-                    for nxt in all_in[1:]:
-                        cands &= nxt
-                    valid = [
-                        c for c in cands
-                        if _cand_ok_domain(c, g_types, g_eq, g_ne, nlo, nhi, slo, shi)
-                    ]
-                    if len(valid) == 1:
-                        return valid[0]
                 return None
 
-            # Verify every equivalence-class domain is non-empty, extract singletons and finite candidate sets
+            def _str_matches(s_val: str, op_k: str, sub: str) -> bool:
+                if op_k == "starts with":
+                    return s_val.startswith(sub)
+                if op_k == "ends with":
+                    return s_val.endswith(sub)
+                return sub in s_val
+
+            def _next_prefix(p: str) -> str | None:
+                base = p.rstrip("\U0010ffff")
+                if not base:
+                    return None
+                return base[:-1] + chr(ord(base[-1]) + 1)
+
+            # Initialize singletons and finite candidate sets per equivalence class
             root_singletons: dict[str, tuple[str, Any] | None] = {}
             feasible_vals: dict[str, set[tuple[str, Any]] | None] = {}
             for root in groups:
@@ -1155,17 +1122,14 @@ def _plan_matches_case(
                         c for c in cands
                         if _cand_ok_domain(c, g_types, g_eq, g_ne, g_num_lo, g_num_hi, g_str_lo, g_str_hi)
                     }
+                    if not feasible_vals[root]:
+                        return False
                 elif g_types == {"bool"}:
                     feasible_vals[root] = {("bool", True), ("bool", False)} - g_ne
+                    if not feasible_vals[root]:
+                        return False
                 else:
                     feasible_vals[root] = None
-
-            def _str_matches(s_val: str, op_k: str, sub: str) -> bool:
-                if op_k == "starts with":
-                    return s_val.startswith(sub)
-                if op_k == "ends with":
-                    return s_val.endswith(sub)
-                return sub in s_val
 
             def _resolve_sc(sc: tuple[str, Any]) -> tuple[str, Any]:
                 if sc[0] == "param":
@@ -1174,10 +1138,115 @@ def _plan_matches_case(
                     return sv if sv is not None else ("param", pr)
                 return sc
 
-            # Fixed-point propagation across finite candidate sets, membership P/N sets, <> singletons, and string predicates
+            # Unified monotone fixed-point propagation over intervals, STARTS WITH bounds, types,
+            # finite IN candidate sets, membership P/N sets, <> singletons, and string predicates
             fp_changed = True
             while fp_changed:
                 fp_changed = False
+
+                # 1. Project finite candidate sets (single-type min/max) and STARTS WITH prefixes into continuous bounds
+                for root, fv in feasible_vals.items():
+                    if fv is not None:
+                        if not fv:
+                            return False
+                        types_in_fv = {c[0] for c in fv}
+                        if len(types_in_fv) == 1:
+                            t_only = next(iter(types_in_fv))
+                            if t_only not in grp_types.setdefault(root, set()):
+                                grp_types[root].add(t_only)
+                                fp_changed = True
+                            if t_only == "num":
+                                mn = min(c[1] for c in fv)
+                                mx = max(c[1] for c in fv)
+                                nlo, nhi = _tighten_interval(grp_num_lo.get(root), grp_num_hi.get(root), ">=", mn)
+                                nlo, nhi = _tighten_interval(nlo, nhi, "<=", mx)
+                                if nlo != grp_num_lo.get(root) or nhi != grp_num_hi.get(root):
+                                    grp_num_lo[root], grp_num_hi[root] = nlo, nhi
+                                    fp_changed = True
+                            elif t_only == "str":
+                                mn_s = min(c[1] for c in fv)
+                                mx_s = max(c[1] for c in fv)
+                                slo, shi = _tighten_interval(grp_str_lo.get(root), grp_str_hi.get(root), ">=", mn_s)
+                                slo, shi = _tighten_interval(slo, shi, "<=", mx_s)
+                                if slo != grp_str_lo.get(root) or shi != grp_str_hi.get(root):
+                                    grp_str_lo[root], grp_str_hi[root] = slo, shi
+                                    fp_changed = True
+
+                for k, op_k, sc in str_pred_pos:
+                    if op_k == "starts with":
+                        rk = _uf_find(k)
+                        r_sc = _resolve_sc(sc)
+                        if r_sc[0] == "str":
+                            p = r_sc[1]
+                            slo, shi = _tighten_interval(grp_str_lo.get(rk), grp_str_hi.get(rk), ">=", p)
+                            if (p_hi := _next_prefix(p)) is not None:
+                                slo, shi = _tighten_interval(slo, shi, "<", p_hi)
+                            if slo != grp_str_lo.get(rk) or shi != grp_str_hi.get(rk):
+                                grp_str_lo[rk], grp_str_hi[rk] = slo, shi
+                                fp_changed = True
+
+                # 2. Propagate types and numeric/string bounds transitively along `<` / `<=` edges
+                for r1, out_edges in edges.items():
+                    for r2, is_strict in out_edges:
+                        for t in list(grp_types.get(r1, set())):
+                            if t in {"num", "str"} and t not in grp_types.setdefault(r2, set()):
+                                grp_types[r2].add(t)
+                                fp_changed = True
+                        for t in list(grp_types.get(r2, set())):
+                            if t in {"num", "str"} and t not in grp_types.setdefault(r1, set()):
+                                grp_types[r1].add(t)
+                                fp_changed = True
+                        if (lo1 := grp_num_lo.get(r1)) is not None:
+                            new_lo, _ = _tighten_interval(grp_num_lo.get(r2), grp_num_hi.get(r2), ">" if (lo1[1] or is_strict) else ">=", lo1[0])
+                            if new_lo != grp_num_lo.get(r2):
+                                grp_num_lo[r2] = new_lo
+                                fp_changed = True
+                        if (hi2 := grp_num_hi.get(r2)) is not None:
+                            _, new_hi = _tighten_interval(grp_num_lo.get(r1), grp_num_hi.get(r1), "<" if (hi2[1] or is_strict) else "<=", hi2[0])
+                            if new_hi != grp_num_hi.get(r1):
+                                grp_num_hi[r1] = new_hi
+                                fp_changed = True
+                        if (lo1s := grp_str_lo.get(r1)) is not None:
+                            new_lo_s, _ = _tighten_interval(grp_str_lo.get(r2), grp_str_hi.get(r2), ">" if (lo1s[1] or is_strict) else ">=", lo1s[0])
+                            if new_lo_s != grp_str_lo.get(r2):
+                                grp_str_lo[r2] = new_lo_s
+                                fp_changed = True
+                        if (hi2s := grp_str_hi.get(r2)) is not None:
+                            _, new_hi_s = _tighten_interval(grp_str_lo.get(r1), grp_str_hi.get(r1), "<" if (hi2s[1] or is_strict) else "<=", hi2s[0])
+                            if new_hi_s != grp_str_hi.get(r1):
+                                grp_str_hi[r1] = new_hi_s
+                                fp_changed = True
+
+                # 3. Validate non-emptiness and filter finite candidate sets against propagated bounds/types
+                for root in groups:
+                    g_types = grp_types.get(root, set())
+                    g_eq = grp_eq.get(root, set())
+                    g_ne = grp_ne.get(root, set())
+                    g_in = grp_in.get(root, [])
+                    g_num_lo, g_num_hi = grp_num_lo.get(root), grp_num_hi.get(root)
+                    g_str_lo, g_str_hi = grp_str_lo.get(root), grp_str_hi.get(root)
+                    if not _domain_nonempty(g_types, g_eq, g_ne, g_in, g_num_lo, g_num_hi, g_str_lo, g_str_hi):
+                        return False
+                    if (fv := feasible_vals.get(root)) is not None:
+                        before = len(fv)
+                        fv.intersection_update({
+                            c for c in fv
+                            if _cand_ok_domain(c, g_types, g_eq, g_ne, g_num_lo, g_num_hi, g_str_lo, g_str_hi)
+                        })
+                        if not fv:
+                            return False
+                        if len(fv) < before:
+                            fp_changed = True
+                    sv = _singleton_value(root)
+                    if sv is not None and root_singletons.get(root) is None:
+                        root_singletons[root] = sv
+                        feasible_vals[root] = {sv}
+                        fp_changed = True
+                    elif (fv := feasible_vals.get(root)) is not None and len(fv) == 1 and root_singletons.get(root) is None:
+                        root_singletons[root] = next(iter(fv))
+                        fp_changed = True
+
+                # 4. Prune finite candidate sets using list P/N membership, <> singletons, and string predicates
                 list_P: dict[str, set[tuple[str, Any]]] = {}
                 list_N: dict[str, set[tuple[str, Any]]] = {}
                 for l_k, sc in elem_in:
@@ -1255,27 +1324,6 @@ def _plan_matches_case(
                             return False
                         if len(fv) < before:
                             fp_changed = True
-                for r1, out_edges in edges.items():
-                    for r2, is_strict in out_edges:
-                        fv1, fv2 = feasible_vals.get(r1), feasible_vals.get(r2)
-                        if fv1 is not None and fv2 is not None:
-                            t1 = {c[0] for c in fv1}
-                            t2 = {c[0] for c in fv2}
-                            if len(t1) == 1 and t1 == t2 and next(iter(t1)) in {"num", "str"}:
-                                min1 = min(c[1] for c in fv1)
-                                max2 = max(c[1] for c in fv2)
-                                b2 = len(fv2)
-                                fv2.intersection_update({c for c in fv2 if (c[1] > min1 if is_strict else c[1] >= min1)})
-                                if not fv2:
-                                    return False
-                                if len(fv2) < b2:
-                                    fp_changed = True
-                                b1 = len(fv1)
-                                fv1.intersection_update({c for c in fv1 if (c[1] < max2 if is_strict else c[1] <= max2)})
-                                if not fv1:
-                                    return False
-                                if len(fv1) < b1:
-                                    fp_changed = True
                 for root, fv in feasible_vals.items():
                     if fv is not None and len(fv) == 1 and root_singletons.get(root) is None:
                         root_singletons[root] = next(iter(fv))
