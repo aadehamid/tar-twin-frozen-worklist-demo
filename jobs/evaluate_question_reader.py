@@ -550,7 +550,8 @@ def _plan_matches_case(
             if res is _NULL_VAL:
                 return _NULL_VAL
             touched = frozenset(val for kind, val in tokens if kind == "ident")
-            has_arith = any(kind == "op" and val in {"+", "-", "*", "/", "%"} for kind, val in tokens)
+            # Only -, *, /, % are strictly numeric in Cypher (+ can concatenate strings or lists).
+            has_arith = any(kind == "op" and val in {"-", "*", "/", "%"} for kind, val in tokens)
             return (res[0], tuple(sorted(res[1].items())), touched, has_arith)
 
         def _is_single_bracketed(s: str, open_ch: str, close_ch: str) -> bool:
@@ -926,6 +927,15 @@ def _plan_matches_case(
 
         _NEG_OP_MAP = {"=": "!=", "!=": "=", "<": ">=", ">=": "<", ">": "<=", "<=": ">"}
 
+        def _is_numeric_lin(op_val: tuple[str, Any], numeric_vars: set[str]) -> bool:
+            """Return True when a 'lin' operand's non-null runtime value must be numeric."""
+            if op_val[0] != "lin":
+                return False
+            _, lvars, ltouched, l_arith = op_val[1]
+            if not lvars or l_arith:
+                return True
+            return bool(ltouched) and all(k in numeric_vars for k in ltouched)
+
         def _vars_proven_by_conjunct(expr: str) -> tuple[set[str], set[str]]:
             """Return (nonnull_vars, numeric_vars) guaranteed by a single top-level conjunct holding true."""
             nn: set[str] = set()
@@ -948,8 +958,10 @@ def _plan_matches_case(
                     if side[0] == "lin" and side[1][2]:
                         touched, has_arith = side[1][2], side[1][3]
                         nn.update(touched)
-                        # `!=` against a number holds for strings/bools in Cypher; require =/</<=/etc. or arithmetic.
-                        if has_arith or (eff_op in {"=", "<", "<=", ">", ">="} and other[0] == "lin"):
+                        other_is_num = other[0] == "lin" and (
+                            (not other[1][1] and not other[1][2]) or other[1][3]
+                        )
+                        if has_arith or (eff_op in {"=", "<", "<=", ">", ">="} and other_is_num):
                             num.update(touched)
             return nn, num
 
@@ -1097,14 +1109,14 @@ def _plan_matches_case(
                         Fraction,
                         Fraction,
                     ] | None = None
-                    lhs_is_numeric = False
-                    if env is not None and lhs[0] == "lin" and lhs[1][1]:
-                        lc, lvars, ltouched, l_arith = lhs[1]
+                    if intervals and lhs[0] == "lin" and lhs[1][1]:
+                        lc, lvars = lhs[1][0], lhs[1][1]
                         lead = lvars[0][1]
                         base_v = tuple((k, v / lead) for k, v in lvars)
-                        if intervals and base_v in intervals:
+                        if base_v in intervals:
                             lhs_iv_info = (intervals[base_v], lead, lc)
-                        lhs_is_numeric = bool(ltouched) and (l_arith or all(k in numeric_vars for k in ltouched))
+                    lhs_is_numeric = _is_numeric_lin(lhs, numeric_vars)
+                    lhs_maybe_null = lhs[0] == "lin" and bool(lhs[1][2]) and not all(k in nonnull_vars for k in lhs[1][2])
                     acc = frozenset({"F"})
                     for it_raw in _split_top_level(inner_s, r","):
                         it = _norm_cmp_operand(it_raw)
@@ -1116,7 +1128,7 @@ def _plan_matches_case(
                             can_f = _interval_nonempty(*_apply_lin_bounds(lo, hi, ne_vals, [("!=", target)]))
                             el_eq = frozenset({"F"}) if not can_t else (frozenset({"T"}) if not can_f else frozenset({"T", "F"}))
                         elif lhs_is_numeric and _known_type(it) not in {None, "lin"}:
-                            el_eq = frozenset({"F"})
+                            el_eq = frozenset({"F", "N"}) if lhs_maybe_null else frozenset({"F"})
                         elif (lhs_iv_info is not None or lhs_is_numeric) and it[0] == "null":
                             el_eq = frozenset({"N"})
                         else:
@@ -1134,7 +1146,7 @@ def _plan_matches_case(
                 if lhs[0] == "null" or rhs[0] == "null":
                     return frozenset({"N"})
                 base_res = _eq_3v(lhs, rhs) if op_c == "=" else (_3v_not(_eq_3v(lhs, rhs)) if op_c in {"<>", "!="} else _cmp_order_3v(lhs, rhs, op_c))
-                if env is not None and len(base_res) > 1:
+                if len(base_res) > 1:
                     if intervals and (lb := _lin_bound_from_expr(e)):
                         vec, op_b, val_b = lb
                         if vec in intervals:
@@ -1146,15 +1158,19 @@ def _plan_matches_case(
                             if not can_f:
                                 return frozenset({"T"})
                             return frozenset({"T", "F"})
-                    lhs_num = lhs[0] == "lin" and bool(lhs[1][2]) and (lhs[1][3] or all(k in numeric_vars for k in lhs[1][2]))
-                    rhs_num = rhs[0] == "lin" and bool(rhs[1][2]) and (rhs[1][3] or all(k in numeric_vars for k in rhs[1][2]))
+                    lhs_num = _is_numeric_lin(lhs, numeric_vars)
+                    rhs_num = _is_numeric_lin(rhs, numeric_vars)
                     if (lhs_num and _known_type(rhs) not in {None, "lin"}) or (
                         rhs_num and _known_type(lhs) not in {None, "lin"}
                     ):
+                        maybe_null = (
+                            (lhs[0] == "lin" and bool(lhs[1][2]) and not all(k in nonnull_vars for k in lhs[1][2]))
+                            or (rhs[0] == "lin" and bool(rhs[1][2]) and not all(k in nonnull_vars for k in rhs[1][2]))
+                        )
                         if op_c == "=":
-                            return frozenset({"F"})
+                            return frozenset({"F", "N"}) if maybe_null else frozenset({"F"})
                         if op_c in {"<>", "!="}:
-                            return frozenset({"T"})
+                            return frozenset({"T", "N"}) if maybe_null else frozenset({"T"})
                         return frozenset({"N"})
                 return base_res
             return _ALL_3V
