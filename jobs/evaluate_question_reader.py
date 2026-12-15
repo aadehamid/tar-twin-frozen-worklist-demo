@@ -12,6 +12,7 @@ import base64
 from collections import Counter
 import concurrent.futures
 from contextlib import contextmanager
+from fractions import Fraction
 import hashlib
 import hmac
 import json
@@ -400,25 +401,182 @@ def _plan_matches_case(
                 out.append(tail)
             return out
 
-        _SIMPLE_FACTOR_RE = re.compile(
-            r"^(?:[+-]?\d+(?:\.\d+)?|[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?)$",
+        _ARITH_TOK_RE = re.compile(
+            r"\s*(?:(?P<num>\d+(?:\.\d+)?)|(?P<ident>[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?)|(?P<op>[+\-*/%()]))",
             re.I,
         )
+        _ARITH_RESERVED = frozenset({"and", "or", "xor", "not", "in", "is", "true", "false", "null"})
+        _NONLINEAR = object()
 
-        def _norm_cmp_side(side: str) -> str:
+        def _eval_linear_arith(side: str) -> tuple[Fraction, tuple[tuple[str, Fraction], ...]] | None:
+            """Parse and fold linear arithmetic (+,-,*,/,%) over numbers and identifiers using exact Fraction."""
+            s = side.strip()
+            if not s:
+                return None
+            tokens: list[tuple[str, str]] = []
+            pos = 0
+            while pos < len(s):
+                m = _ARITH_TOK_RE.match(s, pos)
+                if not m:
+                    return None
+                pos = m.end()
+                if m.group("num") is not None:
+                    tokens.append(("num", m.group("num")))
+                elif m.group("ident") is not None:
+                    ident = m.group("ident").lower()
+                    if ident in _ARITH_RESERVED:
+                        return None
+                    tokens.append(("ident", ident))
+                else:
+                    tokens.append(("op", m.group("op")))
+            if not tokens:
+                return None
+
+            idx = 0
+
+            def _is_zero(val: Any) -> bool:
+                return val is not _NONLINEAR and val[0] == 0 and not val[1]
+
+            def _parse_expr() -> Any:
+                nonlocal idx
+                left = _parse_term()
+                while idx < len(tokens) and tokens[idx] in {("op", "+"), ("op", "-")}:
+                    op = tokens[idx][1]
+                    idx += 1
+                    right = _parse_term()
+                    if left is _NONLINEAR or right is _NONLINEAR:
+                        left = _NONLINEAR
+                    else:
+                        sign = 1 if op == "+" else -1
+                        const = left[0] + sign * right[0]
+                        coeffs = dict(left[1])
+                        for k, v in right[1].items():
+                            nv = coeffs.get(k, Fraction(0)) + sign * v
+                            if nv == 0:
+                                coeffs.pop(k, None)
+                            else:
+                                coeffs[k] = nv
+                        left = (const, coeffs)
+                return left
+
+            def _parse_term() -> Any:
+                nonlocal idx
+                left = _parse_unary()
+                while idx < len(tokens) and tokens[idx] in {("op", "*"), ("op", "/"), ("op", "%")}:
+                    op = tokens[idx][1]
+                    idx += 1
+                    right = _parse_unary()
+                    if op == "*":
+                        if _is_zero(left) or _is_zero(right):
+                            left = (Fraction(0), {})
+                        elif left is _NONLINEAR or right is _NONLINEAR:
+                            left = _NONLINEAR
+                        elif not left[1]:
+                            c = left[0]
+                            left = (c * right[0], {k: c * v for k, v in right[1].items()})
+                        elif not right[1]:
+                            c = right[0]
+                            left = (c * left[0], {k: c * v for k, v in left[1].items()})
+                        else:
+                            left = _NONLINEAR
+                    elif op == "/":
+                        if left is _NONLINEAR or right is _NONLINEAR or right[1] or right[0] == 0:
+                            left = _NONLINEAR
+                        else:
+                            c = right[0]
+                            left = (left[0] / c, {k: v / c for k, v in left[1].items()})
+                    else:
+                        if left is _NONLINEAR or right is _NONLINEAR or left[1] or right[1] or right[0] == 0:
+                            left = _NONLINEAR
+                        else:
+                            left = (left[0] % right[0], {})
+                return left
+
+            def _parse_unary() -> Any:
+                nonlocal idx
+                if idx < len(tokens) and tokens[idx] in {("op", "+"), ("op", "-")}:
+                    op = tokens[idx][1]
+                    idx += 1
+                    val = _parse_unary()
+                    if val is _NONLINEAR or op == "+":
+                        return val
+                    return (-val[0], {k: -v for k, v in val[1].items()})
+                return _parse_primary()
+
+            def _parse_primary() -> Any:
+                nonlocal idx
+                if idx >= len(tokens):
+                    raise ValueError("eof")
+                kind, val = tokens[idx]
+                if kind == "num":
+                    idx += 1
+                    return (Fraction(val), {})
+                if kind == "ident":
+                    idx += 1
+                    return (Fraction(0), {val: Fraction(1)})
+                if kind == "op" and val == "(":
+                    idx += 1
+                    inner = _parse_expr()
+                    if idx >= len(tokens) or tokens[idx] != ("op", ")"):
+                        raise ValueError("unclosed")
+                    idx += 1
+                    return inner
+                raise ValueError("unexpected")
+
+            try:
+                res = _parse_expr()
+            except ValueError:
+                return None
+            if idx != len(tokens) or res is _NONLINEAR:
+                return None
+            return (res[0], tuple(sorted(res[1].items())))
+
+        def _norm_cmp_operand(side: str) -> tuple[str, Any]:
             s = _unwrap_parens(side)
-            factors = _split_top_level(s, r"\*")
-            if len(factors) > 1:
-                norm_f = [_norm_cmp_side(f) for f in factors]
-                if all(_SIMPLE_FACTOR_RE.fullmatch(f) for f in norm_f):
-                    if any(re.fullmatch(r"[+-]?0+(?:\.0+)?", f) for f in norm_f):
-                        return "0"
-                    if all(re.fullmatch(r"[+-]?\d+", f) for f in norm_f):
-                        prod = 1
-                        for f in norm_f:
-                            prod *= int(f)
-                        return str(prod)
-            return s
+            sl = s.lower()
+            if sl == "null":
+                return ("null", None)
+            if sl in {"true", "false"}:
+                return ("bool", sl == "true")
+            if len(s) >= 2 and s[0] == s[-1] and s[0] in {"'", '"'}:
+                q = s[0]
+                inner = s[1:-1]
+                # Ensure this is one single quoted literal, not 'a' + 'b'
+                esc = False
+                single_lit = True
+                for ch in inner:
+                    if esc:
+                        esc = False
+                    elif ch == "\\":
+                        esc = True
+                    elif ch == q:
+                        single_lit = False
+                        break
+                if single_lit:
+                    return ("str", inner)
+            lin = _eval_linear_arith(s)
+            if lin is not None:
+                return ("lin", lin)
+            return ("raw", re.sub(r"\s+", " ", sl))
+
+        def _canon_bool_key(expr: str) -> Any:
+            e = _unwrap_parens(expr)
+            cmp_sides = _split_top_level(e, r"<>|!=|<=|>=|=|<|>")
+            if len(cmp_sides) == 2:
+                op_m = re.search(r"<>|!=|<=|>=|=|<|>", e[len(cmp_sides[0]):])
+                op_c = op_m.group(0) if op_m else ""
+                op_norm = "!=" if op_c in {"<>", "!="} else op_c
+                lhs = _norm_cmp_operand(cmp_sides[0])
+                rhs = _norm_cmp_operand(cmp_sides[1])
+                if op_norm in {"=", "!="}:
+                    pair = tuple(sorted((lhs, rhs), key=repr))
+                    return ("cmp", op_norm, pair[0], pair[1])
+                if op_norm == ">":
+                    return ("cmp", "<", rhs, lhs)
+                if op_norm == ">=":
+                    return ("cmp", "<=", rhs, lhs)
+                return ("cmp", op_norm, lhs, rhs)
+            return ("expr", re.sub(r"\s+", " ", e.lower()))
 
         def _const_bool_value(expr: str) -> bool | None:
             e = _unwrap_parens(expr)
@@ -437,13 +595,13 @@ def _plan_matches_case(
             xor_parts = _split_top_level(e, r"\bxor\b")
             if len(xor_parts) > 1:
                 known_parity = False
-                unknown_counts: dict[str, int] = {}
+                unknown_counts: dict[Any, int] = {}
                 had_unknown = False
                 for p in xor_parts:
                     v = _const_bool_value(p)
                     if v is None:
                         had_unknown = True
-                        key = re.sub(r"\s+", " ", _unwrap_parens(p).lower())
+                        key = _canon_bool_key(p)
                         unknown_counts[key] = unknown_counts.get(key, 0) + 1
                     elif v is True:
                         known_parity = not known_parity
@@ -465,29 +623,26 @@ def _plan_matches_case(
             if m_not := re.fullmatch(r"not(?:\s+|(?=\())(.*)", e, re.I | re.S):
                 inner = _const_bool_value(m_not.group(1))
                 return None if inner is None else (not inner)
-            # Split top-level binary comparison so both sides unwrap parens and fold * 0 symmetrically
+            # Split top-level binary comparison and evaluate normalized linear/decimal/bool/string operands
             cmp_sides = _split_top_level(e, r"<>|!=|<=|>=|=|<|>")
             if len(cmp_sides) == 2:
                 op_m = re.search(r"<>|!=|<=|>=|=|<|>", e[len(cmp_sides[0]):])
                 op_c = op_m.group(0) if op_m else ""
-                lhs = _norm_cmp_side(cmp_sides[0])
-                rhs = _norm_cmp_side(cmp_sides[1])
-                if lhs.lower() == "null" or rhs.lower() == "null":
+                lhs = _norm_cmp_operand(cmp_sides[0])
+                rhs = _norm_cmp_operand(cmp_sides[1])
+                if lhs[0] == "null" or rhs[0] == "null":
                     return False
-                if re.fullmatch(r"[+-]?\d+", lhs) and re.fullmatch(r"[+-]?\d+", rhs):
-                    li, ri = int(lhs), int(rhs)
-                    return {"=": li == ri, "<>": li != ri, "!=": li != ri, "<": li < ri, ">": li > ri, "<=": li <= ri, ">=": li >= ri}[op_c]
-                if lhs.lower() in {"true", "false"} and rhs.lower() in {"true", "false"} and op_c in {"=", "<>", "!="}:
-                    lb, rb = lhs.lower() == "true", rhs.lower() == "true"
-                    return (lb == rb) if op_c == "=" else (lb != rb)
-                if re.fullmatch(r"'[^']*'|\"[^\"]*\"", lhs) and re.fullmatch(r"'[^']*'|\"[^\"]*\"", rhs):
-                    ls, rs = lhs[1:-1], rhs[1:-1]
+                if lhs[0] == "lin" and rhs[0] == "lin":
+                    lc, lvars = lhs[1]
+                    rc, rvars = rhs[1]
+                    if lvars == rvars:
+                        d = lc - rc
+                        return {"=": d == 0, "<>": d != 0, "!=": d != 0, "<": d < 0, ">": d > 0, "<=": d <= 0, ">=": d >= 0}[op_c]
+                if lhs[0] == "bool" and rhs[0] == "bool" and op_c in {"=", "<>", "!="}:
+                    return (lhs[1] == rhs[1]) if op_c == "=" else (lhs[1] != rhs[1])
+                if lhs[0] == "str" and rhs[0] == "str":
+                    ls, rs = lhs[1], rhs[1]
                     return {"=": ls == rs, "<>": ls != rs, "!=": ls != rs, "<": ls < rs, ">": ls > rs, "<=": ls <= rs, ">=": ls >= rs}[op_c]
-                if (
-                    lhs.lower() == rhs.lower()
-                    and re.fullmatch(r"[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?", lhs, re.I)
-                ):
-                    return op_c in {"=", "<=", ">="}
             return None
 
         def _extract_clause_bodies(raw_q: str, start_kw: str, end_kws: str) -> list[str]:
