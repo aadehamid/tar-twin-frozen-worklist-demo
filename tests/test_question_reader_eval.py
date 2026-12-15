@@ -804,6 +804,13 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE [1] IS NULL RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE [1] <> [1] RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE {a: 1} <> {a: 1} RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE [a.id] <> [a.id] RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE NOT [a.id] = [a.id] RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE {k: a.id} <> {k: a.id} RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours < 1 AND a.hours >= 1 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours > 1 AND a.hours <= 1 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE NOT (a.hours < 1 XOR a.hours >= 1) RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours < 1 AND a.hours > 1 RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE (a.hours IS NULL AND NOT a.hours IS NULL) RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours IS NULL AND a.hours IS NOT NULL RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE NOT (a.hours IS NULL XOR NOT a.hours IS NULL) RETURN a.id LIMIT 10",
@@ -835,6 +842,8 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE (a.area = '510-A' OR null) XOR false RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE [1] IN [[1]] RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE [1] = [1] RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE [a.id] = [r.id] RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours < 1 OR a.hours >= 1 RETURN a.id LIMIT 10",
     ):
         ok_ctrl, r_ctrl = ev._plan_matches_case(
             {"route": "cypher", "cypher": ok_where},

@@ -580,38 +580,15 @@ def _plan_matches_case(
             return depth == 0 and quote is None
 
         def _is_const_val(op_val: tuple[str, Any]) -> bool:
-            return op_val[0] in {"bool", "str", "list", "map"} or (op_val[0] == "lin" and not op_val[1][1])
-
-        def _eq_const_3v(a: tuple[str, Any], b: tuple[str, Any]) -> str:
-            """Cypher 3-valued structural equality ('T', 'F', or 'N') between two constant/null operands."""
-            if a[0] == "null" or b[0] == "null":
-                return "N"
-            if a[0] != b[0]:
-                return "F"
-            if a[0] == "list":
-                if len(a[1]) != len(b[1]):
-                    return "F"
-                saw_null = False
-                for x, y in zip(a[1], b[1]):
-                    eq = _eq_const_3v(x, y)
-                    if eq == "F":
-                        return "F"
-                    if eq == "N":
-                        saw_null = True
-                return "N" if saw_null else "T"
-            if a[0] == "map":
-                da, db = dict(a[1]), dict(b[1])
-                if set(da.keys()) != set(db.keys()):
-                    return "F"
-                saw_null = False
-                for k in da:
-                    eq = _eq_const_3v(da[k], db[k])
-                    if eq == "F":
-                        return "F"
-                    if eq == "N":
-                        saw_null = True
-                return "N" if saw_null else "T"
-            return "T" if a == b else "F"
+            if op_val[0] in {"bool", "str"}:
+                return True
+            if op_val[0] == "lin":
+                return not op_val[1][1]
+            if op_val[0] == "list":
+                return all(it[0] == "null" or _is_const_val(it) for it in op_val[1])
+            if op_val[0] == "map":
+                return all(v[0] == "null" or _is_const_val(v) for _, v in op_val[1])
+            return False
 
         def _norm_cmp_operand(side: str) -> tuple[str, Any]:
             s = _unwrap_parens(side)
@@ -649,9 +626,7 @@ def _plan_matches_case(
                 inner_l = s[1:-1].strip()
                 if not inner_l:
                     return ("list", ())
-                items = [_norm_cmp_operand(it) for it in _split_top_level(inner_l, r",")]
-                if all(it[0] == "null" or _is_const_val(it) for it in items):
-                    return ("list", tuple(items))
+                return ("list", tuple(_norm_cmp_operand(it) for it in _split_top_level(inner_l, r",")))
             if _is_single_bracketed(s, "{", "}"):
                 inner_m = s[1:-1].strip()
                 if not inner_m:
@@ -672,11 +647,7 @@ def _plan_matches_case(
                             ok_map = False
                             break
                         k_name = k_op[1]
-                    v_op = _norm_cmp_operand(kv[1])
-                    if not (v_op[0] == "null" or _is_const_val(v_op)):
-                        ok_map = False
-                        break
-                    pairs.append((k_name, v_op))
+                    pairs.append((k_name, _norm_cmp_operand(kv[1])))
                 if ok_map:
                     return ("map", tuple(sorted(pairs, key=lambda kv_p: kv_p[0])))
             lin = _eval_linear_arith(s)
@@ -687,7 +658,7 @@ def _plan_matches_case(
             return ("raw", re.sub(r"\s+", " ", s))
 
         def _canon_bool_key(expr: str) -> tuple[bool, Any]:
-            """Return (is_negated, canonical_positive_atom_key) so P and NOT P / IS NULL and IS NOT NULL share an atom."""
+            """Return (is_negated, canonical_positive_atom_key) so complementary arms share one atom key."""
             e = _unwrap_parens(expr)
             if m_not := re.fullmatch(r"not(?:\s+|(?=\())(.*)", e, re.I | re.S):
                 neg, atom = _canon_bool_key(m_not.group(1))
@@ -704,11 +675,14 @@ def _plan_matches_case(
                 if op_norm in {"=", "!="}:
                     pair = tuple(sorted((lhs, rhs), key=repr))
                     return (op_norm == "!=", ("cmp", "=", pair[0], pair[1]))
+                if op_norm == "<":
+                    return (False, ("cmp", "<", lhs, rhs))
+                if op_norm == ">=":
+                    return (True, ("cmp", "<", lhs, rhs))
                 if op_norm == ">":
                     return (False, ("cmp", "<", rhs, lhs))
-                if op_norm == ">=":
-                    return (False, ("cmp", "<=", rhs, lhs))
-                return (False, ("cmp", op_norm, lhs, rhs))
+                if op_norm == "<=":
+                    return (True, ("cmp", "<", rhs, lhs))
             return (False, ("expr", re.sub(r"\s+", " ", e)))
 
         _ALL_3V = frozenset({"T", "F", "N"})
@@ -724,6 +698,46 @@ def _plan_matches_case(
 
         def _3v_xor(a: frozenset[str], b: frozenset[str]) -> frozenset[str]:
             return frozenset("N" if ("N" in (x, y)) else ("F" if x == y else "T") for x in a for y in b)
+
+        def _known_type(op_val: tuple[str, Any]) -> str | None:
+            if op_val[0] in {"bool", "str", "list", "map"}:
+                return op_val[0]
+            if op_val[0] == "lin" and not op_val[1][1]:
+                return "lin"
+            return None
+
+        def _eq_3v(a: tuple[str, Any], b: tuple[str, Any]) -> frozenset[str]:
+            """Return the set of possible Cypher 3-valued equality outcomes (a = b) over constants and structures."""
+            if a[0] == "null" or b[0] == "null":
+                return frozenset({"N"})
+            if a[0] == "list" and b[0] == "list":
+                if len(a[1]) != len(b[1]):
+                    return frozenset({"F"})
+                acc = frozenset({"T"})
+                for x, y in zip(a[1], b[1]):
+                    acc = _3v_and(acc, _eq_3v(x, y))
+                return acc
+            if a[0] == "map" and b[0] == "map":
+                da, db = dict(a[1]), dict(b[1])
+                if set(da.keys()) != set(db.keys()):
+                    return frozenset({"F"})
+                acc = frozenset({"T"})
+                for k in da:
+                    acc = _3v_and(acc, _eq_3v(da[k], db[k]))
+                return acc
+            if a[0] == "lin" and b[0] == "lin":
+                lc, lvars = a[1]
+                rc, rvars = b[1]
+                if lvars == rvars:
+                    res = "T" if lc == rc else "F"
+                    return frozenset({res, "N"}) if lvars else frozenset({res})
+                return _ALL_3V
+            ta, tb = _known_type(a), _known_type(b)
+            if ta is not None and tb is not None:
+                if ta != tb:
+                    return frozenset({"F"})
+                return frozenset({"T" if a == b else "F"})
+            return _ALL_3V
 
         def _const_bool_set(expr: str) -> frozenset[str]:
             """Return the set of possible Cypher 3-valued outcomes (subset of {'T', 'F', 'N'})."""
@@ -774,6 +788,8 @@ def _plan_matches_case(
             if len(and_parts) > 1:
                 acc = frozenset({"T"})
                 seen_and: dict[Any, tuple[set[bool], frozenset[str]]] = {}
+                pos_lt_pairs: set[tuple[Any, Any]] = set()
+                pos_eq_pairs: set[frozenset[Any]] = set()
                 for p in and_parts:
                     ps = _const_bool_set(p)
                     acc = _3v_and(acc, ps)
@@ -783,6 +799,14 @@ def _plan_matches_case(
                         signs.add(neg)
                         if len(signs) == 2:
                             acc = _3v_and(acc, frozenset({"F", "N"}) if "N" in base_ps else frozenset({"F"}))
+                        if not neg and isinstance(atom, tuple) and len(atom) == 4 and atom[0] == "cmp":
+                            if atom[1] == "<":
+                                pos_lt_pairs.add((atom[2], atom[3]))
+                            elif atom[1] == "=":
+                                pos_eq_pairs.add(frozenset({atom[2], atom[3]}))
+                for x, y in pos_lt_pairs:
+                    if (y, x) in pos_lt_pairs or frozenset({x, y}) in pos_eq_pairs:
+                        acc = _3v_and(acc, frozenset({"F", "N"}))
                 return acc
             if m_not := re.fullmatch(r"not(?:\s+|(?=\())(.*)", e, re.I | re.S):
                 return _3v_not(_const_bool_set(m_not.group(1)))
@@ -791,7 +815,7 @@ def _plan_matches_case(
                 neg = bool(m_null.group(2))
                 if op_val[0] == "null":
                     return frozenset({"F" if neg else "T"})
-                if _is_const_val(op_val):
+                if op_val[0] in {"list", "map"} or _is_const_val(op_val):
                     return frozenset({"T" if neg else "F"})
                 return frozenset({"T", "F"})
             in_parts = _split_top_level(e, r"\bin\b")
@@ -806,21 +830,10 @@ def _plan_matches_case(
                         return frozenset({"F"})
                     if lhs[0] == "null":
                         return frozenset({"N"})
-                    if _is_const_val(lhs):
-                        items = [_norm_cmp_operand(it) for it in _split_top_level(inner_s, r",")]
-                        saw_null = False
-                        all_const = True
-                        for it in items:
-                            if it[0] == "null" or _is_const_val(it):
-                                eq = _eq_const_3v(lhs, it)
-                                if eq == "T":
-                                    return frozenset({"T"})
-                                if eq == "N":
-                                    saw_null = True
-                            else:
-                                all_const = False
-                        if all_const:
-                            return frozenset({"N"}) if saw_null else frozenset({"F"})
+                    acc = frozenset({"F"})
+                    for it in _split_top_level(inner_s, r","):
+                        acc = _3v_or(acc, _eq_3v(lhs, _norm_cmp_operand(it)))
+                    return acc
                 return _ALL_3V
             # Split top-level binary comparison and evaluate normalized linear/decimal/bool/string/list/map operands
             cmp_sides = _split_top_level(e, r"<>|!=|<=|>=|=|<|>")
@@ -831,34 +844,27 @@ def _plan_matches_case(
                 rhs = _norm_cmp_operand(cmp_sides[1])
                 if lhs[0] == "null" or rhs[0] == "null":
                     return frozenset({"N"})
+                if op_c == "=":
+                    return _eq_3v(lhs, rhs)
+                if op_c in {"<>", "!="}:
+                    return _3v_not(_eq_3v(lhs, rhs))
                 if lhs[0] == "lin" and rhs[0] == "lin":
                     lc, lvars = lhs[1]
                     rc, rvars = rhs[1]
                     if lvars == rvars:
                         d = lc - rc
-                        res = {"=": d == 0, "<>": d != 0, "!=": d != 0, "<": d < 0, ">": d > 0, "<=": d <= 0, ">=": d >= 0}[op_c]
-                        if lvars:
-                            return frozenset({"T" if res else "F", "N"})
-                        return frozenset({"T" if res else "F"})
+                        res = {"<": d < 0, ">": d > 0, "<=": d <= 0, ">=": d >= 0}[op_c]
+                        return frozenset({"T" if res else "F", "N"}) if lvars else frozenset({"T" if res else "F"})
                 if lhs[0] == "bool" and rhs[0] == "bool":
-                    if op_c in {"=", "<>", "!="}:
-                        res = (lhs[1] == rhs[1]) if op_c == "=" else (lhs[1] != rhs[1])
-                        return frozenset({"T" if res else "F"})
                     res = {"<": lhs[1] < rhs[1], ">": lhs[1] > rhs[1], "<=": lhs[1] <= rhs[1], ">=": lhs[1] >= rhs[1]}[op_c]
                     return frozenset({"T" if res else "F"})
                 if lhs[0] == "str" and rhs[0] == "str":
                     ls, rs = lhs[1], rhs[1]
-                    res = {"=": ls == rs, "<>": ls != rs, "!=": ls != rs, "<": ls < rs, ">": ls > rs, "<=": ls <= rs, ">=": ls >= rs}[op_c]
+                    res = {"<": ls < rs, ">": ls > rs, "<=": ls <= rs, ">=": ls >= rs}[op_c]
                     return frozenset({"T" if res else "F"})
-                if _is_const_val(lhs) and _is_const_val(rhs):
-                    if op_c in {"=", "<>", "!="}:
-                        eq = _eq_const_3v(lhs, rhs)
-                        if eq == "N":
-                            return frozenset({"N"})
-                        res = (eq == "T") if op_c == "=" else (eq == "F")
-                        return frozenset({"T" if res else "F"})
-                    if lhs[0] != rhs[0] or lhs[0] in {"list", "map"}:
-                        return frozenset({"N"})
+                tl, tr = _known_type(lhs), _known_type(rhs)
+                if tl is not None and tr is not None and (tl != tr or tl in {"list", "map"}):
+                    return frozenset({"N"})
             return _ALL_3V
 
         def _extract_clause_bodies(raw_q: str, start_kw: str, end_kws: str) -> list[str]:
