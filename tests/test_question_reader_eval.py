@@ -521,3 +521,70 @@ def test_plan_grading_whole_word_cypher_labels_filters_and_tool_routes() -> None
         {"expected_route": "tool", "expected_source": "path"},
     )
     assert not ok_path and reason_p == "wrong_route_table_expected_tool"
+
+
+def test_plan_grading_prior_params_symmetric_equivalences_and_id_aliases() -> None:
+    # $prior_* params expand before Cypher predicate matching and inherit prior labels on parameterized chains
+    ok_prior, _ = ev._plan_matches_case(
+        {
+            "route": "cypher",
+            "cypher": "MATCH (p:Permit) WHERE p.tag = $prior_tag RETURN p.id LIMIT 10",
+            "params": {"prior_tag": "E-5101A"},
+        },
+        {
+            "expected_route": "cypher",
+            "expected_cypher_labels": ["Equipment", "Permit"],
+            "expected_where_must_include": ["tag=E-5101A"],
+        },
+        prior_labels={"Equipment"},
+    )
+    assert ok_prior
+
+    # Without $prior_* params, missing Equipment label still fails even when prior_labels has Equipment
+    ok_no_param, reason_np = ev._plan_matches_case(
+        {"route": "cypher", "cypher": "MATCH (p:Permit) RETURN p.id LIMIT 10"},
+        {"expected_route": "cypher", "expected_cypher_labels": ["Equipment", "Permit"]},
+        prior_labels={"Equipment"},
+    )
+    assert not ok_no_param and reason_np == "missing_cypher_label_Equipment"
+
+    # Symmetric single-label Cypher-to-table equivalence accepts exact matching table while keeping multi-label strict
+    ok_single_lbl, _ = ev._plan_matches_case(
+        {"route": "table", "reads": [{"source": "risk", "op": "list", "where": ["tag=E-5101A"]}]},
+        {"expected_route": "cypher", "expected_cypher_labels": ["Risk"], "expected_where_must_include": ["tag=E-5101A"]},
+    )
+    assert ok_single_lbl
+
+    ok_multi_lbl, reason_ml = ev._plan_matches_case(
+        {"route": "table", "reads": [{"source": "risk", "op": "list", "where": ["tag=E-5101A"]}]},
+        {"expected_route": "cypher", "expected_cypher_labels": ["Equipment", "Risk"]},
+    )
+    assert not ok_multi_lbl and reason_ml == "wrong_route_table_expected_cypher"
+
+    # Symmetric factual tool answering a list table case passes; aggregate table case still rejects tool
+    ok_tool_tbl, _ = ev._plan_matches_case(
+        {"route": "tool", "tool": "timing"},
+        {"expected_route": "table", "expected_source": "activities", "expected_op": "list"},
+    )
+    assert ok_tool_tbl
+
+    ok_tool_agg, _ = ev._plan_matches_case(
+        {"route": "tool", "tool": "timing"},
+        {"expected_route": "table", "expected_source": "activities", "expected_op": "count"},
+    )
+    assert not ok_tool_agg
+
+    # Single-table identity column aliases (id <-> request/activity/tag/trade)
+    ok_alias, _ = ev._plan_matches_case(
+        {"route": "table", "reads": [{"source": "work", "op": "list", "where": ["id=WR-5A-0147"]}]},
+        {"expected_route": "table", "expected_source": "work", "expected_where_must_include": ["request=WR-5A-0147"]},
+    )
+    assert ok_alias
+
+    # Symmetric connections direction flip (origin=X + direction=upstream == tag=X + direction=downstream)
+    ok_conn_flip, _ = ev._plan_matches_case(
+        {"route": "table", "reads": [{"source": "connections", "op": "list", "where": ["tag=E-5101A", "direction=downstream"]}]},
+        {"expected_route": "table", "expected_source": "connections", "expected_where_must_include": ["origin=E-5101A", "direction=upstream"]},
+    )
+    assert ok_conn_flip
+

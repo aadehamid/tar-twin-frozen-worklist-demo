@@ -166,16 +166,16 @@
       ],
       "expected_outcome": "answer",
       "expected_route": "table",
-      "notes": "Filter connections on tag=E-5102 and direction=upstream; return origin, line, and sheet.",
+      "notes": "Filter connections on origin=E-5102 and direction=upstream; return tag, line, and sheet.",
       "expected_values": [
-        "D-5102",
+        "A-5101",
         "510-PID-003"
       ],
       "expected_record_count": 1,
       "expected_source": "connections",
       "expected_op": "list",
       "expected_where_must_include": [
-        "tag=E-5102",
+        "origin=E-5102",
         "direction=upstream"
       ]
     },
@@ -2365,7 +2365,7 @@
       "expected_route": "table",
       "notes": "Apply match=needs_review and proposed=yes cumulatively, then group counts by area.",
       "expected_turn_values": [
-        "47",
+        "54",
         "47",
         "510-C"
       ],

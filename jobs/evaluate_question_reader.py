@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import base64
 from collections import Counter
+import concurrent.futures
 from contextlib import contextmanager
 import hashlib
 import hmac
@@ -215,7 +216,13 @@ _TABLE_TO_LABEL = {
 }
 
 
-def _plan_matches_case(plan_meta: Any, case: dict[str, Any], *, require_expectations: bool = True) -> tuple[bool, str]:
+def _plan_matches_case(
+    plan_meta: Any,
+    case: dict[str, Any],
+    *,
+    require_expectations: bool = True,
+    prior_labels: set[str] | None = None,
+) -> tuple[bool, str]:
     """Check whether a validated_plan dict matches the case's plan expectations across all reads."""
     wants_plan = any(
         case.get(k)
@@ -248,6 +255,15 @@ def _plan_matches_case(plan_meta: Any, case: dict[str, Any], *, require_expectat
             return False, "missing_cypher_query"
         if case.get("expected_where_must_include"):
             cypher_low = cypher_text.lower()
+            if isinstance(plan_meta.get("params"), dict):
+                for pk, pv in plan_meta["params"].items():
+                    if isinstance(pv, str):
+                        cypher_low = re.sub(rf"\${re.escape(pk.lower())}\b", repr(pv.lower()), cypher_low)
+                    elif isinstance(pv, (int, float)):
+                        cypher_low = re.sub(rf"\${re.escape(pk.lower())}\b", str(pv), cypher_low)
+                    elif isinstance(pv, list):
+                        lit = "[" + ", ".join(repr(str(x).lower()) for x in pv) + "]"
+                        cypher_low = re.sub(rf"\${re.escape(pk.lower())}\b", lit, cypher_low)
             def _preceding_not_count(text: str, pos: int) -> int:
                 """Count NOT operators negating the predicate at `pos` (across parens and map literals)."""
                 prefix = text[:pos]
@@ -314,11 +330,20 @@ def _plan_matches_case(plan_meta: Any, case: dict[str, Any], *, require_expectat
                         )
                     else:
                         rhs_esc = re.escape(rhs_raw)
-                        ok_c = _has_pred_with_parity(
-                            fld_esc,
-                            rf"=\s*'?{rhs_esc}'?(?![a-z0-9_-])",
-                            want_odd=False,
-                            map_pat=rf"'{rhs_esc}'(?![a-z0-9_-])",
+                        ok_c = (
+                            _has_pred_with_parity(
+                                fld_esc,
+                                rf"=\s*'?{rhs_esc}'?(?![a-z0-9_-])",
+                                want_odd=False,
+                                map_pat=rf"'{rhs_esc}'(?![a-z0-9_-])",
+                            )
+                            or any(
+                                _preceding_not_count(cypher_low, pm.start()) % 2 == 0
+                                for pm in re.finditer(
+                                    rf"'{rhs_esc}'\s+in\s+[a-z_][a-z0-9_]*\.{fld_esc}\b",
+                                    cypher_low,
+                                )
+                            )
                         )
                 elif op_s == "!=":
                     rhs_esc = re.escape(rhs_raw)
@@ -360,8 +385,10 @@ def _plan_matches_case(plan_meta: Any, case: dict[str, Any], *, require_expectat
             "Connection": r":CONNECTED_TO\b",
             "Relief": r":PROTECTS\b",
         }
+        uses_prior_param = bool(plan_meta.get("params")) and bool(re.search(r"\$prior_[a-z_]+\b", cypher_text))
+        inherited_labels = prior_labels if (uses_prior_param and prior_labels) else set()
         for lbl in req_labels:
-            if re.search(rf":{re.escape(lbl)}\b", cypher_text):
+            if re.search(rf":{re.escape(lbl)}\b", cypher_text) or lbl in inherited_labels:
                 continue
             alt_pat = _label_edge_equivalents.get(lbl)
             if alt_pat and re.search(alt_pat, cypher_text):
@@ -370,7 +397,8 @@ def _plan_matches_case(plan_meta: Any, case: dict[str, Any], *, require_expectat
         return True, "ok"
 
     # If the case explicitly requires Cypher (via expected_route='cypher' or expected_cypher_labels without expected_source),
-    # reject non-Cypher routes except an exact table projection of Equipment/Connection via the connections table.
+    # reject non-Cypher routes except an exact table projection of Equipment/Connection via the connections table
+    # or an exact single-label table equivalent matching the single required Cypher node label.
     exp_lbls = set(case.get("expected_cypher_labels") or [])
     is_conn_equiv = (
         bool(exp_lbls)
@@ -379,25 +407,40 @@ def _plan_matches_case(plan_meta: Any, case: dict[str, Any], *, require_expectat
         and reads[0].get("source") == "connections"
         and reads[0].get("op") == "list"
     )
-    if (case.get("expected_route") == "cypher" or (exp_lbls and not case.get("expected_source"))) and not is_conn_equiv:
+    is_single_label_equiv = (
+        len(exp_lbls) == 1
+        and len(reads) == 1
+        and _TABLE_TO_LABEL.get(str(reads[0].get("source") or "")) == next(iter(exp_lbls))
+    )
+    if (case.get("expected_route") == "cypher" or (exp_lbls and not case.get("expected_source"))) and not (
+        is_conn_equiv or is_single_label_equiv
+    ):
         return False, f"wrong_route_{got_route or 'table'}_expected_cypher"
 
-    if not reads:
-        # Tool route without reads array
-        got_source = plan_meta.get("tool") or plan_meta.get("source") or got_route
-        if case.get("expected_source") and got_source != case["expected_source"]:
-            return False, f"wrong_source_{got_source}_expected_{case['expected_source']}"
-        if case.get("expected_route") and got_route != case["expected_route"]:
-            return False, f"wrong_route_{got_route}_expected_{case['expected_route']}"
-        return True, "ok"
-
-    _SCENARIO_ONLY_TOOLS = frozenset({"delay", "staffing", "supplier", "reprice", "omissions", "compare", "path"})
     _FACTUAL_TOOL_TABLE_EQUIV = {
         "timing": "activities",
         "roster": "coverage",
         "lessons": "history",
         "asset": "equipment",
     }
+    if not reads:
+        # Tool route without reads array
+        got_source = plan_meta.get("tool") or plan_meta.get("source") or got_route
+        exp_src = case.get("expected_source")
+        factual_table_ok = (
+            got_route == "tool"
+            and exp_src
+            and _FACTUAL_TOOL_TABLE_EQUIV.get(str(got_source)) == exp_src
+            and case.get("expected_op") in {None, "list"}
+            and not case.get("expected_by")
+        )
+        if exp_src and got_source != exp_src and not factual_table_ok:
+            return False, f"wrong_source_{got_source}_expected_{exp_src}"
+        if case.get("expected_route") and got_route != case["expected_route"] and not factual_table_ok:
+            return False, f"wrong_route_{got_route}_expected_{case['expected_route']}"
+        return True, "ok"
+
+    _SCENARIO_ONLY_TOOLS = frozenset({"delay", "staffing", "supplier", "reprice", "omissions", "compare", "path"})
     if case.get("expected_route") == "tool" and got_route != "tool":
         if case.get("expected_source") in _SCENARIO_ONLY_TOOLS:
             return False, f"wrong_route_{got_route or 'table'}_expected_tool"
@@ -436,6 +479,13 @@ def _plan_matches_case(plan_meta: Any, case: dict[str, Any], *, require_expectat
             def _clause_ok(clause: str) -> bool:
                 if clause in allowed_where:
                     return True
+                # Exact single-table identity column aliases (id == request on work, id == activity on activities, id == tag on equipment, id == trade on trades).
+                _id_aliases = {"work": "request", "activities": "activity", "equipment": "tag", "trades": "trade"}
+                if alias := _id_aliases.get(src_name or ""):
+                    if clause.startswith("id=") and f"{alias}={clause[3:]}" in allowed_where:
+                        return True
+                    if clause.startswith(f"{alias}=") and f"id={clause[len(alias) + 1:]}" in allowed_where:
+                        return True
                 # On signals, status in critical_exceedance,standard_exceedance or excursion_hours>0 equals status!=normal.
                 if src_name == "signals" and clause.replace(" ", "") == "status!=normal" and any(
                     c.replace(" ", "") == "excursion_hours>0"
@@ -443,6 +493,22 @@ def _plan_matches_case(plan_meta: Any, case: dict[str, Any], *, require_expectat
                     for c in allowed_where
                 ):
                     return True
+                # On symmetric bidirectional connections, origin=X + direction=D equals tag=X + direction=opposite(D).
+                if src_name == "connections":
+                    opp = {"upstream": "downstream", "downstream": "upstream"}
+                    want_dirs = [c[10:] for c in must_where if c.startswith("direction=") and c[10:] in opp]
+                    if clause.startswith("tag=") and f"origin={clause[4:]}" in allowed_where:
+                        if not want_dirs or f"direction={opp[want_dirs[0]]}" in allowed_where:
+                            return True
+                    if clause.startswith("origin=") and f"tag={clause[7:]}" in allowed_where:
+                        if not want_dirs or f"direction={opp[want_dirs[0]]}" in allowed_where:
+                            return True
+                    if clause.startswith("direction=") and clause[10:] in opp:
+                        want_d = clause[10:]
+                        has_flipped_tag = any(c.startswith("tag=") and f"origin={c[4:]}" in allowed_where for c in must_where)
+                        has_flipped_orig = any(c.startswith("origin=") and f"tag={c[7:]}" in allowed_where for c in must_where)
+                        if (has_flipped_tag or has_flipped_orig) and f"direction={opp[want_d]}" in allowed_where:
+                            return True
                 return False
             if all(_clause_ok(clause) for clause in must_where):
                 satisfied = True
@@ -528,7 +594,18 @@ def grade_case_outcome(
 
     # Plan-level semantic check runs BEFORE zero-count/value acceptance so wrong plans never pass.
     if require_plan:
-        ok, detail = _plan_matches_case(final.get("validated_plan"), case)
+        prior_lbls: set[str] = set()
+        for prev in turn_answers[:-1]:
+            vp = prev.get("validated_plan")
+            if isinstance(vp, dict):
+                for r in vp.get("reads") or []:
+                    if isinstance(r, dict) and (lbl := _TABLE_TO_LABEL.get(str(r.get("source") or ""))):
+                        prior_lbls.add(lbl)
+                if vp.get("route") == "cypher" and vp.get("cypher"):
+                    for lbl in _TABLE_TO_LABEL.values():
+                        if re.search(rf":{re.escape(lbl)}\b", str(vp["cypher"])):
+                            prior_lbls.add(lbl)
+        ok, detail = _plan_matches_case(final.get("validated_plan"), case, prior_labels=prior_lbls or None)
         if not ok:
             return "wrong", detail
 
@@ -882,8 +959,18 @@ def run_evaluation(
                             "explanations": turn_exps,
                             "final_limit": (turn_answers[-1].get("limit") or "")[:180] if turn_answers else "",
                         })
-        except BudgetExceeded as exc:
-            aborted_reason = str(exc)
+                        if use_live and (len(records) % 25 == 0 or len(records) == len(cases) * repeats):
+                            wrong_so_far = sum(1 for rec in records if rec["grade"] == "wrong")
+                            print(
+                                f"[eval {len(records)}/{len(cases) * repeats}] calls={spend['calls']} "
+                                f"usd=${spend['usd']:.4f} wrong={wrong_so_far}",
+                                file=sys.stderr,
+                                flush=True,
+                            )
+        except (BudgetExceeded, concurrent.futures.CancelledError) as exc:
+            if not isinstance(exc, BudgetExceeded) and not spend["aborted"]:
+                raise
+            aborted_reason = spend["aborted"] or str(exc)
         finally:
             httpx.post = orig_post
             httpx.Client.request = orig_client_request  # type: ignore[method-assign]
