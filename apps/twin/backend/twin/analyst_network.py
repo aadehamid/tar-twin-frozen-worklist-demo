@@ -165,7 +165,7 @@ FLOAT_OPTIONS = re.compile(
 _LINK_DET = r"(?:its|the|any|direct|their|these|those)"
 _LINK_NOUN = r"(?:predecessors?|successors?|dependenc(?:y|ies))"
 _NEG_LINK_PHRASE = re.compile(
-    rf"(?:,\s*)?\b(?:not|no|without|except)\b(?:\s+{_LINK_DET})*\s+{_LINK_NOUN}"
+    rf"(?:[,;]\s*)?\b(?:not|no|without|except)\b(?:\s+{_LINK_DET})*\s+{_LINK_NOUN}"
     rf"(?:\s*(?:,?\s*(?:and|or|nor)\s+|,\s*)(?:{_LINK_DET}\s+)*{_LINK_NOUN})*\b",
     re.I,
 )
@@ -177,7 +177,8 @@ _ALL_LINK_WORDS = _PREDECESSOR_WORDS | _SUCCESSOR_WORDS | _DEPEND_WORDS | _DEPEN
 
 
 def strip_negated_link_phrases(text: str) -> str:
-    return _NEG_LINK_PHRASE.sub(" ", text.lower())
+    cleaned = _NEG_LINK_PHRASE.sub(" ", text.lower())
+    return re.sub(r"\s+([,;.?!])", r"\1", " ".join(cleaned.split())).strip()
 
 
 def has_positive_link_cue(text: str, words: frozenset[str] = _ALL_LINK_WORDS) -> bool:
