@@ -310,11 +310,14 @@ def validate_tool_call(
                 cleaned_raw["tag"] = prior_tag
         elif tool_name == "asset" and not cleaned_raw.get("tag") and prior_tag:
             cleaned_raw["tag"] = prior_tag
-        elif tool_name == "path" and refers_to_prior and not cleaned_raw.get("activity") and not cleaned_raw.get("tag"):
+        elif (
+            tool_name == "path"
+            and cleaned_raw.get("direction") in {"predecessors", "successors"}
+            and not cleaned_raw.get("activity")
+            and not cleaned_raw.get("tag")
+        ):
             if prior_act := last.activity():
                 cleaned_raw["activity"] = prior_act
-            elif prior_tag:
-                cleaned_raw["tag"] = prior_tag
     args = model_cls.model_validate(cleaned_raw)
 
     # Choose guard source after parsing args so event-capacity staffing uses "work" instead of "coverage".
@@ -433,17 +436,18 @@ def validate_tool_call(
             args = args.model_copy(update={"shift": panel_shift})
         elif isinstance(args, TimingArgs) and args.shift_start is None and uses_selected_shift and panel_shift is not None:
             args = args.model_copy(update={"shift_start": panel_shift, "shift_end": panel_shift})
-        # Server-side prior-turn activity/tag binding ONLY when all target selectors (including rotation)
-        # are omitted AND the question explicitly refers back to the prior subject.
+        # Server-side prior-turn activity/tag binding for deictic roster/timing follow-ups only
+        # when all target selectors (including rotation, whose default is "") are omitted.
         no_target = (
-            args.activity is None
+            isinstance(args, (RosterArgs, TimingArgs))
+            and args.activity is None
             and args.tag is None
             and getattr(args, "trade", None) is None
             and getattr(args, "shift", None) is None
             and getattr(args, "shift_start", None) is None
             and getattr(args, "shift_end", None) is None
             and getattr(args, "area", None) is None
-            and getattr(args, "rotation", None) is None
+            and not getattr(args, "rotation", None)
         )
         if no_target and last and refers_to_prior:
             if prior_act := last.activity():

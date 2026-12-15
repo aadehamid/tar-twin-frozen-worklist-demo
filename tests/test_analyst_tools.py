@@ -642,7 +642,37 @@ def test_path_roster_timing_prior_binding_requires_explicit_prior_reference(app_
     )
     assert c_path_tag.args.activity is None and c_path_tag.args.tag is None
 
-    # Explicit deictic follow-ups still bind prior activity / tag server-side
+    # Critical path wording containing 'on it' must still NOT inherit prior activity
+    q_cp_it = "Show the current critical path and the activities with zero float on it."
+    c_cp_it = validate_tool_call(
+        "path",
+        {},
+        question=q_cp_it,
+        evidence=_ev(app_bundle, q_cp_it),
+        last=prior_act_ctx,
+    )
+    assert c_cp_it.args.activity is None and c_cp_it.args.tag is None
+
+    # Standalone roster with empty args must NOT inherit prior activity, while deictic roster with empty args MUST
+    c_ros_plain = validate_tool_call(
+        "roster",
+        {},
+        question="Show the crew roster",
+        evidence=_ev(app_bundle, "Show the crew roster"),
+        last=prior_act_ctx,
+    )
+    assert c_ros_plain.args.activity is None and c_ros_plain.args.tag is None
+
+    c_ros_deictic = validate_tool_call(
+        "roster",
+        {},
+        question="Show its crew",
+        evidence=_ev(app_bundle, "Show its crew"),
+        last=prior_act_ctx,
+    )
+    assert c_ros_deictic.args.activity == "ACT-5A-090"
+
+    # Explicit predecessors/successors follow-up binds prior activity server-side
     c_follow = validate_tool_call(
         "path",
         {"direction": "predecessors"},
