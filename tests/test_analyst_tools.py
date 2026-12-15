@@ -682,6 +682,12 @@ def test_path_roster_timing_prior_binding_requires_explicit_prior_reference(app_
     local_out_after_path = Result()
     _tool(_ev(app_bundle, q_cp_it), local_out_after_path, "path", None, 25, prior_path_ctx)
     assert local_out_after_path.tables and local_out_after_path.tables[0]["title"] == "Route to handback"
+    # Local follow-up naming a dependency keeps the prior activity (and critical-path dependency never wipes prev)
+    local_dep_after_path = Result()
+    _tool(_ev(app_bundle, "Which tasks depend on it?"), local_dep_after_path, "path", None, 25, prior_path_ctx)
+    assert local_dep_after_path.tables and "ACT-5A-090" in str(local_dep_after_path.tables)
+    with pytest.raises(InvalidRead):
+        _tool(_ev(app_bundle, "Show its successors on the critical path"), Result(), "path", None, 25, prior_path_ctx)
 
     # Standalone roster with empty args must NOT inherit prior activity, while use_prior=True MUST
     c_ros_plain = validate_tool_call(
