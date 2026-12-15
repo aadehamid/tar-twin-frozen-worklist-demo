@@ -682,12 +682,17 @@ def test_path_roster_timing_prior_binding_requires_explicit_prior_reference(app_
     local_out_after_path = Result()
     _tool(_ev(app_bundle, q_cp_it), local_out_after_path, "path", None, 25, prior_path_ctx)
     assert local_out_after_path.tables and local_out_after_path.tables[0]["title"] == "Route to handback"
-    # Local follow-up naming a dependency keeps the prior activity (and critical-path dependency never wipes prev)
+    # "independent of it" must NOT match "depend" and must return Route to handback
+    local_indep = Result()
+    _tool(_ev(app_bundle, "Show the current critical path and the activities independent of it."), local_indep, "path", None, 25, prior_path_ctx)
+    assert local_indep.tables and local_indep.tables[0]["title"] == "Route to handback"
+    # Local follow-up naming both a dependency and the critical path keeps the prior activity and returns its successors
     local_dep_after_path = Result()
     _tool(_ev(app_bundle, "Which tasks depend on it?"), local_dep_after_path, "path", None, 25, prior_path_ctx)
     assert local_dep_after_path.tables and "ACT-5A-090" in str(local_dep_after_path.tables)
-    with pytest.raises(InvalidRead):
-        _tool(_ev(app_bundle, "Show its successors on the critical path"), Result(), "path", None, 25, prior_path_ctx)
+    local_succ_cp = Result()
+    _tool(_ev(app_bundle, "Show its successors on the critical path"), local_succ_cp, "path", None, 25, prior_path_ctx)
+    assert local_succ_cp.tables and local_succ_cp.tables[0]["title"] == "Successors" and "ACT-5A-090" in str(local_succ_cp.tables)
 
     # Standalone roster with empty args must NOT inherit prior activity, while use_prior=True MUST
     c_ros_plain = validate_tool_call(
