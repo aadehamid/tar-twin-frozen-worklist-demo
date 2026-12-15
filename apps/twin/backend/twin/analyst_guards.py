@@ -433,11 +433,14 @@ def pre_model_guard(
             live
             and not signal_follow
             and "cannot count separate excursions" in message.lower()
+            and bool(re.search(r"\b(?:excursions?|exceedances?|alarms?)\b", q.question, re.I))
+            and not re.search(r"\bevents?\b", q.question, re.I)
             and not re.search(
                 r"\b(?:how\s+many|number\s+of|counts?|frequency|how\s+often|times|hours?|hrs?|duration|time|"
                 r"most|fewest|least|highest|lowest|largest|smallest|more|fewer|top|bottom|"
                 r"longest|shortest|average|mean|min|max|single|individual|readings?|values?|"
-                r"\d+\s+(?:excursions?|events?)|multiple\s+(?:excursions?|events?)|several\s+(?:excursions?|events?))\b",
+                r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:excursions?|events?)|"
+                r"multiple\s+(?:excursions?|events?)|several\s+(?:excursions?|events?))\b",
                 q.question,
                 re.I,
             )
@@ -469,8 +472,7 @@ def pre_model_guard(
                 )
             )
         )
-        prior_single_focus = live and bool(last.focus) and last.plan is not None
-        if not (self_contained_live_join or prior_single_focus):
+        if not self_contained_live_join:
             return GuardRefusal("needs_group", "I need a specific group for that question. Name the area, tag or group you mean.")
     if len(selected) > 1 or len(ids) > 1 and not re.search(
         r"\b(?:defer|cut|drop|remove|exclude|omit(?:ting)?|pull|take\s+out|leave\s+out|skip|reprice|"
@@ -551,7 +553,11 @@ def pre_model_guard(
     if message := job_measure_limit(q.question, following_jobs=prior_source in {"work", "setups"}):
         # On the live D25 route, hours-and-cost combined questions can execute as a 2-read plan or Cypher;
         # keep all component-charge and shared-scaffold boundary guards enforced.
-        if not (live and "hours and direct cost separately" in message.lower()):
+        if not (
+            live
+            and "hours and direct cost separately" in message.lower()
+            and not re.search(r"\bscaffold\w*\b", q.question, re.I)
+        ):
             return GuardRefusal("job_measure_limit", message)
     if not historical and (message := job_duration_limit(q.question)):
         return GuardRefusal("job_duration_limit", message)
@@ -632,7 +638,14 @@ def pre_model_guard(
     if not bound_pack and (missing := simple.readiness_limit(without_groupings(q.question), q.shift)):
         # On the live D25 route, factual table/graph queries ("by status", "blocked by SIMOPS")
         # and explicit purchase-order/supplier queries should reach the live planner/tool route.
-        is_supply_msg = "issued staging status or name a purchase order" in missing.lower()
+        is_supply_msg = (
+            "issued staging status or name a purchase order" in missing.lower()
+            and not re.search(
+                r"\b(?:will|would|going\s+to|before|by|after|arrive|get\s+here|deliver|in\s+time|on\s+track|if|when)\b",
+                q.question,
+                re.I,
+            )
+        )
         if not live or (
             not is_supply_msg
             and not (

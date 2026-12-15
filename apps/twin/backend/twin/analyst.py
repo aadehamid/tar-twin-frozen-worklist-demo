@@ -2560,9 +2560,9 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         if out.brief.limit:
             # An unresolved choice of records cannot be delegated.
             choice = "unknown"
-        elif not local and missing and not table_request and not live_model_ready:
+        elif not local and missing and not table_request and not (live_model_ready and query_request):
             out.warn(missing)
-        elif not local and not live_model_ready and simple.unresolved_cost(
+        elif not local and simple.unresolved_cost(
                 q.question, after_scope=prior_source in {"compare", "reprice", "omissions"}):
             choice = "unknown"
             hard_refused = True

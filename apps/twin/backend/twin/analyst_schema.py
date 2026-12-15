@@ -1053,6 +1053,15 @@ def _is_categorical_grounded(
             if field == "kitting" and val_low == "kitted" and not is_neg_op:
                 if re.search(r"\b(?:not\s+(?:yet\s+)?kitt\w*|un[- ]?kitt\w*|back[- ]?order\w*|partial\w*|substitut\w*)\b", q_low):
                     return False
+            if field == "kitting" and val_low == "backordered" and not is_neg_op:
+                if not re.search(r"\b(?:back[- ]?order\w*|missing|not\s+(?:yet\s+)?(?:kitt\w*|staged)|un[- ]?kitt\w*)\b", q_low):
+                    return False
+            if field == "kitting" and val_low == "partial" and not is_neg_op:
+                if not re.search(r"\bpartial\w*\b", q_low):
+                    return False
+            if field == "kitting" and val_low == "substitution pending" and not is_neg_op:
+                if not re.search(r"\bsubstitut\w*\b", q_low):
+                    return False
             if field == "match" and val_low == "accepted" and not is_neg_op:
                 if re.search(r"\b(?:needs?\s+review|unmatch\w*|unresolv\w*|pending\s+review)\b", q_low) and not re.search(
                     r"\b(?:accept\w*|matched|confirm\w*|verif\w*|resolv\w*)\b", q_low
@@ -2319,6 +2328,9 @@ def _validate_read_semantics(
                     for f in tr.where
                 ):
                     raise InvalidRead(f"Named order filter {fld}={want!r} was dropped from orders plan")
+        if re.search(r"\b(?:due|promised)\s+(?:after|past)\s+(?:the\s+)?(?:outage|tar|turnaround)\s+start\b", q_low):
+            if not any(f.field == "late" and str(f.value).strip().lower() in {"yes", "true", "1"} for f in tr.where):
+                raise InvalidRead("Promise-after-start order question requires late=yes filter")
         if re.search(r"\b(?:longest\s+lead\s+time|by\s+lead\s+time)\b", q_low) and tr.measure != "weeks":
             raise InvalidRead("Lead-time ranking requires measure='weeks'")
 
