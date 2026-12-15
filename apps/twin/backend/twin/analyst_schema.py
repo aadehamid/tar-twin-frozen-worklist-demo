@@ -1051,12 +1051,13 @@ def _is_categorical_grounded(
                 ):
                     return False
             if field == "kitting" and val_low == "kitted" and not is_neg_op:
+                kit_pos, _kit_neg = token_polarity(r"\b(?:kitt\w*|stag(?:ed|ing)|ready)\b", q_low)
                 if (
-                    re.search(
-                        r"\b(?:not\s+(?:yet\s+)?(?:kitt\w*|staged|ready)|un[- ]?kitt\w*|back[- ]?order\w*|missing|partial\w*|substitut\w*)\b",
+                    not kit_pos
+                    or re.search(
+                        r"\b(?:un[- ]?kitt\w*|back[- ]?order\w*|missing|partial\w*|substitut\w*)\b",
                         q_low,
                     )
-                    or not re.search(r"\b(?:kitt\w*|staged|staging|ready)\b", q_low)
                 ):
                     return False
             if field == "kitting" and val_low == "backordered" and not is_neg_op:
@@ -1713,8 +1714,7 @@ def _validate_grounded_numbers(
     )
     slack_late_pos, slack_late_neg = token_polarity(
         r"\b(?:late|overdue|delayed|behind|negative(?:\s+slack)?|slip\w*|at[- ]?risk|missed|miss\s+the|"
-        r"cannot\s+arrive|won'?t\s+arrive|arrive\s+after|after\s+(?:the\s+)?(?:outage|tar|turnaround|start)|"
-        r"past\s+(?:the\s+)?(?:outage|turnaround|start))\b",
+        r"cannot\s+arrive|won'?t\s+arrive|arrive\s+after|(?:after|past)\s+(?:the\s+)?(?:outage|tar|turnaround|start))\b",
         question,
     )
     slack_ok_pos, slack_ok_neg = token_polarity(

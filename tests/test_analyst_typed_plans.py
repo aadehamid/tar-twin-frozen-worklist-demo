@@ -1694,10 +1694,12 @@ def test_measure_unit_strip_preserves_asked_unit_and_in_disjunction_coverage(evi
         tag=None,
     )
 
-    # Orders kitting=Kitted rejects "missing", "not staged", "not yet staged", and ungrounded bare questions.
+    # Orders kitting=Kitted rejects "missing", "not staged", "not yet staged", "not staging", "aren't staged", and bare questions.
     for q_not_kit in (
         "Which orders are not staged?",
         "Which orders are not yet staged?",
+        "Which orders are not staging?",
+        "Which orders aren't staged?",
         "Which orders have missing items?",
         "Which POs are promised after the TAR start?",
     ):
@@ -1710,13 +1712,21 @@ def test_measure_unit_strip_preserves_asked_unit_and_in_disjunction_coverage(evi
                 tag=None,
             )
 
-    # "promised after the TAR start" and "due past the turnaround start" ground late=yes cleanly.
+    # "promised after/past the TAR start" and "due past the turnaround start" ground both late=yes and slack_days<0.
     for q_late in (
         "Which POs are promised after the TAR start?",
+        "Which POs are promised past the TAR start?",
         "Which purchase orders are due past the turnaround start?",
     ):
         validate_typed_plan(
             TypedTablePlan(reads=[TypedRead(source="orders", op="list", where=[Filter(field="late", op="=", value="yes")])]),
+            q_late,
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )
+        validate_typed_plan(
+            TypedTablePlan(reads=[TypedRead(source="orders", op="list", where=[Filter(field="slack_days", op="<", value=0)])]),
             q_late,
             evidence=evidence,
             last=Context(),
