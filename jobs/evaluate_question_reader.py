@@ -922,38 +922,16 @@ def _plan_matches_case(
                 return False
             return True
 
-        def _expr_possible_under_intervals(
+        _NEG_OP_MAP = {"=": "!=", "!=": "=", "<": ">=", ">=": "<", ">": "<=", "<=": ">"}
+
+        def _const_bool_set(
             expr: str,
             intervals: dict[
                 tuple[tuple[str, Fraction], ...],
                 tuple[tuple[Fraction, bool] | None, tuple[Fraction, bool] | None, set[Fraction]],
-            ],
-        ) -> bool:
-            """Return False when `expr` provably has no solution under the active linear `intervals`."""
-            s = _simplify_bool_expr(expr)
-            if "T" not in _const_bool_set(s):
-                return False
-            or_p = _split_top_level(s, r"\bor\b")
-            if len(or_p) > 1:
-                return any(_expr_possible_under_intervals(arm, intervals) for arm in or_p)
-            parts = _flatten_and_conjuncts(s)
-            local_iv = {k: (v[0], v[1], set(v[2])) for k, v in intervals.items()}
-            sub_ors: list[str] = []
-            for p in parts:
-                if "T" not in _const_bool_set(p):
-                    return False
-                if lb := _lin_bound_from_expr(p):
-                    vec, op_b, val_b = lb
-                    lo0, hi0, ne0 = local_iv.get(vec, (None, None, set()))
-                    lo1, hi1, ne1 = _apply_lin_bounds(lo0, hi0, ne0, [(op_b, val_b)])
-                    if not _interval_nonempty(lo1, hi1, ne1):
-                        return False
-                    local_iv[vec] = (lo1, hi1, ne1)
-                elif len(_split_top_level(_unwrap_parens(p), r"\bor\b")) > 1:
-                    sub_ors.append(p)
-            return all(_expr_possible_under_intervals(so, local_iv) for so in sub_ors)
-
-        def _const_bool_set(expr: str) -> frozenset[str]:
+            ]
+            | None = None,
+        ) -> frozenset[str]:
             """Return the set of possible Cypher 3-valued outcomes (subset of {'T', 'F', 'N'})."""
             e = _unwrap_parens(expr)
             if re.fullmatch(r"true", e, re.I):
@@ -967,7 +945,7 @@ def _plan_matches_case(
                 acc = frozenset({"F"})
                 seen_or: dict[Any, tuple[set[bool], frozenset[str]]] = {}
                 for p in or_parts:
-                    ps = _const_bool_set(p)
+                    ps = _const_bool_set(p, intervals)
                     acc = _3v_or(acc, ps)
                     if len(ps) > 1:
                         neg, atom = _canon_bool_key(p)
@@ -982,7 +960,7 @@ def _plan_matches_case(
                 acc = frozenset({"F"})
                 unknown_atoms: dict[Any, list[frozenset[str]]] = {}
                 for p in xor_parts:
-                    ps = _const_bool_set(p)
+                    ps = _const_bool_set(p, intervals)
                     if len(ps) == 1:
                         acc = _3v_xor(acc, ps)
                     else:
@@ -1001,14 +979,16 @@ def _plan_matches_case(
             and_parts = _split_top_level(e, r"\band\b")
             if len(and_parts) > 1:
                 flat_parts = _flatten_and_conjuncts(e)
+                if len(flat_parts) == 1 and flat_parts[0] != e:
+                    return _const_bool_set(flat_parts[0], intervals)
                 acc = frozenset({"T"})
                 seen_and: dict[Any, tuple[set[bool], frozenset[str]]] = {}
                 pos_lt_pairs: set[tuple[Any, Any]] = set()
                 pos_eq_pairs: set[frozenset[Any]] = set()
                 lin_bounds: dict[tuple[tuple[str, Fraction], ...], list[tuple[str, Fraction]]] = {}
-                sub_ors: list[str] = []
+                non_lin_parts: list[str] = []
                 for p in flat_parts:
-                    ps = _const_bool_set(p)
+                    ps = _const_bool_set(p, intervals)
                     acc = _3v_and(acc, ps)
                     if len(ps) > 1:
                         neg, atom = _canon_bool_key(p)
@@ -1023,28 +1003,30 @@ def _plan_matches_case(
                                 pos_eq_pairs.add(frozenset({atom[2], atom[3]}))
                         if lb := _lin_bound_from_expr(p):
                             lin_bounds.setdefault(lb[0], []).append((lb[1], lb[2]))
-                        elif len(_split_top_level(_unwrap_parens(p), r"\bor\b")) > 1:
-                            sub_ors.append(p)
+                        else:
+                            non_lin_parts.append(p)
                 for x, y in pos_lt_pairs:
                     if (y, x) in pos_lt_pairs or frozenset({x, y}) in pos_eq_pairs:
                         acc = _3v_and(acc, frozenset({"F", "N"}))
-                base_intervals: dict[
+                merged_iv: dict[
                     tuple[tuple[str, Fraction], ...],
                     tuple[tuple[Fraction, bool] | None, tuple[Fraction, bool] | None, set[Fraction]],
-                ] = {}
+                ] = {k: (v[0], v[1], set(v[2])) for k, v in (intervals or {}).items()}
                 for base_v, b_list in lin_bounds.items():
-                    lo, hi, ne_vals = _apply_lin_bounds(None, None, set(), b_list)
+                    lo0, hi0, ne0 = merged_iv.get(base_v, (None, None, set()))
+                    lo, hi, ne_vals = _apply_lin_bounds(lo0, hi0, ne0, b_list)
                     if not _interval_nonempty(lo, hi, ne_vals):
                         acc = _3v_and(acc, frozenset({"F", "N"}))
-                    base_intervals[base_v] = (lo, hi, ne_vals)
-                if "T" in acc and base_intervals:
-                    for so in sub_ors:
-                        if not _expr_possible_under_intervals(so, base_intervals):
+                    merged_iv[base_v] = (lo, hi, ne_vals)
+                if "T" in acc and merged_iv:
+                    for rem_p in non_lin_parts:
+                        rem_s = _const_bool_set(rem_p, merged_iv)
+                        if "T" not in rem_s:
                             acc = _3v_and(acc, frozenset({"F", "N"}))
                             break
                 return acc
             if m_not := re.fullmatch(r"not(?:\s+|(?=\())(.*)", e, re.I | re.S):
-                return _3v_not(_const_bool_set(m_not.group(1)))
+                return _3v_not(_const_bool_set(m_not.group(1), intervals))
             if m_null := re.fullmatch(r"(.+?)\s+is\s+(not\s+)?null", e, re.I | re.S):
                 op_val = _norm_cmp_operand(m_null.group(1))
                 neg = bool(m_null.group(2))
@@ -1079,11 +1061,19 @@ def _plan_matches_case(
                 rhs = _norm_cmp_operand(cmp_sides[1])
                 if lhs[0] == "null" or rhs[0] == "null":
                     return frozenset({"N"})
-                if op_c == "=":
-                    return _eq_3v(lhs, rhs)
-                if op_c in {"<>", "!="}:
-                    return _3v_not(_eq_3v(lhs, rhs))
-                return _cmp_order_3v(lhs, rhs, op_c)
+                base_res = _eq_3v(lhs, rhs) if op_c == "=" else (_3v_not(_eq_3v(lhs, rhs)) if op_c in {"<>", "!="} else _cmp_order_3v(lhs, rhs, op_c))
+                if intervals and len(base_res) > 1 and (lb := _lin_bound_from_expr(e)):
+                    vec, op_b, val_b = lb
+                    if vec in intervals:
+                        lo, hi, ne_vals = intervals[vec]
+                        can_t = _interval_nonempty(*_apply_lin_bounds(lo, hi, ne_vals, [(op_b, val_b)]))
+                        can_f = _interval_nonempty(*_apply_lin_bounds(lo, hi, ne_vals, [(_NEG_OP_MAP[op_b], val_b)]))
+                        if not can_t:
+                            return frozenset({"F"})
+                        if not can_f:
+                            return frozenset({"T"})
+                        return frozenset({"T", "F"})
+                return base_res
             return _ALL_3V
 
         def _extract_clause_bodies(raw_q: str, start_kw: str, end_kws: str) -> list[str]:
