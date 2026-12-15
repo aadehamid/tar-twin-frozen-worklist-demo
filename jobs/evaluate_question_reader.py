@@ -217,6 +217,78 @@ _TABLE_TO_LABEL = {
 }
 
 
+def _strip_cypher_comments(text: str, *, strip_strings: bool = False) -> str:
+    """Remove Cypher // line and /* */ block comments outside quotes; optionally replace string contents with ''."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    quote: str | None = None
+    while i < n:
+        ch = text[i]
+        if quote is not None:
+            if ch == "\\" and i + 1 < n:
+                if not strip_strings:
+                    out.append(text[i : i + 2])
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+                out.append("'" if strip_strings else ch)
+            elif not strip_strings:
+                out.append(ch)
+            i += 1
+            continue
+        if ch in {"'", '"'}:
+            quote = ch
+            out.append("'" if strip_strings else ch)
+            i += 1
+        elif ch == "/" and i + 1 < n and text[i + 1] == "/":
+            i += 2
+            while i < n and text[i] != "\n":
+                i += 1
+            out.append(" ")
+        elif ch == "/" and i + 1 < n and text[i + 1] == "*":
+            i += 2
+            while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
+                i += 1
+            i = i + 2 if i + 1 < n else n
+            out.append(" ")
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def _mask_cypher_strings(text: str) -> tuple[str, list[bool]]:
+    """Replace characters strictly inside quoted strings with spaces, preserving indices and returning an in-string mask."""
+    chars = list(text)
+    in_str = [False] * len(text)
+    i = 0
+    n = len(text)
+    quote: str | None = None
+    while i < n:
+        ch = text[i]
+        if quote is not None:
+            if ch == "\\" and i + 1 < n:
+                chars[i] = " "
+                chars[i + 1] = " "
+                in_str[i] = True
+                in_str[i + 1] = True
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            else:
+                chars[i] = " "
+                in_str[i] = True
+            i += 1
+            continue
+        if ch in {"'", '"'}:
+            quote = ch
+        i += 1
+    return "".join(chars), in_str
+
+
 def _plan_matches_case(
     plan_meta: Any,
     case: dict[str, Any],
@@ -254,21 +326,37 @@ def _plan_matches_case(
             return False, "wrong_route_cypher_expected_tool"
         if not cypher_text:
             return False, "missing_cypher_query"
-        cypher_nostr = re.sub(r"'[^']*'|\"[^\"]*\"", "''", cypher_text)
+        cypher_code = _strip_cypher_comments(cypher_text, strip_strings=False)
+        cypher_nostr = _strip_cypher_comments(cypher_text, strip_strings=True)
 
         def _unwrap_parens(s: str) -> str:
             s = s.strip()
             while s.startswith("(") and s.endswith(")"):
                 d = 0
+                quote: str | None = None
                 balanced = True
-                for idx, c in enumerate(s):
-                    if c == "(":
+                idx = 0
+                n_s = len(s)
+                while idx < n_s:
+                    c = s[idx]
+                    if quote is not None:
+                        if c == "\\" and idx + 1 < n_s:
+                            idx += 2
+                            continue
+                        if c == quote:
+                            quote = None
+                        idx += 1
+                        continue
+                    if c in {"'", '"'}:
+                        quote = c
+                    elif c == "(":
                         d += 1
                     elif c == ")":
                         d -= 1
-                        if d == 0 and idx < len(s) - 1:
+                        if d == 0 and idx < n_s - 1:
                             balanced = False
                             break
+                    idx += 1
                 if not balanced or d != 0:
                     break
                 s = s[1:-1].strip()
@@ -312,14 +400,24 @@ def _plan_matches_case(
                 out.append(tail)
             return out
 
+        _SIMPLE_FACTOR_RE = re.compile(
+            r"^(?:[+-]?\d+(?:\.\d+)?|[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?)$",
+            re.I,
+        )
+
         def _norm_cmp_side(side: str) -> str:
             s = _unwrap_parens(side)
-            if re.fullmatch(
-                r"(?:[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?\s*\*\s*0|0\s*\*\s*[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?)",
-                s,
-                re.I,
-            ):
-                return "0"
+            factors = _split_top_level(s, r"\*")
+            if len(factors) > 1:
+                norm_f = [_norm_cmp_side(f) for f in factors]
+                if all(_SIMPLE_FACTOR_RE.fullmatch(f) for f in norm_f):
+                    if any(re.fullmatch(r"[+-]?0+(?:\.0+)?", f) for f in norm_f):
+                        return "0"
+                    if all(re.fullmatch(r"[+-]?\d+", f) for f in norm_f):
+                        prod = 1
+                        for f in norm_f:
+                            prod *= int(f)
+                        return str(prod)
             return s
 
         def _const_bool_value(expr: str) -> bool | None:
@@ -335,6 +433,26 @@ def _plan_matches_case(
                     return True
                 if all(v is False for v in vals):
                     return False
+                return None
+            xor_parts = _split_top_level(e, r"\bxor\b")
+            if len(xor_parts) > 1:
+                known_parity = False
+                unknown_counts: dict[str, int] = {}
+                had_unknown = False
+                for p in xor_parts:
+                    v = _const_bool_value(p)
+                    if v is None:
+                        had_unknown = True
+                        key = re.sub(r"\s+", " ", _unwrap_parens(p).lower())
+                        unknown_counts[key] = unknown_counts.get(key, 0) + 1
+                    elif v is True:
+                        known_parity = not known_parity
+                rem_unknown = [k for k, c in unknown_counts.items() if c % 2 == 1]
+                if not rem_unknown:
+                    if not had_unknown:
+                        return known_parity
+                    if not known_parity:
+                        return False
                 return None
             and_parts = _split_top_level(e, r"\band\b")
             if len(and_parts) > 1:
@@ -424,9 +542,9 @@ def _plan_matches_case(
         if re.search(r"\bcase\b", cypher_nostr, re.I):
             return False, "degenerate_cypher_where_false"
 
-        # 1. Reject WHERE clauses with any top-level constant-false conjunct (quote- and whitespace-aware span extraction)
+        # 1. Reject WHERE clauses with any top-level constant-false conjunct (comment-, quote-, and boundary-aware)
         where_bodies_raw = _extract_clause_bodies(
-            cypher_text, r"where", r"with|return|order\s+by|skip|limit|optional\s+match|match"
+            cypher_code, r"where", r"with|return|order\s+by|skip|limit|optional\s+match|match"
         )
         where_join_pairs: list[tuple[str, str]] = []
         for wb in where_bodies_raw:
@@ -470,14 +588,9 @@ def _plan_matches_case(
                     return False, "degenerate_cypher_literal_return"
 
         # 3. Require every comma-separated MATCH pattern component to be connected via shared vars or top-level WHERE joins
-        match_bodies = [
-            m.group(1)
-            for m in re.finditer(
-                r"\b(?:optional\s+)?match\b(.*?)(?=\b(?:where|with|return|order\s+by|skip|limit|optional\s+match|match)\b|$)",
-                cypher_nostr,
-                re.I | re.S,
-            )
-        ]
+        match_bodies = _extract_clause_bodies(
+            cypher_nostr, r"(?:optional\s+)?match", r"where|with|return|order\s+by|skip|limit|optional\s+match|match"
+        )
         pat_var_sets: list[set[str]] = []
         for mb in match_bodies:
             for comp in _split_top_level(mb, r","):
@@ -511,16 +624,25 @@ def _plan_matches_case(
             if len({_find(i) for i in range(len(pat_var_sets))}) > 1:
                 return False, "degenerate_cypher_unjoined"
         if case.get("expected_where_must_include"):
-            cypher_low = cypher_text.lower()
+            cypher_low = cypher_code.lower()
             if isinstance(plan_meta.get("params"), dict):
+                param_lits: dict[str, str] = {}
                 for pk, pv in plan_meta["params"].items():
                     if isinstance(pv, str):
-                        cypher_low = re.sub(rf"\${re.escape(pk.lower())}\b", repr(pv.lower()), cypher_low)
+                        param_lits[pk.lower()] = repr(pv.lower())
                     elif isinstance(pv, (int, float)):
-                        cypher_low = re.sub(rf"\${re.escape(pk.lower())}\b", str(pv), cypher_low)
+                        param_lits[pk.lower()] = str(pv)
                     elif isinstance(pv, list):
-                        lit = "[" + ", ".join(repr(str(x).lower()) for x in pv) + "]"
-                        cypher_low = re.sub(rf"\${re.escape(pk.lower())}\b", lit, cypher_low)
+                        param_lits[pk.lower()] = "[" + ", ".join(repr(str(x).lower()) for x in pv) + "]"
+                if param_lits:
+                    _, _pre_in_str = _mask_cypher_strings(cypher_low)
+                    cypher_low = re.sub(
+                        r"\$([a-z_][a-z0-9_]*)\b",
+                        lambda m: m.group(0) if _pre_in_str[m.start()] else param_lits.get(m.group(1), m.group(0)),
+                        cypher_low,
+                    )
+            cypher_masked, in_str = _mask_cypher_strings(cypher_low)
+
             def _preceding_not_count(text: str, pos: int) -> int:
                 """Count NOT operators negating the predicate at `pos` (across parens and map literals)."""
                 prefix = text[:pos]
@@ -549,11 +671,15 @@ def _plan_matches_case(
                 fld_pat: str, rest_pat: str, *, want_odd: bool, map_pat: str | None = None
             ) -> bool:
                 if map_pat:
-                    for mm in re.finditer(rf"\{{[^}}]*\b{fld_pat}\s*:\s*{map_pat}", cypher_low):
-                        if (_preceding_not_count(cypher_low, mm.start()) % 2 == 1) == want_odd:
+                    for mm in re.finditer(rf"\{{[^}}]*\b(?P<fld>{fld_pat})\s*:\s*{map_pat}", cypher_low):
+                        if in_str[mm.start()] or in_str[mm.start("fld")]:
+                            continue
+                        if (_preceding_not_count(cypher_masked, mm.start()) % 2 == 1) == want_odd:
                             return True
                 for pm in re.finditer(rf"\b[a-z_][a-z0-9_]*\.{fld_pat}\b\s*{rest_pat}", cypher_low):
-                    if (_preceding_not_count(cypher_low, pm.start()) % 2 == 1) == want_odd:
+                    if in_str[pm.start()]:
+                        continue
+                    if (_preceding_not_count(cypher_masked, pm.start()) % 2 == 1) == want_odd:
                         return True
                 return False
 
@@ -566,7 +692,7 @@ def _plan_matches_case(
                     has_open_rep = (
                         _has_pred_with_parity("open_repair", r"=\s*(?:true|'yes')\b", want_odd=False, map_pat=r"(?:true|'yes')\b")
                         or (
-                            bool(re.search(r":repair\b", cypher_low))
+                            bool(re.search(r":repair\b", cypher_nostr.lower()))
                             and (
                                 _has_pred_with_parity("closed", r"=\s*false\b", want_odd=False, map_pat=r"false\b")
                                 or _has_pred_with_parity("closed", r"(?!\s*(?:=|!=|<>|<|>|\bin\b))", want_odd=True)
@@ -595,7 +721,9 @@ def _plan_matches_case(
                                 map_pat=rf"'{rhs_esc}'(?![a-z0-9_.-])",
                             )
                             or any(
-                                _preceding_not_count(cypher_low, pm.start()) % 2 == 0
+                                not in_str[pm.start()]
+                                and not in_str[pm.end() - 1]
+                                and _preceding_not_count(cypher_masked, pm.start()) % 2 == 0
                                 for pm in re.finditer(
                                     rf"'{rhs_esc}'\s+in\s+[a-z_][a-z0-9_]*\.{fld_esc}\b",
                                     cypher_low,
@@ -619,21 +747,22 @@ def _plan_matches_case(
                         rf"\b[a-z_][a-z0-9_]*\.{fld_esc}\b\s*in\s*\[(?P<items>[^\]]*)\]",
                         cypher_low,
                     ):
-                        if _preceding_not_count(cypher_low, pm.start()) % 2 == 0:
+                        if not in_str[pm.start()] and _preceding_not_count(cypher_masked, pm.start()) % 2 == 0:
                             items_str = pm.group("items")
                             if all(re.search(rf"'{re.escape(p)}'|\b{re.escape(p)}\b", items_str) for p in parts):
                                 ok_c = True
                                 break
                 if not ok_c:
                     return False, f"missing_cypher_where_{clause}"
+        cypher_nostr_low = cypher_nostr.lower()
         exp_op = case.get("expected_op")
-        if exp_op in {"count", "sum", "avg", "min", "max"} and f"{exp_op}(" not in cypher_text.lower():
+        if exp_op in {"count", "sum", "avg", "min", "max"} and f"{exp_op}(" not in cypher_nostr_low:
             return False, f"missing_cypher_op_{exp_op}"
         exp_meas = case.get("expected_measure")
-        if exp_meas and not re.search(rf"\b{re.escape(exp_meas.lower())}\b", cypher_text.lower()):
+        if exp_meas and not re.search(rf"\b{re.escape(exp_meas.lower())}\b", cypher_nostr_low):
             return False, f"missing_cypher_measure_{exp_meas}"
         exp_by = case.get("expected_by")
-        if exp_by and not re.search(rf"\b{re.escape(exp_by.lower())}\b", cypher_text.lower()):
+        if exp_by and not re.search(rf"\b{re.escape(exp_by.lower())}\b", cypher_nostr_low):
             return False, f"missing_cypher_by_{exp_by}"
         req_labels = list(case.get("expected_cypher_labels") or [])
         if not req_labels and (exp_src := case.get("expected_source")) in _TABLE_TO_LABEL:
@@ -642,13 +771,13 @@ def _plan_matches_case(
             "Connection": r":CONNECTED_TO\b",
             "Relief": r":PROTECTS\b",
         }
-        uses_prior_param = bool(plan_meta.get("params")) and bool(re.search(r"\$prior_[a-z_]+\b", cypher_text))
+        uses_prior_param = bool(plan_meta.get("params")) and bool(re.search(r"\$prior_[a-z_]+\b", cypher_nostr))
         inherited_labels = prior_labels if (uses_prior_param and prior_labels) else set()
         for lbl in req_labels:
-            if re.search(rf":{re.escape(lbl)}\b", cypher_text) or lbl in inherited_labels:
+            if re.search(rf":{re.escape(lbl)}\b", cypher_nostr) or lbl in inherited_labels:
                 continue
             alt_pat = _label_edge_equivalents.get(lbl)
-            if alt_pat and re.search(alt_pat, cypher_text):
+            if alt_pat and re.search(alt_pat, cypher_nostr):
                 continue
             return False, f"missing_cypher_label_{lbl}"
         return True, "ok"
@@ -976,8 +1105,9 @@ def grade_case_outcome(
                     if isinstance(r, dict) and (lbl := _TABLE_TO_LABEL.get(str(r.get("source") or ""))):
                         prior_lbls.add(lbl)
                 if vp.get("route") == "cypher" and vp.get("cypher"):
+                    prior_cypher_clean = _strip_cypher_comments(str(vp["cypher"]), strip_strings=True)
                     for lbl in _TABLE_TO_LABEL.values():
-                        if re.search(rf":{re.escape(lbl)}\b", str(vp["cypher"])):
+                        if re.search(rf":{re.escape(lbl)}\b", prior_cypher_clean):
                             prior_lbls.add(lbl)
         ok, detail = _plan_matches_case(final.get("validated_plan"), case, prior_labels=prior_lbls or None)
         if not ok:

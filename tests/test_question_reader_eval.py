@@ -766,6 +766,12 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours * 0 = 1 RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE (a.hours * 0) = 1 RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 1 = a.hours * 0 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.area = '510-A' AND 1 * 0 = 1 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE (a.hours) * 0 = 1 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours * (0) = 1 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 1 = 0 * (a.hours) RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE false XOR false RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.area = '510-A' XOR a.area = '510-A' RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WITH a.hours AS hours WHERE NOT hours <= hours RETURN hours LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE CASE WHEN true THEN false ELSE true END RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.id = null RETURN a.id LIMIT 10",
@@ -776,6 +782,72 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
             {"expected_route": "cypher", "expected_cypher_labels": ["Activity", "Repair"]},
         )
         assert not ok_false and r_false == "degenerate_cypher_where_false", bad_false
+
+    # Pins and labels hidden inside comments or quoted strings (including prior turns) must NEVER pass
+    for spoof_q, spoof_case, expected_prefix in (
+        (
+            "MATCH (w:Work) WHERE true RETURN count(w) LIMIT 10 // w.mandatory = true",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["mandatory=yes"]},
+            "missing_cypher_where_",
+        ),
+        (
+            "MATCH (w:Work) WHERE true /* w.mandatory = true */ RETURN count(w) LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["mandatory=yes"]},
+            "missing_cypher_where_",
+        ),
+        (
+            "MATCH (w:Work) WHERE w.note = 'w.mandatory = true' RETURN count(w) LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["mandatory=yes"]},
+            "missing_cypher_where_",
+        ),
+        (
+            "MATCH (w:Work {note: 'mandatory: true'}) RETURN count(w) LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["mandatory=yes"]},
+            "missing_cypher_where_",
+        ),
+        (
+            "MATCH (w:Work) RETURN count(w) LIMIT 10 // :Equipment",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work", "Equipment"]},
+            "missing_cypher_label_Equipment",
+        ),
+        (
+            "MATCH (w:Work) WHERE w.note = ':Equipment' RETURN count(w) LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work", "Equipment"]},
+            "missing_cypher_label_Equipment",
+        ),
+    ):
+        ok_spoof, r_spoof = ev._plan_matches_case({"route": "cypher", "cypher": spoof_q}, spoof_case)
+        assert not ok_spoof and r_spoof.startswith(expected_prefix), (spoof_q, r_spoof)
+
+    # Prior turn planting :Equipment only in a comment or string must not donate Equipment to turn 2
+    for prior_spoof in (
+        "MATCH (w:Work) RETURN w.id LIMIT 10 // :Equipment",
+        "MATCH (w:Work) WHERE w.note = ':Equipment' RETURN w.id LIMIT 10",
+    ):
+        g_sp, d_sp = ev.grade_case_outcome(
+            {
+                "id": "T-PRIOR-SPOOF",
+                "expected_outcome": "answer",
+                "expected_value": "ok",
+                "expected_route": "cypher",
+                "expected_cypher_labels": ["Equipment", "Permit"],
+            },
+            [
+                {"facts": [{"text": "ok"}], "tables": [], "limit": "", "validated_plan": {"route": "cypher", "cypher": prior_spoof}},
+                {
+                    "facts": [{"text": "ok"}],
+                    "tables": [],
+                    "limit": "",
+                    "validated_plan": {
+                        "route": "cypher",
+                        "cypher": "MATCH (p:Permit) WHERE p.tag IN $prior_tags RETURN p.id LIMIT 10",
+                        "params": {"prior_tags": ["E-5101A"]},
+                    },
+                },
+            ],
+            require_plan=True,
+        )
+        assert g_sp == "wrong" and d_sp == "missing_cypher_label_Equipment", (prior_spoof, g_sp, d_sp)
 
     # Unjoined Cartesian product fails even with WHERE true, OR true, NOT =, arithmetic =, <>, RETURN =, or partial edge
     for bad_cart in (
