@@ -2142,7 +2142,7 @@ _TABLE_SOURCE_CUES: dict[str, str] = {
     "history": r"\b(?:2025|histor(?:y|ical)|last\s+(?:turnaround|outage|event)|prior\s+(?:turnaround|outage|event)|previous\s+(?:turnaround|outage|event)|actuals?|act-2025-\d+|lessons?|variance\w*|overrun\w*|underrun\w*|above\s+the\s+estimate)\b",
     "signals": r"\b(?:signals?|iow|excursions?|exceed\w*|monitoring|alarms?|alerts?|sensors?|instruments?|operating\s+limits?|limits?|windows?|tiers?|temperatures?|pressures?|readings?)\b",
     "risk": r"\b(?:risk\w*|discovery|likelihood|probability|failure\w*|extra\s+work|additional\s+work|excursions?|hazards?|openings?)\b",
-    "activities": r"\b(?:activit(?:y|ies)|tasks?|schedule\w*|critical|float|slip\w*|act-5a|duration|milestones?|shifts?|days?|nights?|rotations?|hours?|people|crew\w*|start\w*|finish\w*)\b",
+    "activities": r"\b(?:activit(?:y|ies)|tasks?|schedule\w*|critical|float|slip\w*|act-5a|duration|milestones?|shifts?|days?|nights?|rotations?|hours?|people|crew\w*)\b",
     "permits": r"\b(?:permits?|ptw|loto|isolation|envelopes?|hot[- ]?work|confined[- ]?space|heavy[- ]?lift|radiography)\b",
     "logistics": r"\b(?:logistics?|cranes?|lifts?|staging|laydown|deliver\w*|hazards?|radiography|scaffold\w*|congestion|height|shifts?)\b",
     "conflicts": r"\b(?:conflicts?|simops|clashes?|blockers?|blocking|shifts?|severity)\b",
@@ -2318,6 +2318,16 @@ def _validate_read_semantics(
             if not has_pf:
                 raise InvalidRead("Named positive-float filter was dropped from activities plan")
 
+    if re.search(r"\b(?:due|promised)\s+(?:after|past)\s+(?:the\s+)?(?:outage|tar|turnaround)\s+start\b", q_low):
+        if tr.source != "orders":
+            raise InvalidRead("Promise-after-start order question must read the orders table")
+        if not any(
+            (f.field == "late" and str(f.value).strip().lower() in {"yes", "true", "1"})
+            or (f.field == "slack_days" and f.op == "<" and str(f.value).strip() in {"0", "0.0"})
+            for f in tr.where
+        ):
+            raise InvalidRead("Promise-after-start order question requires late=yes or slack_days<0 filter")
+
     if tr.source == "orders" and not has_disjunction:
         for pat, fld, want in (
             (r"\bback[- ]?ordered\b", "kitting", "backordered"),
@@ -2339,13 +2349,6 @@ def _validate_read_semantics(
                     for f in tr.where
                 ):
                     raise InvalidRead(f"Named order filter {fld}={want!r} was dropped from orders plan")
-        if re.search(r"\b(?:due|promised)\s+(?:after|past)\s+(?:the\s+)?(?:outage|tar|turnaround)\s+start\b", q_low):
-            if not any(
-                (f.field == "late" and str(f.value).strip().lower() in {"yes", "true", "1"})
-                or (f.field == "slack_days" and f.op == "<" and str(f.value).strip() in {"0", "0.0"})
-                for f in tr.where
-            ):
-                raise InvalidRead("Promise-after-start order question requires late=yes or slack_days<0 filter")
         if re.search(r"\b(?:longest\s+lead\s+time|by\s+lead\s+time)\b", q_low) and tr.measure != "weeks":
             raise InvalidRead("Lead-time ranking requires measure='weeks'")
 

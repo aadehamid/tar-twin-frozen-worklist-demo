@@ -1736,13 +1736,14 @@ def test_measure_unit_strip_preserves_asked_unit_and_in_disjunction_coverage(evi
             tag=None,
         )
 
-    # "Which POs are promised past the TAR start?" MUST reject history table reads (list and count).
-    for op_h in ("list", "count"):
-        with pytest.raises(InvalidRead, match="not grounded"):
-            validate_typed_plan(
-                TypedTablePlan(reads=[TypedRead(source="history", op=op_h)]),
-                "Which POs are promised past the TAR start?",
-                evidence=evidence,
-                last=Context(),
-                tag=None,
-            )
+    # "Which POs are promised past the TAR start?" MUST reject non-orders table reads (history and activities, list and count).
+    for bad_src in ("history", "activities"):
+        for op_h in ("list", "count"):
+            with pytest.raises(InvalidRead):
+                validate_typed_plan(
+                    TypedTablePlan(reads=[TypedRead(source=bad_src, op=op_h)]),
+                    "Which POs are promised past the TAR start?",
+                    evidence=evidence,
+                    last=Context(),
+                    tag=None,
+                )
