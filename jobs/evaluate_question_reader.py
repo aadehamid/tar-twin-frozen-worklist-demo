@@ -346,8 +346,15 @@ def _plan_matches_case(
                     "<=": ls <= rs,
                     ">=": ls >= rs,
                 }[op_c]
-            if m_self := re.fullmatch(r"([a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*)\s*(=|<>|!=|<|>)\s*\1", e, re.I):
-                return m_self.group(2) == "="
+            if m_self := re.fullmatch(r"([a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*)\s*(=|<>|!=|<=|>=|<|>)\s*\1", e, re.I):
+                return m_self.group(2) in {"=", "<=", ">="}
+            if m_zero := re.fullmatch(
+                r"(?:[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?\s*\*\s*0|0\s*\*\s*[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?)\s*(=|<>|!=|<=|>=|<|>)\s*([+-]?\d+)",
+                e,
+                re.I,
+            ):
+                op_c, rhs = m_zero.group(1), int(m_zero.group(2))
+                return {"=": 0 == rhs, "<>": 0 != rhs, "!=": 0 != rhs, "<": 0 < rhs, ">": 0 > rhs, "<=": 0 <= rhs, ">=": 0 >= rhs}[op_c]
             if re.fullmatch(r".+\s*(?:=|<>|!=|<=|>=|<|>)\s*null", e, re.I) or re.fullmatch(
                 r"null\s*(?:=|<>|!=|<=|>=|<|>)\s*.+", e, re.I
             ):
@@ -370,16 +377,16 @@ def _plan_matches_case(
                 return None
             return None
 
-        def _extract_where_bodies(raw_q: str) -> list[str]:
-            """Extract raw WHERE clause bodies using quote- and bracket-aware scanning."""
+        def _extract_clause_bodies(raw_q: str, start_kw: str, end_kws: str) -> list[str]:
+            """Extract raw clause bodies using quote-, bracket-, and whitespace-boundary-aware scanning."""
             bodies: list[str] = []
             depth = 0
             quote: str | None = None
-            where_start: int | None = None
+            body_start: int | None = None
             i = 0
             n = len(raw_q)
-            start_re = re.compile(r"\bwhere\b", re.I)
-            end_re = re.compile(r"\b(?:with|return|order\s+by|skip|limit|optional\s+match|match)\b", re.I)
+            start_re = re.compile(rf"{start_kw}\b", re.I)
+            end_re = re.compile(rf"(?:{end_kws})\b", re.I)
             while i < n:
                 ch = raw_q[i]
                 if quote is not None:
@@ -400,25 +407,32 @@ def _plan_matches_case(
                     depth -= 1
                     i += 1
                 elif depth == 0:
-                    prev_ok = i == 0 or not (raw_q[i - 1].isalnum() or raw_q[i - 1] == "_")
-                    if where_start is None and prev_ok and (ms := start_re.match(raw_q, i)):
-                        where_start = ms.end()
+                    prev_ok = i == 0 or raw_q[i - 1].isspace()
+                    if body_start is None and prev_ok and (ms := start_re.match(raw_q, i)):
+                        body_start = ms.end()
                         i = ms.end()
                         continue
-                    if where_start is not None and prev_ok and (me := end_re.match(raw_q, i)):
-                        bodies.append(raw_q[where_start:i].strip())
-                        where_start = None
+                    if body_start is not None and prev_ok and (me := end_re.match(raw_q, i)):
+                        bodies.append(raw_q[body_start:i].strip())
+                        body_start = None
+                        if start_re.match(raw_q, i):
+                            body_start = me.end()
                         i = me.end()
                         continue
                     i += 1
                 else:
                     i += 1
-            if where_start is not None:
-                bodies.append(raw_q[where_start:].strip())
+            if body_start is not None:
+                bodies.append(raw_q[body_start:].strip())
             return bodies
 
-        # 1. Reject WHERE clauses with any top-level constant-false conjunct (quote-aware span extraction)
-        where_bodies_raw = _extract_where_bodies(cypher_text)
+        if re.search(r"\bcase\b", cypher_nostr, re.I):
+            return False, "degenerate_cypher_where_false"
+
+        # 1. Reject WHERE clauses with any top-level constant-false conjunct (quote- and whitespace-aware span extraction)
+        where_bodies_raw = _extract_clause_bodies(
+            cypher_text, r"where", r"with|return|order\s+by|skip|limit|optional\s+match|match"
+        )
         where_join_pairs: list[tuple[str, str]] = []
         for wb in where_bodies_raw:
             for conj in _split_top_level(wb, r"\band\b"):
@@ -433,27 +447,32 @@ def _plan_matches_case(
                 ):
                     where_join_pairs.append((jm.group(1).lower(), jm.group(2).lower()))
 
-        # 2. Strict allowlist on RETURN items: ONLY bare identifier, bare property, or bare aggregate
-        ret_parts = re.split(r"\breturn\b", cypher_nostr, flags=re.I)
-        ret_body = re.split(r"\b(?:order\s+by|skip|limit)\b", ret_parts[-1], flags=re.I)[0] if len(ret_parts) > 1 else ""
-        ret_items = _split_top_level(ret_body, r",")
-        if not ret_items:
-            return False, "degenerate_cypher_literal_return"
+        # 2. Strict allowlist on EVERY WITH and RETURN projection item: ONLY bare identifier, bare property, or bare aggregate
         _ALLOWED_RET_RE = re.compile(
             r"^(?:[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?|"
             r"(?:count|sum|avg|min|max|collect)\s*\(\s*(?:distinct\s+)?(?:[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?|\*)\s*\))$",
             re.I,
         )
-        for item in ret_items:
-            expr = re.sub(r"^distinct\s+", "", item, flags=re.I).strip()
-            expr = re.sub(r"\s+as\s+[a-z_][a-z0-9_]*$", "", expr, flags=re.I).strip()
-            expr = _unwrap_parens(expr)
-            if (
-                not expr
-                or expr.lower() in {"true", "false", "null"}
-                or not _ALLOWED_RET_RE.fullmatch(expr)
-            ):
+        with_bodies = _extract_clause_bodies(
+            cypher_nostr, r"with", r"where|with|return|order\s+by|skip|limit|optional\s+match|match"
+        )
+        ret_bodies = _extract_clause_bodies(cypher_nostr, r"return", r"order\s+by|skip|limit")
+        if not ret_bodies:
+            return False, "degenerate_cypher_literal_return"
+        for proj_body in (*with_bodies, ret_bodies[-1]):
+            proj_items = _split_top_level(proj_body, r",")
+            if not proj_items:
                 return False, "degenerate_cypher_literal_return"
+            for item in proj_items:
+                expr = re.sub(r"^distinct\s+", "", item, flags=re.I).strip()
+                expr = re.sub(r"\s+as\s+[a-z_][a-z0-9_]*$", "", expr, flags=re.I).strip()
+                expr = _unwrap_parens(expr)
+                if (
+                    not expr
+                    or expr.lower() in {"true", "false", "null"}
+                    or not _ALLOWED_RET_RE.fullmatch(expr)
+                ):
+                    return False, "degenerate_cypher_literal_return"
 
         # 3. Require every comma-separated MATCH pattern component to be connected via shared vars or top-level WHERE joins
         match_bodies = [

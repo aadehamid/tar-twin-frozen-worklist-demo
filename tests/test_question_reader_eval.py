@@ -724,12 +724,12 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         "MATCH (w:Work) RETURN count(w)*0+12 LIMIT 10",
         "MATCH (w:Work) RETURN count(w)-count(w) LIMIT 10",
         "MATCH (w:Work) RETURN count(w)%1 LIMIT 10",
-        "MATCH (w:Work) RETURN CASE WHEN true THEN 12 ELSE count(w) END LIMIT 10",
         "MATCH (w:Work) RETURN w.hours*0+12 LIMIT 10",
         "MATCH (w:Work) RETURN w.hours-w.hours LIMIT 10",
         "MATCH (w:Work) RETURN toInteger(12) LIMIT 10",
         "MATCH (w:Work) RETURN head([12]) LIMIT 10",
         "MATCH (r:Repair), (o:Order) RETURN r.id = o.id LIMIT 10",
+        "MATCH (w:Work) WHERE w.area = '510-A' WITH 'C-5101' AS id LIMIT 1 RETURN id LIMIT 10",
     ):
         ok_mixed_lit, r_mixed_lit = ev._plan_matches_case(
             {"route": "cypher", "cypher": bad_ret},
@@ -737,7 +737,7 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         )
         assert not ok_mixed_lit and r_mixed_lit == "degenerate_cypher_literal_return", bad_ret
 
-    # WHERE false and equivalent constant-false filters (including keyword strings, bool/null/reflexive compares) must fail
+    # WHERE false and equivalent constant-false filters (including .match field, <= under NOT, CASE, *0, keyword strings) must fail
     for bad_false in (
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE false RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE NOT true RETURN a.id LIMIT 10",
@@ -752,13 +752,18 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 'a' = 'b' RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 'return' <> 'return' RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.note = 'limit' AND 0 = 1 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.match = 'yes' AND false RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE true = false RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE NOT (true = true) RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE false <> false RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 'b' < 'a' RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.id <> a.id RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE NOT a.id = a.id RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE NOT a.hours <= a.hours RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours * 0 = 1 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE CASE WHEN true THEN false ELSE true END RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.id = null RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) RETURN CASE WHEN true THEN 12 ELSE count(a) END LIMIT 10",
     ):
         ok_false, r_false = ev._plan_matches_case(
             {"route": "cypher", "cypher": bad_false},
