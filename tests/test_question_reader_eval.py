@@ -715,13 +715,14 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
     )
     assert not ok_lit and r_lit == "degenerate_cypher_literal_return"
 
-    # Mixed property + constant literal, parenthesized literals, and constant arithmetic on aggregates must all fail
+    # Mixed property + constant literal, parenthesized literals, and arithmetic on aggregates must all fail
     for bad_ret in (
         "MATCH (r:Repair)-[:ON_EQUIPMENT]-(e:Equipment) RETURN r.id, 'C-5101' LIMIT 10",
         "MATCH (w:Work) RETURN (1) LIMIT 10",
         "MATCH (w:Work) RETURN (true) LIMIT 10",
         "MATCH (w:Work) RETURN (null) LIMIT 10",
         "MATCH (w:Work) RETURN count(w)*0+12 LIMIT 10",
+        "MATCH (w:Work) RETURN count(w)-count(w) LIMIT 10",
     ):
         ok_mixed_lit, r_mixed_lit = ev._plan_matches_case(
             {"route": "cypher", "cypher": bad_ret},
@@ -734,6 +735,11 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE false RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE NOT true RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE true AND false RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 0 = 1 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.area = '510-B' AND 2 = 3 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 1 <> 1 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE false OR false RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE NOT (1 = 1) RETURN a.id LIMIT 10",
     ):
         ok_false, r_false = ev._plan_matches_case(
             {"route": "cypher", "cypher": bad_false},
@@ -741,12 +747,13 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         )
         assert not ok_false and r_false == "degenerate_cypher_where_false", bad_false
 
-    # Unjoined Cartesian product fails even with WHERE true, OR true, comparison in RETURN, or partial edge on one side
+    # Unjoined Cartesian product fails even with WHERE true, OR true, non-equijoin <>, comparison in RETURN, or partial edge
     for bad_cart in (
         "MATCH (r:Repair), (o:Order) RETURN r.id, o.id LIMIT 10",
         "MATCH (r:Repair), (o:Order) WHERE true RETURN r.id, o.id LIMIT 10",
         "MATCH (r:Repair), (o:Order) WHERE r.closed = false RETURN r.id, o.id LIMIT 10",
         "MATCH (r:Repair), (o:Order) WHERE true OR r.id = o.id RETURN r.id LIMIT 10",
+        "MATCH (r:Repair), (o:Order) WHERE r.id <> o.id RETURN r.id LIMIT 10",
         "MATCH (r:Repair), (o:Order) RETURN r.id = o.id LIMIT 10",
         "MATCH (r:Repair)-[:ON_EQUIPMENT]->(e:Equipment), (o:Order) RETURN r.id LIMIT 10",
     ):
@@ -756,16 +763,17 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         )
         assert not ok_cart and r_cart == "degenerate_cypher_unjoined", bad_cart
 
-    # Valid joined WHERE without edge (e.g. Overload + Coverage by day) and plain --> edge both pass
-    for good_join in (
-        "MATCH (o:Overload), (c:Coverage) WHERE o.day = c.day RETURN o.day, c.crew LIMIT 10",
-        "MATCH (o:Overload)-->(c:Coverage) RETURN o.day, c.crew LIMIT 10",
+    # Valid joined WHERE without edge, plain --> edge, and multi-key map literal inside a single pattern all pass
+    for good_join, req_lbls in (
+        ("MATCH (o:Overload), (c:Coverage) WHERE o.day = c.day RETURN o.day, c.crew LIMIT 10", ["Overload", "Coverage"]),
+        ("MATCH (o:Overload)-->(c:Coverage) RETURN o.day, c.crew LIMIT 10", ["Overload", "Coverage"]),
+        ("MATCH (o:Overload {day: 1, crew: 2}) RETURN o.day LIMIT 10", ["Overload"]),
     ):
         ok_where_join, _ = ev._plan_matches_case(
             {"route": "cypher", "cypher": good_join},
-            {"expected_route": "cypher", "expected_cypher_labels": ["Overload", "Coverage"]},
+            {"expected_route": "cypher", "expected_cypher_labels": req_lbls},
         )
-        assert ok_where_join
+        assert ok_where_join, good_join
 
     # Tool arg pins reject wrong activity/amount/trade, non-integer amounts, extra remove_ids, and mismatched args alongside reads
     ok_bad_delay, _ = ev._plan_matches_case(

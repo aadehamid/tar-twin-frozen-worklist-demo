@@ -283,10 +283,10 @@ def _plan_matches_case(
             pat = re.compile(sep_re, re.I)
             while i < n:
                 ch = s[i]
-                if ch in "([":
+                if ch in "([{":
                     depth += 1
                     i += 1
-                elif ch in ")]" and depth > 0:
+                elif ch in ")]}" and depth > 0:
                     depth -= 1
                     i += 1
                 elif depth == 0 and (m := pat.match(s, i)):
@@ -300,7 +300,45 @@ def _plan_matches_case(
                 out.append(tail)
             return out
 
-        # 1. Reject WHERE clauses with any top-level false conjunct (WHERE false, NOT true, true AND false)
+        def _const_bool_value(expr: str) -> bool | None:
+            e = _unwrap_parens(expr)
+            if re.fullmatch(r"true", e, re.I):
+                return True
+            if re.fullmatch(r"false", e, re.I):
+                return False
+            if m_not := re.fullmatch(r"not\s+(.*)", e, re.I | re.S):
+                inner = _const_bool_value(m_not.group(1))
+                return None if inner is None else (not inner)
+            if m_cmp := re.fullmatch(r"([+-]?\d+)\s*(=|<>|!=|<=|>=|<|>)\s*([+-]?\d+)", e):
+                lhs, op_c, rhs = int(m_cmp.group(1)), m_cmp.group(2), int(m_cmp.group(3))
+                return {
+                    "=": lhs == rhs,
+                    "<>": lhs != rhs,
+                    "!=": lhs != rhs,
+                    "<": lhs < rhs,
+                    ">": lhs > rhs,
+                    "<=": lhs <= rhs,
+                    ">=": lhs >= rhs,
+                }[op_c]
+            or_parts = _split_top_level(e, r"\bor\b")
+            if len(or_parts) > 1:
+                vals = [_const_bool_value(p) for p in or_parts]
+                if any(v is True for v in vals):
+                    return True
+                if all(v is False for v in vals):
+                    return False
+                return None
+            and_parts = _split_top_level(e, r"\band\b")
+            if len(and_parts) > 1:
+                vals = [_const_bool_value(p) for p in and_parts]
+                if any(v is False for v in vals):
+                    return False
+                if all(v is True for v in vals):
+                    return True
+                return None
+            return None
+
+        # 1. Reject WHERE clauses with any top-level constant-false conjunct
         where_bodies = [
             m.group(1)
             for m in re.finditer(
@@ -313,23 +351,18 @@ def _plan_matches_case(
         for wb in where_bodies:
             for conj in _split_top_level(wb, r"\band\b"):
                 c_un = _unwrap_parens(conj)
-                if re.fullmatch(r"false", c_un, re.I):
+                if _const_bool_value(c_un) is False:
                     return False, "degenerate_cypher_where_false"
-                if m_not := re.fullmatch(r"not\s+(.*)", c_un, re.I | re.S):
-                    if re.fullmatch(r"true", _unwrap_parens(m_not.group(1)), re.I):
-                        return False, "degenerate_cypher_where_false"
-                if re.fullmatch(r"(?:0\s*=\s*1|1\s*=\s*0)", c_un):
-                    return False, "degenerate_cypher_where_false"
-                # Collect cross-alias join pairs ONLY from top-level WHERE conjuncts with no top-level OR
+                # Collect cross-alias equijoin pairs ONLY from top-level WHERE conjuncts with no top-level OR
                 if len(_split_top_level(c_un, r"\bor\b")) == 1:
                     for jm in re.finditer(
-                        r"\b([a-z_][a-z0-9_]*)\.[a-z_][a-z0-9_]*\s*(?:=|!=|<>|<=|>=|<|>|\bin\b)\s*(?!\1\b)([a-z_][a-z0-9_]*)\.[a-z_]",
+                        r"\b([a-z_][a-z0-9_]*)\.[a-z_][a-z0-9_]*\s*=\s*(?!\1\b)([a-z_][a-z0-9_]*)\.[a-z_]",
                         c_un,
                         re.I,
                     ):
                         where_join_pairs.append((jm.group(1).lower(), jm.group(2).lower()))
 
-        # 2. Reject RETURN items that are literals, constant expressions, or aggregates combined with constant arithmetic
+        # 2. Reject RETURN items that are literals, constant expressions, or arithmetic over aggregates
         ret_parts = re.split(r"\breturn\b", cypher_nostr, flags=re.I)
         ret_body = re.split(r"\b(?:order\s+by|skip|limit)\b", ret_parts[-1], flags=re.I)[0] if len(ret_parts) > 1 else ""
         ret_items = _split_top_level(ret_body, r",")
@@ -345,9 +378,7 @@ def _plan_matches_case(
             real_idents = [tok for tok in idents if tok not in {"true", "false", "null", "distinct", "and", "or", "not", "in", "is"}]
             if not real_idents:
                 return False, "degenerate_cypher_literal_return"
-            if re.search(r"\b(?:count|sum|avg|min|max)\s*\(", expr, re.I) and re.search(
-                r"(?:[+\-*/]\s*\d|\d\s*[+\-*/])", expr
-            ):
+            if re.search(r"\b(?:count|sum|avg|min|max)\s*\(", expr, re.I) and re.search(r"[+\-*/]", expr):
                 return False, "degenerate_cypher_literal_return"
 
         # 3. Require every comma-separated MATCH pattern component to be connected via shared vars or top-level WHERE joins
