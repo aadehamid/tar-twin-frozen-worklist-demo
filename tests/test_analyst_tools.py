@@ -722,6 +722,14 @@ def test_path_roster_timing_prior_binding_requires_explicit_prior_reference(app_
     assert local_dep_no_pred.assumptions.get("activity") == "ACT-5A-090"
     assert local_dep_no_pred.tables and local_dep_no_pred.tables[0]["rows"]
     assert all(row[1] != "ACT-5A-090" and row[0] == "ACT-5A-090" for row in local_dep_no_pred.tables[0]["rows"])
+    # Explicit exclusion overrides a positive direction cue too
+    local_dep_no_succ = Result()
+    _tool(_ev(app_bundle, "What depends on ACT-5A-090, not its successors."), local_dep_no_succ, "path", None, 25, prior_path_ctx)
+    assert all(row[0] != "ACT-5A-090" for t in local_dep_no_succ.tables for row in t["rows"])
+    local_both_no_pred = Result()
+    _tool(_ev(app_bundle, "Show predecessors and successors, not predecessors."), local_both_no_pred, "path", None, 25, prior_path_ctx)
+    assert local_both_no_pred.tables and local_both_no_pred.tables[0]["rows"]
+    assert all(row[1] != "ACT-5A-090" and row[0] == "ACT-5A-090" for row in local_both_no_pred.tables[0]["rows"])
     # Local follow-up naming both a positive dependency cue and the critical path keeps prior activity and returns links
     local_dep_after_path = Result()
     _tool(_ev(app_bundle, "Which tasks depend on it?"), local_dep_after_path, "path", None, 25, prior_path_ctx)

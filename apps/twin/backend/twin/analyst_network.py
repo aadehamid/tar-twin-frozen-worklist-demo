@@ -216,7 +216,10 @@ def path(e, out: Result, previous, tag):
         before = not after and bool(re.search(anchor, text[:relation.start()]))
         if not (before or after):
             raise EvidenceUnavailable("Name the activity that you want to trace.")
-    if re.fullmatch(r"(?:show |list )?(?:the )?(?:predecessors?|successors?|dependencies)[.!?]?", text):
+    if re.fullmatch(
+        rf"(?:show |list )?(?:the )?{_LINK_NOUN}(?:\s+and\s+(?:the\s+)?{_LINK_NOUN})*[.!?]?",
+        text,
+    ):
         key = previous.get("activity")
     dependency = re.search(r"\bdependenc(?:y|ies)\b", text) if has_positive_link_cue(text, _DEPENDENCY_WORDS) else None
     if (before or after or relation or dependency) and not key:
@@ -261,8 +264,8 @@ def path(e, out: Result, previous, tag):
         out.assumptions = {"activity": key}
         out.fact(f"{key} · {task['name']}. Shifts {_span(slot)}. Calculated float is {slot.float_shifts * step} h. "
                  f"The scheduler lists {task['total_float_hours']} h.", ref)
-        want_before = (before or not after) and (before or not exclude_before)
-        want_after = (after or not before) and (after or not exclude_after)
+        want_before = (before or not after) and not exclude_before
+        want_after = (after or not before) and not exclude_after
         links = [r for r in network["links"]
                  if (key == r["successor"] and want_before)
                  or (key == r["predecessor"] and want_after)]
