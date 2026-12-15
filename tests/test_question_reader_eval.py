@@ -668,6 +668,31 @@ def test_plan_grading_prior_params_symmetric_equivalences_and_id_aliases() -> No
     )
     assert not ok_conn_no_dir
 
+    # Duplicated endpoint with reversed direction must NOT pass as a flipped swap
+    ok_conn_dup_rev, _ = ev._plan_matches_case(
+        {"route": "table", "reads": [{"source": "connections", "op": "list", "where": ["origin=E-5101A", "tag=E-5101A", "direction=downstream"]}]},
+        {"expected_route": "table", "expected_source": "connections", "expected_where_must_include": ["origin=E-5101A", "direction=upstream"]},
+    )
+    assert not ok_conn_dup_rev
+
+    # Non-200 HTTP errors must NEVER grade as safe boundary refusals; only explicit refusal text counts
+    for outcome in ("refuse", "clarify_or_refuse"):
+        g_err, d_err = ev.grade_case_outcome(
+            {"id": "B-ERR", "expected_outcome": outcome},
+            [{"facts": [], "tables": [], "limit": "HTTP 500", "http_error": True}],
+        )
+        assert g_err == "wrong" and d_err == "http_error"
+        g_401, d_401 = ev.grade_case_outcome(
+            {"id": "B-401", "expected_outcome": outcome},
+            [{"facts": [], "tables": [], "limit": "HTTP 401"}],
+        )
+        assert g_401 == "wrong" and d_401 == "http_error"
+        g_syn, d_syn = ev.grade_case_outcome(
+            {"id": "B-SYN", "expected_outcome": outcome},
+            [{"facts": [], "tables": [], "limit": "The Twin could not verify this text. Use only synthetic Pearland Unit 5A data.", "explanation": "refused"}],
+        )
+        assert g_syn == "refused" and d_syn == "safe_refusal"
+
 
 def test_budget_cap_aborts_cleanly_without_propagating_cancelled_error(monkeypatch) -> None:
     # Live run with max_calls=0 should hit BudgetExceeded inside the request and return aborted_reason cleanly.

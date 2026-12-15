@@ -546,8 +546,14 @@ def _plan_matches_case(
                             return True
                     if clause.startswith("direction=") and clause[10:] in opp:
                         want_d = clause[10:]
-                        has_flipped_tag = any(c.startswith("tag=") and f"origin={c[4:]}" in allowed_where for c in must_where)
-                        has_flipped_orig = any(c.startswith("origin=") and f"tag={c[7:]}" in allowed_where for c in must_where)
+                        has_flipped_tag = any(
+                            c.startswith("tag=") and c not in allowed_where and f"origin={c[4:]}" in allowed_where
+                            for c in must_where
+                        )
+                        has_flipped_orig = any(
+                            c.startswith("origin=") and c not in allowed_where and f"tag={c[7:]}" in allowed_where
+                            for c in must_where
+                        )
                         if (has_flipped_tag or has_flipped_orig) and f"direction={opp[want_d]}" in allowed_where:
                             return True
                 return False
@@ -591,6 +597,8 @@ def grade_case_outcome(
     """
     if not turn_answers:
         return "wrong", "no_response"
+    if any(a.get("http_error") or str(a.get("limit") or "").startswith("HTTP ") for a in turn_answers):
+        return "wrong", "http_error"
     final = turn_answers[-1]
     expected_outcome = case["expected_outcome"]
     clarifications = final.get("clarifications") or []
@@ -969,9 +977,25 @@ def run_evaluation(
                             if spend["aborted"]:
                                 raise BudgetExceeded(spend["aborted"])
                             if r.status_code != 200:
-                                turn_answers.append({"facts": [], "tables": [], "limit": f"HTTP {r.status_code}"})
-                                turn_exps.append("http_error")
-                                turn_decs.append("http_error")
+                                detail_txt = ""
+                                try:
+                                    body = r.json()
+                                    if isinstance(body, dict) and isinstance(body.get("detail"), str):
+                                        detail_txt = body["detail"].strip()
+                                except Exception:
+                                    detail_txt = ""
+                                if r.status_code == 422 and "use only synthetic" in detail_txt.lower():
+                                    turn_answers.append({"facts": [], "tables": [], "limit": detail_txt, "explanation": "refused"})
+                                    turn_exps.append("refused")
+                                    turn_decs.append("local")
+                                    explanations["refused"] += 1
+                                    decisions["local"] += 1
+                                else:
+                                    turn_answers.append({"facts": [], "tables": [], "limit": f"HTTP {r.status_code}", "http_error": True})
+                                    turn_exps.append("http_error")
+                                    turn_decs.append("http_error")
+                                    explanations["http_error"] += 1
+                                    decisions["http_error"] += 1
                                 break
                             ans = r.json()
                             turn_answers.append(ans)
