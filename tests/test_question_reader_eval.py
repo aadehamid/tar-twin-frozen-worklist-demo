@@ -773,11 +773,19 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE false XOR false RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.area = '510-A' XOR a.area = '510-A' RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.area = '510-A' XOR a.area = \"510-A\" RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.area = '510\\'A' XOR a.area = \"510'A\" RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours = 1 * 0 XOR a.hours = 0 RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 0 = a.hours XOR a.hours = 0 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE NOT (a.hours = 0 XOR a.hours = 0 XOR true) RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 1.0 = 2 RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 0.0 <> 0.0 RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 2 * 2.5 = 6 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE -5 % 3 = 1 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 5 % -2 = -1 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 1 / 0 = 1 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 0 * (1 / 0) <> 1 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 0 * (1 / 0) = 0 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 5 % 0 = 0 RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours * 0 + 0 = 1 RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours + 1 = a.hours RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WITH a.hours AS hours WHERE NOT hours <= hours RETURN hours LIMIT 10",
@@ -790,6 +798,21 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
             {"expected_route": "cypher", "expected_cypher_labels": ["Activity", "Repair"]},
         )
         assert not ok_false and r_false == "degenerate_cypher_where_false", bad_false
+
+    # Passing controls: valid Cypher modulo signs, case-sensitive identifiers, and constant-true arithmetic must NOT be rejected
+    for ok_where in (
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours * 0 = 0 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 2 * 2.5 = 5 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE -5 % 3 = -2 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE 5 % -2 = 1 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.Hours = 0 XOR a.hours = 0 RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE NOT a.Hours = a.hours RETURN a.id LIMIT 10",
+    ):
+        ok_ctrl, r_ctrl = ev._plan_matches_case(
+            {"route": "cypher", "cypher": ok_where},
+            {"expected_route": "cypher", "expected_cypher_labels": ["Activity", "Repair"]},
+        )
+        assert ok_ctrl, (ok_where, r_ctrl)
 
     # Pins and labels hidden inside comments or quoted strings (including prior turns) must NEVER pass
     for spoof_q, spoof_case, expected_prefix in (

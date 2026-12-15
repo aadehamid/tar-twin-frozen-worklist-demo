@@ -407,8 +407,9 @@ def _plan_matches_case(
         )
         _ARITH_RESERVED = frozenset({"and", "or", "xor", "not", "in", "is", "true", "false", "null"})
         _NONLINEAR = object()
+        _NULL_VAL = object()
 
-        def _eval_linear_arith(side: str) -> tuple[Fraction, tuple[tuple[str, Fraction], ...]] | None:
+        def _eval_linear_arith(side: str) -> Any:
             """Parse and fold linear arithmetic (+,-,*,/,%) over numbers and identifiers using exact Fraction."""
             s = side.strip()
             if not s:
@@ -423,8 +424,8 @@ def _plan_matches_case(
                 if m.group("num") is not None:
                     tokens.append(("num", m.group("num")))
                 elif m.group("ident") is not None:
-                    ident = m.group("ident").lower()
-                    if ident in _ARITH_RESERVED:
+                    ident = m.group("ident")
+                    if ident.lower() in _ARITH_RESERVED:
                         return None
                     tokens.append(("ident", ident))
                 else:
@@ -435,7 +436,7 @@ def _plan_matches_case(
             idx = 0
 
             def _is_zero(val: Any) -> bool:
-                return val is not _NONLINEAR and val[0] == 0 and not val[1]
+                return val is not _NONLINEAR and val is not _NULL_VAL and val[0] == 0 and not val[1]
 
             def _parse_expr() -> Any:
                 nonlocal idx
@@ -444,7 +445,9 @@ def _plan_matches_case(
                     op = tokens[idx][1]
                     idx += 1
                     right = _parse_term()
-                    if left is _NONLINEAR or right is _NONLINEAR:
+                    if left is _NULL_VAL or right is _NULL_VAL:
+                        left = _NULL_VAL
+                    elif left is _NONLINEAR or right is _NONLINEAR:
                         left = _NONLINEAR
                     else:
                         sign = 1 if op == "+" else -1
@@ -466,11 +469,13 @@ def _plan_matches_case(
                     op = tokens[idx][1]
                     idx += 1
                     right = _parse_unary()
-                    if op == "*":
-                        if _is_zero(left) or _is_zero(right):
-                            left = (Fraction(0), {})
-                        elif left is _NONLINEAR or right is _NONLINEAR:
+                    if left is _NULL_VAL or right is _NULL_VAL:
+                        left = _NULL_VAL
+                    elif op == "*":
+                        if left is _NONLINEAR or right is _NONLINEAR:
                             left = _NONLINEAR
+                        elif _is_zero(left) or _is_zero(right):
+                            left = (Fraction(0), {})
                         elif not left[1]:
                             c = left[0]
                             left = (c * right[0], {k: c * v for k, v in right[1].items()})
@@ -480,16 +485,22 @@ def _plan_matches_case(
                         else:
                             left = _NONLINEAR
                     elif op == "/":
-                        if left is _NONLINEAR or right is _NONLINEAR or right[1] or right[0] == 0:
+                        if _is_zero(right):
+                            left = _NULL_VAL
+                        elif left is _NONLINEAR or right is _NONLINEAR or right[1]:
                             left = _NONLINEAR
                         else:
                             c = right[0]
                             left = (left[0] / c, {k: v / c for k, v in left[1].items()})
                     else:
-                        if left is _NONLINEAR or right is _NONLINEAR or left[1] or right[1] or right[0] == 0:
+                        if _is_zero(right):
+                            left = _NULL_VAL
+                        elif left is _NONLINEAR or right is _NONLINEAR or left[1] or right[1]:
                             left = _NONLINEAR
                         else:
-                            left = (left[0] % right[0], {})
+                            # Cypher remainder truncates toward zero (sign follows dividend, not divisor).
+                            a_v, b_v = left[0], right[0]
+                            left = (a_v - b_v * int(a_v / b_v), {})
                 return left
 
             def _parse_unary() -> Any:
@@ -498,7 +509,7 @@ def _plan_matches_case(
                     op = tokens[idx][1]
                     idx += 1
                     val = _parse_unary()
-                    if val is _NONLINEAR or op == "+":
+                    if val is _NONLINEAR or val is _NULL_VAL or op == "+":
                         return val
                     return (-val[0], {k: -v for k, v in val[1].items()})
                 return _parse_primary()
@@ -529,6 +540,8 @@ def _plan_matches_case(
                 return None
             if idx != len(tokens) or res is _NONLINEAR:
                 return None
+            if res is _NULL_VAL:
+                return _NULL_VAL
             return (res[0], tuple(sorted(res[1].items())))
 
         def _norm_cmp_operand(side: str) -> tuple[str, Any]:
@@ -541,23 +554,34 @@ def _plan_matches_case(
             if len(s) >= 2 and s[0] == s[-1] and s[0] in {"'", '"'}:
                 q = s[0]
                 inner = s[1:-1]
-                # Ensure this is one single quoted literal, not 'a' + 'b'
+                # Ensure this is one single quoted literal and unescape \', \", \\
+                unesc: list[str] = []
                 esc = False
                 single_lit = True
                 for ch in inner:
                     if esc:
+                        if ch in {"'", '"', "\\"}:
+                            unesc.append(ch)
+                        else:
+                            unesc.append("\\" + ch)
                         esc = False
                     elif ch == "\\":
                         esc = True
                     elif ch == q:
                         single_lit = False
                         break
+                    else:
+                        unesc.append(ch)
+                if esc:
+                    unesc.append("\\")
                 if single_lit:
-                    return ("str", inner)
+                    return ("str", "".join(unesc))
             lin = _eval_linear_arith(s)
+            if lin is _NULL_VAL:
+                return ("null", None)
             if lin is not None:
                 return ("lin", lin)
-            return ("raw", re.sub(r"\s+", " ", sl))
+            return ("raw", re.sub(r"\s+", " ", s))
 
         def _canon_bool_key(expr: str) -> Any:
             e = _unwrap_parens(expr)
@@ -576,7 +600,7 @@ def _plan_matches_case(
                 if op_norm == ">=":
                     return ("cmp", "<=", rhs, lhs)
                 return ("cmp", op_norm, lhs, rhs)
-            return ("expr", re.sub(r"\s+", " ", e.lower()))
+            return ("expr", re.sub(r"\s+", " ", e))
 
         def _const_bool_value(expr: str) -> bool | None:
             e = _unwrap_parens(expr)
@@ -596,21 +620,16 @@ def _plan_matches_case(
             if len(xor_parts) > 1:
                 known_parity = False
                 unknown_counts: dict[Any, int] = {}
-                had_unknown = False
                 for p in xor_parts:
                     v = _const_bool_value(p)
                     if v is None:
-                        had_unknown = True
                         key = _canon_bool_key(p)
                         unknown_counts[key] = unknown_counts.get(key, 0) + 1
                     elif v is True:
                         known_parity = not known_parity
                 rem_unknown = [k for k, c in unknown_counts.items() if c % 2 == 1]
                 if not rem_unknown:
-                    if not had_unknown:
-                        return known_parity
-                    if not known_parity:
-                        return False
+                    return known_parity
                 return None
             and_parts = _split_top_level(e, r"\band\b")
             if len(and_parts) > 1:
