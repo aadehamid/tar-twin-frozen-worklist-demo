@@ -1034,6 +1034,12 @@ def _plan_matches_case(
                     return frozenset({"F" if neg else "T"})
                 if op_val[0] in {"list", "map"} or _is_const_val(op_val):
                     return frozenset({"T" if neg else "F"})
+                if intervals and op_val[0] == "lin" and op_val[1][1]:
+                    lvars = op_val[1][1]
+                    lead = lvars[0][1]
+                    base_v = tuple((k, v / lead) for k, v in lvars)
+                    if base_v in intervals:
+                        return frozenset({"T" if neg else "F"})
                 return frozenset({"T", "F"})
             in_parts = _split_top_level(e, r"\bin\b")
             if len(in_parts) == 2:
@@ -1047,9 +1053,37 @@ def _plan_matches_case(
                         return frozenset({"F"})
                     if lhs[0] == "null":
                         return frozenset({"N"})
+                    lhs_iv_info: tuple[
+                        tuple[tuple[Fraction, bool] | None, tuple[Fraction, bool] | None, set[Fraction]],
+                        Fraction,
+                        Fraction,
+                    ] | None = None
+                    if intervals and lhs[0] == "lin" and lhs[1][1]:
+                        lc, lvars = lhs[1]
+                        lead = lvars[0][1]
+                        base_v = tuple((k, v / lead) for k, v in lvars)
+                        if base_v in intervals:
+                            lhs_iv_info = (intervals[base_v], lead, lc)
                     acc = frozenset({"F"})
-                    for it in _split_top_level(inner_s, r","):
-                        acc = _3v_or(acc, _eq_3v(lhs, _norm_cmp_operand(it)))
+                    for it_raw in _split_top_level(inner_s, r","):
+                        it = _norm_cmp_operand(it_raw)
+                        if lhs_iv_info is not None:
+                            iv_b, lead, lc = lhs_iv_info
+                            lo, hi, ne_vals = iv_b
+                            if it[0] == "null":
+                                el_eq = frozenset({"N"})
+                            elif it[0] == "lin" and not it[1][1]:
+                                target = (it[1][0] - lc) / lead
+                                can_t = _interval_nonempty(*_apply_lin_bounds(lo, hi, ne_vals, [("=", target)]))
+                                can_f = _interval_nonempty(*_apply_lin_bounds(lo, hi, ne_vals, [("!=", target)]))
+                                el_eq = frozenset({"F"}) if not can_t else (frozenset({"T"}) if not can_f else frozenset({"T", "F"}))
+                            elif _known_type(it) not in {None, "lin"}:
+                                el_eq = frozenset({"F"})
+                            else:
+                                el_eq = _eq_3v(lhs, it)
+                        else:
+                            el_eq = _eq_3v(lhs, it)
+                        acc = _3v_or(acc, el_eq)
                     return acc
                 return _ALL_3V
             # Split top-level binary comparison and evaluate normalized linear/decimal/bool/string/list/map operands
