@@ -283,26 +283,17 @@ def validate_tool_call(
             cleaned_raw[fname] = None
     # Server-side prior entity binding and input hygiene before schema validation.
     if tool_name == "supplier":
-        valid_eq_tags = {row["tag"] for row in evidence.dataset("equipment").rows if row.get("tag")}
         q_tokens = {tok.strip(".,?!:;()[]\"'") for tok in question.upper().split()}
-        def _is_verbatim_unknown_id(tok: str) -> bool:
-            if "-" not in tok or tok not in q_tokens:
-                return False
-            parts = tok.split("-")
-            return bool(parts[0].isalpha() and any(ch.isdigit() for ch in tok))
         if isinstance(cleaned_raw.get("order_id"), str):
             oid = cleaned_raw["order_id"].strip().upper()
             cleaned_raw["order_id"] = oid
-            if oid in valid_eq_tags and not cleaned_raw.get("tag"):
-                cleaned_raw["tag"] = oid
-                cleaned_raw["order_id"] = None
-            elif oid and not oid.startswith("PO-REF-A-") and _is_verbatim_unknown_id(oid):
+            if oid.startswith("PO-") and not oid.startswith("PO-REF-A-") and oid in q_tokens:
                 raise EvidenceUnavailable(f"Unknown purchase order ID: {oid!r}")
         if isinstance(cleaned_raw.get("tag"), str):
             t_up = cleaned_raw["tag"].strip().upper()
-            looks_like_tag = "-" in t_up and t_up.split("-", 1)[0].isalpha() and t_up.split("-", 1)[1][:4].isdigit()
-            if t_up and not looks_like_tag and _is_verbatim_unknown_id(t_up):
-                raise EvidenceUnavailable(f"Unknown equipment or order identifier: {t_up!r}")
+            cleaned_raw["tag"] = t_up
+            if t_up.startswith("PO-") and not t_up.startswith("PO-REF-A-") and t_up in q_tokens:
+                raise EvidenceUnavailable(f"Unknown purchase order ID: {t_up!r}")
     if last:
         prior_po = last.assumptions.get("order_id") if isinstance(last.assumptions, dict) else None
         prior_tag = (
