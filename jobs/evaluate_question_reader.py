@@ -441,6 +441,12 @@ def _plan_matches_case(
             return False, f"wrong_source_{got_source}_expected_{exp_src}"
         if case.get("expected_route") and got_route != case["expected_route"] and not factual_table_ok:
             return False, f"wrong_route_{got_route}_expected_{case['expected_route']}"
+        if case.get("expected_op") not in {None, "list"}:
+            return False, f"tool_cannot_satisfy_op_{case.get('expected_op')}"
+        if case.get("expected_by"):
+            return False, f"tool_cannot_satisfy_by_{case.get('expected_by')}"
+        if case.get("expected_measure"):
+            return False, f"tool_cannot_satisfy_measure_{case.get('expected_measure')}"
         if must_where := case.get("expected_where_must_include"):
             raw_args = plan_meta.get("args") if isinstance(plan_meta.get("args"), dict) else {}
             arg_where = {f"{k}={v}" for k, v in raw_args.items() if v is not None and v != ""}
@@ -473,12 +479,15 @@ def _plan_matches_case(
                     bool(tbl_for_tool)
                     and r_src == tbl_for_tool
                     and r.get("op") == "list"
+                    and bool(r.get("where"))
                     and not r.get("by")
                     and not r.get("measure")
                 )
                 tool_answering_table = (
                     tool_for_tbl == exp_src
                     and r.get("op") == "list"
+                    and not r.get("by")
+                    and not r.get("measure")
                     and case.get("expected_op") in {None, "list"}
                     and not case.get("expected_by")
                     and not case.get("expected_measure")
@@ -529,11 +538,11 @@ def _plan_matches_case(
                 if src_name == "connections":
                     opp = {"upstream": "downstream", "downstream": "upstream"}
                     want_dirs = [c[10:] for c in must_where if c.startswith("direction=") and c[10:] in opp]
-                    if clause.startswith("tag=") and f"origin={clause[4:]}" in allowed_where:
-                        if not want_dirs or f"direction={opp[want_dirs[0]]}" in allowed_where:
+                    if want_dirs and clause.startswith("tag=") and f"origin={clause[4:]}" in allowed_where:
+                        if f"direction={opp[want_dirs[0]]}" in allowed_where:
                             return True
-                    if clause.startswith("origin=") and f"tag={clause[7:]}" in allowed_where:
-                        if not want_dirs or f"direction={opp[want_dirs[0]]}" in allowed_where:
+                    if want_dirs and clause.startswith("origin=") and f"tag={clause[7:]}" in allowed_where:
+                        if f"direction={opp[want_dirs[0]]}" in allowed_where:
                             return True
                     if clause.startswith("direction=") and clause[10:] in opp:
                         want_d = clause[10:]

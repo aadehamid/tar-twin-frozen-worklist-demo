@@ -596,14 +596,27 @@ def test_plan_grading_prior_params_symmetric_equivalences_and_id_aliases() -> No
     )
     assert not ok_tool_agg
 
-    # Reverse direction: table read answering a factual tool case must be list-only with no by/measure
+    # Reverse direction: table read answering a factual tool case must be list-only, filtered, with no by/measure
     ok_tbl_count_for_tool, _ = ev._plan_matches_case(
-        {"route": "table", "reads": [{"source": "activities", "op": "count", "measure": "", "by": "", "where": []}]},
+        {"route": "table", "reads": [{"source": "activities", "op": "count", "measure": "", "by": "", "where": ["activity=ACT-5A-010"]}]},
         {"expected_route": "tool", "expected_source": "timing"},
     )
     assert not ok_tbl_count_for_tool
 
-    # Tool read inside reads array answering a list table case checks where filters
+    ok_tbl_unfiltered_for_tool, _ = ev._plan_matches_case(
+        {"route": "table", "reads": [{"source": "activities", "op": "list", "measure": "", "by": "", "where": []}]},
+        {"expected_route": "tool", "expected_source": "timing"},
+    )
+    assert not ok_tbl_unfiltered_for_tool
+
+    # Same-source bare tool plan still rejects expected aggregate/by/measure
+    ok_same_tool_agg, _ = ev._plan_matches_case(
+        {"route": "tool", "tool": "timing"},
+        {"expected_route": "tool", "expected_source": "timing", "expected_op": "count"},
+    )
+    assert not ok_same_tool_agg
+
+    # Tool read inside reads array answering a list table case checks where filters and rejects by/measure
     ok_tool_in_reads, _ = ev._plan_matches_case(
         {"route": "table", "reads": [{"source": "timing", "op": "list", "measure": "", "by": "", "where": ["activity=ACT-5A-010"]}]},
         {
@@ -614,6 +627,12 @@ def test_plan_grading_prior_params_symmetric_equivalences_and_id_aliases() -> No
         },
     )
     assert ok_tool_in_reads
+
+    ok_tool_in_reads_by, _ = ev._plan_matches_case(
+        {"route": "table", "reads": [{"source": "timing", "op": "list", "measure": "", "by": "area", "where": ["activity=ACT-5A-010"]}]},
+        {"expected_route": "table", "expected_source": "activities", "expected_op": "list"},
+    )
+    assert not ok_tool_in_reads_by
 
     # Numeric equality boundary prevents 1.5 (literal or expanded $prior_*) from matching hours=1
     ok_dec_lit, _ = ev._plan_matches_case(
@@ -641,6 +660,13 @@ def test_plan_grading_prior_params_symmetric_equivalences_and_id_aliases() -> No
         {"expected_route": "table", "expected_source": "connections", "expected_where_must_include": ["origin=E-5101A", "direction=upstream"]},
     )
     assert ok_conn_flip
+
+    # Without an explicit opposite direction flip, swapping origin and tag must NOT pass
+    ok_conn_no_dir, _ = ev._plan_matches_case(
+        {"route": "table", "reads": [{"source": "connections", "op": "list", "where": ["tag=E-5101A"]}]},
+        {"expected_route": "table", "expected_source": "connections", "expected_where_must_include": ["origin=E-5101A"]},
+    )
+    assert not ok_conn_no_dir
 
 
 def test_budget_cap_aborts_cleanly_without_propagating_cancelled_error(monkeypatch) -> None:
