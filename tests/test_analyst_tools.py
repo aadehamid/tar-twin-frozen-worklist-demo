@@ -702,6 +702,37 @@ def test_path_roster_timing_prior_binding_requires_explicit_prior_reference(app_
     )
     assert c_ros_deictic.args.activity == "ACT-5A-090"
 
+    # use_prior=True preserves other filters (selected shift, trade) while binding prior activity
+    c_ros_shift = validate_tool_call(
+        "roster",
+        {"use_prior": True},
+        question="Who covers it this shift?",
+        evidence=_ev(app_bundle, "Who covers it this shift?"),
+        last=prior_act_ctx,
+        selected_shift=25,
+    )
+    assert c_ros_shift.args.shift == 25 and c_ros_shift.args.activity == "ACT-5A-090"
+
+    c_ros_trade = validate_tool_call(
+        "roster",
+        {"trade": "welder", "use_prior": True},
+        question="Which welders cover it?",
+        evidence=_ev(app_bundle, "Which welders cover it?"),
+        last=prior_act_ctx,
+    )
+    assert c_ros_trade.args.trade == "welder" and c_ros_trade.args.activity == "ACT-5A-090"
+
+    # Non-boolean use_prior values ('false', '0', 1) must be rejected with InvalidRead
+    for bad_up in ("false", "no", "0", 1):
+        with pytest.raises(InvalidRead, match="use_prior must be a boolean"):
+            validate_tool_call(
+                "roster",
+                {"use_prior": bad_up},
+                question="Show the crew roster",
+                evidence=_ev(app_bundle, "Show the crew roster"),
+                last=prior_act_ctx,
+            )
+
     # Explicit use_prior=True binds prior activity regardless of English phrasing ("come before it", "successors on the critical path")
     for q_dep, direction in (
         ("Show its predecessors", "predecessors"),

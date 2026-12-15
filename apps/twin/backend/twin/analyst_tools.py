@@ -294,7 +294,10 @@ def validate_tool_call(
             cleaned_raw["tag"] = t_up
             if t_up.startswith("PO-") and not t_up.startswith("PO-REF-A-") and t_up in q_tokens:
                 raise EvidenceUnavailable(f"Unknown purchase order ID: {t_up!r}")
-    use_prior = bool(cleaned_raw.pop("use_prior", False))
+    raw_use_prior = cleaned_raw.pop("use_prior", False)
+    if not isinstance(raw_use_prior, bool):
+        raise InvalidRead("use_prior must be a boolean (true or false).")
+    use_prior = raw_use_prior is True
     if last:
         prior_po = last.assumptions.get("order_id") if isinstance(last.assumptions, dict) else None
         prior_tag = (
@@ -432,20 +435,9 @@ def validate_tool_call(
             args = args.model_copy(update={"shift": panel_shift})
         elif isinstance(args, TimingArgs) and args.shift_start is None and uses_selected_shift and panel_shift is not None:
             args = args.model_copy(update={"shift_start": panel_shift, "shift_end": panel_shift})
-        # Server-side prior-turn activity/tag binding for roster/timing follow-ups ONLY when
-        # the model sets use_prior=true and omits all target selectors (zero English keyword sniffing).
-        no_target = (
-            isinstance(args, (RosterArgs, TimingArgs))
-            and args.activity is None
-            and args.tag is None
-            and getattr(args, "trade", None) is None
-            and getattr(args, "shift", None) is None
-            and getattr(args, "shift_start", None) is None
-            and getattr(args, "shift_end", None) is None
-            and getattr(args, "area", None) is None
-            and not getattr(args, "rotation", None)
-        )
-        if no_target and last and use_prior:
+        # Server-side prior-turn activity/tag binding for roster/timing follow-ups when
+        # the model sets use_prior=true and omits activity/tag (preserving shift/trade/rotation/area filters).
+        if isinstance(args, (RosterArgs, TimingArgs)) and use_prior and args.activity is None and args.tag is None and last:
             if prior_act := last.activity():
                 args = args.model_copy(update={"activity": prior_act})
             elif last.focus.startswith("tag="):
