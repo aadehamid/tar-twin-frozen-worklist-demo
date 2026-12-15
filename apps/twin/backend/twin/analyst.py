@@ -516,25 +516,45 @@ def _split_cypher_list_items(raw_items: str) -> list[str]:
     return items
 
 
-def _enclosing_not_count(prefix: str) -> int:
-    """Count NOT operators on parenthesis frames still open at the end of `prefix` (skipping quotes)."""
-    open_frames: list[bool] = []
+def _mask_cypher_strings(cypher: str) -> str:
+    """Replace Cypher string literal contents with spaces of equal length, preserving offsets."""
+    out: list[str] = []
     quote: str | None = None
-    escaped = False
-    for idx, ch in enumerate(prefix):
-        if escaped:
-            escaped = False
-            continue
+    i = 0
+    n = len(cypher)
+    while i < n:
+        ch = cypher[i]
         if quote is not None:
-            if ch == "\\":
-                escaped = True
-            elif ch == quote:
+            if ch == "\\" and i + 1 < n:
+                out.append("  ")
+                i += 2
+                continue
+            if ch == quote and i + 1 < n and cypher[i + 1] == quote:
+                out.append("  ")
+                i += 2
+                continue
+            if ch == quote:
                 quote = None
+                out.append(ch)
+            else:
+                out.append(" ")
+            i += 1
             continue
         if ch in {"'", '"'}:
             quote = ch
-        elif ch == "(":
-            before = prefix[:idx].rstrip()
+            out.append(ch)
+        else:
+            out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _enclosing_not_count(masked_prefix: str) -> int:
+    """Count NOT operators on parenthesis frames still open at the end of a string-masked prefix."""
+    open_frames: list[bool] = []
+    for idx, ch in enumerate(masked_prefix):
+        if ch == "(":
+            before = masked_prefix[:idx].rstrip()
             open_frames.append(bool(re.search(r"\bNOT$", before, re.I)))
         elif ch == ")" and open_frames:
             open_frames.pop()
@@ -542,13 +562,15 @@ def _enclosing_not_count(prefix: str) -> int:
 
 
 def _has_cypher_multi_in(cypher: str) -> bool:
-    """Return True when a Cypher query uses a positive IN [...] list with at least two distinct values."""
-    for m in _CYPHER_IN_LIST_RE.finditer(cypher):
-        if m.group(0).lstrip().upper().startswith("NOT "):
+    """Return True when a Cypher query uses an unnegated IN [...] list with at least two distinct values."""
+    masked = _mask_cypher_strings(cypher)
+    for m in _CYPHER_IN_LIST_RE.finditer(masked):
+        if re.match(r"NOT\b", m.group(0).lstrip(), re.I):
             continue
-        if _enclosing_not_count(cypher[: m.start()]) % 2 == 1:
+        if _enclosing_not_count(masked[: m.start()]) > 0:
             continue
-        items = set(_split_cypher_list_items(m.group(1)))
+        raw_items = cypher[m.start(1) : m.end(1)]
+        items = set(_split_cypher_list_items(raw_items))
         if len(items) >= 2:
             return True
     return False

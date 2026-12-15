@@ -824,6 +824,18 @@ def test_live_route_disjunction_in_runtime_error_and_compare_deictic(live_env, m
         ),
         (
             "Which orders are Ordered or In Transit?",
+            {"action": "execute", "route": "cypher", "cypher": "MATCH (o:Order) WHERE NOT\to.status IN ['Ordered', 'In Transit'] RETURN o.id AS id LIMIT 20"},
+        ),
+        (
+            "Which orders are Ordered or In Transit?",
+            {"action": "execute", "route": "cypher", "cypher": "MATCH (o:Order) WHERE NOT (o.late = false AND NOT (o.status IN ['Ordered', 'In Transit'])) RETURN o.id AS id LIMIT 20"},
+        ),
+        (
+            "Which orders are Ordered or In Transit?",
+            {"action": "execute", "route": "cypher", "cypher": "MATCH (o:Order) WHERE o.late = true RETURN o.id AS id, 'o.status IN [''Ordered'', ''In Transit'']' AS note LIMIT 20"},
+        ),
+        (
+            "Which orders are Ordered or In Transit?",
             {"action": "execute", "route": "cypher", "cypher": "MATCH (o:Order) WHERE o.status NOT IN ['Ordered', 'In Transit'] RETURN o.id AS id LIMIT 20"},
         ),
         (
