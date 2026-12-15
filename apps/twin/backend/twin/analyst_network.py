@@ -198,6 +198,7 @@ def path(e, out: Result, previous, tag):
     neg_text = " ".join(m.group(0) for m in _NEG_LINK_PHRASE.finditer(text))
     exclude_before = bool(re.search(r"\bpredecessors?\b", neg_text))
     exclude_after = bool(re.search(r"\bsuccessors?\b", neg_text))
+    exclude_deps = bool(re.search(r"\bdependenc(?:y|ies)\b", neg_text))
     text = strip_negated_link_phrases(text)
     before = has_positive_link_cue(text, _PREDECESSOR_WORDS)
     after = has_positive_link_cue(text, _SUCCESSOR_WORDS)
@@ -264,8 +265,8 @@ def path(e, out: Result, previous, tag):
         out.assumptions = {"activity": key}
         out.fact(f"{key} · {task['name']}. Shifts {_span(slot)}. Calculated float is {slot.float_shifts * step} h. "
                  f"The scheduler lists {task['total_float_hours']} h.", ref)
-        want_before = (before or not after) and not exclude_before
-        want_after = (after or not before) and not exclude_after
+        want_before = (before or (not after and not exclude_deps)) and not exclude_before
+        want_after = (after or (not before and not exclude_deps)) and not exclude_after
         links = [r for r in network["links"]
                  if (key == r["successor"] and want_before)
                  or (key == r["predecessor"] and want_after)]

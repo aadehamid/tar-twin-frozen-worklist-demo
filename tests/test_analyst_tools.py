@@ -730,6 +730,16 @@ def test_path_roster_timing_prior_binding_requires_explicit_prior_reference(app_
     dep_facts = [f["text"] if isinstance(f, dict) else f.text for f in local_dep_no_succ.brief.facts]
     assert any("excluded every link direction" in txt for txt in dep_facts)
     assert not any("No matching direct dependencies" in txt for txt in dep_facts)
+    # Negated "dependencies" drops every direction the remaining text does not still name
+    for q_no_deps in (
+        "Show ACT-5A-090, not its dependencies.",
+        "Show ACT-5A-090, not predecessors or dependencies.",
+    ):
+        local_no_deps = Result()
+        _tool(_ev(app_bundle, q_no_deps), local_no_deps, "path", None, 25, prior_path_ctx)
+        assert not local_no_deps.tables, q_no_deps
+        nd_facts = [f["text"] if isinstance(f, dict) else f.text for f in local_no_deps.brief.facts]
+        assert any("excluded every link direction" in txt for txt in nd_facts), (q_no_deps, nd_facts)
     local_both_no_pred = Result()
     _tool(_ev(app_bundle, "Show predecessors and successors, not predecessors."), local_both_no_pred, "path", None, 25, prior_path_ctx)
     assert local_both_no_pred.tables and local_both_no_pred.tables[0]["rows"]
