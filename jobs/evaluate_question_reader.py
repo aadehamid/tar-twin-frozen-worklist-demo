@@ -312,52 +312,21 @@ def _plan_matches_case(
                 out.append(tail)
             return out
 
+        def _norm_cmp_side(side: str) -> str:
+            s = _unwrap_parens(side)
+            if re.fullmatch(
+                r"(?:[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?\s*\*\s*0|0\s*\*\s*[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?)",
+                s,
+                re.I,
+            ):
+                return "0"
+            return s
+
         def _const_bool_value(expr: str) -> bool | None:
             e = _unwrap_parens(expr)
             if re.fullmatch(r"true", e, re.I):
                 return True
             if re.fullmatch(r"false", e, re.I):
-                return False
-            if m_not := re.fullmatch(r"not(?:\s+|(?=\())(.*)", e, re.I | re.S):
-                inner = _const_bool_value(m_not.group(1))
-                return None if inner is None else (not inner)
-            if m_cmp := re.fullmatch(r"([+-]?\d+)\s*(=|<>|!=|<=|>=|<|>)\s*([+-]?\d+)", e):
-                lhs, op_c, rhs = int(m_cmp.group(1)), m_cmp.group(2), int(m_cmp.group(3))
-                return {
-                    "=": lhs == rhs,
-                    "<>": lhs != rhs,
-                    "!=": lhs != rhs,
-                    "<": lhs < rhs,
-                    ">": lhs > rhs,
-                    "<=": lhs <= rhs,
-                    ">=": lhs >= rhs,
-                }[op_c]
-            if m_bcmp := re.fullmatch(r"(true|false)\s*(=|<>|!=)\s*(true|false)", e, re.I):
-                lb, op_c, rb = m_bcmp.group(1).lower() == "true", m_bcmp.group(2), m_bcmp.group(3).lower() == "true"
-                return (lb == rb) if op_c == "=" else (lb != rb)
-            if m_scmp := re.fullmatch(r"('[^']*'|\"[^\"]*\")\s*(=|<>|!=|<=|>=|<|>)\s*('[^']*'|\"[^\"]*\")", e):
-                ls, op_c, rs = m_scmp.group(1)[1:-1], m_scmp.group(2), m_scmp.group(3)[1:-1]
-                return {
-                    "=": ls == rs,
-                    "<>": ls != rs,
-                    "!=": ls != rs,
-                    "<": ls < rs,
-                    ">": ls > rs,
-                    "<=": ls <= rs,
-                    ">=": ls >= rs,
-                }[op_c]
-            if m_self := re.fullmatch(r"([a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*)\s*(=|<>|!=|<=|>=|<|>)\s*\1", e, re.I):
-                return m_self.group(2) in {"=", "<=", ">="}
-            if m_zero := re.fullmatch(
-                r"(?:[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?\s*\*\s*0|0\s*\*\s*[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?)\s*(=|<>|!=|<=|>=|<|>)\s*([+-]?\d+)",
-                e,
-                re.I,
-            ):
-                op_c, rhs = m_zero.group(1), int(m_zero.group(2))
-                return {"=": 0 == rhs, "<>": 0 != rhs, "!=": 0 != rhs, "<": 0 < rhs, ">": 0 > rhs, "<=": 0 <= rhs, ">=": 0 >= rhs}[op_c]
-            if re.fullmatch(r".+\s*(?:=|<>|!=|<=|>=|<|>)\s*null", e, re.I) or re.fullmatch(
-                r"null\s*(?:=|<>|!=|<=|>=|<|>)\s*.+", e, re.I
-            ):
                 return False
             or_parts = _split_top_level(e, r"\bor\b")
             if len(or_parts) > 1:
@@ -375,10 +344,36 @@ def _plan_matches_case(
                 if all(v is True for v in vals):
                     return True
                 return None
+            if m_not := re.fullmatch(r"not(?:\s+|(?=\())(.*)", e, re.I | re.S):
+                inner = _const_bool_value(m_not.group(1))
+                return None if inner is None else (not inner)
+            # Split top-level binary comparison so both sides unwrap parens and fold * 0 symmetrically
+            cmp_sides = _split_top_level(e, r"<>|!=|<=|>=|=|<|>")
+            if len(cmp_sides) == 2:
+                op_m = re.search(r"<>|!=|<=|>=|=|<|>", e[len(cmp_sides[0]):])
+                op_c = op_m.group(0) if op_m else ""
+                lhs = _norm_cmp_side(cmp_sides[0])
+                rhs = _norm_cmp_side(cmp_sides[1])
+                if lhs.lower() == "null" or rhs.lower() == "null":
+                    return False
+                if re.fullmatch(r"[+-]?\d+", lhs) and re.fullmatch(r"[+-]?\d+", rhs):
+                    li, ri = int(lhs), int(rhs)
+                    return {"=": li == ri, "<>": li != ri, "!=": li != ri, "<": li < ri, ">": li > ri, "<=": li <= ri, ">=": li >= ri}[op_c]
+                if lhs.lower() in {"true", "false"} and rhs.lower() in {"true", "false"} and op_c in {"=", "<>", "!="}:
+                    lb, rb = lhs.lower() == "true", rhs.lower() == "true"
+                    return (lb == rb) if op_c == "=" else (lb != rb)
+                if re.fullmatch(r"'[^']*'|\"[^\"]*\"", lhs) and re.fullmatch(r"'[^']*'|\"[^\"]*\"", rhs):
+                    ls, rs = lhs[1:-1], rhs[1:-1]
+                    return {"=": ls == rs, "<>": ls != rs, "!=": ls != rs, "<": ls < rs, ">": ls > rs, "<=": ls <= rs, ">=": ls >= rs}[op_c]
+                if (
+                    lhs.lower() == rhs.lower()
+                    and re.fullmatch(r"[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?", lhs, re.I)
+                ):
+                    return op_c in {"=", "<=", ">="}
             return None
 
         def _extract_clause_bodies(raw_q: str, start_kw: str, end_kws: str) -> list[str]:
-            """Extract raw clause bodies using quote-, bracket-, and whitespace-boundary-aware scanning."""
+            """Extract raw clause bodies using quote-, bracket-, and token-boundary-aware scanning."""
             bodies: list[str] = []
             depth = 0
             quote: str | None = None
@@ -407,7 +402,7 @@ def _plan_matches_case(
                     depth -= 1
                     i += 1
                 elif depth == 0:
-                    prev_ok = i == 0 or raw_q[i - 1].isspace()
+                    prev_ok = i == 0 or not (raw_q[i - 1].isalnum() or raw_q[i - 1] in "_.")
                     if body_start is None and prev_ok and (ms := start_re.match(raw_q, i)):
                         body_start = ms.end()
                         i = ms.end()
