@@ -165,7 +165,7 @@ FLOAT_OPTIONS = re.compile(
 _LINK_DET = r"(?:its|the|any|direct|their|these|those)"
 _LINK_NOUN = r"(?:predecessors?|successors?|dependenc(?:y|ies))"
 _NEG_LINK_PHRASE = re.compile(
-    rf"(?:[,;]\s*)?\b(?:not|no|without|except)\b(?:\s+{_LINK_DET})*\s+{_LINK_NOUN}"
+    rf"(?:[,;.?!]\s*)?(?:\b(?:and|but)\s+)?\b(?:not|no|without|except)\b(?:\s+{_LINK_DET})*\s+{_LINK_NOUN}"
     rf"(?:\s*(?:,?\s*(?:and|or|nor)\s+|,\s*)(?:{_LINK_DET}\s+)*{_LINK_NOUN})*\b",
     re.I,
 )
@@ -178,7 +178,8 @@ _ALL_LINK_WORDS = _PREDECESSOR_WORDS | _SUCCESSOR_WORDS | _DEPEND_WORDS | _DEPEN
 
 def strip_negated_link_phrases(text: str) -> str:
     cleaned = _NEG_LINK_PHRASE.sub(" ", text.lower())
-    return re.sub(r"\s+([,;.?!])", r"\1", " ".join(cleaned.split())).strip()
+    cleaned = re.sub(r"\s+([,;.?!])", r"\1", " ".join(cleaned.split())).strip()
+    return re.sub(r"([.?!])[.?!]+", r"\1", cleaned)
 
 
 def has_positive_link_cue(text: str, words: frozenset[str] = _ALL_LINK_WORDS) -> bool:
@@ -194,6 +195,9 @@ def path(e, out: Result, previous, tag):
     key = _activity(text, previous if not tag else {})
     if key and key.lower() not in text:
         text = re.sub(rf"\b{ACTIVITY_NOUN}\b", key.lower(), text)
+    neg_text = " ".join(m.group(0) for m in _NEG_LINK_PHRASE.finditer(text))
+    exclude_before = bool(re.search(r"\bpredecessors?\b", neg_text))
+    exclude_after = bool(re.search(r"\bsuccessors?\b", neg_text))
     text = strip_negated_link_phrases(text)
     before = has_positive_link_cue(text, _PREDECESSOR_WORDS)
     after = has_positive_link_cue(text, _SUCCESSOR_WORDS)
@@ -257,16 +261,18 @@ def path(e, out: Result, previous, tag):
         out.assumptions = {"activity": key}
         out.fact(f"{key} · {task['name']}. Shifts {_span(slot)}. Calculated float is {slot.float_shifts * step} h. "
                  f"The scheduler lists {task['total_float_hours']} h.", ref)
+        want_before = (before or not after) and (before or not exclude_before)
+        want_after = (after or not before) and (after or not exclude_after)
         links = [r for r in network["links"]
-                 if (key == r["successor"] and (before or not after))
-                 or (key == r["predecessor"] and (after or not before))]
+                 if (key == r["successor"] and want_before)
+                 or (key == r["predecessor"] and want_after)]
         if neighbors:
             selection = schedule_selection(neighbors)
             peers = {a["activity_id"] for a in schedule["activities"]
                      if (not peer_tag or peer_tag in a["equipment_tags"])
                      and selection.matches(a, a["is_critical"]) and _matches_work(a, neighbors, e.q.shift)}
             links = [r for r in links if peers & ({r["predecessor"], r["successor"]} - {key})]
-        label = "Predecessors" if before and not after else "Successors" if after and not before else "Direct dependencies"
+        label = "Predecessors" if want_before and not want_after else "Successors" if want_after and not want_before else "Direct dependencies"
         if "depend" in text and label != "Direct dependencies":
             label = "Direct dependencies · " + label.lower()
         rows = [[l["predecessor"], l["successor"], l["kind"], str(l["lag"]), l["reason"]] for l in links]

@@ -705,16 +705,23 @@ def test_path_roster_timing_prior_binding_requires_explicit_prior_reference(app_
     _tool(_ev(app_bundle, "Show its predecessors not on the critical path"), local_not_cp_pred, "path", None, 25, prior_path_ctx)
     assert local_not_cp_pred.assumptions.get("activity") == "ACT-5A-090"
     assert not any(t["title"] == "Route to handback" for t in local_not_cp_pred.tables)
-    # Bare link command with a negated tail still inherits prior activity cleanly
-    for q_bare_neg, expected_title in (
-        ("Show predecessors, not successors.", "Predecessors"),
-        ("Show the predecessors except successors", "Predecessors"),
-        ("List dependencies, not predecessors.", "Direct dependencies"),
+    # Bare link command with a negated tail still inherits prior activity and excludes the negated direction
+    for q_bare_neg in (
+        "Show predecessors, not successors.",
+        "Show predecessors. Not successors.",
+        "Show predecessors and not successors.",
+        "Show the predecessors except successors",
     ):
         local_bare = Result()
         _tool(_ev(app_bundle, q_bare_neg), local_bare, "path", None, 25, prior_path_ctx)
-        assert local_bare.tables and local_bare.tables[0]["title"] == expected_title, (q_bare_neg, local_bare.tables)
+        assert local_bare.tables and local_bare.tables[0]["title"] == "Predecessors", (q_bare_neg, local_bare.tables)
         assert local_bare.assumptions.get("activity") == "ACT-5A-090", q_bare_neg
+        assert local_bare.tables[0]["rows"] and all(row[1] == "ACT-5A-090" for row in local_bare.tables[0]["rows"]), q_bare_neg
+    local_dep_no_pred = Result()
+    _tool(_ev(app_bundle, "List dependencies, not predecessors."), local_dep_no_pred, "path", None, 25, prior_path_ctx)
+    assert local_dep_no_pred.assumptions.get("activity") == "ACT-5A-090"
+    assert local_dep_no_pred.tables and local_dep_no_pred.tables[0]["rows"]
+    assert all(row[1] != "ACT-5A-090" and row[0] == "ACT-5A-090" for row in local_dep_no_pred.tables[0]["rows"])
     # Local follow-up naming both a positive dependency cue and the critical path keeps prior activity and returns links
     local_dep_after_path = Result()
     _tool(_ev(app_bundle, "Which tasks depend on it?"), local_dep_after_path, "path", None, 25, prior_path_ctx)
