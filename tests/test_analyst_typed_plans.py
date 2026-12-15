@@ -1693,3 +1693,32 @@ def test_measure_unit_strip_preserves_asked_unit_and_in_disjunction_coverage(evi
         last=Context(),
         tag=None,
     )
+
+    # Orders kitting=Kitted rejects "missing", "not staged", "not yet staged", and ungrounded bare questions.
+    for q_not_kit in (
+        "Which orders are not staged?",
+        "Which orders are not yet staged?",
+        "Which orders have missing items?",
+        "Which POs are promised after the TAR start?",
+    ):
+        with pytest.raises(InvalidRead):
+            validate_typed_plan(
+                TypedTablePlan(reads=[TypedRead(source="orders", op="list", where=[Filter(field="kitting", op="=", value="Kitted")])]),
+                q_not_kit,
+                evidence=evidence,
+                last=Context(),
+                tag=None,
+            )
+
+    # "promised after the TAR start" and "due past the turnaround start" ground late=yes cleanly.
+    for q_late in (
+        "Which POs are promised after the TAR start?",
+        "Which purchase orders are due past the turnaround start?",
+    ):
+        validate_typed_plan(
+            TypedTablePlan(reads=[TypedRead(source="orders", op="list", where=[Filter(field="late", op="=", value="yes")])]),
+            q_late,
+            evidence=evidence,
+            last=Context(),
+            tag=None,
+        )

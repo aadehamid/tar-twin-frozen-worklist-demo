@@ -655,7 +655,7 @@ _CATEGORICAL_VALUE_CUES: dict[tuple[str, str], str] = {
     ("closed_repair", "no"): r"\b(?:open\s+repairs?|not\s+closed|unclosed|no\s+closed\s+repairs?)\b",
     ("closed", "yes"): r"\bclosed?\b",
     ("closed", "no"): r"\b(?:open|not\s+closed|unclosed)\b",
-    ("late", "yes"): r"\b(?:late|overdue|delayed|behind|after\s+(?:the\s+)?(?:outage|turnaround|need|start))\b",
+    ("late", "yes"): r"\b(?:late|overdue|delayed|behind|(?:after|past)\s+(?:the\s+)?(?:outage|tar|turnaround|need|start))\b",
     ("late", "no"): r"\b(?:on\s+time|not\s+late|early)\b",
     ("long_lead", "yes"): r"\blong[- ]?lead\b",
     ("long_lead", "no"): r"\b(?:not\s+long[- ]?lead|short[- ]?lead|non[- ]?long[- ]?lead)\b",
@@ -1051,7 +1051,13 @@ def _is_categorical_grounded(
                 ):
                     return False
             if field == "kitting" and val_low == "kitted" and not is_neg_op:
-                if re.search(r"\b(?:not\s+(?:yet\s+)?kitt\w*|un[- ]?kitt\w*|back[- ]?order\w*|partial\w*|substitut\w*)\b", q_low):
+                if (
+                    re.search(
+                        r"\b(?:not\s+(?:yet\s+)?(?:kitt\w*|staged|ready)|un[- ]?kitt\w*|back[- ]?order\w*|missing|partial\w*|substitut\w*)\b",
+                        q_low,
+                    )
+                    or not re.search(r"\b(?:kitt\w*|staged|staging|ready)\b", q_low)
+                ):
                     return False
             if field == "kitting" and val_low == "backordered" and not is_neg_op:
                 if not re.search(r"\b(?:back[- ]?order\w*|missing|not\s+(?:yet\s+)?(?:kitt\w*|staged)|un[- ]?kitt\w*)\b", q_low):
@@ -2329,8 +2335,12 @@ def _validate_read_semantics(
                 ):
                     raise InvalidRead(f"Named order filter {fld}={want!r} was dropped from orders plan")
         if re.search(r"\b(?:due|promised)\s+(?:after|past)\s+(?:the\s+)?(?:outage|tar|turnaround)\s+start\b", q_low):
-            if not any(f.field == "late" and str(f.value).strip().lower() in {"yes", "true", "1"} for f in tr.where):
-                raise InvalidRead("Promise-after-start order question requires late=yes filter")
+            if not any(
+                (f.field == "late" and str(f.value).strip().lower() in {"yes", "true", "1"})
+                or (f.field == "slack_days" and f.op == "<" and str(f.value).strip() in {"0", "0.0"})
+                for f in tr.where
+            ):
+                raise InvalidRead("Promise-after-start order question requires late=yes or slack_days<0 filter")
         if re.search(r"\b(?:longest\s+lead\s+time|by\s+lead\s+time)\b", q_low) and tr.measure != "weeks":
             raise InvalidRead("Lead-time ranking requires measure='weeks'")
 
