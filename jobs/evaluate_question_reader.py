@@ -829,15 +829,17 @@ def _plan_matches_case(
                 return (base_v, op_b, rhs_val)
             return None
 
-        def _flatten_and_conjuncts(expr: str) -> list[str]:
-            """Flatten nested ANDs following Cypher precedence (OR < XOR < AND) and peel identity constants."""
+        def _simplify_bool_expr(expr: str) -> str:
+            """Peel constant OR/XOR/AND identities and double NOT (all exact in Cypher 3-valued logic)."""
             e = _unwrap_parens(expr)
             or_p = _split_top_level(e, r"\bor\b")
             if len(or_p) > 1:
                 live = [sub for sub in or_p if _const_bool_set(sub) != frozenset({"F"})]
+                if not live:
+                    return "false"
                 if len(live) == 1:
-                    return _flatten_and_conjuncts(live[0])
-                return [e]
+                    return _simplify_bool_expr(live[0])
+                return e
             xor_p = _split_top_level(e, r"\bxor\b")
             if len(xor_p) > 1:
                 live_x: list[str] = []
@@ -850,8 +852,31 @@ def _plan_matches_case(
                         flips += 1
                     else:
                         live_x.append(sub)
-                if len(live_x) == 1 and flips % 2 == 0:
-                    return _flatten_and_conjuncts(live_x[0])
+                if not live_x:
+                    return "true" if flips % 2 == 1 else "false"
+                if len(live_x) == 1:
+                    inner = _simplify_bool_expr(live_x[0])
+                    return _simplify_bool_expr(f"NOT ({inner})") if flips % 2 == 1 else inner
+                return e
+            and_p = _split_top_level(e, r"\band\b")
+            if len(and_p) > 1:
+                live_a = [sub for sub in and_p if _const_bool_set(sub) != frozenset({"T"})]
+                if not live_a:
+                    return "true"
+                if len(live_a) == 1:
+                    return _simplify_bool_expr(live_a[0])
+                return e
+            if m_not := re.fullmatch(r"not(?:\s+|(?=\())(.*)", e, re.I | re.S):
+                inner = _simplify_bool_expr(m_not.group(1))
+                if m_inner_not := re.fullmatch(r"not(?:\s+|(?=\())(.*)", inner, re.I | re.S):
+                    return _simplify_bool_expr(m_inner_not.group(1))
+                return f"NOT ({inner})"
+            return e
+
+        def _flatten_and_conjuncts(expr: str) -> list[str]:
+            """Flatten nested ANDs following Cypher precedence (OR < XOR < AND) after peeling identity constants."""
+            e = _simplify_bool_expr(expr)
+            if len(_split_top_level(e, r"\bor\b")) > 1 or len(_split_top_level(e, r"\bxor\b")) > 1:
                 return [e]
             and_p = _split_top_level(e, r"\band\b")
             if len(and_p) > 1:
@@ -896,6 +921,37 @@ def _plan_matches_case(
             if lo[0] == hi[0] and (lo[1] or hi[1] or lo[0] in ne_vals):
                 return False
             return True
+
+        def _expr_possible_under_intervals(
+            expr: str,
+            intervals: dict[
+                tuple[tuple[str, Fraction], ...],
+                tuple[tuple[Fraction, bool] | None, tuple[Fraction, bool] | None, set[Fraction]],
+            ],
+        ) -> bool:
+            """Return False when `expr` provably has no solution under the active linear `intervals`."""
+            s = _simplify_bool_expr(expr)
+            if "T" not in _const_bool_set(s):
+                return False
+            or_p = _split_top_level(s, r"\bor\b")
+            if len(or_p) > 1:
+                return any(_expr_possible_under_intervals(arm, intervals) for arm in or_p)
+            parts = _flatten_and_conjuncts(s)
+            local_iv = {k: (v[0], v[1], set(v[2])) for k, v in intervals.items()}
+            sub_ors: list[str] = []
+            for p in parts:
+                if "T" not in _const_bool_set(p):
+                    return False
+                if lb := _lin_bound_from_expr(p):
+                    vec, op_b, val_b = lb
+                    lo0, hi0, ne0 = local_iv.get(vec, (None, None, set()))
+                    lo1, hi1, ne1 = _apply_lin_bounds(lo0, hi0, ne0, [(op_b, val_b)])
+                    if not _interval_nonempty(lo1, hi1, ne1):
+                        return False
+                    local_iv[vec] = (lo1, hi1, ne1)
+                elif len(_split_top_level(_unwrap_parens(p), r"\bor\b")) > 1:
+                    sub_ors.append(p)
+            return all(_expr_possible_under_intervals(so, local_iv) for so in sub_ors)
 
         def _const_bool_set(expr: str) -> frozenset[str]:
             """Return the set of possible Cypher 3-valued outcomes (subset of {'T', 'F', 'N'})."""
@@ -950,7 +1006,7 @@ def _plan_matches_case(
                 pos_lt_pairs: set[tuple[Any, Any]] = set()
                 pos_eq_pairs: set[frozenset[Any]] = set()
                 lin_bounds: dict[tuple[tuple[str, Fraction], ...], list[tuple[str, Fraction]]] = {}
-                or_lin_filters: dict[tuple[tuple[str, Fraction], ...], list[list[list[tuple[str, Fraction]]]]] = {}
+                sub_ors: list[str] = []
                 for p in flat_parts:
                     ps = _const_bool_set(p)
                     acc = _3v_and(acc, ps)
@@ -967,45 +1023,23 @@ def _plan_matches_case(
                                 pos_eq_pairs.add(frozenset({atom[2], atom[3]}))
                         if lb := _lin_bound_from_expr(p):
                             lin_bounds.setdefault(lb[0], []).append((lb[1], lb[2]))
-                        else:
-                            sub_or = _split_top_level(_unwrap_parens(p), r"\bor\b")
-                            if len(sub_or) > 1:
-                                live_or = [s for s in sub_or if _const_bool_set(s) != frozenset({"F"})]
-                                arm_groups: list[list[tuple[str, Fraction]]] = []
-                                arm_vec: tuple[tuple[str, Fraction], ...] | None = None
-                                all_same_vec = bool(live_or)
-                                for s in live_or:
-                                    arm_parts = _flatten_and_conjuncts(s)
-                                    parsed_arm = [_lin_bound_from_expr(ap) for ap in arm_parts]
-                                    if not parsed_arm or any(x is None for x in parsed_arm):
-                                        all_same_vec = False
-                                        break
-                                    vecs = {x[0] for x in parsed_arm if x is not None}
-                                    if len(vecs) != 1:
-                                        all_same_vec = False
-                                        break
-                                    v_arm = next(iter(vecs))
-                                    if arm_vec is None:
-                                        arm_vec = v_arm
-                                    elif arm_vec != v_arm:
-                                        all_same_vec = False
-                                        break
-                                    arm_groups.append([(x[1], x[2]) for x in parsed_arm if x is not None])
-                                if all_same_vec and arm_vec is not None:
-                                    or_lin_filters.setdefault(arm_vec, []).append(arm_groups)
+                        elif len(_split_top_level(_unwrap_parens(p), r"\bor\b")) > 1:
+                            sub_ors.append(p)
                 for x, y in pos_lt_pairs:
                     if (y, x) in pos_lt_pairs or frozenset({x, y}) in pos_eq_pairs:
                         acc = _3v_and(acc, frozenset({"F", "N"}))
+                base_intervals: dict[
+                    tuple[tuple[str, Fraction], ...],
+                    tuple[tuple[Fraction, bool] | None, tuple[Fraction, bool] | None, set[Fraction]],
+                ] = {}
                 for base_v, b_list in lin_bounds.items():
                     lo, hi, ne_vals = _apply_lin_bounds(None, None, set(), b_list)
                     if not _interval_nonempty(lo, hi, ne_vals):
                         acc = _3v_and(acc, frozenset({"F", "N"}))
-                        continue
-                    for arm_groups in or_lin_filters.get(base_v, []):
-                        if not any(
-                            _interval_nonempty(*_apply_lin_bounds(lo, hi, ne_vals, arm_b))
-                            for arm_b in arm_groups
-                        ):
+                    base_intervals[base_v] = (lo, hi, ne_vals)
+                if "T" in acc and base_intervals:
+                    for so in sub_ors:
+                        if not _expr_possible_under_intervals(so, base_intervals):
                             acc = _3v_and(acc, frozenset({"F", "N"}))
                             break
                 return acc
