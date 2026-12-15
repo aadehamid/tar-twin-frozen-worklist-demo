@@ -698,6 +698,8 @@ def validate_typed_plan(
                 read._leading_groups = read.limit == 1
         elif tr.selection_mode == "default" and read.by and read.limit == 1:
             read._leading_groups = True
+        elif tr.selection_mode == "default" and read.by and 1 < read.limit < 8:
+            read._explicit_rank = True
         elif tr.selection_mode == "extreme":
             if not read.measure:
                 raise InvalidRead("selection_mode='extreme' requires a measure")

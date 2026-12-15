@@ -194,9 +194,10 @@ def _d25_system_prompt() -> str:
             '"drop_fields": [], '
             '"selection_mode": "default|top|bottom|extreme", "rank_by": "<numeric field or empty string>", '
             '"expected_subject_size": null, "subject_where": null, "exclude_unmatched": true, "show_all_rows": false}]}\n'
-            '  (Rules: ALWAYS set measure="" and rank_by="" for op="count" and unranked op="list"; NEVER put "id", "tag", or "request" in measure or rank_by. '
+            '  (Rules: ALWAYS set measure="" and rank_by="" for op="count"; NEVER put "id", "tag", or "request" in measure or rank_by. '
+            'On op="list", set measure="<numeric field>" when sorting/ranking or displaying a specific numeric column (e.g. trades op="list" measure="gap" for over-capacity trades, coverage op="list" measure="people" for headcount rosters), and set measure="" for plain ID/status lists. '
             'ALWAYS set order="desc" unless the question explicitly asks for lowest, fewest, shortest, earliest, tightest, or ascending order. '
-            'Keep limit=8 unless the question states a rank count like "top 3" or "top 20", or limit=1 for a single superlative; '
+            'Keep limit=8 unless the question states a rank count like "top 3" or "top 20" (ALWAYS set selection_mode="top" or "bottom" with limit=N for top/bottom N rankings), or limit=1 for a single superlative; '
             'set show_all_rows=true (with limit=30) ONLY on op="list" when asking for "all" records or listing every matching trade/area/equipment (NEVER switch op="count" to op="list"). '
             'link is "" unless joining a second read via "activity", "request", "area", or "tag". '
             'by must be "" (never null). Omit expected_subject_size/subject_where or set null unless the question states an explicit count '
@@ -515,27 +516,37 @@ def _split_cypher_list_items(raw_items: str) -> list[str]:
     return items
 
 
+def _enclosing_not_count(prefix: str) -> int:
+    """Count NOT operators on parenthesis frames still open at the end of `prefix` (skipping quotes)."""
+    open_frames: list[bool] = []
+    quote: str | None = None
+    escaped = False
+    for idx, ch in enumerate(prefix):
+        if escaped:
+            escaped = False
+            continue
+        if quote is not None:
+            if ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = None
+            continue
+        if ch in {"'", '"'}:
+            quote = ch
+        elif ch == "(":
+            before = prefix[:idx].rstrip()
+            open_frames.append(bool(re.search(r"\bNOT$", before, re.I)))
+        elif ch == ")" and open_frames:
+            open_frames.pop()
+    return sum(1 for is_not in open_frames if is_not)
+
+
 def _has_cypher_multi_in(cypher: str) -> bool:
     """Return True when a Cypher query uses a positive IN [...] list with at least two distinct values."""
     for m in _CYPHER_IN_LIST_RE.finditer(cypher):
         if m.group(0).lstrip().upper().startswith("NOT "):
             continue
-        prefix = cypher[: m.start()].upper()
-        # Reject any enclosing NOT (...) at any parenthesis nesting depth.
-        depth = 0
-        neg_count = 0
-        for idx in range(len(prefix) - 1, -1, -1):
-            ch = prefix[idx]
-            if ch == ")":
-                depth += 1
-            elif ch == "(":
-                if depth > 0:
-                    depth -= 1
-                else:
-                    before = prefix[:idx].rstrip()
-                    if re.search(r"\bNOT$", before):
-                        neg_count += 1
-        if neg_count % 2 == 1:
+        if _enclosing_not_count(cypher[: m.start()]) % 2 == 1:
             continue
         items = set(_split_cypher_list_items(m.group(1)))
         if len(items) >= 2:

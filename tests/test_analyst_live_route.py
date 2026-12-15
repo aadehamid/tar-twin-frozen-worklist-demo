@@ -790,6 +790,14 @@ def test_live_route_disjunction_in_runtime_error_and_compare_deictic(live_env, m
 
     state["envelopes"] = [{
         "action": "execute",
+        "route": "cypher",
+        "cypher": "MATCH (o:Order) WHERE NOT (o.late = false) AND o.status IN ['Ordered', 'In Transit'] RETURN o.id AS id, o.status AS status LIMIT 20",
+    }]
+    in_cyp_prev_not = _ask(client, "Which orders are Ordered or In Transit?", use_live_ai=True)
+    assert in_cyp_prev_not["explanation"] == "live" and in_cyp_prev_not["facts"], in_cyp_prev_not
+
+    state["envelopes"] = [{
+        "action": "execute",
         "route": "table",
         "table_plan": {"reads": [{"source": "orders", "op": "list", "where": [{"field": "status", "op": "in", "value": "Ordered,In Transit"}]}]},
     }]
@@ -825,6 +833,10 @@ def test_live_route_disjunction_in_runtime_error_and_compare_deictic(live_env, m
         (
             "Which orders are Ordered or In Transit?",
             {"action": "execute", "route": "cypher", "cypher": "MATCH (o:Order) WHERE NOT ((o.status IN ['Ordered', 'In Transit'])) RETURN o.id AS id LIMIT 20"},
+        ),
+        (
+            "Which orders are Ordered or In Transit?",
+            {"action": "execute", "route": "cypher", "cypher": "MATCH (o:Order) WHERE NOT (o.late = false) AND NOT (o.status IN ['Ordered', 'In Transit']) RETURN o.id AS id LIMIT 20"},
         ),
         (
             "Which orders are Ordered or In Transit?",
