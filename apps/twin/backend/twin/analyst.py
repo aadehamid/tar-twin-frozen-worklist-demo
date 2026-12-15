@@ -198,7 +198,7 @@ def _d25_system_prompt() -> str:
             'On op="list", set measure="<numeric field>" when sorting/ranking or displaying a specific numeric column (e.g. trades op="list" measure="gap" for over-capacity trades, coverage op="list" measure="people" for headcount rosters), and set measure="" for plain ID/status lists. '
             'ALWAYS set order="desc" unless the question explicitly asks for lowest, fewest, shortest, earliest, tightest, or ascending order. '
             'Keep limit=8 unless the question states a rank count like "top 3" or "top 20" (ALWAYS set selection_mode="top" or "bottom" with limit=N for top/bottom N rankings), or limit=1 for a single superlative; '
-            'set show_all_rows=true (with limit=30) ONLY on op="list" when asking for "all" records or listing every matching trade/area/equipment (NEVER switch op="count" to op="list"). '
+            'set show_all_rows=true (with limit=30) on op="list" whenever listing matching records ("Which activities/trades/orders/equipment...", "List...", "Show all...") without a top-N rank count so rows past #8 are not truncated (NEVER switch op="count" to op="list"). '
             'link is "" unless joining a second read via "activity", "request", "area", or "tag". '
             'by must be "" (never null). Omit expected_subject_size/subject_where or set null unless the question states an explicit count '
             'like "all 200 jobs" or "all 20 jobs in 2025". For partitive "Which of all N jobs are <filter>?", set expected_subject_size=N '
@@ -218,7 +218,7 @@ def _d25_system_prompt() -> str:
             "schedule network (path, roster, timing, resources — prefer tool_name='timing' for 'When is ACT-5A-xxx scheduled?' or activity timing/float), "
             "and structured briefs (asset, huddle, lessons, decisions, safety_review, freeze, discovery).\n"
             "4. Use action='clarify' ONLY when the question is genuinely ambiguous (such as an OR between different filter "
-            "fields or an unnamed measure) and provide 2 to 3 concrete structured options. Do NOT clarify unambiguous questions "
+            "fields, an unnamed measure like 'best' or 'biggest', or an ambiguous reference without a single prior focus) and provide 2 to 3 concrete structured options instead of guessing. Do NOT clarify unambiguous questions "
             "(2025 job cost/hours always use 'history'; shared setups always use 'setups'; top areas by cost always use 'work').\n"
             "5. Use action='unsupported' for out-of-scope, write/approval, forecast, or impossible requests.\n"
             "6. Never drop any number, comparator direction (>, >=, <, <=), area code, or entity ID named in the question. "
@@ -229,7 +229,7 @@ def _d25_system_prompt() -> str:
             "use 'same_population' for 'of those'/'of them' narrowing or direct follow-up measures when has_prior_basis is false; "
             "when prior has has_prior_basis=true (the previous turn narrowed a ranked set, e.g. 'How many of those are optional?'), "
             "use 'prior_basis' for a bare sibling measure like 'How many direct hours?' or 'What is the total cost?' to measure the base ranked set; "
-            "use 'replace_filter' for 'instead' or widening a prior filter (set drop_fields=['area'] when widening 'across all areas' while keeping other prior filters); use 'leading_group' for 'which of all N areas' or when prior has focus_field or has_activity set (e.g. 'in that area', 'on that equipment', 'for that activity', even across tables). "
+            "use 'replace_filter' for 'instead' or widening a prior filter (set drop_fields=['area'] when widening 'across all areas' while keeping other prior filters); use 'regroup_leaders' when prior has ranked=true and by is set (e.g. 'which of all 3 areas has the most optional jobs?' after 'top 3 areas by cost'); use 'leading_group' when prior has focus_field or has_activity set (e.g. 'in that area', 'on that equipment', 'for that activity', even across tables). "
             "When selected_shift is true ('this/current/next/previous shift'), omit the shift filter or shift argument and the server binds the resolved panel shift automatically. Never invent earlier filter values."
         ),
         schema_prompt_summary(),
@@ -327,14 +327,15 @@ def _plan_envelope(
     require_synthetic_input(q_text)
     kind = "turnaround-d25-v1"
     effort = (os.getenv("REASON_EFFORT") or "").strip() or None
+    token_cap = 6144 if effort else 1400
     raw, cached = simple.call_live_ai_chat(
         cfg,
         cache_kind=kind,
         cache_payload=request,
         system_prompt=_d25_system_prompt(),
         user_prompt=prompt,
-        max_tokens=1400,
-        timeout=25.0,
+        max_tokens=token_cap,
+        timeout=75.0 if effort else 25.0,
         cache_result=False,
         temperature=0.0,
         reasoning_effort=effort,

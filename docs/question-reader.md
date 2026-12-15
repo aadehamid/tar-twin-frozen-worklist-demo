@@ -118,7 +118,7 @@ The decision model keeps classifying questions for briefs and off-topic rejectio
 
 The planner starts with a stronger model than the current configured one, within the $20 ceiling Hamid named in his [answers](answers/2026-12-13-question-reader.md). The per-run cap will be enforced via `--max-usd` in the evaluation script added in PR 3. The model is not chosen yet. The 100-question smoke run compares a short list before the full evaluation. Model names stay in environment configuration and evaluation reports, not in this document.
 
-Planner calls use temperature 0, configurable reasoning effort and an output cap of 1,200 to 1,500 tokens. A truncated reply is refused.
+Planner calls use temperature 0, configurable reasoning effort and an output cap of 1,400 tokens (expanded to 6,144 tokens when reasoning effort is enabled so hidden reasoning tokens do not truncate the JSON reply, while keeping the reply capped at 12,000 characters). A truncated reply is refused.
 
 ## Evaluation
 
