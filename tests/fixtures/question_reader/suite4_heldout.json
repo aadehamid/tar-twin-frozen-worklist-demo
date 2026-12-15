@@ -1144,6 +1144,10 @@
       "expected_values": [
         "C-5101"
       ],
+      "expected_where_must_include": [
+        "closed=no",
+        "status=In Transit"
+      ],
       "expected_cypher_labels": [
         "Repair",
         "Order"
@@ -1161,6 +1165,9 @@
       "expected_values": [
         "ACT-5A-100",
         "ACT-5A-210"
+      ],
+      "expected_where_must_include": [
+        "risk=High"
       ],
       "expected_cypher_labels": [
         "Activity",
@@ -1181,6 +1188,9 @@
         "510-B",
         "510-C"
       ],
+      "expected_where_must_include": [
+        "kind=scaffold"
+      ],
       "expected_cypher_labels": [
         "Setup",
         "Work"
@@ -1199,6 +1209,9 @@
         "E-5101B",
         "H-5101",
         "C-5101"
+      ],
+      "expected_where_must_include": [
+        "excursion_hours>0"
       ],
       "expected_cypher_labels": [
         "Signal",
@@ -1219,6 +1232,9 @@
         "H-5101",
         "C-5101"
       ],
+      "expected_where_must_include": [
+        "closed=no"
+      ],
       "expected_cypher_labels": [
         "Relief",
         "Repair",
@@ -1238,6 +1254,10 @@
         "ACT-5A-030",
         "E-5101A"
       ],
+      "expected_where_must_include": [
+        "critical=yes",
+        "tag=E-5101B"
+      ],
       "expected_cypher_labels": [
         "Equipment",
         "Connection",
@@ -1255,6 +1275,11 @@
       "notes": "Join requests risk=High to open repairs and same-tag activities, then reviews status=pending by activity.",
       "expected_values": [
         "WR-5A-0160"
+      ],
+      "expected_where_must_include": [
+        "risk=High",
+        "closed=no",
+        "status=pending"
       ],
       "expected_cypher_labels": [
         "Work",
@@ -1276,6 +1301,10 @@
         "ACT-5A-030",
         "E-5101B"
       ],
+      "expected_where_must_include": [
+        "critical=yes",
+        "late=yes"
+      ],
       "expected_cypher_labels": [
         "Activity",
         "Order"
@@ -1292,6 +1321,9 @@
       "notes": "Join requests mandatory=yes to history by tag; filter actual_cost greater than planned_cost and show both current and 2025 values.",
       "expected_values": [
         "WR-5A-0002"
+      ],
+      "expected_where_must_include": [
+        "mandatory=yes"
       ],
       "expected_cypher_labels": [
         "Work",
@@ -1310,6 +1342,7 @@
       "expected_values": [
         "D-5101"
       ],
+      "expected_where_must_include": [],
       "expected_cypher_labels": [
         "Relief",
         "Equipment",
@@ -1330,6 +1363,11 @@
         "ENV-510-02",
         "ENV-510-06"
       ],
+      "expected_where_must_include": [
+        "kind=isolation"
+      ],
+      "expected_op": "sum",
+      "expected_measure": "hours",
       "expected_cypher_labels": [
         "Setup",
         "Work"
@@ -1347,6 +1385,9 @@
       "expected_values": [
         "ACT-5A-010",
         "ACT-5A-030"
+      ],
+      "expected_where_must_include": [
+        "excursion_hours>0"
       ],
       "expected_cypher_labels": [
         "Activity",
@@ -1367,6 +1408,9 @@
         "ENV-510-02",
         "ENV-510-06"
       ],
+      "expected_where_must_include": [
+        "kind=confined_space"
+      ],
       "expected_cypher_labels": [
         "Handback",
         "Permit"
@@ -1384,6 +1428,9 @@
       "expected_values": [
         "ACT-5A-030",
         "ACT-5A-100"
+      ],
+      "expected_where_must_include": [
+        "critical=yes"
       ],
       "expected_cypher_labels": [
         "Overload",
@@ -1405,6 +1452,9 @@
         "510-B",
         "510-C"
       ],
+      "expected_where_must_include": [
+        "risk=High"
+      ],
       "expected_cypher_labels": [
         "Work",
         "Activity",
@@ -1423,6 +1473,11 @@
       "notes": "Join downtime requests to mandatory labor and trades with gap above zero.",
       "expected_values": [
         "WR-5A-0001"
+      ],
+      "expected_where_must_include": [
+        "downtime=yes",
+        "mandatory=yes",
+        "gap>0"
       ],
       "expected_cypher_labels": [
         "Work",
@@ -1443,6 +1498,11 @@
         "TR-510-02",
         "TR-510-04"
       ],
+      "expected_where_must_include": [
+        "closed=no",
+        "late=yes",
+        "slack_days<=0"
+      ],
       "expected_cypher_labels": [
         "Repair",
         "Order"
@@ -1460,6 +1520,9 @@
       "expected_values": [
         "C-5101",
         "6"
+      ],
+      "expected_where_must_include": [
+        "closed=no"
       ],
       "expected_cypher_labels": [
         "Equipment",
@@ -1479,6 +1542,7 @@
         "E-5101B",
         "COR"
       ],
+      "expected_where_must_include": [],
       "expected_cypher_labels": [
         "Risk",
         "History"
@@ -1497,6 +1561,11 @@
         "ACT-5A-020",
         "ACT-5A-040"
       ],
+      "expected_where_must_include": [
+        "critical=no",
+        "risk=High",
+        "match=accepted"
+      ],
       "expected_cypher_labels": [
         "Activity",
         "Work"
@@ -1512,6 +1581,11 @@
       "expected_route": "cypher",
       "notes": "Use review_required, confined-space permits, and High risk requests; the issued result is empty.",
       "expected_record_count": 0,
+      "expected_where_must_include": [
+        "status=review_required",
+        "kind=confined_space",
+        "risk=High"
+      ],
       "expected_cypher_labels": [
         "Review",
         "Permit",
@@ -1527,6 +1601,10 @@
       "expected_outcome": "answer",
       "expected_route": "cypher",
       "notes": "Filter setups kind=access and join participating tags to late orders.",
+      "expected_where_must_include": [
+        "kind=access",
+        "late=yes"
+      ],
       "expected_cypher_labels": [
         "Setup",
         "Order"
@@ -1545,6 +1623,9 @@
       "expected_route": "cypher",
       "notes": "Traverse activities by tag to repairs closed=yes and permits by activity; return an empty result if no closed repairs exist.",
       "expected_record_count": 0,
+      "expected_where_must_include": [
+        "closed=yes"
+      ],
       "expected_cypher_labels": [
         "Activity",
         "Repair"
@@ -1563,6 +1644,10 @@
         "P-5102A",
         "KT-5101"
       ],
+      "expected_where_must_include": [
+        "match=accepted"
+      ],
+      "expected_by": "area",
       "expected_cypher_labels": [
         "Work",
         "Equipment",
@@ -1579,6 +1664,10 @@
       "expected_route": "cypher",
       "notes": "Join requests match=unmatched to equipment and signals with excursion_hours above zero by tag; return instrument and metric.",
       "expected_record_count": 0,
+      "expected_where_must_include": [
+        "match=unmatched",
+        "excursion_hours>0"
+      ],
       "expected_cypher_labels": [
         "Work",
         "Signal"
@@ -1597,6 +1686,9 @@
         "ACT-5A-200",
         "ACT-5A-210"
       ],
+      "expected_where_must_include": [
+        "kind=hot_work"
+      ],
       "expected_cypher_labels": [
         "Activity",
         "Permit"
@@ -1612,6 +1704,9 @@
       "expected_route": "cypher",
       "notes": "Join activities to coverage by activity, aggregate covered people per task and shift, and filter critical=yes where coverage is less than activities.people.",
       "expected_record_count": 0,
+      "expected_where_must_include": [
+        "critical=yes"
+      ],
       "expected_cypher_labels": [
         "Activity",
         "Coverage"
@@ -1629,6 +1724,9 @@
       "expected_values": [
         "21"
       ],
+      "expected_where_must_include": [
+        "mandatory=yes"
+      ],
       "expected_cypher_labels": [
         "Work",
         "Handback"
@@ -1645,6 +1743,9 @@
       "notes": "Use relief and connections traversal from PSV-5101, then requests and orders on reachable tags.",
       "expected_values": [
         "D-5101"
+      ],
+      "expected_where_must_include": [
+        "id=PSV-5101"
       ],
       "expected_cypher_labels": [
         "Relief",
@@ -1667,6 +1768,9 @@
         "R-5101",
         "E-5101B"
       ],
+      "expected_where_must_include": [],
+      "expected_op": "sum",
+      "expected_measure": "cost",
       "expected_cypher_labels": [
         "Setup",
         "Work"
@@ -1685,7 +1789,12 @@
         "ACT-5A-040",
         "12"
       ],
-      "expected_source": "delay"
+      "expected_source": "delay",
+      "expected_where_must_include": [
+        "activity=ACT-5A-040",
+        "amount=1",
+        "unit=shift"
+      ]
     },
     {
       "id": "HO-092",
@@ -1700,7 +1809,12 @@
         "ACT-5A-120",
         "58"
       ],
-      "expected_source": "delay"
+      "expected_source": "delay",
+      "expected_where_must_include": [
+        "activity=ACT-5A-120",
+        "amount=2",
+        "unit=shift"
+      ]
     },
     {
       "id": "HO-093",
@@ -1715,7 +1829,13 @@
         "ACT-5A-080",
         "57"
       ],
-      "expected_source": "staffing"
+      "expected_source": "staffing",
+      "expected_where_must_include": [
+        "trade=scaffolder",
+        "direction=lose",
+        "crews=2",
+        "rotation=night"
+      ]
     },
     {
       "id": "HO-094",
@@ -1730,7 +1850,14 @@
         "288",
         "18,616"
       ],
-      "expected_source": "staffing"
+      "expected_source": "staffing",
+      "expected_where_must_include": [
+        "trade=scaffolder",
+        "direction=add",
+        "crews=1",
+        "crew_size=6",
+        "shifts=4"
+      ]
     },
     {
       "id": "HO-095",
@@ -1755,7 +1882,12 @@
         "E-5101B",
         "PO-REF-A-2027-0104"
       ],
-      "expected_source": "supplier"
+      "expected_source": "supplier",
+      "expected_where_must_include": [
+        "tag=E-5101B",
+        "amount=14",
+        "unit=day"
+      ]
     },
     {
       "id": "HO-097",
@@ -1769,7 +1901,10 @@
       "expected_values": [
         "mandatory"
       ],
-      "expected_source": "reprice"
+      "expected_source": "reprice",
+      "expected_where_must_include": [
+        "budget_usd=2500000"
+      ]
     },
     {
       "id": "HO-098",
@@ -1793,7 +1928,10 @@
       "expected_values": [
         "WR-5A-0067"
       ],
-      "expected_source": "reprice"
+      "expected_source": "reprice",
+      "expected_where_must_include": [
+        "remove_ids=WR-5A-0067"
+      ]
     },
     {
       "id": "HO-100",
@@ -1809,7 +1947,12 @@
         "WR-5A-0067",
         "WR-5A-0031"
       ],
-      "expected_source": "reprice"
+      "expected_source": "reprice",
+      "expected_where_must_include": [
+        "remove_ids=WR-5A-0012",
+        "remove_ids=WR-5A-0067",
+        "remove_ids=WR-5A-0031"
+      ]
     },
     {
       "id": "HO-101",
@@ -1823,7 +1966,12 @@
       "expected_values": [
         "ACT-5A-080"
       ],
-      "expected_source": "delay"
+      "expected_source": "delay",
+      "expected_where_must_include": [
+        "activity=ACT-5A-080",
+        "amount=1",
+        "unit=shift"
+      ]
     },
     {
       "id": "HO-102",
@@ -1838,7 +1986,8 @@
         "ACT-5A-010",
         "ACT-5A-260"
       ],
-      "expected_source": "path"
+      "expected_source": "path",
+      "expected_where_must_include": []
     },
     {
       "id": "HO-103",
@@ -1853,7 +2002,10 @@
         "U5A-200-N1",
         "16"
       ],
-      "expected_source": "roster"
+      "expected_source": "roster",
+      "expected_where_must_include": [
+        "shift=26"
+      ]
     },
     {
       "id": "HO-104",
@@ -1865,7 +2017,11 @@
       "expected_route": "tool",
       "notes": "Shift 34 is a night shift; no millwright crew is rostered there.",
       "expected_record_count": 0,
-      "expected_source": "roster"
+      "expected_source": "roster",
+      "expected_where_must_include": [
+        "shift=34",
+        "trade=millwright"
+      ]
     },
     {
       "id": "HO-105",
@@ -1881,7 +2037,10 @@
         "9",
         "21"
       ],
-      "expected_source": "timing"
+      "expected_source": "timing",
+      "expected_where_must_include": [
+        "activity=ACT-5A-170"
+      ]
     },
     {
       "id": "HO-106",
@@ -1893,7 +2052,11 @@
       "expected_route": "tool",
       "notes": "Filter by trade, area, and one numbered shift; no matching activity exists.",
       "expected_record_count": 0,
-      "expected_source": "timing"
+      "expected_source": "timing",
+      "expected_where_must_include": [
+        "trade=pipefitter",
+        "area=510-D"
+      ]
     },
     {
       "id": "HO-107",
@@ -1907,7 +2070,12 @@
       "expected_values": [
         "ACT-5A-200"
       ],
-      "expected_source": "delay"
+      "expected_source": "delay",
+      "expected_where_must_include": [
+        "activity=ACT-5A-200",
+        "amount=1",
+        "unit=shift"
+      ]
     },
     {
       "id": "HO-108",
@@ -1931,7 +2099,12 @@
       "expected_values": [
         "ACT-5A-010"
       ],
-      "expected_source": "delay"
+      "expected_source": "delay",
+      "expected_where_must_include": [
+        "activity=ACT-5A-010",
+        "amount=1",
+        "unit=shift"
+      ]
     },
     {
       "id": "HO-110",
@@ -1946,7 +2119,14 @@
         "288",
         "444"
       ],
-      "expected_source": "staffing"
+      "expected_source": "staffing",
+      "expected_where_must_include": [
+        "trade=boilermaker",
+        "direction=lose",
+        "crews=1",
+        "crew_size=6",
+        "shifts=4"
+      ]
     },
     {
       "id": "HO-111",
@@ -1972,7 +2152,10 @@
         "15,932,660",
         "$14,132,660"
       ],
-      "expected_source": "reprice"
+      "expected_source": "reprice",
+      "expected_where_must_include": [
+        "budget_usd=1800000"
+      ]
     },
     {
       "id": "HO-113",
@@ -1986,7 +2169,10 @@
       "expected_values": [
         "WR-5A-0012"
       ],
-      "expected_source": "reprice"
+      "expected_source": "reprice",
+      "expected_where_must_include": [
+        "remove_ids=WR-5A-0012"
+      ]
     },
     {
       "id": "HO-114",
@@ -2000,7 +2186,12 @@
       "expected_values": [
         "ACT-5A-140"
       ],
-      "expected_source": "delay"
+      "expected_source": "delay",
+      "expected_where_must_include": [
+        "activity=ACT-5A-140",
+        "amount=1",
+        "unit=shift"
+      ]
     },
     {
       "id": "HO-115",
@@ -2015,7 +2206,14 @@
         "288",
         "7,424"
       ],
-      "expected_source": "staffing"
+      "expected_source": "staffing",
+      "expected_where_must_include": [
+        "trade=inspector_nde",
+        "direction=lose",
+        "crews=1",
+        "crew_size=6",
+        "shifts=4"
+      ]
     },
     {
       "id": "HO-116",
@@ -2075,7 +2273,11 @@
         "ACT-5A-060",
         "ACT-5A-190"
       ],
-      "expected_source": "path"
+      "expected_source": "path",
+      "expected_where_must_include": [
+        "activity=ACT-5A-060",
+        "direction=successors"
+      ]
     },
     {
       "id": "HO-119",
@@ -2093,7 +2295,11 @@
         "E-5101B",
         "PO-REF-A-2027-0104"
       ],
-      "expected_source": "supplier"
+      "expected_source": "supplier",
+      "expected_where_must_include": [
+        "amount=14",
+        "unit=day"
+      ]
     },
     {
       "id": "HO-120",
@@ -2111,7 +2317,14 @@
         "boilermaker",
         "288"
       ],
-      "expected_source": "staffing"
+      "expected_source": "staffing",
+      "expected_where_must_include": [
+        "trade=boilermaker",
+        "direction=add",
+        "crews=1",
+        "crew_size=6",
+        "shifts=4"
+      ]
     },
     {
       "id": "HO-121",
@@ -2129,6 +2342,7 @@
         "exchanger",
         "510-PID-002"
       ],
+      "expected_where_must_include": [],
       "expected_cypher_labels": [
         "Equipment",
         "Connection"
@@ -2191,6 +2405,9 @@
         "24",
         "PTW-5A-002"
       ],
+      "expected_where_must_include": [
+        "status=review_required"
+      ],
       "expected_cypher_labels": [
         "Review",
         "Permit"
@@ -2212,6 +2429,9 @@
         "IOW-5A-E5101B-PRESS",
         "COR"
       ],
+      "expected_where_must_include": [
+        "excursion_hours>0"
+      ],
       "expected_cypher_labels": [
         "Risk"
       ]
@@ -2231,6 +2451,9 @@
         "CL-SCAF-510-C-E-5101A",
         "510-C",
         "510-C"
+      ],
+      "expected_where_must_include": [
+        "match=accepted"
       ],
       "expected_cypher_labels": [
         "Setup",
@@ -2253,7 +2476,14 @@
         "U5A-100-N1",
         "288"
       ],
-      "expected_source": "staffing"
+      "expected_source": "staffing",
+      "expected_where_must_include": [
+        "trade=boilermaker",
+        "direction=lose",
+        "crews=1",
+        "crew_size=6",
+        "shifts=4"
+      ]
     },
     {
       "id": "HO-128",
@@ -2271,7 +2501,10 @@
         "ACT-5A-010",
         "ACT-5A-010"
       ],
-      "expected_source": "timing"
+      "expected_source": "timing",
+      "expected_where_must_include": [
+        "activity=ACT-5A-010"
+      ]
     },
     {
       "id": "HO-129",
@@ -2288,6 +2521,9 @@
         "PTW-5A-001",
         "SIMOPS-001",
         "510-C"
+      ],
+      "expected_where_must_include": [
+        "area=510-C"
       ],
       "expected_cypher_labels": [
         "Conflict",
@@ -2309,6 +2545,9 @@
         "evidence_incomplete",
         "E-5101B",
         "TR-510-02"
+      ],
+      "expected_where_must_include": [
+        "closed=no"
       ],
       "expected_cypher_labels": [
         "Handback",
@@ -2351,7 +2590,14 @@
         "scaffolder",
         "288"
       ],
-      "expected_source": "staffing"
+      "expected_source": "staffing",
+      "expected_where_must_include": [
+        "trade=scaffolder",
+        "direction=add",
+        "crews=1",
+        "crew_size=6",
+        "shifts=4"
+      ]
     },
     {
       "id": "HO-133",
@@ -2389,6 +2635,7 @@
         "D-5102",
         "D-5102"
       ],
+      "expected_where_must_include": [],
       "expected_cypher_labels": [
         "Equipment",
         "Relief"
@@ -2410,6 +2657,7 @@
         "E-5101B",
         "12"
       ],
+      "expected_where_must_include": [],
       "expected_cypher_labels": [
         "History",
         "Work"
@@ -2431,6 +2679,7 @@
         "H-5101",
         "ACT-5A-030"
       ],
+      "expected_where_must_include": [],
       "expected_cypher_labels": [
         "Risk",
         "Activity"
@@ -2452,7 +2701,12 @@
         "2",
         "ACT-5A-230"
       ],
-      "expected_source": "delay"
+      "expected_source": "delay",
+      "expected_where_must_include": [
+        "activity=ACT-5A-230",
+        "amount=1",
+        "unit=shift"
+      ]
     },
     {
       "id": "HO-138",
@@ -2494,7 +2748,11 @@
         "16",
         "boilermaker"
       ],
-      "expected_source": "roster"
+      "expected_source": "roster",
+      "expected_where_must_include": [
+        "shift=16",
+        "trade=boilermaker"
+      ]
     },
     {
       "id": "HO-140",
@@ -2512,7 +2770,14 @@
         "scaffolder",
         "576"
       ],
-      "expected_source": "staffing"
+      "expected_source": "staffing",
+      "expected_where_must_include": [
+        "trade=scaffolder",
+        "direction=add",
+        "crews=2",
+        "crew_size=6",
+        "shifts=4"
+      ]
     },
     {
       "id": "HO-141",
