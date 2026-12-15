@@ -773,18 +773,22 @@ def _plan_matches_case(
             if a[0] == "null" or b[0] == "null":
                 return frozenset({"N"})
             if a[0] == "list" and b[0] == "list":
+                carry_n = False
                 for x, y in zip(a[1], b[1]):
                     eq = _eq_3v(x, y)
-                    if eq == frozenset({"T"}):
-                        continue
                     if eq == frozenset({"N"}):
                         return frozenset({"N"})
-                    if eq == frozenset({"F"}):
-                        return _cmp_order_3v(x, y, op_c)
+                    if "T" not in eq:
+                        res_el = _cmp_order_3v(x, y, op_c)
+                        return res_el | (frozenset({"N"}) if (carry_n or "N" in eq) else frozenset())
+                    if "F" not in eq:
+                        if "N" in eq:
+                            carry_n = True
+                        continue
                     return _ALL_3V
                 la, lb = len(a[1]), len(b[1])
                 res = {"<": la < lb, ">": la > lb, "<=": la <= lb, ">=": la >= lb}[op_c]
-                return frozenset({"T" if res else "F"})
+                return frozenset({"T" if res else "F"} | ({"N"} if carry_n else set()))
             if a[0] == "lin" and b[0] == "lin":
                 lc, lvars = a[1]
                 rc, rvars = b[1]
@@ -882,8 +886,8 @@ def _plan_matches_case(
                                 base_v = tuple((k, -v) for k, v in norm_v)
                                 rhs_val = norm_c
                                 flipped = True
-                            if kind_l == "=" and not neg:
-                                lin_bounds.setdefault(base_v, []).append(("=", rhs_val))
+                            if kind_l == "=":
+                                lin_bounds.setdefault(base_v, []).append(("!=" if neg else "=", rhs_val))
                             elif kind_l == "<":
                                 if not neg:
                                     lin_bounds.setdefault(base_v, []).append((">" if flipped else "<", rhs_val))
@@ -895,7 +899,11 @@ def _plan_matches_case(
                 for b_list in lin_bounds.values():
                     lo: tuple[Fraction, bool] | None = None  # (val, strict)
                     hi: tuple[Fraction, bool] | None = None
+                    ne_vals: set[Fraction] = set()
                     for b_op, b_val in b_list:
+                        if b_op == "!=":
+                            ne_vals.add(b_val)
+                            continue
                         if b_op in {">", ">=", "="}:
                             st = b_op == ">"
                             if lo is None or b_val > lo[0] or (b_val == lo[0] and st):
@@ -905,7 +913,7 @@ def _plan_matches_case(
                             if hi is None or b_val < hi[0] or (b_val == hi[0] and st):
                                 hi = (b_val, st)
                     if lo is not None and hi is not None:
-                        if lo[0] > hi[0] or (lo[0] == hi[0] and (lo[1] or hi[1])):
+                        if lo[0] > hi[0] or (lo[0] == hi[0] and (lo[1] or hi[1] or lo[0] in ne_vals)):
                             acc = _3v_and(acc, frozenset({"F", "N"}))
                 return acc
             if m_not := re.fullmatch(r"not(?:\s+|(?=\())(.*)", e, re.I | re.S):
