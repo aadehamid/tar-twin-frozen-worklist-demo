@@ -762,6 +762,10 @@ def _plan_matches_case(
                         return False
                     must_nonnull.add(ident)
                     req_types.setdefault(ident, set()).add("str")
+                    if sc[0] == "param":
+                        p_node = "$" + sc[1]
+                        must_nonnull.add(p_node)
+                        req_types.setdefault(p_node, set()).add("str")
                     op_k = " ".join(m_str.group(2).lower().split())
                     (str_pred_neg if neg else str_pred_pos).append((ident, op_k, sc))
                     continue
@@ -777,6 +781,7 @@ def _plan_matches_case(
                         lhs_id = _canon_ident(lhs_raw_id, scope_map)
                         must_nonnull.add(lhs_id)
                         if _PARAM_RE.fullmatch(rhs_raw):
+                            must_nonnull.add(rhs_raw)
                             (ident_not_in if eff_neg else ident_in).append((lhs_id, rhs_raw))
                             continue
                         if _is_single_bracketed(rhs_raw, "[", "]"):
@@ -806,6 +811,8 @@ def _plan_matches_case(
                     rhs_id = _c_ident(rhs_raw)
                     if lhs_sc is not None and rhs_id is not None:
                         must_nonnull.add(rhs_id)
+                        if lhs_sc[0] == "param":
+                            must_nonnull.add("$" + lhs_sc[1])
                         (elem_not_in if eff_neg else elem_in).append((rhs_id, lhs_sc))
                         continue
                     return False
@@ -881,23 +888,6 @@ def _plan_matches_case(
                     req_types.setdefault(bare_id, set()).add("bool")
                     continue
 
-                return False
-
-            def _norm_sc(sc: tuple[str, Any]) -> tuple[str, Any]:
-                return ("param", _uf_find("$" + sc[1])) if sc[0] == "param" else sc
-
-            # Check root-keyed membership and string-predicate contradictions (respecting `=` and WITH alias unions)
-            elem_in_r = {(_uf_find(k), _norm_sc(v)) for k, v in elem_in}
-            elem_not_in_r = {(_uf_find(k), _norm_sc(v)) for k, v in elem_not_in}
-            if elem_in_r & elem_not_in_r:
-                return False
-            ident_in_r = {(_uf_find(a_k), _uf_find(b_k)) for a_k, b_k in ident_in}
-            ident_not_in_r = {(_uf_find(a_k), _uf_find(b_k)) for a_k, b_k in ident_not_in}
-            if ident_in_r & ident_not_in_r:
-                return False
-            str_pos_r = {(_uf_find(k), op_k, _norm_sc(sc)) for k, op_k, sc in str_pred_pos}
-            str_neg_r = {(_uf_find(k), op_k, _norm_sc(sc)) for k, op_k, sc in str_pred_neg}
-            if str_pos_r & str_neg_r:
                 return False
 
             # Merge per-identifier domain constraints across equality equivalence classes (`p1 = p2` and WITH aliases)
@@ -1154,7 +1144,51 @@ def _plan_matches_case(
                     return False
                 root_singletons[root] = _singleton_value(root)
 
-            # Check concrete string singletons against STARTS WITH / ENDS WITH / CONTAINS predicates
+            # Unify membership (ident IN list and scalar/$param IN list) using roots and resolved singletons
+            def _mem_keys(is_ident_pair: bool, a_item: Any, b_item: Any) -> set[tuple[str, Any, str]]:
+                out_m: set[tuple[str, Any, str]] = set()
+                if is_ident_pair:
+                    er, lr = _uf_find(a_item), _uf_find(b_item)
+                    out_m.add(("root", er, lr))
+                    if (sv := root_singletons.get(er)) is not None:
+                        out_m.add(("val", sv, lr))
+                else:
+                    lr = _uf_find(a_item)
+                    if b_item[0] == "param":
+                        pr = _uf_find("$" + b_item[1])
+                        out_m.add(("root", pr, lr))
+                        if (sv := root_singletons.get(pr)) is not None:
+                            out_m.add(("val", sv, lr))
+                    else:
+                        out_m.add(("val", b_item, lr))
+                return out_m
+
+            mem_pos: set[tuple[str, Any, str]] = set()
+            mem_neg: set[tuple[str, Any, str]] = set()
+            for a_k, b_k in ident_in:
+                mem_pos.update(_mem_keys(True, a_k, b_k))
+            for a_k, b_k in ident_not_in:
+                mem_neg.update(_mem_keys(True, a_k, b_k))
+            for l_k, sc in elem_in:
+                mem_pos.update(_mem_keys(False, l_k, sc))
+            for l_k, sc in elem_not_in:
+                mem_neg.update(_mem_keys(False, l_k, sc))
+            if mem_pos & mem_neg:
+                return False
+
+            # Resolve $param needles in STARTS WITH / ENDS WITH / CONTAINS to class singletons and check contradictions
+            def _resolve_sc(sc: tuple[str, Any]) -> tuple[str, Any]:
+                if sc[0] == "param":
+                    pr = _uf_find("$" + sc[1])
+                    sv = root_singletons.get(pr)
+                    return sv if sv is not None else ("param", pr)
+                return sc
+
+            str_pos_r = {(_uf_find(k), op_k, _resolve_sc(sc)) for k, op_k, sc in str_pred_pos}
+            str_neg_r = {(_uf_find(k), op_k, _resolve_sc(sc)) for k, op_k, sc in str_pred_neg}
+            if str_pos_r & str_neg_r:
+                return False
+
             def _str_matches(s_val: str, op_k: str, sub: str) -> bool:
                 if op_k == "starts with":
                     return s_val.startswith(sub)
@@ -1167,6 +1201,8 @@ def _plan_matches_case(
                 if sv is not None and sv[0] == "str" and sc[0] == "str" and not _str_matches(sv[1], op_k, sc[1]):
                     return False
             for r_k, op_k, sc in str_neg_r:
+                if sc[0] == "param" and sc[1] == r_k:
+                    return False
                 sv = root_singletons.get(r_k)
                 if sv is not None and sv[0] == "str" and sc[0] == "str" and _str_matches(sv[1], op_k, sc[1]):
                     return False
