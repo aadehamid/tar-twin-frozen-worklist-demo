@@ -106,7 +106,7 @@ _UNSUPPORTED_RATIO = re.compile(
 )
 _OR_IDIOMS = re.compile(
     r"\b(?:no\s+(?:more|less)\s+than|more\s+or\s+less|"
-    r"(?:one|two|three|four|five|\d[\w,$]*)\s+(?:[a-z]+\s+)?or\s+(?:more|less|fewer|greater|higher|lower|later|earlier)(?!\s+than\b)|"
+    r"(?:zero|one|two|three|four|five|\d[\w,$]*)\s+(?:[a-z]+\s+)?or\s+(?:more|less|fewer|greater|higher|lower|later|earlier)(?!\s+than\b)|"
     r"on\s+or\s+(?:before|after)|"
     r"at\s+or\s+(?:above|below)|"
     r"day\s+or\s+night)\b",

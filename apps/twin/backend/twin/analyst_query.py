@@ -236,9 +236,11 @@ def name(key):
 
 
 def condition(text: str) -> tuple[str, str, str]:
-    # The planner may select several named crafts. Store that set
-    # as one condition so all other filters still intersect it.
-    if group := re.fullmatch(r"(trade) (in) ([a-z_]{1,24}(?:,[a-z_]{1,24}){1,7})", text):
+    # Support multi-value set filters (2 to 8 values) on categorical fields.
+    if group := re.fullmatch(
+        r"([a-z_]{1,24}) (in) ([A-Za-z0-9 _.-]{1,32}(?:,[A-Za-z0-9 _.-]{1,32}){1,7})",
+        text,
+    ):
         return group.groups()
     match = re.fullmatch(r"([a-z_]{1,24})\s*(>=|<=|!=|=|>|<|~)\s*([a-zA-Z0-9][a-zA-Z0-9 ,&./_+-]{0,74}|-\d+(?:\.\d+)?)", text)
     if not match:
@@ -253,9 +255,15 @@ def _norm(value):
 def _predicate(data: Dataset, key, op, value):
     if key not in data.rows[0]:
         raise InvalidRead
-    if key == "trade" and op == "in":
-        trades = frozenset(value.split(","))
-        return lambda row: row[key] in trades
+    if op == "in":
+        if key in data.numeric:
+            raise InvalidRead
+        choices = frozenset(_norm(p.strip()) for p in value.split(",") if p.strip())
+        if len(choices) < 2:
+            raise InvalidRead
+        if key in data.multiple:
+            return lambda row: any(_norm(v) in choices for v in (row[key] or []))
+        return lambda row: row[key] is not None and _norm(row[key]) in choices
     if key in data.numeric or key == "shift":
         if not re.fullmatch(r"-?\d{1,12}(\.\d{1,4})?", value) or op == "~":
             raise InvalidRead
@@ -375,20 +383,35 @@ def _ranked_selection(data, selected, steps, context):
 def _rank_summary(read, selected):
     """Report the selected value and how we chose the rows. The table gives the detail."""
     n = len(selected)
-    single, plural = ("job", "jobs") if read.source == "work" else ("activity", "activities")
+    if read.source == "work":
+        single, plural = ("job", "jobs")
+    elif read.source == "activities":
+        single, plural = ("activity", "activities")
+    else:
+        single, plural = ("record", "records")
     item = single if n == 1 else f"{n} {plural}"
     labels = {"hours": "hours", "cost": "estimated direct cost", "score": "RIPT score", "float_hours": "float"}
+    sort_label = labels.get(read.sort_field, name(read.sort_field).lower())
     high = read.order == "desc"
     direction = ("most" if high else "fewest") if read.sort_field == "hours" else ("highest" if high else "lowest")
-    scope = f"the {item} with the {direction} {labels[read.sort_field]}"
+    scope = f"the {item} with the {direction} {sort_label}"
     if read.measure in ADDITIVE:
         total = _stat(selected, read.model_copy(update={"op": "sum"}))
         if total is None:
             raise InvalidRead
-        unit = "in estimated direct costs" if read.measure == "cost" else "estimated hours"
+        unit = (
+            "in estimated direct costs"
+            if read.measure == "cost"
+            else "estimated hours"
+            if read.measure == "hours"
+            else name(read.measure).lower()
+        )
         return f"{show(total, read.measure)} {unit} for {scope}."
-    # Float and risk scores cannot be summed.
-    return f"{'RIPT scores' if read.measure == 'score' else 'Float in hours'} for {scope}."
+    # Non-additive metrics (e.g. float, score, people, weeks) cannot be summed.
+    measure_label = "RIPT scores" if read.measure == "score" else (
+        "Float in hours" if read.measure == "float_hours" else name(read.measure)
+    )
+    return f"{measure_label} for {scope}."
 
 
 def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = None) -> list[dict]:
@@ -398,8 +421,9 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
         return []
     if (read.by and (read.by not in data.rows[0] or read.by in data.multiple or read.op == "list")
             or (read.measure and read.measure not in data.numeric)
-            or (read._rank_by and (read._rank_by not in data.numeric or read.op != "list"
-                                  or not read._explicit_rank or not read.measure))
+            or (read._rank_by and (read._rank_by not in data.numeric
+                                  or not read._explicit_rank
+                                  or (read.op != "count" and not read.measure)))
             or (read.op not in ("count", "list") and not read.measure)
             or (read.op == "count" and read.measure)):
         raise InvalidRead
@@ -459,15 +483,18 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
         else:
             context.append(f"{name(key)} {op} {show(value)}")
     reverse = read.order == "desc"
-    if read.op == "list" and read.sort_field:
+    if read._rank_by or (read.op == "list" and read.sort_field):
         selected = _ordered(selected, read.sort_field, reverse)
         if (read._explicit_rank and len(selected) > read.limit
                 and selected[read.limit - 1][read.sort_field] == selected[read.limit][read.sort_field]):
             context.append("Ties at the cutoff are ordered by record ID")
         if read._rank_by:
             # The requested value describes the ranked rows only. Use
-            # those same rows for the subtotal, citations and any join.
+            # those same rows for the subtotal, aggregate, citations and any join.
             selected = selected[:read.limit]
+            if read.op != "list":
+                direction = "top" if reverse else "bottom"
+                context.append(f"{direction} {len(selected)} by {name(read._rank_by).lower()}")
     count = len(selected)
     if read.source == "signals" and (read.by == "status" or any(
             condition(clause)[0] == "status" for clause in read.where)):
@@ -506,7 +533,11 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
             elif read.source == "trades":
                 fields = ["trade", "hours", "capacity", "headroom" if read.measure == "headroom" else "gap"]
             elif read._rank_by:
-                fields = ["id", read.measure, read.sort_field, "area"]
+                row_keys = data.rows[0]
+                fields = [
+                    k for k in dict.fromkeys(["id", read.measure, read.sort_field, "area", *data.display])
+                    if k and k in row_keys
+                ][:4]
             elif job_detail:
                 fields = ["id", read.measure, "area", "tag"]
             elif read.source != "loading":

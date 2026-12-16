@@ -25,6 +25,7 @@ class PlanningQuestion(ComparisonRequest):
     use_live_ai: bool = False
     # Omitted keeps the original, selection-only contract. Empty starts a fresh analysis.
     turn: str | None = Field(default=None, pattern=r"^(?:[0-9a-f]{32})?$")
+    choice_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,32}$")
     expected_snapshot: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
 

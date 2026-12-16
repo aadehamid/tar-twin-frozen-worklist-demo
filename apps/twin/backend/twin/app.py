@@ -866,6 +866,7 @@ def create_app(
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     planning_threads = Threads()
+    app.state.planning_threads = planning_threads
 
     @api.post("/api/v1/planning/answer")
     def planning_answer(body: PlanningQuestion, request: Request, response: Response) -> dict:
