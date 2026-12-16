@@ -1292,6 +1292,10 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
             {"expected_route": "cypher", "expected_cypher_labels": ["Activity"]},
         ),
         (
+            "MATCH (w:Work) WITH avg(w.hours) AS av WITH av MATCH (w2:Work) WHERE w2.hours > av RETURN w2.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"]},
+        ),
+        (
             "MATCH (s:Signal) WHERE s.excursion_hours > 0.0 RETURN s.id LIMIT 10",
             {"expected_route": "cypher", "expected_cypher_labels": ["Signal"], "expected_where_must_include": ["excursion_hours>0"]},
         ),

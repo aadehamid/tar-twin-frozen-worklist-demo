@@ -567,6 +567,9 @@ def _plan_matches_case(
                     active_scalar_aggs = next_aggs
                     live_vars = {}
                     stage += 1
+                elif all_scalar_items and next_aggs:
+                    active_scalar_aggs = next_aggs
+                    live_vars = {}
                 else:
                     active_scalar_aggs = {}
                     live_vars = next_live
