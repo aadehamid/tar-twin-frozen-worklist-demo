@@ -871,6 +871,20 @@ def test_roster_use_prior_inherits_shift_and_trade_from_prior_context(app_bundle
     )
     assert c_bool.args.shift is None
 
+    # 5. Shift and activity/tag bind independently when both exist on prior Context
+    prior_both = Context(
+        plan=Plan(reads=[Read(source="roster")]),
+        assumptions={"shift": 16, "activity": "ACT-5A-090"},
+    )
+    c_both = validate_tool_call(
+        "roster",
+        {"trade": "welder", "use_prior": True},
+        question="Which welders are on that activity on that shift?",
+        evidence=_ev(app_bundle, "Which welders are on that activity on that shift?"),
+        last=prior_both,
+    )
+    assert c_both.args.shift == 16 and c_both.args.activity == "ACT-5A-090" and c_both.args.trade == "welder"
+
 
 
 

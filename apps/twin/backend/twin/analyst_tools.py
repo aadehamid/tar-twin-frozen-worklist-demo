@@ -437,7 +437,6 @@ def validate_tool_call(
             args = args.model_copy(update={"shift_start": panel_shift, "shift_end": panel_shift})
         # Server-side prior-turn shift/activity/tag binding for roster/timing follow-ups when
         # the model sets use_prior=true and omits the inherited field.
-        bound_prior_shift = False
         if isinstance(args, RosterArgs) and use_prior and last:
             if args.shift is None:
                 prior_sh = last.assumptions.get("shift")
@@ -459,13 +458,11 @@ def validate_tool_call(
                                 break
                 if prior_sh is not None:
                     args = args.model_copy(update={"shift": prior_sh})
-                    bound_prior_shift = True
             if args.trade is None and (prior_tr := last.assumptions.get("trade")) in _SCHEDULE_TRADE_SET:
                 args = args.model_copy(update={"trade": prior_tr})
         if (
             isinstance(args, (RosterArgs, TimingArgs))
             and use_prior
-            and not bound_prior_shift
             and args.activity is None
             and args.tag is None
             and last
