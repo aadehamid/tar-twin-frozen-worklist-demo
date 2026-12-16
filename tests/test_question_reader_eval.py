@@ -1356,6 +1356,14 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
             "MATCH (a:Activity) OPTIONAL MATCH (a)-[:FOR_ACTIVITY]-(p:Permit) WHERE a.area = '510-A' AND p.kind = 'hot_work' WITH a, p WHERE p IS NULL RETURN a.id LIMIT 10",
             "area=510-A",
         ),
+        (
+            "MATCH (a:Activity) OPTIONAL MATCH (a)-[:FOR_ACTIVITY]-(p:Permit) WITH a, p OPTIONAL MATCH (p {kind: 'hot_work'}) WITH a, p WHERE p IS NULL RETURN a.id LIMIT 10",
+            "kind=hot_work",
+        ),
+        (
+            "MATCH (a:Activity) OPTIONAL MATCH (a)-[:FOR_ACTIVITY]-(p:Permit {kind: 'hot_work'}) WHERE a.id IS NOT NULL WHERE p IS NULL RETURN a.id LIMIT 10",
+            "kind=hot_work",
+        ),
     ):
         ok_bo, r_bo = ev._plan_matches_case(
             {"route": "cypher", "cypher": bad_opt_q},
@@ -1516,6 +1524,10 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         ),
         (
             "MATCH (w:Work) WITH w.group AS grp MATCH (x:Work) WHERE x.group <> grp RETURN x.id LIMIT 10",
+            ["Work"],
+        ),
+        (
+            "MATCH (w:Work) WITH w.group AS grp MATCH (x:Work)-[grp:REL]-(y:Unit) WHERE x.group = grp RETURN x.id LIMIT 10",
             ["Work"],
         ),
     ):

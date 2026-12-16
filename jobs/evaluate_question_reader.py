@@ -537,6 +537,10 @@ def _plan_matches_case(
                         nm.group(1)
                         for nm in re.finditer(r"\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::|\)|\{)", comp)
                     }
+                    rel_vars = {
+                        nm.group(1)
+                        for nm in re.finditer(r"\[\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::|\]|\{|\*)", comp)
+                    }
                     if comp_vars or ":" in comp:
                         idx = len(pat_stages)
                         pat_stages.append(stage)
@@ -545,6 +549,8 @@ def _plan_matches_case(
                                 direct_edges.append((prev_idx, idx))
                             live_vars.setdefault(v, set()).add(idx)
                             live_prop_aliases.pop(v, None)
+                        for rv in rel_vars:
+                            live_prop_aliases.pop(rv, None)
             elif kw == "with":
                 next_aggs: dict[str, tuple[frozenset[int], int, bool]] = {}
                 next_live: dict[str, set[int]] = {}
@@ -1886,26 +1892,31 @@ def _plan_matches_case(
             antijoin_opt_vars: dict[int, set[str]] = {}
             bound_low: set[str] = set()
             opt_origin_low: dict[str, tuple[int, str]] = {}
-            prev_opt_idx: int | None = None
+            armed_opt_origin_low: dict[str, tuple[int, str]] = {}
+            in_opt_clause = False
             for ci, (c_kw, c_body) in enumerate(clauses_low):
                 if c_kw == "match":
-                    prev_opt_idx = None
+                    in_opt_clause = False
                     c_nostr = _strip_cypher_comments(c_body, strip_strings=True)
-                    m_vars = {nm.group(1) for nm in re.finditer(r"\(\s*([a-z_][a-z0-9_]*)\s*(?::|\)|\{)", c_nostr)}
+                    m_vars = {nm.group(1) for nm in re.finditer(r"[\(\[]\s*([a-z_][a-z0-9_]*)\s*(?::|\)|\]|\{|\*)", c_nostr)}
                     bound_low.update(m_vars)
                     for mv in m_vars:
                         opt_origin_low.pop(mv, None)
+                        armed_opt_origin_low.pop(mv, None)
                 elif c_kw == "optional match":
-                    prev_opt_idx = ci
+                    in_opt_clause = True
                     c_nostr = _strip_cypher_comments(c_body, strip_strings=True)
+                    o_vars = {nm.group(1) for nm in re.finditer(r"[\(\[]\s*([a-z_][a-z0-9_]*)\s*(?::|\)|\]|\{|\*)", c_nostr)}
+                    new_o_vars = o_vars - bound_low
+                    bound_low.update(o_vars)
                     if len(_split_top_level(c_nostr, r",")) == 1:
-                        o_vars = {nm.group(1) for nm in re.finditer(r"\(\s*([a-z_][a-z0-9_]*)\s*(?::|\)|\{)", c_nostr)}
-                        for ov in o_vars - bound_low:
+                        for ov in new_o_vars:
                             opt_origin_low[ov] = (ci, ov)
                 elif c_kw == "with":
-                    prev_opt_idx = None
+                    in_opt_clause = False
                     next_bound: set[str] = set()
                     next_opt_origin: dict[str, tuple[int, str]] = {}
+                    next_armed: dict[str, tuple[int, str]] = {}
                     for it in _split_top_level(_strip_cypher_comments(c_body, strip_strings=True), r","):
                         it_c = re.sub(r"^distinct\s+", "", it, flags=re.I).strip()
                         if pm_l := re.fullmatch(r"([a-z_][a-z0-9_]*)(?:\s+as\s+([a-z_][a-z0-9_]*))?", it_c):
@@ -1914,21 +1925,24 @@ def _plan_matches_case(
                                 next_bound.add(d_n)
                             if s_n in opt_origin_low:
                                 next_opt_origin[d_n] = opt_origin_low[s_n]
+                                next_armed[d_n] = opt_origin_low[s_n]
+                            elif s_n in armed_opt_origin_low:
+                                next_armed[d_n] = armed_opt_origin_low[s_n]
                         elif am_l := re.search(r"\bas\s+([a-z_][a-z0-9_]*)$", it_c):
                             next_bound.add(am_l.group(1))
                     bound_low = next_bound
                     opt_origin_low = next_opt_origin
+                    armed_opt_origin_low = next_armed
                 elif c_kw == "where":
-                    if prev_opt_idx is None and opt_origin_low:
+                    if not in_opt_clause and armed_opt_origin_low:
                         wb_ns = _strip_cypher_comments(c_body, strip_strings=True)
                         if not re.search(r"\b(?:or|xor)\b", wb_ns):
                             for conj in _split_top_level(wb_ns, r"\band\b"):
                                 c_un = _unwrap_parens(conj)
                                 if nm_null := re.fullmatch(r"([a-z_][a-z0-9_]*)\s+is\s+null", c_un):
-                                    if nm_null.group(1) in opt_origin_low:
-                                        o_ci, orig_ov = opt_origin_low[nm_null.group(1)]
+                                    if nm_null.group(1) in armed_opt_origin_low:
+                                        o_ci, orig_ov = armed_opt_origin_low[nm_null.group(1)]
                                         antijoin_opt_vars.setdefault(o_ci, set()).add(orig_ov)
-                    prev_opt_idx = None
 
             def _filter_antijoin_where(w_text: str, aj_vars: set[str]) -> list[str]:
                 kept: list[str] = []
