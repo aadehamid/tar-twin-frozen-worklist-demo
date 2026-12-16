@@ -1,0 +1,411 @@
+"""Tests for D25 scoped native Relate graph and validated read-only Cypher route (PR 5)."""
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+BACKEND = str(ROOT / "apps/twin/backend")
+if BACKEND not in sys.path:
+    sys.path.insert(0, BACKEND)
+
+from twin.analyst_cypher import (  # noqa: E402
+    CYPHER_NODE_LABELS,
+    CYPHER_REL_TYPES,
+    CypherGraphCache,
+    cypher_schema_prompt,
+    default_cache_key,
+    render_cypher_result,
+    run_cypher,
+    validate_turnaround_cypher,
+)
+from twin.analyst_guards import HardGuardError  # noqa: E402
+from twin.analyst_query import InvalidRead, Result  # noqa: E402
+from twin.analyst_sources import Evidence, FIELDS  # noqa: E402
+from twin.app import create_app  # noqa: E402
+from twin.asset_context import build_equipment_adjacency  # noqa: E402
+from twin.observable import EvidenceUnavailable  # noqa: E402
+from twin.planning_evidence import PlanningQuestion  # noqa: E402
+
+
+def _make_evidence(*, as_of_month: str = "T-0", ppc_role: str | None = None, scenario: str = "hold") -> Evidence:
+    with pytest.MonkeyPatch.context() as env:
+        for name in ("PPC_OBSERVABLE_API_URL", "PPC_ROLE", "DECISION_ENV_FILE", "DECISION_API_KEY", "DECIDER_API_KEY"):
+            env.delenv(name, raising=False)
+        env.setenv("DEMO_OPEN_ACCESS", "true")
+        if ppc_role:
+            env.setenv("PPC_ROLE", ppc_role)
+        app = create_app(scenario_dir=ROOT / "data/scenario", auth_mode="local")
+        app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
+        st = app.state
+        q = PlanningQuestion(
+            panel="pack",
+            tag="E-5101B",
+            request_id="WR-5A-0147",
+            as_of_month=as_of_month,
+            shift=25,
+            scenario=scenario,
+            question="seed",
+        )
+        return Evidence(st, q, st.store.list_equipment(), build_equipment_adjacency(st.scenario_dir))
+
+
+@pytest.fixture(scope="module")
+def evidence_t0():
+    return _make_evidence(as_of_month="T-0")
+
+
+@pytest.fixture(scope="module")
+def evidence_t3():
+    return _make_evidence(as_of_month="T-3")
+
+
+def test_relate_cli_is_installed_for_cypher_tests() -> None:
+    assert shutil.which("relate") is not None, "relate CLI must be on PATH for PR 5 Cypher tests"
+
+
+def test_cypher_schema_covers_all_21_tables_and_has_no_row_data() -> None:
+    assert len(CYPHER_NODE_LABELS) == len(FIELDS) == 21
+    assert "FOR_WORK" not in CYPHER_REL_TYPES
+    prompt = cypher_schema_prompt()
+    for lbl in CYPHER_NODE_LABELS:
+        assert lbl in prompt
+    for forbidden in ("WR-5A-", "ACT-5A-", "PO-REF-A-", "E-5101B"):
+        assert forbidden not in prompt
+
+
+@pytest.mark.parametrize(
+    "bad_query,expected_match",
+    [
+        ("CREATE (n:Equipment {tag: 'E-9999'}) RETURN n", "read-only|CREATE|not allowed|forbidden|write|MATCH"),
+        ("MATCH (e:Equipment) DETACH DELETE e RETURN count(e)", "read-only|DELETE|DETACH|not allowed|forbidden|write"),
+        ("MATCH (e:Equipment) SET e.area = '510-Z' RETURN e", "read-only|SET|not allowed|forbidden|write"),
+        ("MATCH (e:Equipment) RETURN e; MATCH (w:Work) RETURN w", "single|semicolon|;"),
+        ("MATCH (e:Equipment) RETURN e UNION MATCH (w:Work) RETURN w", "UNION|not allowed|forbidden"),
+        ("UNWIND [1, 2, 3] AS x RETURN x", "UNWIND|not allowed|forbidden|MATCH"),
+        ("MATCH (e:Equipment) WHERE EXISTS { MATCH (w:Work) RETURN w } RETURN e", "Subquery|CASE"),
+        ("MATCH (e:Equipment) RETURN COUNT { MATCH (w:Work) RETURN w }", "Subquery|CASE"),
+        ("MATCH (e:Equipment) RETURN CASE WHEN e.area = '510-C' THEN 1 ELSE 0 END", "Subquery|CASE"),
+        ("MATCH (e:Equipment)-[:CONNECTED_TO*]->(f:Equipment) RETURN e.tag, f.tag", "Unbounded|variable-length|hops"),
+        ("MATCH (e:Equipment)-[:CONNECTED_TO*1..10]->(f:Equipment) RETURN e.tag, f.tag", "between 1 and 3"),
+        ("MATCH (n) WHERE n.mandatory = true RETURN count(n)", "explicit Unit 5A label"),
+        ("MATCH (e:Equipment)<--(w:Work) RETURN e.tag, w.id", "Unlabeled relationship"),
+        ("MATCH (e:Equipment)<-[:ON_EQUIPMENT]-(x) RETURN e.tag, x.id", "explicit Unit 5A label"),
+        ("MATCH (e:Equipment) RETURN e.tag, size([(e)<--(w:Work) | w.id]) AS jobs", "comprehension|Unlabeled|subscript"),
+        ("MATCH (n:UnknownLabel) RETURN n.id", "Unknown Cypher node label"),
+        ("MATCH (n:Nope {area: toLower('510-C')}) RETURN n.id", "Unknown Cypher node label"),
+        ("MATCH (e:Equipment) WHERE e:Nope RETURN e.id", "Unknown Cypher node label"),
+        ("MATCH (e:Equipment) RETURN e['tag']", "Dynamic bracket property lookup"),
+        ("MATCH (e:Equipment) RETURN (e)['secret_column']", "Dynamic bracket property lookup"),
+        ("MATCH (e:Equipment) RETURN properties(e)['x']", "Dynamic bracket property lookup"),
+        ("MATCH (p:Permit)-[:FOR_WORK]->(w:Work) RETURN p.id, w.id", "Unknown Cypher relationship type"),
+        ("MATCH (p:Permit)-[:ON_EQUIPMENT]->(e:Equipment)<-[:ON_EQUIPMENT]-(w:Work) RETURN p.id, w.id", "FOR_ACTIVITY"),
+        ("MATCH (w:Work)-[:ON_EQUIPMENT]->(e:Equipment)<-[:ON_EQUIPMENT]-(p:Permit)-[:FOR_ACTIVITY]->(a:Activity) RETURN p.id, w.id", "FOR_ACTIVITY"),
+        ("MATCH (p:Permit)-[:ON_EQUIPMENT]->(e:Equipment)<-[:ON_EQUIPMENT]-(w:Work), (c:Coverage)-[:FOR_ACTIVITY]->(a:Activity) RETURN p.id, w.id", "FOR_ACTIVITY"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work)-[:ON_EQUIPMENT]->(e:Equipment) WHERE (p)-[:ON_EQUIPMENT]->(e) RETURN p.id, w.id", "FOR_ACTIVITY"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (p2:Permit)-[:FOR_ACTIVITY|ON_EQUIPMENT]->(e:Equipment)<-[:ON_EQUIPMENT]-(w:Work) RETURN p2.id, w.id", "FOR_ACTIVITY"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE p.tag = w.tag RETURN p.id, w.id", "Permit\\.tag|Activity"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity) MATCH (w:Work {tag: p.tag}) RETURN p.id, w.id", "map literals"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work)-[:ON_EQUIPMENT]->(e:Equipment) WITH p AS x, w, e WHERE (x)-[:ON_EQUIPMENT]->(e) RETURN x.id, w.id", "WITH clauses are not allowed"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work)-[:ON_EQUIPMENT]->(e:Equipment) WITH coalesce(p) AS x, w, e WHERE (x)-[:ON_EQUIPMENT]->(e) RETURN x.id, w.id", "WITH clauses are not allowed"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WITH collect(p) AS ps, w WHERE any(q IN ps WHERE q.tag = w.tag) RETURN w.id", "WITH clauses are not allowed"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WITH head(collect(p)) AS x, w RETURN x.id, w.id", "WITH clauses are not allowed"),
+        ("MATCH (w:Work)-[:ON_EQUIPMENT|FOR_ACTIVITY*3..3]-(a:Activity) RETURN DISTINCT w.id, a.id", "Variable-length paths traversing Permit and Work"),
+        ("MATCH path = (w:Work)-[:ON_EQUIPMENT]->(e:Equipment) RETURN count(path)", "Path variable assignments"),
+        ("MATCH (w:Work)-[:ON_EQUIPMENT]->(e:Equipment) RETURN nodes(w)", "Path inspection functions"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (p:Permit)-[:ON_EQUIPMENT]- >(e:Equipment)<-[:ON_EQUIPMENT]-(w:Work) RETURN p.id, w.id", "Whitespace inside relationship arrow"),
+        ("MATCH (e:Equipment)< -[:ON_EQUIPMENT]-(p:Permit) RETURN p.id", "Whitespace inside relationship arrow"),
+        ("MATCH (w:Work)- [*3..3]-(a:Activity) RETURN DISTINCT w.id, a.id", "Whitespace inside relationship arrow"),
+        ("MATCH (w:Work)- [*]-(a:Activity) RETURN DISTINCT w.id, a.id", "Whitespace inside relationship arrow"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (p:Permit)- -(e:Equipment)- -(w:Work) RETURN p.id, w.id", "Whitespace inside relationship arrow"),
+        ("MATCH (e:Equipment)< --(w:Work) RETURN e.tag, w.id", "Whitespace inside relationship arrow"),
+        ("MATCH (e:Equipment)<- -(w:Work) RETURN e.tag, w.id", "Whitespace inside relationship arrow"),
+        ("MATCH (e:Equipment)- - >(w:Work) RETURN e.tag, w.id", "Whitespace inside relationship arrow"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (starts:Work) WHERE starts = starts WITH p AS x, starts AS w WHERE x.tag = w.tag RETURN x.id, w.id", "Reserved words 'starts'"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE p.tag <> w.tag RETURN p.id, w.id", "Permit\\.tag"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE p.tag STARTS WITH w.tag RETURN p.id, w.id", "Permit\\.tag"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE w.tag IN [p.tag] RETURN p.id, w.id", "Permit\\.tag"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE trim(p.tag) = w.tag RETURN p.id, w.id", "Permit\\.tag"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE w.area = p.area RETURN p.id, w.id", "only allow literal comparisons"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE trim(p.area) = w.area RETURN p.id, w.id", "outside literal filters"),
+        ("MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WITH p.tag AS t, p, w WHERE w.tag = t RETURN p.id, w.id", "WITH clauses are not allowed"),
+        ("MATCH (x:Equipment|Nope) RETURN x.id", "Label expressions"),
+        ("MATCH (e:Equipment) WHERE (e)<-[:ON_EQUIPMENT]-() RETURN e.tag", "Anonymous unlabeled"),
+        ("MATCH (w:Work) WHERE NOT (w)-->() RETURN count(w)", "Unlabeled relationship"),
+        ("MATCH (e:Equipment) RETURN e.secret_column", "Unknown Cypher property"),
+        ("MATCH (e:Equipment) /* comment */ RETURN e.tag", "comment"),
+        ("CALL db.labels() YIELD label RETURN label", "CALL|not allowed|forbidden|MATCH"),
+    ],
+)
+def test_adversarial_and_unknown_schema_cypher_is_refused(bad_query: str, expected_match: str) -> None:
+    with pytest.raises(InvalidRead, match=expected_match):
+        validate_turnaround_cypher(bad_query)
+
+
+def test_valid_cypher_allows_in_list_and_activity_linked_permit_plus_work() -> None:
+    q_in = validate_turnaround_cypher(
+        "MATCH (w:Work) WHERE w.area IN ['510-C', '510-D'] RETURN count(w) AS n"
+    )
+    assert "IN ['510-C', '510-D']" in q_in and q_in.endswith("LIMIT 50")
+
+    q_lim = validate_turnaround_cypher("MATCH (e:Equipment) RETURN e.tag ORDER BY e.tag LIMIT 999")
+    assert "LIMIT 100" in q_lim
+
+    # Permit linked through Activity (:FOR_ACTIVITY) alongside Equipment-linked Work + literal Permit filter is valid
+    q_act = validate_turnaround_cypher(
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity)-[:ON_EQUIPMENT]->(e:Equipment)<-[:ON_EQUIPMENT]-(w:Work) "
+        "WHERE p.status = 'Open' AND w.risk = 'High' RETURN DISTINCT a.id AS act"
+    )
+    # Parenthesized expression in WHERE (w.cost = (w.hours * 2)) and negative comparison (x < -1) stay allowed
+    q_expr = validate_turnaround_cypher(
+        "MATCH (w:Work) WHERE w.cost = (w.hours * 2) AND w.hours > -1 RETURN w.id"
+    )
+    assert "w.cost = (w.hours * 2)" in q_expr
+    q_neg = validate_turnaround_cypher(
+        "MATCH (o:Order) WHERE o.slack_days < -1 RETURN o.id"
+    )
+    assert "o.slack_days < -1" in q_neg
+    q_sub = validate_turnaround_cypher(
+        "MATCH (w:Work) WHERE w.hours - -1 > 0 RETURN w.id"
+    )
+    assert "w.hours - -1 > 0" in q_sub
+
+
+def test_cross_table_cypher_uses_default_cache_key_and_handles_concurrent_builds(evidence_t0) -> None:
+    cache = CypherGraphCache(max_entries=2)
+    try:
+        cypher = (
+            "MATCH (r:Repair {closed: false})-[:ON_EQUIPMENT]->(e:Equipment)<-[:FOR_EQUIPMENT]-(o:Order {late: true}) "
+            "RETURN DISTINCT e.tag AS tag, r.id AS repair, o.id AS order_id ORDER BY e.tag"
+        )
+        # Concurrent calls for the same unbuilt key must serialize and build the graph exactly once
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(
+                lambda _: run_cypher(
+                    evidence_t0,
+                    cypher,
+                    question="Which equipment with open temporary repairs has a late purchase order?",
+                    cache=cache,
+                ),
+                range(4),
+            ))
+        assert cache.build_count == 1
+        validated, rows, reading = results[0]
+        assert [row["tag"] for row in rows] == ["E-5101B", "H-5101"]
+        assert "Repair" in reading and "Equipment" in reading
+        for _, r_other, _ in results[1:]:
+            assert r_other == rows
+
+        res = Result()
+        render_cypher_result(res, validated, rows)
+        assert len(res.tables) == 1
+        assert res.tables[0]["rows"][0][0] == "E-5101B"
+
+        # Changing scenario changes default_cache_key
+        ev_refill = _make_evidence(as_of_month="T-0", scenario="refill")
+        assert default_cache_key(ev_refill) != default_cache_key(evidence_t0)
+    finally:
+        cache.close()
+
+
+def test_in_list_named_parameters_and_computed_pressure_margin_execute(evidence_t0) -> None:
+    cache = CypherGraphCache(max_entries=2)
+    try:
+        in_q = "MATCH (w:Work) WHERE w.area IN ['510-A', '510-B'] RETURN count(w) AS jobs"
+        _, rows_in, _ = run_cypher(evidence_t0, in_q, question="How many jobs in 510-A or 510-B?", cache=cache)
+        assert int(rows_in[0]["jobs"]) == 71
+
+        param_q = (
+            "MATCH (w:Work) WHERE w.area = $area AND w.mandatory = true "
+            "RETURN count(w) AS jobs, sum(w.cost) AS total_cost"
+        )
+        _, rows, _ = run_cypher(
+            evidence_t0,
+            param_q,
+            question="Mandatory jobs in 510-C",
+            params={"area": "510-C"},
+            cache=cache,
+        )
+        assert int(rows[0]["jobs"]) == 16
+
+        margin_q = (
+            "MATCH (e:Equipment) WHERE e.design_barg IS NOT NULL AND e.operating_barg IS NOT NULL "
+            "RETURN e.tag AS tag, e.design_barg - e.operating_barg AS margin "
+            "ORDER BY margin ASC, e.tag ASC LIMIT 5"
+        )
+        _, rows2, _ = run_cypher(
+            evidence_t0,
+            margin_q,
+            question="Smallest margin between design pressure and operating pressure",
+            cache=cache,
+        )
+        assert len(rows2) == 5
+        assert rows2[0]["tag"] == "D-5101"
+        assert float(rows2[0]["margin"]) == 4.5
+    finally:
+        cache.close()
+
+
+def test_cypher_requires_question_refuses_unknown_ids_and_domain_guards(evidence_t0) -> None:
+    cache = CypherGraphCache(max_entries=2)
+    try:
+        with pytest.raises(InvalidRead, match="non-empty user question"):
+            run_cypher(evidence_t0, "MATCH (e:Equipment) RETURN e.tag", question="", cache=cache)
+        with pytest.raises(InvalidRead, match="Unknown or unauthorized entity"):
+            run_cypher(evidence_t0, "MATCH (w:Work {id: 'WR-5A-9999'}) RETURN w.id", question="Show WR-5A-9999", cache=cache)
+        with pytest.raises(InvalidRead, match="Unknown or unauthorized entity"):
+            run_cypher(
+                evidence_t0,
+                "MATCH (e:Equipment {tag: $t}) RETURN e.tag",
+                question="Show E-9901",
+                params={"t": "E-9901"},
+                cache=cache,
+            )
+        with pytest.raises(HardGuardError):
+            run_cypher(
+                evidence_t0,
+                "MATCH (w:Work) RETURN sum(w.cost) AS c",
+                question="Convert total request cost into EUR",
+                cache=cache,
+            )
+    finally:
+        cache.close()
+
+
+def test_cypher_refuses_unavailable_tables_and_repair_flags_on_t3_and_contractor_role(evidence_t0, evidence_t3) -> None:
+    cache = CypherGraphCache(max_entries=4)
+    try:
+        # At T-3, current T-0 Work is unavailable and MUST refuse (never return 0).
+        with pytest.raises(EvidenceUnavailable, match="Work"):
+            run_cypher(evidence_t3, "MATCH (w:Work) RETURN count(w) AS n", question="Count active work requests", cache=cache)
+
+        # Contractor Reviewer at T-0 vs default facilitator at T-0
+        ev_contractor = _make_evidence(as_of_month="T-0", ppc_role="Contractor Reviewer")
+        assert default_cache_key(ev_contractor) != default_cache_key(evidence_t0)
+        entry = cache.acquire(ev_contractor, cache_key=default_cache_key(ev_contractor))
+        unavailable = set(entry.unavailable)
+        unavailable_props = set(entry.unavailable_props)
+        cache.release(entry)
+        assert {"Repair", "Risk", "Trade"} <= unavailable
+        assert {"has_repair", "open_repair", "closed_repair"} <= unavailable_props
+
+        # Restricted label refuses cleanly
+        with pytest.raises(EvidenceUnavailable, match="Repair"):
+            run_cypher(ev_contractor, "MATCH (r:Repair) RETURN count(r) AS c", question="Count temporary repairs", cache=cache)
+        with pytest.raises(EvidenceUnavailable, match="Risk"):
+            run_cypher(ev_contractor, "MATCH (rk:Risk) RETURN count(rk) AS c", question="Count discovery risks", cache=cache)
+        # Work query touching repair flags refuses cleanly instead of returning a false 0
+        with pytest.raises(EvidenceUnavailable, match="open_repair"):
+            run_cypher(
+                ev_contractor,
+                "MATCH (w:Work) WHERE w.open_repair = true RETURN count(w) AS c",
+                question="Count jobs with open temporary repairs",
+                cache=cache,
+            )
+        # Reaching unavailable Repair or Trade via labeled WHERE or varlen path MUST raise EvidenceUnavailable
+        with pytest.raises(EvidenceUnavailable, match="Repair"):
+            run_cypher(
+                ev_contractor,
+                "MATCH (w:Work) WHERE NOT (w)-[:HAS_REPAIR]->(:Repair) RETURN count(w) AS c",
+                question="Count jobs with no temporary repairs",
+                cache=cache,
+            )
+        with pytest.raises(EvidenceUnavailable, match="Trade"):
+            run_cypher(
+                ev_contractor,
+                "MATCH (lb:Labor) WHERE NOT (lb)-[:OF_TRADE]->(:Trade) RETURN count(lb) AS c",
+                question="Count labor lines with no trade",
+                cache=cache,
+            )
+        with pytest.raises(InvalidRead, match="Variable-length paths traversing Permit and Work"):
+            run_cypher(
+                ev_contractor,
+                "MATCH (w:Work)-[:HAS_REPAIR|ON_EQUIPMENT*2..2]->(e:Equipment) RETURN count(e) AS c",
+                question="Count equipment reachable via two hops",
+                cache=cache,
+            )
+        with pytest.raises(EvidenceUnavailable, match="Repair"):
+            run_cypher(
+                ev_contractor,
+                "MATCH (w:Work)-[:HAS_REPAIR*1..2]-(w2:Work) RETURN count(w2) AS c",
+                question="Count work requests linked via repair",
+                cache=cache,
+            )
+        # Unlabeled variable in WHERE touching an unavailable endpoint raises EvidenceUnavailable
+        with pytest.raises(EvidenceUnavailable, match="Repair"):
+            run_cypher(
+                ev_contractor,
+                "MATCH (w:Work) WHERE NOT (w)-[:HAS_REPAIR]->(r) RETURN count(w) AS c",
+                question="Count jobs without repairs",
+                cache=cache,
+            )
+        # Legitimate bound Work-to-Equipment WHERE pattern still succeeds for Contractor Reviewer
+        _, ok_rows, _ = run_cypher(
+            ev_contractor,
+            "MATCH (w:Work), (e:Equipment) WHERE (w)-[:ON_EQUIPMENT]->(e) RETURN count(w) AS c",
+            question="Count equipment-linked work requests",
+            cache=cache,
+        )
+        assert ok_rows and ok_rows[0]["c"] >= 1
+        # Anonymous ON_EQUIPMENT at T-3 is refused by the anonymous node guard
+        with pytest.raises(InvalidRead, match="Anonymous unlabeled"):
+            run_cypher(
+                evidence_t3,
+                "MATCH (e:Equipment) WHERE (e)<-[:ON_EQUIPMENT]-() RETURN e.tag",
+                question="Equipment linked to anything at T-3",
+                cache=cache,
+            )
+    finally:
+        cache.close()
+
+
+def test_relate_read_only_engine_blocks_write_even_if_validator_bypassed(evidence_t0) -> None:
+    cache = CypherGraphCache(max_entries=2)
+    try:
+        db_path = cache.get_or_build(evidence_t0, cache_key=default_cache_key(evidence_t0))
+        with pytest.raises(RuntimeError):
+            cache.execute_raw_readonly(db_path, "CREATE (e:Equipment {tag: 'E-9999'}) RETURN e.tag")
+    finally:
+        cache.close()
+
+
+def test_permit_variable_wrapping_and_alias_start_finish_guards() -> None:
+    # Flat, nested, function-wrapped, and parenthesized Permit expressions before RETURN
+    # must ALL be refused by the structural allowlist in Work queries.
+    for bad_q in (
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE head([p]).tag = w.tag RETURN p.id, w.id LIMIT 10",
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE any(x IN [p] WHERE x.tag = w.tag) RETURN p.id, w.id LIMIT 10",
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE properties(p).tag = w.tag RETURN p.id, w.id LIMIT 10",
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE w.area IN [head([p]).area] RETURN p.id, w.id LIMIT 10",
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE last([head([1]), p]).tag = w.tag RETURN p.id, w.id LIMIT 10",
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE any(x IN [head([1]), p] WHERE x.tag = w.tag) RETURN p.id, w.id LIMIT 10",
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE coalesce(p).tag = w.tag RETURN p.id, w.id LIMIT 10",
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE (p).tag = w.tag RETURN p.id, w.id LIMIT 10",
+    ):
+        with pytest.raises(InvalidRead, match="Permit variables before RETURN"):
+            validate_turnaround_cypher(bad_q)
+
+    # Concatenation/arithmetic after a literal RHS cannot sneak a Work join past the literal comparison check
+    for bad_concat in (
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE p.area = '510-B' + w.area RETURN p.id, w.id LIMIT 10",
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE p.status = 'Open' + w.status RETURN p.id, w.id LIMIT 10",
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE p.activity = '' + w.id RETURN p.id, w.id LIMIT 10",
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity), (w:Work) WHERE p.shift = 0 + w.hours RETURN p.id, w.id LIMIT 10",
+    ):
+        with pytest.raises(InvalidRead, match="only allow literal comparisons"):
+            validate_turnaround_cypher(bad_concat)
+
+    # Legitimate Permit literal filter + Activity/Equipment bridge in a Work query still passes
+    ok_bridge = (
+        "MATCH (p:Permit)-[:FOR_ACTIVITY]->(a:Activity)-[:ON_EQUIPMENT]->(e:Equipment)<-[:ON_EQUIPMENT]-(w:Work) "
+        "WHERE p.status = 'issued' RETURN p.id, w.id LIMIT 10"
+    )
+    assert validate_turnaround_cypher(ok_bridge) == ok_bridge
+
+    # Aliasing .start and .finish as `AS start` / `AS finish` must not be rejected as forbidden Cypher keywords
+    ok_q = "MATCH (a:Activity) RETURN a.id AS id, a.start AS start, a.finish AS finish LIMIT 10"
+    assert validate_turnaround_cypher(ok_q) == ok_q
