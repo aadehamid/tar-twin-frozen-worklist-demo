@@ -16,6 +16,13 @@ COPY data/upstream /app/data/upstream
 COPY docs/walkthrough.html docs/workbook.html /app/docs/
 COPY specs /app/specs
 RUN uv pip install --system --no-cache fastapi "opentelemetry-api<1.46" "uvicorn[standard]" pydantic neo4j pydexpi==2.1.0 lxml pyshacl networkx rdflib httpx rapidfuzz
+RUN set -eux; \
+    curl -sSfL https://relatedb.ai/install.sh -o /tmp/relate-install.sh; \
+    bash /tmp/relate-install.sh; \
+    rm -f /tmp/relate-install.sh; \
+    install -m 0755 /root/.local/bin/relate /usr/local/bin/relate; \
+    rm -f /root/.local/bin/relate; \
+    relate --version
 ENV PYTHONPATH=/app/apps/twin/backend
 ENV SCENARIO_DIR=/app/data/scenario
 ENV SHAPES_PATH=/app/specs/shapes.ttl

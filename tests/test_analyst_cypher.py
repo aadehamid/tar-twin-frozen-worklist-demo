@@ -473,3 +473,47 @@ def test_prior_cypher_params_and_two_stage_setup_work_aggregation(evidence_t0) -
     assert run_params["prior_activity"] == multi_act["activity"]
     assert run_params["prior_tags"] == sorted(multi_act["tag"])
 
+
+def test_twin_docker_packaging_includes_relate_and_reason_effort() -> None:
+    raw_lines = (ROOT / "apps/twin/Dockerfile").read_text(encoding="utf-8").splitlines()
+    instructions: list[str] = []
+    buf = ""
+    for line in raw_lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.endswith("\\"):
+            buf += stripped[:-1].strip() + " "
+        else:
+            instructions.append((buf + stripped).strip())
+            buf = ""
+    if buf:
+        instructions.append(buf.strip())
+
+    run_cmds = [inst for inst in instructions if inst.startswith("RUN ")]
+    expected_steps = (
+        "curl -sSfL https://relatedb.ai/install.sh -o /tmp/relate-install.sh",
+        "bash /tmp/relate-install.sh",
+        "rm -f /tmp/relate-install.sh",
+        "install -m 0755 /root/.local/bin/relate /usr/local/bin/relate",
+        "rm -f /root/.local/bin/relate",
+        "relate --version",
+    )
+    matched = [cmd for cmd in run_cmds if all(step in cmd for step in expected_steps)]
+    assert matched, f"Missing Relate install RUN instruction in apps/twin/Dockerfile: {run_cmds}"
+    positions = [matched[0].index(step) for step in expected_steps]
+    assert positions == sorted(positions), f"Relate install steps out of order: {matched[0]}"
+
+    compose_lines = [
+        ln.strip()
+        for ln in (ROOT / "compose.yml").read_text(encoding="utf-8").splitlines()
+        if ln.strip() and not ln.lstrip().startswith("#")
+    ]
+    assert "REASON_EFFORT: ${REASON_EFFORT:-}" in compose_lines
+
+    for env_file in (".env.example", ".env.local.example"):
+        env_lines = [ln.strip() for ln in (ROOT / env_file).read_text(encoding="utf-8").splitlines()]
+        idx = env_lines.index("REASON_MODEL=")
+        assert env_lines[idx + 1] == "REASON_EFFORT=", f"{env_file} must place non-comment REASON_EFFORT= immediately after REASON_MODEL="
+
+
