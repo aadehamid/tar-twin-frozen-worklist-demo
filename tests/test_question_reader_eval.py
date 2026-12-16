@@ -1364,6 +1364,10 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
             "MATCH (a:Activity) OPTIONAL MATCH (a)-[:FOR_ACTIVITY]-(p:Permit {kind: 'hot_work'}) WHERE a.id IS NOT NULL WHERE p IS NULL RETURN a.id LIMIT 10",
             "kind=hot_work",
         ),
+        (
+            "MATCH (a:Activity) OPTIONAL MATCH (a)-[:FOR_ACTIVITY]-(p:Permit {kind: 'hot_work'}) WITH a, p MATCH p = (a)-[:ON_EQUIPMENT]-(e:Equipment) WHERE p IS NULL RETURN a.id LIMIT 10",
+            "kind=hot_work",
+        ),
     ):
         ok_bo, r_bo = ev._plan_matches_case(
             {"route": "cypher", "cypher": bad_opt_q},
@@ -1371,7 +1375,7 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         )
         assert not ok_bo and r_bo == f"missing_cypher_where_{bad_opt_pin}", (bad_opt_q, r_bo)
 
-    # Single-shift timing tool (shift_start == shift_end == N) satisfies shift=N, while multi-shift range does not
+    # Single-shift timing tool (shift_start == shift_end == N) satisfies shift=N, while multi-shift range or non-timing tools do not
     ok_t56, _ = ev._plan_matches_case(
         {"route": "tool", "tool": "timing", "args": {"shift_start": 56, "shift_end": 56}},
         {"expected_route": "table", "expected_source": "activities", "expected_where_must_include": ["shift=56"]},
@@ -1382,6 +1386,11 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         {"expected_route": "table", "expected_source": "activities", "expected_where_must_include": ["shift=56"]},
     )
     assert not ok_trng
+    ok_ros_sh, _ = ev._plan_matches_case(
+        {"route": "tool", "tool": "roster", "args": {"shift_start": 26, "shift_end": 26}},
+        {"expected_route": "tool", "expected_source": "roster", "expected_where_must_include": ["shift=26"]},
+    )
+    assert not ok_ros_sh
 
     # Multi-turn $prior_* Cypher inherits prior-turn WHERE pins; unparameterized or un-filtered turns do not
     ok_pt, r_pt = ev._plan_matches_case(

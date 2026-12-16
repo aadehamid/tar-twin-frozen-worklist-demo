@@ -1894,11 +1894,22 @@ def _plan_matches_case(
             opt_origin_low: dict[str, tuple[int, str]] = {}
             armed_opt_origin_low: dict[str, tuple[int, str]] = {}
             in_opt_clause = False
+
+            def _scan_clause_vars(c_text: str) -> tuple[set[str], set[str]]:
+                n_vars = {nm.group(1) for nm in re.finditer(r"\(\s*([a-z_][a-z0-9_]*)\s*(?::|\)|\{|where\b)", c_text)}
+                r_vars = {nm.group(1) for nm in re.finditer(r"\[\s*([a-z_][a-z0-9_]*)\s*(?::|\]|\{|\*|where\b)", c_text)}
+                p_vars = {
+                    pm_p.group(1)
+                    for comp in _split_top_level(c_text, r",")
+                    if (pm_p := re.match(r"^\s*([a-z_][a-z0-9_]*)\s*=", comp))
+                }
+                return n_vars | r_vars | p_vars, p_vars
+
             for ci, (c_kw, c_body) in enumerate(clauses_low):
                 if c_kw == "match":
                     in_opt_clause = False
                     c_nostr = _strip_cypher_comments(c_body, strip_strings=True)
-                    m_vars = {nm.group(1) for nm in re.finditer(r"[\(\[]\s*([a-z_][a-z0-9_]*)\s*(?::|\)|\]|\{|\*)", c_nostr)}
+                    m_vars, _ = _scan_clause_vars(c_nostr)
                     bound_low.update(m_vars)
                     for mv in m_vars:
                         opt_origin_low.pop(mv, None)
@@ -1906,11 +1917,14 @@ def _plan_matches_case(
                 elif c_kw == "optional match":
                     in_opt_clause = True
                     c_nostr = _strip_cypher_comments(c_body, strip_strings=True)
-                    o_vars = {nm.group(1) for nm in re.finditer(r"[\(\[]\s*([a-z_][a-z0-9_]*)\s*(?::|\)|\]|\{|\*)", c_nostr)}
+                    o_vars, o_pvars = _scan_clause_vars(c_nostr)
                     new_o_vars = o_vars - bound_low
                     bound_low.update(o_vars)
+                    for pv in o_pvars:
+                        opt_origin_low.pop(pv, None)
+                        armed_opt_origin_low.pop(pv, None)
                     if len(_split_top_level(c_nostr, r",")) == 1:
-                        for ov in new_o_vars:
+                        for ov in new_o_vars - o_pvars:
                             opt_origin_low[ov] = (ci, ov)
                 elif c_kw == "with":
                     in_opt_clause = False
@@ -2208,7 +2222,9 @@ def _plan_matches_case(
     }
     _ID_ALIASES = {"work": "request", "activities": "activity", "equipment": "tag", "trades": "trade"}
 
-    def _tool_args_match_where(raw_args: dict[str, Any], must_where: list[str], exp_src: str | None) -> bool:
+    def _tool_args_match_where(
+        raw_args: dict[str, Any], must_where: list[str], exp_src: str | None, tool_name: str = ""
+    ) -> bool:
         arg_where: set[str] = set()
         actual_lists: dict[str, set[str]] = {}
         for k, v in raw_args.items():
@@ -2223,16 +2239,17 @@ def _plan_matches_case(
                 arg_where.add(f"{kl}={str(v).lower()}")
             else:
                 arg_where.add(f"{kl}={str(v).strip().lower()}")
-        sh_start = raw_args.get("shift_start")
-        sh_end = raw_args.get("shift_end")
-        if (
-            isinstance(sh_start, int)
-            and not isinstance(sh_start, bool)
-            and isinstance(sh_end, int)
-            and not isinstance(sh_end, bool)
-            and sh_start == sh_end
-        ):
-            arg_where.add(f"shift={sh_start}")
+        if tool_name == "timing":
+            sh_start = raw_args.get("shift_start")
+            sh_end = raw_args.get("shift_end")
+            if (
+                isinstance(sh_start, int)
+                and not isinstance(sh_start, bool)
+                and isinstance(sh_end, int)
+                and not isinstance(sh_end, bool)
+                and sh_start == sh_end
+            ):
+                arg_where.add(f"shift={sh_start}")
         want_lists: dict[str, set[str]] = {}
         for clause in must_where:
             if "=" in clause:
@@ -2298,12 +2315,13 @@ def _plan_matches_case(
             return False, f"tool_cannot_satisfy_measure_{case.get('expected_measure')}"
         if must_where := case.get("expected_where_must_include"):
             raw_args = plan_meta.get("args") if isinstance(plan_meta.get("args"), dict) else {}
-            if not _tool_args_match_where(raw_args, must_where, exp_src):
+            if not _tool_args_match_where(raw_args, must_where, exp_src, str(got_source or "")):
                 return False, f"missing_where_{must_where}"
         return True, "ok"
 
     if isinstance(plan_meta.get("args"), dict) and (must_where := case.get("expected_where_must_include")):
-        if not _tool_args_match_where(plan_meta["args"], must_where, case.get("expected_source")):
+        tool_src = str(plan_meta.get("tool") or plan_meta.get("source") or (reads[0].get("source") if len(reads) == 1 else "") or "")
+        if not _tool_args_match_where(plan_meta["args"], must_where, case.get("expected_source"), tool_src):
             return False, f"missing_where_{must_where}"
 
     _SCENARIO_ONLY_TOOLS = frozenset({"delay", "staffing", "supplier", "reprice", "omissions", "compare", "path"})
