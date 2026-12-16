@@ -850,7 +850,7 @@ def _live_read(
                     emitted = _serialize_tool(call) if (out.brief.facts or out.tables) else None
                     ctx_plan = Plan(reads=[Read(source=call.tool_name)]) if (out.brief.facts or out.tables) else None
                     if out.brief.facts or out.tables:
-                        for ak, attr in (("activity", "activity"), ("scope_option", "option"), ("trade", "trade"), ("order_id", "order_id")):
+                        for ak, attr in (("activity", "activity"), ("scope_option", "option"), ("trade", "trade"), ("order_id", "order_id"), ("shift", "shift")):
                             if av := getattr(call.args, attr, None):
                                 out.assumptions.setdefault(ak, av)
                         if not out.focus:

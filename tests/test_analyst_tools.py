@@ -818,4 +818,59 @@ def test_path_roster_timing_prior_binding_requires_explicit_prior_reference(app_
         assert c_follow.args.activity == "ACT-5A-090"
 
 
+def test_roster_use_prior_inherits_shift_and_trade_from_prior_context(app_bundle) -> None:
+    from twin.analyst_plan import Context, Plan, Read
+
+    # 1. Inherit explicit shift from prior huddle/roster assumptions when use_prior=True
+    prior_huddle = Context(assumptions={"shift": 16})
+    c_sh = validate_tool_call(
+        "roster",
+        {"trade": "boilermaker", "use_prior": True},
+        question="Which boilermakers are on that shift?",
+        evidence=_ev(app_bundle, "Which boilermakers are on that shift?"),
+        last=prior_huddle,
+    )
+    assert c_sh.args.shift == 16 and c_sh.args.trade == "boilermaker"
+
+    # 2. Inherit shift from prior focus='shift=16' and from prior table read where=['shift=16']
+    c_focus = validate_tool_call(
+        "roster",
+        {"trade": "boilermaker", "use_prior": True},
+        question="Which boilermakers are on that shift?",
+        evidence=_ev(app_bundle, "Which boilermakers are on that shift?"),
+        last=Context(focus="shift=16"),
+    )
+    assert c_focus.args.shift == 16 and c_focus.args.trade == "boilermaker"
+
+    c_where = validate_tool_call(
+        "roster",
+        {"trade": "boilermaker", "use_prior": True},
+        question="Which boilermakers are on that shift?",
+        evidence=_ev(app_bundle, "Which boilermakers are on that shift?"),
+        last=Context(plan=Plan(reads=[Read(source="coverage", op="list", where=["shift=16"])])),
+    )
+    assert c_where.args.shift == 16 and c_where.args.trade == "boilermaker"
+
+    # 3. Standalone roster call (use_prior omitted/False) must NOT inherit prior shift
+    c_standalone = validate_tool_call(
+        "roster",
+        {"trade": "boilermaker"},
+        question="Show all boilermakers on the roster",
+        evidence=_ev(app_bundle, "Show all boilermakers on the roster"),
+        last=prior_huddle,
+    )
+    assert c_standalone.args.shift is None and c_standalone.args.trade == "boilermaker"
+
+    # 4. Boolean assumption must never be treated as shift=1
+    c_bool = validate_tool_call(
+        "roster",
+        {"trade": "boilermaker", "use_prior": True},
+        question="Show boilermakers on that shift",
+        evidence=_ev(app_bundle, "Show boilermakers on that shift"),
+        last=Context(assumptions={"shift": True}),
+    )
+    assert c_bool.args.shift is None
+
+
+
 

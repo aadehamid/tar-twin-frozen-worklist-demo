@@ -435,9 +435,41 @@ def validate_tool_call(
             args = args.model_copy(update={"shift": panel_shift})
         elif isinstance(args, TimingArgs) and args.shift_start is None and uses_selected_shift and panel_shift is not None:
             args = args.model_copy(update={"shift_start": panel_shift, "shift_end": panel_shift})
-        # Server-side prior-turn activity/tag binding for roster/timing follow-ups when
-        # the model sets use_prior=true and omits activity/tag (preserving shift/trade/rotation/area filters).
-        if isinstance(args, (RosterArgs, TimingArgs)) and use_prior and args.activity is None and args.tag is None and last:
+        # Server-side prior-turn shift/activity/tag binding for roster/timing follow-ups when
+        # the model sets use_prior=true and omits the inherited field.
+        bound_prior_shift = False
+        if isinstance(args, RosterArgs) and use_prior and last:
+            if args.shift is None:
+                prior_sh = last.assumptions.get("shift")
+                if not (isinstance(prior_sh, int) and not isinstance(prior_sh, bool) and 1 <= prior_sh <= 56):
+                    prior_sh = None
+                    if last.focus.startswith("shift=") and last.focus[6:].isdigit():
+                        v = int(last.focus[6:])
+                        prior_sh = v if 1 <= v <= 56 else None
+                    elif last.plan:
+                        for pr in last.plan.reads:
+                            for wc in pr.where:
+                                fk, sep, fv = wc.partition("=")
+                                if sep and fk.strip().lower() == "shift" and fv.strip().isdigit():
+                                    v = int(fv.strip())
+                                    if 1 <= v <= 56:
+                                        prior_sh = v
+                                        break
+                            if prior_sh is not None:
+                                break
+                if prior_sh is not None:
+                    args = args.model_copy(update={"shift": prior_sh})
+                    bound_prior_shift = True
+            if args.trade is None and (prior_tr := last.assumptions.get("trade")) in _SCHEDULE_TRADE_SET:
+                args = args.model_copy(update={"trade": prior_tr})
+        if (
+            isinstance(args, (RosterArgs, TimingArgs))
+            and use_prior
+            and not bound_prior_shift
+            and args.activity is None
+            and args.tag is None
+            and last
+        ):
             if prior_act := last.activity():
                 args = args.model_copy(update={"activity": prior_act})
             elif last.focus.startswith("tag="):
@@ -1033,7 +1065,7 @@ def tool_schema_prompt() -> str:
         "- omissions: {option?: 'original'|'hold'|'refill'|'protect'|'mandatory'} OR {budget_usd?: int} OR {remove_ids?: ['<request_id>']}. Use 'omissions' ONLY when specifically asking which jobs get omitted/cut/dropped or which repairs lose coverage under a named option or budget cap (use 'reprice' for cost/headroom/scope-count trials or removing specific WR IDs).",
         "- compare: {option?: 'original'|'hold'|'refill'|'protect'|'mandatory'}. Compare all board scope options or summarize one option.",
         "- path: {activity?: '<activity_id>', tag?: '<equipment_tag>', direction?: 'all'|'predecessors'|'successors', use_prior?: bool}. Critical path and direct links (set use_prior: true ONLY when referring back to the prior turn's activity/tag, never for standalone critical-path queries).",
-        "- roster: {shift?: 1..56, trade?: boilermaker|inspector|millwright|operator|pipefitter|scaffolder|welder, rotation?: 'day'|'night', activity?, tag?, use_prior?: bool}. Shift crew roster (set use_prior: true ONLY when referring back to the prior turn's activity/tag).",
+        "- roster: {shift?: 1..56, trade?: boilermaker|inspector|millwright|operator|pipefitter|scaffolder|welder, rotation?: 'day'|'night', activity?, tag?, use_prior?: bool}. Shift crew roster (set use_prior: true ONLY when referring back to the prior turn's shift/activity/tag; omit shift to inherit the prior turn's shift automatically).",
         "- timing: {activity?, tag?, trade?: boilermaker|inspector|millwright|operator|pipefitter|scaffolder|welder, area?, shift_start?: 1..56, shift_end?: 1..56, use_prior?: bool}. Activity timing, exact working shifts, and float (set use_prior: true ONLY when referring back to the prior turn's activity/tag).",
         "- asset: {tag} | huddle: {shift?} (omit shift when selected_shift is true) | lessons: {tag?, actual_id?} | decisions: {} | resources: {} | safety_review: {} | freeze: {} | discovery: {} (ONLY for the turnaround-wide illustrative discovery allowance brief; for equipment discovery probabilities, status, or excursion_hours ALWAYS use route='table' on 'risk').",
     ])
