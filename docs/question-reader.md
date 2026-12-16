@@ -90,14 +90,14 @@ Each scenario tool gets a typed argument schema, for example `delay(activity, am
 
 ## Validators
 
-These run on every route. They come after the hard guards and before any computation.
+These run on every route. They come after the hard guards and before any computation. Following the owner's 2026-12-14 decision ([answers/2026-12-14-simplify-live-validators.md](answers/2026-12-14-simplify-live-validators.md)), the live route keeps deterministic schema, math, existence, privacy and safety validators and drops brittle English keyword-cue regexes. Semantic accuracy is verified by the five live evaluation gates below.
 
 - **Fixed vocabularies.** Categorical fields such as `risk`, `driver`, `match`, permit kind, setup kind, rotation, area codes and shifts are checked against a fixed list in the schema. "Low risk" is valid even when no job is low risk, and returns 0.
-- **IDs.** Tags, requests, activities and other IDs are checked against the records this role may see at this date. An unknown ID is refused, never answered with an empty table.
-- **Quantities and units.** Spelled numbers and amounts such as "$100,000" or "two hundred" are normalized. Known markers such as 5A, 2025, T-0 and P80 are ignored. Every other number in the question must bind to a threshold, shift, day, limit, stated size or tool argument with the right unit. Foreign currencies are refused.
-- **Grounded filters.** A filter must trace to words in the question, the selected tag or the prior turn. A question that uses "or" between two conditions gets a clarification, never a silent AND.
+- **IDs.** Tags, requests, activities, orders, historical actuals and other entity IDs are checked against the records this role may see at this date. An unknown ID is refused, never answered with an empty table.
+- **Stated sizes.** When a question names an explicit subject count such as "all 200 jobs", `expected_subject_size` is checked against real rows and `subject_where` may never drop structural scope bounds.
 - **Field classes.** `Dataset.numeric` splits into fields that can be filtered or sorted (shift, day, start, finish, revision) and fields that can be aggregated. Additive, averageable and rank-only fields are marked, so "average shift" is refused.
-- **Domain rules.** Grouping work by tag for a ranking excludes unmatched jobs unless the question asks for them. Repair flags load whenever any repair field appears in a plan, with any operator.
+- **Read-only Cypher and typed tools.** Cypher queries pass the read-only AST, clause, label, relationship, property and row-limit checks. Scenario tools pass strict Pydantic argument schemas and D23 invariants (start delays only, issued supplier promises only, shift and rotation parity).
+- **Domain rules.** Grouping work by tag for a ranking excludes unmatched jobs unless the question asks for them. Repair flags load whenever any repair field appears in a plan, with any operator. Relative shifts and selected equipment tags bind server-side without leaking panel values to external models.
 - **Refusals stay refusals.** `_live_read` stops turning `SizeMismatch` and guard refusals into a silent fallback.
 
 ## The reading in plain words
@@ -110,7 +110,7 @@ The model gets the question text, the table and field names, the graph schema, t
 
 ## The regex reader becomes the fallback
 
-The regex reader stays for guests and sessions without live access and stops growing. It gets the same guards and validators. When it cannot parse a question, the message depends on the reader's access: "Try Ask with AI for this wording" when live AI is available, "Sign in as an administrator to use Ask with AI" when sign-in is needed, and "Rephrase with a named measure, area, trade or record" when live AI is off. A hard refusal never gets this message. When both readers produce valid plans that differ after normalization, the planner chooses between them.
+The regex reader stays for guests and sessions without live access and stops growing. It keeps the hard guards and existing local validation. When it cannot parse a question, the message depends on the reader's access: "Try Ask with AI for this wording" when live AI is available, "Sign in as an administrator to use Ask with AI" when sign-in is needed, and "Rephrase with a named measure, area, trade or record" when live AI is off. A hard refusal never gets this message. On the live route, the validated model plan runs directly rather than letting the legacy regex reader override or force a split choice ([answers/2026-12-14-simplify-live-validators.md](answers/2026-12-14-simplify-live-validators.md)).
 
 ## Models and settings
 
@@ -118,7 +118,7 @@ The decision model keeps classifying questions for briefs and off-topic rejectio
 
 The planner starts with a stronger model than the current configured one, within the $20 ceiling Hamid named in his [answers](answers/2026-12-13-question-reader.md). The per-run cap will be enforced via `--max-usd` in the evaluation script added in PR 3. The model is not chosen yet. The 100-question smoke run compares a short list before the full evaluation. Model names stay in environment configuration and evaluation reports, not in this document.
 
-Planner calls use temperature 0, configurable reasoning effort and an output cap of 1,200 to 1,500 tokens. A truncated reply is refused.
+Planner calls use temperature 0, configurable reasoning effort and an output cap of 1,400 tokens (expanded to 6,144 tokens when reasoning effort is enabled so hidden reasoning tokens do not truncate the JSON reply, while keeping the reply capped at 12,000 characters). A truncated reply is refused.
 
 ## Evaluation
 

@@ -294,6 +294,8 @@ def validate_turnaround_cypher(raw: str) -> str:
 
     if _SUBQUERY_OR_CASE_RE.search(skeleton):
         raise InvalidRead("Subquery expressions (EXISTS/COUNT/COLLECT {}) and CASE are not allowed.")
+    if re.search(r"\b(?:OR|XOR)\b", skeleton, re.I):
+        raise InvalidRead("Boolean OR/XOR operators are not allowed in Cypher; use IN [...] for same-field sets.")
     if re.search(r"\b(?:nodes|relationships)\s*\(", skeleton, re.I):
         raise InvalidRead("Path inspection functions (nodes()/relationships()) are not allowed.")
 
@@ -400,7 +402,7 @@ def validate_turnaround_cypher(raw: str) -> str:
             if "Permit" in l_ls or "Permit" in rhs_ls:
                 if "ON_EQUIPMENT" in rtypes or "Work" in l_ls or "Work" in rhs_ls:
                     raise InvalidRead(
-                        "Permits link to scheduled activities via :FOR_ACTIVITY, not directly to work requests."
+                        "Permits link to scheduled activities via :FOR_ACTIVITY, not directly to work requests or via Permit-[:ON_EQUIPMENT] in Work queries; join (p:Permit)-[:FOR_ACTIVITY]->(a:Activity)-[:ON_EQUIPMENT]->(e:Equipment)<-[:ON_EQUIPMENT]-(w:Work)."
                     )
                 if "FOR_ACTIVITY" in rtypes and ("Activity" in l_ls or "Activity" in rhs_ls):
                     pv = _node_var(l_txt) if "Permit" in l_ls else _node_var(rhs_txt)
@@ -917,6 +919,94 @@ def render_cypher_reading(validated_cypher: str, row_count: int | None = None) -
     return f"Read-only cross-table graph query over {scope}{detail} ({row_count} returned rows)."
 
 
+def record_prior_tags(out: Result, selected: list[dict[str, Any]] | None) -> None:
+    """Save up to 40 distinct equipment tags from a read onto server-side Result.assumptions for $prior_tags."""
+    if not selected:
+        return
+    tags: set[str] = set()
+    for row in selected:
+        raw = row.get("tag")
+        if isinstance(raw, list):
+            tags.update(t for t in raw if isinstance(t, str) and t)
+        elif isinstance(raw, str) and raw:
+            tags.add(raw)
+    if 1 <= len(tags) <= 40:
+        out.assumptions["tags"] = sorted(tags)
+
+
+def extract_prior_cypher_params(last: Any) -> dict[str, Any]:
+    """Build server-side Cypher $prior_* parameters from Context (values never sent to the model)."""
+    params: dict[str, Any] = {}
+    if not last:
+        return params
+    focus = getattr(last, "focus", "") or ""
+    if "=" in focus:
+        fk, _, fv = focus.partition("=")
+        if fv:
+            if fk == "tag":
+                params["prior_tag"] = fv
+            elif fk == "area":
+                params["prior_area"] = fv
+            elif fk == "activity":
+                params["prior_activity"] = fv
+            elif fk == "trade":
+                params["prior_trade"] = fv
+    assumptions = getattr(last, "assumptions", None)
+    if isinstance(assumptions, dict):
+        for ak, pk in (
+            ("activity", "prior_activity"),
+            ("order_id", "prior_order_id"),
+            ("setup_id", "prior_setup_id"),
+            ("tag", "prior_tag"),
+            ("trade", "prior_trade"),
+        ):
+            if assumptions.get(ak) and pk not in params:
+                params[pk] = assumptions[ak]
+        if isinstance(assumptions.get("tags"), list) and assumptions["tags"]:
+            params["prior_tags"] = list(assumptions["tags"])
+    plan = getattr(last, "plan", None)
+    if plan and getattr(plan, "reads", None):
+        subj = plan.subject
+        for clause in getattr(subj, "where", ()):
+            if "=" not in clause or any(op in clause for op in ("!=", ">=", "<=", " in ")):
+                continue
+            ck, _, cv = clause.partition("=")
+            ck, cv = ck.strip(), cv.strip()
+            if not cv:
+                continue
+            if ck == "origin" and subj.source == "connections":
+                params.setdefault("prior_tag", cv)
+            elif ck == "tag":
+                params.setdefault("prior_tag", cv)
+            elif ck == "area":
+                params.setdefault("prior_area", cv)
+            elif ck == "activity":
+                params.setdefault("prior_activity", cv)
+            elif ck == "trade":
+                params.setdefault("prior_trade", cv)
+            elif ck == "request":
+                params.setdefault("prior_request", cv)
+            elif ck == "id" and subj.source == "setups":
+                params.setdefault("prior_setup_id", cv)
+            elif ck == "id" and subj.source == "orders":
+                params.setdefault("prior_order_id", cv)
+    return params
+
+
+def _check_cypher_param_refs(validated_cypher: str, params: dict[str, Any] | None) -> None:
+    """Reject Cypher queries that reference $param names not bound by the server."""
+    skeleton = _STRING_LIT_RE.sub(" '' ", validated_cypher)
+    referenced = set(re.findall(r"\$([A-Za-z_][A-Za-z0-9_]*)", skeleton))
+    bound = set(params or ())
+    missing = sorted(referenced - bound)
+    if missing:
+        avail = sorted(bound)
+        raise InvalidRead(
+            f"Unbound Cypher parameter(s): {', '.join('$' + m for m in missing)}. "
+            f"Available server parameters: {avail}."
+        )
+
+
 def run_cypher(
     evidence: Any,
     raw_cypher: str,
@@ -935,6 +1025,7 @@ def run_cypher(
             raise HardGuardError(refusal)
 
     validated = validate_turnaround_cypher(raw_cypher)
+    _check_cypher_param_refs(validated, params)
     referenced = extract_referenced_labels(validated)
     referenced_props = extract_referenced_props(validated)
     mgr = cache or default_cypher_cache()
@@ -1032,14 +1123,24 @@ def cypher_schema_prompt() -> str:
     )
     lines.append(
         "Cypher rules: MATCH/OPTIONAL MATCH ... RETURN only; NEVER use OR or XOR in WHERE (ALWAYS use IN [...], e.g. WHERE o.status IN ['Ordered', 'In Transit']); "
-        "NEVER use EXISTS { ... } subqueries or CASE (use MATCH / OPTIONAL MATCH / NOT (w)-[:HAS_REPAIR]->(:Repair) pattern predicates instead); "
-        "every node in every MATCH clause MUST declare its explicit :Label (even when reusing a variable across MATCH clauses, e.g. (e:Equipment), never bare (n)) and every relationship must declare a type; "
-        "Activity.shift is a list of shift integers (check WHERE 24 IN a.shift); "
-        "on (a:Equipment)-[c:CONNECTED_TO]->(b:Equipment), c.direction='downstream' means b is downstream of a and c.direction='upstream' means b is upstream of a (use undirected -[:CONNECTED_TO]- for general connectivity); "
-        "Repair nodes are already temporary repairs (use r.closed = false for open repairs, NEVER filter r.condition = 'temporary'); "
-        "native booleans (true/false); string enums use exact casing from Table Schema (e.g. 'At Risk', 'High', 'critical_exceedance', 'evidence_incomplete'); "
-        "list membership via IN ['a', 'b'] is allowed; always include identifying fields (tag, area, id) in RETURN and include LIMIT <= 100; "
-        "no EXISTS/COUNT/COLLECT subqueries, CASE, or comprehensions; max 3 hops on variable-length paths; "
-        "never join Permit directly to Work (permits link to activities via :FOR_ACTIVITY)."
+        "NEVER use EXISTS { ... } subqueries or CASE; for NOT-EXISTS checks ALWAYS use WHERE NOT (a)-[:REL]->(:Label) or OPTIONAL MATCH (a)-[:REL]->(b:Label) WITH a, b WHERE b IS NULL (NEVER put WHERE b IS NULL directly after OPTIONAL MATCH without WITH); "
+        "every node in every MATCH clause MUST declare its explicit :Label (even when reusing a variable across MATCH clauses, e.g. (e:Equipment), never bare (n)) and every relationship must declare a type; prefer undirected -[:REL]- on all relationships except :CONNECTED_TO (where c.direction matters) so reversed arrows never return 0 rows; "
+        "List properties (ALWAYS use 'val' IN node.prop or traverse the relationship edge, NEVER node.prop = 'val'): Activity.shift (integers, e.g. 24 IN a.shift), Activity.tag, Activity.rotation, Permit.shift (integers, e.g. 24 IN p.shift), Permit.activity, Review.shift, Review.reviewers, Conflict.shift, Conflict.involves, Conflict.owner, Logistics.area, Logistics.shift, Setup.tag, Setup.request, Equipment.envelope, Handback.tag, Overload.shift, Coverage.tag; "
+        "Conflict.involves holds Activity, Permit, and Logistics IDs — NEVER Work IDs (join Conflict with Activity/Logistics/Permit via a.id IN c.involves, l.id IN c.involves, or p.id IN c.involves); "
+        "Work has NO shift property: whenever joining Work with Conflict, Logistics, or shifts, ALWAYS bridge through (:Activity) via (w:Work)-[:ON_EQUIPMENT]-(e:Equipment)-[:ON_EQUIPMENT]-(a:Activity) and/or a.id IN c.involves; "
+        "Overload has no graph edges — ALWAYS join Overload to Coverage on c.day = o.day AND c.trade = o.trade, then (c:Coverage)-[:FOR_ACTIVITY]-(a:Activity); "
+        "PSV/relief-valve identifiers are :Relief nodes (rl.id), NEVER :Equipment tags — ALWAYS start relief-valve traversals at (rl:Relief)-[:PROTECTS]-(e:Equipment); "
+        "each Coverage node is ONE crew assignment on ONE shift (c.people is that single crew's size; an activity can have multiple crews on the same shift, so ALWAYS aggregate sum(c.people) per (a, c.shift) before comparing against a.people); "
+        "on (a:Equipment)-[c:CONNECTED_TO]->(b:Equipment), BOTH directions are stored as outgoing edges with a direction property, "
+        "so ALWAYS filter c.direction = 'downstream' (b is downstream of a) or c.direction = 'upstream' (b is upstream of a) "
+        "when asked for upstream/downstream equipment (never rely on arrow direction alone; use undirected -[:CONNECTED_TO]- only for general connectivity); "
+        "Repair nodes are already temporary repairs (use r.closed = false for open repairs, NEVER filter r.condition = 'temporary'); in factual cross-table Cypher mentioning repairs (area, hours, cost, risk, tag, closed), ALWAYS traverse (:Work)-[:HAS_REPAIR]-(r:Repair) or (r:Repair)-[:ON_EQUIPMENT]-(:Equipment) — but NEVER run Cypher over Repair+Work when asked whether repairs are closed, fixed, resolved, safe, compliant, approved, prioritized, urgent, in-scope/covered without a named scope option, or recommended for action (return action='unsupported' or 'clarify' instead); "
+        "native booleans (true/false); string enums use exact casing from Table Schema (e.g. Order.status='At Risk'/'In Transit'/'On Hand'/'Ordered', Permit.status='draft_planned'/'issued', Work.risk='High', Signal.status='critical_exceedance', Handback.status='evidence_incomplete'; NEVER filter Work.status='active'); "
+        "list membership via IN ['a', 'b'] is allowed; for entity-listing Cypher queries include identifying fields (s.id for Setup, w.id for Work, e.tag for Equipment, r.id for Repair, a.id for Activity, p.id for Permit, and area on Work/Setup/Equipment/Permit/Activity; keep s.id and s.area/w.area on Setup-to-Work row listings, while counts, totals, or averages by area still omit s.id) with RETURN DISTINCT and LIMIT 100; for grouped totals/counts/averages by area/trade/kind, OMIT per-row IDs like s.id so Cypher actually aggregates per group (e.g. WITH DISTINCT s RETURN s.area, sum(s.cost) AS total_cost, sum(s.hours) AS total_hours); "
+        "when summing or averaging across a multi-table join, ALWAYS deduplicate the summed node first (e.g. WITH DISTINCT w RETURN sum(w.cost) AS total_cost) so joins never double-count, and alias USD totals with 'cost' in the name so currency formatting applies; "
+        "no UNWIND, EXISTS/COUNT/COLLECT subqueries, CASE, or comprehensions; every WITH and RETURN projection item MUST be only a bare variable, a property (e.g. w.id), or count/sum/avg/min/max/collect(...) — NEVER literals, arithmetic, size(), coalesce(), CASE, or any other function or expression; NEVER alias RETURN columns as 'start' or 'finish' or use inline {start: ...} (use a.start AS start_shift, a.finish AS finish_shift); max 3 hops on variable-length paths; "
+        "for Setup joins ALWAYS traverse (s:Setup)-[:FOR_REQUEST]-(w:Work) and (s:Setup)-[:FOR_EQUIPMENT]-(e:Equipment) with lowercase s.kind in {'scaffold','isolation','access'} (NEVER compare w.id = s.request or e.tag = s.tag; when aggregating Setup cost/hours by area alongside linked Work counts in Cypher, ALWAYS use two-stage aggregation: WITH s, count(DISTINCT w) AS work_count RETURN s.area AS area, sum(s.cost) AS total_cost, sum(s.hours) AS total_hours, sum(work_count) AS linked_work — NEVER return un-summed per-Setup rows with s.id); "
+        "never join Permit directly to Work or use Permit-[:ON_EQUIPMENT] in a Work query: ALWAYS join Permit to Work through Activity and Equipment via (p:Permit)-[:FOR_ACTIVITY]-(a:Activity)-[:ON_EQUIPMENT]-(e:Equipment)-[:ON_EQUIPMENT]-(w:Work); "
+        "on multi-turn cross-table follow-ups, you MAY reference ONLY the server-bound parameter names listed in prior_params (scalar: $prior_tag, $prior_area, $prior_activity, $prior_setup_id, $prior_order_id; list: $prior_tags via e.tag IN $prior_tags) — never invent unbound $params."
     )
     return "\n".join(lines)

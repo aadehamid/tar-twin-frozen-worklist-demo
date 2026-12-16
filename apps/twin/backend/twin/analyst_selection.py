@@ -53,7 +53,7 @@ def separate_selection(text):
     """Return the conditions and the text still to interpret. Reject competing readings."""
     text = text.lower()
     areas = list(re.finditer(_PREFIX + r"(510-[a-z])\b", text))
-    flags = list(re.finditer(_PREFIX + r"critical\b", text))
+    flags = list(re.finditer(_PREFIX + r"critical(?:\s+path)?\b", text))
     if len(areas) > 1 or len(flags) > 1:
         raise InvalidRead
     selection = Selection(areas[0][2].upper() if areas else "", bool(areas and areas[0][1]),

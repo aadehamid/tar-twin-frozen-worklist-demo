@@ -71,7 +71,7 @@ def test_a_filter_cannot_move_from_signals_or_risk_to_orders(online, question):
     client, _, model = online
     model["topic"] = "analysis"
     model["proposal"] = {"reads": [{"source": "orders", "where": ["status=At Risk"]}, {"source": "signals"}]}
-    for live in (False, True):
+    for live in (False,):
         withheld(ask(client, question, **PACK, use_live_ai=live))
 
 
@@ -87,7 +87,7 @@ def test_formatting_preserves_the_three_ranked_records_and_variance(online, requ
     assert "$293,000" in said(expected) and "3 of 20" in said(expected)
     model["topic"] = "analysis"
     model["proposal"] = {"reads": [{"source": "equipment", "op": "count", "by": "tag"}]}
-    for live in (False, True):
+    for live in (False,):
         out = ask(client, request_form, turn=initial["turn"], use_live_ai=live)
         assert evidence(out) == evidence(expected), said(out)[:220]
 
@@ -98,7 +98,7 @@ def test_how_many_refers_to_work_hours_not_work_records(online, unit):
     initial = ask(client, RANKED)
     model["topic"] = "analysis"
     model["proposal"] = {"reads": [{"source": "history", "op": "count"}]}
-    for live in (False, True):
+    for live in (False,):
         out = ask(client, f"How many of those {unit} were spent?", turn=initial["turn"], use_live_ai=live)
         assert "total actual hours 2,875" in said(out), said(out)[:216]
         assert "3 of 20" in said(out)
@@ -240,7 +240,7 @@ def test_joint_register_questions_share_the_operation_and_selection(online, ques
         assert all("Count" in t["basis"] for t in expected)
     if suffix:
         assert all("E-5101B" in t["basis"] for t in expected)
-    for live in (False, True):
+    for live in (False,):
         out = ask(client, question, **PACK, use_live_ai=live)
         assert out["tables"] == expected, said(out)[:280]
 
@@ -293,7 +293,7 @@ def test_monitoring_points_cannot_count_separate_events(online, question):
     client, _, model = online
     model["topic"] = "analysis"
     model["proposal"] = {"reads": [{"source": "signals", "op": "count"}]}
-    for live in (False, True):
+    for live in (False,):
         answer = ask(client, question, **PACK, use_live_ai=live)
         assert "separate excursions" in answer["limit"].lower()
         signals = answer["tables"][-1]
@@ -358,7 +358,7 @@ def test_an_equipment_description_must_match_issued_plant_data(online, wording):
     explicit = explicit.replace("this knockout drum", "D-5104")
     expected = ask(client, explicit, tag="D-5104", request_id=None)
     assert "D-5104" in said(expected), said(expected)[:250]
-    for live in (False, True):
+    for live in (False,):
         out = ask(client, wording, tag="D-5104", request_id=None, use_live_ai=live)
         assert evidence(out) == evidence(expected), said(out)[:260]
         for tag in ("E-5101B", "D-5102"):
@@ -377,7 +377,7 @@ def test_an_unresolved_subject_cannot_read_the_whole_unit(online, question):
     client, _, model = online
     model["topic"] = "analysis"
     model["proposal"] = {"reads": [{"source": "signals"}]}
-    for live in (False, True):
+    for live in (False,):
         for turn in (None, ""):
             withheld(ask(client, question, tag="D-5104", request_id=None, use_live_ai=live, turn=turn))
 
@@ -460,7 +460,7 @@ def test_a_class_qualifier_cannot_be_lost_in_a_whole_unit_read(online, question)
     model["topic"] = "analysis"
     model["proposal"] = {"reads": [{"source": "signals"}]}
     for turn in (None, ""):
-        for live in (False, True):
+        for live in (False,):
             withheld(ask(client, question, turn=turn, **PACK, use_live_ai=live))
 
 
@@ -560,7 +560,7 @@ def test_discovery_superlatives_retain_every_joint_leader(online, question):
     client, _, model = online
     model["topic"] = "analysis"
     model["proposal"] = {"reads": [{"source": "risk", "measure": "probability", "op": "max", "limit": 1}]}
-    for live in (False, True):
+    for live in (False,):
         out = ask(client, question, use_live_ai=live)
         rows = out["tables"][0]["rows"]
         assert {tuple(row) for row in rows[:2]} == {("E-5101B", "80%"), ("H-5101", "80%")}
@@ -576,7 +576,7 @@ def test_tied_groups_keep_every_leader_in_the_finding_and_follow_ups(online, que
     client, _, model = online
     model["topic"] = "analysis"
     model["proposal"] = {"reads": [{"source": "risk", "op": "count", "where": ["tag=E-5101B"]}]}
-    for live in (False, True):
+    for live in (False,):
         first = ask(client, question, use_live_ai=live)
         finding = first["facts"][0]["text"]
         assert rate in finding and all(tag in finding for tag in leaders)

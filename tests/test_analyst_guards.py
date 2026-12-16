@@ -153,12 +153,8 @@ def test_guard_helpers_preserve_existing_semantics() -> None:
     assert asks_field_status("Which shift reviews are pending?") is False
 
 
-def test_none_return_with_guard_match_preserves_none_route_in_investigate() -> None:
-    """When propose_local returns None (without raising InvalidRead), investigate keeps local=None.
-
-    This pins pre-D25 behavior: brief routing and the generic 'clearer question'
-    path are not replaced with the 'unsupported' tool reply on a None return.
-    """
+def test_none_return_with_guard_match_emits_domain_refusal_in_investigate() -> None:
+    """When propose_local returns None and domain_impossibility_guard flags a refusal, investigate emits that refusal."""
     from test_turnaround_questions import ROOT as TROOT, ask
     from fastapi.testclient import TestClient
     from twin.app import create_app
@@ -174,8 +170,8 @@ def test_none_return_with_guard_match_preserves_none_route_in_investigate() -> N
         with TestClient(app) as client:
             ans = ask(client, "How many electricians work on shift 26?", **PACK)
             assert not ans["facts"] and not ans.get("tables")
-            # Kept on the local=None path, not mapped to the unsupported tool reply.
-            assert "clearer question" in ans["limit"]
+            assert "not in the issued shift schedule" in ans["limit"].lower()
+            assert "Try Ask with AI" not in ans["limit"]
 
 
 @pytest.mark.parametrize(
@@ -238,3 +234,11 @@ def test_pre_model_guard_blocks_engineering_judgment_and_non_trial_multi_wr() ->
             multi_ans = ask(client, "What is the estimated cost of WR-5A-0001 and WR-5A-0002 without scaffolding?", **PACK)
             assert not multi_ans["facts"] and not multi_ans.get("tables")
             assert "one equipment tag or request" in multi_ans["limit"].lower()
+
+
+def test_direct_unissued_work_status_refused_even_when_repair_is_mentioned() -> None:
+    refusal = domain_impossibility_guard("Show open jobs that also mention temporary repair work")
+    assert refusal is not None and refusal.code == "unissued_work_status"
+    # Legitimate question about work requests with open temporary repairs still passes
+    assert domain_impossibility_guard("Which work requests have an open temporary repair?") is None
+
