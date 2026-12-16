@@ -25,6 +25,8 @@ Hamid's answer (12:20 America/Chicago):
 The independent blind auditor added filter and argument pins strictly to the 69 targeted cases in `tests/fixtures/question_reader/suite4_heldout.json` while leaving every prompt, case ID, category, `expected_outcome`, `expected_route`, `expected_source`, `expected_values`, `expected_turn_values`, and `expected_record_count` unchanged across all 160 cases:
 
 - Old SHA-256: `d62471df96dadb6f2ec2d051138bfebda2e8fdaed8cf6617573ad3072fef3018`
-- New SHA-256: `39da16723128a0a909372de011ca5232a639c56d24734a66688bca1f5308532d`
+- New SHA-256: `d6e50d7976b2f787c12b03e4312a9d39d37638516c4696f773b6884b7ccadb4c`
 - Cypher cases pinned: 39 (32 with property-predicate pins, 7 with explicit empty pin lists where no unambiguous predicate applies)
 - Tool cases pinned: 30 (29 with typed argument pins, 1 zero-argument critical-path case with an explicit empty pin list)
+
+A subsequent blind audit corrected exactly two invalid enum pin strings. HO-067 changed `status=pending` to `status=review_required`, and HO-085 changed `match=unmatched` to `match=needs_review`. No prompts, expected values, or other cases changed. The SHA-256 before this correction was `39da16723128a0a909372de011ca5232a639c56d24734a66688bca1f5308532d`.

@@ -1155,13 +1155,18 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
             "degenerate_cypher_where_false",
         ),
         (
-            "MATCH (a:Activity) OPTIONAL MATCH (a)-[:FOR_ACTIVITY]-(v:Review {status: 'review_required'}) WHERE v.status = 'other' RETURN a.id LIMIT 10",
+            "MATCH (a:Activity) OPTIONAL MATCH (a)-[:FOR_ACTIVITY]-(v:Review {status: 'review_required'}) MATCH (a) WHERE v.status = 'other' RETURN a.id LIMIT 10",
             {"expected_route": "cypher", "expected_cypher_labels": ["Activity", "Review"]},
             "degenerate_cypher_where_false",
         ),
         (
-            "MATCH (a:Activity) OPTIONAL MATCH (a)-[:FOR_ACTIVITY]-(v:Review {status: 'review_required'}) MATCH (a) WHERE v.status = 'other' RETURN a.id LIMIT 10",
+            "MATCH (a:Activity) OPTIONAL MATCH (a)-[:FOR_ACTIVITY]-(v:Review {status: 'review_required'}) MATCH (v) WHERE v.status IS NULL RETURN a.id LIMIT 10",
             {"expected_route": "cypher", "expected_cypher_labels": ["Activity", "Review"]},
+            "degenerate_cypher_where_false",
+        ),
+        (
+            "MATCH (v:Review) WHERE v IS NULL RETURN v.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Review"]},
             "degenerate_cypher_where_false",
         ),
         (
@@ -1236,9 +1241,63 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
             "MATCH (a:Activity) OPTIONAL MATCH (a)-[:FOR_ACTIVITY]-(v:Review {status: 'review_required'}) WITH a, v WHERE v.status IS NULL RETURN a.id LIMIT 10",
             {"expected_route": "cypher", "expected_cypher_labels": ["Activity", "Review"]},
         ),
+        (
+            "MATCH (a:Activity) OPTIONAL MATCH (a {status: 'review_required'}) WITH a WHERE a.status = 'other' RETURN a.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Activity"]},
+        ),
+        (
+            "MATCH (a:Activity {status: 'closed'}) OPTIONAL MATCH (a {status: 'open'}) RETURN a.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Activity"]},
+        ),
+        (
+            "MATCH (a:Activity) OPTIONAL MATCH (a)-[:FOR_ACTIVITY]-(v:Review {status: 'review_required'}) WHERE v.status = 'other' RETURN a.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Activity", "Review"]},
+        ),
+        (
+            "MATCH (w:Work) WITH avg(w.hours) AS av MATCH (w2:Work) WHERE w2.hours > av RETURN w2.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"]},
+        ),
+        (
+            "MATCH (s:Signal) WHERE s.excursion_hours > 0.0 RETURN s.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Signal"], "expected_where_must_include": ["excursion_hours>0"]},
+        ),
+        (
+            "MATCH (s:Signal) WHERE 0 < s.excursion_hours RETURN s.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Signal"], "expected_where_must_include": ["excursion_hours>0"]},
+        ),
+        (
+            "MATCH (s:Signal) WHERE s.status <> 'normal' RETURN s.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Signal"], "expected_where_must_include": ["excursion_hours>0"]},
+        ),
+        (
+            "MATCH (s:Signal) WHERE s.status IN ['standard_exceedance', 'critical_exceedance'] RETURN s.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Signal"], "expected_where_must_include": ["excursion_hours>0"]},
+        ),
     ):
         ok_exact, r_exact = ev._plan_matches_case({"route": "cypher", "cypher": exact_q}, exact_case)
         assert ok_exact, (exact_q, r_exact)
+
+    # Partial Signal subset (`status = 'critical_exceedance'` alone) must NOT satisfy `excursion_hours>0`
+    ok_sub, r_sub = ev._plan_matches_case(
+        {"route": "cypher", "cypher": "MATCH (s:Signal) WHERE s.status = 'critical_exceedance' RETURN s.id LIMIT 10"},
+        {"expected_route": "cypher", "expected_cypher_labels": ["Signal"], "expected_where_must_include": ["excursion_hours>0"]},
+    )
+    assert not ok_sub and r_sub == "missing_cypher_where_excursion_hours>0"
+
+    # Multi-turn $prior_* Cypher inherits prior-turn WHERE pins; unparameterized or un-filtered turns do not
+    ok_pt, r_pt = ev._plan_matches_case(
+        {"route": "cypher", "cypher": "MATCH (p:Permit) WHERE p.tag IN $prior_tags RETURN p.id LIMIT 10", "params": {"prior_tags": ["E-5101A"]}},
+        {"expected_route": "cypher", "expected_cypher_labels": ["Review", "Permit"], "expected_where_must_include": ["status=review_required"]},
+        prior_labels={"Review"},
+        prior_plans=[{"route": "table", "reads": [{"source": "reviews", "op": "list", "where": ["status=review_required"]}]}],
+    )
+    assert ok_pt, r_pt
+    ok_pt_noparam, r_pt_noparam = ev._plan_matches_case(
+        {"route": "cypher", "cypher": "MATCH (p:Permit) RETURN p.id LIMIT 10"},
+        {"expected_route": "cypher", "expected_cypher_labels": ["Permit"], "expected_where_must_include": ["status=review_required"]},
+        prior_plans=[{"route": "table", "reads": [{"source": "reviews", "op": "list", "where": ["status=review_required"]}]}],
+    )
+    assert not ok_pt_noparam and r_pt_noparam == "missing_cypher_where_status=review_required"
 
     # Boolean $params must expand to lowercase true/false and satisfy yes/no and open_repair=yes pins
     for b_plan, b_case in (

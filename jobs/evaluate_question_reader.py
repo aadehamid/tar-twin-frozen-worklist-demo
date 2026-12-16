@@ -296,6 +296,7 @@ def _plan_matches_case(
     *,
     require_expectations: bool = True,
     prior_labels: set[str] | None = None,
+    prior_plans: list[dict[str, Any]] | None = None,
 ) -> tuple[bool, str]:
     """Check whether a validated_plan dict matches the case's plan expectations across all reads."""
     wants_plan = any(
@@ -507,7 +508,18 @@ def _plan_matches_case(
                 ):
                     return False, "degenerate_cypher_literal_return"
 
-        # 2. Require every comma-separated MATCH pattern component to be connected via shared vars or positive WHERE joins
+        # 2. Require every comma-separated MATCH pattern component to be connected via shared vars, positive WHERE joins,
+        #    or a WITH aggregate alias compared in a later WHERE (e.g. `WITH avg(w.hours) AS av MATCH (w2:Work) WHERE w2.hours > av`)
+        agg_alias_src: dict[str, str] = {}
+        for wb_proj in with_bodies:
+            for item in _split_top_level(wb_proj, r","):
+                it_c = re.sub(r"^distinct\s+", "", item, flags=re.I).strip()
+                if am := re.fullmatch(
+                    r"(?:count|sum|avg|min|max|collect)\s*\(\s*(?:distinct\s+)?([A-Za-z_][A-Za-z0-9_]*)(?:\.[A-Za-z_][A-Za-z0-9_]*)?\s*\)\s+as\s+([A-Za-z_][A-Za-z0-9_]*)",
+                    it_c,
+                    re.I,
+                ):
+                    agg_alias_src[am.group(2)] = am.group(1)
         where_bodies_raw = [body for kw, body in clauses_code if kw == "where"]
         where_join_pairs: list[tuple[str, str]] = []
         for wb in where_bodies_raw:
@@ -522,6 +534,19 @@ def _plan_matches_case(
                     c_un,
                 ):
                     where_join_pairs.append((jm.group(1), jm.group(2)))
+                elif agg_alias_src:
+                    if bm := re.fullmatch(
+                        r"([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*\s*(?:=|!=|<>|<|<=|>|>=|[Ii][Nn])\s*([A-Za-z_][A-Za-z0-9_]*)",
+                        c_un,
+                    ):
+                        if bm.group(2) in agg_alias_src and agg_alias_src[bm.group(2)] != bm.group(1):
+                            where_join_pairs.append((agg_alias_src[bm.group(2)], bm.group(1)))
+                    elif bm2 := re.fullmatch(
+                        r"([A-Za-z_][A-Za-z0-9_]*)\s*(?:=|!=|<>|<|<=|>|>=)\s*([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*",
+                        c_un,
+                    ):
+                        if bm2.group(1) in agg_alias_src and agg_alias_src[bm2.group(1)] != bm2.group(2):
+                            where_join_pairs.append((agg_alias_src[bm2.group(1)], bm2.group(2)))
 
         match_bodies = [body for kw, body in clauses_nostr if kw in {"match", "optional match"}]
         pat_var_sets: list[set[str]] = []
@@ -1549,7 +1574,10 @@ def _plan_matches_case(
         # Walk MATCH, OPTIONAL MATCH, WITH, and WHERE clauses in query order, carrying surviving domain across WITH
         shared_domain = _new_domain()
         opt_domain: dict[str, Any] | None = None
-        opt_side_eqs: list[tuple[str, str]] = []  # (canon_prop, raw_scalar_expr) from OPTIONAL MATCH maps
+        opt_new_vars: set[str] = set()
+        opt_failed = False
+        opt_side_eqs: list[tuple[str, str]] = []  # (canon_prop, raw_scalar_expr) for vars introduced by OPTIONAL MATCH
+        bound_vars: set[str] = set()
         scope_map: dict[str, str] = {}
         has_seen_with = False
         last_match_optional = False
@@ -1581,14 +1609,35 @@ def _plan_matches_case(
         for clause_idx, (kw, body) in enumerate(clauses_code):
             if kw in {"match", "optional match"}:
                 last_match_optional = kw == "optional match"
+                body_nostr = _strip_cypher_comments(body, strip_strings=True)
+                pat_var_names = [
+                    nm.group(1)
+                    for nm in re.finditer(
+                        r"[\(\[]\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::|[\)\]]|\{|\*|\bwhere\b)",
+                        body_nostr,
+                        re.I,
+                    )
+                ]
                 if has_seen_with:
-                    body_nostr = _strip_cypher_comments(body, strip_strings=True)
-                    for nm in re.finditer(r"[\(\[]\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::|[\)\]]|\{)", body_nostr):
-                        var_name = nm.group(1)
+                    for var_name in pat_var_names:
                         if var_name not in scope_map:
                             scope_map[var_name] = f"__m{clause_idx}_{var_name}"
-                target_dom = _clone_domain(shared_domain) if last_match_optional else shared_domain
-                opt_domain = target_dom if last_match_optional else None
+                canon_pat_vars = [_canon_ident(v, scope_map) for v in pat_var_names]
+                if not last_match_optional:
+                    opt_domain = None
+                    opt_new_vars = set()
+                    opt_failed = False
+                    for cv in canon_pat_vars:
+                        bound_vars.add(cv)
+                        shared_domain["must_nonnull"].add(cv)
+                    if shared_domain["must_null"] & shared_domain["must_nonnull"]:
+                        return False, "degenerate_cypher_where_false"
+                    target_dom = shared_domain
+                else:
+                    opt_new_vars = {cv for cv in canon_pat_vars if cv not in bound_vars}
+                    opt_domain = _clone_domain(shared_domain)
+                    opt_failed = False
+                    target_dom = opt_domain
                 # Fold named node/relationship property maps (any label expression including `&`, `|`, `!`, ranges) into domain
                 for m_pos, m_body in _iter_top_level_maps(body):
                     open_pos = _find_enclosing_pattern_open(body, m_pos)
@@ -1599,6 +1648,7 @@ def _plan_matches_case(
                     if not m_var:
                         continue
                     pat_var = m_var.group(1)
+                    canon_pat = _canon_ident(pat_var, scope_map)
                     map_eqs: list[str] = []
                     for entry in _split_top_level(m_body, r","):
                         kv = _split_top_level(entry, r":")
@@ -1607,19 +1657,31 @@ def _plan_matches_case(
                         k_id, v_expr = kv[0].strip(), kv[1].strip()
                         if _IDENT_RE.fullmatch(k_id) and "." not in k_id and _parse_scalar(v_expr) is not None:
                             map_eqs.append(f"{pat_var}.{k_id} = {v_expr}")
-                            if last_match_optional:
+                            if last_match_optional and canon_pat in opt_new_vars:
                                 opt_side_eqs.append((_canon_ident(f"{pat_var}.{k_id}", scope_map), v_expr))
-                    if map_eqs and not _apply_and_check_where(" AND ".join(map_eqs), target_dom, scope_map):
-                        return False, "degenerate_cypher_where_false"
+                    if map_eqs:
+                        if last_match_optional:
+                            if not opt_failed and not _apply_and_check_where(" AND ".join(map_eqs), target_dom, scope_map):
+                                opt_failed = True
+                        elif not _apply_and_check_where(" AND ".join(map_eqs), target_dom, scope_map):
+                            return False, "degenerate_cypher_where_false"
                 # Validate inline pattern-scoped WHERE predicates (e.g. `(v:Review {...} WHERE ...)`) in the same domain
                 for p_where in _extract_pattern_wheres(body):
-                    if not _apply_and_check_where(p_where, target_dom, scope_map):
+                    if last_match_optional:
+                        if not opt_failed and not _apply_and_check_where(p_where, target_dom, scope_map):
+                            opt_failed = True
+                    elif not _apply_and_check_where(p_where, target_dom, scope_map):
                         return False, "degenerate_cypher_where_false"
-                if not last_match_optional and not _check_opt_side_domain():
+                if last_match_optional:
+                    if opt_failed:
+                        shared_domain["must_null"].update(opt_new_vars)
+                elif not _check_opt_side_domain():
                     return False, "degenerate_cypher_where_false"
             elif kw == "with":
                 last_match_optional = False
                 opt_domain = None
+                opt_new_vars = set()
+                opt_failed = False
                 next_scope: dict[str, str] = {}
                 for item in _split_top_level(body, r","):
                     it_clean = re.sub(r"^distinct\s+", "", item, flags=re.I).strip()
@@ -1639,11 +1701,17 @@ def _plan_matches_case(
                 scope_map = next_scope
                 has_seen_with = True
             elif kw == "where":
-                target_dom = opt_domain if (last_match_optional and opt_domain is not None) else shared_domain
-                if not _apply_and_check_where(body, target_dom, scope_map):
-                    return False, "degenerate_cypher_where_false"
-                if not last_match_optional and not _check_opt_side_domain():
-                    return False, "degenerate_cypher_where_false"
+                if last_match_optional:
+                    if opt_domain is not None and not opt_failed:
+                        if not _apply_and_check_where(body, opt_domain, scope_map):
+                            opt_failed = True
+                            shared_domain["must_null"].update(opt_new_vars)
+                else:
+                    if not _apply_and_check_where(body, shared_domain, scope_map):
+                        return False, "degenerate_cypher_where_false"
+                    if not _check_opt_side_domain():
+                        return False, "degenerate_cypher_where_false"
+        uses_prior_param = bool(plan_meta.get("params")) and bool(re.search(r"\$prior_[a-z_]+\b", cypher_nostr))
         if case.get("expected_where_must_include"):
             cypher_low = cypher_code.lower()
             if isinstance(plan_meta.get("params"), dict):
@@ -1727,8 +1795,15 @@ def _plan_matches_case(
                 _YES_PAT = r"(?:'yes'(?!')|\"yes\"(?!\")|(?<![a-z0-9_.'\"-])true(?![a-z0-9_.'\"-]))"
                 _NO_PAT = r"(?:'no'(?!')|\"no\"(?!\")|(?<![a-z0-9_.'\"-])false(?![a-z0-9_.'\"-]))"
                 _FALSE_PAT = r"(?<![a-z0-9_.'\"-])false(?![a-z0-9_.'\"-])"
+                fld_esc = re.escape(fld)
+                def _exact_lit_pat(val_raw: str) -> str:
+                    val_esc = re.escape(val_raw)
+                    if re.fullmatch(r"(?:true|false|[+-]?\d+(?:\.\d+)?)", val_raw):
+                        return rf"(?:'{val_esc}'(?!')|\"{val_esc}\"(?!\")|(?<![a-z0-9_.'\"-]){val_esc}(?![a-z0-9_.'\"-]))"
+                    return rf"(?:'{val_esc}'(?!')|\"{val_esc}\"(?!\"))"
+
                 if fld == "open_repair" and op_s == "=" and rhs_raw == "yes":
-                    has_open_rep = (
+                    ok_c = (
                         _has_pred_with_parity("open_repair", rf"=\s*{_YES_PAT}", want_odd=False, map_pat=_YES_PAT)
                         or (
                             bool(re.search(r":repair\b", cypher_nostr.lower()))
@@ -1738,17 +1813,35 @@ def _plan_matches_case(
                             )
                         )
                     )
-                    if has_open_rep:
-                        continue
-                    return False, f"missing_cypher_where_{clause}"
-                fld_esc = re.escape(fld)
-                def _exact_lit_pat(val_raw: str) -> str:
-                    val_esc = re.escape(val_raw)
-                    if re.fullmatch(r"(?:true|false|[+-]?\d+(?:\.\d+)?)", val_raw):
-                        return rf"(?:'{val_esc}'(?!')|\"{val_esc}\"(?!\")|(?<![a-z0-9_.'\"-]){val_esc}(?![a-z0-9_.'\"-]))"
-                    return rf"(?:'{val_esc}'(?!')|\"{val_esc}\"(?!\"))"
-
-                if op_s == "=":
+                elif fld == "excursion_hours" and op_s == ">" and rhs_raw in {"0", "0.0"}:
+                    ok_c = (
+                        _has_pred_with_parity("excursion_hours", r">\s*0(?:\.0+)?(?![0-9.])", want_odd=False)
+                        or any(
+                            not in_str[pm.start()]
+                            and _preceding_not_count(cypher_masked, pm.start()) % 2 == 0
+                            for pm in re.finditer(
+                                r"(?<![0-9.])0(?:\.0+)?\s*<\s*[a-z_][a-z0-9_]*\.excursion_hours\b",
+                                cypher_low,
+                            )
+                        )
+                        or (
+                            bool(re.search(r":signal\b", cypher_nostr.lower()))
+                            and (
+                                _has_pred_with_parity("status", r"(?:<>|!=)\s*(?:'normal'(?!')|\"normal\"(?!\"))", want_odd=False)
+                                or _has_pred_with_parity("status", r"=\s*(?:'normal'(?!')|\"normal\"(?!\"))", want_odd=True)
+                                or any(
+                                    not in_str[pm.start()]
+                                    and _preceding_not_count(cypher_masked, pm.start()) % 2 == 0
+                                    and {
+                                        it[1:-1] if len(it) >= 2 and it[0] == it[-1] and it[0] in {"'", '"'} else it
+                                        for it in (x.strip() for x in _split_top_level(pm.group("items"), r",") if x.strip())
+                                    } == {"standard_exceedance", "critical_exceedance"}
+                                    for pm in re.finditer(r"\b[a-z_][a-z0-9_]*\.status\b\s*in\s*\[(?P<items>[^\]]*)\]", cypher_low)
+                                )
+                            )
+                        )
+                    )
+                elif op_s == "=":
                     if rhs_raw == "yes":
                         ok_c = _has_pred_with_parity(fld_esc, rf"=\s*{_YES_PAT}", want_odd=False, map_pat=_YES_PAT)
                     elif rhs_raw == "no":
@@ -1803,6 +1896,19 @@ def _plan_matches_case(
                             if parsed_items == set(parts):
                                 ok_c = True
                                 break
+                if not ok_c and uses_prior_param and prior_plans:
+                    for pp in prior_plans:
+                        pp_route = pp.get("route") or ("table" if pp.get("reads") else None)
+                        if pp_route not in {"cypher", "table"}:
+                            continue
+                        pp_ok, _ = _plan_matches_case(
+                            pp,
+                            {"expected_route": pp_route, "expected_where_must_include": [clause]},
+                            require_expectations=False,
+                        )
+                        if pp_ok:
+                            ok_c = True
+                            break
                 if not ok_c:
                     return False, f"missing_cypher_where_{clause}"
         cypher_nostr_low = cypher_nostr.lower()
@@ -1822,7 +1928,6 @@ def _plan_matches_case(
             "Connection": r":CONNECTED_TO\b",
             "Relief": r":PROTECTS\b",
         }
-        uses_prior_param = bool(plan_meta.get("params")) and bool(re.search(r"\$prior_[a-z_]+\b", cypher_nostr))
         inherited_labels = prior_labels if (uses_prior_param and prior_labels) else set()
         for lbl in req_labels:
             if re.search(rf":{re.escape(lbl)}\b", cypher_nostr) or lbl in inherited_labels:
@@ -2160,7 +2265,16 @@ def grade_case_outcome(
                     for lbl in _TABLE_TO_LABEL.values():
                         if re.search(rf":{re.escape(lbl)}\b", prior_cypher_clean):
                             prior_lbls.add(lbl)
-        ok, detail = _plan_matches_case(final.get("validated_plan"), case, prior_labels=prior_lbls or None)
+        prior_plan_list = [
+            vp for prev in turn_answers[:-1]
+            if isinstance((vp := prev.get("validated_plan")), dict)
+        ]
+        ok, detail = _plan_matches_case(
+            final.get("validated_plan"),
+            case,
+            prior_labels=prior_lbls or None,
+            prior_plans=prior_plan_list or None,
+        )
         if not ok:
             return "wrong", detail
 

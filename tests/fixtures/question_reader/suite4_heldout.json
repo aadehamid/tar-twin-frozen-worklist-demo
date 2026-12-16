@@ -1279,7 +1279,7 @@
       "expected_where_must_include": [
         "risk=High",
         "closed=no",
-        "status=pending"
+        "status=review_required"
       ],
       "expected_cypher_labels": [
         "Work",
@@ -1665,7 +1665,7 @@
       "notes": "Join requests match=unmatched to equipment and signals with excursion_hours above zero by tag; return instrument and metric.",
       "expected_record_count": 0,
       "expected_where_must_include": [
-        "match=unmatched",
+        "match=needs_review",
         "excursion_hours>0"
       ],
       "expected_cypher_labels": [
