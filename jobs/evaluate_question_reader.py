@@ -1457,8 +1457,98 @@ def _plan_matches_case(
                 i += 1
             return maps
 
+        def _find_enclosing_pattern_open(text: str, pos: int) -> int | None:
+            """Return the index of the enclosing `(` or `[` immediately containing `pos` outside strings."""
+            depth = 0
+            quote: str | None = None
+            open_stack: list[int] = []
+            i = 0
+            while i < pos:
+                ch = text[i]
+                if quote is not None:
+                    if ch == "\\" and i + 1 < pos:
+                        i += 2
+                        continue
+                    if ch == quote:
+                        quote = None
+                    i += 1
+                    continue
+                if ch in {"'", '"'}:
+                    quote = ch
+                elif ch in "([":
+                    open_stack.append(i)
+                    depth += 1
+                elif ch in ")]" and depth > 0:
+                    open_stack.pop()
+                    depth -= 1
+                i += 1
+            return open_stack[-1] if open_stack else None
+
+        def _extract_pattern_wheres(text: str) -> list[str]:
+            """Extract inline `WHERE <pred>` predicates inside `(...)` or `[...]` in MATCH patterns."""
+            out_w: list[str] = []
+            depth = 0
+            quote: str | None = None
+            i = 0
+            n = len(text)
+            where_re = re.compile(r"where\b", re.I)
+            while i < n:
+                ch = text[i]
+                if quote is not None:
+                    if ch == "\\" and i + 1 < n:
+                        i += 2
+                        continue
+                    if ch == quote:
+                        quote = None
+                    i += 1
+                    continue
+                if ch in {"'", '"'}:
+                    quote = ch
+                    i += 1
+                elif ch in "([{":
+                    depth += 1
+                    i += 1
+                elif ch in ")]}" and depth > 0:
+                    depth -= 1
+                    i += 1
+                elif depth >= 1:
+                    prev_ok = i == 0 or not (text[i - 1].isalnum() or text[i - 1] in "_.")
+                    if prev_ok and (mw := where_re.match(text, i)):
+                        start_w = mw.end()
+                        target_depth = depth - 1
+                        j = start_w
+                        q2: str | None = None
+                        d2 = depth
+                        while j < n:
+                            c2 = text[j]
+                            if q2 is not None:
+                                if c2 == "\\" and j + 1 < n:
+                                    j += 2
+                                    continue
+                                if c2 == q2:
+                                    q2 = None
+                                j += 1
+                                continue
+                            if c2 in {"'", '"'}:
+                                q2 = c2
+                            elif c2 in "([{":
+                                d2 += 1
+                            elif c2 in ")]}":
+                                d2 -= 1
+                                if d2 == target_depth:
+                                    break
+                            j += 1
+                        out_w.append(text[start_w:j].strip())
+                        i = j
+                        continue
+                    i += 1
+                else:
+                    i += 1
+            return out_w
+
         # Walk MATCH, OPTIONAL MATCH, WITH, and WHERE clauses in query order, carrying surviving domain across WITH
         shared_domain = _new_domain()
+        opt_domain: dict[str, Any] | None = None
         scope_map: dict[str, str] = {}
         has_seen_with = False
         last_match_optional = False
@@ -1471,29 +1561,35 @@ def _plan_matches_case(
                         var_name = nm.group(1)
                         if var_name not in scope_map:
                             scope_map[var_name] = f"__m{clause_idx}_{var_name}"
-                # Feed named node/relationship property maps `(var:Label {k: scalar})` and `[var:REL {k: scalar}]` into the domain
-                if not last_match_optional:
-                    for m_pos, m_body in _iter_top_level_maps(body):
-                        pre_map = body[:m_pos]
-                        m_var = re.search(
-                            r"[\(\[]\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::\s*[A-Za-z_][A-Za-z0-9_]*(?:\s*\|\s*:?\s*[A-Za-z_][A-Za-z0-9_]*)*\s*)*(?:\*(?:\s*\d*\s*(?:\.\.\s*\d*)?)?\s*)?$",
-                            pre_map,
-                        )
-                        if not m_var:
+                target_dom = _clone_domain(shared_domain) if last_match_optional else shared_domain
+                opt_domain = target_dom if last_match_optional else None
+                # Fold named node/relationship property maps (any label expression including `&`, `|`, `!`, ranges) into domain
+                for m_pos, m_body in _iter_top_level_maps(body):
+                    open_pos = _find_enclosing_pattern_open(body, m_pos)
+                    if open_pos is None:
+                        continue
+                    inner_pre = body[open_pos + 1 : m_pos].strip()
+                    m_var = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)(?=\s*(?:$|:|\*))", inner_pre)
+                    if not m_var:
+                        continue
+                    pat_var = m_var.group(1)
+                    map_eqs: list[str] = []
+                    for entry in _split_top_level(m_body, r","):
+                        kv = _split_top_level(entry, r":")
+                        if len(kv) != 2:
                             continue
-                        pat_var = m_var.group(1)
-                        map_eqs: list[str] = []
-                        for entry in _split_top_level(m_body, r","):
-                            kv = _split_top_level(entry, r":")
-                            if len(kv) != 2:
-                                continue
-                            k_id, v_expr = kv[0].strip(), kv[1].strip()
-                            if _IDENT_RE.fullmatch(k_id) and "." not in k_id and _parse_scalar(v_expr) is not None:
-                                map_eqs.append(f"{pat_var}.{k_id} = {v_expr}")
-                        if map_eqs and not _apply_and_check_where(" AND ".join(map_eqs), shared_domain, scope_map):
-                            return False, "degenerate_cypher_where_false"
+                        k_id, v_expr = kv[0].strip(), kv[1].strip()
+                        if _IDENT_RE.fullmatch(k_id) and "." not in k_id and _parse_scalar(v_expr) is not None:
+                            map_eqs.append(f"{pat_var}.{k_id} = {v_expr}")
+                    if map_eqs and not _apply_and_check_where(" AND ".join(map_eqs), target_dom, scope_map):
+                        return False, "degenerate_cypher_where_false"
+                # Validate inline pattern-scoped WHERE predicates (e.g. `(v:Review {...} WHERE ...)`) in the same domain
+                for p_where in _extract_pattern_wheres(body):
+                    if not _apply_and_check_where(p_where, target_dom, scope_map):
+                        return False, "degenerate_cypher_where_false"
             elif kw == "with":
                 last_match_optional = False
+                opt_domain = None
                 next_scope: dict[str, str] = {}
                 for item in _split_top_level(body, r","):
                     it_clean = re.sub(r"^distinct\s+", "", item, flags=re.I).strip()
@@ -1513,7 +1609,7 @@ def _plan_matches_case(
                 scope_map = next_scope
                 has_seen_with = True
             elif kw == "where":
-                target_dom = _clone_domain(shared_domain) if last_match_optional else shared_domain
+                target_dom = opt_domain if (last_match_optional and opt_domain is not None) else shared_domain
                 if not _apply_and_check_where(body, target_dom, scope_map):
                     return False, "degenerate_cypher_where_false"
         if case.get("expected_where_must_include"):
