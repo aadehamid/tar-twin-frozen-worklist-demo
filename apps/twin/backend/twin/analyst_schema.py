@@ -885,7 +885,7 @@ def schema_prompt_summary() -> str:
         "in 'trades', gap is excess hours over capacity and headroom is spare hours (headroom is clamped >= 0; if asked explicitly for negative headroom (< 0) and combined gap, filter headroom < 0 honestly with op='sum', measure='gap', by='' so it returns 0; otherwise over-capacity trades use where gap > 0, and combined craft shortfall uses op='sum', measure='gap', by=''; on 'trades' op='list', set measure='gap' for shortfalls or measure='headroom' for spare capacity); "
         "handback fields mechanical/punchlist/blinds/moc are booleans (yes/no, e.g. punchlist=no for incomplete punchlists, never > 0); "
         "conflicts.severity is a string enum (not numeric, never put in rank_by); "
-        "activities.shift is a list (filter shift=N, never aggregate shift); permits has no rotation field; "
+        "activities numeric measures are hours, people, start, finish, slip, float_hours (activities.shift is a list: filter shift=N, use start/finish for earliest/latest shift, and set measure='' on op='list'/'count' when not sorting by a numeric measure); permits has no rotation field; "
         "use rank_by ONLY for rank-then-aggregate ('top 10 jobs by cost, summed by area'), while group rankings ('top 3 areas by cost') use by='area', selection_mode='top', limit=3 with rank_by=''."
     )
     return "\n".join(lines)

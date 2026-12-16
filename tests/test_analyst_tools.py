@@ -885,6 +885,35 @@ def test_roster_use_prior_inherits_shift_and_trade_from_prior_context(app_bundle
     )
     assert c_both.args.shift == 16 and c_both.args.activity == "ACT-5A-090" and c_both.args.trade == "welder"
 
+    # 6. Inherit shift from Context.shift when assumptions/focus/plan have no shift (and reject bool)
+    c_ctx_shift = validate_tool_call(
+        "roster",
+        {"trade": "boilermaker", "use_prior": True},
+        question="Which boilermakers are on that shift?",
+        evidence=_ev(app_bundle, "Which boilermakers are on that shift?"),
+        last=Context(shift=16),
+    )
+    assert c_ctx_shift.args.shift == 16 and c_ctx_shift.args.trade == "boilermaker"
+
+    c_ctx_bool = validate_tool_call(
+        "roster",
+        {"trade": "boilermaker", "use_prior": True},
+        question="Which boilermakers are on that shift?",
+        evidence=_ev(app_bundle, "Which boilermakers are on that shift?"),
+        last=Context(shift=True),
+    )
+    assert c_ctx_bool.args.shift is None
+
+    # 7. Omitted trade must stay unset (asking for all trades) even when prior turn had a trade assumption
+    c_all_trades = validate_tool_call(
+        "roster",
+        {"use_prior": True},
+        question="Show the full crew on that shift",
+        evidence=_ev(app_bundle, "Show the full crew on that shift"),
+        last=Context(assumptions={"shift": 16, "trade": "welder"}),
+    )
+    assert c_all_trades.args.shift == 16 and c_all_trades.args.trade is None
+
 
 
 

@@ -456,10 +456,10 @@ def validate_tool_call(
                                         break
                             if prior_sh is not None:
                                 break
+                if prior_sh is None and isinstance(last.shift, int) and not isinstance(last.shift, bool) and 1 <= last.shift <= 56:
+                    prior_sh = last.shift
                 if prior_sh is not None:
                     args = args.model_copy(update={"shift": prior_sh})
-            if args.trade is None and (prior_tr := last.assumptions.get("trade")) in _SCHEDULE_TRADE_SET:
-                args = args.model_copy(update={"trade": prior_tr})
         if (
             isinstance(args, (RosterArgs, TimingArgs))
             and use_prior

@@ -737,8 +737,8 @@ def _live_read(
             local_ok = (local and local.reads and not all(r.source == "unsupported" for r in local.reads)
                         and not any(r.op in {"sum", "avg", "min", "max"} and (not r.measure or r.measure in {"shift", "day", "start", "finish", "revision"}) for r in local.reads))
             if local_ok:
-                if attempt == 0 and not cached and not repeated_raw:
-                    retry_error = "A valid read-only execute plan exists on the issued Unit 5A schema; emit action='execute' (not unsupported or clarify)."
+                if attempt < 2 and not cached and not repeated_raw and "emit action='execute'" not in (retry_error or ""):
+                    retry_error = ((retry_error + " ") if retry_error else "") + "A valid read-only execute plan exists on the issued Unit 5A schema; emit action='execute' (not unsupported or clarify)."
                     continue
                 return local, Result(), "fallback", "", None, {}
             out = Result()

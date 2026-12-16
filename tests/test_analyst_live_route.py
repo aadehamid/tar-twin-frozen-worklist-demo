@@ -1062,3 +1062,17 @@ def test_risk_failure_column_s3_021_no_fallback_prompt_cache_and_prior_bindings(
     o1 = _ask(client, "What if the supplier slips 7 days past the supplier promise?", use_live_ai=True, turn=o0["turn"])
     assert o1["explanation"] == "live" and o1["facts"] and o1["validated_plan"]["args"]["order_id"] == "PO-REF-A-2027-0122", o1.get("limit")
 
+    # 5. Schema InvalidRead on attempt 0 followed by unsupported on attempt 1 gets attempt 2 retry when local_ok is true
+    state["calls"].clear()
+    state["envelopes"] = [
+        {"action": "execute", "route": "table", "table_plan": {"reads": [{"source": "activities", "op": "list", "measure": "shift", "where": [{"field": "area", "op": "=", "value": "510-B"}]}]}},
+        {"action": "unsupported", "route": "none", "reason_code": "unsupported_operation"},
+        {"action": "execute", "route": "table", "table_plan": {"reads": [{"source": "activities", "op": "list", "where": [{"field": "area", "op": "=", "value": "510-B"}]}]}},
+    ]
+    rec = _ask(client, "Show scheduled activities in 510-B", use_live_ai=True)
+    assert rec["explanation"] == "live" and rec["facts"], rec
+    assert len(state["calls"]) == 3
+    retry2 = json.loads(state["calls"][-1][1]["user_prompt"]).get("previous_validation_error", "")
+    assert "not numeric on activities" in retry2 and "emit action='execute'" in retry2, retry2
+
+
