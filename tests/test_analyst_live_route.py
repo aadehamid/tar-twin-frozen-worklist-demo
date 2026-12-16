@@ -1179,6 +1179,45 @@ def test_risk_failure_column_s3_021_no_fallback_prompt_cache_and_prior_bindings(
     assert cn1["explanation"] == "live" and cn1["validated_plan"]["reads"][0]["op"] == "list" and not cn1["validated_plan"]["reads"][0]["by"], cn1
     assert "Cannot group connections by 'origin'" in json.loads(state["calls"][-1][1]["user_prompt"]).get("previous_validation_error", "")
 
+    # 10. Schema prompt and live route cover excursion_hours presence (>0), zero (=0), and whole-population reads
+    from twin.analyst_schema import schema_prompt_summary
+
+    summary = schema_prompt_summary()
+    assert "status is the latest IOW state while excursion_hours is cumulative hours" in summary
+    assert "filter where excursion_hours > 0 rather than status alone" in summary
+    assert "for none or zero excursions filter where excursion_hours = 0 only" in summary
+    assert "do not add an excursion_hours > 0 filter to whole-population lists, minimums, sums, or averages" in summary
+
+    state["calls"].clear()
+    state["envelopes"] = [
+        {"action": "execute", "route": "table", "table_plan": {"reads": [{"source": "risk", "op": "list", "measure": "excursion_hours", "where": [{"field": "excursion_hours", "op": ">", "value": "0"}]}]}},
+    ]
+    exc_pos = _ask(client, "Which equipment in discovery risk has recorded IOW excursions?", use_live_ai=True)
+    assert exc_pos["explanation"] == "live" and exc_pos["validated_plan"]["reads"][0]["where"] == ["excursion_hours>0"], exc_pos
+    pos_cols = [c.lower() for c in exc_pos["tables"][0]["columns"]]
+    pos_idx = next(i for i, c in enumerate(pos_cols) if "excursion" in c)
+    assert exc_pos["tables"][0]["rows"] and all(float(str(r[pos_idx]).replace(",", "").split()[0]) > 0 for r in exc_pos["tables"][0]["rows"]), exc_pos
+
+    state["envelopes"] = [
+        {"action": "execute", "route": "table", "table_plan": {"reads": [{"source": "signals", "op": "list", "measure": "excursion_hours", "where": [{"field": "excursion_hours", "op": "=", "value": "0"}]}]}},
+    ]
+    exc_zero = _ask(client, "Which operating signals have zero recorded excursions?", use_live_ai=True)
+    assert exc_zero["explanation"] == "live" and exc_zero["validated_plan"]["reads"][0]["where"] == ["excursion_hours=0"], exc_zero
+    z_cols = [c.lower() for c in exc_zero["tables"][0]["columns"]]
+    z_idx = next(i for i, c in enumerate(z_cols) if "excursion" in c)
+    assert exc_zero["tables"][0]["rows"] and all(float(str(r[z_idx]).replace(",", "").split()[0]) == 0 for r in exc_zero["tables"][0]["rows"]), exc_zero
+
+    state["envelopes"] = [
+        {"action": "execute", "route": "table", "table_plan": {"reads": [{"source": "signals", "op": "list", "measure": "excursion_hours", "order": "asc", "limit": 1, "selection_mode": "extreme"}]}},
+    ]
+    exc_min = _ask(client, "Which operating signal has the lowest excursion hours?", use_live_ai=True)
+    assert exc_min["explanation"] == "live" and exc_min["validated_plan"]["reads"][0]["where"] == [], exc_min
+    m_cols = [c.lower() for c in exc_min["tables"][0]["columns"]]
+    m_idx = next(i for i, c in enumerate(m_cols) if "excursion" in c)
+    assert exc_min["tables"][0]["rows"] and float(str(exc_min["tables"][0]["rows"][0][m_idx]).replace(",", "").split()[0]) == 0, exc_min
+
+
+
 
 
 
