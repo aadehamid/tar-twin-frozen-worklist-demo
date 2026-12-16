@@ -523,6 +523,37 @@ def _plan_matches_case(
             r"^([A-Za-z_][A-Za-z0-9_]*)(?:\s+as\s+([A-Za-z_][A-Za-z0-9_]*))?$",
             re.I,
         )
+        def _extract_depth0_path_vars(text: str) -> set[str]:
+            """Extract every depth-0 `ident =` path binding from a MATCH body (including ANY/ALL SHORTEST, REPEATABLE ELEMENTS)."""
+            out_chars: list[str] = []
+            depth = 0
+            quote: str | None = None
+            i = 0
+            n = len(text)
+            while i < n:
+                ch = text[i]
+                if quote is not None:
+                    if ch == "\\" and i + 1 < n:
+                        i += 2
+                        continue
+                    if ch == quote:
+                        quote = None
+                    i += 1
+                    continue
+                if ch in {"'", '"'}:
+                    quote = ch
+                    out_chars.append(" ")
+                elif ch in "([{":
+                    depth += 1
+                    out_chars.append(" ")
+                elif ch in ")]}" and depth > 0:
+                    depth -= 1
+                    out_chars.append(" ")
+                elif depth == 0:
+                    out_chars.append(ch)
+                i += 1
+            return {m.group(1) for m in re.finditer(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*=", "".join(out_chars))}
+
         pat_stages: list[int] = []
         direct_edges: list[tuple[int, int]] = []
         agg_bridge_uses: list[tuple[frozenset[int], frozenset[int], int]] = []
@@ -541,7 +572,7 @@ def _plan_matches_case(
                         nm.group(1)
                         for nm in re.finditer(r"\[\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::|\]|\{|\*|where\b)", comp, re.I)
                     }
-                    path_vars = {pm_p.group(1)} if (pm_p := re.match(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=", comp)) else set()
+                    path_vars = _extract_depth0_path_vars(comp)
                     for sv in comp_vars | rel_vars | path_vars:
                         live_prop_aliases.pop(sv, None)
                     if comp_vars or ":" in comp:
@@ -1898,11 +1929,7 @@ def _plan_matches_case(
             def _scan_clause_vars(c_text: str) -> tuple[set[str], set[str]]:
                 n_vars = {nm.group(1) for nm in re.finditer(r"\(\s*([a-z_][a-z0-9_]*)\s*(?::|\)|\{|where\b)", c_text)}
                 r_vars = {nm.group(1) for nm in re.finditer(r"\[\s*([a-z_][a-z0-9_]*)\s*(?::|\]|\{|\*|where\b)", c_text)}
-                p_vars = {
-                    pm_p.group(1)
-                    for comp in _split_top_level(c_text, r",")
-                    if (pm_p := re.match(r"^\s*([a-z_][a-z0-9_]*)\s*=", comp))
-                }
+                p_vars = {pv.lower() for pv in _extract_depth0_path_vars(c_text)}
                 return n_vars | r_vars | p_vars, p_vars
 
             for ci, (c_kw, c_body) in enumerate(clauses_low):

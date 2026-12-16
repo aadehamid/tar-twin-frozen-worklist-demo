@@ -1368,6 +1368,10 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
             "MATCH (a:Activity) OPTIONAL MATCH (a)-[:FOR_ACTIVITY]-(p:Permit {kind: 'hot_work'}) WITH a, p MATCH p = (a)-[:ON_EQUIPMENT]-(e:Equipment) WHERE p IS NULL RETURN a.id LIMIT 10",
             "kind=hot_work",
         ),
+        (
+            "MATCH (a:Activity) OPTIONAL MATCH (a)-[:FOR_ACTIVITY]-(p:Permit {kind: 'hot_work'}) WITH a, p MATCH ANY SHORTEST p = (a)-[:ON_EQUIPMENT]-(e:Equipment) WHERE p IS NULL RETURN a.id LIMIT 10",
+            "kind=hot_work",
+        ),
     ):
         ok_bo, r_bo = ev._plan_matches_case(
             {"route": "cypher", "cypher": bad_opt_q},
