@@ -1525,13 +1525,16 @@ def _plan_matches_case(
                 if not cm:
                     return False, f"missing_cypher_where_{clause}"
                 fld, op_s, rhs_raw = cm.group(1).lower(), cm.group(2).lower(), cm.group(3).strip().lower()
+                _YES_PAT = r"(?:'yes'|\"yes\"|(?<![a-z0-9_.'\"-])true(?![a-z0-9_.'\"-]))"
+                _NO_PAT = r"(?:'no'|\"no\"|(?<![a-z0-9_.'\"-])false(?![a-z0-9_.'\"-]))"
+                _FALSE_PAT = r"(?<![a-z0-9_.'\"-])false(?![a-z0-9_.'\"-])"
                 if fld == "open_repair" and op_s == "=" and rhs_raw == "yes":
                     has_open_rep = (
-                        _has_pred_with_parity("open_repair", r"=\s*(?:true|'yes')\b", want_odd=False, map_pat=r"(?:true|'yes')\b")
+                        _has_pred_with_parity("open_repair", rf"=\s*{_YES_PAT}", want_odd=False, map_pat=_YES_PAT)
                         or (
                             bool(re.search(r":repair\b", cypher_nostr.lower()))
                             and (
-                                _has_pred_with_parity("closed", r"=\s*false\b", want_odd=False, map_pat=r"false\b")
+                                _has_pred_with_parity("closed", rf"=\s*{_FALSE_PAT}", want_odd=False, map_pat=_FALSE_PAT)
                                 or _has_pred_with_parity("closed", r"(?!\s*(?:=|!=|<>|<|>|\bin\b))", want_odd=True)
                             )
                         )
@@ -1548,10 +1551,10 @@ def _plan_matches_case(
 
                 if op_s == "=":
                     if rhs_raw == "yes":
-                        ok_c = _has_pred_with_parity(fld_esc, r"=\s*(?:true|'yes'|\"yes\")(?![a-z0-9_.'\"-])", want_odd=False, map_pat=r"(?:true|'yes'|\"yes\")(?![a-z0-9_.'\"-])")
+                        ok_c = _has_pred_with_parity(fld_esc, rf"=\s*{_YES_PAT}", want_odd=False, map_pat=_YES_PAT)
                     elif rhs_raw == "no":
                         ok_c = (
-                            _has_pred_with_parity(fld_esc, r"=\s*(?:false|'no'|\"no\")(?![a-z0-9_.'\"-])", want_odd=False, map_pat=r"(?:false|'no'|\"no\")(?![a-z0-9_.'\"-])")
+                            _has_pred_with_parity(fld_esc, rf"=\s*{_NO_PAT}", want_odd=False, map_pat=_NO_PAT)
                             or _has_pred_with_parity(fld_esc, r"(?!\s*(?:=|!=|<>|<|>|\bin\b))", want_odd=True)
                         )
                     else:
@@ -1598,7 +1601,7 @@ def _plan_matches_case(
                                     parsed_items.add(it[1:-1])
                                 else:
                                     parsed_items.add(it)
-                            if all(p in parsed_items for p in parts):
+                            if parsed_items == set(parts):
                                 ok_c = True
                                 break
                 if not ok_c:

@@ -1009,11 +1009,36 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
             {"expected_route": "cypher", "expected_cypher_labels": ["Review"], "expected_where_must_include": ["status=review_required"]},
             "missing_cypher_where_",
         ),
+        (
+            "MATCH (w:Work) WHERE w.mandatory = 'yes extra' RETURN w.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["mandatory=yes"]},
+            "missing_cypher_where_",
+        ),
+        (
+            "MATCH (w:Work {mandatory: 'yes extra'}) RETURN w.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["mandatory=yes"]},
+            "missing_cypher_where_",
+        ),
+        (
+            "MATCH (w:Work) WHERE w.mandatory = 'no extra' RETURN w.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["mandatory=no"]},
+            "missing_cypher_where_",
+        ),
+        (
+            "MATCH (w:Work) WHERE w.open_repair = 'yes extra' RETURN w.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["open_repair=yes"]},
+            "missing_cypher_where_",
+        ),
+        (
+            "MATCH (w:Work) WHERE w.status IN ['critical', 'normal', 'low'] RETURN w.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["status in critical,normal"]},
+            "missing_cypher_where_",
+        ),
     ):
         ok_spoof, r_spoof = ev._plan_matches_case({"route": "cypher", "cypher": spoof_q}, spoof_case)
         assert not ok_spoof and r_spoof.startswith(expected_prefix), (spoof_q, r_spoof)
 
-    # Exact quoted string equality and IN pins must still pass
+    # Exact quoted string equality, boolean yes/no, and IN pins must still pass
     for exact_q, exact_case in (
         (
             "MATCH (v:Review) WHERE v.status = 'review_required' RETURN v.id LIMIT 10",
@@ -1026,6 +1051,26 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         (
             "MATCH (v:Review) WHERE v.status IN ['review_required'] RETURN v.id LIMIT 10",
             {"expected_route": "cypher", "expected_cypher_labels": ["Review"], "expected_where_must_include": ["status in review_required"]},
+        ),
+        (
+            "MATCH (w:Work) WHERE w.mandatory = 'yes' RETURN w.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["mandatory=yes"]},
+        ),
+        (
+            "MATCH (w:Work {mandatory: 'yes'}) RETURN w.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["mandatory=yes"]},
+        ),
+        (
+            "MATCH (w:Work) WHERE w.mandatory = 'no' RETURN w.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["mandatory=no"]},
+        ),
+        (
+            "MATCH (w:Work) WHERE w.open_repair = 'yes' RETURN w.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["open_repair=yes"]},
+        ),
+        (
+            "MATCH (w:Work) WHERE w.status IN ['critical', 'normal'] RETURN w.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["status in critical,normal"]},
         ),
     ):
         ok_exact, r_exact = ev._plan_matches_case({"route": "cypher", "cypher": exact_q}, exact_case)
