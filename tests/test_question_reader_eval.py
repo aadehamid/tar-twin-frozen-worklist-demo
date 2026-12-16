@@ -1185,6 +1185,21 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
             "missing_cypher_where_excursion_hours>0",
         ),
         (
+            "OPTIONAL MATCH (v:Review) WHERE v IS NULL AND v.status = 'review_required' RETURN v.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Review"], "expected_where_must_include": ["status=review_required"]},
+            "missing_cypher_where_status=review_required",
+        ),
+        (
+            "MATCH (s:Signal)-[:ON]-(w:Work) WHERE s.tag = w.tag AND w.excursion_hours > 0 RETURN s.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Signal", "Work"], "expected_where_must_include": ["excursion_hours>0"]},
+            "missing_cypher_where_excursion_hours>0",
+        ),
+        (
+            "MATCH (w:Signal|Work) WHERE w.status <> 'normal' RETURN w.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Signal"], "expected_where_must_include": ["excursion_hours>0"]},
+            "missing_cypher_where_excursion_hours>0",
+        ),
+        (
             "MATCH (a:Activity) OPTIONAL MATCH (a)-[:FOR_ACTIVITY]-(v:Review {status: 'review_required'}) WITH a, v WHERE v.status = 'other' RETURN a.id LIMIT 10",
             {"expected_route": "cypher", "expected_cypher_labels": ["Activity", "Review"]},
             "degenerate_cypher_where_false",
