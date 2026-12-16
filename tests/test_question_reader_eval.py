@@ -1054,6 +1054,36 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
             {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["mandatory=no"]},
             "missing_cypher_where_",
         ),
+        (
+            "MATCH (w:Work) WHERE NOT (w.mandatory) IS NULL RETURN count(w) LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["mandatory=no"]},
+            "missing_cypher_where_",
+        ),
+        (
+            "MATCH (w:Work) WHERE NOT (w.mandatory) IS NOT NULL RETURN count(w) LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["mandatory=no"]},
+            "missing_cypher_where_",
+        ),
+        (
+            "MATCH (w:Work) WHERE NOT (w.mandatory) STARTS WITH 'x' RETURN count(w) LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["mandatory=no"]},
+            "missing_cypher_where_",
+        ),
+        (
+            "MATCH (w:Work) WHERE NOT (w.mandatory) = true RETURN count(w) LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["mandatory=no"]},
+            "missing_cypher_where_",
+        ),
+        (
+            "MATCH (r:Repair) WHERE NOT (r.closed) IS NULL RETURN count(r) LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Repair"], "expected_where_must_include": ["open_repair=yes"]},
+            "missing_cypher_where_",
+        ),
+        (
+            "MATCH (r:Repair) WHERE NOT (r.closed) = true RETURN count(r) LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Repair"], "expected_where_must_include": ["open_repair=yes"]},
+            "missing_cypher_where_",
+        ),
     ):
         ok_spoof, r_spoof = ev._plan_matches_case({"route": "cypher", "cypher": spoof_q}, spoof_case)
         assert not ok_spoof and r_spoof.startswith(expected_prefix), (spoof_q, r_spoof)
@@ -1091,6 +1121,14 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         (
             "MATCH (w:Work) WHERE w.status IN ['critical', 'normal'] RETURN w.id LIMIT 10",
             {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["status in critical,normal"]},
+        ),
+        (
+            "MATCH (w:Work) WHERE NOT (w.mandatory) RETURN w.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["mandatory=no"]},
+        ),
+        (
+            "MATCH (r:Repair) WHERE NOT (r.closed) RETURN r.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Repair"], "expected_where_must_include": ["open_repair=yes"]},
         ),
     ):
         ok_exact, r_exact = ev._plan_matches_case({"route": "cypher", "cypher": exact_q}, exact_case)
