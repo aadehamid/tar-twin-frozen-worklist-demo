@@ -782,6 +782,7 @@ def _plan_matches_case(
                         must_nonnull.add(lhs_id)
                         if _PARAM_RE.fullmatch(rhs_raw):
                             must_nonnull.add(rhs_raw)
+                            req_types.setdefault(rhs_raw, set()).add("list")
                             (ident_not_in if eff_neg else ident_in).append((lhs_id, rhs_raw))
                             continue
                         if _is_single_bracketed(rhs_raw, "[", "]"):
@@ -804,6 +805,7 @@ def _plan_matches_case(
                         if rhs_raw_id is not None and rhs_raw_id != lhs_raw_id:
                             rhs_id = _canon_ident(rhs_raw_id, scope_map)
                             must_nonnull.add(rhs_id)
+                            req_types.setdefault(rhs_id, set()).add("list")
                             (ident_not_in if eff_neg else ident_in).append((lhs_id, rhs_id))
                             continue
                         return False
@@ -811,6 +813,7 @@ def _plan_matches_case(
                     rhs_id = _c_ident(rhs_raw)
                     if lhs_sc is not None and rhs_id is not None:
                         must_nonnull.add(rhs_id)
+                        req_types.setdefault(rhs_id, set()).add("list")
                         if lhs_sc[0] == "param":
                             must_nonnull.add("$" + lhs_sc[1])
                         (elem_not_in if eff_neg else elem_in).append((rhs_id, lhs_sc))
@@ -1537,38 +1540,44 @@ def _plan_matches_case(
                         continue
                     return False, f"missing_cypher_where_{clause}"
                 fld_esc = re.escape(fld)
+                def _exact_lit_pat(val_raw: str) -> str:
+                    val_esc = re.escape(val_raw)
+                    if re.fullmatch(r"(?:true|false|[+-]?\d+(?:\.\d+)?)", val_raw):
+                        return rf"(?:'{val_esc}'|\"{val_esc}\"|(?<![a-z0-9_.'\"-]){val_esc}(?![a-z0-9_.'\"-]))"
+                    return rf"(?:'{val_esc}'|\"{val_esc}\")"
+
                 if op_s == "=":
                     if rhs_raw == "yes":
-                        ok_c = _has_pred_with_parity(fld_esc, r"=\s*(?:true|'yes')\b", want_odd=False, map_pat=r"(?:true|'yes')\b")
+                        ok_c = _has_pred_with_parity(fld_esc, r"=\s*(?:true|'yes'|\"yes\")(?![a-z0-9_.'\"-])", want_odd=False, map_pat=r"(?:true|'yes'|\"yes\")(?![a-z0-9_.'\"-])")
                     elif rhs_raw == "no":
                         ok_c = (
-                            _has_pred_with_parity(fld_esc, r"=\s*(?:false|'no')\b", want_odd=False, map_pat=r"(?:false|'no')\b")
+                            _has_pred_with_parity(fld_esc, r"=\s*(?:false|'no'|\"no\")(?![a-z0-9_.'\"-])", want_odd=False, map_pat=r"(?:false|'no'|\"no\")(?![a-z0-9_.'\"-])")
                             or _has_pred_with_parity(fld_esc, r"(?!\s*(?:=|!=|<>|<|>|\bin\b))", want_odd=True)
                         )
                     else:
-                        rhs_esc = re.escape(rhs_raw)
+                        lit_pat = _exact_lit_pat(rhs_raw)
                         ok_c = (
                             _has_pred_with_parity(
                                 fld_esc,
-                                rf"=\s*'?{rhs_esc}'?(?![a-z0-9_.-])",
+                                rf"=\s*{lit_pat}",
                                 want_odd=False,
-                                map_pat=rf"'{rhs_esc}'(?![a-z0-9_.-])",
+                                map_pat=lit_pat,
                             )
                             or any(
                                 not in_str[pm.start()]
                                 and not in_str[pm.end() - 1]
                                 and _preceding_not_count(cypher_masked, pm.start()) % 2 == 0
                                 for pm in re.finditer(
-                                    rf"'{rhs_esc}'\s+in\s+[a-z_][a-z0-9_]*\.{fld_esc}\b",
+                                    rf"{lit_pat}\s+in\s+[a-z_][a-z0-9_]*\.{fld_esc}\b",
                                     cypher_low,
                                 )
                             )
                         )
                 elif op_s == "!=":
-                    rhs_esc = re.escape(rhs_raw)
+                    lit_pat = _exact_lit_pat(rhs_raw)
                     ok_c = (
-                        _has_pred_with_parity(fld_esc, rf"(?:<>|!=)\s*'?{rhs_esc}'?(?![a-z0-9_.-])", want_odd=False)
-                        or _has_pred_with_parity(fld_esc, rf"=\s*'?{rhs_esc}'?(?![a-z0-9_.-])", want_odd=True)
+                        _has_pred_with_parity(fld_esc, rf"(?:<>|!=)\s*{lit_pat}", want_odd=False)
+                        or _has_pred_with_parity(fld_esc, rf"=\s*{lit_pat}", want_odd=True)
                     )
                 elif op_s in {">", ">=", "<", "<="}:
                     rhs_esc = re.escape(rhs_raw)
@@ -1582,8 +1591,14 @@ def _plan_matches_case(
                         cypher_low,
                     ):
                         if not in_str[pm.start()] and _preceding_not_count(cypher_masked, pm.start()) % 2 == 0:
-                            items_str = pm.group("items")
-                            if all(re.search(rf"'{re.escape(p)}'|\b{re.escape(p)}\b", items_str) for p in parts):
+                            raw_items = [it.strip() for it in _split_top_level(pm.group("items"), r",") if it.strip()]
+                            parsed_items: set[str] = set()
+                            for it in raw_items:
+                                if len(it) >= 2 and it[0] == it[-1] and it[0] in {"'", '"'}:
+                                    parsed_items.add(it[1:-1])
+                                else:
+                                    parsed_items.add(it)
+                            if all(p in parsed_items for p in parts):
                                 ok_c = True
                                 break
                 if not ok_c:

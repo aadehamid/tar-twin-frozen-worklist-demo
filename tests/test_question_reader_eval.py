@@ -904,6 +904,9 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours IN [10, 11] AND a.hours < r.cost AND r.cost < a.other AND a.other IN [1, 2] RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.name IN ['m', 'z'] AND a.name < r.name AND r.name STARTS WITH 'a' RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE r.code = 'a' AND r.code = $p AND a.name IN ['m', 'z'] AND a.name < r.name AND r.name STARTS WITH $p RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE r.closed = true AND 'a' IN r.tag AND r.tag = 'b' RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE NOT 'a' IN r.tag AND r.tag = 'b' RETURN a.id LIMIT 10",
+        "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours IN r.tag AND r.tag = 1 RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours >= 1 AND a.hours <= 1 AND (a.hours = 2 OR (a.hours < 1 OR a.hours > 1)) RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE a.hours >= 1 AND a.hours <= 1 AND ((a.hours < 1 AND true) OR (a.hours > 1 AND true)) RETURN a.id LIMIT 10",
         "MATCH (a:Activity)-[:ON_EQUIPMENT]-(r:Repair) WHERE NOT (a.hours + 1 < 2 XOR a.hours >= 1) RETURN a.id LIMIT 10",
@@ -986,9 +989,47 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
             {"expected_route": "cypher", "expected_cypher_labels": ["Work", "Equipment"]},
             "missing_cypher_label_Equipment",
         ),
+        (
+            "MATCH (v:Review) WHERE v.status = 'review_required extra' RETURN v.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Review"], "expected_where_must_include": ["status=review_required"]},
+            "missing_cypher_where_",
+        ),
+        (
+            "MATCH (o:Order) WHERE o.status = 'In Transit Extra' RETURN o.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Order"], "expected_where_must_include": ["status=In Transit"]},
+            "missing_cypher_where_",
+        ),
+        (
+            "MATCH (v:Review) WHERE v.status IN ['review_required extra'] RETURN v.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Review"], "expected_where_must_include": ["status in review_required"]},
+            "missing_cypher_where_",
+        ),
+        (
+            "MATCH (v:Review {status: 'review_required extra'}) RETURN v.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Review"], "expected_where_must_include": ["status=review_required"]},
+            "missing_cypher_where_",
+        ),
     ):
         ok_spoof, r_spoof = ev._plan_matches_case({"route": "cypher", "cypher": spoof_q}, spoof_case)
         assert not ok_spoof and r_spoof.startswith(expected_prefix), (spoof_q, r_spoof)
+
+    # Exact quoted string equality and IN pins must still pass
+    for exact_q, exact_case in (
+        (
+            "MATCH (v:Review) WHERE v.status = 'review_required' RETURN v.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Review"], "expected_where_must_include": ["status=review_required"]},
+        ),
+        (
+            "MATCH (o:Order) WHERE o.status = 'In Transit' RETURN o.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Order"], "expected_where_must_include": ["status=In Transit"]},
+        ),
+        (
+            "MATCH (v:Review) WHERE v.status IN ['review_required'] RETURN v.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Review"], "expected_where_must_include": ["status in review_required"]},
+        ),
+    ):
+        ok_exact, r_exact = ev._plan_matches_case({"route": "cypher", "cypher": exact_q}, exact_case)
+        assert ok_exact, (exact_q, r_exact)
 
     # Prior turn planting :Equipment only in a comment or string must not donate Equipment to turn 2
     for prior_spoof in (
