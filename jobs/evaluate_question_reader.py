@@ -535,12 +535,15 @@ def _plan_matches_case(
                 for comp in _split_top_level(body_nostr, r","):
                     comp_vars = {
                         nm.group(1)
-                        for nm in re.finditer(r"\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::|\)|\{)", comp)
+                        for nm in re.finditer(r"\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::|\)|\{|where\b)", comp, re.I)
                     }
                     rel_vars = {
                         nm.group(1)
-                        for nm in re.finditer(r"\[\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::|\]|\{|\*)", comp)
+                        for nm in re.finditer(r"\[\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::|\]|\{|\*|where\b)", comp, re.I)
                     }
+                    path_vars = {pm_p.group(1)} if (pm_p := re.match(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=", comp)) else set()
+                    for sv in comp_vars | rel_vars | path_vars:
+                        live_prop_aliases.pop(sv, None)
                     if comp_vars or ":" in comp:
                         idx = len(pat_stages)
                         pat_stages.append(stage)
@@ -548,9 +551,6 @@ def _plan_matches_case(
                             for prev_idx in live_vars.get(v, ()):
                                 direct_edges.append((prev_idx, idx))
                             live_vars.setdefault(v, set()).add(idx)
-                            live_prop_aliases.pop(v, None)
-                        for rv in rel_vars:
-                            live_prop_aliases.pop(rv, None)
             elif kw == "with":
                 next_aggs: dict[str, tuple[frozenset[int], int, bool]] = {}
                 next_live: dict[str, set[int]] = {}

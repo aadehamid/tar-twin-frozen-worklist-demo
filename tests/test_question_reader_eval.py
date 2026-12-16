@@ -1530,6 +1530,14 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
             "MATCH (w:Work) WITH w.group AS grp MATCH (x:Work)-[grp:REL]-(y:Unit) WHERE x.group = grp RETURN x.id LIMIT 10",
             ["Work"],
         ),
+        (
+            "MATCH (w:Work) WITH w.group AS grp MATCH grp = (x:Work)-[:REL]-(y:Unit) WHERE x.group = grp RETURN x.id LIMIT 10",
+            ["Work"],
+        ),
+        (
+            "MATCH (w:Work) WITH w.group AS grp MATCH (grp WHERE grp.id IS NOT NULL), (x:Work) WHERE x.group = grp RETURN x.id LIMIT 10",
+            ["Work"],
+        ),
     ):
         ok_agg_cart, r_agg_cart = ev._plan_matches_case(
             {"route": "cypher", "cypher": bad_agg_cart},
