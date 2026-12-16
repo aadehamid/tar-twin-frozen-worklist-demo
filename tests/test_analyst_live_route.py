@@ -1166,6 +1166,20 @@ def test_risk_failure_column_s3_021_no_fallback_prompt_cache_and_prior_bindings(
     assert lt1["explanation"] == "live" and lt1["tables"], lt1
     assert "prior_tag" in state["calls"][-1][1]["user_prompt"]
 
+    # 9. Grouping connections by 'origin' when already filtered to one origin (via from_prior) is rejected for retry
+    state["calls"].clear()
+    state["envelopes"] = [
+        {"action": "execute", "route": "table", "table_plan": {"reads": [{"source": "connections", "op": "list", "where": [{"field": "origin", "op": "=", "value": "E-5101B"}]}]}},
+        {"action": "execute", "route": "table", "table_plan": {"reads": [{"source": "connections", "op": "count", "by": "origin", "from_prior": "same_population"}]}},
+        {"action": "execute", "route": "table", "table_plan": {"reads": [{"source": "connections", "op": "list", "from_prior": "same_population"}]}},
+    ]
+    cn0 = _ask(client, "Show connections for E-5101B", use_live_ai=True)
+    assert cn0["explanation"] == "live" and cn0["tables"], cn0
+    cn1 = _ask(client, "Show all connected equipment for it", use_live_ai=True, turn=cn0["turn"])
+    assert cn1["explanation"] == "live" and cn1["validated_plan"]["reads"][0]["op"] == "list" and not cn1["validated_plan"]["reads"][0]["by"], cn1
+    assert "Cannot group connections by 'origin'" in json.loads(state["calls"][-1][1]["user_prompt"]).get("previous_validation_error", "")
+
+
 
 
 

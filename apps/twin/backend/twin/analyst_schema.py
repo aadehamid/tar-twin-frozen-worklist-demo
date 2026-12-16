@@ -729,6 +729,9 @@ def validate_typed_plan(
                         read.where = list(dict.fromkeys([*kept, *read.where]))
                         read.follow(prior)
 
+        if read.source == "connections" and read.by == "origin" and any(condition(c)[0] == "origin" and condition(c)[1] == "=" for c in read.where):
+            raise InvalidRead("Cannot group connections by 'origin' when already filtered to a single origin; set op='list' and by='' (or by='direction'/'tag') to show connected equipment.")
+
         # Selection mode and rank-then-aggregate wiring.
         if tr.rank_by:
             if read.op == "list" and not read.by and (not read.measure or read.measure == tr.rank_by):
@@ -880,7 +883,7 @@ def schema_prompt_summary() -> str:
         "for scheduled activity hours by trade/area/criticality use 'activities' op='sum' measure='hours', and for average people/float per task use 'activities' op='avg' measure='people'|'float_hours' (use 'coverage' for shift-by-shift crew rosters, rotation hours, or per-shift people); "
         "'risk' covers ALL equipment including status='no_iow_stream' (equipment with no IOW stream); 'signals' only holds the 11 monitored instruments (on 'signals', NEVER set measure='excursion_hours' when filtering or grouping by status, use op='list' with measure='' instead, and NEVER use op='sum' measure='excursion_hours' across multiple signals); "
         "for single-entity superlatives ('Which equipment has the highest discovery probability?', 'Which area has the most jobs?') use op='max'/'min'/'sum'/'count' with by='tag'/'area'/'trade' and limit=1 (preserves ties and sets focus for follow-ups); for record-level superlatives ('Which job has the lowest score?') use op='list', measure='<field>', selection_mode='extreme', order='desc'|'asc'; "
-        "'work' has boolean fields has_repair, open_repair, closed_repair (for counting/listing work requests with or without repairs, prefer route='table' on 'work'; on any 'work' lookup about requests with open repairs, including follow-ups after a repairs turn, include where open_repair=yes so repair flags are populated); "
+        "'work' has boolean fields has_repair, open_repair, closed_repair (for counting/listing work requests with or without repairs, prefer route='table' on 'work'; on any 'work' lookup about requests with open repairs, including follow-ups after a repairs or repair-Cypher turn and even when filtering by a specific request ID, include where open_repair=yes so repair flags are populated); "
         "for day/night shifts filter rotation='day'/'night' (never list shift numbers in shift= or shift in); "
         "in 'trades', gap is excess hours over capacity and headroom is spare hours (headroom is clamped >= 0; if asked explicitly for negative headroom (< 0) and combined gap, filter headroom < 0 honestly with op='sum', measure='gap', by='' so it returns 0; otherwise over-capacity trades use where gap > 0, and combined craft shortfall uses op='sum', measure='gap', by=''; on 'trades' op='list', set measure='gap' for shortfalls or measure='headroom' for spare capacity); "
         "handback fields mechanical/punchlist/blinds/moc are booleans (yes/no, e.g. punchlist=no for incomplete punchlists, never > 0); "
