@@ -1,6 +1,6 @@
 # Design: frozen work list demo
 
-Phase 0 design baseline (implemented in this repository; see [README.md](../README.md) for current build status, later decisions D16 to D24 in [decisions.md](decisions.md), and the post-workshop evolution brief in [beyond-workshop-value.md](beyond-workshop-value.md)).
+Phase 0 design baseline (implemented in this repository; see [README.md](../README.md) for current build status, later decisions D16 to D25 in [decisions.md](decisions.md), and the post-workshop evolution brief in [beyond-workshop-value.md](beyond-workshop-value.md)).
 
 ## 1. Purpose
 
@@ -175,7 +175,7 @@ Clusters and duplicate pairs are computed dynamically from plant geometry, DEXPI
 - `GET /api/v1/graph/export.cypher?event_id=…` on the twin returns a Cypher script for the plant graph and the event's scope.
 - The twin UI loads Relate WASM in a module worker, creates an in-memory store and runs the script.
 - The graph panel then runs Cypher locally. Example: click `WR-5A-0147` and the page runs a fixed query that returns the work request, its resolved equipment, the connected piping and block valves, the isolation envelope and the other scope items inside it. The panel shows the query text next to the drawing.
-- Relate's read-only mode starts empty and refuses every write, so the browser copy can't be seeded and then switched to read-only. Instead the store stays private to the worker. The worker seeds once, from the twin's own export endpoint, and after that runs only the panel's named queries with string parameters, refusing any other Cypher text. Neo4j stays the master. The worker has no connection to it ([spike](spikes/relate-wasm.md)).
+- Relate's read-only mode starts empty and refuses every write, so the browser copy can't be seeded and then switched to read-only. Instead the store stays private to the worker. The worker seeds once, from the twin's own export endpoint, and after that runs the panel's named queries with string parameters plus server-validated read-only ad-hoc Cypher (`doAdhocReadonly` via `adhoc_readonly`), refusing any unvalidated or mutating Cypher text. Neo4j stays the master. The worker has no connection to it ([spike](spikes/relate-wasm.md)).
 - After seeding, the worker should run each named query once to warm it up. The first run of a query took about 110 ms in the spike, and later runs about 25 ms.
 
 ### 5.8 Raising a change request from the twin (demo only)
