@@ -1159,6 +1159,21 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
             {"expected_route": "cypher", "expected_cypher_labels": ["Activity", "Review"]},
             "degenerate_cypher_where_false",
         ),
+        (
+            "MATCH (a:Activity) OPTIONAL MATCH (a)-[:FOR_ACTIVITY]-(v:Review {status: 'review_required'}) MATCH (a) WHERE v.status = 'other' RETURN a.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Activity", "Review"]},
+            "degenerate_cypher_where_false",
+        ),
+        (
+            "MATCH (a:Activity) OPTIONAL MATCH (a)-[:FOR_ACTIVITY]-(v:Review {status: 'review_required'}) WITH a, v WHERE v.status = 'other' RETURN a.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Activity", "Review"]},
+            "degenerate_cypher_where_false",
+        ),
+        (
+            "MATCH (a:Activity) OPTIONAL MATCH (a)-[:FOR_ACTIVITY]-(v:Review {status: 'review_required'}) WITH a, v AS r WHERE r.status = 'other' RETURN a.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Activity", "Review"]},
+            "degenerate_cypher_where_false",
+        ),
     ):
         ok_spoof, r_spoof = ev._plan_matches_case({"route": "cypher", "cypher": spoof_q}, spoof_case)
         assert not ok_spoof and r_spoof.startswith(expected_prefix), (spoof_q, r_spoof)
@@ -1216,6 +1231,10 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         (
             "MATCH (v:Review {status: 'review_required'} WHERE v.kind = 'confined_space') RETURN v.id LIMIT 10",
             {"expected_route": "cypher", "expected_cypher_labels": ["Review"], "expected_where_must_include": ["status=review_required", "kind=confined_space"]},
+        ),
+        (
+            "MATCH (a:Activity) OPTIONAL MATCH (a)-[:FOR_ACTIVITY]-(v:Review {status: 'review_required'}) WITH a, v WHERE v.status IS NULL RETURN a.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Activity", "Review"]},
         ),
     ):
         ok_exact, r_exact = ev._plan_matches_case({"route": "cypher", "cypher": exact_q}, exact_case)

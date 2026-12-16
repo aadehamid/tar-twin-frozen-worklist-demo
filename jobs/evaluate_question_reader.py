@@ -1549,9 +1549,35 @@ def _plan_matches_case(
         # Walk MATCH, OPTIONAL MATCH, WITH, and WHERE clauses in query order, carrying surviving domain across WITH
         shared_domain = _new_domain()
         opt_domain: dict[str, Any] | None = None
+        opt_side_eqs: list[tuple[str, str]] = []  # (canon_prop, raw_scalar_expr) from OPTIONAL MATCH maps
         scope_map: dict[str, str] = {}
         has_seen_with = False
         last_match_optional = False
+
+        def _check_opt_side_domain() -> bool:
+            if not opt_side_eqs:
+                return True
+            forced: list[str] = []
+            nn = shared_domain["must_nonnull"]
+            eq_p = shared_domain["eq_parent"]
+            def _root_of(k: str) -> str:
+                while eq_p.get(k, k) != k:
+                    k = eq_p[k]
+                return k
+            nn_roots = {_root_of(x) for x in nn}
+            for canon_prop, raw_val in opt_side_eqs:
+                base_node = canon_prop.split(".", 1)[0]
+                if (
+                    canon_prop in nn
+                    or base_node in nn
+                    or _root_of(canon_prop) in nn_roots
+                    or _root_of(base_node) in nn_roots
+                ):
+                    forced.append(f"{canon_prop} = {raw_val}")
+            if not forced:
+                return True
+            return _apply_and_check_where(" AND ".join(forced), shared_domain, {})
+
         for clause_idx, (kw, body) in enumerate(clauses_code):
             if kw in {"match", "optional match"}:
                 last_match_optional = kw == "optional match"
@@ -1581,12 +1607,16 @@ def _plan_matches_case(
                         k_id, v_expr = kv[0].strip(), kv[1].strip()
                         if _IDENT_RE.fullmatch(k_id) and "." not in k_id and _parse_scalar(v_expr) is not None:
                             map_eqs.append(f"{pat_var}.{k_id} = {v_expr}")
+                            if last_match_optional:
+                                opt_side_eqs.append((_canon_ident(f"{pat_var}.{k_id}", scope_map), v_expr))
                     if map_eqs and not _apply_and_check_where(" AND ".join(map_eqs), target_dom, scope_map):
                         return False, "degenerate_cypher_where_false"
                 # Validate inline pattern-scoped WHERE predicates (e.g. `(v:Review {...} WHERE ...)`) in the same domain
                 for p_where in _extract_pattern_wheres(body):
                     if not _apply_and_check_where(p_where, target_dom, scope_map):
                         return False, "degenerate_cypher_where_false"
+                if not last_match_optional and not _check_opt_side_domain():
+                    return False, "degenerate_cypher_where_false"
             elif kw == "with":
                 last_match_optional = False
                 opt_domain = None
@@ -1611,6 +1641,8 @@ def _plan_matches_case(
             elif kw == "where":
                 target_dom = opt_domain if (last_match_optional and opt_domain is not None) else shared_domain
                 if not _apply_and_check_where(body, target_dom, scope_map):
+                    return False, "degenerate_cypher_where_false"
+                if not last_match_optional and not _check_opt_side_domain():
                     return False, "degenerate_cypher_where_false"
         if case.get("expected_where_must_include"):
             cypher_low = cypher_code.lower()
