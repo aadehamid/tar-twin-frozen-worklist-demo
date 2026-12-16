@@ -6,11 +6,16 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from twin.planning_network import project_network
 from twin.unit5a_bay_access import read_bay
 from twin.observable import EvidenceUnavailable, ObservableClient, _parse_aware_utc
 
 BAY_MANIFEST = "8a070c69ea220936a63f35cbae2caf218bc0a19e4062bd6b9667ee2186e1e3e6"
 SIMOPS_ADVISORY_LABEL = "potential SIMOPS conflict"
+
+# Unit 5A issue contract. The equality test checks the keys against both PPC
+# issues. These IDs can only withhold an answer, never supply calendar values.
+REQUIRES_SHIFT_REVIEW = frozenset({"ACT-5A-210"})
 # Existing schedule sensitivity only. The scope estimate has its own issued craft rates.
 SCHEDULE_RATE_USD_PER_HOUR = 145.0
 
@@ -108,11 +113,12 @@ class P6ScheduleClient(ObservableClient):
         reviews = [r for r in rows["shift_reviews"]
                    if schedule_available and r.get("baseline_id") == header.get("baseline_id")]
         shifts_by_activity = _work_calendars(header, rows, reviews) if reviews else {}
-        # Without the linked calendar this permit supplies a review window only.
-        missing_calendar = schedule_available and any(
-            p["permit_type"] == "radiography" and p["activity_id"] not in shifts_by_activity
-            for p in rows["permits"]
-        )
+        # The same evidence is required even if a compact header has no
+        # baseline ID, or if both the review and its permit were withheld.
+        active = {a["activity_id"] for a in rows["activities"]}
+        required = REQUIRES_SHIFT_REVIEW & active
+        required |= {p["activity_id"] for p in rows["permits"] if p["permit_type"] == "radiography"}
+        missing_calendar = schedule_available and not required.issubset(shifts_by_activity)
         if not schedule_available or missing_calendar:
             for section in ("activities", "permits", "logistics_objects", "shift_reviews"):
                 rows[section] = []
@@ -192,6 +198,7 @@ class P6ScheduleClient(ObservableClient):
             "as_of_month": as_of_month,
             "as_of_timestamp_utc": self.cutoff(as_of_month)[0],
             "schedule_available": schedule_available,
+            "network": project_network(self, as_of_month, header, rows, people),
             "baseline_id": header.get("baseline_id"),
             "data_date_utc": header.get("data_date_utc"),
             "window_start_utc": header.get("window_start_utc"),

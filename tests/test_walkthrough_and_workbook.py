@@ -681,7 +681,9 @@ def test_presenter_guides_keep_the_three_planning_decisions_and_their_limits():
                       "24, 26 and 28", "25 and 27", "3D bay", "510-D", "May 14", "May 17", "T-3",
                       "ACT-2025-04", "320", "590", "IRIS", "WR-5A-0147", "146", "147", "420",
                       "Identified", "Estimated", "Approved", "Realized",
-                      "Ask the Twin", "Show sources", "Brief the turnaround manager", "Ask with AI"):
+                      "Ask the Twin", "Show sources", "Brief the turnaround manager", "Ask with AI",
+                      "How many direct hours there?", "26,464", "Start over", "ACT-5A-140", "PTW-5A-001",
+                      "shift 58", "both rotations", "Crews and dependencies"):
             assert token in text, f"{path.name} lacks {token!r}"
         for obsolete in ("top quartile", "top-quartile", "schema-slot-only",
                          "hours avoided", "credited savings", "Duplicate pairs (12)",

@@ -648,6 +648,7 @@ def call_live_ai_chat(
     timeout: float = 20.0,
     cache_result: bool = True,
     extract_keys: list[str] | None = None,
+    plan_schema: dict | None = None,
 ) -> tuple[str | None, bool]:
     """Call explanation model chat completion via bounded LRU+TTL cache. Returns (text, from_cache)."""
     if not chat_ready(cfg):
@@ -657,6 +658,11 @@ def call_live_ai_chat(
     if hit and isinstance(cached, str):
         return cached, True
     options = {}
+    if plan_schema:
+        options["reasoning"] = {"effort": "none", "exclude": True}
+        options["response_format"] = {"type": "json_schema", "json_schema": {
+            "name": "read_plan", "strict": True, "schema": plan_schema,
+        }}
     if extract_keys:
         options["reasoning"] = {"effort": "none", "exclude": True}
         options["response_format"] = {

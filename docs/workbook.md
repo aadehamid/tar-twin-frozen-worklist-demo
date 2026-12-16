@@ -12,7 +12,14 @@ Start with the original 200 requests in EX-DEMO on April 1, 2028 (T-0). Use the 
 
 Open **Ask the Twin** below the equipment name. Try “Which jobs still need the scaffold?” in **Scope**. On E-5101B at shift 25, choose **Brief the turnaround manager** and **Show sources**. Identify the inspection conflict, the missing spare and the open area review. The work list estimate does not change the shift plan.
 
-**Ask** uses local rules. If the exercise permits external models, **Ask with AI** sends the question and selected planning facts for review. Use synthetic data only. Check the source of each number. A copied link opens the selection without your question or AI response.
+**Ask** uses local rules. **Ask with AI** can send your question and planning context to external models if your exercise allows it. Use synthetic data only. The Twin checks the proposal and calculates results locally. Check the sources and any stated limits. A copied link opens the selection without your question or AI response.
+
+**Test a change without editing the plan**
+
+1. Ask “How many active work requests are there by area?” Find the 46 in 510-C. Then ask “How many direct hours there?” Confirm 26,464 hours against the requests. Shared setup hours are separate.
+2. Choose **Start over**. Open **Shift** and expand **Crews and dependencies**. Compare ACT-5A-210 at shifts 24 and 25. A crew works the night rotation on 24. The area review still applies on 25.
+3. Ask “What if ACT-5A-140 slips by 2 shifts?” Then ask “What if ACT-5A-100 slips by 2 shifts?” The first misses PTW-5A-001 and holds handback at shift 56. The second moves handback to shift 58. Check the isolation review before discussing the lost margin.
+4. Try “What if we lose two scaffolding crews?” Losing them on one rotation gives a different finish from losing them on both rotations. These trials show planned demand. The Lead Scheduler needs to confirm availability, and Operations retains every open review.
 
 ### Scope · What do five cuts buy?
 

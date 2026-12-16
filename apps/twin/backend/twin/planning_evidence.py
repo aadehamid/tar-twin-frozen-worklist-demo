@@ -10,6 +10,7 @@ from pydantic import ConfigDict, Field
 
 from twin.observable import EvidenceUnavailable, _parse_aware_utc
 from twin.scope_comparison import ComparisonRequest
+from twin.planning_subject import OPTIONS, budget_statement, scope_cost_case
 
 
 class PlanningQuestion(ComparisonRequest):
@@ -22,6 +23,8 @@ class PlanningQuestion(ComparisonRequest):
     shift: int = Field(default=24, ge=1, le=56)
     question: str = Field(default="", max_length=400)
     use_live_ai: bool = False
+    # Omitted keeps the original, selection-only contract. Empty starts a fresh analysis.
+    turn: str | None = Field(default=None, pattern=r"^(?:[0-9a-f]{32})?$")
     expected_snapshot: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
 
@@ -84,8 +87,7 @@ def scope_brief(q: PlanningQuestion, data: dict, topic: str, items: list[dict]) 
     basis, cases = data["basis"], data["cases"]
     selected, original = cases[q.scenario], cases["original"]
     source = f"{_ref(basis)} · {q.exercise_id} · {data['snapshot'][:10]}"
-    name = {"hold": "Leave space open", "refill": "Refill to budget",
-            "protect": "Keep review items", "mandatory": "Mandatory only"}[q.scenario]
+    name = OPTIONS[q.scenario]
     brief = Brief(SCOPE_LIMIT)
     if data["snapshot_status"] == "frozen_preview":
         brief.limit = "The frozen list stays unchanged. " + brief.limit
@@ -140,8 +142,9 @@ def scope_brief(q: PlanningQuestion, data: dict, topic: str, items: list[dict]) 
                   f"Check staffing with the {basis['owner_role']}.", source)
     else:
         brief.add("capacity", "The estimate fits the listed craft limits. Verify crew commitments.", source)
-    brief.add("estimate", f"{option} costs an estimated ${selected['cost_usd']:,}, "
-              f"{_change(selected['delta_usd'])} the original. Finance needs a signed basis and actual spend.", source)
+    estimate = (budget_statement(q.scenario, data) if scope_cost_case(q.question)
+                else f"{option} costs an estimated ${selected['cost_usd']:,}, {_change(selected['delta_usd'])} the original.")
+    brief.add("estimate", f"{estimate} Finance needs a signed basis and actual spend.", source)
     brief.add("setups", f"{selected['setup_count']} shared setups remain. Their estimated cost is "
               f"{_change(selected['delta_shared_usd'])} the original.", source)
     board = data["register"]
@@ -235,16 +238,21 @@ def pack_brief(q: PlanningQuestion, pack: dict | None, schedule: dict, topic: st
         return Brief("Different request selected. Choose the request linked to this equipment order.")
 
     brief = Brief(PACK_LIMIT)
-    if rev["stale"] or not basis["approval_applies_to_current_revision"]:
+    confirm_link = basis["request_status"] == "confirmation_required"
+    same_revision = rev["revision_id"] == order["revision_id"]
+    review_revision = rev["stale"] or not same_revision or not basis["approval_applies_to_current_revision"]
+    if review_revision:
         brief.limit = "Reconcile the current revision. The issued order is for reference only. No work release."
     _inspection(brief, basis, schedule, q.tag)
     _materials(brief, basis)
+    if topic == "materials" and re.search(r"\bwill\b", q.question, re.I):
+        brief.limit = "The issued quantities cannot establish future staging. " + brief.limit
     who = ", ".join(order["request_ids"])
-    link = (f"A planner must confirm the link to {who}." if basis["request_status"] == "confirmation_required"
+    link = (f"A planner must confirm the link to {who}." if confirm_link
             else f"Confirmed link to {who}.")
-    check = (f"The order cites this revision, {rev['revision_id']}." if rev["revision_id"] == order["revision_id"]
+    check = (f"The order cites this revision, {rev['revision_id']}." if same_revision
              else f"Compare {rev['revision_id']} with the order for {order['revision_id']}.")
-    brief.add("revision", f"{link} {check}", _ref(order))
+    brief.add("revision", f"{link} {check}", _ref(order), required=confirm_link or review_revision)
     drawing = order["drawing"]
     sheets = {pack["sheet"], *(x["sheet"] for x in rev["redlines"])}
     match = sheets == {drawing["sheet"]}

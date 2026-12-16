@@ -8,6 +8,7 @@ synthetic-text filter, and cross-layer Unit 5A tag/instrument checks.
 from __future__ import annotations
 
 import argparse
+from datetime import datetime
 from pathlib import Path
 import sys
 
@@ -21,6 +22,7 @@ def main(argv: list[str] | None = None) -> int:
     twin_backend = repo_root / "apps" / "twin" / "backend"
     if str(twin_backend) not in sys.path:
         sys.path.insert(0, str(twin_backend))
+    from twin.planning_network import verified_network
     from twin.v2_bundle_verify import verify_unit5a_v2_bundle
 
     summary = verify_unit5a_v2_bundle(
@@ -29,6 +31,10 @@ def main(argv: list[str] | None = None) -> int:
         repo_root=repo_root,
         run_synthetic_filter=True,
     )
+    plan = summary["verified_docs"]["schedule/unit5a-p6-baseline.json"]
+    network = verified_network(repo_root / "data/upstream", "Planner",
+                               datetime.fromisoformat(plan["published_at_utc"].replace("Z", "+00:00")))
+    print(f"PPC {network['id']} verified. {len(network['tasks'])} activities and {len(network['links'])} links.")
     print(
         f"verify_upstream_unit5a_v2: {summary['verified_files']}/4 manifest SHA-256 digests, "
         f"{summary['ot_streams']} OT streams, {summary['erp_pos']} ERP POs, "

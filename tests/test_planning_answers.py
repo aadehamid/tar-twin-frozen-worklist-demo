@@ -562,7 +562,7 @@ def test_chat_only_planning_checks_input_before_reading_evidence():
     cfg = AiClientConfig(api_key="test", chat_url="https://example.invalid/chat", reason_model="chat")
     q = PlanningQuestion(**BAY, question="Can we defer a crew for CDU-1234?", use_live_ai=True)
     with pytest.raises(UnsafeModelInput):
-        answer(q, at="2028-04-01", cfg=cfg, access=lambda: "available", equipment={q.tag},
+        answer(q, at="2028-04-01", cfg=cfg, access=lambda: "available", equipment={q.tag: {"tag": q.tag}},
                read=lambda _: pytest.fail("read evidence before verifying input"))
 
 
