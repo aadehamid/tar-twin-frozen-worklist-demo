@@ -943,7 +943,7 @@ def _run_timing(e: Evidence, out: Result, args: TimingArgs) -> None:
         rows = [r for r in rows if wanted & set(r["shift"])]
     if not rows:
         out.fact("No matching scheduled activities for that timing filter.", ds.source)
-        out.table("Activity timing", ["Activity", "Trade", "Area", "Start", "Finish", "Float (h)", "Critical"], [], ds.source, "0 matching activities", [])
+        out.table("Activity timing", ["Activity", "Trade", "Area", "Start", "Finish", "Working shifts", "Float (h)", "Critical"], [], ds.source, "0 matching activities", [])
         out.warn("Planned schedule only. It does not confirm field progress or approval.")
         return
     for r in rows[:5]:

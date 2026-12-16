@@ -915,5 +915,33 @@ def test_roster_use_prior_inherits_shift_and_trade_from_prior_context(app_bundle
     assert c_all_trades.args.shift == 16 and c_all_trades.args.trade is None
 
 
+def test_timing_empty_and_populated_table_headers_match(app_bundle) -> None:
+    pop_ev = _ev(app_bundle, "When is ACT-5A-100 scheduled?")
+    pop_call = validate_tool_call(
+        "timing",
+        {"activity": "ACT-5A-100"},
+        question="When is ACT-5A-100 scheduled?",
+        evidence=pop_ev,
+        last=Context(),
+    )
+    pop_res = Result()
+    execute_typed_tool(pop_ev, pop_res, pop_call, last=Context())
+    empty_ev = _ev(app_bundle, "When is ACT-5A-100 scheduled on shifts 55 to 56?")
+    empty_call = validate_tool_call(
+        "timing",
+        {"activity": "ACT-5A-100", "shift_start": 55, "shift_end": 56},
+        question="When is ACT-5A-100 scheduled on shifts 55 to 56?",
+        evidence=empty_ev,
+        last=Context(),
+    )
+    empty_res = Result()
+    execute_typed_tool(empty_ev, empty_res, empty_call, last=Context())
+    assert pop_res.tables and empty_res.tables
+    assert pop_res.tables[0]["rows"] and not empty_res.tables[0]["rows"]
+    assert empty_res.tables[0]["columns"] == pop_res.tables[0]["columns"]
+    assert "Working shifts" in empty_res.tables[0]["columns"]
+
+
+
 
 
