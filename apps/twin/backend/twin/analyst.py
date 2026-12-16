@@ -282,7 +282,7 @@ def _sanitize_retry_error(exc: Exception) -> str | None:
                 msg_clean = str(err["msg"]).removeprefix("Value error, ").strip()[:100]
                 parts.append(f"{loc}: {msg_clean}" if loc else msg_clean)
             elif etype == "string_pattern_mismatch" and loc in {"order_id", "tag", "activity"}:
-                parts.append(f"{loc}: invalid format; if no exact ID is given, omit {loc} and pass tag instead (or omit on follow-ups)")
+                parts.append(f"{loc}: invalid Unit 5A ID format; if no valid ID/tag is in the question (not a follow-up), emit action='unsupported' instead of passing a non-matching {loc}")
             else:
                 parts.append(f"{loc}: {etype}" if loc else etype)
         text = "Schema error on " + "; ".join(parts)
@@ -741,7 +741,7 @@ def _live_read(
         if envelope.action == "unsupported":
             local_ok = (local and local.reads and not all(r.source == "unsupported" for r in local.reads)
                         and not any(r.op in {"sum", "avg", "min", "max"} and (not r.measure or r.measure in {"shift", "day", "start", "finish", "revision"}) for r in local.reads))
-            if local_ok:
+            if local_ok and "emit action='unsupported'" not in (retry_error or ""):
                 if attempt < 2 and not cached and not repeated_raw and "emit action='execute'" not in (retry_error or ""):
                     retry_error = ((retry_error + " ") if retry_error else "") + "A valid read-only execute plan exists on the issued Unit 5A schema; emit action='execute' (not unsupported or clarify)."
                     continue
@@ -807,7 +807,7 @@ def _live_read(
                     render_cypher_result(out, validated, rows)
                     if rows:
                         # Record single-value area/tag/activity/setup focus from returned rows for multi-turn follow-ups.
-                        vals = [str(v) for r in rows for v in r.values() if isinstance(v, str)]
+                        vals = [s for r in rows for v in r.values() for s in (v if isinstance(v, list) else [v]) if isinstance(s, str)]
                         area_vals = {v for v in vals if re.fullmatch(r"\d{3}-[A-Z]", v)}
                         tag_vals = {v for v in vals if re.fullmatch(r"[A-Z]{1,2}-\d{4}[A-Z]?", v)}
                         act_vals = {v for v in vals if re.fullmatch(r"ACT-5A-\d+", v)}

@@ -1122,5 +1122,29 @@ def test_risk_failure_column_s3_021_no_fallback_prompt_cache_and_prior_bindings(
     fu_nosh = _ask(client, "Show the full roster for that crew", use_live_ai=True, shift=24, turn=picked_nosh["turn"])
     assert fu_nosh["explanation"] == "live" and fu_nosh["validated_plan"]["args"]["shift"] is None, fu_nosh
 
+    # 7. Invalid SupplierArgs ID/tag pattern error guides model to action='unsupported' (no fallback ping-pong)
+    state["calls"].clear()
+    state["envelopes"] = [
+        {"action": "execute", "route": "tool", "tool_name": "supplier", "tool_args": {"order_id": "BAD-ORDER-999", "amount": 5, "unit": "day"}},
+        {"action": "unsupported", "route": "none", "reason_code": "out_of_scope"},
+    ]
+    bad_sup = _ask(client, "What if vendor order BAD-ORDER-999 slips 5 days?", use_live_ai=True)
+    assert bad_sup["explanation"] == "refused" and not bad_sup["facts"], bad_sup
+    sup_retry = json.loads(state["calls"][-1][1]["user_prompt"]).get("previous_validation_error", "")
+    assert "action='unsupported'" in sup_retry and "pass tag instead" not in sup_retry, sup_retry
+
+    # 8. Cypher returning a single-tag list property (e.g. a.tag) records focus/prior_tag for Turn 1
+    state["calls"].clear()
+    state["envelopes"] = [
+        {"action": "execute", "route": "cypher", "cypher": "MATCH (a:Activity {id: 'ACT-5A-100'}) RETURN a.id, a.tag LIMIT 10"},
+        {"action": "execute", "route": "cypher", "cypher": "MATCH (e:Equipment {tag: $prior_tag})-[:ON_EQUIPMENT]-(rk:Risk) RETURN e.tag, rk.probability LIMIT 10"},
+    ]
+    lt0 = _ask(client, "Show activity ACT-5A-100 and its equipment tag", use_live_ai=True)
+    assert lt0["explanation"] == "live" and lt0["tables"], lt0
+    lt1 = _ask(client, "What is its discovery risk?", use_live_ai=True, turn=lt0["turn"])
+    assert lt1["explanation"] == "live" and lt1["tables"], lt1
+    assert "prior_tag" in state["calls"][-1][1]["user_prompt"]
+
+
 
 
