@@ -1425,6 +1425,38 @@ def _plan_matches_case(
                         return False
             return True
 
+        def _iter_top_level_maps(text: str) -> list[tuple[int, str]]:
+            """Return (open_brace_index, inner_body) for each brace map outside strings."""
+            maps: list[tuple[int, str]] = []
+            depth = 0
+            quote: str | None = None
+            start_idx: int | None = None
+            i = 0
+            n = len(text)
+            while i < n:
+                ch = text[i]
+                if quote is not None:
+                    if ch == "\\" and i + 1 < n:
+                        i += 2
+                        continue
+                    if ch == quote:
+                        quote = None
+                    i += 1
+                    continue
+                if ch in {"'", '"'}:
+                    quote = ch
+                elif ch == "{":
+                    if depth == 0:
+                        start_idx = i
+                    depth += 1
+                elif ch == "}" and depth > 0:
+                    depth -= 1
+                    if depth == 0 and start_idx is not None:
+                        maps.append((start_idx, text[start_idx + 1 : i]))
+                        start_idx = None
+                i += 1
+            return maps
+
         # Walk MATCH, OPTIONAL MATCH, WITH, and WHERE clauses in query order, carrying surviving domain across WITH
         shared_domain = _new_domain()
         scope_map: dict[str, str] = {}
@@ -1439,6 +1471,24 @@ def _plan_matches_case(
                         var_name = nm.group(1)
                         if var_name not in scope_map:
                             scope_map[var_name] = f"__m{clause_idx}_{var_name}"
+                # Feed named node property maps `(var:Label {k: scalar})` into the domain so MATCH+WHERE contradictions fail
+                if not last_match_optional:
+                    for m_pos, m_body in _iter_top_level_maps(body):
+                        pre_map = body[:m_pos]
+                        m_var = re.search(r"\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::[A-Za-z_][A-Za-z0-9_]*\s*)*$", pre_map)
+                        if not m_var:
+                            continue
+                        node_var = m_var.group(1)
+                        map_eqs: list[str] = []
+                        for entry in _split_top_level(m_body, r","):
+                            kv = _split_top_level(entry, r":")
+                            if len(kv) != 2:
+                                continue
+                            k_id, v_expr = kv[0].strip(), kv[1].strip()
+                            if _IDENT_RE.fullmatch(k_id) and "." not in k_id and _parse_scalar(v_expr) is not None:
+                                map_eqs.append(f"{node_var}.{k_id} = {v_expr}")
+                        if map_eqs and not _apply_and_check_where(" AND ".join(map_eqs), shared_domain, scope_map):
+                            return False, "degenerate_cypher_where_false"
             elif kw == "with":
                 last_match_optional = False
                 next_scope: dict[str, str] = {}
@@ -1484,6 +1534,12 @@ def _plan_matches_case(
                         cypher_low,
                     )
             cypher_masked, in_str = _mask_cypher_strings(cypher_low)
+            match_map_bodies = [
+                m_body
+                for c_kw, c_body in _extract_clauses_ordered(cypher_low, _CLAUSE_KWS)
+                if c_kw == "match"
+                for _, m_body in _iter_top_level_maps(c_body)
+            ]
 
             def _preceding_not_count(text: str, pos: int) -> int:
                 """Count NOT operators negating the predicate at `pos` (across parens and map literals)."""
@@ -1512,12 +1568,19 @@ def _plan_matches_case(
             def _has_pred_with_parity(
                 fld_pat: str, rest_pat: str, *, want_odd: bool, map_pat: str | None = None
             ) -> bool:
-                if map_pat:
-                    for mm in re.finditer(rf"\{{[^}}]*\b(?P<fld>{fld_pat})\s*:\s*{map_pat}", cypher_low):
-                        if in_str[mm.start()] or in_str[mm.start("fld")]:
-                            continue
-                        if (_preceding_not_count(cypher_masked, mm.start()) % 2 == 1) == want_odd:
-                            return True
+                if map_pat and not want_odd:
+                    for m_body in match_map_bodies:
+                        for entry in _split_top_level(m_body, r","):
+                            kv = _split_top_level(entry, r":")
+                            if len(kv) != 2:
+                                continue
+                            k_raw, v_raw = kv[0].strip(), kv[1].strip()
+                            if (
+                                re.fullmatch(fld_pat, k_raw)
+                                and _parse_scalar(v_raw) is not None
+                                and re.fullmatch(map_pat, v_raw)
+                            ):
+                                return True
                 for pm in re.finditer(rf"\b[a-z_][a-z0-9_]*\.{fld_pat}\b\s*{rest_pat}", cypher_low):
                     if in_str[pm.start()]:
                         continue
@@ -1530,8 +1593,8 @@ def _plan_matches_case(
                 if not cm:
                     return False, f"missing_cypher_where_{clause}"
                 fld, op_s, rhs_raw = cm.group(1).lower(), cm.group(2).lower(), cm.group(3).strip().lower()
-                _YES_PAT = r"(?:'yes'|\"yes\"|(?<![a-z0-9_.'\"-])true(?![a-z0-9_.'\"-]))"
-                _NO_PAT = r"(?:'no'|\"no\"|(?<![a-z0-9_.'\"-])false(?![a-z0-9_.'\"-]))"
+                _YES_PAT = r"(?:'yes'(?!')|\"yes\"(?!\")|(?<![a-z0-9_.'\"-])true(?![a-z0-9_.'\"-]))"
+                _NO_PAT = r"(?:'no'(?!')|\"no\"(?!\")|(?<![a-z0-9_.'\"-])false(?![a-z0-9_.'\"-]))"
                 _FALSE_PAT = r"(?<![a-z0-9_.'\"-])false(?![a-z0-9_.'\"-])"
                 if fld == "open_repair" and op_s == "=" and rhs_raw == "yes":
                     has_open_rep = (
@@ -1551,8 +1614,8 @@ def _plan_matches_case(
                 def _exact_lit_pat(val_raw: str) -> str:
                     val_esc = re.escape(val_raw)
                     if re.fullmatch(r"(?:true|false|[+-]?\d+(?:\.\d+)?)", val_raw):
-                        return rf"(?:'{val_esc}'|\"{val_esc}\"|(?<![a-z0-9_.'\"-]){val_esc}(?![a-z0-9_.'\"-]))"
-                    return rf"(?:'{val_esc}'|\"{val_esc}\")"
+                        return rf"(?:'{val_esc}'(?!')|\"{val_esc}\"(?!\")|(?<![a-z0-9_.'\"-]){val_esc}(?![a-z0-9_.'\"-]))"
+                    return rf"(?:'{val_esc}'(?!')|\"{val_esc}\"(?!\"))"
 
                 if op_s == "=":
                     if rhs_raw == "yes":
