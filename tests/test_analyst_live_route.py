@@ -1133,6 +1133,12 @@ def test_risk_failure_column_s3_021_no_fallback_prompt_cache_and_prior_bindings(
     sup_retry = json.loads(state["calls"][-1][1]["user_prompt"]).get("previous_validation_error", "")
     assert "action='unsupported'" in sup_retry and "pass tag instead" not in sup_retry, sup_retry
 
+    # 7b. First-attempt action='unsupported' on ungrounded supplier ID honors refusal immediately (never falls back to panel tag)
+    state["calls"].clear()
+    state["envelopes"] = [{"action": "unsupported", "route": "none", "reason_code": "out_of_scope"}]
+    bad_sup_first = _ask(client, "What if supplier order BAD-ORDER-999 slips 5 days?", use_live_ai=True, tag="E-5101B")
+    assert bad_sup_first["explanation"] == "refused" and not bad_sup_first["facts"] and len(state["calls"]) == 1, bad_sup_first
+
     # 8. Cypher returning a single-tag list property (e.g. a.tag) records focus/prior_tag for Turn 1
     state["calls"].clear()
     state["envelopes"] = [

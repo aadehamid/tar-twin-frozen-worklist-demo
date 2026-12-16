@@ -739,8 +739,8 @@ def _live_read(
         prev_raw = raw
 
         if envelope.action == "unsupported":
-            local_ok = (local and local.reads and not all(r.source == "unsupported" for r in local.reads)
-                        and not any(r.op in {"sum", "avg", "min", "max"} and (not r.measure or r.measure in {"shift", "day", "start", "finish", "revision"}) for r in local.reads))
+            sup_ok = bool(re.search(r"\b(?:PO-REF-A-\d+-\d+|[A-Z]{1,2}-\d{4}[A-Z]?)\b", q_model) or (tag and SELECTED_TAG.search(q_model.lower())) or last.assumptions.get("order_id") or last.focus.startswith("tag=") or (extract_prior_cypher_params(last).keys() & {"prior_order_id", "prior_tag"}))
+            local_ok = (local and local.reads and not all(r.source == "unsupported" for r in local.reads) and not (any(r.source == "supplier" for r in local.reads) and not sup_ok) and not any(r.op in {"sum", "avg", "min", "max"} and (not r.measure or r.measure in {"shift", "day", "start", "finish", "revision"}) for r in local.reads))
             if local_ok and "emit action='unsupported'" not in (retry_error or ""):
                 if attempt < 2 and not cached and not repeated_raw and "emit action='execute'" not in (retry_error or ""):
                     retry_error = ((retry_error + " ") if retry_error else "") + "A valid read-only execute plan exists on the issued Unit 5A schema; emit action='execute' (not unsupported or clarify)."
