@@ -1465,7 +1465,9 @@ def _plan_matches_case(
             if isinstance(plan_meta.get("params"), dict):
                 param_lits: dict[str, str] = {}
                 for pk, pv in plan_meta["params"].items():
-                    if isinstance(pv, str):
+                    if isinstance(pv, bool):
+                        param_lits[pk.lower()] = "true" if pv else "false"
+                    elif isinstance(pv, str):
                         param_lits[pk.lower()] = repr(pv.lower())
                     elif isinstance(pv, (int, float)):
                         param_lits[pk.lower()] = str(pv)
@@ -1528,6 +1530,7 @@ def _plan_matches_case(
                 _YES_PAT = r"(?:'yes'|\"yes\"|(?<![a-z0-9_.'\"-])true(?![a-z0-9_.'\"-]))"
                 _NO_PAT = r"(?:'no'|\"no\"|(?<![a-z0-9_.'\"-])false(?![a-z0-9_.'\"-]))"
                 _FALSE_PAT = r"(?<![a-z0-9_.'\"-])false(?![a-z0-9_.'\"-])"
+                _BARE_BOOL_END = r"(?!\s*(?:=|!=|<>|<|>|\bin\b|\bnot\s+in\b|\bis\b|\bstarts\s+with\b|\bends\s+with\b|\bcontains\b))"
                 if fld == "open_repair" and op_s == "=" and rhs_raw == "yes":
                     has_open_rep = (
                         _has_pred_with_parity("open_repair", rf"=\s*{_YES_PAT}", want_odd=False, map_pat=_YES_PAT)
@@ -1535,7 +1538,7 @@ def _plan_matches_case(
                             bool(re.search(r":repair\b", cypher_nostr.lower()))
                             and (
                                 _has_pred_with_parity("closed", rf"=\s*{_FALSE_PAT}", want_odd=False, map_pat=_FALSE_PAT)
-                                or _has_pred_with_parity("closed", r"(?!\s*(?:=|!=|<>|<|>|\bin\b))", want_odd=True)
+                                or _has_pred_with_parity("closed", _BARE_BOOL_END, want_odd=True)
                             )
                         )
                     )
@@ -1555,7 +1558,7 @@ def _plan_matches_case(
                     elif rhs_raw == "no":
                         ok_c = (
                             _has_pred_with_parity(fld_esc, rf"=\s*{_NO_PAT}", want_odd=False, map_pat=_NO_PAT)
-                            or _has_pred_with_parity(fld_esc, r"(?!\s*(?:=|!=|<>|<|>|\bin\b))", want_odd=True)
+                            or _has_pred_with_parity(fld_esc, _BARE_BOOL_END, want_odd=True)
                         )
                     else:
                         lit_pat = _exact_lit_pat(rhs_raw)

@@ -1034,6 +1034,26 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
             {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["status in critical,normal"]},
             "missing_cypher_where_",
         ),
+        (
+            "MATCH (w:Work) WHERE NOT w.mandatory IS NULL RETURN count(w) LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["mandatory=no"]},
+            "missing_cypher_where_",
+        ),
+        (
+            "MATCH (w:Work) WHERE NOT w.mandatory IS NOT NULL RETURN count(w) LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["mandatory=no"]},
+            "missing_cypher_where_",
+        ),
+        (
+            "MATCH (r:Repair) WHERE NOT r.closed IS NULL RETURN count(r) LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Repair"], "expected_where_must_include": ["open_repair=yes"]},
+            "missing_cypher_where_",
+        ),
+        (
+            "MATCH (w:Work) WHERE NOT w.mandatory STARTS WITH 'x' RETURN count(w) LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["mandatory=no"]},
+            "missing_cypher_where_",
+        ),
     ):
         ok_spoof, r_spoof = ev._plan_matches_case({"route": "cypher", "cypher": spoof_q}, spoof_case)
         assert not ok_spoof and r_spoof.startswith(expected_prefix), (spoof_q, r_spoof)
@@ -1075,6 +1095,24 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
     ):
         ok_exact, r_exact = ev._plan_matches_case({"route": "cypher", "cypher": exact_q}, exact_case)
         assert ok_exact, (exact_q, r_exact)
+
+    # Boolean $params must expand to lowercase true/false and satisfy yes/no and open_repair=yes pins
+    for b_plan, b_case in (
+        (
+            {"route": "cypher", "cypher": "MATCH (w:Work) WHERE w.mandatory = $flag RETURN w.id LIMIT 10", "params": {"flag": True}},
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["mandatory=yes"]},
+        ),
+        (
+            {"route": "cypher", "cypher": "MATCH (w:Work) WHERE w.mandatory = $flag RETURN w.id LIMIT 10", "params": {"flag": False}},
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"], "expected_where_must_include": ["mandatory=no"]},
+        ),
+        (
+            {"route": "cypher", "cypher": "MATCH (r:Repair) WHERE r.closed = $flag RETURN r.id LIMIT 10", "params": {"flag": False}},
+            {"expected_route": "cypher", "expected_cypher_labels": ["Repair"], "expected_where_must_include": ["open_repair=yes"]},
+        ),
+    ):
+        ok_bp, r_bp = ev._plan_matches_case(b_plan, b_case)
+        assert ok_bp, (b_plan, r_bp)
 
     # Prior turn planting :Equipment only in a comment or string must not donate Equipment to turn 2
     for prior_spoof in (
