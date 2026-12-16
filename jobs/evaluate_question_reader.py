@@ -939,6 +939,12 @@ def _plan_matches_case(
             grp_str_lo: dict[str, tuple[str, bool] | None] = {}
             grp_str_hi: dict[str, tuple[str, bool] | None] = {}
 
+            # In Cypher, `node IS NULL` forces every `node.prop` to NULL, contradicting `node.prop` in must_nonnull
+            null_roots = {_uf_find(m) for m in must_null}
+            for nn_id in must_nonnull:
+                if "." in nn_id and _uf_find(nn_id.split(".", 1)[0]) in null_roots:
+                    return False
+
             for root, members in groups.items():
                 if any(m in must_null for m in members) and any(m in must_nonnull for m in members):
                     return False
@@ -1578,6 +1584,7 @@ def _plan_matches_case(
         opt_failed = False
         opt_side_eqs: list[tuple[str, str]] = []  # (canon_prop, raw_scalar_expr) for vars introduced by OPTIONAL MATCH
         bound_vars: set[str] = set()
+        signal_vars: set[str] = set()
         scope_map: dict[str, str] = {}
         has_seen_with = False
         last_match_optional = False
@@ -1630,12 +1637,18 @@ def _plan_matches_case(
                     for cv in canon_pat_vars:
                         bound_vars.add(cv)
                         shared_domain["must_nonnull"].add(cv)
+                    for sm in re.finditer(
+                        r"\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^(){}\[\]]*?)?:Signal\b",
+                        body_nostr,
+                    ):
+                        signal_vars.add(_canon_ident(sm.group(1), scope_map))
                     if shared_domain["must_null"] & shared_domain["must_nonnull"]:
                         return False, "degenerate_cypher_where_false"
                     target_dom = shared_domain
                 else:
                     opt_new_vars = {cv for cv in canon_pat_vars if cv not in bound_vars}
                     opt_domain = _clone_domain(shared_domain)
+                    opt_domain["must_nonnull"].update(opt_new_vars)
                     opt_failed = False
                     target_dom = opt_domain
                 # Fold named node/relationship property maps (any label expression including `&`, `|`, `!`, ranges) into domain
@@ -1814,6 +1827,21 @@ def _plan_matches_case(
                         )
                     )
                 elif fld == "excursion_hours" and op_s == ">" and rhs_raw in {"0", "0.0"}:
+                    sig_status_equiv = False
+                    for sv in signal_vars:
+                        st_k = f"{sv}.status"
+                        ne_st = shared_domain["ne_vals"].get(st_k, set()) | shared_domain["not_in_vals"].get(st_k, set())
+                        if any(v[0] == "str" and str(v[1]).lower() == "normal" for v in ne_st):
+                            sig_status_equiv = True
+                            break
+                        for s_set in shared_domain["in_sets"].get(st_k, []):
+                            if len(s_set) == 2 and {
+                                str(v[1]).lower() for v in s_set if v[0] == "str"
+                            } == {"standard_exceedance", "critical_exceedance"}:
+                                sig_status_equiv = True
+                                break
+                        if sig_status_equiv:
+                            break
                     ok_c = (
                         _has_pred_with_parity("excursion_hours", r">\s*0(?:\.0+)?(?![0-9.])", want_odd=False)
                         or any(
@@ -1824,22 +1852,7 @@ def _plan_matches_case(
                                 cypher_low,
                             )
                         )
-                        or (
-                            bool(re.search(r":signal\b", cypher_nostr.lower()))
-                            and (
-                                _has_pred_with_parity("status", r"(?:<>|!=)\s*(?:'normal'(?!')|\"normal\"(?!\"))", want_odd=False)
-                                or _has_pred_with_parity("status", r"=\s*(?:'normal'(?!')|\"normal\"(?!\"))", want_odd=True)
-                                or any(
-                                    not in_str[pm.start()]
-                                    and _preceding_not_count(cypher_masked, pm.start()) % 2 == 0
-                                    and {
-                                        it[1:-1] if len(it) >= 2 and it[0] == it[-1] and it[0] in {"'", '"'} else it
-                                        for it in (x.strip() for x in _split_top_level(pm.group("items"), r",") if x.strip())
-                                    } == {"standard_exceedance", "critical_exceedance"}
-                                    for pm in re.finditer(r"\b[a-z_][a-z0-9_]*\.status\b\s*in\s*\[(?P<items>[^\]]*)\]", cypher_low)
-                                )
-                            )
-                        )
+                        or sig_status_equiv
                     )
                 elif op_s == "=":
                     if rhs_raw == "yes":
