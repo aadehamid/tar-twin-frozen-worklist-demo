@@ -1441,6 +1441,18 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
             "MATCH (w:Work) WITH w MATCH (x:Work) WITH avg(w.hours) AS av, avg(x.hours) AS xv MATCH (a:Activity) WHERE a.hours > av AND a.cost > xv RETURN a.id LIMIT 10",
             ["Activity"],
         ),
+        (
+            "MATCH (w:Work), (x:Work) WITH avg(w.hours) AS av, avg(x.hours) AS xv MATCH (a:Activity) WHERE a.hours > av AND a.cost > xv AND w.id = x.id RETURN a.id LIMIT 10",
+            ["Activity"],
+        ),
+        (
+            "MATCH (w:Work), (x:Work) WITH avg(w.hours) AS av, avg(x.hours) AS xv MATCH (a:Activity) WHERE a.hours > av AND a.cost > xv AND a.id = w.id AND a.id = x.id RETURN a.id LIMIT 10",
+            ["Activity"],
+        ),
+        (
+            "MATCH (w:Work) WITH avg(w.hours) AS av MATCH (a:Activity) WHERE a.hours > av WITH av MATCH (a:Work) WITH count(a) AS c MATCH (b:Activity) WHERE b.cost > c RETURN b.id LIMIT 10",
+            ["Activity"],
+        ),
     ):
         ok_agg_cart, r_agg_cart = ev._plan_matches_case(
             {"route": "cypher", "cypher": bad_agg_cart},
