@@ -512,7 +512,11 @@ def _plan_matches_case(
         #    or a scalar-collapsing WITH aggregate alias compared in a later WHERE (e.g. `WITH avg(w.hours) AS av MATCH (w2:Work) WHERE w2.hours > av`).
         #    Tracks live variable bindings across WITH scope boundaries so out-of-scope joins/reused names never merge disconnected patterns.
         _AGG_ITEM_RE = re.compile(
-            r"^(count|sum|avg|min|max|collect)\s*\(\s*(?:distinct\s+)?([A-Za-z_][A-Za-z0-9_]*)(?:\.[A-Za-z_][A-Za-z0-9_]*)?\s*\)\s+as\s+([A-Za-z_][A-Za-z0-9_]*)$",
+            r"^(count|sum|avg|min|max|collect)\s*\(\s*(?:distinct\s+)?(\*|[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)\s*\)\s+as\s+([A-Za-z_][A-Za-z0-9_]*)$",
+            re.I,
+        )
+        _PROP_ALIAS_RE = re.compile(
+            r"^([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*\s+as\s+([A-Za-z_][A-Za-z0-9_]*)$",
             re.I,
         )
         _PASS_ALIAS_RE = re.compile(
@@ -523,6 +527,7 @@ def _plan_matches_case(
         direct_edges: list[tuple[int, int]] = []
         agg_bridge_uses: list[tuple[frozenset[int], frozenset[int], int]] = []
         live_vars: dict[str, set[int]] = {}
+        live_prop_aliases: dict[str, set[int]] = {}
         active_scalar_aggs: dict[str, tuple[frozenset[int], int, bool]] = {}  # alias -> (src_idxs, def_stage, is_collect)
         stage = 0
         for (kw, body_nostr), (_kw_c, body_code) in zip(clauses_nostr, clauses_code):
@@ -539,20 +544,36 @@ def _plan_matches_case(
                             for prev_idx in live_vars.get(v, ()):
                                 direct_edges.append((prev_idx, idx))
                             live_vars.setdefault(v, set()).add(idx)
+                            live_prop_aliases.pop(v, None)
             elif kw == "with":
                 next_aggs: dict[str, tuple[frozenset[int], int, bool]] = {}
                 next_live: dict[str, set[int]] = {}
+                next_prop_aliases: dict[str, set[int]] = {}
                 has_agg = False
                 all_scalar_items = True
                 for item in _split_top_level(body_nostr, r","):
                     it_c = re.sub(r"^distinct\s+", "", item, flags=re.I).strip()
                     if am := _AGG_ITEM_RE.fullmatch(it_c):
                         has_agg = True
-                        src_v = am.group(2)
-                        if src_v in live_vars:
-                            next_aggs[am.group(3)] = (frozenset(live_vars[src_v]), stage, am.group(1).lower() == "collect")
+                        agg_fn = am.group(1).lower()
+                        raw_arg = am.group(2)
+                        if raw_arg == "*":
+                            if agg_fn == "count" and live_vars:
+                                all_live_idxs = frozenset().union(*live_vars.values())
+                                next_aggs[am.group(3)] = (all_live_idxs, stage, False)
+                            else:
+                                all_scalar_items = False
                         else:
-                            all_scalar_items = False
+                            src_v = raw_arg.split(".", 1)[0]
+                            if src_v in live_vars:
+                                next_aggs[am.group(3)] = (frozenset(live_vars[src_v]), stage, agg_fn == "collect")
+                            else:
+                                all_scalar_items = False
+                    elif prm := _PROP_ALIAS_RE.fullmatch(it_c):
+                        all_scalar_items = False
+                        src_v, dst_name = prm.group(1), prm.group(2)
+                        if src_v in live_vars:
+                            next_prop_aliases.setdefault(dst_name, set()).update(live_vars[src_v])
                     elif pm := _PASS_ALIAS_RE.fullmatch(it_c):
                         src_name, dst_name = pm.group(1), pm.group(2) or pm.group(1)
                         if src_name in active_scalar_aggs:
@@ -561,18 +582,23 @@ def _plan_matches_case(
                             all_scalar_items = False
                             if src_name in live_vars:
                                 next_live.setdefault(dst_name, set()).update(live_vars[src_name])
+                            elif src_name in live_prop_aliases:
+                                next_prop_aliases.setdefault(dst_name, set()).update(live_prop_aliases[src_name])
                     else:
                         all_scalar_items = False
                 if has_agg and all_scalar_items:
                     active_scalar_aggs = next_aggs
                     live_vars = {}
+                    live_prop_aliases = {}
                     stage += 1
                 elif all_scalar_items and next_aggs:
                     active_scalar_aggs = next_aggs
                     live_vars = {}
+                    live_prop_aliases = {}
                 else:
                     active_scalar_aggs = {}
                     live_vars = next_live
+                    live_prop_aliases = next_prop_aliases
             elif kw == "where":
                 wb_nostr = _strip_cypher_comments(body_code, strip_strings=True)
                 if re.search(r"\b(?:or|xor)\b", wb_nostr, re.I):
@@ -588,6 +614,18 @@ def _plan_matches_case(
                         if va in live_vars and vb in live_vars:
                             for x in live_vars[va]:
                                 for y in live_vars[vb]:
+                                    direct_edges.append((x, y))
+                    elif live_prop_aliases and (
+                        (pm1 := re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*\s*=\s*([A-Za-z_][A-Za-z0-9_]*)", c_un))
+                        or (pm2 := re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*", c_un))
+                    ):
+                        if pm1:
+                            lv, pal = pm1.group(1), pm1.group(2)
+                        else:
+                            pal, lv = pm2.group(1), pm2.group(2)
+                        if lv in live_vars and pal in live_prop_aliases:
+                            for x in live_vars[lv]:
+                                for y in live_prop_aliases[pal]:
                                     direct_edges.append((x, y))
                     elif active_scalar_aggs:
                         if bm := re.fullmatch(
@@ -1842,20 +1880,95 @@ def _plan_matches_case(
                         cypher_low,
                     )
             clauses_low = _extract_clauses_ordered(cypher_low, _CLAUSE_KWS)
+            # Identify anti-join OPTIONAL MATCH clauses: single-component OPTIONAL MATCH introducing
+            # new variable(s) where a later mandatory WHERE asserts `v IS NULL` on an in-scope optional var.
+            # Only maps/predicates constraining those optional anti-join vars (not outer bound vars) count as mandatory pins.
+            antijoin_opt_vars: dict[int, set[str]] = {}
+            bound_low: set[str] = set()
+            opt_origin_low: dict[str, tuple[int, str]] = {}
+            prev_opt_idx: int | None = None
+            for ci, (c_kw, c_body) in enumerate(clauses_low):
+                if c_kw == "match":
+                    prev_opt_idx = None
+                    c_nostr = _strip_cypher_comments(c_body, strip_strings=True)
+                    m_vars = {nm.group(1) for nm in re.finditer(r"\(\s*([a-z_][a-z0-9_]*)\s*(?::|\)|\{)", c_nostr)}
+                    bound_low.update(m_vars)
+                    for mv in m_vars:
+                        opt_origin_low.pop(mv, None)
+                elif c_kw == "optional match":
+                    prev_opt_idx = ci
+                    c_nostr = _strip_cypher_comments(c_body, strip_strings=True)
+                    if len(_split_top_level(c_nostr, r",")) == 1:
+                        o_vars = {nm.group(1) for nm in re.finditer(r"\(\s*([a-z_][a-z0-9_]*)\s*(?::|\)|\{)", c_nostr)}
+                        for ov in o_vars - bound_low:
+                            opt_origin_low[ov] = (ci, ov)
+                elif c_kw == "with":
+                    prev_opt_idx = None
+                    next_bound: set[str] = set()
+                    next_opt_origin: dict[str, tuple[int, str]] = {}
+                    for it in _split_top_level(_strip_cypher_comments(c_body, strip_strings=True), r","):
+                        it_c = re.sub(r"^distinct\s+", "", it, flags=re.I).strip()
+                        if pm_l := re.fullmatch(r"([a-z_][a-z0-9_]*)(?:\s+as\s+([a-z_][a-z0-9_]*))?", it_c):
+                            s_n, d_n = pm_l.group(1), pm_l.group(2) or pm_l.group(1)
+                            if s_n in bound_low:
+                                next_bound.add(d_n)
+                            if s_n in opt_origin_low:
+                                next_opt_origin[d_n] = opt_origin_low[s_n]
+                        elif am_l := re.search(r"\bas\s+([a-z_][a-z0-9_]*)$", it_c):
+                            next_bound.add(am_l.group(1))
+                    bound_low = next_bound
+                    opt_origin_low = next_opt_origin
+                elif c_kw == "where":
+                    if prev_opt_idx is None and opt_origin_low:
+                        wb_ns = _strip_cypher_comments(c_body, strip_strings=True)
+                        if not re.search(r"\b(?:or|xor)\b", wb_ns):
+                            for conj in _split_top_level(wb_ns, r"\band\b"):
+                                c_un = _unwrap_parens(conj)
+                                if nm_null := re.fullmatch(r"([a-z_][a-z0-9_]*)\s+is\s+null", c_un):
+                                    if nm_null.group(1) in opt_origin_low:
+                                        o_ci, orig_ov = opt_origin_low[nm_null.group(1)]
+                                        antijoin_opt_vars.setdefault(o_ci, set()).add(orig_ov)
+                    prev_opt_idx = None
+
+            def _filter_antijoin_where(w_text: str, aj_vars: set[str]) -> list[str]:
+                kept: list[str] = []
+                for conj in _split_top_level(w_text, r"\band\b"):
+                    c_ns = _strip_cypher_comments(conj, strip_strings=True)
+                    ref_vars = set(re.findall(r"\b([a-z_][a-z0-9_]*)\.[a-z_][a-z0-9_]*", c_ns))
+                    if ref_vars and ref_vars <= aj_vars:
+                        kept.append(conj)
+                return kept
+
             match_map_bodies: list[str] = []
             mand_where_chunks: list[str] = []
             prev_was_opt_low = False
-            for c_kw, c_body in clauses_low:
+            prev_opt_aj_vars: set[str] = set()
+            for ci, (c_kw, c_body) in enumerate(clauses_low):
                 if c_kw == "match":
                     prev_was_opt_low = False
+                    prev_opt_aj_vars = set()
                     match_map_bodies.extend(m_body for _, m_body in _iter_top_level_maps(c_body))
                     mand_where_chunks.extend(_extract_pattern_wheres(c_body))
                 elif c_kw == "optional match":
                     prev_was_opt_low = True
+                    prev_opt_aj_vars = antijoin_opt_vars.get(ci, set())
+                    if prev_opt_aj_vars:
+                        for m_pos, m_body in _iter_top_level_maps(c_body):
+                            open_i = _find_enclosing_pattern_open(c_body, m_pos)
+                            if open_i is not None:
+                                vm = re.match(r"[\(\[]\s*([a-z_][a-z0-9_]*)\b", c_body[open_i:m_pos])
+                                if vm and vm.group(1) in prev_opt_aj_vars:
+                                    match_map_bodies.append(m_body)
+                        for pw in _extract_pattern_wheres(c_body):
+                            mand_where_chunks.extend(_filter_antijoin_where(pw, prev_opt_aj_vars))
                 elif c_kw == "with":
                     prev_was_opt_low = False
-                elif c_kw == "where" and not prev_was_opt_low:
-                    mand_where_chunks.append(c_body)
+                    prev_opt_aj_vars = set()
+                elif c_kw == "where":
+                    if not prev_was_opt_low:
+                        mand_where_chunks.append(c_body)
+                    elif prev_opt_aj_vars:
+                        mand_where_chunks.extend(_filter_antijoin_where(c_body, prev_opt_aj_vars))
             mand_where_low = " and ".join(mand_where_chunks)
             cypher_masked, in_str = _mask_cypher_strings(mand_where_low)
 
@@ -2096,6 +2209,16 @@ def _plan_matches_case(
                 arg_where.add(f"{kl}={str(v).lower()}")
             else:
                 arg_where.add(f"{kl}={str(v).strip().lower()}")
+        sh_start = raw_args.get("shift_start")
+        sh_end = raw_args.get("shift_end")
+        if (
+            isinstance(sh_start, int)
+            and not isinstance(sh_start, bool)
+            and isinstance(sh_end, int)
+            and not isinstance(sh_end, bool)
+            and sh_start == sh_end
+        ):
+            arg_where.add(f"shift={sh_start}")
         want_lists: dict[str, set[str]] = {}
         for clause in must_where:
             if "=" in clause:

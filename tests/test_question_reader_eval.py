@@ -1296,6 +1296,22 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
             {"expected_route": "cypher", "expected_cypher_labels": ["Work"]},
         ),
         (
+            "MATCH (w:Work) WITH w.group AS grp, avg(w.hours) AS avg_hours MATCH (x:Work) WHERE x.group = grp AND x.hours > avg_hours RETURN DISTINCT x.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"]},
+        ),
+        (
+            "MATCH (w:Work) WITH count(*) AS cnt MATCH (x:Work) WHERE x.hours > cnt RETURN x.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Work"]},
+        ),
+        (
+            "MATCH (a:Activity) OPTIONAL MATCH (a)-[:FOR_ACTIVITY]-(p:Permit {kind: 'hot_work'}) WITH a, p WHERE p IS NULL RETURN a.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Activity", "Permit"], "expected_where_must_include": ["kind=hot_work"]},
+        ),
+        (
+            "MATCH (a:Activity) OPTIONAL MATCH (a)-[:FOR_ACTIVITY]-(p:Permit) WHERE p.kind = 'hot_work' WITH a, p WHERE p IS NULL RETURN a.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Activity", "Permit"], "expected_where_must_include": ["kind=hot_work"]},
+        ),
+        (
             "MATCH (s:Signal) WHERE s.excursion_hours > 0.0 RETURN s.id LIMIT 10",
             {"expected_route": "cypher", "expected_cypher_labels": ["Signal"], "expected_where_must_include": ["excursion_hours>0"]},
         ),
@@ -1321,6 +1337,43 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         {"expected_route": "cypher", "expected_cypher_labels": ["Signal"], "expected_where_must_include": ["excursion_hours>0"]},
     )
     assert not ok_sub and r_sub == "missing_cypher_where_excursion_hours>0"
+
+    # Non-anti-join OPTIONAL MATCH and outer-var filters inside anti-join OPTIONAL MATCH must NOT satisfy pins
+    for bad_opt_q, bad_opt_pin in (
+        (
+            "MATCH (a:Activity) OPTIONAL MATCH (a)-[:FOR_ACTIVITY]-(p:Permit {kind: 'hot_work'}) RETURN a.id LIMIT 10",
+            "kind=hot_work",
+        ),
+        (
+            "MATCH (a:Activity) OPTIONAL MATCH (a)-[:FOR_ACTIVITY]-(p:Permit {kind: 'hot_work'}) WHERE p IS NULL RETURN a.id LIMIT 10",
+            "kind=hot_work",
+        ),
+        (
+            "MATCH (a:Activity) OPTIONAL MATCH (a {area: '510-A'})-[:FOR_ACTIVITY]-(p:Permit {kind: 'hot_work'}) WITH a, p WHERE p IS NULL RETURN a.id LIMIT 10",
+            "area=510-A",
+        ),
+        (
+            "MATCH (a:Activity) OPTIONAL MATCH (a)-[:FOR_ACTIVITY]-(p:Permit) WHERE a.area = '510-A' AND p.kind = 'hot_work' WITH a, p WHERE p IS NULL RETURN a.id LIMIT 10",
+            "area=510-A",
+        ),
+    ):
+        ok_bo, r_bo = ev._plan_matches_case(
+            {"route": "cypher", "cypher": bad_opt_q},
+            {"expected_route": "cypher", "expected_cypher_labels": ["Activity", "Permit"], "expected_where_must_include": [bad_opt_pin]},
+        )
+        assert not ok_bo and r_bo == f"missing_cypher_where_{bad_opt_pin}", (bad_opt_q, r_bo)
+
+    # Single-shift timing tool (shift_start == shift_end == N) satisfies shift=N, while multi-shift range does not
+    ok_t56, _ = ev._plan_matches_case(
+        {"route": "tool", "tool": "timing", "args": {"shift_start": 56, "shift_end": 56}},
+        {"expected_route": "table", "expected_source": "activities", "expected_where_must_include": ["shift=56"]},
+    )
+    assert ok_t56
+    ok_trng, _ = ev._plan_matches_case(
+        {"route": "tool", "tool": "timing", "args": {"shift_start": 55, "shift_end": 56}},
+        {"expected_route": "table", "expected_source": "activities", "expected_where_must_include": ["shift=56"]},
+    )
+    assert not ok_trng
 
     # Multi-turn $prior_* Cypher inherits prior-turn WHERE pins; unparameterized or un-filtered turns do not
     ok_pt, r_pt = ev._plan_matches_case(
@@ -1456,6 +1509,14 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         (
             "MATCH (w:Work) WITH avg(w.hours) AS av MATCH (a:Activity) WHERE a.hours > av WITH av MATCH (a:Work) WITH count(a) AS c MATCH (b:Activity) WHERE b.cost > c RETURN b.id LIMIT 10",
             ["Activity"],
+        ),
+        (
+            "MATCH (w:Work) WITH w.group AS grp, avg(w.hours) AS avg_hours MATCH (x:Work) WHERE x.hours > avg_hours RETURN x.id LIMIT 10",
+            ["Work"],
+        ),
+        (
+            "MATCH (w:Work) WITH w.group AS grp MATCH (x:Work) WHERE x.group <> grp RETURN x.id LIMIT 10",
+            ["Work"],
         ),
     ):
         ok_agg_cart, r_agg_cart = ev._plan_matches_case(
