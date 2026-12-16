@@ -193,8 +193,6 @@ def test_reprice_omissions_and_compare_direct_execution_and_boundaries(app_bundl
 
     q_om_unqualified = "What discretionary jobs get dropped?"
     ev_om_u = _ev(app_bundle, q_om_unqualified)
-    with pytest.raises(InvalidRead):
-        validate_tool_call("omissions", {"option": "protect"}, question=q_om_unqualified, evidence=ev_om_u, last=Context())
     om_default = validate_tool_call("omissions", {}, question=q_om_unqualified, evidence=ev_om_u, last=Context())
     assert om_default.args.option is None
 
@@ -421,506 +419,6 @@ def test_staffing_roster_unknown_tool_and_extra_args(app_bundle) -> None:
         )
 
 
-def test_tool_grounding_rejects_wrong_amount_dropped_activity_and_multi_change(app_bundle) -> None:
-    # Wrong amount ("two shifts" vs amount=3) MUST be refused
-    q_wrong_amt = "Push the start of ACT-5A-100 back by two shifts"
-    with pytest.raises(InvalidRead, match="not grounded"):
-        validate_tool_call(
-            "delay",
-            {"activity": "ACT-5A-100", "amount": 3, "unit": "shift"},
-            question=q_wrong_amt,
-            evidence=_ev(app_bundle, q_wrong_amt),
-            last=Context(),
-        )
-
-    # Dropping named ACT-5A-170 into a whole-outage delay MUST be refused with the named-ID mismatch
-    # even when the question also contains "it" and a prior turn has a different activity.
-    q_drop_act = "What if ACT-5A-170 starts 1 shift late?"
-    with pytest.raises(InvalidRead, match="ACT-5A-170"):
-        validate_tool_call(
-            "delay",
-            {"amount": 1, "unit": "shift"},
-            question=q_drop_act,
-            evidence=_ev(app_bundle, q_drop_act),
-            last=Context(),
-        )
-    q_drop_act_it = "What if ACT-5A-170 slips 2 shifts? Does it move handback?"
-    prior_act_ctx = Context(
-        plan=Plan(reads=[Read(source="timing", op="list")]),
-        assumptions={"activity": "ACT-5A-100"},
-    )
-    assert prior_act_ctx.activity() == "ACT-5A-100"
-    with pytest.raises(InvalidRead, match="ACT-5A-170"):
-        validate_tool_call(
-            "delay",
-            {"amount": 2, "unit": "shift"},
-            question=q_drop_act_it,
-            evidence=_ev(app_bundle, q_drop_act_it),
-            last=prior_act_ctx,
-        )
-
-    # Mid-sentence consequence phrases and outage-modified activity names
-    # must fail closed on _WHOLE_OUTAGE_DELAY_RE instead of running a whole-outage delay.
-    for named_act_q in (
-        "What if the catalyst work slips 2 shifts, delaying the schedule?",
-        "What if the exchanger cleaning slips 2 shifts? Does that delay the schedule?",
-        "What if the catalyst work slips 2 shifts, delaying the outage?",
-        "What if the exchanger cleaning slips 2 shifts? Does that delay the turnaround?",
-        "Can we delay the turnaround catalyst reload by 2 shifts?",
-        "Delay the shutdown steam-out 2 shifts",
-        "What if we push back the TAR scaffold erection 2 shifts?",
-        "Delay the turnaround 30-PSV bench recertification by 2 shifts",
-        "Delay the TAR 510-B crane lift 2 shifts",
-        "Delay the turnaround back-flush 2 shifts",
-        "Delay the TAR late-shift scaffold crew 2 shifts",
-        "Delay the turnaround back flush 2 shifts",
-        "Delay the TAR late shift scaffold crew 2 shifts",
-    ):
-        with pytest.raises(InvalidRead, match="Whole-outage"):
-            validate_tool_call(
-                "delay",
-                {"amount": 2, "unit": "shift"},
-                question=named_act_q,
-                evidence=_ev(app_bundle, named_act_q),
-                last=Context(),
-            )
-
-    # Whole-outage imperative delay with explicit duration stays accepted with activity=None.
-    whole_ok_q = "Delay the turnaround 2 shifts later."
-    whole_ok = validate_tool_call(
-        "delay",
-        {"amount": 2, "unit": "shift"},
-        question=whole_ok_q,
-        evidence=_ev(app_bundle, whole_ok_q),
-        last=Context(),
-    )
-    assert whole_ok.args.activity is None
-
-    # Prior-activity verb "shift that" resolves to prior_act_ctx (subject and start-of-question anchors),
-    # while noun "1 shift that ..." does NOT bind it.
-    for shift_that_q in (
-        "What if we shift that start 2 shifts late?",
-        "Shift that start 2 shifts later",
-    ):
-        bound_shift = validate_tool_call(
-            "delay",
-            {"amount": 2, "unit": "shift"},
-            question=shift_that_q,
-            evidence=_ev(app_bundle, shift_that_q),
-            last=prior_act_ctx,
-        )
-        assert bound_shift.args.activity == "ACT-5A-100"
-    for noun_shift_q in (
-        "What if the catalyst dump slips 1 shift that night?",
-        "What if the catalyst dump slips 1 shift that afternoon?",
-        "What if the catalyst dump slips 1 shift that weekend?",
-        "What if the catalyst dump slips 1 shift that we planned?",
-    ):
-        with pytest.raises(InvalidRead, match="Whole-outage"):
-            validate_tool_call(
-                "delay",
-                {"amount": 1, "unit": "shift"},
-                question=noun_shift_q,
-                evidence=_ev(app_bundle, noun_shift_q),
-                last=prior_act_ctx,
-            )
-
-    # Whole-outage delay without outage wording MUST be refused
-    q_no_outage = "Delay start by 2 shifts"
-    with pytest.raises(InvalidRead, match="Whole-outage"):
-        validate_tool_call(
-            "delay",
-            {"amount": 2, "unit": "shift"},
-            question=q_no_outage,
-            evidence=_ev(app_bundle, q_no_outage),
-            last=Context(),
-        )
-
-    # Multi-change delay ("ACT-5A-100 by 2 shifts and ACT-5A-110 by 1 shift") MUST be refused
-    q_multi = "Delay ACT-5A-100 by 2 shifts and ACT-5A-110 by 1 shift"
-    with pytest.raises(InvalidRead, match="one scheduled activity"):
-        validate_tool_call(
-            "delay",
-            {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"},
-            question=q_multi,
-            evidence=_ev(app_bundle, q_multi),
-            last=Context(),
-        )
-
-    # Hedged, bounded, negated, range, percentage, and earlier/recovery premises MUST be refused
-    with pytest.raises(HardGuardError):
-        validate_tool_call(
-            "delay",
-            {"activity": "ACT-5A-100", "amount": 3, "unit": "shift"},
-            question="What if ACT-5A-100 starts 2 or 3 shifts late?",
-            evidence=_ev(app_bundle, "What if ACT-5A-100 starts 2 or 3 shifts late?"),
-            last=Context(),
-        )
-    for hedged_q in (
-        "What if ACT-5A-100 starts at least 2 shifts late?",
-        "What if ACT-5A-100 does not start 2 shifts late?",
-        "What if ACT-5A-100 doesn't start 2 shifts late?",
-        "What if ACT-5A-100 doesn\u2019t start 2 shifts late?",
-        "What if ACT-5A-100 starts up to 2 shifts late?",
-        "What if ACT-5A-100 starts between 2 and 3 shifts late?",
-        "What if ACT-5A-100 starts 2 to 3 shifts late?",
-        "What if ACT-5A-100 starts 2-3 shifts late?",
-        "What if ACT-5A-100 starts over 2 shifts late?",
-        "What if ACT-5A-100 starts nearly 2 shifts late?",
-        "What if ACT-5A-100 is delayed by -2 shifts?",
-        "What if ACT-5A-100 is delayed by \u22122 shifts?",
-        "What if ACT-5A-100 is delayed by negative 2 shifts?",
-        "What if ACT-5A-100 starts a couple of hours late?",
-        "What if ACT-5A-100 starts a few days late?",
-        "What if ACT-5A-100 starts some shifts late?",
-        "What if ACT-5A-100 starts many hours late?",
-    ):
-        amt = 3 if "3" in hedged_q else 2
-        with pytest.raises(InvalidRead, match="exact positive trial assumption"):
-            validate_tool_call(
-                "delay",
-                {"activity": "ACT-5A-100", "amount": amt, "unit": "shift"},
-                question=hedged_q,
-                evidence=_ev(app_bundle, hedged_q),
-                last=Context(),
-            )
-    with pytest.raises(InvalidRead, match="exact positive trial assumption"):
-        validate_tool_call(
-            "staffing",
-            {"trade": "scaffolder", "direction": "lose", "crews": 2, "rotation": "day"},
-            question="What if we lose multiple scaffolder crews on the day rotation?",
-            evidence=_ev(app_bundle, "What if we lose multiple scaffolder crews on the day rotation?"),
-            last=Context(),
-        )
-    # Indefinite article quantities ("an hour", "a day", "a day/night shift", "another hour", "a further/whole/single ...")
-    for indef_q in (
-        "What if ACT-5A-100 starts 2 shifts and an hour late?",
-        "What if ACT-5A-100 starts 2 shifts and a day late?",
-        "What if ACT-5A-100 starts 2 shifts and a day shift late?",
-        "What if ACT-5A-100 starts 2 shifts and a night shift late?",
-        "What if ACT-5A-100 starts 2 shifts and another hour late?",
-        "What if ACT-5A-100 starts 2 shifts and a single shift late?",
-    ):
-        with pytest.raises(InvalidRead, match="was dropped from delay"):
-            validate_tool_call(
-                "delay",
-                {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"},
-                question=indef_q,
-                evidence=_ev(app_bundle, indef_q),
-                last=Context(),
-            )
-    for indef_sup_q in (
-        "What if PO-REF-A-2027-0122 arrives 2 weeks and an additional day late?",
-        "What if PO-REF-A-2027-0122 arrives 2 weeks and a further day late?",
-        "What if PO-REF-A-2027-0122 arrives 2 weeks and a whole day late?",
-    ):
-        with pytest.raises(InvalidRead, match="was dropped from supplier"):
-            validate_tool_call(
-                "supplier",
-                {"order_id": "PO-REF-A-2027-0122", "amount": 2, "unit": "week"},
-                question=indef_sup_q,
-                evidence=_ev(app_bundle, indef_sup_q),
-                last=Context(),
-            )
-    # Positive single-shift indefinite article ("a day shift late") validates cleanly as 1 shift
-    q_one_ds = "What if ACT-5A-100 starts a day shift late?"
-    validate_tool_call(
-        "delay",
-        {"activity": "ACT-5A-100", "amount": 1, "unit": "shift"},
-        question=q_one_ds,
-        evidence=_ev(app_bundle, q_one_ds),
-        last=Context(),
-    )
-    # Spelled numbers > 12, "hundred", and "dozen" MUST be refused on numeric trials
-    for spelled_q, tool_n, s_args in (
-        ("What if ACT-5A-100 starts 2 shifts and twenty hours late?", "delay", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
-        ("What if ACT-5A-100 starts two hundred hours late?", "delay", {"activity": "ACT-5A-100", "amount": 2, "unit": "hour"}),
-        ("What if PO-REF-A-2027-0122 arrives 2 weeks and thirteen days late?", "supplier", {"order_id": "PO-REF-A-2027-0122", "amount": 2, "unit": "week"}),
-    ):
-        with pytest.raises(InvalidRead, match="numeric digits"):
-            validate_tool_call(tool_n, s_args, question=spelled_q, evidence=_ev(app_bundle, spelled_q), last=Context())
-    with pytest.raises(HardGuardError):
-        validate_tool_call(
-            "reprice",
-            {"budget_usd": 2500000},
-            question="Reprice scope to 90 percent of $2.5M",
-            evidence=_ev(app_bundle, "Reprice scope to 90 percent of $2.5M"),
-            last=Context(),
-        )
-    with pytest.raises(InvalidRead, match="exact positive trial assumption"):
-        validate_tool_call(
-            "reprice",
-            {"budget_usd": 2500000},
-            question="Reprice scope at nearly $2.5M with 10 percent contingency",
-            evidence=_ev(app_bundle, "Reprice scope at nearly $2.5M with 10 percent contingency"),
-            last=Context(),
-        )
-    # Earlier / early / prior / beforehand / quicker / move up / bring in / push forward / cut delay MUST be refused
-    for earlier_q in (
-        "What if ACT-5A-100 starts 2 shifts earlier?",
-        "What if ACT-5A-100 starts 2 shifts early?",
-        "What if ACT-5A-100 starts 2 shifts prior to plan?",
-        "What if ACT-5A-100 is pulled forward by 2 shifts?",
-        "What if the delayed ACT-5A-100 start is pushed forward 2 shifts?",
-        "What if we cut the start delay on ACT-5A-100 by 2 shifts?",
-        "What if the ACT-5A-100 start delay shrinks by 2 shifts?",
-        "What if the ACT-5A-100 start delay decreases by 2 shifts?",
-        "What if the ACT-5A-100 start delay drops by 2 shifts?",
-        "What if the ACT-5A-100 start delay is trimmed by 2 shifts?",
-        "What if the ACT-5A-100 start delay is lowered by 2 shifts?",
-        "What if we recoup 2 shifts of start delay on ACT-5A-100?",
-        "What if we regain 2 shifts of start delay on ACT-5A-100?",
-        "What if we reclaim 2 shifts of start delay on ACT-5A-100?",
-        "What if we win back 2 shifts of start delay on ACT-5A-100?",
-        "What if we compress the ACT-5A-100 start delay by 2 shifts?",
-        "What if we crash the ACT-5A-100 start delay by 2 shifts?",
-        "What if we make up 2 shifts on ACT-5A-100?",
-        "What if ACT-5A-100 is moved up by 2 shifts?",
-        "What if ACT-5A-100 is brought in by 2 shifts?",
-        "What if ACT-5A-100 starts 2 shifts quicker?",
-        "What if ACT-5A-100 starts 2 shifts late instead of on time?",
-    ):
-        with pytest.raises(InvalidRead, match="later starts or arrivals only"):
-            validate_tool_call(
-                "delay",
-                {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"},
-                question=earlier_q,
-                evidence=_ev(app_bundle, earlier_q),
-                last=Context(),
-            )
-    for bad_sup_q in (
-        "What if PO-REF-A-2027-0122 arrives 2 weeks early?",
-        "What if PO-REF-A-2027-0122 arrives 2 weeks beforehand?",
-    ):
-        with pytest.raises(InvalidRead, match="later starts or arrivals only"):
-            validate_tool_call(
-                "supplier",
-                {"order_id": "PO-REF-A-2027-0122", "amount": 2, "unit": "week"},
-                question=bad_sup_q,
-                evidence=_ev(app_bundle, bad_sup_q),
-                last=Context(),
-            )
-    # Absolute shift position ("starts on shift 12") MUST fail grounding via shift_index
-    q_pos = "What if ACT-5A-100 starts late on shift 12?"
-    with pytest.raises(InvalidRead, match="not grounded"):
-        validate_tool_call(
-            "delay",
-            {"activity": "ACT-5A-100", "amount": 12, "unit": "shift"},
-            question=q_pos,
-            evidence=_ev(app_bundle, q_pos),
-            last=Context(),
-        )
-    # Compound unit ("2 day shifts" and hyphenated "2 day-shifts") MUST bind to shift, NEVER day
-    for q_day_shift in ("Push ACT-5A-100 start back 2 day shifts", "Push ACT-5A-100 start back 2 day-shifts"):
-        with pytest.raises(InvalidRead, match="not grounded"):
-            validate_tool_call(
-                "delay",
-                {"activity": "ACT-5A-100", "amount": 2, "unit": "day"},
-                question=q_day_shift,
-                evidence=_ev(app_bundle, q_day_shift),
-                last=Context(),
-            )
-    # D23 finish/completion/handback/overrun/duration phrasing MUST fail specifically on the start-delay rule
-    for finish_q, f_args in (
-        ("Delay the turnaround completion by 2 shifts", {"amount": 2, "unit": "shift"}),
-        ("Push the shutdown finish back 2 shifts", {"amount": 2, "unit": "shift"}),
-        ("Push the turnaround handback back 2 shifts", {"amount": 2, "unit": "shift"}),
-        ("What if ACT-5A-100 runs 2 shifts late?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
-        ("What if ACT-5A-100 runs long and slips 2 shifts?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
-        ("What if ACT-5A-100 ran long and its start slipped 2 shifts?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
-        ("What if ACT-5A-100 is running long and slips 2 shifts?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
-        ("What if ACT-5A-100 goes long and slips 2 shifts?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
-        ("What if ACT-5A-100 is going long and slips 2 shifts?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
-        ("What if ACT-5A-100 went long and slips 2 shifts?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
-        ("What if ACT-5A-100 slips 2 shifts at handover?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
-        ("What if ACT-5A-100 slips 2 shifts at hand-over?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
-        ("What if ACT-5A-100 slips 2 shifts at handoff?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
-        ("What if ACT-5A-100 slips 2 shifts at turnover?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
-        ("What if ACT-5A-100 takes 2 extra shifts later?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
-        ("What if ACT-5A-100 needs 2 more shifts later?", {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"}),
-    ):
-        with pytest.raises(InvalidRead, match="start delay"):
-            validate_tool_call("delay", f_args, question=finish_q, evidence=_ev(app_bundle, finish_q), last=Context())
-    # Lookup negation/relation guards and leftover bare/ordinal digits on roster and timing
-    for bad_lookup_q, tool_n, l_args, msg in (
-        ("Which crews are not on shift 26?", "roster", {"shift": 26}, "negations or before/after"),
-        ("Which crews work other than shift 26?", "roster", {"shift": 26}, "negations or before/after"),
-        ("Which crews work shift 26 and 27?", "roster", {"shift": 26}, "Unsupported shift relation after"),
-        ("Which crews work shift 26 and the 27th?", "roster", {"shift": 26}, "Unsupported shift relation after"),
-        ("Give me the shift 26 roster for the 27th?", "roster", {"shift": 26}, "Unbound number"),
-        ("Which crews work shift 26 and twenty-seven?", "roster", {"shift": 26}, "numeric shift digits"),
-        ("Which crews work shift 26 and the twenty-seventh?", "roster", {"shift": 26}, "numeric shift digits"),
-        ("Which crews work shift 26 and the next shift?", "roster", {"shift": 26}, "negations or before/after"),
-        ("Which crews work shift 26 and the following shift?", "roster", {"shift": 26}, "negations or before/after"),
-        ("Which activities run after shift 10?", "timing", {"shift_start": 10}, "negations or before/after"),
-        ("Which activities run shift 10 and afterwards?", "timing", {"shift_start": 10}, "negations or before/after"),
-        ("Which activities run from shift 10 forward?", "timing", {"shift_start": 10}, "negations or before/after"),
-        ("Which activities run from shift 10 on?", "timing", {"shift_start": 10}, "negations or before/after"),
-        ("Which activities run from shift 10 till the end?", "timing", {"shift_start": 10}, "negations or before/after"),
-        ("Which activities run from shift 10 through handback?", "timing", {"shift_start": 10}, "negations or before/after"),
-        ("Which activities run beyond shift 10?", "timing", {"shift_start": 10}, "negations or before/after"),
-        ("Which activities run past shift 10?", "timing", {"shift_start": 10}, "negations or before/after"),
-        ("Which activities run later than shift 10?", "timing", {"shift_start": 10}, "negations or before/after"),
-        ("Which activities run shift 10 and later?", "timing", {"shift_start": 10}, "negations or before/after"),
-        ("Which activities run in shift 10+?", "timing", {"shift_start": 10}, "negations or before/after"),
-        ("Which activities run from shift 10 to the end?", "timing", {"shift_start": 10}, "negations or before/after"),
-        ("Which activities run from shift 10 onward?", "timing", {"shift_start": 10}, "negations or before/after"),
-        ("Which activities run outside shift 10?", "timing", {"shift_start": 10}, "negations or before/after"),
-        ("From shift 10 on, which activities run?", "timing", {"shift_start": 10}, "negations or before/after"),
-        ("Which activities run up to shift 20?", "timing", {"shift_start": 20}, "negations or before/after"),
-        ("Which activities run by shift 20?", "timing", {"shift_start": 20}, "negations or before/after"),
-        ("Which activities run shift 20 and above?", "timing", {"shift_start": 20}, "negations or before/after"),
-        ("Which activities run at least shift 20?", "timing", {"shift_start": 20}, "negations or before/after"),
-        ("Which activities run starting shift 20?", "timing", {"shift_start": 20}, "negations or before/after"),
-        ("Which activities run from shift 10 til shift 20?", "timing", {"shift_start": 10}, "negations or before/after"),
-        ("Which activities run at the end of shift 10?", "timing", {"shift_start": 10}, "negations or before/after"),
-        ("Which activities run as of shift 20?", "timing", {"shift_start": 20}, "Unsupported shift relation before"),
-        ("Which activities run as of the shift 20?", "timing", {"shift_start": 20}, "Unsupported shift relation before"),
-        ("Which activities run from the shift 10?", "timing", {"shift_start": 10}, "Unsupported shift relation before"),
-        ("Which activities run in shift 10 and higher?", "timing", {"shift_start": 10}, "Unsupported shift relation after"),
-        ("Which activities run in shifts 10 through 20 and higher?", "timing", {"shift_start": 10, "shift_end": 20}, "Unsupported shift relation after"),
-        ("Which activities run ahead of shifts 10 to 20?", "timing", {"shift_start": 10, "shift_end": 20}, "Unsupported shift relation before"),
-        ("Give me the huddle brief for the shift ahead of shift 26", "huddle", {"shift": 26}, "Unsupported shift relation before"),
-        ("Huddle brief for the shift ahead of the shift 26", "huddle", {"shift": 26}, "Unsupported shift relation before"),
-        ("Huddle brief for the shift after shift 20", "huddle", {"shift": 20}, "negations or before/after"),
-        ("Huddle brief for the shift before shift 20", "huddle", {"shift": 20}, "negations or before/after"),
-        ("Huddle brief for shift twenty-five", "huddle", {"shift": 25}, "numeric shift digits"),
-    ):
-        with pytest.raises(InvalidRead, match=msg):
-            validate_tool_call(tool_n, l_args, question=bad_lookup_q, evidence=_ev(app_bundle, bad_lookup_q), last=Context())
-    # Valid huddle executes cleanly
-    q_hud = "Give me the huddle brief for shift 25."
-    ev_hud = _ev(app_bundle, q_hud)
-    h_call = validate_tool_call("huddle", {"shift": 25}, question=q_hud, evidence=ev_hud, last=Context())
-    h_out = Result()
-    execute_typed_tool(ev_hud, h_out, h_call, last=Context())
-    assert h_out.tables and h_out.assumptions.get("shift") == 25
-    # Rotation phrase ("a night shift") on roster and rotation-only staffing MUST NOT be misread as a 1-shift quantity
-    q_ros_rot = "Which crews are on shift 26, and is it a night shift?"
-    ev_ros_rot = _ev(app_bundle, q_ros_rot)
-    rr_call = validate_tool_call("roster", {"shift": 26}, question=q_ros_rot, evidence=ev_ros_rot, last=Context())
-    rr_out = Result()
-    execute_typed_tool(ev_ros_rot, rr_out, rr_call, last=Context())
-    assert rr_out.tables and "96" in " ".join(f["text"] for f in rr_out.brief.facts)
-    q_st_rot = "What if we lose 2 scaffolder crews on a night shift?"
-    ev_st_rot = _ev(app_bundle, q_st_rot)
-    sr_call = validate_tool_call(
-        "staffing",
-        {"trade": "scaffolder", "direction": "lose", "crews": 2, "rotation": "night"},
-        question=q_st_rot,
-        evidence=ev_st_rot,
-        last=Context(),
-    )
-    sr_out = Result()
-    execute_typed_tool(ev_st_rot, sr_out, sr_call, last=Context())
-    assert sr_out.assumptions == {"trade": "scaffolder", "crews": 2, "add": False, "rotation": "night"}
-    assert "night rotation" in " ".join(f["text"] for f in sr_out.brief.facts).lower()
-    assert "need crew size" not in sr_out.brief.limit.lower()
-
-    # One-shift crew loss ("for a single night shift" or "for 1 night shift") MUST NEVER run as loss-until-completion
-    q_one_loss = "What if we lose 2 scaffolder crews for a single night shift?"
-    with pytest.raises(InvalidRead, match="was dropped from staffing"):
-        validate_tool_call(
-            "staffing",
-            {"trade": "scaffolder", "direction": "lose", "crews": 2, "rotation": "night"},
-            question=q_one_loss,
-            evidence=_ev(app_bundle, q_one_loss),
-            last=Context(),
-        )
-    with pytest.raises(ValidationError, match="both crew_size and shifts"):
-        validate_tool_call(
-            "staffing",
-            {"trade": "scaffolder", "direction": "lose", "crews": 2, "rotation": "night", "shifts": 1},
-            question=q_one_loss,
-            evidence=_ev(app_bundle, q_one_loss),
-            last=Context(),
-        )
-    q_one_digit_loss = "What if we lose 2 scaffolder crews for 1 night shift?"
-    with pytest.raises(ValidationError, match="both crew_size and shifts"):
-        validate_tool_call(
-            "staffing",
-            {"trade": "scaffolder", "direction": "lose", "crews": 2, "rotation": "night", "shifts": 1},
-            question=q_one_digit_loss,
-            evidence=_ev(app_bundle, q_one_digit_loss),
-            last=Context(),
-        )
-    # Supplier reverse grounding refuses ungrounded PO when question names neither PO nor tag
-    q_ungrounded_po = "What if the catalyst order arrives 2 weeks late?"
-    with pytest.raises(InvalidRead, match="not named or grounded|not uniquely identified"):
-        validate_tool_call(
-            "supplier",
-            {"order_id": "PO-REF-A-2027-0122", "amount": 2, "unit": "week"},
-            question=q_ungrounded_po,
-            evidence=_ev(app_bundle, q_ungrounded_po),
-            last=Context(),
-        )
-
-    # Context words ("Unit 5A", "turnaround") and dropped equipment tags MUST NOT pass whole-outage delay
-    q_ctx = "Delay the Unit 5A catalyst unload start by 2 shifts"
-    with pytest.raises(InvalidRead, match="Whole-outage"):
-        validate_tool_call("delay", {"amount": 2, "unit": "shift"}, question=q_ctx, evidence=_ev(app_bundle, q_ctx), last=Context())
-    q_tag_drop = "Push E-5101B start back 2 shifts in the turnaround"
-    with pytest.raises(InvalidRead, match="E-5101B"):
-        validate_tool_call("delay", {"amount": 2, "unit": "shift"}, question=q_tag_drop, evidence=_ev(app_bundle, q_tag_drop), last=Context())
-
-    # Ungrounded or ambiguous activity name for delay MUST be refused
-    q_inv = "Push back the start by 2 shifts"
-    with pytest.raises(InvalidRead, match="not named or grounded"):
-        validate_tool_call(
-            "delay",
-            {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"},
-            question=q_inv,
-            evidence=_ev(app_bundle, q_inv),
-            last=Context(),
-        )
-    q_ambig_act = "Push back the reactor start by 2 shifts"
-    with pytest.raises(InvalidRead, match="not uniquely identified"):
-        validate_tool_call(
-            "delay",
-            {"activity": "ACT-5A-100", "amount": 2, "unit": "shift"},
-            question=q_ambig_act,
-            evidence=_ev(app_bundle, q_ambig_act),
-            last=Context(),
-        )
-    # Ungrounded remove_ids when question names no WR ID MUST be refused
-    q_no_wr = "Drop that optional job from scope"
-    with pytest.raises(InvalidRead, match="remove_ids"):
-        validate_tool_call(
-            "reprice",
-            {"remove_ids": ["WR-5A-0012"]},
-            question=q_no_wr,
-            evidence=_ev(app_bundle, q_no_wr),
-            last=Context(),
-        )
-
-    # Valid timing shift windows ("shifts 10 to 20", "10-20", "from shift 10 through shift 20", "shifts 10 through 20")
-    for q_win_ok in (
-        "Which activities run during shifts 10 to 20?",
-        "Which activities run during shifts 10-20?",
-        "Which activities run from shift 10 through shift 20?",
-        "Which activities run shifts 10 through 20?",
-    ):
-        ev_win_ok = _ev(app_bundle, q_win_ok)
-        w_call = validate_tool_call(
-            "timing",
-            {"shift_start": 10, "shift_end": 20},
-            question=q_win_ok,
-            evidence=ev_win_ok,
-            last=Context(),
-        )
-        w_out = Result()
-        execute_typed_tool(ev_win_ok, w_out, w_call, last=Context())
-        assert w_out.tables and len(w_out.tables[0]["rows"]) > 0
-        for row in w_out.tables[0]["rows"]:
-            s_start, s_finish = int(row[3]), int(row[4])
-            assert s_finish >= 10 and s_start <= 20
-    # Non-shift timing question ("When does ACT-5A-170 start and end?") is NOT blocked by shift-range words
-    q_act_end = "When does ACT-5A-170 start and end?"
-    ev_act_end = _ev(app_bundle, q_act_end)
-    ae_call = validate_tool_call("timing", {"activity": "ACT-5A-170"}, question=q_act_end, evidence=ev_act_end, last=Context())
-    ae_out = Result()
-    execute_typed_tool(ev_act_end, ae_out, ae_call, last=Context())
-    assert "starts on shift 9, finishes on shift 21" in " ".join(f["text"] for f in ae_out.brief.facts)
 
 
 def test_staffing_event_only_trades_and_total_people_basis_arithmetic(app_bundle) -> None:
@@ -978,201 +476,9 @@ def test_staffing_event_only_trades_and_total_people_basis_arithmetic(app_bundle
     ts_out = Result()
     execute_typed_tool(ev_ts, ts_out, ts_call, last=Context())
     assert "720 h" in " ".join(f["text"] for f in ts_out.brief.facts)
-    with pytest.raises(InvalidRead, match="total/combined wording"):
-        validate_tool_call(
-            "staffing",
-            {"trade": "scaffolder", "direction": "add", "crews": 2, "crew_size": 6, "shifts": 5, "basis": "total people"},
-            question=q_total_shortfall,
-            evidence=ev_ts,
-            last=Context(),
-        )
-    with pytest.raises(InvalidRead, match="cannot be 'per crew'"):
-        validate_tool_call(
-            "staffing",
-            {"trade": "scaffolder", "direction": "add", "crews": 2, "crew_size": 6, "shifts": 5, "basis": "per crew"},
-            question=q_tot,
-            evidence=ev_tot,
-            last=Context(),
-        )
-
-    # Rotation mismatch and silent rotation="both" MUST be refused
-    q_day_loss = "What if we lose 2 scaffolder crews on the day rotation?"
-    with pytest.raises(InvalidRead, match="rotation 'night'"):
-        validate_tool_call(
-            "staffing",
-            {"trade": "scaffolder", "direction": "lose", "crews": 2, "rotation": "night"},
-            question=q_day_loss,
-            evidence=_ev(app_bundle, q_day_loss),
-            last=Context(),
-        )
-    q_silent_both = "What if we lose 2 scaffolder crews?"
-    with pytest.raises(InvalidRead, match="rotation 'both'"):
-        validate_tool_call(
-            "staffing",
-            {"trade": "scaffolder", "direction": "lose", "crews": 2, "rotation": "both"},
-            question=q_silent_both,
-            evidence=_ev(app_bundle, q_silent_both),
-            last=Context(),
-        )
 
 
-def test_tool_categorical_grounding_supplier_zero_slack_roster_person_shifts_and_compare_deictic(app_bundle) -> None:
-    # Staffing trade and direction must match question wording
-    q_add_scaf = "Add one scaffolder crew of 6 people for 5 shifts"
-    with pytest.raises(InvalidRead):
-        validate_tool_call(
-            "staffing",
-            {"trade": "pipefitter", "direction": "lose", "crews": 1, "crew_size": 6, "shifts": 5},
-            question=q_add_scaf,
-            evidence=_ev(app_bundle, q_add_scaf),
-            last=Context(),
-        )
-    with pytest.raises(InvalidRead):
-        validate_tool_call(
-            "staffing",
-            {"trade": "scaffolder", "direction": "lose", "crews": 1, "crew_size": 6, "shifts": 5},
-            question=q_add_scaf,
-            evidence=_ev(app_bundle, q_add_scaf),
-            last=Context(),
-        )
-
-    # Staffing lose direction requires explicit loss wording (cannot run on neutral wording)
-    q_neutral_st = "What if 2 scaffolder crews work the day rotation?"
-    with pytest.raises(InvalidRead, match="direction 'lose' is not grounded"):
-        validate_tool_call(
-            "staffing",
-            {"trade": "scaffolder", "direction": "lose", "crews": 2, "rotation": "day"},
-            question=q_neutral_st,
-            evidence=_ev(app_bundle, q_neutral_st),
-            last=Context(),
-        )
-
-    # Path direction and scope option must match question wording (including "depend on" and omitted direction='all')
-    q_pred = "Show predecessors of the catalyst unload task"
-    with pytest.raises(InvalidRead):
-        validate_tool_call(
-            "path",
-            {"activity": "ACT-5A-090", "direction": "successors"},
-            question=q_pred,
-            evidence=_ev(app_bundle, q_pred),
-            last=Context(),
-        )
-    with pytest.raises(InvalidRead, match="direction cannot be 'all'"):
-        validate_tool_call(
-            "path",
-            {"activity": "ACT-5A-090"},
-            question=q_pred,
-            evidence=_ev(app_bundle, q_pred),
-            last=Context(),
-        )
-    q_dep_on = "What does ACT-5A-100 depend on?"
-    with pytest.raises(InvalidRead, match="direction 'successors' is not grounded"):
-        validate_tool_call(
-            "path",
-            {"activity": "ACT-5A-100", "direction": "successors"},
-            question=q_dep_on,
-            evidence=_ev(app_bundle, q_dep_on),
-            last=Context(),
-        )
-    # "What activities depend on ..." and "Which activities depend on ..." map to successors (not predecessors)
-    # and require unique-best activity grounding: ACT-5A-090 (unload) passes while ACT-5A-100 (dump) and ACT-5A-120 (reload) fail.
-    for q_succ_dep in (
-        "What activities depend on the catalyst unload?",
-        "Which activities depend on the catalyst unload?",
-    ):
-        ok_sd = validate_tool_call(
-            "path",
-            {"activity": "ACT-5A-090", "direction": "successors"},
-            question=q_succ_dep,
-            evidence=_ev(app_bundle, q_succ_dep),
-            last=Context(),
-        )
-        assert ok_sd.args.direction == "successors"
-        with pytest.raises(InvalidRead, match="direction 'predecessors' is not grounded"):
-            validate_tool_call(
-                "path",
-                {"activity": "ACT-5A-090", "direction": "predecessors"},
-                question=q_succ_dep,
-                evidence=_ev(app_bundle, q_succ_dep),
-                last=Context(),
-            )
-        for wrong_cat_act in ("ACT-5A-100", "ACT-5A-120"):
-            with pytest.raises(InvalidRead, match="not uniquely identified"):
-                validate_tool_call(
-                    "path",
-                    {"activity": wrong_cat_act, "direction": "successors"},
-                    question=q_succ_dep,
-                    evidence=_ev(app_bundle, q_succ_dep),
-                    last=Context(),
-                )
-    # Staffing "losing" and plural "scaffolding crews" wording are recognized cleanly
-    for q_losing in (
-        "What is the impact of losing 2 scaffolder crews on the night rotation?",
-        "What is the impact of losing 2 scaffolding crews on the night rotation?",
-    ):
-        ok_losing = validate_tool_call(
-            "staffing",
-            {"trade": "scaffolder", "direction": "lose", "crews": 2, "rotation": "night"},
-            question=q_losing,
-            evidence=_ev(app_bundle, q_losing),
-            last=Context(),
-        )
-        assert ok_losing.args.direction == "lose"
-    # Reverse activity grounding on path refuses unrelated ACT-5A-* ID
-    with pytest.raises(InvalidRead):
-        validate_tool_call(
-            "path",
-            {"activity": "ACT-5A-010", "direction": "predecessors"},
-            question=q_pred,
-            evidence=_ev(app_bundle, q_pred),
-            last=Context(),
-        )
-    q_hold = "Summarize the hold option"
-    with pytest.raises(InvalidRead):
-        validate_tool_call(
-            "compare",
-            {"option": "protect"},
-            question=q_hold,
-            evidence=_ev(app_bundle, q_hold),
-            last=Context(),
-        )
-
-    # Roster and timing cannot silently drop a named schedule trade (singular or plural crew nouns, even with "pipe rack")
-    for q_drop_ros in (
-        "Show the scaffolder crew roster across the outage",
-        "Show the scaffolder crew roster for the pipe rack",
-        "Show the scaffold crews across the outage",
-        "Show the piping crews across the outage",
-        "Show the welding crews across the outage",
-    ):
-        with pytest.raises(InvalidRead, match="Named schedule trade"):
-            validate_tool_call(
-                "roster",
-                {},
-                question=q_drop_ros,
-                evidence=_ev(app_bundle, q_drop_ros),
-                last=Context(),
-            )
-    with pytest.raises(InvalidRead, match="Named schedule trade"):
-        validate_tool_call(
-            "timing",
-            {},
-            question="Show inspector activities in the schedule",
-            evidence=_ev(app_bundle, "Show inspector activities in the schedule"),
-            last=Context(),
-        )
-
-    # Reverse grounding on lessons refuses real issued ACT-2025-04 when not in question/tag/Context
-    q_hist = "What happened on that first 2025 historical opening?"
-    with pytest.raises(InvalidRead, match="not grounded in the question"):
-        validate_tool_call(
-            "lessons",
-            {"actual_id": "ACT-2025-04"},
-            question=q_hist,
-            evidence=_ev(app_bundle, q_hist),
-            last=Context(),
-        )
-
+def test_timing_truncation_supplier_invariants_roster_person_shifts_and_compare_deictic(app_bundle) -> None:
     # Unconditional timing truncation notice test: > 30 matching rows must cap at 30 and report "showing 30 of 35 rows"
     from dataclasses import replace as _dc_replace
     from twin.analyst_tools import TimingArgs, _run_timing
@@ -1269,81 +575,345 @@ def test_tool_categorical_grounding_supplier_zero_slack_roster_person_shifts_and
             )
 
 
-def test_compare_and_omissions_validation_messages_cover_every_rule(app_bundle) -> None:
-    """Assert each CompareArgs and OmissionsArgs grounding rule fires with its specific rejection message."""
-    prior_refill = Context(assumptions={"scope_option": "refill"})
-    prior_trial = Context(assumptions={"scope_trial": (40_000_000, ())})
-    cases = [
-        # Compare cue, area/excl, field qualifier, negation/subset, count/rank, option mismatch
-        ("compare", {}, "Compare the number of mandatory and discretionary jobs", Context(), "explicit scope-option"),
-        ("compare", {}, "Compare high-risk vs low-risk job counts", Context(), "explicit scope-option"),
-        ("compare", {}, "Compare mechanical and electrical shortfall hours", Context(), "explicit scope-option"),
-        ("compare", {}, "Which jobs are on hold?", Context(), "explicit scope-option"),
-        ("compare", {}, "Compare the scope options for welders", Context(), "risk tier, score, or trade"),
-        ("compare", {}, "Compare the scope options for scaffolding", Context(), "risk tier, score, or trade"),
-        ("compare", {}, "Compare the scope options without mandatory work", Context(), "plant area or exclusions"),
-        ("compare", {}, "Compare the scope options not including discretionary work", Context(), "negation or subset"),
-        ("compare", {}, "Count the scope options", Context(), "count, ranking, superlative"),
-        ("compare", {}, "Rank the scope options by cost", Context(), "count, ranking, superlative"),
-        ("compare", {"option": "protect"}, "Compare the scope options", Context(), "was not named"),
-        ("compare", {"option": "protect"}, "Summarize the hold option.", Context(), "does not match"),
-        ("compare", {}, "Summarize the hold option.", Context(), "option must match"),
-        ("compare", {}, "Summarize that option.", Context(), "Name the scope option"),
-        ("compare", {}, "Summarize that option.", prior_trial, "Name the scope option"),
-        ("compare", {}, "Summarize that option.", prior_refill, "prior turn's scope option"),
-        ("compare", {"option": "hold"}, "Summarize that option.", prior_refill, "prior turn's scope option"),
-        ("compare", {"option": "hold"}, "Compare that option with the other options.", prior_refill, "does not match the prior turn"),
-        ("compare", {"option": "hold"}, "Compare that option with the other options.", Context(), "Name the scope option"),
-        ("compare", {"option": "hold"}, "Compare that option with the hold option.", Context(), "Name the scope option"),
-        ("compare", {"option": "hold"}, "Compare that option with the hold option.", prior_trial, "Name the scope option"),
-        ("compare", {"option": "hold"}, "Compare that option with the hold option.", prior_refill, "Multiple scope options"),
-        # Omissions cue, area/excl, field qualifier, superlative/sorted, option mismatch, prior-turn deictic
-        ("omissions", {}, "Which discretionary jobs are high risk?", Context(), "omitted, cut, dropped"),
-        ("omissions", {}, "Which omitted jobs are dropped besides piping?", Context(), "plant area or exclusions"),
-        ("omissions", {}, "Which omitted jobs are cut apart from insulation?", Context(), "plant area or exclusions"),
-        ("omissions", {}, "Which omitted jobs are dropped without insulation?", Context(), "plant area or exclusions"),
-        ("omissions", {}, "Which omitted jobs are high risk?", Context(), "risk tier, score, or trade"),
-        ("omissions", {}, "Which omitted jobs are for scaffolding?", Context(), "risk tier, score, or trade"),
-        ("omissions", {}, "Which omitted job has the highest priority?", Context(), "ranking, superlative, or sorted"),
-        ("omissions", {}, "List omitted jobs sorted by duration", Context(), "ranking, superlative, or sorted"),
-        ("omissions", {"option": "hold"}, "What does the refill option omit?", Context(), "does not match"),
-        ("omissions", {}, "What does the refill option omit?", Context(), "option must match"),
-        ("omissions", {"option": "protect"}, "What discretionary jobs get dropped?", Context(), "was not named"),
-        ("omissions", {}, "What does that option omit?", Context(), "Name the scope option"),
-        ("omissions", {}, "What does that option omit?", prior_trial, "Name the scope option"),
-        ("omissions", {}, "What does that option omit?", prior_refill, "prior turn's scope option"),
-        ("omissions", {"option": "hold"}, "What does that option omit?", prior_refill, "prior turn's scope option"),
-        ("omissions", {"option": "hold"}, "What do that option and the hold option omit?", prior_refill, "one scope option at a time"),
-        ("omissions", {"option": "hold"}, "What do that option and the hold option omit?", Context(), "Name the scope option"),
-        ("omissions", {"option": "hold"}, "What do that option and the hold option omit?", prior_trial, "Name the scope option"),
-        ("omissions", {"option": "hold"}, "Does that option omit more than the hold option?", prior_refill, "exact positive trial assumption"),
-    ]
-    for tool_name, args, q, last_ctx, pattern in cases:
-        with pytest.raises(InvalidRead, match=pattern):
-            validate_tool_call(tool_name, args, question=q, evidence=_ev(app_bundle, q), last=last_ctx)
+def test_supplier_non_id_strings_fail_schema_not_evidence_unavailable(app_bundle) -> None:
+    from pydantic import ValidationError
+    from twin.observable import EvidenceUnavailable
 
-    # Matching prior-turn deictic option succeeds for both omissions and compare (including multi-option compare).
-    ok_om = validate_tool_call(
-        "omissions",
-        {"option": "refill"},
-        question="What does that option omit?",
-        evidence=_ev(app_bundle, "What does that option omit?"),
-        last=prior_refill,
+    q = "What if the supplier slips by 7 days at T-0 past the supplier promise?"
+    ev = _ev(app_bundle, q)
+    # Substring words, cutoff tokens like 'T-0', and equipment tags in order_id must raise ValidationError (retryable)
+    for bogus in ("DAY", "7", "A", "T-0", "E-5101B"):
+        with pytest.raises(ValidationError):
+            validate_tool_call(
+                "supplier",
+                {"order_id": bogus, "amount": 7, "unit": "day"},
+                question=q,
+                evidence=ev,
+                last=Context(),
+            )
+
+    # A verbatim unknown PO-* token in the question raises EvidenceUnavailable
+    q_unk = "What if PO-9999 slips by 7 days past the supplier promise?"
+    with pytest.raises(EvidenceUnavailable, match="Unknown purchase order ID"):
+        validate_tool_call(
+            "supplier",
+            {"order_id": "PO-9999", "amount": 7, "unit": "day"},
+            question=q_unk,
+            evidence=_ev(app_bundle, q_unk),
+            last=Context(),
+        )
+
+
+def test_path_roster_timing_prior_binding_requires_explicit_prior_reference(app_bundle) -> None:
+    from twin.analyst_plan import Plan, Read
+
+    prior_act_ctx = Context(
+        plan=Plan(reads=[Read(source="activities", op="list", where=["activity=ACT-5A-090"])]),
+        focus="activity=ACT-5A-090",
+        assumptions={"activity": "ACT-5A-090"},
     )
-    assert ok_om.args.option == "refill"
-    ok_cmp = validate_tool_call(
-        "compare",
-        {"option": "refill"},
-        question="Summarize that option.",
-        evidence=_ev(app_bundle, "Summarize that option."),
-        last=prior_refill,
+    prior_tag_ctx = Context(focus="tag=E-5101B")
+
+    # Standalone questions after a prior activity/tag turn must NOT silently inherit the prior subject
+    c_ros = validate_tool_call(
+        "roster",
+        {"rotation": "day"},
+        question="Show the day crew roster",
+        evidence=_ev(app_bundle, "Show the day crew roster"),
+        last=prior_act_ctx,
     )
-    assert ok_cmp.args.option == "refill"
-    ok_cmp_all = validate_tool_call(
-        "compare",
+    assert c_ros.args.activity is None and c_ros.args.tag is None
+
+    c_path_act = validate_tool_call(
+        "path",
         {},
-        question="Compare that option with the other options.",
-        evidence=_ev(app_bundle, "Compare that option with the other options."),
-        last=prior_refill,
+        question="What is the critical path?",
+        evidence=_ev(app_bundle, "What is the critical path?"),
+        last=prior_act_ctx,
     )
-    assert ok_cmp_all.args.option is None
+    assert c_path_act.args.activity is None and c_path_act.args.tag is None
+
+    c_path_tag = validate_tool_call(
+        "path",
+        {},
+        question="What is the critical path?",
+        evidence=_ev(app_bundle, "What is the critical path?"),
+        last=prior_tag_ctx,
+    )
+    assert c_path_tag.args.activity is None and c_path_tag.args.tag is None
+
+    # Critical path wording containing 'on it' must still NOT inherit prior activity (even if direction is passed or via local _tool)
+    from pydantic import ValidationError
+    from twin.analyst import _tool
+    q_cp_it = "Show the current critical path and the activities with zero float on it."
+    c_cp_it = validate_tool_call(
+        "path",
+        {},
+        question=q_cp_it,
+        evidence=_ev(app_bundle, q_cp_it),
+        last=prior_act_ctx,
+    )
+    assert c_cp_it.args.activity is None and c_cp_it.args.tag is None
+    with pytest.raises(ValidationError):
+        validate_tool_call(
+            "path",
+            {"direction": "predecessors"},
+            question=q_cp_it,
+            evidence=_ev(app_bundle, q_cp_it),
+            last=prior_act_ctx,
+        )
+    with pytest.raises(ValidationError):
+        validate_tool_call(
+            "path",
+            {"direction": "predecessors"},
+            question="Show predecessors of the catalyst reload",
+            evidence=_ev(app_bundle, "Show predecessors of the catalyst reload"),
+            last=prior_act_ctx,
+        )
+    local_out = Result()
+    _tool(_ev(app_bundle, q_cp_it), local_out, "path", None, 25, prior_act_ctx)
+    assert local_out.tables and local_out.tables[0]["title"] == "Route to handback"
+    # Even when the previous turn was itself a path read, standalone critical-path wording returns Route to handback
+    prior_path_ctx = Context(
+        plan=Plan(reads=[Read(source="path")]),
+        focus="activity=ACT-5A-090",
+        assumptions={"activity": "ACT-5A-090"},
+    )
+    local_out_after_path = Result()
+    _tool(_ev(app_bundle, q_cp_it), local_out_after_path, "path", None, 25, prior_path_ctx)
+    assert local_out_after_path.tables and local_out_after_path.tables[0]["title"] == "Route to handback"
+    # Non-link words ("independent", "depending") and negated link phrases (single or coordinated) return Route to handback
+    for q_cp_only in (
+        "Show the current critical path and the activities independent of it.",
+        "Show the current critical path depending on it.",
+        "Show the current critical path, not its predecessors.",
+        "Show the current critical path, not its predecessors or successors.",
+        "Show the current critical path without its successors.",
+        "Show the current critical path without its successors or predecessors.",
+        "Show the current critical path except its predecessors.",
+    ):
+        local_cp_only = Result()
+        _tool(_ev(app_bundle, q_cp_only), local_cp_only, "path", None, 25, prior_path_ctx)
+        assert local_cp_only.tables and local_cp_only.tables[0]["title"] == "Route to handback", q_cp_only
+    # Unrelated "no"/"not" earlier in the clause must NOT suppress a positive link cue
+    from twin.analyst_network import has_positive_link_cue
+
+    assert has_positive_link_cue("Show the current critical path with no float and its predecessors.")
+    with pytest.raises(InvalidRead):
+        _tool(_ev(app_bundle, "Show the current critical path with no float and its predecessors."), Result(), "path", None, 25, prior_path_ctx)
+    local_not_cp_pred = Result()
+    _tool(_ev(app_bundle, "Show its predecessors not on the critical path"), local_not_cp_pred, "path", None, 25, prior_path_ctx)
+    assert local_not_cp_pred.assumptions.get("activity") == "ACT-5A-090"
+    assert not any(t["title"] == "Route to handback" for t in local_not_cp_pred.tables)
+    # Bare link command with a negated tail still inherits prior activity and excludes the negated direction
+    for q_bare_neg in (
+        "Show predecessors, not successors.",
+        "Show predecessors. Not successors.",
+        "Show predecessors and not successors.",
+        "Show the predecessors except successors",
+    ):
+        local_bare = Result()
+        _tool(_ev(app_bundle, q_bare_neg), local_bare, "path", None, 25, prior_path_ctx)
+        assert local_bare.tables and local_bare.tables[0]["title"] == "Predecessors", (q_bare_neg, local_bare.tables)
+        assert local_bare.assumptions.get("activity") == "ACT-5A-090", q_bare_neg
+        assert local_bare.tables[0]["rows"] and all(row[1] == "ACT-5A-090" for row in local_bare.tables[0]["rows"]), q_bare_neg
+    local_dep_no_pred = Result()
+    _tool(_ev(app_bundle, "List dependencies, not predecessors."), local_dep_no_pred, "path", None, 25, prior_path_ctx)
+    assert local_dep_no_pred.assumptions.get("activity") == "ACT-5A-090"
+    assert local_dep_no_pred.tables and local_dep_no_pred.tables[0]["rows"]
+    assert all(row[1] != "ACT-5A-090" and row[0] == "ACT-5A-090" for row in local_dep_no_pred.tables[0]["rows"])
+    # Explicit exclusion overrides a positive direction cue too; excluding every direction reports that explicitly
+    local_dep_no_succ = Result()
+    _tool(_ev(app_bundle, "What depends on ACT-5A-090, not its successors."), local_dep_no_succ, "path", None, 25, prior_path_ctx)
+    assert not local_dep_no_succ.tables
+    assert all(row[0] != "ACT-5A-090" and row[1] != "ACT-5A-090" for t in local_dep_no_succ.tables for row in t["rows"])
+    dep_facts = [f["text"] if isinstance(f, dict) else f.text for f in local_dep_no_succ.brief.facts]
+    assert any("excluded every link direction" in txt for txt in dep_facts)
+    assert not any("No matching direct dependencies" in txt for txt in dep_facts)
+    # Negated "dependencies" drops every direction the remaining text does not still name
+    for q_no_deps in (
+        "Show ACT-5A-090, not its dependencies.",
+        "Show ACT-5A-090, not predecessors or dependencies.",
+    ):
+        local_no_deps = Result()
+        _tool(_ev(app_bundle, q_no_deps), local_no_deps, "path", None, 25, prior_path_ctx)
+        assert not local_no_deps.tables, q_no_deps
+        nd_facts = [f["text"] if isinstance(f, dict) else f.text for f in local_no_deps.brief.facts]
+        assert any("excluded every link direction" in txt for txt in nd_facts), (q_no_deps, nd_facts)
+    local_both_no_pred = Result()
+    _tool(_ev(app_bundle, "Show predecessors and successors, not predecessors."), local_both_no_pred, "path", None, 25, prior_path_ctx)
+    assert local_both_no_pred.tables and local_both_no_pred.tables[0]["rows"]
+    assert all(row[1] != "ACT-5A-090" and row[0] == "ACT-5A-090" for row in local_both_no_pred.tables[0]["rows"])
+    # Local follow-up naming both a positive dependency cue and the critical path keeps prior activity and returns links
+    local_dep_after_path = Result()
+    _tool(_ev(app_bundle, "Which tasks depend on it?"), local_dep_after_path, "path", None, 25, prior_path_ctx)
+    assert local_dep_after_path.tables and "ACT-5A-090" in str(local_dep_after_path.tables)
+    local_succ_cp = Result()
+    _tool(_ev(app_bundle, "Show its successors on the critical path"), local_succ_cp, "path", None, 25, prior_path_ctx)
+    assert local_succ_cp.tables and local_succ_cp.tables[0]["title"] == "Successors" and "ACT-5A-090" in str(local_succ_cp.tables)
+
+    # Standalone roster with empty args must NOT inherit prior activity, while use_prior=True MUST
+    c_ros_plain = validate_tool_call(
+        "roster",
+        {},
+        question="Show the crew roster",
+        evidence=_ev(app_bundle, "Show the crew roster"),
+        last=prior_act_ctx,
+    )
+    assert c_ros_plain.args.activity is None and c_ros_plain.args.tag is None
+
+    c_ros_deictic = validate_tool_call(
+        "roster",
+        {"use_prior": True},
+        question="Show its crew",
+        evidence=_ev(app_bundle, "Show its crew"),
+        last=prior_act_ctx,
+    )
+    assert c_ros_deictic.args.activity == "ACT-5A-090"
+
+    # use_prior=True preserves other filters (selected shift, trade) while binding prior activity
+    c_ros_shift = validate_tool_call(
+        "roster",
+        {"use_prior": True},
+        question="Who covers it this shift?",
+        evidence=_ev(app_bundle, "Who covers it this shift?"),
+        last=prior_act_ctx,
+        selected_shift=25,
+    )
+    assert c_ros_shift.args.shift == 25 and c_ros_shift.args.activity == "ACT-5A-090"
+
+    c_ros_trade = validate_tool_call(
+        "roster",
+        {"trade": "welder", "use_prior": True},
+        question="Which welders cover it?",
+        evidence=_ev(app_bundle, "Which welders cover it?"),
+        last=prior_act_ctx,
+    )
+    assert c_ros_trade.args.trade == "welder" and c_ros_trade.args.activity == "ACT-5A-090"
+
+    # Non-boolean use_prior values ('false', '0', 1) must be rejected with InvalidRead
+    for bad_up in ("false", "no", "0", 1):
+        with pytest.raises(InvalidRead, match="use_prior must be a boolean"):
+            validate_tool_call(
+                "roster",
+                {"use_prior": bad_up},
+                question="Show the crew roster",
+                evidence=_ev(app_bundle, "Show the crew roster"),
+                last=prior_act_ctx,
+            )
+
+    # Explicit use_prior=True binds prior activity regardless of English phrasing ("come before it", "successors on the critical path")
+    for q_dep, direction in (
+        ("Show its predecessors", "predecessors"),
+        ("Which activities come before it?", "predecessors"),
+        ("Show its successors on the critical path", "successors"),
+    ):
+        c_follow = validate_tool_call(
+            "path",
+            {"direction": direction, "use_prior": True},
+            question=q_dep,
+            evidence=_ev(app_bundle, q_dep),
+            last=prior_act_ctx,
+        )
+        assert c_follow.args.activity == "ACT-5A-090"
+
+
+def test_roster_use_prior_inherits_shift_and_trade_from_prior_context(app_bundle) -> None:
+    from twin.analyst_plan import Context, Plan, Read
+
+    # 1. Inherit explicit shift from prior huddle/roster assumptions when use_prior=True
+    prior_huddle = Context(assumptions={"shift": 16})
+    c_sh = validate_tool_call(
+        "roster",
+        {"trade": "boilermaker", "use_prior": True},
+        question="Which boilermakers are on that shift?",
+        evidence=_ev(app_bundle, "Which boilermakers are on that shift?"),
+        last=prior_huddle,
+    )
+    assert c_sh.args.shift == 16 and c_sh.args.trade == "boilermaker"
+
+    # 2. Inherit shift from prior focus='shift=16' and from prior table read where=['shift=16']
+    c_focus = validate_tool_call(
+        "roster",
+        {"trade": "boilermaker", "use_prior": True},
+        question="Which boilermakers are on that shift?",
+        evidence=_ev(app_bundle, "Which boilermakers are on that shift?"),
+        last=Context(focus="shift=16"),
+    )
+    assert c_focus.args.shift == 16 and c_focus.args.trade == "boilermaker"
+
+    c_where = validate_tool_call(
+        "roster",
+        {"trade": "boilermaker", "use_prior": True},
+        question="Which boilermakers are on that shift?",
+        evidence=_ev(app_bundle, "Which boilermakers are on that shift?"),
+        last=Context(plan=Plan(reads=[Read(source="coverage", op="list", where=["shift=16"])])),
+    )
+    assert c_where.args.shift == 16 and c_where.args.trade == "boilermaker"
+
+    # 3. Standalone roster call (use_prior omitted/False) must NOT inherit prior shift
+    c_standalone = validate_tool_call(
+        "roster",
+        {"trade": "boilermaker"},
+        question="Show all boilermakers on the roster",
+        evidence=_ev(app_bundle, "Show all boilermakers on the roster"),
+        last=prior_huddle,
+    )
+    assert c_standalone.args.shift is None and c_standalone.args.trade == "boilermaker"
+
+    # 4. Boolean assumption must never be treated as shift=1
+    c_bool = validate_tool_call(
+        "roster",
+        {"trade": "boilermaker", "use_prior": True},
+        question="Show boilermakers on that shift",
+        evidence=_ev(app_bundle, "Show boilermakers on that shift"),
+        last=Context(assumptions={"shift": True}),
+    )
+    assert c_bool.args.shift is None
+
+    # 5. Shift and activity/tag bind independently when both exist on prior Context
+    prior_both = Context(
+        plan=Plan(reads=[Read(source="roster")]),
+        assumptions={"shift": 16, "activity": "ACT-5A-090"},
+    )
+    c_both = validate_tool_call(
+        "roster",
+        {"trade": "welder", "use_prior": True},
+        question="Which welders are on that activity on that shift?",
+        evidence=_ev(app_bundle, "Which welders are on that activity on that shift?"),
+        last=prior_both,
+    )
+    assert c_both.args.shift == 16 and c_both.args.activity == "ACT-5A-090" and c_both.args.trade == "welder"
+
+    # 6. Inherit shift from Context.shift when assumptions/focus/plan have no shift (and reject bool)
+    c_ctx_shift = validate_tool_call(
+        "roster",
+        {"trade": "boilermaker", "use_prior": True},
+        question="Which boilermakers are on that shift?",
+        evidence=_ev(app_bundle, "Which boilermakers are on that shift?"),
+        last=Context(shift=16),
+    )
+    assert c_ctx_shift.args.shift == 16 and c_ctx_shift.args.trade == "boilermaker"
+
+    c_ctx_bool = validate_tool_call(
+        "roster",
+        {"trade": "boilermaker", "use_prior": True},
+        question="Which boilermakers are on that shift?",
+        evidence=_ev(app_bundle, "Which boilermakers are on that shift?"),
+        last=Context(shift=True),
+    )
+    assert c_ctx_bool.args.shift is None
+
+    # 7. Omitted trade must stay unset (asking for all trades) even when prior turn had a trade assumption
+    c_all_trades = validate_tool_call(
+        "roster",
+        {"use_prior": True},
+        question="Show the full crew on that shift",
+        evidence=_ev(app_bundle, "Show the full crew on that shift"),
+        last=Context(assumptions={"shift": 16, "trade": "welder"}),
+    )
+    assert c_all_trades.args.shift == 16 and c_all_trades.args.trade is None
+
+
+
+

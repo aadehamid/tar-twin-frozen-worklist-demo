@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "../api";
 import { comparisonBody, useRead } from "../decisionData";
 import { day, Source, type DecisionProps } from "./decisionParts";
@@ -8,12 +8,16 @@ type Fact = {
   key: string; text: string; source: string;
   document?: string; pages?: number[]; sheet?: string;
 };
-type Method = "local" | "live" | "cached" | "fallback";
+type Method = "local" | "live" | "cached" | "fallback" | "clarified" | "refused";
+type ClarificationOption = {
+  choice_id: string; label: string;
+};
 type Table = {
   title: string; columns: string[]; rows: string[][]; basis: string; source: string; records: string[];
 };
 type Answer = {
   turn?: string; tables?: Table[]; follow_ups?: string[];
+  reading?: string; clarifications?: ClarificationOption[];
   topic: keyof typeof headings;
   as_of_utc: string;
   decision: Method;
@@ -33,7 +37,10 @@ const questions = {
   shift: ["What changes next shift?", "What still needs review?"],
   pack: ["Is the spare ready?", "What changed since the last turnaround?"],
 };
-const mode = { local: "Local", live: "Live AI", cached: "Cached AI", fallback: "Local fallback" };
+const mode = {
+  local: "Local", live: "Live AI", cached: "Cached AI",
+  fallback: "Local fallback", clarified: "Clarified", refused: "Declined",
+};
 
 function Evidence({ row, reads, navigate }: Pick<DecisionProps, "reads" | "navigate"> & { row: Fact }) {
   const plan = reads.comparison.data;
@@ -86,8 +93,16 @@ function Question({ location: loc, reads, navigate, onSignIn, scopeItems }: Deci
   type Version = typeof reads.comparison.revision;
   type Prior = { question: string; summary: string };
   const [submission, setSubmission] = useState<{
-    question: string; id: number; liveFor?: Version; revision?: Version; turn: string; earlier: Prior[];
+    question: string; id: number; liveFor?: Version; revision?: Version; turn: string; earlier: Prior[]; choiceId?: string;
   }>({ question: "", id: 0, turn: "", earlier: [] });
+  const scopeKey = JSON.stringify(scopeItems);
+  const [pickedResult, setPickedResult] = useState<{
+    id: number; data: Answer | null; loading: boolean; error: string | null;
+    revision?: Version; scopeKey: string;
+  }>({ id: 0, data: null, loading: false, error: null, scopeKey: "" });
+  const [staleNotice, setStaleNotice] = useState(false);
+  const choiceAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => { choiceAbort.current?.abort(); }, []);
   // The user's explicit request applies to this preview only, even if the
   // refreshed work list happens to contain the same request versions.
   const { data: preview, revision, loading, error: previewError } = reads.comparison;
@@ -96,36 +111,96 @@ function Question({ location: loc, reads, navigate, onSignIn, scopeItems }: Deci
   const earlier = samePlan ? submission.earlier : [];
   // A stale shared cut list must not hide an independent shift or pack review.
   const defaultScope = loc.panel === "scope" && !submission.question;
-  const key = (defaultScope && !preview) || (loading && submission.question) ? null : String(submission.id);
+  // Never re-run a consumed one-time clarification choice_id via useRead when scopeItems refresh,
+  // and clear any clarified answer immediately if the selection revision or scope changes.
+  const choiceMatchesScope = Boolean(
+    submission.choiceId && pickedResult.revision === revision && pickedResult.scopeKey === scopeKey
+  );
+  useEffect(() => {
+    if (submission.choiceId && (pickedResult.revision !== revision || pickedResult.scopeKey !== scopeKey)) {
+      choiceAbort.current?.abort();
+      choiceAbort.current = null;
+      setPickedResult({ id: 0, data: null, loading: false, error: null, scopeKey: "" });
+      setSubmission((prev) => (prev.choiceId ? { ...prev, choiceId: undefined, turn: "" } : prev));
+      setStaleNotice(true);
+    }
+  }, [submission.choiceId, pickedResult.revision, pickedResult.scopeKey, revision, scopeKey]);
+  const usingChoice = choiceMatchesScope;
+  const key = usingChoice || staleNotice || (defaultScope && !preview) || (loading && submission.question) ? null : String(submission.id);
   const read = useRead(key, (signal) => apiFetch<Answer>("/api/v1/planning/answer", {
     method: "POST", signal, body: {
       ...comparisonBody(loc), tag: loc.tag, request_id: loc.request || null,
       scenario: loc.scenario, panel: loc.panel, shift: loc.shift,
       turn: submission.question ? (samePlan ? submission.turn : "") : undefined,
-      expected_snapshot: preview?.snapshot, question: submission.question, use_live_ai: live,
+      expected_snapshot: preview?.snapshot, question: submission.question,
+      use_live_ai: live,
     },
   }), scopeItems);
-  const data = read.data;
+  const data = usingChoice ? pickedResult.data : staleNotice ? null : read.data;
+  const requestLoading = usingChoice ? pickedResult.loading : staleNotice ? false : read.loading;
   // Leave the controls mounted during a live call so a second tap cannot
   // land on a suggestion and replace the answer with a different question.
-  const askingAI = live && read.loading;
+  const askingAI = Boolean(live && !usingChoice && requestLoading);
   const canAskLive = askingAI || data?.live_access === "available";
-  const error = (defaultScope && previewError) || read.error;
+  const error = (defaultScope && previewError) || (usingChoice ? pickedResult.error : staleNotice ? null : read.error);
   const examples = [...questions[loc.panel], "Brief the turnaround manager"];
   if (reads.schedule.data?.network && loc.panel !== "pack") {
     examples.push(loc.panel === "shift" ? "What if ACT-5A-140 slips by 2 shifts?" : "What if we lose two scaffolding crews?");
   }
   function submit(raw: string, withAI = false, reset = false) {
+    choiceAbort.current?.abort();
+    choiceAbort.current = null;
     const question = raw.trim();
-    const again = !reset && samePlan && question === submission.question;
+    const again = !reset && samePlan && question === submission.question && !submission.choiceId;
     const previous = submission.question && data?.turn && question && !reset && !again
       ? { question: submission.question, summary: data.facts[0]?.text ?? data.limit } : null;
     setShowSources(false);
+    setStaleNotice(false);
     setDraft(question);
+    setPickedResult({ id: 0, data: null, loading: false, error: null, scopeKey: "" });
     setSubmission({
       question, revision, liveFor: withAI ? revision : undefined, id: submission.id + 1,
       turn: again ? submission.turn : previous ? data?.turn ?? "" : "",
       earlier: previous ? [...earlier, previous].slice(-4) : again ? earlier : [],
+      choiceId: undefined,
+    });
+  }
+  function chooseClarification(opt: ClarificationOption) {
+    if (!data?.turn) return;
+    choiceAbort.current?.abort();
+    const controller = new AbortController();
+    choiceAbort.current = controller;
+    const nextId = submission.id + 1;
+    const turnToken = data.turn;
+    setShowSources(false);
+    setStaleNotice(false);
+    setSubmission({
+      question: submission.question,
+      revision,
+      liveFor: submission.liveFor,
+      id: nextId,
+      turn: turnToken,
+      earlier,
+      choiceId: opt.choice_id,
+    });
+    setPickedResult({ id: nextId, data: null, loading: true, error: null, revision, scopeKey });
+    apiFetch<Answer>("/api/v1/planning/answer", {
+      method: "POST",
+      signal: controller.signal,
+      body: {
+        ...comparisonBody(loc), tag: loc.tag, request_id: loc.request || null,
+        scenario: loc.scenario, panel: loc.panel, shift: loc.shift,
+        turn: turnToken, choice_id: opt.choice_id,
+        expected_snapshot: preview?.snapshot, question: submission.question,
+        use_live_ai: false,
+      },
+    }).then((ans) => {
+      if (controller.signal.aborted) return;
+      setPickedResult({ id: nextId, data: ans, loading: false, error: null, revision, scopeKey });
+    }).catch((err: unknown) => {
+      if (controller.signal.aborted) return;
+      const msg = err instanceof Error ? err.message : "Could not run that clarification option.";
+      setPickedResult({ id: nextId, data: null, loading: false, error: msg, revision, scopeKey });
     });
   }
 
@@ -168,7 +243,10 @@ function Question({ location: loc, reads, navigate, onSignIn, scopeItems }: Deci
     {previewError && loc.cuts && <p role="alert">
       Scope preview unavailable. <button type="button" className="bare" onClick={() => navigate({ cuts: null })}>Use preset cuts</button>
     </p>}
-    {((loading && !key) || read.loading) && <p role="status">{live ? "Checking the evidence with AI…" : "Checking the evidence…"}</p>}
+    {((loading && !key && !usingChoice) || requestLoading) && <p role="status">{live && !usingChoice ? "Checking the evidence with AI…" : "Checking the evidence…"}</p>}
+    {staleNotice && <p role="status">
+      The selection changed. <button type="button" className="bare" onClick={() => submit(draft, false, true)}>Ask again</button>
+    </p>}
     {error && <p role="alert">{error} <button type="button" className="bare" onClick={() => {
       reads.comparison.retry();
       submit(draft, false, true);
@@ -177,14 +255,21 @@ function Question({ location: loc, reads, navigate, onSignIn, scopeItems }: Deci
       <div role="status" aria-atomic="true">
         <div className="answer-head"><strong>{headings[data.topic]}</strong><span>{day(data.as_of_utc, true)}</span></div>
         {submission.question && draft.trim() !== submission.question && <p>Answer to “{submission.question}”</p>}
+        {data.reading && <p className="answer-reading">{data.reading}</p>}
         {data.facts.slice(0, data.visible).map((row, index) => <p key={row.key} className="answer-fact">
           <span aria-hidden="true">{index + 1}</span>{row.text}
         </p>)}
       </div>
+      {!!data.clarifications?.length && <div className="answer-clarifications" role="group" aria-label="Clarification options">
+        {data.clarifications.map((opt) => <button type="button" key={opt.choice_id} className="answer-choice"
+          disabled={askingAI} onClick={() => chooseClarification(opt)}>
+          {opt.label}
+        </button>)}
+      </div>}
       {data.tables?.map((table, i) => <AnswerTable key={`${submission.id}-${i}`} table={table} secondary={i > 0} />)}
       <p className="answer-limit">{data.limit}</p>
       {!!data.follow_ups?.length && <div className="answer-next">
-        {data.follow_ups.map((q) => <button type="button" key={q} className="text-link" onClick={() => submit(q)}>
+        {data.follow_ups.map((q) => <button type="button" key={q} className="text-link" onClick={() => submit(q, live)}>
           {q}
         </button>)}
       </div>}

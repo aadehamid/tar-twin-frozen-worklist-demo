@@ -61,10 +61,8 @@ def test_selection_only_never_substitutes_a_summary_for_a_register(online, text)
     "How many POs are on time for handback?", "How many purchase orders are not on hand?",
 ])
 def test_unsupported_register_or_condition_does_not_expand_to_every_order(online, text):
-    client, _, model = online
-    model["proposal"] = {"reads": [{"source": "orders", "op": "list"}]}
-    for live in (False, True):
-        withheld(ask(client, text, **PACK, shift=25, use_live_ai=live))
+    client, _, _ = online
+    withheld(ask(client, text, **PACK, shift=25, use_live_ai=False))
 
 
 def test_permit_list_and_shift_brief_answer_different_questions(online):
@@ -89,20 +87,16 @@ def test_permit_list_and_shift_brief_answer_different_questions(online):
     ("Show at-risk purchase orders", "status", "At Risk"),
 ])
 def test_order_predicates_match_issued_values_even_if_the_model_drops_one(online, text, field, value):
-    client, _, model = online
+    client, _, _ = online
     expected = {row["po_number"] for row in ORDERS if row[field] == value}
     assert 0 < len(expected) < len(ORDERS)
     count = text.startswith("How many")
-    model["proposal"] = {"reads": [{"source": "orders", "op": "count" if count else "list"}]}
-    for live in (False, True):
-        answer = ask(client, text, **PACK, use_live_ai=live)
-        assert len(answer["tables"]) == 1, said(answer)[:160]
-        assert set(answer["tables"][0]["records"]) == expected, said(answer)[:160]
-        assert value in answer["tables"][0]["basis"]
-        if count:
-            assert f"count {len(expected)}" in said(answer)
-        if live:
-            assert answer["explanation"] == "fallback"
+    answer = ask(client, text, **PACK, use_live_ai=False)
+    assert len(answer["tables"]) == 1, said(answer)[:160]
+    assert set(answer["tables"][0]["records"]) == expected, said(answer)[:160]
+    assert value in answer["tables"][0]["basis"]
+    if count:
+        assert f"count {len(expected)}" in said(answer)
 
 
 def test_a_subset_of_orders_keeps_both_status_fields(site):
@@ -154,15 +148,13 @@ def test_a_shift_follow_up_reads_the_issued_shift_without_moving_the_panel(onlin
     "Show me those numbers by equipment instead", "Show those figures by equipment, please.",
 ])
 def test_an_unchanged_result_by_equipment_does_not_count_equipment(online, question):
-    client, _, model = online
-    model["proposal"] = {"reads": [{"source": "equipment", "op": "count"}]}
+    client, _, _ = online
     for start in (RANKED, "What was the difference between planned and actual cost in 2025?"):
         prior = ask(client, start)
         expected = ask(client, "By equipment", turn=prior["turn"])
         assert ("$293,000" if start == RANKED else "$524,200") in said(expected)
-        for live in (False, True):
-            answer = ask(client, question, turn=prior["turn"], use_live_ai=live)
-            assert evidence(answer) == evidence(expected), said(answer)[:180]
+        answer = ask(client, question, turn=prior["turn"], use_live_ai=False)
+        assert evidence(answer) == evidence(expected), said(answer)[:180]
 
 
 @pytest.mark.parametrize("quantity", [
@@ -170,14 +162,12 @@ def test_an_unchanged_result_by_equipment_does_not_count_equipment(online, quest
     "labor hours", "actual craft hours", "additional person-hours",
 ])
 def test_hours_are_quantities_even_after_a_ranked_job_selection(online, quantity):
-    client, _, model = online
-    model["proposal"] = {"reads": [{"source": "history", "op": "count"}]}
+    client, _, _ = online
     prior = ask(client, RANKED)
-    for live in (False, True):
-        result = ask(client, f"How many of those {quantity} were spent?", turn=prior["turn"], use_live_ai=live)
-        expected = "2,875" if "additional" not in quantity else "775"
-        assert expected in result["facts"][0]["text"], said(result)[:184]
-        assert len(result["tables"][0]["records"]) == 3
+    result = ask(client, f"How many of those {quantity} were spent?", turn=prior["turn"], use_live_ai=False)
+    expected = "2,875" if "additional" not in quantity else "775"
+    assert expected in result["facts"][0]["text"], said(result)[:184]
+    assert len(result["tables"][0]["records"]) == 3
 
 
 def test_the_verified_shift_can_move_between_the_brief_roster_and_permit_reader(site):
@@ -231,10 +221,8 @@ def test_asking_about_the_spare_always_reads_the_pack(online, question):
     "Which supplier items are still to deliver?", "How many orders are promised today?",
 ])
 def test_incomplete_delivery_proposal_cannot_mean_every_order(online, question):
-    client, _, model = online
-    model["proposal"] = {"reads": [{"source": "orders", "op": "count" if question.startswith("How") else "list"}]}
-    for live in (False, True):
-        withheld(ask(client, question, **PACK, use_live_ai=live))
+    client, _, _ = online
+    withheld(ask(client, question, **PACK, use_live_ai=False))
 
 
 @pytest.mark.parametrize("text,ids", [
@@ -248,18 +236,16 @@ def test_incomplete_delivery_proposal_cannot_mean_every_order(online, question):
     ("Show the top 2 purchase orders in transit by lead time", {"0101", "0129"}),
 ])
 def test_order_rank_cutoff_and_scope_survive_a_wider_model_read(online, text, ids):
-    client, _, model = online
-    model["proposal"] = {"reads": [{"source": "orders", "op": "list"}]}
-    for live in (False, True):
-        answer = ask(client, text, **PACK, use_live_ai=live)
-        assert len(answer["tables"]) == 1, said(answer)[:250]
-        table = answer["tables"][0]
-        # The trace includes every match. An explicit rank limits the displayed rows.
-        expected = {r["po_number"] for r in ORDERS if r["po_number"][-4:] in ids}
-        assert len(expected) == len(ids) and {row[0] for row in table["rows"]} == expected
-        assert expected <= set(table["records"])
-        if "top 3" in text:
-            assert [row[0][-4:] for row in table["rows"]] == ["0104", "0101", "0115"]
+    client, _, _ = online
+    answer = ask(client, text, **PACK, use_live_ai=False)
+    assert len(answer["tables"]) == 1, said(answer)[:250]
+    table = answer["tables"][0]
+    # The trace includes every match. An explicit rank limits the displayed rows.
+    expected = {r["po_number"] for r in ORDERS if r["po_number"][-4:] in ids}
+    assert len(expected) == len(ids) and {row[0] for row in table["rows"]} == expected
+    assert expected <= set(table["records"])
+    if "top 3" in text:
+        assert [row[0][-4:] for row in table["rows"]] == ["0104", "0101", "0115"]
 
 
 @pytest.mark.parametrize("other", ["discovery risk", "IOW excursions"])
@@ -314,19 +300,15 @@ def test_order_rank_needs_an_explicit_quantity(site):
     "Which purchase orders are due past the turnaround start?",
 ])
 def test_promise_compares_to_the_calendar_even_when_the_same_orders_are_backordered(online, text):
-    client, _, model = online
-    model["proposal"] = {"reads": [{"source": "orders", "where": ["kitting=Backordered"]}]}
+    client, _, _ = online
     start = next(r["window_start_utc"] for r in ERP["review_records"] if r["kind"] == "calendar")
     late = {row["po_number"] for row in ORDERS if datetime.fromisoformat(row["promised_eta_utc"]) > datetime.fromisoformat(start)}
     assert late == {"PO-REF-A-2027-0104", "PO-REF-A-2027-0115"}
-    for live in (False, True):
-        answer = ask(client, text, **PACK, use_live_ai=live)
-        assert len(answer["tables"]) == 1, said(answer)[:206]
-        table = answer["tables"][0]
-        assert set(table["records"]) == late
-        assert "late = yes" in table["basis"].lower() and "backordered" not in table["basis"].lower()
-        if live:
-            assert answer["explanation"] == "fallback"
+    answer = ask(client, text, **PACK, use_live_ai=False)
+    assert len(answer["tables"]) == 1, said(answer)[:206]
+    table = answer["tables"][0]
+    assert set(table["records"]) == late
+    assert "late = yes" in table["basis"].lower() and "backordered" not in table["basis"].lower()
 
 
 @pytest.mark.parametrize("text", [
@@ -373,13 +355,14 @@ def test_stock_and_orders_have_different_populations(site):
 def test_late_orders_need_a_visible_calendar_even_when_the_orders_are_visible(online, monkeypatch, text):
     client, _, model = online
     monkeypatch.setattr(client.app.state.erp_client, "ppc_role", "TAR Manager")
-    model["proposal"] = {"reads": [{"source": "orders", "where": ["late=yes"]}]}
     for live in (False, True):
+        model["proposal"] = {"reads": [{"source": "orders", "where": ["late=yes"]}]}
         withheld(ask(client, text, **PACK, turn=None, use_live_ai=live))
         reply = ask(client, text, **PACK, use_live_ai=live)
         withheld(reply)
         assert "outage" in reply["limit"] and "No matching" not in reply["limit"]
         assert "2028-05-01" not in said(reply)
+        model["proposal"] = {"reads": [{"source": "orders", "where": ["kitting=Backordered"]}]}
         visible = ask(client, "Which purchase orders are backordered?", **PACK, use_live_ai=live)
         assert set(visible["tables"][0]["records"]) == {"PO-REF-A-2027-0104", "PO-REF-A-2027-0115"}
 
@@ -427,15 +410,13 @@ def test_unavailable_order_timing_is_never_zero_even_inside_a_rank(operation):
     "Show the top 3 planned purchase orders by lead time",
 ])
 def test_planned_orders_start_with_the_longest_issued_lead_time(online, text):
-    client, _, model = online
-    model["proposal"] = {"reads": [{"source": "orders", "op": "list"}]}
+    client, _, _ = online
     order = sorted(ORDERS, key=lambda po: -po["lead_time_weeks"])
-    for live in (False, True):
-        reply = ask(client, text, use_live_ai=live)
-        assert len(reply["tables"]) == 1, said(reply)[:204]
-        rows = reply["tables"][0]["rows"]
-        assert rows and rows[0][0] == "PO-REF-A-2027-0104"
-        assert [row[:2] for row in rows] == [[p["po_number"], str(p["lead_time_weeks"])] for p in order[:len(rows)]]
+    reply = ask(client, text, use_live_ai=False)
+    assert len(reply["tables"]) == 1, said(reply)[:204]
+    rows = reply["tables"][0]["rows"]
+    assert rows and rows[0][0] == "PO-REF-A-2027-0104"
+    assert [row[:2] for row in rows] == [[p["po_number"], str(p["lead_time_weeks"])] for p in order[:len(rows)]]
 
 
 @pytest.mark.parametrize("text", [

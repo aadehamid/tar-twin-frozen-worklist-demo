@@ -409,3 +409,67 @@ def test_permit_variable_wrapping_and_alias_start_finish_guards() -> None:
     # Aliasing .start and .finish as `AS start` / `AS finish` must not be rejected as forbidden Cypher keywords
     ok_q = "MATCH (a:Activity) RETURN a.id AS id, a.start AS start, a.finish AS finish LIMIT 10"
     assert validate_turnaround_cypher(ok_q) == ok_q
+
+
+def test_prior_cypher_params_and_two_stage_setup_work_aggregation(evidence_t0) -> None:
+    from twin.analyst_cypher import extract_prior_cypher_params, record_prior_tags
+    from twin.analyst_plan import Context, Plan, Read
+
+    out = Result()
+    record_prior_tags(out, [{"tag": f"E-51{i:02d}"} for i in range(35)])
+    assert len(out.assumptions["tags"]) == 35
+    out_too_many = Result()
+    record_prior_tags(out_too_many, [{"tag": f"E-51{i:02d}"} for i in range(45)])
+    assert "tags" not in out_too_many.assumptions
+
+    ctx = Context(
+        focus="tag=E-5101B",
+        assumptions={"tags": ["E-5101A", "E-5101B"], "order_id": "PO-REF-A-001", "setup_id": "CL-001"},
+        plan=Plan(reads=[Read(source="connections", op="list", where=["origin=E-5101B", "area=510-B"])]),
+    )
+    params = extract_prior_cypher_params(ctx)
+    assert params["prior_tag"] == "E-5101B"
+    assert params["prior_tags"] == ["E-5101A", "E-5101B"]
+    assert params["prior_order_id"] == "PO-REF-A-001"
+    assert params["prior_setup_id"] == "CL-001"
+    assert params["prior_area"] == "510-B"
+
+    # Unbound $param reference must fail validation before execution
+    with pytest.raises(InvalidRead, match="Unbound Cypher parameter"):
+        run_cypher(
+            evidence_t0,
+            "MATCH (e:Equipment) WHERE e.tag = $missing_param RETURN e.tag LIMIT 10",
+            question="Show that equipment",
+            params=params,
+        )
+
+    # Two-stage Setup+Work aggregation returns exact per-area totals without fan-out double counting
+    two_stage = (
+        "MATCH (s:Setup)-[:FOR_REQUEST]->(w:Work) "
+        "WHERE s.kind = 'isolation' "
+        "WITH s, count(DISTINCT w) AS work_count "
+        "RETURN s.area AS area, sum(s.cost) AS total_cost, sum(s.hours) AS total_hours, sum(work_count) AS linked_work "
+        "ORDER BY total_cost DESC"
+    )
+    _, rows, _ = run_cypher(evidence_t0, two_stage, question="Show isolation setup cost, hours, and linked work count by area")
+    assert len(rows) == 4
+    by_area = {r["area"]: (r["total_cost"], r["total_hours"], r["linked_work"]) for r in rows}
+    ds = evidence_t0.dataset("setups")
+    expected = {}
+    for row in ds.rows:
+        if row["kind"] == "isolation":
+            a = row["area"]
+            c, h, n = expected.get(a, (0, 0, 0))
+            expected[a] = (c + row["cost"], h + row["hours"], n + len(row["request"]))
+    assert by_area == expected
+
+    # _run on a single activity with multiple tags preserves both activity and tags in assumptions for $prior_tags
+    from twin.analyst import _run
+    multi_act = next(r for r in evidence_t0.dataset("activities").rows if len(r.get("tag") or []) >= 2)
+    run_out = _run(evidence_t0, Plan(reads=[Read(source="activities", op="list", where=[f"activity={multi_act['activity']}"])]), Context(), None, 25)
+    assert run_out.assumptions.get("activity") == multi_act["activity"]
+    assert run_out.assumptions.get("tags") == sorted(multi_act["tag"])
+    run_params = extract_prior_cypher_params(Context(focus=run_out.focus, assumptions=run_out.assumptions))
+    assert run_params["prior_activity"] == multi_act["activity"]
+    assert run_params["prior_tags"] == sorted(multi_act["tag"])
+

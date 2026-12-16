@@ -355,7 +355,10 @@ def domain_impossibility_guard(
     if refusal := _engineering_judgment_refusal(lower):
         return refusal
     if re.search(r"\bpermits?\b", lower):
-        if _WORK_NOUN.search(lower) and source in {None, "work", "permits"}:
+        has_bridge = source is None and bool(
+            re.search(r"\b(?:activit(?:y|ies)|tasks?|schedule|equipment|tags?)\b", lower)
+        )
+        if _WORK_NOUN.search(lower) and source in {None, "work", "permits"} and not has_bridge:
             return GuardRefusal(
                 "permit_work_request_join",
                 "The issued links connect permits to activities. They do not identify individual work requests.",
@@ -386,8 +389,14 @@ def domain_impossibility_guard(
                 "disjunction",
                 "Ask about one condition at a time, or split an “or” question into separate clauses.",
             )
-    if (source in {None, "work"} and _WORK_NOUN.search(lower) and not _REPAIR_OR_REVIEW_NOUN.search(lower)
-            and (MISSING_STATUS.search(lower) or re.search(r"\b(?:open|closed|outstanding|resolved)\b", lower))):
+    direct_unissued_work = bool(re.search(
+        r"\b(?:open|closed|outstanding|resolved|approved|completed|deferred|cancelled|canceled)\s+"
+        r"(?:work\s+requests?|jobs?|tickets?|notifications?|submissions?|scope\s+items?)\b",
+        lower,
+    ))
+    if (source in {None, "work"} and _WORK_NOUN.search(lower)
+            and (direct_unissued_work or (not _REPAIR_OR_REVIEW_NOUN.search(lower)
+                 and (MISSING_STATUS.search(lower) or re.search(r"\b(?:open|closed|outstanding|resolved)\b", lower))))):
         return GuardRefusal(
             "unissued_work_status",
             "Work requests have no open or closed field status in this issue. "
@@ -433,11 +442,14 @@ def pre_model_guard(
             live
             and not signal_follow
             and "cannot count separate excursions" in message.lower()
+            and bool(re.search(r"\b(?:excursions?|exceedances?|alarms?)\b", q.question, re.I))
+            and not re.search(r"\bevents?\b", q.question, re.I)
             and not re.search(
                 r"\b(?:how\s+many|number\s+of|counts?|frequency|how\s+often|times|hours?|hrs?|duration|time|"
                 r"most|fewest|least|highest|lowest|largest|smallest|more|fewer|top|bottom|"
                 r"longest|shortest|average|mean|min|max|single|individual|readings?|values?|"
-                r"\d+\s+(?:excursions?|events?)|multiple\s+(?:excursions?|events?)|several\s+(?:excursions?|events?))\b",
+                r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:excursions?|events?)|"
+                r"multiple\s+(?:excursions?|events?)|several\s+(?:excursions?|events?))\b",
                 q.question,
                 re.I,
             )
@@ -469,8 +481,7 @@ def pre_model_guard(
                 )
             )
         )
-        prior_single_focus = live and bool(last.focus) and last.plan is not None
-        if not (self_contained_live_join or prior_single_focus):
+        if not self_contained_live_join:
             return GuardRefusal("needs_group", "I need a specific group for that question. Name the area, tag or group you mean.")
     if len(selected) > 1 or len(ids) > 1 and not re.search(
         r"\b(?:defer|cut|drop|remove|exclude|omit(?:ting)?|pull|take\s+out|leave\s+out|skip|reprice|"
@@ -551,7 +562,11 @@ def pre_model_guard(
     if message := job_measure_limit(q.question, following_jobs=prior_source in {"work", "setups"}):
         # On the live D25 route, hours-and-cost combined questions can execute as a 2-read plan or Cypher;
         # keep all component-charge and shared-scaffold boundary guards enforced.
-        if not (live and "hours and direct cost separately" in message.lower()):
+        if not (
+            live
+            and "hours and direct cost separately" in message.lower()
+            and not re.search(r"\bscaffold\w*\b", q.question, re.I)
+        ):
             return GuardRefusal("job_measure_limit", message)
     if not historical and (message := job_duration_limit(q.question)):
         return GuardRefusal("job_duration_limit", message)
@@ -582,7 +597,9 @@ def pre_model_guard(
             ("Compare the scope options", "What was the actual cost in 2025?"),
         )
     if simple.historical_elapsed_time(q.question, following=historical) and not (
-        live and re.search(
+        live
+        and not historical
+        and re.search(
             r"\b(?:orders?|po-ref|activit(?:y|ies)|tasks?|schedule|shifts?|permits?|repairs?|handbacks?|signals?|coverage)\b",
             q.question,
             re.I,
@@ -630,7 +647,14 @@ def pre_model_guard(
     if not bound_pack and (missing := simple.readiness_limit(without_groupings(q.question), q.shift)):
         # On the live D25 route, factual table/graph queries ("by status", "blocked by SIMOPS")
         # and explicit purchase-order/supplier queries should reach the live planner/tool route.
-        is_supply_msg = "issued staging status or name a purchase order" in missing.lower()
+        is_supply_msg = (
+            "issued staging status or name a purchase order" in missing.lower()
+            and not re.search(
+                r"\b(?:will|would|going\s+to|before|by|after|arrive|get\s+here|deliver|in\s+time|on\s+track|if|when)\b",
+                q.question,
+                re.I,
+            )
+        )
         if not live or (
             not is_supply_msg
             and not (
@@ -645,8 +669,10 @@ def pre_model_guard(
         # handback mechanical completion, or order slack days before start) that are not asking for remaining elapsed time.
         is_factual_column_q = live and (
             not re.search(
-                r"\b(?:how\s+(?:much\s+)?(?:long(?:er)?|time)|how\s+many\s+(?:more\s+)?(?:days?|hours?|shifts?|weeks?)\s+(?:are\s+)?(?:left|remain|to\s+go|until|before|to\s+(?:the\s+end|complete|hand[ -]?back|restart|start[ -]?up|finish))|"
-                r"(?:time|days?|hours?|shifts?|weeks?)\s+(?:left|remain(?:s|ing)?|to\s+go|until|away))\b",
+                r"\b(?:how\s+(?:much\s+)?(?:long(?:er)?|time)|"
+                r"how\s+many\s+(?:more\s+)?(?:days?|hours?|shifts?|weeks?)\s+(?:are\s+(?:we\s+)?)?"
+                r"(?:left|remain|to\s+go|until|till|from|before|to\s+(?:the\s+end|complete|hand[ -]?back|restart|start[ -]?up|finish))|"
+                r"(?:time|days?|hours?|shifts?|weeks?)\s+(?:left|remain(?:s|ing)?|to\s+go|until|till|away))\b",
                 q.question,
                 re.I,
             )

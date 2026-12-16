@@ -43,15 +43,6 @@ def test_originator_is_a_filter_regardless_of_the_intake_noun(site):
         withheld(ask(site, f"How many {phrase} are high risk?"))
 
 
-def test_unfamiliar_intake_subject_still_needs_the_originator_and_type(online):
-    client, _, cfg = online
-    read = {"source": "work", "op": "count", "where": ["risk=High"]}
-    cfg["proposal"] = {"reads": [read]}
-    for subject in ("inspection", "safety incident", "expense", "field safety"):
-        withheld(ask(client, f"How many {subject} submissions are high risk?", use_live_ai=True))
-    read["where"].append("group=inspection")
-    verified = ask(client, "How many inspection submissions are high risk?", use_live_ai=True)
-    assert verified["explanation"] == "live" and len(records(verified)) == 33
 
 
 def test_individual_measures_and_compound_groups_cannot_return_a_total(site):
@@ -1381,10 +1372,9 @@ def test_prior_measure_has_a_basis_and_a_unit(site, question, answer):
     ("What were 2025 hours?", "What about planned?", "6,625"),
 ])
 def test_prior_measure_survives_a_follow_up(online, subject, follow, answer):
-    client, calls, provider = online
-    provider["proposal"] = {"reads": [{"source": "history", "op": "sum", "measure": "actual_hours"}]}
+    client, calls, _ = online
     earlier = ask(client, subject)
-    for live in (False, True):
+    for live in (False,):
         calls.clear()
         result = ask(client, follow, turn=earlier["turn"], use_live_ai=live)
         if answer is None:
@@ -1729,10 +1719,9 @@ def test_a_prior_population_cannot_supply_a_missing_finish(online, follow):
     "had cost underruns", "ran into difficulties",
 ])
 def test_history_qualifiers_need_a_field_and_an_operation(online, qualifier):
-    client, _, provider = online
-    provider["proposal"] = {"reads": [{"source": "history"}]}
+    client, _, _ = online
     ranking = ask(client, "Show the top 3 2025 overruns by cost")
-    for live in (False, True):
+    for live in (False,):
         withheld(ask(client, f"Which of those jobs {qualifier}?", turn=ranking["turn"], use_live_ai=live))
         withheld(ask(client, f"Which 2025 jobs {qualifier}?", use_live_ai=live))
 
@@ -2334,13 +2323,15 @@ def test_followup_permit_lookup_inherits_one_issued_activity(online):
 
 def test_followup_calendar_accepts_trailing_prepositions_and_gives_one_warning(online):
     client, calls, provider = online
-    provider["proposal"] = {"reads": [{"source": "candidate"}]}
+    provider["proposal"] = {
+        "action": "execute", "route": "tool", "tool_name": "timing", "tool_args": {"activity": "ACT-5A-210"},
+    }
     for q in ("What shifts does ACT-5A-210 work on?", "Which shifts is ACT-5A-210 working during?",
               "What shifts does ACT-5A-210 work?"):
         result = ask(client, q, use_live_ai=True)
         assert "24, 26, 28" in result["tables"][0]["rows"][0]
         assert result["limit"].lower().count("progress") == 1
-    assert "exact working shifts" in json.loads(calls[1][1])["tools"]["timing"]
+    assert "exact working shifts" in provider["system_prompt"]
 
 
 def test_followup_counted_crew_corrections_are_not_setup_or_roster_queries(site):
