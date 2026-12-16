@@ -1119,6 +1119,21 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
             {"expected_route": "cypher", "expected_cypher_labels": ["Review", "Activity"], "expected_where_must_include": ["status=review_required"]},
             "degenerate_cypher_where_false",
         ),
+        (
+            "MATCH (v: Review {status: 'review_required'}) WHERE v.status = 'other' RETURN v.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Review"], "expected_where_must_include": ["status=review_required"]},
+            "degenerate_cypher_where_false",
+        ),
+        (
+            "MATCH (v:Review)-[r: FOR_ACTIVITY {status: 'review_required'}]->(a:Activity) WHERE r.status = 'other' RETURN v.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Review", "Activity"], "expected_where_must_include": ["status=review_required"]},
+            "degenerate_cypher_where_false",
+        ),
+        (
+            "MATCH (v:Review)-[r:FOR_ACTIVITY*1..1 {status: 'review_required'}]->(a:Activity) WHERE r.status = 'other' RETURN v.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Review", "Activity"], "expected_where_must_include": ["status=review_required"]},
+            "degenerate_cypher_where_false",
+        ),
     ):
         ok_spoof, r_spoof = ev._plan_matches_case({"route": "cypher", "cypher": spoof_q}, spoof_case)
         assert not ok_spoof and r_spoof.startswith(expected_prefix), (spoof_q, r_spoof)

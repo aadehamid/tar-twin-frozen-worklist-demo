@@ -1476,7 +1476,7 @@ def _plan_matches_case(
                     for m_pos, m_body in _iter_top_level_maps(body):
                         pre_map = body[:m_pos]
                         m_var = re.search(
-                            r"[\(\[]\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::[A-Za-z_][A-Za-z0-9_]*(?:\s*\|\s*:?[A-Za-z_][A-Za-z0-9_]*)*\s*)*$",
+                            r"[\(\[]\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::\s*[A-Za-z_][A-Za-z0-9_]*(?:\s*\|\s*:?\s*[A-Za-z_][A-Za-z0-9_]*)*\s*)*(?:\*(?:\s*\d*\s*(?:\.\.\s*\d*)?)?\s*)?$",
                             pre_map,
                         )
                         if not m_var:
