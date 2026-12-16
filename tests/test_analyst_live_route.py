@@ -1075,4 +1075,52 @@ def test_risk_failure_column_s3_021_no_fallback_prompt_cache_and_prior_bindings(
     retry2 = json.loads(state["calls"][-1][1]["user_prompt"]).get("previous_validation_error", "")
     assert "not numeric on activities" in retry2 and "emit action='execute'" in retry2, retry2
 
+    # 6. Clarification roster choice records option shift (not panel shift 24) and shiftless choice records no shift
+    state["calls"].clear()
+    state["envelopes"] = [{
+        "action": "clarify",
+        "route": "none",
+        "options": [
+            {"route": "tool", "tool_name": "roster", "tool_args": {"shift": 16}},
+            {"route": "tool", "tool_name": "roster", "tool_args": {"trade": "welder"}},
+        ],
+    }]
+    c_ros = _ask(client, "Show the shift 16 roster or all welders", use_live_ai=True, shift=24)
+    assert len(c_ros["clarifications"]) == 2, c_ros
+    picked_16 = _ask(
+        client,
+        "Show the shift 16 roster or all welders",
+        use_live_ai=True,
+        shift=24,
+        turn=c_ros["turn"],
+        choice_id=c_ros["clarifications"][0]["choice_id"],
+    )
+    assert picked_16["explanation"] == "clarified" and picked_16["facts"], picked_16
+    state["envelopes"] = [{"action": "execute", "route": "tool", "tool_name": "roster", "tool_args": {"trade": "boilermaker", "use_prior": True}}]
+    fu_16 = _ask(client, "Show the boilermaker roster for that crew", use_live_ai=True, shift=24, turn=picked_16["turn"])
+    assert fu_16["explanation"] == "live" and fu_16["validated_plan"]["args"]["shift"] == 16, fu_16
+
+    state["envelopes"] = [{
+        "action": "clarify",
+        "route": "none",
+        "options": [
+            {"route": "tool", "tool_name": "roster", "tool_args": {"trade": "welder"}},
+            {"route": "tool", "tool_name": "roster", "tool_args": {"trade": "pipefitter"}},
+        ],
+    }]
+    c_nosh = _ask(client, "Show all welders or all pipefitters on the roster", use_live_ai=True, shift=24)
+    picked_nosh = _ask(
+        client,
+        "Show all welders or all pipefitters on the roster",
+        use_live_ai=True,
+        shift=24,
+        turn=c_nosh["turn"],
+        choice_id=c_nosh["clarifications"][0]["choice_id"],
+    )
+    assert picked_nosh["explanation"] == "clarified" and picked_nosh["facts"], picked_nosh
+    state["envelopes"] = [{"action": "execute", "route": "tool", "tool_name": "roster", "tool_args": {"use_prior": True}}]
+    fu_nosh = _ask(client, "Show the full roster for that crew", use_live_ai=True, shift=24, turn=picked_nosh["turn"])
+    assert fu_nosh["explanation"] == "live" and fu_nosh["validated_plan"]["args"]["shift"] is None, fu_nosh
+
+
 

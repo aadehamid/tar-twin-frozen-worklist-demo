@@ -643,45 +643,50 @@ def _compile_clarification_option(
     raise InvalidRead("Invalid clarification option payload.")
 
 
+def _record_tool_context(out: Result, call) -> None:
+    for ak, attr in (("activity", "activity"), ("scope_option", "option"), ("trade", "trade"), ("order_id", "order_id"), ("shift", "shift")):
+        if av := getattr(call.args, attr, None):
+            out.assumptions.setdefault(ak, av)
+    if not out.focus:
+        for fk, fv in (("tag", getattr(call.args, "tag", None)), ("area", getattr(call.args, "area", None)),
+                       ("activity", out.assumptions.get("activity")), ("trade", out.assumptions.get("trade"))):
+            if fv:
+                out.focus = f"{fk}={fv}"
+                break
+
+
 def _execute_clarification_choice(
     e: Evidence, picked: _ClarificationChoice | Plan, last: Context, tag: str | None, shift: int
 ) -> tuple[Plan | None, Result, str, dict[str, Any] | None]:
     """Execute a stored clarification choice with zero LLM calls."""
     out = Result()
-    if isinstance(picked, Plan):
-        out = _run(e, picked, last, tag, shift)
-        reading = render_plan_sentence(picked, out) if (out.brief.facts or out.tables) else ""
-        emitted = _serialize_plan(picked) if (out.brief.facts or out.tables) else None
-        return picked, out, reading, emitted
-    if picked.route == "table" and picked.plan is not None:
-        out = _run(e, picked.plan, last, tag, shift)
-        reading = render_plan_sentence(picked.plan, out) if (out.brief.facts or out.tables) else ""
-        emitted = _serialize_plan(picked.plan) if (out.brief.facts or out.tables) else None
-        return picked.plan, out, reading, emitted
+    table_plan = picked if isinstance(picked, Plan) else (picked.plan if picked.route == "table" else None)
+    if table_plan is not None:
+        out = _run(e, table_plan, last, tag, shift)
+        has_data = bool(out.brief.facts or out.tables)
+        return table_plan, out, (render_plan_sentence(table_plan, out) if has_data else ""), (_serialize_plan(table_plan) if has_data else None)
     if picked.route == "cypher" and picked.cypher:
         try:
-            validated, rows, reading = run_cypher(
-                e, picked.cypher, question=picked.question or e.q.question
-            )
+            validated, rows, reading = run_cypher(e, picked.cypher, question=picked.question or e.q.question)
             render_cypher_result(out, validated, rows)
             emitted = {"route": "cypher", "cypher": validated}
         except (EvidenceUnavailable, RuntimeError) as exc:
             out.warn(str(exc) if isinstance(exc, EvidenceUnavailable) else "I could not run that stored option on the current plan.")
-            reading = ""
-            emitted = None
+            reading, emitted = "", None
         return None, out, reading, emitted
     if picked.route == "tool" and picked.tool_call is not None:
         if picked.question and e.q.question != picked.question:
             e.q = e.q.model_copy(update={"question": picked.question})
         try:
             reading = execute_typed_tool(e, out, picked.tool_call, last=last)
-            emitted = _serialize_tool(picked.tool_call) if (out.brief.facts or out.tables) else None
-            ctx_plan = Plan(reads=[Read(source=picked.tool_call.tool_name)])
+            has_data = bool(out.brief.facts or out.tables)
+            emitted = _serialize_tool(picked.tool_call) if has_data else None
+            ctx_plan = Plan(reads=[Read(source=picked.tool_call.tool_name)]) if has_data else None
+            if has_data:
+                _record_tool_context(out, picked.tool_call)
         except (EvidenceUnavailable, RuntimeError) as exc:
             out.warn(str(exc) if isinstance(exc, EvidenceUnavailable) else "I could not run that stored option on the current plan.")
-            reading = ""
-            emitted = None
-            ctx_plan = None
+            reading, emitted, ctx_plan = "", None, None
         return ctx_plan, out, reading, emitted
     raise InvalidRead("Stored clarification choice has no executable payload.")
 
@@ -850,15 +855,7 @@ def _live_read(
                     emitted = _serialize_tool(call) if (out.brief.facts or out.tables) else None
                     ctx_plan = Plan(reads=[Read(source=call.tool_name)]) if (out.brief.facts or out.tables) else None
                     if out.brief.facts or out.tables:
-                        for ak, attr in (("activity", "activity"), ("scope_option", "option"), ("trade", "trade"), ("order_id", "order_id"), ("shift", "shift")):
-                            if av := getattr(call.args, attr, None):
-                                out.assumptions.setdefault(ak, av)
-                        if not out.focus:
-                            for fk, fv in (("tag", getattr(call.args, "tag", None)), ("area", getattr(call.args, "area", None)),
-                                           ("activity", out.assumptions.get("activity")), ("trade", out.assumptions.get("trade"))):
-                                if fv:
-                                    out.focus = f"{fk}={fv}"
-                                    break
+                        _record_tool_context(out, call)
                     expl = "cached" if cached else "live"
                 except EvidenceUnavailable as exc:
                     out.warn(str(exc))
@@ -997,14 +994,8 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
             raise HTTPException(409, "The work list changed. Refresh the preview before asking again.")
         picked = threads.take_clarification(q.turn or "", scope, q.choice_id)
         if picked is None:
-            raise HTTPException(
-                409,
-                "That clarification choice expired, was already used, or does not match this selection. Ask again.",
-            )
-        ctx_plan = None
-        out = Result()
-        reading = ""
-        emitted_plan = None
+            raise HTTPException(409, "That clarification choice expired, was already used, or does not match this selection. Ask again.")
+        ctx_plan, out, reading, emitted_plan = None, Result(), "", None
         try:
             ctx_plan, out, reading, emitted_plan = _execute_clarification_choice(e, picked, last, q.tag, q.shift)
         except SizeMismatch:
@@ -1020,7 +1011,15 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
         if e.snapshot["epoch"] != e.state.sync_engine.get_exercise_epoch(q.exercise_id):
             raise HTTPException(409, "The exercise changed. Refresh the plan.")
         ok = bool(ctx_plan or emitted_plan)
-        ctx = Context(ctx_plan, out.focus, out.assumptions, "analysis" if ok else "unknown", shift=q.shift)
+        clar_shift: int | None = None
+        if out.brief.facts or out.tables:
+            sh = out.assumptions.get("shift")
+            if isinstance(sh, int) and not isinstance(sh, bool) and 1 <= sh <= 56:
+                clar_shift = sh
+            elif ctx_plan and len(ctx_plan.reads) == 1 and ctx_plan.subject.source in {"roster", "coverage", "activities", "permits", "reviews", "loading"}:
+                pts = [int(c[6:]) for c in ctx_plan.subject.where if c.startswith("shift=") and c[6:].isdigit()]
+                clar_shift = pts[0] if len(pts) == 1 and 1 <= pts[0] <= 56 else None
+        ctx = Context(ctx_plan, out.focus, out.assumptions, "analysis" if ok else "unknown", shift=clar_shift)
         return {
             "topic": "analysis" if ok else "unknown",
             "turn": threads.save(scope, ctx),
