@@ -1471,14 +1471,17 @@ def _plan_matches_case(
                         var_name = nm.group(1)
                         if var_name not in scope_map:
                             scope_map[var_name] = f"__m{clause_idx}_{var_name}"
-                # Feed named node property maps `(var:Label {k: scalar})` into the domain so MATCH+WHERE contradictions fail
+                # Feed named node/relationship property maps `(var:Label {k: scalar})` and `[var:REL {k: scalar}]` into the domain
                 if not last_match_optional:
                     for m_pos, m_body in _iter_top_level_maps(body):
                         pre_map = body[:m_pos]
-                        m_var = re.search(r"\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::[A-Za-z_][A-Za-z0-9_]*\s*)*$", pre_map)
+                        m_var = re.search(
+                            r"[\(\[]\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::[A-Za-z_][A-Za-z0-9_]*(?:\s*\|\s*:?[A-Za-z_][A-Za-z0-9_]*)*\s*)*$",
+                            pre_map,
+                        )
                         if not m_var:
                             continue
-                        node_var = m_var.group(1)
+                        pat_var = m_var.group(1)
                         map_eqs: list[str] = []
                         for entry in _split_top_level(m_body, r","):
                             kv = _split_top_level(entry, r":")
@@ -1486,7 +1489,7 @@ def _plan_matches_case(
                                 continue
                             k_id, v_expr = kv[0].strip(), kv[1].strip()
                             if _IDENT_RE.fullmatch(k_id) and "." not in k_id and _parse_scalar(v_expr) is not None:
-                                map_eqs.append(f"{node_var}.{k_id} = {v_expr}")
+                                map_eqs.append(f"{pat_var}.{k_id} = {v_expr}")
                         if map_eqs and not _apply_and_check_where(" AND ".join(map_eqs), shared_domain, scope_map):
                             return False, "degenerate_cypher_where_false"
             elif kw == "with":
