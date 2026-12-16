@@ -552,7 +552,8 @@ def _plan_matches_case(
                         scalar_only = False
                         break
                 active_scalar_aggs = next_aggs if scalar_only else {}
-                stage += 1
+                if scalar_only:
+                    stage += 1
             elif kw == "where":
                 wb_nostr = _strip_cypher_comments(body_code, strip_strings=True)
                 if re.search(r"\b(?:or|xor)\b", wb_nostr, re.I):
@@ -606,9 +607,17 @@ def _plan_matches_case(
                     for y in ib:
                         _union(x, y)
             if len({_find(i) for i in range(len(pat_var_sets))}) > 1 and agg_bridge_uses:
+                # Within any pipeline stage (only separated by scalar-only WITH clauses), every
+                # pattern component must already share one real union-find root; otherwise an
+                # unjoined Cartesian product exists in that stage.
+                stage_roots: dict[int, set[int]] = {}
                 root_stages: dict[int, set[int]] = {}
                 for idx, st in enumerate(pat_stages):
-                    root_stages.setdefault(_find(idx), set()).add(st)
+                    r_idx = _find(idx)
+                    stage_roots.setdefault(st, set()).add(r_idx)
+                    root_stages.setdefault(r_idx, set()).add(st)
+                if any(len(rs) > 1 for rs in stage_roots.values()):
+                    return False, "degenerate_cypher_unjoined"
                 bridge_targets: dict[int, set[int]] = {}
                 for src_v, tgt_v, def_st in agg_bridge_uses:
                     src_roots = {_find(idx) for idx, vs in enumerate(pat_var_sets) if src_v in vs}

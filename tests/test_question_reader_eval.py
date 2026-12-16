@@ -1288,6 +1288,10 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
             {"expected_route": "cypher", "expected_cypher_labels": ["Work"]},
         ),
         (
+            "MATCH (w:Work) WITH avg(w.hours) AS av MATCH (x:Work) WITH av, avg(x.hours) AS xv MATCH (a:Activity) WHERE a.hours > av AND a.cost > xv RETURN a.id LIMIT 10",
+            {"expected_route": "cypher", "expected_cypher_labels": ["Activity"]},
+        ),
+        (
             "MATCH (s:Signal) WHERE s.excursion_hours > 0.0 RETURN s.id LIMIT 10",
             {"expected_route": "cypher", "expected_cypher_labels": ["Signal"], "expected_where_must_include": ["excursion_hours>0"]},
         ),
@@ -1423,6 +1427,18 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         ),
         (
             "MATCH (w:Work) WITH count(w) AS c MATCH (a:Activity) WHERE a.id IN c RETURN a.id LIMIT 10",
+            ["Activity"],
+        ),
+        (
+            "MATCH (w:Work), (x:Work) WITH avg(w.hours) AS av, avg(x.hours) AS xv MATCH (a:Activity) WHERE a.hours > av AND a.cost > xv RETURN a.id LIMIT 10",
+            ["Activity"],
+        ),
+        (
+            "MATCH (w:Work) MATCH (x:Work) WITH avg(w.hours) AS av, avg(x.hours) AS xv MATCH (a:Activity) WHERE a.hours > av AND a.cost > xv RETURN a.id LIMIT 10",
+            ["Activity"],
+        ),
+        (
+            "MATCH (w:Work) WITH w MATCH (x:Work) WITH avg(w.hours) AS av, avg(x.hours) AS xv MATCH (a:Activity) WHERE a.hours > av AND a.cost > xv RETURN a.id LIMIT 10",
             ["Activity"],
         ),
     ):
