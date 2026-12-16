@@ -1395,6 +1395,43 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         )
         assert not ok_cart and r_cart == "degenerate_cypher_unjoined", bad_cart
 
+    # WITH aggregate aliases must not bridge multiple unjoined patterns, use !=/<>, carry grouped vars, or apply IN to non-collect
+    for bad_agg_cart, bad_agg_lbls in (
+        (
+            "MATCH (w:Work) WITH avg(w.hours) AS av MATCH (a:Activity), (e:Equipment) WHERE a.hours > av AND e.hours > av RETURN a.id LIMIT 10",
+            ["Activity", "Equipment"],
+        ),
+        (
+            "MATCH (w:Work) WITH count(w) AS c MATCH (a:Activity), (e:Equipment) WHERE a.id != c AND e.id != c RETURN a.id LIMIT 10",
+            ["Activity", "Equipment"],
+        ),
+        (
+            "MATCH (w:Work) WITH count(w) AS c MATCH (a:Activity) WHERE a.hours <> c RETURN a.id LIMIT 10",
+            ["Activity"],
+        ),
+        (
+            "MATCH (w:Work) WITH w, avg(w.hours) AS av MATCH (a:Activity) WHERE a.hours > av RETURN a.id LIMIT 10",
+            ["Work", "Activity"],
+        ),
+        (
+            "MATCH (w:Work) WITH avg(w.hours) AS av, count(w) AS cnt MATCH (a:Activity), (e:Equipment) WHERE a.hours > av AND e.hours > cnt RETURN a.id LIMIT 10",
+            ["Activity", "Equipment"],
+        ),
+        (
+            "MATCH (w:Work) WITH avg(w.hours) AS av MATCH (a:Activity) WHERE a.hours > av WITH av, a MATCH (e:Equipment) WHERE e.hours > av RETURN a.id LIMIT 10",
+            ["Activity", "Equipment"],
+        ),
+        (
+            "MATCH (w:Work) WITH count(w) AS c MATCH (a:Activity) WHERE a.id IN c RETURN a.id LIMIT 10",
+            ["Activity"],
+        ),
+    ):
+        ok_agg_cart, r_agg_cart = ev._plan_matches_case(
+            {"route": "cypher", "cypher": bad_agg_cart},
+            {"expected_route": "cypher", "expected_cypher_labels": bad_agg_lbls},
+        )
+        assert not ok_agg_cart and r_agg_cart == "degenerate_cypher_unjoined", (bad_agg_cart, r_agg_cart)
+
     # Valid joined WHERE without edge (including case-distinct variables), plain --> edge, and multi-key map literal pass
     for good_join, req_lbls in (
         ("MATCH (o:Overload), (c:Coverage) WHERE o.day = c.day RETURN o.day, c.crew LIMIT 10", ["Overload", "Coverage"]),

@@ -509,55 +509,81 @@ def _plan_matches_case(
                     return False, "degenerate_cypher_literal_return"
 
         # 2. Require every comma-separated MATCH pattern component to be connected via shared vars, positive WHERE joins,
-        #    or a WITH aggregate alias compared in a later WHERE (e.g. `WITH avg(w.hours) AS av MATCH (w2:Work) WHERE w2.hours > av`)
-        agg_alias_src: dict[str, str] = {}
-        for wb_proj in with_bodies:
-            for item in _split_top_level(wb_proj, r","):
-                it_c = re.sub(r"^distinct\s+", "", item, flags=re.I).strip()
-                if am := re.fullmatch(
-                    r"(?:count|sum|avg|min|max|collect)\s*\(\s*(?:distinct\s+)?([A-Za-z_][A-Za-z0-9_]*)(?:\.[A-Za-z_][A-Za-z0-9_]*)?\s*\)\s+as\s+([A-Za-z_][A-Za-z0-9_]*)",
-                    it_c,
-                    re.I,
-                ):
-                    agg_alias_src[am.group(2)] = am.group(1)
-        where_bodies_raw = [body for kw, body in clauses_code if kw == "where"]
-        where_join_pairs: list[tuple[str, str]] = []
-        for wb in where_bodies_raw:
-            wb_nostr = _strip_cypher_comments(wb, strip_strings=True)
-            if re.search(r"\b(?:or|xor)\b", wb_nostr, re.I):
-                continue
-            for conj in _split_top_level(wb, r"\band\b"):
-                c_un = _unwrap_parens(conj)
-                # Accept ONLY a whole-conjunct positive equijoin `a.prop = b.prop` or `a.prop IN b.prop` (case-sensitive a != b)
-                if jm := re.fullmatch(
-                    r"([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*\s*(?:=|[Ii][Nn])\s*(?!\1\b)([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*",
-                    c_un,
-                ):
-                    where_join_pairs.append((jm.group(1), jm.group(2)))
-                elif agg_alias_src:
-                    if bm := re.fullmatch(
-                        r"([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*\s*(?:=|!=|<>|<|<=|>|>=|[Ii][Nn])\s*([A-Za-z_][A-Za-z0-9_]*)",
-                        c_un,
-                    ):
-                        if bm.group(2) in agg_alias_src and agg_alias_src[bm.group(2)] != bm.group(1):
-                            where_join_pairs.append((agg_alias_src[bm.group(2)], bm.group(1)))
-                    elif bm2 := re.fullmatch(
-                        r"([A-Za-z_][A-Za-z0-9_]*)\s*(?:=|!=|<>|<|<=|>|>=)\s*([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*",
-                        c_un,
-                    ):
-                        if bm2.group(1) in agg_alias_src and agg_alias_src[bm2.group(1)] != bm2.group(2):
-                            where_join_pairs.append((agg_alias_src[bm2.group(1)], bm2.group(2)))
-
-        match_bodies = [body for kw, body in clauses_nostr if kw in {"match", "optional match"}]
+        #    or a scalar-only WITH aggregate alias compared in a later WHERE (e.g. `WITH avg(w.hours) AS av MATCH (w2:Work) WHERE w2.hours > av`).
+        #    An aggregate bridge connects at most one downstream real component per source component and never accepts != / <>.
+        _AGG_ITEM_RE = re.compile(
+            r"^(count|sum|avg|min|max|collect)\s*\(\s*(?:distinct\s+)?([A-Za-z_][A-Za-z0-9_]*)(?:\.[A-Za-z_][A-Za-z0-9_]*)?\s*\)\s+as\s+([A-Za-z_][A-Za-z0-9_]*)$",
+            re.I,
+        )
+        _PASS_ALIAS_RE = re.compile(
+            r"^([A-Za-z_][A-Za-z0-9_]*)(?:\s+as\s+([A-Za-z_][A-Za-z0-9_]*))?$",
+            re.I,
+        )
         pat_var_sets: list[set[str]] = []
-        for mb in match_bodies:
-            for comp in _split_top_level(mb, r","):
-                comp_vars = {
-                    nm.group(1)
-                    for nm in re.finditer(r"\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::|\)|\{)", comp)
-                }
-                if comp_vars or ":" in comp:
-                    pat_var_sets.append(comp_vars)
+        pat_stages: list[int] = []
+        where_join_pairs: list[tuple[str, str]] = []
+        agg_bridge_uses: list[tuple[str, str, int]] = []  # (src_var, target_var, def_stage)
+        active_scalar_aggs: dict[str, tuple[str, int, bool]] = {}  # alias -> (src_var, def_stage, is_collect)
+        stage = 0
+        for (kw, body_nostr), (_kw_c, body_code) in zip(clauses_nostr, clauses_code):
+            if kw in {"match", "optional match"}:
+                for comp in _split_top_level(body_nostr, r","):
+                    comp_vars = {
+                        nm.group(1)
+                        for nm in re.finditer(r"\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::|\)|\{)", comp)
+                    }
+                    if comp_vars or ":" in comp:
+                        pat_var_sets.append(comp_vars)
+                        pat_stages.append(stage)
+            elif kw == "with":
+                next_aggs: dict[str, tuple[str, int, bool]] = {}
+                scalar_only = True
+                for item in _split_top_level(body_nostr, r","):
+                    it_c = re.sub(r"^distinct\s+", "", item, flags=re.I).strip()
+                    if am := _AGG_ITEM_RE.fullmatch(it_c):
+                        next_aggs[am.group(3)] = (am.group(2), stage, am.group(1).lower() == "collect")
+                    elif pm := _PASS_ALIAS_RE.fullmatch(it_c):
+                        if pm.group(1) in active_scalar_aggs:
+                            next_aggs[pm.group(2) or pm.group(1)] = active_scalar_aggs[pm.group(1)]
+                        else:
+                            scalar_only = False
+                            break
+                    else:
+                        scalar_only = False
+                        break
+                active_scalar_aggs = next_aggs if scalar_only else {}
+                stage += 1
+            elif kw == "where":
+                wb_nostr = _strip_cypher_comments(body_code, strip_strings=True)
+                if re.search(r"\b(?:or|xor)\b", wb_nostr, re.I):
+                    continue
+                for conj in _split_top_level(body_code, r"\band\b"):
+                    c_un = _unwrap_parens(conj)
+                    # Accept ONLY a whole-conjunct positive equijoin `a.prop = b.prop` or `a.prop IN b.prop` (case-sensitive a != b)
+                    if jm := re.fullmatch(
+                        r"([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*\s*(?:=|[Ii][Nn])\s*(?!\1\b)([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*",
+                        c_un,
+                    ):
+                        where_join_pairs.append((jm.group(1), jm.group(2)))
+                    elif active_scalar_aggs:
+                        if bm := re.fullmatch(
+                            r"([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*\s*(=|<=|>=|<|>|[Ii][Nn])\s*([A-Za-z_][A-Za-z0-9_]*)",
+                            c_un,
+                        ):
+                            if bm.group(3) in active_scalar_aggs:
+                                src_v, def_st, is_coll = active_scalar_aggs[bm.group(3)]
+                                is_in = bm.group(2).lower() == "in"
+                                if src_v != bm.group(1) and (is_in == is_coll):
+                                    agg_bridge_uses.append((src_v, bm.group(1), def_st))
+                        elif bm2 := re.fullmatch(
+                            r"([A-Za-z_][A-Za-z0-9_]*)\s*(?:=|<=|>=|<|>)\s*([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*",
+                            c_un,
+                        ):
+                            if bm2.group(1) in active_scalar_aggs:
+                                src_v, def_st, is_coll = active_scalar_aggs[bm2.group(1)]
+                                if src_v != bm2.group(2) and not is_coll:
+                                    agg_bridge_uses.append((src_v, bm2.group(2), def_st))
+
         if len(pat_var_sets) >= 2:
             parent = list(range(len(pat_var_sets)))
             def _find(x: int) -> int:
@@ -579,6 +605,23 @@ def _plan_matches_case(
                 for x in ia:
                     for y in ib:
                         _union(x, y)
+            if len({_find(i) for i in range(len(pat_var_sets))}) > 1 and agg_bridge_uses:
+                root_stages: dict[int, set[int]] = {}
+                for idx, st in enumerate(pat_stages):
+                    root_stages.setdefault(_find(idx), set()).add(st)
+                bridge_targets: dict[int, set[int]] = {}
+                for src_v, tgt_v, def_st in agg_bridge_uses:
+                    src_roots = {_find(idx) for idx, vs in enumerate(pat_var_sets) if src_v in vs}
+                    tgt_roots = {_find(idx) for idx, vs in enumerate(pat_var_sets) if tgt_v in vs}
+                    for sr in src_roots:
+                        if max(root_stages[sr]) > def_st:
+                            continue
+                        for tr in tgt_roots:
+                            if tr != sr and min(root_stages[tr]) > def_st:
+                                bridge_targets.setdefault(sr, set()).add(tr)
+                for sr, targets in bridge_targets.items():
+                    if len(targets) == 1:
+                        _union(sr, next(iter(targets)))
             if len({_find(i) for i in range(len(pat_var_sets))}) > 1:
                 return False, "degenerate_cypher_unjoined"
 
