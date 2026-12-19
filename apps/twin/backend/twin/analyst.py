@@ -779,6 +779,10 @@ def _live_read(
                     raise
                 except (InvalidRead, ValidationError, RecursionError):
                     continue
+                except EvidenceUnavailable as exc:
+                    out = Result()
+                    out.warn(str(exc))
+                    return None, out, "refused", "", None, {}
                 except RuntimeError:
                     out = Result()
                     out.warn("Evidence for a clarification option is unavailable. Try again when the graph is available.")
