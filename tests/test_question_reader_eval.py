@@ -524,6 +524,14 @@ def test_plan_grading_whole_word_cypher_labels_filters_and_tool_routes() -> None
 
 
 def test_plan_grading_prior_params_symmetric_equivalences_and_id_aliases() -> None:
+    prior = {"validated_plan": {"route": "table", "reads": [{"source": "equipment", "op": "list"}]}}
+    option = {"label": "Permits on this equipment", "plan": {
+        "route": "cypher", "cypher": "MATCH (p:Permit) WHERE p.tag = $prior_tag RETURN p.id LIMIT 10",
+        "params": {"prior_tag": "E-5101A"}}}
+    case = {"expected_outcome": "answer", "expected_value": "ok", "expected_route": "cypher",
+            "expected_cypher_labels": ["Equipment", "Permit"], "expected_where_must_include": ["tag=E-5101A"]}
+    assert ev.grade_case_outcome(case, [prior, {"clarifications": [option]}])[0] == "clarified"
+    assert ev.grade_case_outcome(case, [{"clarifications": [option]}])[0] == "wrong"
     # $prior_* params expand before Cypher predicate matching and inherit prior labels on parameterized chains
     ok_prior, _ = ev._plan_matches_case(
         {
@@ -1621,6 +1629,5 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         {"expected_route": "tool", "expected_source": "reprice", "expected_where_must_include": ["remove_ids=WR-5A-0001"]},
     )
     assert not ok_reads_extra_remove
-
 
 

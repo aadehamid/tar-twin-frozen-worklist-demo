@@ -1021,18 +1021,24 @@ def test_click_prior_cypher_without_replanning(live_env):
         ]}},
         {"action": "clarify", "route": "none", "options": [
             {"route": "cypher", "cypher": "MATCH (e:Equipment {tag: $prior_tag}) RETURN e.tag AS tag"},
-            {"route": "cypher", "cypher": "MATCH (e:Equipment {tag: $prior_tag})-[:ON_EQUIPMENT]-(r:Risk) RETURN r.id AS id"},
+            {"route": "cypher", "cypher": "MATCH (e:Equipment) RETURN e.tag AS tag"},
         ]},
     ]
     first = _ask(client, "Show equipment E-5101B", use_live_ai=True)
-    question = "Show its equipment or risk records"
+    question = "Show that equipment or all equipment"
     reply = _ask(client, question, use_live_ai=True, turn=first["turn"])
     assert len(reply["clarifications"]) == 2
+    assert reply["clarifications"][0]["plan"]["params"]["prior_tag"] == "E-5101B"
+    assert reply["clarifications"][0]["label"] != reply["clarifications"][1]["label"]
     state["calls"].clear()
-    picked = _ask(client, question, use_live_ai=True, turn=reply["turn"],
+    picked = _ask(client, question, use_live_ai=False, turn=reply["turn"],
                   choice_id=reply["clarifications"][0]["choice_id"])
     assert picked["tables"][0]["rows"] == [["E-5101B"]]
     assert not state["calls"]
+    state["envelopes"] = [{"action": "execute", "route": "cypher",
+                           "cypher": "MATCH (e:Equipment) WHERE e.tag IN $prior_tags RETURN e.tag AS tag"}]
+    follow = _ask(client, "List those equipment tags", use_live_ai=True, turn=picked["turn"])
+    assert follow["tables"][0]["rows"] == [["E-5101B"]]
 
 
 def test_risk_failure_column_s3_021_no_fallback_prompt_cache_and_prior_bindings(live_env):
@@ -1237,7 +1243,6 @@ def test_risk_failure_column_s3_021_no_fallback_prompt_cache_and_prior_bindings(
     m_cols = [c.lower() for c in exc_min["tables"][0]["columns"]]
     m_idx = next(i for i, c in enumerate(m_cols) if "excursion" in c)
     assert exc_min["tables"][0]["rows"] and float(str(exc_min["tables"][0]["rows"][0][m_idx]).replace(",", "").split()[0]) == 0, exc_min
-
 
 
 

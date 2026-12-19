@@ -262,13 +262,27 @@ def test_stored_cypher_binds_prior_and_keeps_focus(evidence_t0):
     assert meta["params"]["prior_tag"] == "E-5101B"
 
 
-@pytest.mark.parametrize("param", ["prior_tag", "bogus_param"])
+@pytest.mark.parametrize("param", ["prior_tag", "bogus_param", "0", ""])
 def test_stored_cypher_rejects_unbound_options(evidence_t0, param):
     from twin import analyst
 
     opt = analyst.ClarificationDraft(route="cypher", cypher=f"MATCH (e:Equipment) WHERE e.tag = ${param} RETURN e.tag")
     with pytest.raises(InvalidRead, match="Unbound"):
-        analyst._compile_clarification_option(evidence_t0, opt, analyst.Context(), None)
+        analyst._compile_clarification_option(evidence_t0, opt, analyst.Context(focus="area=510-A"), None)
+
+
+def test_clarification_scopes_options_and_preserves_equipment_focus(evidence_t0, evidence_t3):
+    from twin import analyst
+
+    work = analyst.ClarificationDraft(route="cypher", cypher="MATCH (w:Work) RETURN w.id")
+    with pytest.raises(EvidenceUnavailable):
+        analyst._compile_clarification_option(evidence_t3, work, analyst.Context(), None)
+    unknown = analyst.ClarificationDraft(route="cypher", cypher="MATCH (e:Equipment {tag: 'E-9901'}) RETURN e.tag")
+    with pytest.raises(InvalidRead):
+        analyst._compile_clarification_option(evidence_t0, unknown, analyst.Context(), None)
+    out = Result()
+    render_cypher_result(out, "MATCH (s:Signal) RETURN s.tag, s.instrument", [{"tag": "R-5102", "instrument": "TT-5202"}])
+    assert out.focus == "tag=R-5102" and out.assumptions["tags"] == ["R-5102"]
 
 
 def test_cypher_requires_question_refuses_unknown_ids_and_domain_guards(evidence_t0) -> None:
