@@ -633,20 +633,16 @@ def build_graph_payload(
 
 
 def default_cache_key(evidence: Any) -> tuple[Any, ...]:
-    """Derive a full scope cache key matching analyst._scope (role, date, scenario, epoch, items)."""
+    """Scope graph and conversation reads to the same evidence revision."""
     q = evidence.q
     snap = evidence.snapshot or {}
     versions = [
-        (r.get("request_id"), r.get("version"), r.get("match_status"), r.get("resolved_tag"), r.get("status"))
+        (r.get("request_id"), r.get("version"), r.get("match_status"), r.get("resolved_tag"), r.get("status"),
+         r.get("proposal") is not None, (r.get("proposal") or {}).get("tag"))
         for r in snap.get("items", [])
     ]
     # The Operations ledger changes independently of work request versions.
-    handback = None
-    if q.as_of_month == "T-0":
-        try:
-            handback = evidence.dataset("handback").rows
-        except EvidenceUnavailable:
-            pass  # Match the unavailable label in build_graph_payload.
+    handback = evidence.handback if q.as_of_month == "T-0" else None
     revision = hashlib.sha256(json.dumps((versions, handback), separators=(",", ":")).encode()).hexdigest()
     return (
         q.exercise_id,

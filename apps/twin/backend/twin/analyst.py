@@ -4,7 +4,6 @@ from __future__ import annotations
 from collections import OrderedDict
 from dataclasses import dataclass
 from functools import lru_cache
-import hashlib
 import json
 import os
 import re
@@ -19,6 +18,7 @@ from pydantic import ValidationError
 from twin import analyst_history as history
 from twin import analyst_briefs as briefs, analyst_network as network, analyst_scenarios as trials, planning_answers as simple
 from twin.analyst_cypher import (
+    default_cache_key,
     cypher_schema_prompt, extract_prior_cypher_params, record_prior_tags,
     render_cypher_reading, render_cypher_result, run_cypher, validate_turnaround_cypher,
 )
@@ -884,13 +884,8 @@ def _live_read(
 
 def _scope(e, member):
     q = e.q
-    versions = [(r["request_id"], r["version"], r["match_status"], r["resolved_tag"], r["status"])
-                for r in e.snapshot["items"]]
-    revision = hashlib.sha256(json.dumps(versions, separators=(",", ":")).encode()).hexdigest()
-    return (q.exercise_id, member.user_id, member.effective_role, member.is_admin, e.state.erp_client.ppc_role,
-            e.state.schedule_client.ppc_role, e.state.ot_client.ppc_role,
-            q.as_of_month, q.panel, q.tag, q.shift, q.request_id, q.scenario, q.preset, tuple(q.remove_ids or ()),
-            q.remove_ids is None, e.snapshot["epoch"], e.snapshot["frozen"], revision)
+    return (*default_cache_key(e), member.user_id, member.effective_role, member.is_admin,
+            q.panel, q.tag, q.shift, q.request_id)
 
 
 _BRIEF_COMMON_WORDS = frozenset({

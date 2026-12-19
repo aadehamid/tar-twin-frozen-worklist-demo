@@ -37,7 +37,7 @@ _EQUIP_KINDS = frozenset({
 })
 _WORK_KINDS = frozenset({
     "AirCoolerClean", "BundlePull", "CapitalTieIn", "CatalystChangeout",
-    "GeneralCleanup", "HeaterDecoke", "InstrumentWork", "PipingInspection",
+    "GeneralCleanup", "HeaterDecoke", "InstrumentWork", "LateScopeAdd", "PipingInspection",
     "PsvRecertification", "Retube", "RotatingOverhaul", "TrayInspection",
     "ValveOverhaul", "VesselInspection",
 })
@@ -51,7 +51,7 @@ SCHEMA_ENUMS: dict[str, dict[str, frozenset[str]]] = {
         "kind": _WORK_KINDS,
         "driver": frozenset({"capital", "inspection", "operations", "regulatory", "reliability"}),
         "group": frozenset({"fixed_equipment", "inspection", "instrumentation", "operations", "projects", "rotating"}),
-        "match": frozenset({"accepted", "needs_review"}),
+        "match": frozenset({"accepted", "needs_review", "rejected"}),
         "proposed": _BOOL,
         "risk": frozenset({"High", "Medium-High", "Medium", "Low"}),
         "mandatory": _BOOL,
@@ -870,7 +870,8 @@ def schema_prompt_summary() -> str:
         "boolean filters use yes/no; valid zero-match enums (work.risk=Low, repairs.closed=yes, reviews.status=approved) return 0. "
         "Table semantics: 'work' is the current/2028 active work list — ALL questions about 'direct hours', 'direct labor', or 'direct cost' by area/risk/mandatory use 'work' (NEVER 'activities'); do NOT add status=candidate for 'active work requests'; "
         "'high risk' means risk='High' only, never 'in High,Medium-High'; proposed=yes means AI-proposed/suggested equipment match, "
-        "and match=needs_review means unconfirmed/pending match; "
+        "match=needs_review means unconfirmed match; match=accepted means a confirmed equipment match, "
+        "while status=accepted means the board accepted the work request; handbacks await acceptance until status=operations_handback_accepted; "
         "use 'history' ONLY when the question explicitly mentions 2025 or prior/last turnaround (2025 actual_hours/planned_hours/actual_cost/planned_cost; total 2025 actual cost uses op='sum', measure='actual_cost', by=''); "
         "'repairs' holds temporary repairs (closed=no is open, closed=yes is closed; never filter condition='temporary'; "
         "on 'repairs', ALWAYS use op='count' by='tag' whenever asked to count or summarize temporary repairs per equipment tag or by tag, NEVER op='list'); "

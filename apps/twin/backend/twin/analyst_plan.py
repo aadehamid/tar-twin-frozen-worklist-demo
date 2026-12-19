@@ -1133,7 +1133,7 @@ def _filters(text, source, tag, q):
         if closed is not None:
             where.append("closed=yes" if closed else "closed=no")
     elif source == "handback" and "waiting" in text:
-        where.append("status=evidence_incomplete")
+        where.append("status!=operations_handback_accepted")
     elif source == "trades":
         where.extend(_event_trade_filters(text))
     elif source == "orders":

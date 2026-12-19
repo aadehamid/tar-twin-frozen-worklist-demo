@@ -175,8 +175,48 @@ def test_valid_cypher_allows_in_list_and_activity_linked_permit_plus_work() -> N
     assert "w.hours - -1 > 0" in q_sub
 
 
-def test_warm_graph_tracks_handback_lifecycle():
+def test_unavailable_handback_stays_unavailable_for_one_question(monkeypatch):
+    ev = _make_evidence()
+    client = ev.state.cow_client
+    original = client.preview_handback
+    calls = []
+
+    def transient(*args):
+        calls.append(args)
+        if len(calls) == 1:
+            raise EvidenceUnavailable("Unavailable")
+        return original(*args)
+
+    monkeypatch.setattr(client, "preview_handback", transient)
+    before = default_cache_key(ev)
+    with pytest.raises(EvidenceUnavailable):
+        ev.dataset("handback")
+    assert len(calls) == 1
+    assert default_cache_key(Evidence(ev.state, ev.q, ev.equipment, ev.adjacency)) != before
+
+
+def test_active_work_disposition_and_proposal_changes():
     from twin.analyst_plan import Context
+    from twin.analyst_query import query
+    from twin.analyst_schema import Filter, TypedRead, TypedTablePlan, validate_typed_plan
+
+    ev = _make_evidence()
+    item = ev.active[0]
+    item.update(status="accepted", work_type_label="LateScopeAdd", match_status="rejected")
+    for field, value in (("status", "accepted"), ("kind", "LateScopeAdd"), ("match", "rejected")):
+        typed = TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field=field, op="=", value=value)])])
+        plan = validate_typed_plan(typed, "Count work requests", evidence=ev, last=Context(), tag=None)
+        assert item["request_id"] in {r["id"] for r in query(Result(), plan.subject, ev.dataset("work"))}
+    item.update(match_status="needs_review", proposal=None)
+    before = default_cache_key(ev)
+    item["proposal"] = {"tag": "E-5101B"}
+    assert before != default_cache_key(ev)
+
+
+def test_warm_graph_tracks_handback_lifecycle():
+    from types import SimpleNamespace
+    from twin.analyst import _scope
+    from twin.analyst_plan import Context, propose_local
     from twin.analyst_query import query
     from twin.analyst_schema import Filter, TypedRead, TypedTablePlan, validate_typed_plan
     from twin.execution_handback import HandbackAcceptPayload, HandbackEvidencePayload, HandbackRevokePayload
@@ -187,11 +227,18 @@ def test_warm_graph_tracks_handback_lifecycle():
     envelope = ev.dataset("handback").rows[0]["id"]
     actor = dict(envelope_id=envelope, exercise_epoch=epoch, exercise_id=ev.q.exercise_id,
                  actor_name="Demo Operations", actor_user_id="demo", actor_role="operations")
-    cache = CypherGraphCache(max_entries=2)
+    cache = CypherGraphCache(max_entries=6)
+    member = SimpleNamespace(user_id="demo", effective_role="operations", is_admin=False)
+    original_scope = _scope(ev, member)
 
     def check(status):
+        nonlocal ev
+        ev = Evidence(ev.state, ev.q, ev.equipment, ev.adjacency)
         row = next(r for r in ev.dataset("handback").rows if r["id"] == envelope)
         assert row["status"] == status
+        waiting = propose_local(ev.q.model_copy(update={"question": "Which systems are waiting for PSSR handback?"}), Context(), None)
+        pending = query(Result(), waiting.subject, ev.dataset("handback"))
+        assert (envelope in {r["id"] for r in pending}) == (status != "operations_handback_accepted")
         _, rows, _ = run_cypher(ev, "MATCH (h:Handback) RETURN h.id AS id, h.status AS status, h.revision AS revision",
                                 question="Show handback status and revision", cache=cache)
         assert next(r for r in rows if r["id"] == envelope) == {k: row[k] for k in ("id", "status", "revision")}
@@ -204,6 +251,7 @@ def test_warm_graph_tracks_handback_lifecycle():
             blinds_removed_verified=True, moc_closures_verified=True, mechanical_completion_ref="MC-1",
             punchlist_ref="PL-1", blind_log_ref="BL-1", moc_closure_ref="MOC-1"))
         version = check("pssr_evidence_assembled")
+        assert _scope(ev, member) != original_scope
         cow.accept_handback(**actor, payload=HandbackAcceptPayload(**version))
         version = check("operations_handback_accepted")
         accepted = Filter(field="status", op="=", value="operations_handback_accepted")
@@ -219,6 +267,7 @@ def test_warm_graph_tracks_handback_lifecycle():
         ev = Evidence(ev.state, ev.q, ev.equipment, ev.adjacency)
         assert ev.snapshot["epoch"] != epoch
         check("evidence_incomplete")
+        assert cache.build_count == 5
     finally:
         cache.close()
 

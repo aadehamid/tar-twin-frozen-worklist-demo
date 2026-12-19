@@ -210,6 +210,14 @@ class Evidence:
             return self._intake(source)
         return self._records(source)
 
+    @cached_property
+    def handback(self):
+        """Pin the ledger or its unavailability for this question, including graph construction."""
+        try:
+            return self.state.cow_client.preview_handback(self.q.exercise_id, self.snapshot["epoch"])
+        except EvidenceUnavailable:
+            return None
+
     def _plant(self, source):
         graph = "Unit 5A · DEXPI plant graph"
         if source == "equipment":
@@ -233,10 +241,12 @@ class Evidence:
                          "id tag", REVIEW_NOTE)
         if self.month != "T-0":
             raise EvidenceUnavailable("No historical handback ledger is available.")
+        if self.handback is None:
+            raise EvidenceUnavailable("Handback evidence is unavailable for this question.")
         rows = [dict(id=r["envelope_id"], tag=r["equipment_tags"], revision=r["revision"], status=r["pssr_status"],
                      mechanical=r["mechanical_completion_verified"], punchlist=r["punchlist_category_a_closed"],
                      blinds=r["blinds_removed_verified"], moc=r["moc_closures_verified"])
-                for r in self.state.cow_client.preview_handback(self.q.exercise_id, self.snapshot["epoch"])]
+                for r in self.handback]
         return _rows("Handback envelopes", f"Operations · {self.q.exercise_id} · epoch {self.snapshot['epoch']}",
                      rows, "id tag revision status mechanical punchlist blinds moc",
                      "An unstarted review shows incomplete evidence. Only Operations can accept.",
