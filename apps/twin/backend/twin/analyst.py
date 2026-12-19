@@ -399,7 +399,7 @@ def _tool(e, out, key, tag, shift, last):
          "freeze": briefs.freeze, "discovery": briefs.discovery}[key](e, out)
 
 
-def _run(e, plan, last, tag, shift):
+def _run(e, plan, last, tag, shift, *, require_complete=False):
     out = Result()
     selected = None
     for i, read in enumerate(plan.reads):
@@ -443,6 +443,8 @@ def _run(e, plan, last, tag, shift):
                         if match := re.fullmatch(r"activity=(ACT-5A-\d+)", clause, re.I):
                             out.assumptions["activity"] = match[1].upper()
         except EvidenceUnavailable as exc:
+            if require_complete:
+                raise
             selected = []
             out.warn(str(exc))
     if not out.brief.limit:
@@ -804,7 +806,9 @@ def _live_read(
                 model_plan = validate_typed_plan(
                     envelope.table_plan, q_model, evidence=e, last=last, tag=tag, selected_shift=shift
                 )
-                model_result = _run(e, model_plan, last, tag, shift)
+                model_result = _run(e, model_plan, last, tag, shift, require_complete=True)
+                if not (model_result.brief.facts or model_result.tables):
+                    raise EvidenceUnavailable(model_result.brief.limit or "No table evidence is available.")
                 reading = render_plan_sentence(model_plan, model_result) if (model_result.brief.facts or model_result.tables) else ""
                 emitted = _serialize_plan(model_plan) if (model_result.brief.facts or model_result.tables) else None
                 if not cached and not retry_error:
@@ -840,6 +844,8 @@ def _live_read(
                     selected_shift=shift,
                 )
                 reading = execute_typed_tool(e, out, call, last=last)
+                if not (out.brief.facts or out.tables):
+                    raise EvidenceUnavailable(out.brief.limit or "No evidence is available for this reading.")
                 if not out.brief.limit:
                     out.warn("Planning evidence only.")
                 emitted = _serialize_tool(call) if (out.brief.facts or out.tables) else None
@@ -1221,7 +1227,6 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
                     except EvidenceUnavailable as exc:
                         plan, out, explanation, reading, emitted_plan, clarification_choices = None, Result(), "refused", "", None, {}
                         hard_refused = True
-                        pending_disjunction = None
                         out.warn(str(exc))
                     except SizeMismatch:
                         plan, out, explanation, reading, emitted_plan, clarification_choices = None, Result(), "refused", "", None, {}
@@ -1233,7 +1238,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
                         out.warn(exc.refusal.message)
                         if exc.refusal.follow:
                             out.follow = list(exc.refusal.follow)
-            if pending_disjunction is not None and not clarification_choices:
+            if pending_disjunction is not None and not clarification_choices and not hard_refused:
                 # A held disjunction refusal is released ONLY when the planner returns validated
                 # clarification options OR executes a multi-value IN [...] union.
                 resolved_by_in = False

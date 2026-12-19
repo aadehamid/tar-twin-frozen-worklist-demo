@@ -1038,6 +1038,33 @@ def test_unissued_read_is_not_cached_or_returned_as_an_error(live_env, monkeypat
     assert reply["explanation"] == "refused" and not reply["facts"] and not reply["tables"]
 
 
+@pytest.mark.parametrize("route", ["table", "tool"])
+def test_unavailable_during_execution_preserves_warning_and_skips_cache(live_env, monkeypatch, route):
+    from twin import analyst
+    from twin.observable import EvidenceUnavailable
+
+    client, state = live_env
+    monkeypatch.setattr(planning_answers, "store_validated_ai_cache", lambda *a, **kw: pytest.fail("cached incomplete result"))
+    if route == "table":
+        def unavailable(*args):
+            raise EvidenceUnavailable("Missing repair register")
+        monkeypatch.setattr(analyst.Evidence, "attach_repairs", unavailable)
+        payload = {"table_plan": {"reads": [{"source": "work", "op": "count",
+                   "where": [{"field": "open_repair", "op": "=", "value": "yes"}]}]}}
+        question = "How many jobs have open temporary repairs?"
+    else:
+        def warn(e, out, call, **kwargs):
+            out.warn("Missing repair register")
+            return ""
+        monkeypatch.setattr(analyst, "execute_typed_tool", warn)
+        payload = {"tool_name": "compare", "tool_args": {"option": "hold"}}
+        question = "Summarize the hold option"
+    state["envelopes"] = [{"action": "execute", "route": route, **payload}]
+    reply = _ask(client, question, use_live_ai=True)
+    assert reply["explanation"] == "refused" and "Missing repair register" in reply["limit"]
+    assert not reply["tables"] and not reply["facts"]
+
+
 def test_graph_failure_during_clarification_does_not_crash(live_env, monkeypatch):
     from twin.analyst_cypher import CypherGraphCache
 
@@ -1287,4 +1314,3 @@ def test_risk_failure_column_s3_021_no_fallback_prompt_cache_and_prior_bindings(
     m_cols = [c.lower() for c in exc_min["tables"][0]["columns"]]
     m_idx = next(i for i, c in enumerate(m_cols) if "excursion" in c)
     assert exc_min["tables"][0]["rows"] and float(str(exc_min["tables"][0]["rows"][0][m_idx]).replace(",", "").split()[0]) == 0, exc_min
-
