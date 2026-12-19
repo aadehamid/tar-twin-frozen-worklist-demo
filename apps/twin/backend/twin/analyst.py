@@ -20,6 +20,7 @@ from twin import analyst_briefs as briefs, analyst_network as network, analyst_s
 from twin.analyst_cypher import (
     default_cache_key,
     cypher_schema_prompt, extract_prior_cypher_params, record_prior_tags,
+    scoped_cypher,
     render_cypher_reading, render_cypher_result, run_cypher, validate_turnaround_cypher,
 )
 from twin.analyst_guards import (
@@ -398,7 +399,7 @@ def _tool(e, out, key, tag, shift, last):
          "freeze": briefs.freeze, "discovery": briefs.discovery}[key](e, out)
 
 
-def _run(e, plan, last, tag, shift):
+def _run(e, plan, last, tag, shift, *, require_complete=False):
     out = Result()
     selected = None
     for i, read in enumerate(plan.reads):
@@ -442,6 +443,8 @@ def _run(e, plan, last, tag, shift):
                         if match := re.fullmatch(r"activity=(ACT-5A-\d+)", clause, re.I):
                             out.assumptions["activity"] = match[1].upper()
         except EvidenceUnavailable as exc:
+            if require_complete:
+                raise
             selected = []
             out.warn(str(exc))
     if not out.brief.limit:
@@ -614,11 +617,13 @@ def _compile_clarification_option(
         if refusal := domain_impossibility_guard(q_text, source=None, allow_or_clarify=True):
             raise HardGuardError(refusal)
         validated = validate_turnaround_cypher(opt.cypher)
-        label = render_cypher_reading(validated)
+        params = extract_prior_cypher_params(last)
+        with scoped_cypher(e, validated, params):
+            label = render_cypher_reading(validated)
         return _ClarificationChoice(
             route="cypher",
             label=label,
-            plan_meta={"route": "cypher", "cypher": validated},
+            plan_meta={"route": "cypher", "cypher": validated, **({"params": params} if params else {})},
             cypher=validated,
             question=q_text,
         )
@@ -655,6 +660,15 @@ def _record_tool_context(out: Result, call) -> None:
                 break
 
 
+def _run_contextual_cypher(e: Evidence, out: Result, cypher: str, question: str, last: Context) -> tuple[str, dict[str, Any]]:
+    """Bind prior-turn values and preserve the same focus for direct and stored reads."""
+    cypher_params = extract_prior_cypher_params(last)
+    validated, rows, reading = run_cypher(e, cypher, question=question, params=cypher_params or None)
+    render_cypher_result(out, validated, rows)
+    emitted = {"route": "cypher", "cypher": validated, **({"params": cypher_params} if cypher_params else {})}
+    return reading, emitted
+
+
 def _execute_clarification_choice(
     e: Evidence, picked: _ClarificationChoice | Plan, last: Context, tag: str | None, shift: int
 ) -> tuple[Plan | None, Result, str, dict[str, Any] | None]:
@@ -667,13 +681,12 @@ def _execute_clarification_choice(
         return table_plan, out, (render_plan_sentence(table_plan, out) if has_data else ""), (_serialize_plan(table_plan) if has_data else None)
     if picked.route == "cypher" and picked.cypher:
         try:
-            validated, rows, reading = run_cypher(e, picked.cypher, question=picked.question or e.q.question)
-            render_cypher_result(out, validated, rows)
-            emitted = {"route": "cypher", "cypher": validated}
+            reading, emitted = _run_contextual_cypher(e, out, picked.cypher, picked.question or e.q.question, last)
         except (EvidenceUnavailable, RuntimeError) as exc:
             out.warn(str(exc) if isinstance(exc, EvidenceUnavailable) else "I could not run that stored option on the current plan.")
             reading, emitted = "", None
-        return None, out, reading, emitted
+        ctx_plan = Plan(reads=[Read(source="cypher")]) if (out.brief.facts or out.tables) else None
+        return ctx_plan, out, reading, emitted
     if picked.route == "tool" and picked.tool_call is not None:
         if picked.question and e.q.question != picked.question:
             e.q = e.q.model_copy(update={"question": picked.question})
@@ -768,6 +781,10 @@ def _live_read(
                     raise
                 except (InvalidRead, ValidationError, RecursionError):
                     continue
+                except EvidenceUnavailable:
+                    raise
+                except RuntimeError as exc:
+                    raise EvidenceUnavailable("Evidence for a clarification option is unavailable. Try again when the graph is available.") from exc
                 if compiled.label in seen_labels:
                     continue
                 seen_labels.add(compiled.label)
@@ -789,7 +806,9 @@ def _live_read(
                 model_plan = validate_typed_plan(
                     envelope.table_plan, q_model, evidence=e, last=last, tag=tag, selected_shift=shift
                 )
-                model_result = _run(e, model_plan, last, tag, shift)
+                model_result = _run(e, model_plan, last, tag, shift, require_complete=True)
+                if not (model_result.brief.facts or model_result.tables):
+                    raise EvidenceUnavailable(model_result.brief.limit or "No table evidence is available.")
                 reading = render_plan_sentence(model_plan, model_result) if (model_result.brief.facts or model_result.tables) else ""
                 emitted = _serialize_plan(model_plan) if (model_result.brief.facts or model_result.tables) else None
                 if not cached and not retry_error:
@@ -803,35 +822,10 @@ def _live_read(
                 validate_turnaround_cypher(envelope.cypher)
                 out = Result()
                 try:
-                    cypher_params = extract_prior_cypher_params(last)
-                    validated, rows, reading = run_cypher(e, envelope.cypher, question=q_model, params=cypher_params or None)
-                    render_cypher_result(out, validated, rows)
-                    if rows:
-                        # Record single-value area/tag/activity/setup focus from returned rows for multi-turn follow-ups.
-                        vals = [s for r in rows for v in r.values() for s in (v if isinstance(v, list) else [v]) if isinstance(s, str)]
-                        area_vals = {v for v in vals if re.fullmatch(r"\d{3}-[A-Z]", v)}
-                        tag_vals = {v for v in vals if re.fullmatch(r"[A-Z]{1,2}-\d{4}[A-Z]?", v)}
-                        act_vals = {v for v in vals if re.fullmatch(r"ACT-5A-\d+", v)}
-                        setup_vals = {v for v in vals if v.startswith(("CL-", "ENV-510-"))}
-                        if len(act_vals) == 1:
-                            out.assumptions.setdefault("activity", next(iter(act_vals)))
-                        if len(setup_vals) == 1:
-                            out.assumptions.setdefault("setup_id", next(iter(setup_vals)))
-                        if 1 <= len(tag_vals) <= 40:
-                            out.assumptions["tags"] = sorted(tag_vals)
-                        if len(tag_vals) == 1:
-                            out.focus = f"tag={next(iter(tag_vals))}"
-                        elif len(area_vals) == 1:
-                            out.focus = f"area={next(iter(area_vals))}"
-                        elif len(act_vals) == 1:
-                            out.focus = f"activity={next(iter(act_vals))}"
-                    emitted = {"route": "cypher", "cypher": validated, **({"params": cypher_params} if cypher_params else {})}
+                    reading, emitted = _run_contextual_cypher(e, out, envelope.cypher, q_model, last)
                     expl = "cached" if cached else "live"
-                except EvidenceUnavailable as exc:
-                    out.warn(str(exc))
-                    reading = ""
-                    emitted = None
-                    expl = "refused"
+                except EvidenceUnavailable:
+                    raise
                 except RuntimeError as exc:
                     raise InvalidRead(f"Cypher execution failed: {exc}") from exc
                 if not cached and not retry_error:
@@ -841,29 +835,24 @@ def _live_read(
 
             if envelope.route == "tool" and envelope.tool_name:
                 out = Result()
-                try:
-                    call = validate_tool_call(
-                        envelope.tool_name,
-                        envelope.tool_args,
-                        question=q_model,
-                        evidence=e,
-                        last=last,
-                        selected_shift=shift,
-                    )
-                    reading = execute_typed_tool(e, out, call, last=last)
-                    if not out.brief.limit:
-                        out.warn("Planning evidence only.")
-                    emitted = _serialize_tool(call) if (out.brief.facts or out.tables) else None
-                    ctx_plan = Plan(reads=[Read(source=call.tool_name)]) if (out.brief.facts or out.tables) else None
-                    if out.brief.facts or out.tables:
-                        _record_tool_context(out, call)
-                    expl = "cached" if cached else "live"
-                except EvidenceUnavailable as exc:
-                    out.warn(str(exc))
-                    reading = ""
-                    emitted = None
-                    ctx_plan = None
-                    expl = "refused"
+                call = validate_tool_call(
+                    envelope.tool_name,
+                    envelope.tool_args,
+                    question=q_model,
+                    evidence=e,
+                    last=last,
+                    selected_shift=shift,
+                )
+                reading = execute_typed_tool(e, out, call, last=last)
+                if not (out.brief.facts or out.tables):
+                    raise EvidenceUnavailable(out.brief.limit or "No evidence is available for this reading.")
+                if not out.brief.limit:
+                    out.warn("Planning evidence only.")
+                emitted = _serialize_tool(call) if (out.brief.facts or out.tables) else None
+                ctx_plan = Plan(reads=[Read(source=call.tool_name)]) if (out.brief.facts or out.tables) else None
+                if out.brief.facts or out.tables:
+                    _record_tool_context(out, call)
+                expl = "cached" if cached else "live"
                 if not cached and not retry_error:
                     simple.store_validated_ai_cache(cfg, cache_kind=kind, cache_payload=payload, value=raw)
                 return ctx_plan, out, expl, reading, emitted, {}
@@ -1230,6 +1219,10 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
                             e, last, local, choice, cfg, tag, shift,
                             local_raised_invalid=local_raised_invalid, model_question=model_question,
                         )
+                    except EvidenceUnavailable as exc:
+                        plan, out, explanation, reading, emitted_plan, clarification_choices = None, Result(), "refused", "", None, {}
+                        hard_refused = True
+                        out.warn(str(exc))
                     except SizeMismatch:
                         plan, out, explanation, reading, emitted_plan, clarification_choices = None, Result(), "refused", "", None, {}
                         hard_refused = True
@@ -1240,7 +1233,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
                         out.warn(exc.refusal.message)
                         if exc.refusal.follow:
                             out.follow = list(exc.refusal.follow)
-            if pending_disjunction is not None and not clarification_choices:
+            if pending_disjunction is not None and not clarification_choices and not hard_refused:
                 # A held disjunction refusal is released ONLY when the planner returns validated
                 # clarification options OR executes a multi-value IN [...] union.
                 resolved_by_in = False

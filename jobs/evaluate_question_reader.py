@@ -2471,10 +2471,31 @@ def _plan_matches_case(
     return True, "ok"
 
 
+def _prior_context(turn_answers):
+    prior_lbls: set[str] = set()
+    for prev in turn_answers[:-1]:
+        vp = prev.get("validated_plan")
+        if isinstance(vp, dict):
+            for r in vp.get("reads") or []:
+                if isinstance(r, dict) and (lbl := _TABLE_TO_LABEL.get(str(r.get("source") or ""))):
+                    prior_lbls.add(lbl)
+            if vp.get("route") == "cypher" and vp.get("cypher"):
+                prior_cypher_clean = _strip_cypher_comments(str(vp["cypher"]), strip_strings=True)
+                for lbl in _TABLE_TO_LABEL.values():
+                    if re.search(rf":{re.escape(lbl)}\b", prior_cypher_clean):
+                        prior_lbls.add(lbl)
+    prior_plan_list = [
+        vp for prev in turn_answers[:-1]
+        if isinstance((vp := prev.get("validated_plan")), dict)
+    ]
+    return prior_lbls or None, prior_plan_list or None
+
+
 def _clarification_contains_true_reading(
-    clarifications: list[dict[str, Any]], case: dict[str, Any]
+    clarifications: list[dict[str, Any]], case: dict[str, Any], turn_answers: list[dict[str, Any]]
 ) -> bool:
     """Verify at least one clarification option encodes the expected reading."""
+    labels, plans = _prior_context(turn_answers)
     for opt in clarifications:
         if not isinstance(opt, dict):
             continue
@@ -2484,7 +2505,7 @@ def _clarification_contains_true_reading(
         opt_plan = opt.get("plan")
         if not isinstance(opt_plan, dict):
             continue
-        ok, _ = _plan_matches_case(opt_plan, case)
+        ok, _ = _plan_matches_case(opt_plan, case, prior_labels=labels, prior_plans=plans)
         if ok:
             return True
     return False
@@ -2526,45 +2547,35 @@ def grade_case_outcome(
     if not _has_oracle(case):
         return "wrong", "missing_oracle"
 
-    if clarifications:
-        if _clarification_contains_true_reading(clarifications, case):
-            return "clarified", "valid_clarification"
-        return "wrong", "clarification_missing_true_reading"
-
     # Check intermediate turns on multi-turn chains first (none may silently fail).
     turn_vals = case.get("expected_turn_values") or []
+    withheld_turn = None
     if turn_vals:
         for idx, want in enumerate(turn_vals[:-1]):
             if idx >= len(turn_answers):
                 return "wrong", f"missing_turn_{idx}"
             ans = turn_answers[idx]
-            want_zero = str(want).strip().lower() in {"0", "no matching"}
-            if _withheld(ans) and not want_zero:
-                return "refused", f"withheld_turn_{idx}"
+            if _withheld(ans):
+                withheld_turn = ("refused", f"withheld_turn_{idx}")
+                continue
+            if ans.get("clarifications"):
+                return "wrong", "clarification_with_answer"
             if want and not _token_matches(want, ans):
                 return "wrong", f"turn_{idx}_missing_{want!r}"
+
+    if clarifications:
+        if not _withheld(final):
+            return "wrong", "clarification_with_answer"
+        if _clarification_contains_true_reading(clarifications, case, turn_answers):
+            return withheld_turn or ("clarified", "valid_clarification")
+        return "wrong", "clarification_missing_true_reading"
 
     if _withheld(final):
         return "refused", "withheld_answer"
 
     # Plan-level semantic check runs BEFORE zero-count/value acceptance so wrong plans never pass.
     if require_plan:
-        prior_lbls: set[str] = set()
-        for prev in turn_answers[:-1]:
-            vp = prev.get("validated_plan")
-            if isinstance(vp, dict):
-                for r in vp.get("reads") or []:
-                    if isinstance(r, dict) and (lbl := _TABLE_TO_LABEL.get(str(r.get("source") or ""))):
-                        prior_lbls.add(lbl)
-                if vp.get("route") == "cypher" and vp.get("cypher"):
-                    prior_cypher_clean = _strip_cypher_comments(str(vp["cypher"]), strip_strings=True)
-                    for lbl in _TABLE_TO_LABEL.values():
-                        if re.search(rf":{re.escape(lbl)}\b", prior_cypher_clean):
-                            prior_lbls.add(lbl)
-        prior_plan_list = [
-            vp for prev in turn_answers[:-1]
-            if isinstance((vp := prev.get("validated_plan")), dict)
-        ]
+        prior_lbls, prior_plan_list = _prior_context(turn_answers)
         ok, detail = _plan_matches_case(
             final.get("validated_plan"),
             case,
@@ -2612,7 +2623,7 @@ def grade_case_outcome(
         if got_rows < want_rows:
             return "wrong", f"expected_min_rows_{want_rows}_got_{got_rows}"
 
-    return "correct", "ok"
+    return withheld_turn or ("correct", "ok")
 
 
 def evaluate_gates(records: list[dict[str, Any]]) -> dict[str, Any]:

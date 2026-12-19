@@ -1013,6 +1013,105 @@ def test_selected_shift_and_relative_shift_privacy(live_env) -> None:
     assert not [kw for kind, kw in state["calls"] if kind == "chat"], state["calls"]
 
 
+@pytest.mark.parametrize("question", ["Show the equipment", "Show the equipment or the work requests"])
+def test_clarification_explains_date_cutoff_without_reporting_graph_outage(live_env, question):
+    client, state = live_env
+    state["calls"].clear()
+    state["envelopes"] = [{"action": "clarify", "route": "none", "options": [
+        {"route": "cypher", "cypher": "MATCH (e:Equipment) RETURN e.tag"},
+        {"route": "cypher", "cypher": "MATCH (w:Work) RETURN w.id"},
+    ]}]
+    reply = _ask(client, question, as_of_month="T-3", use_live_ai=True)
+    assert reply["explanation"] == "refused" and not reply["tables"]
+    assert "role or date cutoff" in reply["limit"] and "graph is available" not in reply["limit"]
+    assert len([c for c in state["calls"] if c[0] == "chat"]) == 1
+
+
+@pytest.mark.parametrize("route", ["table", "cypher"])
+def test_unissued_read_is_not_cached_or_returned_as_an_error(live_env, monkeypatch, route):
+    client, state = live_env
+    monkeypatch.setattr(planning_answers, "store_validated_ai_cache", lambda *a, **kw: pytest.fail("cached unavailable plan"))
+    payload = ({"table_plan": {"reads": [{"source": "work", "op": "count"}]}} if route == "table"
+               else {"cypher": "MATCH (w:Work) RETURN count(w) AS n"})
+    state["envelopes"] = [{"action": "execute", "route": route, **payload}]
+    reply = _ask(client, "How many jobs are there?", as_of_month="T-3", use_live_ai=True)
+    assert reply["explanation"] == "refused" and not reply["facts"] and not reply["tables"]
+
+
+@pytest.mark.parametrize("route", ["table", "tool"])
+def test_unavailable_during_execution_preserves_warning_and_skips_cache(live_env, monkeypatch, route):
+    from twin import analyst
+    from twin.observable import EvidenceUnavailable
+
+    client, state = live_env
+    monkeypatch.setattr(planning_answers, "store_validated_ai_cache", lambda *a, **kw: pytest.fail("cached incomplete result"))
+    if route == "table":
+        def unavailable(*args):
+            raise EvidenceUnavailable("Missing repair register")
+        monkeypatch.setattr(analyst.Evidence, "attach_repairs", unavailable)
+        payload = {"table_plan": {"reads": [{"source": "work", "op": "count",
+                   "where": [{"field": "open_repair", "op": "=", "value": "yes"}]}]}}
+        question = "How many jobs have open temporary repairs?"
+    else:
+        def warn(e, out, call, **kwargs):
+            out.warn("Missing repair register")
+            return ""
+        monkeypatch.setattr(analyst, "execute_typed_tool", warn)
+        payload = {"tool_name": "compare", "tool_args": {"option": "hold"}}
+        question = "Summarize the hold option"
+    state["envelopes"] = [{"action": "execute", "route": route, **payload}]
+    reply = _ask(client, question, use_live_ai=True)
+    assert reply["explanation"] == "refused" and "Missing repair register" in reply["limit"]
+    assert not reply["tables"] and not reply["facts"]
+
+
+def test_graph_failure_during_clarification_does_not_crash(live_env, monkeypatch):
+    from twin.analyst_cypher import CypherGraphCache
+
+    def unavailable(*args, **kwargs):
+        raise RuntimeError("Graph failed")
+
+    monkeypatch.setattr(CypherGraphCache, "acquire", unavailable)
+    client, state = live_env
+    state["envelopes"] = [{"action": "clarify", "route": "none", "options": [
+        {"route": "cypher", "cypher": "MATCH (e:Equipment) RETURN e.tag"},
+        {"route": "cypher", "cypher": "MATCH (r:Risk) RETURN r.id"},
+    ]}] * 3
+    state["calls"].clear()
+    reply = _ask(client, "Show the equipment", use_live_ai=True)
+    assert not reply["clarifications"] and not reply["tables"] and not reply["facts"]
+    assert reply["explanation"] == "refused"
+    assert len([c for c in state["calls"] if c[0] == "chat"]) == 1
+
+
+def test_click_prior_cypher_without_replanning(live_env):
+    client, state = live_env
+    state["envelopes"] = [
+        {"action": "execute", "route": "table", "table_plan": {"reads": [
+            {"source": "equipment", "op": "list", "where": [{"field": "tag", "op": "=", "value": "E-5101B"}]}
+        ]}},
+        {"action": "clarify", "route": "none", "options": [
+            {"route": "cypher", "cypher": "MATCH (e:Equipment {tag: $prior_tag}) RETURN e.tag AS tag"},
+            {"route": "cypher", "cypher": "MATCH (e:Equipment) RETURN e.tag AS tag"},
+        ]},
+    ]
+    first = _ask(client, "Show equipment E-5101B", use_live_ai=True)
+    question = "Show that equipment or all equipment"
+    reply = _ask(client, question, use_live_ai=True, turn=first["turn"])
+    assert len(reply["clarifications"]) == 2
+    assert reply["clarifications"][0]["plan"]["params"]["prior_tag"] == "E-5101B"
+    assert reply["clarifications"][0]["label"] != reply["clarifications"][1]["label"]
+    state["calls"].clear()
+    picked = _ask(client, question, use_live_ai=False, turn=reply["turn"],
+                  choice_id=reply["clarifications"][0]["choice_id"])
+    assert picked["tables"][0]["rows"] == [["E-5101B"]]
+    assert not state["calls"]
+    state["envelopes"] = [{"action": "execute", "route": "cypher",
+                           "cypher": "MATCH (e:Equipment) WHERE e.tag IN $prior_tags RETURN e.tag AS tag"}]
+    follow = _ask(client, "List those equipment tags", use_live_ai=True, turn=picked["turn"])
+    assert follow["tables"][0]["rows"] == [["E-5101B"]]
+
+
 def test_risk_failure_column_s3_021_no_fallback_prompt_cache_and_prior_bindings(live_env):
     client, state = live_env
 
@@ -1215,10 +1314,3 @@ def test_risk_failure_column_s3_021_no_fallback_prompt_cache_and_prior_bindings(
     m_cols = [c.lower() for c in exc_min["tables"][0]["columns"]]
     m_idx = next(i for i, c in enumerate(m_cols) if "excursion" in c)
     assert exc_min["tables"][0]["rows"] and float(str(exc_min["tables"][0]["rows"][0][m_idx]).replace(",", "").split()[0]) == 0, exc_min
-
-
-
-
-
-
-

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import atexit
 from collections import OrderedDict
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -19,6 +20,7 @@ from twin.analyst_query import InvalidRead, Result, name as display_name, show a
 from twin.analyst_sources import FIELDS
 from twin.explorer import validate_readonly_cypher
 from twin.observable import EvidenceUnavailable
+from twin.planning_subject import INSTRUMENT
 
 TABLE_TO_LABEL: dict[str, str] = {
     "work": "Work",
@@ -883,6 +885,24 @@ def _cypher_filter_summary(validated_cypher: str) -> str:
     """Extract concise filter literals from MATCH/WHERE (excluding LIMIT), preserving NOT and IN lists."""
     body = re.sub(r"\bLIMIT\s+\d+\s*$", "", validated_cypher, flags=re.I)
     bits: list[str] = []
+    # Keep the order and polarity of a comparison. Never substitute prior data into the query.
+    skeleton = _STRING_LIT_RE.sub("''", body)
+    # Do not flatten a negated group into positive predicates or a negated first term.
+    if re.search(r"\bNOT\s*\(", skeleton, re.I) and re.search(r"\bAND\b|\)\s*(?:<-|-)", skeleton, re.I):
+        names = sorted({name.replace("_", " ") for name in re.findall(r"\$(prior_\w+)", skeleton)})
+        scope = "linked pattern" if re.search(r"\)\s*(?:<-|-)", skeleton) else "combined conditions"
+        return f"NOT ({scope})" + (" using " + ", ".join(names) if names else "")
+    operand = r"(?:\$prior_\w+|\b\w+(?:\.\w+)?)"
+    comparison = rf"(?i)(\bNOT\s*\(*\s*)?({operand})\s*(<>|!=|>=|<=|=|>|<|\bIN\b)\s*({operand})"
+
+    def describe(token):
+        return token[1:].replace("_", " ") if token.startswith("$") else token.split(".")[-1]
+
+    for m in re.finditer(comparison, skeleton):
+        if "$" in m[0]:
+            bits.append(f"{'NOT ' if m[1] else ''}{describe(m[2])} {m[3].upper()} {describe(m[4])}")
+    for field, param in re.findall(r"(\w+)\s*:\s*(\$prior_\w+)", skeleton):
+        bits.append(f"{field} = {describe(param)}")
     # Inline map literals like {tag: 'E-5101B'} or {area: '510-B'}
     for m in re.finditer(r"(\w+)\s*:\s*'([^']{1,40})'", body):
         bits.append(f"{m.group(1)} = {m.group(2)}")
@@ -999,6 +1019,8 @@ def extract_prior_cypher_params(last: Any) -> dict[str, Any]:
 def _check_cypher_param_refs(validated_cypher: str, params: dict[str, Any] | None) -> None:
     """Reject Cypher queries that reference $param names not bound by the server."""
     skeleton = _STRING_LIT_RE.sub(" '' ", validated_cypher)
+    if re.search(r"\$(?![A-Za-z_])", skeleton):
+        raise InvalidRead("Unbound or malformed Cypher parameter")
     referenced = set(re.findall(r"\$([A-Za-z_][A-Za-z0-9_]*)", skeleton))
     bound = set(params or ())
     missing = sorted(referenced - bound)
@@ -1008,6 +1030,32 @@ def _check_cypher_param_refs(validated_cypher: str, params: dict[str, Any] | Non
             f"Unbound Cypher parameter(s): {', '.join('$' + m for m in missing)}. "
             f"Available server parameters: {avail}."
         )
+
+
+@contextmanager
+def scoped_cypher(evidence, validated, params, cache=None, cache_key=None):
+    """Check role, date, identifiers and bindings before offering or executing a read."""
+    _check_cypher_param_refs(validated, params)
+    referenced = extract_referenced_labels(validated)
+    referenced_props = extract_referenced_props(validated)
+    mgr = cache or default_cypher_cache()
+    key = cache_key if cache_key is not None else default_cache_key(evidence)
+    entry = mgr.acquire(evidence, cache_key=key)
+    try:
+        missing_labels = sorted(referenced & entry.unavailable)
+        if missing_labels:
+            raise EvidenceUnavailable(
+                f"Required {', '.join(missing_labels)} evidence is unavailable for this role or date cutoff."
+            )
+        missing_props = sorted(referenced_props & entry.unavailable_props)
+        if missing_props:
+            raise EvidenceUnavailable(
+                f"Required {', '.join(missing_props)} repair indicators are unavailable for this role or date cutoff."
+            )
+        _validate_entity_ids_in_cypher(validated, params, entry.known_ids)
+        yield mgr, entry
+    finally:
+        mgr.release(entry)
 
 
 def run_cypher(
@@ -1028,27 +1076,8 @@ def run_cypher(
             raise HardGuardError(refusal)
 
     validated = validate_turnaround_cypher(raw_cypher)
-    _check_cypher_param_refs(validated, params)
-    referenced = extract_referenced_labels(validated)
-    referenced_props = extract_referenced_props(validated)
-    mgr = cache or default_cypher_cache()
-    key = cache_key if cache_key is not None else default_cache_key(evidence)
-    entry = mgr.acquire(evidence, cache_key=key)
-    try:
-        missing_labels = sorted(referenced & entry.unavailable)
-        if missing_labels:
-            raise EvidenceUnavailable(
-                f"Required {', '.join(missing_labels)} evidence is unavailable for this role or date cutoff."
-            )
-        missing_props = sorted(referenced_props & entry.unavailable_props)
-        if missing_props:
-            raise EvidenceUnavailable(
-                f"Required {', '.join(missing_props)} repair indicators are unavailable for this role or date cutoff."
-            )
-        _validate_entity_ids_in_cypher(validated, params, entry.known_ids)
+    with scoped_cypher(evidence, validated, params, cache, cache_key) as (mgr, entry):
         rows = mgr.execute_raw_readonly(entry.db_path, validated, params=params)
-    finally:
-        mgr.release(entry)
     reading = render_cypher_reading(validated, len(rows))
     return validated, rows, reading
 
@@ -1070,6 +1099,26 @@ def _format_cell(key: str, val: Any) -> str:
     return str(val)
 
 
+def _record_cypher_focus(out: Result, rows: list[dict[str, Any]]) -> None:
+    vals = [s for r in rows for v in r.values() for s in (v if isinstance(v, list) else [v]) if isinstance(s, str)]
+    area_vals = {v for v in vals if re.fullmatch(r"\d{3}-[A-Z]", v)}
+    tag_vals = {v for v in vals if re.fullmatch(r"[A-Z]{1,2}-\d{4}[A-Z]?", v) and not re.fullmatch(INSTRUMENT, v)}
+    act_vals = {v for v in vals if re.fullmatch(r"ACT-5A-\d+", v)}
+    setup_vals = {v for v in vals if v.startswith(("CL-", "ENV-510-"))}
+    if len(act_vals) == 1:
+        out.assumptions.setdefault("activity", next(iter(act_vals)))
+    if len(setup_vals) == 1:
+        out.assumptions.setdefault("setup_id", next(iter(setup_vals)))
+    if 1 <= len(tag_vals) <= 40:
+        out.assumptions["tags"] = sorted(tag_vals)
+    if len(tag_vals) == 1:
+        out.focus = f"tag={next(iter(tag_vals))}"
+    elif len(area_vals) == 1:
+        out.focus = f"area={next(iter(area_vals))}"
+    elif len(act_vals) == 1:
+        out.focus = f"activity={next(iter(act_vals))}"
+
+
 def render_cypher_result(result: Result, validated_cypher: str, rows: list[dict[str, Any]]) -> None:
     """Populate a Result object with formatted table rows, record IDs, and a summary fact."""
     source_tag = "Unit 5A Turnaround Graph (read-only)"
@@ -1086,6 +1135,7 @@ def render_cypher_result(result: Result, validated_cypher: str, rows: list[dict[
         result.warn("Planning evidence only. Read-only graph query over authorized issued tables.")
         return
 
+    _record_cypher_focus(result, rows)
     keys = list(rows[0].keys())
     columns = [display_name(k) for k in keys]
     formatted_rows = [[_format_cell(k, row.get(k)) for k in keys] for row in rows]
