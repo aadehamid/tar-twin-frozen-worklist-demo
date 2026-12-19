@@ -367,7 +367,7 @@ def _serialize_wr(session: Session, wr: WorkRequest) -> dict:
         select(ReviewDecision).where(
             ReviewDecision.exercise_id == wr.exercise_id,
             ReviewDecision.request_id == wr.id,
-        )
+        ).order_by(ReviewDecision.id)
     ).all()
     comments = session.exec(
         select(WorkRequestComment)
@@ -375,8 +375,12 @@ def _serialize_wr(session: Session, wr: WorkRequest) -> dict:
             WorkRequestComment.exercise_id == wr.exercise_id,
             WorkRequestComment.request_id == wr.id,
         )
-        .order_by(WorkRequestComment.created_at)
+        .order_by(WorkRequestComment.created_at, WorkRequestComment.id)
     ).all()
+    return _wr_response(wr, decisions, comments)
+
+
+def _wr_response(wr: WorkRequest, decisions: list[ReviewDecision], comments: list[WorkRequestComment]) -> dict:
     has_prior_decision = len(decisions) > 0
     has_current_drb_final = any(
         d.stage == "drb" and d.kind == "final" and d.request_version == wr.version for d in decisions
@@ -2189,7 +2193,7 @@ def create_app(
         _require_exercise_read(session, caller, exercise_id)
         stmt = select(WorkRequest).where(WorkRequest.exercise_id == exercise_id).order_by(WorkRequest.id)
         rows = session.exec(stmt).all()
-        out = []
+        selected = []
         q_low = q.lower().strip() if q else ""
         for wr in rows:
             if area and wr.area != area:
@@ -2202,8 +2206,23 @@ def create_app(
                 continue
             if q_low and q_low not in f"{wr.id} {wr.title} {wr.equipment_text} {wr.description}".lower():
                 continue
-            out.append(_serialize_wr(session, wr))
-        return out
+            selected.append(wr)
+        if not selected:
+            return []
+        ids = [wr.id for wr in selected]
+        decisions: dict[str, list[ReviewDecision]] = defaultdict(list)
+        comments: dict[str, list[WorkRequestComment]] = defaultdict(list)
+        for decision in session.exec(
+            select(ReviewDecision).where(ReviewDecision.exercise_id == exercise_id, ReviewDecision.request_id.in_(ids))
+            .order_by(ReviewDecision.id)
+        ):
+            decisions[decision.request_id].append(decision)
+        for comment in session.exec(
+            select(WorkRequestComment).where(WorkRequestComment.exercise_id == exercise_id, WorkRequestComment.request_id.in_(ids))
+            .order_by(WorkRequestComment.created_at, WorkRequestComment.id)
+        ):
+            comments[comment.request_id].append(comment)
+        return [_wr_response(wr, decisions[wr.id], comments[wr.id]) for wr in selected]
 
     @api.get("/api/v1/work-requests/{request_id}")
     def get_work_request(
