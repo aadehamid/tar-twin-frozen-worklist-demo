@@ -250,6 +250,27 @@ def test_in_list_named_parameters_and_computed_pressure_margin_execute(evidence_
         cache.close()
 
 
+def test_stored_cypher_binds_prior_and_keeps_focus(evidence_t0):
+    from twin import analyst
+
+    last = analyst.Context(focus="tag=E-5101B")
+    opt = analyst.ClarificationDraft(route="cypher", cypher="MATCH (e:Equipment {tag: $prior_tag}) RETURN e.tag AS tag")
+    choice = analyst._compile_clarification_option(evidence_t0, opt, last, None)
+    plan, out, _, meta = analyst._execute_clarification_choice(evidence_t0, choice, last, None, 25)
+    assert out.tables[0]["rows"] == [["E-5101B"]]
+    assert plan and out.focus == last.focus
+    assert meta["params"]["prior_tag"] == "E-5101B"
+
+
+@pytest.mark.parametrize("param", ["prior_tag", "bogus_param"])
+def test_stored_cypher_rejects_unbound_options(evidence_t0, param):
+    from twin import analyst
+
+    opt = analyst.ClarificationDraft(route="cypher", cypher=f"MATCH (e:Equipment) WHERE e.tag = ${param} RETURN e.tag")
+    with pytest.raises(InvalidRead, match="Unbound"):
+        analyst._compile_clarification_option(evidence_t0, opt, analyst.Context(), None)
+
+
 def test_cypher_requires_question_refuses_unknown_ids_and_domain_guards(evidence_t0) -> None:
     cache = CypherGraphCache(max_entries=2)
     try:
@@ -515,5 +536,3 @@ def test_twin_docker_packaging_includes_relate_and_reason_effort() -> None:
         env_lines = [ln.strip() for ln in (ROOT / env_file).read_text(encoding="utf-8").splitlines()]
         idx = env_lines.index("REASON_MODEL=")
         assert env_lines[idx + 1] == "REASON_EFFORT=", f"{env_file} must place non-comment REASON_EFFORT= immediately after REASON_MODEL="
-
-

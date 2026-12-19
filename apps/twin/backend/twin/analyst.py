@@ -19,7 +19,7 @@ from pydantic import ValidationError
 from twin import analyst_history as history
 from twin import analyst_briefs as briefs, analyst_network as network, analyst_scenarios as trials, planning_answers as simple
 from twin.analyst_cypher import (
-    cypher_schema_prompt, extract_prior_cypher_params, record_prior_tags,
+    _check_cypher_param_refs, cypher_schema_prompt, extract_prior_cypher_params, record_prior_tags,
     render_cypher_reading, render_cypher_result, run_cypher, validate_turnaround_cypher,
 )
 from twin.analyst_guards import (
@@ -614,6 +614,7 @@ def _compile_clarification_option(
         if refusal := domain_impossibility_guard(q_text, source=None, allow_or_clarify=True):
             raise HardGuardError(refusal)
         validated = validate_turnaround_cypher(opt.cypher)
+        _check_cypher_param_refs(validated, extract_prior_cypher_params(last))
         label = render_cypher_reading(validated)
         return _ClarificationChoice(
             route="cypher",
@@ -655,6 +656,34 @@ def _record_tool_context(out: Result, call) -> None:
                 break
 
 
+def _run_contextual_cypher(e: Evidence, out: Result, cypher: str, question: str, last: Context) -> tuple[str, dict[str, Any]]:
+    """Bind prior-turn values and preserve the same focus for direct and stored reads."""
+    cypher_params = extract_prior_cypher_params(last)
+    validated, rows, reading = run_cypher(e, cypher, question=question, params=cypher_params or None)
+    render_cypher_result(out, validated, rows)
+    if rows:
+        # Record single-value area/tag/activity/setup focus from returned rows for multi-turn follow-ups.
+        vals = [s for r in rows for v in r.values() for s in (v if isinstance(v, list) else [v]) if isinstance(s, str)]
+        area_vals = {v for v in vals if re.fullmatch(r"\d{3}-[A-Z]", v)}
+        tag_vals = {v for v in vals if re.fullmatch(r"[A-Z]{1,2}-\d{4}[A-Z]?", v)}
+        act_vals = {v for v in vals if re.fullmatch(r"ACT-5A-\d+", v)}
+        setup_vals = {v for v in vals if v.startswith(("CL-", "ENV-510-"))}
+        if len(act_vals) == 1:
+            out.assumptions.setdefault("activity", next(iter(act_vals)))
+        if len(setup_vals) == 1:
+            out.assumptions.setdefault("setup_id", next(iter(setup_vals)))
+        if 1 <= len(tag_vals) <= 40:
+            out.assumptions["tags"] = sorted(tag_vals)
+        if len(tag_vals) == 1:
+            out.focus = f"tag={next(iter(tag_vals))}"
+        elif len(area_vals) == 1:
+            out.focus = f"area={next(iter(area_vals))}"
+        elif len(act_vals) == 1:
+            out.focus = f"activity={next(iter(act_vals))}"
+    emitted = {"route": "cypher", "cypher": validated, **({"params": cypher_params} if cypher_params else {})}
+    return reading, emitted
+
+
 def _execute_clarification_choice(
     e: Evidence, picked: _ClarificationChoice | Plan, last: Context, tag: str | None, shift: int
 ) -> tuple[Plan | None, Result, str, dict[str, Any] | None]:
@@ -667,13 +696,12 @@ def _execute_clarification_choice(
         return table_plan, out, (render_plan_sentence(table_plan, out) if has_data else ""), (_serialize_plan(table_plan) if has_data else None)
     if picked.route == "cypher" and picked.cypher:
         try:
-            validated, rows, reading = run_cypher(e, picked.cypher, question=picked.question or e.q.question)
-            render_cypher_result(out, validated, rows)
-            emitted = {"route": "cypher", "cypher": validated}
+            reading, emitted = _run_contextual_cypher(e, out, picked.cypher, picked.question or e.q.question, last)
         except (EvidenceUnavailable, RuntimeError) as exc:
             out.warn(str(exc) if isinstance(exc, EvidenceUnavailable) else "I could not run that stored option on the current plan.")
             reading, emitted = "", None
-        return None, out, reading, emitted
+        ctx_plan = Plan(reads=[Read(source="cypher")]) if (out.brief.facts or out.tables) else None
+        return ctx_plan, out, reading, emitted
     if picked.route == "tool" and picked.tool_call is not None:
         if picked.question and e.q.question != picked.question:
             e.q = e.q.model_copy(update={"question": picked.question})
@@ -803,29 +831,7 @@ def _live_read(
                 validate_turnaround_cypher(envelope.cypher)
                 out = Result()
                 try:
-                    cypher_params = extract_prior_cypher_params(last)
-                    validated, rows, reading = run_cypher(e, envelope.cypher, question=q_model, params=cypher_params or None)
-                    render_cypher_result(out, validated, rows)
-                    if rows:
-                        # Record single-value area/tag/activity/setup focus from returned rows for multi-turn follow-ups.
-                        vals = [s for r in rows for v in r.values() for s in (v if isinstance(v, list) else [v]) if isinstance(s, str)]
-                        area_vals = {v for v in vals if re.fullmatch(r"\d{3}-[A-Z]", v)}
-                        tag_vals = {v for v in vals if re.fullmatch(r"[A-Z]{1,2}-\d{4}[A-Z]?", v)}
-                        act_vals = {v for v in vals if re.fullmatch(r"ACT-5A-\d+", v)}
-                        setup_vals = {v for v in vals if v.startswith(("CL-", "ENV-510-"))}
-                        if len(act_vals) == 1:
-                            out.assumptions.setdefault("activity", next(iter(act_vals)))
-                        if len(setup_vals) == 1:
-                            out.assumptions.setdefault("setup_id", next(iter(setup_vals)))
-                        if 1 <= len(tag_vals) <= 40:
-                            out.assumptions["tags"] = sorted(tag_vals)
-                        if len(tag_vals) == 1:
-                            out.focus = f"tag={next(iter(tag_vals))}"
-                        elif len(area_vals) == 1:
-                            out.focus = f"area={next(iter(area_vals))}"
-                        elif len(act_vals) == 1:
-                            out.focus = f"activity={next(iter(act_vals))}"
-                    emitted = {"route": "cypher", "cypher": validated, **({"params": cypher_params} if cypher_params else {})}
+                    reading, emitted = _run_contextual_cypher(e, out, envelope.cypher, q_model, last)
                     expl = "cached" if cached else "live"
                 except EvidenceUnavailable as exc:
                     out.warn(str(exc))

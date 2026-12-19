@@ -1013,6 +1013,28 @@ def test_selected_shift_and_relative_shift_privacy(live_env) -> None:
     assert not [kw for kind, kw in state["calls"] if kind == "chat"], state["calls"]
 
 
+def test_click_prior_cypher_without_replanning(live_env):
+    client, state = live_env
+    state["envelopes"] = [
+        {"action": "execute", "route": "table", "table_plan": {"reads": [
+            {"source": "equipment", "op": "list", "where": [{"field": "tag", "op": "=", "value": "E-5101B"}]}
+        ]}},
+        {"action": "clarify", "route": "none", "options": [
+            {"route": "cypher", "cypher": "MATCH (e:Equipment {tag: $prior_tag}) RETURN e.tag AS tag"},
+            {"route": "cypher", "cypher": "MATCH (e:Equipment {tag: $prior_tag})-[:ON_EQUIPMENT]-(r:Risk) RETURN r.id AS id"},
+        ]},
+    ]
+    first = _ask(client, "Show equipment E-5101B", use_live_ai=True)
+    question = "Show its equipment or risk records"
+    reply = _ask(client, question, use_live_ai=True, turn=first["turn"])
+    assert len(reply["clarifications"]) == 2
+    state["calls"].clear()
+    picked = _ask(client, question, use_live_ai=True, turn=reply["turn"],
+                  choice_id=reply["clarifications"][0]["choice_id"])
+    assert picked["tables"][0]["rows"] == [["E-5101B"]]
+    assert not state["calls"]
+
+
 def test_risk_failure_column_s3_021_no_fallback_prompt_cache_and_prior_bindings(live_env):
     client, state = live_env
 
@@ -1215,7 +1237,6 @@ def test_risk_failure_column_s3_021_no_fallback_prompt_cache_and_prior_bindings(
     m_cols = [c.lower() for c in exc_min["tables"][0]["columns"]]
     m_idx = next(i for i, c in enumerate(m_cols) if "excursion" in c)
     assert exc_min["tables"][0]["rows"] and float(str(exc_min["tables"][0]["rows"][0][m_idx]).replace(",", "").split()[0]) == 0, exc_min
-
 
 
 
