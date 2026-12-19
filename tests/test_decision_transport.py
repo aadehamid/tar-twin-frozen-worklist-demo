@@ -196,11 +196,15 @@ def test_live_request_bypasses_old_fixture_without_auto_approval(monkeypatch, na
     from twin.observable import EvidenceUnavailable
     with pytest.raises(EvidenceUnavailable, match="comparison"):
         pipeline.run_lab_comparison([row], [], live_ai=True)
+    with pytest.raises(EvidenceUnavailable, match="comparison"):
+        pipeline.run_lab_comparison([], [], live_ai=True)
     monkeypatch.setattr(m, "call_live_ai_reason", lambda *a, **kw: None)
     monkeypatch.setattr(m, "call_live_decider", lambda cfg, _: (
         pipeline.recorded_ai_responses[request_id]["response"], cfg.decider_model, 1))
     live = pipeline.match_work_request(row, use_ai=True, live_ai=True)
     assert live["match_status"] == "needs_review"
+    assert live["resolved_tag"] is None
+    assert live["mapping_trace"]["ai_proposal"]["verdict"]["outcome"] == "proposal"
     assert live["mapping_trace"]["ai_proposal"]["source"] == "live_ai"
     assert live["mapping_trace"]["ai_proposal"]["model"] == calls[0]["model"]
     monkeypatch.setattr(m, "call_live_decider", lambda *_: ({"answers": {"tag": []}}, "", 1))
@@ -331,17 +335,23 @@ def test_warmup_uses_recorded_decisions_by_default(monkeypatch):
     from scripts import warmup_ai_cache as warmup
 
     urls = []
+    explore = []
     def request(url, **kwargs):
         urls.append(url)
+        if "/explore/query" in url:
+            explore.append(kwargs["payload"]["allow_external_ai"])
         return 200, {}
     monkeypatch.setattr(warmup, "_req", request)
     monkeypatch.setattr(sys, "argv", ["warmup_ai_cache.py"])
     assert warmup.main() == 0
     assert "live_ai=false" in urls[0]
+    assert explore and not any(explore)
+    explore.clear()
     urls.clear()
     monkeypatch.setattr(sys, "argv", ["warmup_ai_cache.py", "--live-decisions"])
     assert warmup.main() == 0
     assert "live_ai=true" in urls[0]
+    assert explore and all(explore)
 
 
 def test_native_compose_uses_only_a_twin_secret_and_offline_smoke_clears_it():

@@ -158,6 +158,7 @@ When you want to run the full Unit 5A demo on a laptop (Windows Docker Desktop, 
    ```bash
    python3 scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO
    ```
+   Warmup does not request live decisions for matching or Explore unless you add `--live-decisions`. Graph explanations can still use chat.
 
 ### Frictionless sharing vs hardened per-person sign-in
 

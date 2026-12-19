@@ -313,6 +313,16 @@ def test_ai_checker_and_reason_fixtures():
     assert filter_ai_reason("", "E-5101B", known_tags) is None
 
 
+def test_matching_lab_refuses_unavailable_live_comparison(tmp_path, monkeypatch):
+    _, twin = _make_pair(tmp_path)
+    engine = twin.app.state.sync_engine
+    path = "/api/v1/matching/lab/compare?live_ai=true"
+    monkeypatch.setattr(engine.impactweb_client, "get_exercise", lambda _: {"allow_external_ai": False})
+    assert twin.get(path).status_code == 403
+    monkeypatch.setattr(engine.impactweb_client, "get_exercise", lambda _: {"allow_external_ai": True})
+    assert twin.get(path).status_code == 503
+
+
 def test_matching_lab_three_mode_comparison_is_read_only(tmp_path: Path):
     _iw, twin = _make_pair(tmp_path)
     twin.post("/api/v1/sync?exercise_id=EX-DEMO")

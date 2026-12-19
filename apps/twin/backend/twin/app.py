@@ -762,9 +762,9 @@ def create_app(
         exercise_id: str = Query(default="EX-DEMO"),
         live_ai: bool = Query(default=False),
     ) -> dict:
-        return sync_engine.matching_lab_compare(
-            exercise_id, live_ai=_resolve_external_ai_allowed(exercise_id, live_ai),
-        )
+        if live_ai and not _resolve_external_ai_allowed(exercise_id, True):
+            raise HTTPException(status_code=403, detail="This exercise has not authorized live comparison.")
+        return sync_engine.matching_lab_compare(exercise_id, live_ai=live_ai)
 
     def _resolve_external_ai_allowed(exercise_id: str, requested: bool) -> bool:
         """Fail closed: allow external AI only when exercise policy is successfully read and explicitly permits it."""

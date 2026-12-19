@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Pre-warm the Twin's bounded external AI response cache before a workshop or shared demo.
 
-Calls read-only Twin endpoints (sync, featured walkthrough, graph explanation, and starter
-Explore queries) so repeated visitor clicks serve instantly from the 512-entry LRU+TTL cache
-without hitting upstream AI rate limits. Never logs or prints API keys.
+Sync the Twin and warm the walkthrough, graph and Explore views. Only --live-decisions
+requests live matching and Explore decisions. Graph explanations may still use chat.
 
 Usage:
     python3 scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO
@@ -86,7 +85,7 @@ def main() -> int:
         code, _ = _req(
             f"{base}/twin/api/v1/explore/query",
             method="POST",
-            payload={"exercise_id": ex_id, "query": q, "allow_external_ai": True},
+            payload={"exercise_id": ex_id, "query": q, "allow_external_ai": args.live_decisions},
             headers=hdrs,
         )
         print(f"  [explore] HTTP {code}: {q[:52]}")

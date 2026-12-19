@@ -1157,6 +1157,8 @@ class MatchingPipeline:
         live_ai: bool = False,
     ) -> dict[str, Any]:
         """Read-only 3-mode comparison over all 200 work requests (docs/matching-showcase.md section 4)."""
+        if live_ai and (not work_requests or not self.ai_config.decision_ready):
+            raise EvidenceUnavailable("Live comparison requires a synced worklist and a configured decision service.")
         ak_by_id = {r["request_id"]: r for r in answer_key_rows}
         modes_spec = [
             ("code_only", False, False),
@@ -1203,8 +1205,11 @@ class MatchingPipeline:
                 )
                 res = self.match_work_request(wr, use_ai=use_ai, force_ai_only=force_ai_only, live_ai=live_ai)
                 trace = res["mapping_trace"]
-                if live_ai and use_ai and trace.get("ai_error"):
-                    raise EvidenceUnavailable("Live comparison stopped because a decision was unavailable. Try recorded mode.")
+                needs_decision = force_ai_only or (use_ai and res["match_status"] != "accepted")
+                if live_ai and needs_decision:
+                    source = (trace.get("ai_proposal") or {}).get("source")
+                    if trace.get("ai_error") or source != "live_ai":
+                        raise EvidenceUnavailable("Live comparison stopped because a decision was unavailable. Try recorded mode.")
                 cand_tags = {c["tag"] for c in trace["candidates"]}
                 if res["resolved_tag"]:
                     cand_tags.add(res["resolved_tag"])
@@ -1218,7 +1223,7 @@ class MatchingPipeline:
                         bucket["candidate_recall_hits"] += 1
                         totals["candidate_recall_hits"] += 1
 
-                if force_ai_only or (use_ai and res["match_status"] != "accepted"):
+                if needs_decision:
                     bucket["ai_calls"] += 1
                     totals["ai_calls"] += 1
 
