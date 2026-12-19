@@ -207,6 +207,12 @@ def test_live_request_bypasses_old_fixture_without_auto_approval(monkeypatch, na
     assert live["mapping_trace"]["ai_proposal"]["verdict"]["outcome"] == "proposal"
     assert live["mapping_trace"]["ai_proposal"]["source"] == "live_ai"
     assert live["mapping_trace"]["ai_proposal"]["model"] == calls[0]["model"]
+    monkeypatch.setattr(m, "call_live_ai_reason", lambda *a, **kw: pytest.fail("Lab must not request discarded chat copy"))
+    pipeline.run_lab_comparison([row], [], live_ai=True)
+    with monkeypatch.context() as patch:
+        patch.setattr(pipeline, "_build_candidates", lambda **kw: [])
+        empty = pipeline.run_lab_comparison([row], [], live_ai=True)
+        assert empty["modes"]["ai_on_everything"]["totals"]["ai_calls"] == 0
     monkeypatch.setattr(m, "call_live_decider", lambda *_: ({"answers": {"tag": []}}, "", 1))
     retry = pipeline.match_work_request(row, use_ai=True, live_ai=True)["mapping_trace"]
     assert retry["ai_error"] and retry["ai_proposal"]["verdict"]["kind"] == "malformed"
@@ -349,6 +355,13 @@ def test_warmup_uses_recorded_decisions_by_default(monkeypatch):
     explore.clear()
     urls.clear()
     monkeypatch.setattr(sys, "argv", ["warmup_ai_cache.py", "--live-decisions"])
+    assert warmup.main() != 0
+    urls.clear()
+    explore.clear()
+    def accepted(url, **kwargs):
+        request(url, **kwargs)
+        return 200, {"live_decisions_ready": True}
+    monkeypatch.setattr(warmup, "_req", accepted)
     assert warmup.main() == 0
     assert "live_ai=true" in urls[0]
     assert explore and all(explore)

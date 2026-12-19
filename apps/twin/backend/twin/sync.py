@@ -569,6 +569,8 @@ class SyncEngine:
                 "change_event_count": len(state.change_events),
                 "growth_hours": sum(ev["hours_delta"] for ev in state.change_events.values()),
                 "ai_used": effective_use_ai,
+                "live_decisions_ready": bool(effective_live_ai and self.ai_config.decision_ready and new_scope
+                                             and all(it.get("matched_with_live_ai") for it in new_scope.values())),
                 "last_synced_at": state.last_synced_at,
             }
 
@@ -925,6 +927,11 @@ class SyncEngine:
     def matching_lab_compare(self, exercise_id: str, *, live_ai: bool = False) -> dict[str, Any]:
         pipeline = self._ensure_pipeline()
         state = self._get_state(exercise_id)
+        if live_ai:
+            active = {item["request_id"] for item in state.active_planning_items()}
+            seed = json.loads((self.scenario_dir / "work-requests.json").read_text(encoding="utf-8"))
+            rows = [dict(row, id=row["request_id"]) for row in seed["work_requests"] if row["request_id"] in active]
+            return pipeline.run_lab_comparison(rows, self._answer_key_rows, live_ai=True)
         wrs = [
             {
                 "id": it["request_id"],

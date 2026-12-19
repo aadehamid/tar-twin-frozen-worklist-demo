@@ -759,9 +759,13 @@ def create_app(
 
     @api.get("/api/v1/matching/lab/compare")
     def matching_lab_compare(
+        request: Request,
         exercise_id: str = Query(default="EX-DEMO"),
         live_ai: bool = Query(default=False),
     ) -> dict:
+        if live_ai or mode == "exe":
+            resolve_authenticated_member(request, exercise_id=exercise_id, auth_mode=mode, jwt_secret=j_secret,
+                                         edge_auth_secret=e_secret, impactweb_client=iw_cli)
         if live_ai and not _resolve_external_ai_allowed(exercise_id, True):
             raise HTTPException(status_code=403, detail="This exercise has not authorized live comparison.")
         return sync_engine.matching_lab_compare(exercise_id, live_ai=live_ai)

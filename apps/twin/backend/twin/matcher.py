@@ -827,6 +827,7 @@ class MatchingPipeline:
         use_ai: bool = False,
         force_ai_only: bool = False,
         live_ai: bool = False,
+        explain: bool = True,
     ) -> dict[str, Any]:
         """Run full matching pipeline on one IMPACT Web work request and return status + 7-step trace."""
         rid = wr["id"] if "id" in wr else wr["request_id"]
@@ -1057,7 +1058,7 @@ class MatchingPipeline:
                 if verdict["outcome"] == "proposal":
                     picked_tag = verdict["tag"]
                     rec_reason = rec.get("ai_reason") if replay else None
-                    if rec_reason is None and live_ai and self.ai_config.api_key and self.ai_config.chat_url:
+                    if explain and rec_reason is None and live_ai and self.ai_config.api_key and self.ai_config.chat_url:
                         rec_reason = call_live_ai_reason(
                             self.ai_config,
                             request_text=request_text,
@@ -1203,9 +1204,9 @@ class MatchingPipeline:
                         "ai_calls": 0,
                     },
                 )
-                res = self.match_work_request(wr, use_ai=use_ai, force_ai_only=force_ai_only, live_ai=live_ai)
+                res = self.match_work_request(wr, use_ai=use_ai, force_ai_only=force_ai_only, live_ai=live_ai, explain=False)
                 trace = res["mapping_trace"]
-                needs_decision = force_ai_only or (use_ai and res["match_status"] != "accepted")
+                needs_decision = bool(trace["candidates"]) and (force_ai_only or (use_ai and res["match_status"] != "accepted"))
                 if live_ai and needs_decision:
                     source = (trace.get("ai_proposal") or {}).get("source")
                     if trace.get("ai_error") or source != "live_ai":

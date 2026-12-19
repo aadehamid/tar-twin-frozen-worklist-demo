@@ -314,13 +314,33 @@ def test_ai_checker_and_reason_fixtures():
 
 
 def test_matching_lab_refuses_unavailable_live_comparison(tmp_path, monkeypatch):
-    _, twin = _make_pair(tmp_path)
+    iw, twin = _make_pair(tmp_path)
+    token = iw.post("/api/v1/auth/login", json={"email": "j.planner@demo.local", "password": "demo-pass-2028"}).json()["access_token"]
+    auth = {"Authorization": f"Bearer {token}"}
     engine = twin.app.state.sync_engine
     path = "/api/v1/matching/lab/compare?live_ai=true"
+    assert twin.get(path).status_code == 401
     monkeypatch.setattr(engine.impactweb_client, "get_exercise", lambda _: {"allow_external_ai": False})
-    assert twin.get(path).status_code == 403
+    assert twin.get(path, headers=auth).status_code == 403
     monkeypatch.setattr(engine.impactweb_client, "get_exercise", lambda _: {"allow_external_ai": True})
-    assert twin.get(path).status_code == 503
+    assert twin.get(path, headers=auth).status_code == 503
+
+
+def test_live_comparison_uses_only_active_seed_text(tmp_path, monkeypatch):
+    _, twin = _make_pair(tmp_path)
+    engine = twin.app.state.sync_engine
+    engine.sync_exercise("EX-DEMO")
+    scope = engine._get_state("EX-DEMO").scope_items
+    rid = next(iter(scope))
+    original = scope[rid]["title"]
+    scope[rid]["title"] = "Participant edit"
+    scope["EXTRA"] = dict(scope[rid], request_id="EXTRA")
+    removed = next(key for key in scope if key != rid)
+    scope[removed]["status"] = "deferred"
+    monkeypatch.setattr(engine._ensure_pipeline(), "run_lab_comparison", lambda rows, *a, **kw: rows)
+    rows = engine.matching_lab_compare("EX-DEMO", live_ai=True)
+    actual = {r["id"]: r["title"] for r in rows}
+    assert actual[rid] == original and "EXTRA" not in actual and removed not in actual
 
 
 def test_matching_lab_three_mode_comparison_is_read_only(tmp_path: Path):

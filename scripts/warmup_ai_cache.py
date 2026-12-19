@@ -69,6 +69,9 @@ def main() -> int:
     live = "true" if args.live_decisions else "false"
     code, body = _req(f"{base}/twin/api/v1/sync?exercise_id={ex_id}&use_ai=true&live_ai={live}", method="POST", headers=hdrs)
     print(f"  [sync] HTTP {code}")
+    if args.live_decisions and (code != 200 or body.get("live_decisions_ready") is not True):
+        print("Live decision warmup unavailable. Check the exercise grant, configuration and sync results.")
+        return 1
     if code == 200:
         ok += 1
 
