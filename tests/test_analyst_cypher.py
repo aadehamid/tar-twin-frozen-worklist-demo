@@ -195,6 +195,22 @@ def test_unavailable_handback_stays_unavailable_for_one_question(monkeypatch):
     assert default_cache_key(Evidence(ev.state, ev.q, ev.equipment, ev.adjacency)) != before
 
 
+def test_rejected_match_filters_cannot_widen_to_equipment_or_repairs(evidence_t0):
+    from twin.analyst_plan import Context, propose_local, _repair_selection
+    from twin.analyst_selection import intake_filters
+
+    with pytest.raises(InvalidRead):
+        _repair_selection("temporary repairs with rejected equipment matches")
+    with pytest.raises(InvalidRead):
+        intake_filters("work requests with rejected match proposals", FIELDS["work"].split())
+    for wording in ("How many rejected equipment matches are there?",
+                    "List work requests with rejected AI matches",
+                    "Count work requests where the equipment match was rejected"):
+        q = evidence_t0.q.model_copy(update={"question": wording})
+        plan = propose_local(q, Context(), None)
+        assert plan.subject.source == "work" and "match=rejected" in plan.subject.where
+
+
 def test_active_work_disposition_and_proposal_changes():
     from twin.analyst_guards import domain_impossibility_guard
     from twin.analyst_selection import intake_filters

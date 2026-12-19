@@ -275,8 +275,9 @@ def schedule_selection(text):
     return selection
 
 
-REJECTED_MATCH = r"rejected (?:equipment |tag )?match(?:es)?"
-MISSING_STATUS = re.compile(rf"\b(?!(?:{REJECTED_MATCH})\b)(?:expired|overdue|approved|approval|rejected|denied|cancelled|canceled|pending|waived)\b")
+_MATCH_NOUN = r"(?:(?:equipment|ai|tag) )?match(?:es)?"
+REJECTED_MATCH = rf"(?:rejected {_MATCH_NOUN}(?! proposals?\b)|{_MATCH_NOUN} (?:status |was |were )?rejected)"
+MISSING_STATUS = re.compile(r"\b(?:expired|overdue|approved|approval|rejected|denied|cancelled|canceled|pending|waived)\b")
 
 
 _INTAKE_WORDS = frozenset("""
@@ -331,6 +332,8 @@ def intake_filters(text, fields):
     text = apply("mandatory", "mandatory", "yes", "no")
     text = apply("discretionary|optional", "mandatory", "no", "yes")
     text = apply("downtime|shutdown", "downtime", "yes", "no")
+    if re.search(rf"\brejected {_MATCH_NOUN} proposals?\b", text):
+        raise InvalidRead
     text = apply("proposed match(?:es)?|(?:pending )?proposals?", "proposed", "yes", "no")
     def match_filter(pattern, value, *, negative=False):
         def add(found):

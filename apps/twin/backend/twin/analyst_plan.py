@@ -20,7 +20,7 @@ from twin.planning_subject import (
 from twin.planning_quantities import ALL_RECORDS, DELAY_VERB, OPERATORS, SHIFT_POINT, bounds
 from twin.unit5a_cpm import rotation
 from twin.analyst_selection import (
-    MISSING_STATUS, excluded_rotation, finish_comparison, intake_filters, planned_activity, require_resolved, schedule_rotation,
+    MISSING_STATUS, REJECTED_MATCH, excluded_rotation, finish_comparison, intake_filters, planned_activity, require_resolved, schedule_rotation,
     schedule_point, schedule_trade, separate_selection, shift_staff, validate_shift_demand,
 )
 
@@ -303,7 +303,7 @@ _TABLES = {
               r"(?:trade|craft) (?:gaps?|shortfalls?|capacity)|staffing (?:gaps?|shortage)|bottleneck|"
               r"(?:trade|craft)s?\b.*\b(?:capacity|headroom|shortfalls?|shortages?|deficits?|gaps?)",
     "setups": r"shared setups?|clusters?|scaffold groups?",
-    "work": r"requests?|jobs?|tickets?|notifications?|backlog|proposed match(?:es)?|work list|worklist|wr-5a-\d+|intake|scope items?|direct costs?|"
+    "work": rf"{REJECTED_MATCH}|requests?|jobs?|tickets?|notifications?|backlog|proposed match(?:es)?|work list|worklist|wr-5a-\d+|intake|scope items?|direct costs?|"
             r"(?:work|issues?) (?:has|in|have|that|with)|not been matched|no confirmed tag",
 }
 
