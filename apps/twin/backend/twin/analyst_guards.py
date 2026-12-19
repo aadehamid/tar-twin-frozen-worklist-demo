@@ -30,7 +30,7 @@ from twin.analyst_plan import (
     without_groupings,
 )
 from twin.analyst_query import InvalidRead, Plan, SizeMismatch, condition
-from twin.analyst_selection import MISSING_STATUS
+from twin.analyst_selection import MISSING_STATUS, REJECTED_MATCH
 from twin.planning_materials import ORDERS
 from twin.planning_subject import (
     CURRENT_RECORD,
@@ -396,7 +396,8 @@ def domain_impossibility_guard(
     ))
     if (source in {None, "work"} and _WORK_NOUN.search(lower)
             and (direct_unissued_work or (not _REPAIR_OR_REVIEW_NOUN.search(lower)
-                 and (MISSING_STATUS.search(lower) or re.search(r"\b(?:open|closed|outstanding|resolved)\b", lower))))):
+                 and (MISSING_STATUS.search(re.sub(rf"\b{REJECTED_MATCH}\b", " ", lower))
+                      or re.search(r"\b(?:open|closed|outstanding|resolved)\b", lower))))):
         return GuardRefusal(
             "unissued_work_status",
             "Work requests have no open or closed field status in this issue. "

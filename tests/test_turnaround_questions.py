@@ -670,10 +670,13 @@ def test_turn_binding_changes_on_any_relevant_item_change(site):
     member = SimpleNamespace(user_id="person", effective_role="planner", is_admin=False)
     original = dict(request_id="WR-5A-0001", version=1, match_status="needs_review", resolved_tag=None, status="candidate")
     snapshot = dict(epoch=1, frozen=False, items=[original])
-    e = SimpleNamespace(q=PlanningQuestion(**BAY), state=site.app.state, snapshot=snapshot)
+    e = SimpleNamespace(q=PlanningQuestion(**BAY), state=site.app.state, snapshot=snapshot, handback=[])
     initial = _scope(e, member)
+    e.handback = [{"envelope_id": "ENV-510-01", "revision": 2}]
+    assert _scope(e, member) != initial
+    e.handback = []
     for key, value in dict(request_id="WR-5A-0002", version=2, match_status="accepted",
-                           resolved_tag="E-5101B", status="inactive").items():
+                           resolved_tag="E-5101B", status="inactive", proposal={"tag": "E-5101B"}).items():
         snapshot["items"] = [{**original, key: value}]
         assert _scope(e, member) != initial
     snapshot["items"] = [original] * 200
