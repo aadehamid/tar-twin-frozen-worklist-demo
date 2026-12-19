@@ -88,6 +88,33 @@ def test_native_transport_and_chat_use_only_their_own_credentials(monkeypatch, e
     assert calls[1][0] == "https://chat.invalid/v1/chat"
     assert calls[1][1]["Authorization"] == "Bearer old-chat-only"
     assert "decision-only" not in str(calls[1])
+    from unittest.mock import Mock
+    from twin.explorer import explain_graph_view
+
+    store = Mock()
+    store.list_envelopes.return_value = []
+    store.get_equipment.return_value = {"area": "510-A"}
+    engine = Mock()
+    engine.list_scope_items.return_value = []
+    for cached in (False, True):
+        graph = explain_graph_view(mode="equipment_neighborhood", target_id="E-5101B", origin_view="graph",
+                                   node_count=1, edge_count=0, plant_store=store, sync_engine=engine,
+                                   exercise_id="EX-DEMO", use_ai=True, ai_cfg=cfg)
+        assert graph["ai_narrative"] == "Checked." and graph["ai_cached"] is cached
+    assert len(calls) == 3
+    for _, _, body in calls[1:]:
+        assert body["max_tokens"] == 180
+        assert body["reasoning"] == {"effort": "none", "exclude": True}
+
+    replies = iter([
+        {"finish_reason": "length", "message": {"content": "Incomplete"}},
+        {"message": {"content": ""}},
+        {"message": {"content": "Complete."}},
+    ])
+    monkeypatch.setattr(m.httpx, "post", lambda *a, **kw: httpx.Response(200, json={"choices": [next(replies)]}))
+    for expected in (None, None, "Complete.", "Complete."):
+        assert m.call_live_ai_reason(cfg, request_text="Verify shell", picked_tag="E-5101B",
+                                     tag_facts=[("F1", "Middle shell")]) == expected
 
 
 @pytest.mark.parametrize("contents", [None, "DECISION_API_KEY=x", "DECISION_MODEL=m",
