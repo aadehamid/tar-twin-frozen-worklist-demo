@@ -597,44 +597,18 @@ def call_live_ai_reason(
     timeout: float = 12.0,
 ) -> str | None:
     """Ask the explanation model for a one-sentence reason from picked_tag's facts only (display only, bounded LRU+TTL cache)."""
-    if not chat_ready(cfg):
-        return None
-    ck = _cache_key(
-        "ai_reason",
-        cfg.reason_model,
-        {"request_text": request_text, "picked_tag": picked_tag, "facts": tag_facts},
-    )
-    hit, cached = _ai_cache_get(ck)
-    if hit and isinstance(cached, str):
-        return cached
     facts_str = "\n".join(f"- {fid}: {txt}" for fid, txt in tag_facts)
-    prompt = (
-        f"Write exactly one plain sentence explaining why turnaround request {request_text!r} fits "
-        f"equipment {picked_tag} using ONLY these facts (do not mention any other equipment tag):\n{facts_str}"
+    text, _ = call_live_ai_chat(
+        cfg,
+        cache_kind="ai_reason",
+        cache_payload={"request_text": request_text, "picked_tag": picked_tag, "facts": tag_facts},
+        system_prompt="Write exactly one plain sentence using only the supplied facts. Do not mention any other equipment tag.",
+        user_prompt=f"Explain why turnaround request {request_text!r} fits equipment {picked_tag}:\n{facts_str}",
+        max_tokens=180,
+        reasoning_effort="none",
+        timeout=timeout,
     )
-    try:
-        r = httpx.post(
-            cfg.chat_url,
-            headers={"Authorization": f"Bearer {cfg.api_key}", "Content-Type": "application/json"},
-            json={
-                "model": cfg.reason_model,
-                "messages": [{"role": "user", "content": prompt}],
-                "max_tokens": 1024,
-                "temperature": 0.1,
-            },
-            timeout=timeout,
-        )
-        if r.status_code != 200:
-            return None
-        choices = r.json().get("choices") or []
-        if not choices:
-            return None
-        text = str((choices[0].get("message") or {}).get("content") or "").strip()
-        if text:
-            _ai_cache_set(ck, text)
-        return text or None
-    except Exception:
-        return None
+    return text
 
 
 def call_live_ai_chat(

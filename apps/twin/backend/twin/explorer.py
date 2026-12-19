@@ -1587,7 +1587,8 @@ def explain_graph_view(
                 cache_payload={"mode": mode, "target_id": target_id, "origin_view": origin_view, "facts": facts},
                 system_prompt=sys_prompt,
                 user_prompt="Facts:\n" + "\n".join(f"- {f}" for f in facts),
-                max_tokens=1024,
+                max_tokens=180,
+                reasoning_effort="none",
                 timeout=20.0,
                 cache_result=True,
             )
