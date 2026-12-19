@@ -1013,6 +1013,22 @@ def test_selected_shift_and_relative_shift_privacy(live_env) -> None:
     assert not [kw for kind, kw in state["calls"] if kind == "chat"], state["calls"]
 
 
+def test_graph_failure_during_clarification_does_not_crash(live_env, monkeypatch):
+    from twin.analyst_cypher import CypherGraphCache
+
+    def unavailable(*args, **kwargs):
+        raise RuntimeError("Graph failed")
+
+    monkeypatch.setattr(CypherGraphCache, "acquire", unavailable)
+    client, state = live_env
+    state["envelopes"] = [{"action": "clarify", "route": "none", "options": [
+        {"route": "cypher", "cypher": "MATCH (e:Equipment) RETURN e.tag"},
+        {"route": "cypher", "cypher": "MATCH (r:Risk) RETURN r.id"},
+    ]}] * 3
+    reply = _ask(client, "Show the equipment or all risks", use_live_ai=True)
+    assert not reply["clarifications"]
+
+
 def test_click_prior_cypher_without_replanning(live_env):
     client, state = live_env
     state["envelopes"] = [
@@ -1243,7 +1259,6 @@ def test_risk_failure_column_s3_021_no_fallback_prompt_cache_and_prior_bindings(
     m_cols = [c.lower() for c in exc_min["tables"][0]["columns"]]
     m_idx = next(i for i, c in enumerate(m_cols) if "excursion" in c)
     assert exc_min["tables"][0]["rows"] and float(str(exc_min["tables"][0]["rows"][0][m_idx]).replace(",", "").split()[0]) == 0, exc_min
-
 
 
 

@@ -250,6 +250,17 @@ def test_in_list_named_parameters_and_computed_pressure_margin_execute(evidence_
         cache.close()
 
 
+def test_parameter_readings_preserve_negation_and_operand_order():
+    from twin.analyst_cypher import render_cypher_reading
+
+    labels = [render_cypher_reading(f"MATCH (a:Activity) WHERE {predicate} RETURN a.id")
+              for predicate in ("$prior_tag IN a.tag", "NOT ($prior_tag IN a.tag)",
+                                "a.area = $prior_area", "NOT (a.area = $prior_area)", "$prior_area = a.area")]
+    assert len(set(labels)) == len(labels)
+    assert "prior tag IN tag" in labels[0] and "NOT" in labels[1]
+    assert "NOT" in labels[3] and "prior area = area" in labels[4]
+
+
 def test_stored_cypher_binds_prior_and_keeps_focus(evidence_t0):
     from twin import analyst
 

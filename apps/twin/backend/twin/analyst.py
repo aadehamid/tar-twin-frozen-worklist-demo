@@ -19,7 +19,8 @@ from pydantic import ValidationError
 from twin import analyst_history as history
 from twin import analyst_briefs as briefs, analyst_network as network, analyst_scenarios as trials, planning_answers as simple
 from twin.analyst_cypher import (
-    cypher_schema_prompt, extract_prior_cypher_params, record_prior_tags, scoped_cypher,
+    cypher_schema_prompt, extract_prior_cypher_params, record_prior_tags,
+    scoped_cypher,
     render_cypher_reading, render_cypher_result, run_cypher, validate_turnaround_cypher,
 )
 from twin.analyst_guards import (
@@ -776,7 +777,7 @@ def _live_read(
                     )
                 except (SizeMismatch, HardGuardError):
                     raise
-                except (InvalidRead, ValidationError, RecursionError, EvidenceUnavailable):
+                except (InvalidRead, ValidationError, RuntimeError):
                     continue
                 if compiled.label in seen_labels:
                     continue

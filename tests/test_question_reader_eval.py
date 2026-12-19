@@ -532,6 +532,10 @@ def test_plan_grading_prior_params_symmetric_equivalences_and_id_aliases() -> No
             "expected_cypher_labels": ["Equipment", "Permit"], "expected_where_must_include": ["tag=E-5101A"]}
     assert ev.grade_case_outcome(case, [prior, {"clarifications": [option]}])[0] == "clarified"
     assert ev.grade_case_outcome(case, [{"clarifications": [option]}])[0] == "wrong"
+    assert ev.grade_case_outcome(case, [prior, {"clarifications": [option], "facts": [{"text": "wrong"}]}])[0] == "wrong"
+    chain = dict(case, expected_turn_values=["E-5101A", "ok"])
+    wrong = dict(prior, facts=[{"text": "E-5101B"}])
+    assert ev.grade_case_outcome(chain, [wrong, {"clarifications": [option]}])[0] == "wrong"
     # $prior_* params expand before Cypher predicate matching and inherit prior labels on parameterized chains
     ok_prior, _ = ev._plan_matches_case(
         {
@@ -1629,5 +1633,4 @@ def test_degenerate_cypher_and_tool_arg_pins_are_strictly_enforced() -> None:
         {"expected_route": "tool", "expected_source": "reprice", "expected_where_must_include": ["remove_ids=WR-5A-0001"]},
     )
     assert not ok_reads_extra_remove
-
 

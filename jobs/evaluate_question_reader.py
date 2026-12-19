@@ -2547,11 +2547,6 @@ def grade_case_outcome(
     if not _has_oracle(case):
         return "wrong", "missing_oracle"
 
-    if clarifications:
-        if _clarification_contains_true_reading(clarifications, case, turn_answers):
-            return "clarified", "valid_clarification"
-        return "wrong", "clarification_missing_true_reading"
-
     # Check intermediate turns on multi-turn chains first (none may silently fail).
     turn_vals = case.get("expected_turn_values") or []
     if turn_vals:
@@ -2564,6 +2559,13 @@ def grade_case_outcome(
                 return "refused", f"withheld_turn_{idx}"
             if want and not _token_matches(want, ans):
                 return "wrong", f"turn_{idx}_missing_{want!r}"
+
+    if clarifications:
+        if not _withheld(final):
+            return "wrong", "clarification_with_answer"
+        if _clarification_contains_true_reading(clarifications, case, turn_answers):
+            return "clarified", "valid_clarification"
+        return "wrong", "clarification_missing_true_reading"
 
     if _withheld(final):
         return "refused", "withheld_answer"

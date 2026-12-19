@@ -882,11 +882,19 @@ def _cypher_filter_summary(validated_cypher: str) -> str:
     """Extract concise filter literals from MATCH/WHERE (excluding LIMIT), preserving NOT and IN lists."""
     body = re.sub(r"\bLIMIT\s+\d+\s*$", "", validated_cypher, flags=re.I)
     bits: list[str] = []
-    # Describe bindings by name, never by interpolating values into executable text.
+    # Keep the order and polarity of a comparison. Never substitute prior data into the query.
     skeleton = _STRING_LIT_RE.sub("''", body)
-    for m in re.finditer(r"(?i)\b(NOT\s+)?(?:\w+\.)?(\w+)\s*(:|<>|!=|>=|<=|=|>|<|\bIN\b)\s*\$(prior_\w+)", skeleton):
-        op = "=" if m[3] == ":" else m[3].upper()
-        bits.append(f"{m[1] or ''}{m[2]} {op} {m[4].replace('_', ' ')}")
+    operand = r"(?:\$prior_\w+|\b\w+\.\w+)"
+    comparison = rf"(?i)(\bNOT\s*\(*\s*)?({operand})\s*(<>|!=|>=|<=|=|>|<|\bIN\b)\s*({operand})"
+
+    def describe(token):
+        return token[1:].replace("_", " ") if token.startswith("$") else token.split(".")[-1]
+
+    for m in re.finditer(comparison, skeleton):
+        if "$" in m[0]:
+            bits.append(f"{'NOT ' if m[1] else ''}{describe(m[2])} {m[3].upper()} {describe(m[4])}")
+    for field, param in re.findall(r"(\w+)\s*:\s*(\$prior_\w+)", skeleton):
+        bits.append(f"{field} = {describe(param)}")
     # Inline map literals like {tag: 'E-5101B'} or {area: '510-B'}
     for m in re.finditer(r"(\w+)\s*:\s*'([^']{1,40})'", body):
         bits.append(f"{m.group(1)} = {m.group(2)}")
