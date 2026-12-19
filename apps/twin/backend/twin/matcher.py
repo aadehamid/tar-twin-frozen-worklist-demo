@@ -1025,7 +1025,7 @@ class MatchingPipeline:
             raw_resp: dict[str, Any] | None = None
             model_served = ""
             latency_ms = 0.0
-            replay = rid in self.recorded_ai_responses and not (live_ai and self.ai_config.native)
+            replay = not live_ai and rid in self.recorded_ai_responses
             if live_ai and not can_send_to_model(request_text):
                 # Keep the local review path for this row. Other rows can still sync.
                 ai_error = "Skipped live AI because the request failed the synthetic text check"

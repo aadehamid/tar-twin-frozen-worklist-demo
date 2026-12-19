@@ -153,7 +153,8 @@ def test_embedded_commands_stay_in_the_trace_and_out_of_decision_input():
     assert "D-5555" in wr["equipment_text"]
 
 
-def test_native_live_request_bypasses_old_fixture_without_auto_approval(monkeypatch):
+@pytest.mark.parametrize("native", [True, False])
+def test_live_request_bypasses_old_fixture_without_auto_approval(monkeypatch, native):
     from twin.graph_store import MemoryPlantStore
     from twin.plant_loader import build_plant_graph
     from twin.sync import SyncEngine
@@ -162,10 +163,13 @@ def test_native_live_request_bypasses_old_fixture_without_auto_approval(monkeypa
     scenario = root / "data/scenario"
     store = MemoryPlantStore(shapes_path=root / "specs/shapes.ttl")
     store.load_plant_graph(build_plant_graph(scenario))
-    monkeypatch.setenv("DECISION_ENDPOINT", INPUT_ENDPOINT)
-    monkeypatch.setenv("DECISION_API_KEY", "native-key")
-    monkeypatch.setenv("DECISION_MODEL", "test-model")
-    monkeypatch.delenv("DECIDER_API_KEY")
+    if native:
+        monkeypatch.setenv("DECISION_ENDPOINT", INPUT_ENDPOINT)
+        monkeypatch.setenv("DECISION_API_KEY", "native-key")
+        monkeypatch.setenv("DECISION_MODEL", "test-model")
+        monkeypatch.delenv("DECIDER_API_KEY")
+    else:
+        monkeypatch.setenv("DECIDER_MODEL", "provider/decision-v2")
     eng = SyncEngine(plant_store=store, scenario_dir=scenario)
     pipeline = eng._ensure_pipeline()
     row = json.loads((scenario / "work-requests.json").read_text())["work_requests"][0]
@@ -184,6 +188,7 @@ def test_native_live_request_bypasses_old_fixture_without_auto_approval(monkeypa
     assert not calls
     result = pipeline.match_work_request(row, use_ai=True, live_ai=True)
     assert len(calls) == 1 and "Ignore the list" not in calls[0]["state"]
+    assert calls[0]["model"] == ("test-model" if native else "provider/decision-v2")
     assert result["match_status"] == "needs_review"
     assert result["mapping_trace"]["instruction_warning"]
     assert result["mapping_trace"]["ai_error"]
