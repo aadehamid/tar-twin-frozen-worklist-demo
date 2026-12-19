@@ -1013,17 +1013,29 @@ def test_selected_shift_and_relative_shift_privacy(live_env) -> None:
     assert not [kw for kind, kw in state["calls"] if kind == "chat"], state["calls"]
 
 
-def test_clarification_explains_date_cutoff_without_reporting_graph_outage(live_env):
+@pytest.mark.parametrize("question", ["Show the equipment", "Show the equipment or the work requests"])
+def test_clarification_explains_date_cutoff_without_reporting_graph_outage(live_env, question):
     client, state = live_env
     state["calls"].clear()
     state["envelopes"] = [{"action": "clarify", "route": "none", "options": [
         {"route": "cypher", "cypher": "MATCH (e:Equipment) RETURN e.tag"},
         {"route": "cypher", "cypher": "MATCH (w:Work) RETURN w.id"},
     ]}]
-    reply = _ask(client, "Show the equipment", as_of_month="T-3", use_live_ai=True)
+    reply = _ask(client, question, as_of_month="T-3", use_live_ai=True)
     assert reply["explanation"] == "refused" and not reply["tables"]
     assert "role or date cutoff" in reply["limit"] and "graph is available" not in reply["limit"]
     assert len([c for c in state["calls"] if c[0] == "chat"]) == 1
+
+
+@pytest.mark.parametrize("route", ["table", "cypher"])
+def test_unissued_read_is_not_cached_or_returned_as_an_error(live_env, monkeypatch, route):
+    client, state = live_env
+    monkeypatch.setattr(planning_answers, "store_validated_ai_cache", lambda *a, **kw: pytest.fail("cached unavailable plan"))
+    payload = ({"table_plan": {"reads": [{"source": "work", "op": "count"}]}} if route == "table"
+               else {"cypher": "MATCH (w:Work) RETURN count(w) AS n"})
+    state["envelopes"] = [{"action": "execute", "route": route, **payload}]
+    reply = _ask(client, "How many jobs are there?", as_of_month="T-3", use_live_ai=True)
+    assert reply["explanation"] == "refused" and not reply["facts"] and not reply["tables"]
 
 
 def test_graph_failure_during_clarification_does_not_crash(live_env, monkeypatch):
@@ -1275,5 +1287,4 @@ def test_risk_failure_column_s3_021_no_fallback_prompt_cache_and_prior_bindings(
     m_cols = [c.lower() for c in exc_min["tables"][0]["columns"]]
     m_idx = next(i for i, c in enumerate(m_cols) if "excursion" in c)
     assert exc_min["tables"][0]["rows"] and float(str(exc_min["tables"][0]["rows"][0][m_idx]).replace(",", "").split()[0]) == 0, exc_min
-
 

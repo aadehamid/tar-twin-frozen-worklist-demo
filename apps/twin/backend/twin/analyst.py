@@ -779,14 +779,10 @@ def _live_read(
                     raise
                 except (InvalidRead, ValidationError, RecursionError):
                     continue
-                except EvidenceUnavailable as exc:
-                    out = Result()
-                    out.warn(str(exc))
-                    return None, out, "refused", "", None, {}
-                except RuntimeError:
-                    out = Result()
-                    out.warn("Evidence for a clarification option is unavailable. Try again when the graph is available.")
-                    return None, out, "refused", "", None, {}
+                except EvidenceUnavailable:
+                    raise
+                except RuntimeError as exc:
+                    raise EvidenceUnavailable("Evidence for a clarification option is unavailable. Try again when the graph is available.") from exc
                 if compiled.label in seen_labels:
                     continue
                 seen_labels.add(compiled.label)
@@ -824,11 +820,8 @@ def _live_read(
                 try:
                     reading, emitted = _run_contextual_cypher(e, out, envelope.cypher, q_model, last)
                     expl = "cached" if cached else "live"
-                except EvidenceUnavailable as exc:
-                    out.warn(str(exc))
-                    reading = ""
-                    emitted = None
-                    expl = "refused"
+                except EvidenceUnavailable:
+                    raise
                 except RuntimeError as exc:
                     raise InvalidRead(f"Cypher execution failed: {exc}") from exc
                 if not cached and not retry_error:
@@ -838,29 +831,22 @@ def _live_read(
 
             if envelope.route == "tool" and envelope.tool_name:
                 out = Result()
-                try:
-                    call = validate_tool_call(
-                        envelope.tool_name,
-                        envelope.tool_args,
-                        question=q_model,
-                        evidence=e,
-                        last=last,
-                        selected_shift=shift,
-                    )
-                    reading = execute_typed_tool(e, out, call, last=last)
-                    if not out.brief.limit:
-                        out.warn("Planning evidence only.")
-                    emitted = _serialize_tool(call) if (out.brief.facts or out.tables) else None
-                    ctx_plan = Plan(reads=[Read(source=call.tool_name)]) if (out.brief.facts or out.tables) else None
-                    if out.brief.facts or out.tables:
-                        _record_tool_context(out, call)
-                    expl = "cached" if cached else "live"
-                except EvidenceUnavailable as exc:
-                    out.warn(str(exc))
-                    reading = ""
-                    emitted = None
-                    ctx_plan = None
-                    expl = "refused"
+                call = validate_tool_call(
+                    envelope.tool_name,
+                    envelope.tool_args,
+                    question=q_model,
+                    evidence=e,
+                    last=last,
+                    selected_shift=shift,
+                )
+                reading = execute_typed_tool(e, out, call, last=last)
+                if not out.brief.limit:
+                    out.warn("Planning evidence only.")
+                emitted = _serialize_tool(call) if (out.brief.facts or out.tables) else None
+                ctx_plan = Plan(reads=[Read(source=call.tool_name)]) if (out.brief.facts or out.tables) else None
+                if out.brief.facts or out.tables:
+                    _record_tool_context(out, call)
+                expl = "cached" if cached else "live"
                 if not cached and not retry_error:
                     simple.store_validated_ai_cache(cfg, cache_kind=kind, cache_payload=payload, value=raw)
                 return ctx_plan, out, expl, reading, emitted, {}
@@ -1232,6 +1218,11 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
                             e, last, local, choice, cfg, tag, shift,
                             local_raised_invalid=local_raised_invalid, model_question=model_question,
                         )
+                    except EvidenceUnavailable as exc:
+                        plan, out, explanation, reading, emitted_plan, clarification_choices = None, Result(), "refused", "", None, {}
+                        hard_refused = True
+                        pending_disjunction = None
+                        out.warn(str(exc))
                     except SizeMismatch:
                         plan, out, explanation, reading, emitted_plan, clarification_choices = None, Result(), "refused", "", None, {}
                         hard_refused = True
