@@ -40,6 +40,27 @@ def _login(client, email: str, password: str = "demo-pass-2028") -> dict[str, st
     return {"Authorization": f"Bearer {token}"}
 
 
+def test_worklist_query_count_is_bounded(tmp_path):
+    from sqlalchemy import event
+
+    client = _make_client(tmp_path)
+    headers = {"Authorization": "Bearer sync-token-secret"}
+    path = "/api/v1/work-requests"
+    statements = []
+
+    @event.listens_for(client.app.state.engine, "before_cursor_execute")
+    def record(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    response = client.get(path, headers=headers)
+    assert response.status_code == 200
+    rows = response.json()
+    assert len(rows) == 200
+    assert len(statements) <= 6
+    for row in (rows[0], rows[-1]):
+        assert row == client.get(f"{path}/{row['id']}", headers=headers).json()
+
+
 def test_seeded_demo_exercise_and_cmms_master(tmp_path: Path):
     client = _make_client(tmp_path)
     sync_hdr = {"Authorization": "Bearer sync-token-secret"}
@@ -161,6 +182,15 @@ def test_permissions_optimistic_locking_and_stale_decisions(tmp_path: Path):
     assert r_edit_after_drb.status_code == 200
     assert r_edit_after_drb.json()["version"] == 3
     assert r_edit_after_drb.json()["needs_re_review"] is True
+
+    path = "/api/v1/work-requests"
+    for body in ("Check inspection scope", "Verify access"):
+        assert client.post(f"{path}/WR-5A-0147/comments", json={"body": body}, headers=ta_hdr).status_code == 201
+    listed = {row["id"]: row for row in client.get(path, headers=ta_hdr).json()}
+    for rid in ("WR-5A-0147", "WR-5A-0152"):
+        assert listed[rid] == client.get(f"{path}/{rid}", headers=ta_hdr).json()
+    assert [c["body"] for c in listed["WR-5A-0147"]["comments"]][-2:] == ["Check inspection scope", "Verify access"]
+    assert client.get(path, params={"q": "Edited after DRB"}, headers=ta_hdr).json() == [listed["WR-5A-0147"]]
 
     # Freeze copies ONLY WR-5A-0152 (current version DRB-accepted), NOT stale WR-5A-0147!
     r_freeze = client.post("/api/v1/freezes", json={"exercise_id": "EX-DEMO", "event_id": "TAR-5A-2028"}, headers=ta_hdr)
