@@ -1360,6 +1360,7 @@ curl -fsS -X POST -H "Authorization: Bearer ${ADMIN_TOKEN}" \
   http://127.0.0.1:8000/impactweb/api/v1/exercises/EX-DEMO/reset
 
 # Sync Neo4j and pre-warm the 512-entry external AI cache
+# --live-decisions permits paid decisions. Local Explore answers need no model.
 python3 scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO</code></pre>
             </div>
           </div>
@@ -1375,6 +1376,7 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/impactweb/api/v1/exerc
   -Headers @{ Authorization = "Bearer $ADMIN_TOKEN" }
 
 # Sync Neo4j and pre-warm the 512-entry external AI cache
+# --live-decisions permits paid decisions. Local Explore answers need no model.
 python scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO</code></pre>
             </div>
           </div>

@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Pre-warm the Twin's bounded external AI response cache before a workshop or shared demo.
 
-Calls read-only Twin endpoints (sync, featured walkthrough, graph explanation, and starter
-Explore queries) so repeated visitor clicks serve instantly from the 512-entry LRU+TTL cache
-without hitting upstream AI rate limits. Never logs or prints API keys.
+Sync the Twin and warm the walkthrough, graph and Explore views. Only --live-decisions
+requests live matching and Explore decisions. Graph explanations may still use chat.
 
 Usage:
     python3 scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO
@@ -51,6 +50,7 @@ def main() -> int:
     parser.add_argument("--base-url", default="http://127.0.0.1:8000", help="Edge base URL (default http://127.0.0.1:8000)")
     parser.add_argument("--exercise-id", default="EX-DEMO", help="Exercise ID to warm up (default EX-DEMO)")
     parser.add_argument("--token", default="", help="Optional Bearer JWT for authenticated local mode")
+    parser.add_argument("--live-decisions", action="store_true", help="Request live decisions instead of workshop recordings")
     args = parser.parse_args()
 
     base = args.base_url.rstrip("/")
@@ -64,10 +64,14 @@ def main() -> int:
 
     print(f"Warming Twin AI cache at {base} for {ex_id}...")
 
-    # 1. Sync with AI enabled (populates decision model cache if DECIDER_API_KEY is configured)
+    # 1. Keep workshop decisions offline unless explicitly requested.
     steps += 1
-    code, body = _req(f"{base}/twin/api/v1/sync?exercise_id={ex_id}&use_ai=true&live_ai=true", method="POST", headers=hdrs)
+    live = "true" if args.live_decisions else "false"
+    code, body = _req(f"{base}/twin/api/v1/sync?exercise_id={ex_id}&use_ai=true&live_ai={live}", method="POST", headers=hdrs)
     print(f"  [sync] HTTP {code}")
+    if args.live_decisions and (code != 200 or body.get("live_decisions_ready") is not True):
+        print("Live decision warmup unavailable. Check the exercise grant, configuration and sync results.")
+        return 1
     if code == 200:
         ok += 1
 
@@ -84,7 +88,7 @@ def main() -> int:
         code, _ = _req(
             f"{base}/twin/api/v1/explore/query",
             method="POST",
-            payload={"exercise_id": ex_id, "query": q, "allow_external_ai": True},
+            payload={"exercise_id": ex_id, "query": q, "allow_external_ai": args.live_decisions},
             headers=hdrs,
         )
         print(f"  [explore] HTTP {code}: {q[:52]}")

@@ -180,7 +180,8 @@ def test_embedded_commands_stay_in_the_trace_and_out_of_decision_input():
     assert "D-5555" in wr["equipment_text"]
 
 
-def test_native_live_request_bypasses_old_fixture_without_auto_approval(monkeypatch):
+@pytest.mark.parametrize("native", [True, False])
+def test_live_request_bypasses_old_fixture_without_auto_approval(monkeypatch, native):
     from twin.graph_store import MemoryPlantStore
     from twin.plant_loader import build_plant_graph
     from twin.sync import SyncEngine
@@ -189,10 +190,13 @@ def test_native_live_request_bypasses_old_fixture_without_auto_approval(monkeypa
     scenario = root / "data/scenario"
     store = MemoryPlantStore(shapes_path=root / "specs/shapes.ttl")
     store.load_plant_graph(build_plant_graph(scenario))
-    monkeypatch.setenv("DECISION_ENDPOINT", INPUT_ENDPOINT)
-    monkeypatch.setenv("DECISION_API_KEY", "native-key")
-    monkeypatch.setenv("DECISION_MODEL", "test-model")
-    monkeypatch.delenv("DECIDER_API_KEY")
+    if native:
+        monkeypatch.setenv("DECISION_ENDPOINT", INPUT_ENDPOINT)
+        monkeypatch.setenv("DECISION_API_KEY", "native-key")
+        monkeypatch.setenv("DECISION_MODEL", "test-model")
+        monkeypatch.delenv("DECIDER_API_KEY")
+    else:
+        monkeypatch.setenv("DECIDER_MODEL", "provider/decision-v2")
     eng = SyncEngine(plant_store=store, scenario_dir=scenario)
     pipeline = eng._ensure_pipeline()
     row = json.loads((scenario / "work-requests.json").read_text())["work_requests"][0]
@@ -211,10 +215,31 @@ def test_native_live_request_bypasses_old_fixture_without_auto_approval(monkeypa
     assert not calls
     result = pipeline.match_work_request(row, use_ai=True, live_ai=True)
     assert len(calls) == 1 and "Ignore the list" not in calls[0]["state"]
+    assert calls[0]["model"] == ("test-model" if native else "provider/decision-v2")
     assert result["match_status"] == "needs_review"
     assert result["mapping_trace"]["instruction_warning"]
     assert result["mapping_trace"]["ai_error"]
     assert result["mapping_trace"]["ai_proposal"] is None
+    from twin.observable import EvidenceUnavailable
+    with pytest.raises(EvidenceUnavailable, match="comparison"):
+        pipeline.run_lab_comparison([row], [], live_ai=True)
+    with pytest.raises(EvidenceUnavailable, match="comparison"):
+        pipeline.run_lab_comparison([], [], live_ai=True)
+    monkeypatch.setattr(m, "call_live_ai_reason", lambda *a, **kw: None)
+    monkeypatch.setattr(m, "call_live_decider", lambda cfg, _: (
+        pipeline.recorded_ai_responses[request_id]["response"], cfg.decider_model, 1))
+    live = pipeline.match_work_request(row, use_ai=True, live_ai=True)
+    assert live["match_status"] == "needs_review"
+    assert live["resolved_tag"] is None
+    assert live["mapping_trace"]["ai_proposal"]["verdict"]["outcome"] == "proposal"
+    assert live["mapping_trace"]["ai_proposal"]["source"] == "live_ai"
+    assert live["mapping_trace"]["ai_proposal"]["model"] == calls[0]["model"]
+    monkeypatch.setattr(m, "call_live_ai_reason", lambda *a, **kw: pytest.fail("Lab must not request discarded chat copy"))
+    pipeline.run_lab_comparison([row], [], live_ai=True)
+    with monkeypatch.context() as patch:
+        patch.setattr(pipeline, "_build_candidates", lambda **kw: [])
+        empty = pipeline.run_lab_comparison([row], [], live_ai=True)
+        assert empty["modes"]["ai_on_everything"]["totals"]["ai_calls"] == 0
     monkeypatch.setattr(m, "call_live_decider", lambda *_: ({"answers": {"tag": []}}, "", 1))
     retry = pipeline.match_work_request(row, use_ai=True, live_ai=True)["mapping_trace"]
     assert retry["ai_error"] and retry["ai_proposal"]["verdict"]["kind"] == "malformed"
@@ -284,8 +309,9 @@ def test_new_model_does_not_use_another_models_side_question_weights(monkeypatch
 
 
 
+@pytest.mark.parametrize("native", [True, False])
 @pytest.mark.parametrize("approval", [None, 1, "true", False, "absent", True])
-def test_sync_preserves_live_match_only_while_explicit_exercise_grant_is_active(approval, monkeypatch):
+def test_sync_preserves_live_match_only_while_explicit_exercise_grant_is_active(approval, monkeypatch, native):
     from twin.graph_store import MemoryPlantStore
     from twin.plant_loader import build_plant_graph
     from twin.sync import SyncEngine
@@ -307,9 +333,10 @@ def test_sync_preserves_live_match_only_while_explicit_exercise_grant_is_active(
         def list_change_requests(self, _):
             return []
 
-    monkeypatch.setenv("DECISION_ENDPOINT", INPUT_ENDPOINT)
-    monkeypatch.setenv("DECISION_API_KEY", "native-key")
-    monkeypatch.setenv("DECISION_MODEL", "test-model")
+    if native:
+        monkeypatch.setenv("DECISION_ENDPOINT", INPUT_ENDPOINT)
+        monkeypatch.setenv("DECISION_API_KEY", "native-key")
+        monkeypatch.setenv("DECISION_MODEL", "test-model")
     store = MemoryPlantStore(shapes_path=root / "specs/shapes.ttl")
     store.load_plant_graph(build_plant_graph(scenario))
     client = None if approval == "absent" else Fixture()
@@ -320,6 +347,12 @@ def test_sync_preserves_live_match_only_while_explicit_exercise_grant_is_active(
         tag = {"type": "choice", "choice": "none", "confidence": 1.0,
                "probabilities": {k: float(k == "none") for k in options}}
         return {"answers": {"tag": tag}}, "", 0
+    if approval is True:
+        monkeypatch.setattr(m, "call_live_decider", lambda *_: (None, "", 1))
+        engine.sync_exercise("EX-DEMO", use_ai=True, live_ai=True)
+        assert engine.list_scope_items("EX-DEMO")[0]["mapping_trace"]["ai_error"]
+        engine.sync_exercise("EX-DEMO", use_ai=True, live_ai=False)
+        assert engine.list_scope_items("EX-DEMO")[0]["ai_source"] == "recorded_fixture"
     monkeypatch.setattr(m, "call_live_decider", decide)
     engine.sync_exercise("EX-DEMO", use_ai=True, live_ai=True)
     if approval is True:
@@ -329,6 +362,36 @@ def test_sync_preserves_live_match_only_while_explicit_exercise_grant_is_active(
         approval = False
         engine.sync_exercise("EX-DEMO", use_ai=True, live_ai=False)
     assert all(not it["matched_with_live_ai"] for it in engine.list_scope_items("EX-DEMO"))
+
+
+def test_warmup_uses_recorded_decisions_by_default(monkeypatch):
+    from scripts import warmup_ai_cache as warmup
+
+    urls = []
+    explore = []
+    def request(url, **kwargs):
+        urls.append(url)
+        if "/explore/query" in url:
+            explore.append(kwargs["payload"]["allow_external_ai"])
+        return 200, {}
+    monkeypatch.setattr(warmup, "_req", request)
+    monkeypatch.setattr(sys, "argv", ["warmup_ai_cache.py"])
+    assert warmup.main() == 0
+    assert "live_ai=false" in urls[0]
+    assert explore and not any(explore)
+    explore.clear()
+    urls.clear()
+    monkeypatch.setattr(sys, "argv", ["warmup_ai_cache.py", "--live-decisions"])
+    assert warmup.main() != 0
+    urls.clear()
+    explore.clear()
+    def accepted(url, **kwargs):
+        request(url, **kwargs)
+        return 200, {"live_decisions_ready": True}
+    monkeypatch.setattr(warmup, "_req", accepted)
+    assert warmup.main() == 0
+    assert "live_ai=true" in urls[0]
+    assert explore and all(explore)
 
 
 def test_native_compose_uses_only_a_twin_secret_and_offline_smoke_clears_it():

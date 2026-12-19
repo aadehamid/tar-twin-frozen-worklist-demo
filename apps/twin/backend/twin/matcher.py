@@ -19,6 +19,7 @@ import httpx
 from rapidfuzz import fuzz
 
 from twin.decision_transport import AiClientConfig
+from twin.observable import EvidenceUnavailable
 from twin.synthetic_input import can_send_to_model
 
 ALIAS_TABLE_VERSION = "v1.0"
@@ -800,6 +801,7 @@ class MatchingPipeline:
         use_ai: bool = False,
         force_ai_only: bool = False,
         live_ai: bool = False,
+        explain: bool = True,
     ) -> dict[str, Any]:
         """Run full matching pipeline on one IMPACT Web work request and return status + 7-step trace."""
         rid = wr["id"] if "id" in wr else wr["request_id"]
@@ -999,7 +1001,7 @@ class MatchingPipeline:
             raw_resp: dict[str, Any] | None = None
             model_served = ""
             latency_ms = 0.0
-            replay = rid in self.recorded_ai_responses and not (live_ai and self.ai_config.native)
+            replay = not live_ai and rid in self.recorded_ai_responses
             if live_ai and not can_send_to_model(request_text):
                 # Keep the local review path for this row. Other rows can still sync.
                 ai_error = "Skipped live AI because the request failed the synthetic text check"
@@ -1030,7 +1032,7 @@ class MatchingPipeline:
                 if verdict["outcome"] == "proposal":
                     picked_tag = verdict["tag"]
                     rec_reason = rec.get("ai_reason") if replay else None
-                    if rec_reason is None and live_ai and self.ai_config.api_key and self.ai_config.chat_url:
+                    if explain and rec_reason is None and live_ai and self.ai_config.api_key and self.ai_config.chat_url:
                         rec_reason = call_live_ai_reason(
                             self.ai_config,
                             request_text=request_text,
@@ -1130,6 +1132,8 @@ class MatchingPipeline:
         live_ai: bool = False,
     ) -> dict[str, Any]:
         """Read-only 3-mode comparison over all 200 work requests (docs/matching-showcase.md section 4)."""
+        if live_ai and (not work_requests or not self.ai_config.decision_ready):
+            raise EvidenceUnavailable("Live comparison requires a synced worklist and a configured decision service.")
         ak_by_id = {r["request_id"]: r for r in answer_key_rows}
         modes_spec = [
             ("code_only", False, False),
@@ -1174,8 +1178,13 @@ class MatchingPipeline:
                         "ai_calls": 0,
                     },
                 )
-                res = self.match_work_request(wr, use_ai=use_ai, force_ai_only=force_ai_only, live_ai=live_ai)
+                res = self.match_work_request(wr, use_ai=use_ai, force_ai_only=force_ai_only, live_ai=live_ai, explain=False)
                 trace = res["mapping_trace"]
+                needs_decision = bool(trace["candidates"]) and (force_ai_only or (use_ai and res["match_status"] != "accepted"))
+                if live_ai and needs_decision:
+                    source = (trace.get("ai_proposal") or {}).get("source")
+                    if trace.get("ai_error") or source != "live_ai":
+                        raise EvidenceUnavailable("Live comparison stopped because a decision was unavailable. Try recorded mode.")
                 cand_tags = {c["tag"] for c in trace["candidates"]}
                 if res["resolved_tag"]:
                     cand_tags.add(res["resolved_tag"])
@@ -1189,7 +1198,7 @@ class MatchingPipeline:
                         bucket["candidate_recall_hits"] += 1
                         totals["candidate_recall_hits"] += 1
 
-                if force_ai_only or (use_ai and res["match_status"] != "accepted"):
+                if needs_decision:
                     bucket["ai_calls"] += 1
                     totals["ai_calls"] += 1
 
