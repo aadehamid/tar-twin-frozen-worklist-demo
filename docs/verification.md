@@ -52,6 +52,21 @@ The calculations get property tests that run on thousands of generated inputs:
 - **Baseline.** Scope growth equals the sum of the change events' hour deltas ([D10](decisions.md)).
 - **Sync.** Running the same sync twice gives the same graph ([D3](decisions.md), [D10](decisions.md)).
 
+### Optional cost checks with CrossHair
+
+Run these [D10](decisions.md) checks from the repository root in Bash when changing shared costs or the dollar cut line. [CrossHair](https://crosshair.readthedocs.io/en/latest/contracts.html) checks the [contracts](../scripts/crosshair_costs.py) against the production Python functions. This command runs separately from CI and the Hypothesis tests.
+
+```bash
+PYTHONPATH="$PWD/apps/twin/backend" uv run --no-project --python 3.12 --with crosshair-tool==0.0.118 crosshair check --report_all --per_condition_timeout 5 scripts/crosshair_costs.py
+```
+
+Look for six confirmations. A timeout or a missing confirmation leaves that condition unresolved, even if the command exits successfully. Reproduce any counterexample in Python and add a regression test before fixing it.
+
+- **Shared setup:** Two jobs have nonnegative integer costs. One or both use the same setup. Check the total and the setup charge.
+- **Budget:** Each job costs up to 1 million dollars. The budget ranges from zero to 2 million dollars. Check feasibility, shortfall, total cost and which jobs qualify. The mandatory job stays above the line even when it exceeds the budget.
+
+These examples do not cover larger worklists, competing setups, forced selections or labor limits.
+
 ## 4. Formal specs (Quint)
 
 The workflow is where bugs would hurt credibility most: a change slipping past the log, a baseline that moves, or the twin writing to IMPACT Web outside its workflow. It is specified in Quint, which is built on TLA, the same logic as TLA+, and can be checked with the Apalache or TLC model checkers ([Quint FAQ](https://quint.sh/faq)).
