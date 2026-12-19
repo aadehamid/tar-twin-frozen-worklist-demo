@@ -19,6 +19,7 @@ import httpx
 from rapidfuzz import fuzz
 
 from twin.decision_transport import AiClientConfig
+from twin.observable import EvidenceUnavailable
 from twin.synthetic_input import can_send_to_model
 
 ALIAS_TABLE_VERSION = "v1.0"
@@ -1202,6 +1203,8 @@ class MatchingPipeline:
                 )
                 res = self.match_work_request(wr, use_ai=use_ai, force_ai_only=force_ai_only, live_ai=live_ai)
                 trace = res["mapping_trace"]
+                if live_ai and use_ai and trace.get("ai_error"):
+                    raise EvidenceUnavailable("Live comparison stopped because a decision was unavailable. Try recorded mode.")
                 cand_tags = {c["tag"] for c in trace["candidates"]}
                 if res["resolved_tag"]:
                     cand_tags.add(res["resolved_tag"])

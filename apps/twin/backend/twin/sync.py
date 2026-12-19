@@ -432,6 +432,7 @@ class SyncEngine:
                     and existing["status"] == wr["status"]
                     and existing["estimate_hours"] == wr["estimate_hours"]
                     and existing.get("matched_with_ai") == effective_use_ai
+                    and not (existing.get("mapping_trace") or {}).get("ai_error")
                     and existing["title"] == wr["title"]
                     and existing["description"] == wr["description"]
                     and existing["area"] == wr["area"]

@@ -394,6 +394,8 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/impactweb/api/v1/exerc
 
 ### Step 2: Sync the Digital Twin and warm the AI cache
 
+Warmup does not request fresh equipment decisions by default. Add `--live-decisions` only if the exercise permits live matching and you intend to make billable requests. Explore and graph explanations can still use their configured external service.
+
 - **Local laptop (`AUTH_MODE=local`):** Run [scripts/warmup_ai_cache.py](../scripts/warmup_ai_cache.py) to sync IMPACT Web into Neo4j and pre-fill the 512-entry LRU+TTL external AI response cache.
 
 **macOS / Linux (bash, local mode):**
