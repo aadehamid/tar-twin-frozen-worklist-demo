@@ -62,11 +62,11 @@ PYTHONPATH="$PWD/apps/twin/backend" uv run --no-project --python 3.12 --with cro
 
 Look for six confirmations. A timeout or a missing confirmation leaves that condition unresolved, even if the command exits successfully. Reproduce any counterexample in Python and add a regression test before fixing it.
 
-The shared setup example uses two jobs with nonnegative integer costs. One or both use the same setup. The contracts check the total and the setup charge.
+Both examples call `evaluate_cut_line` with two candidate jobs. The shared setup example uses two mandatory jobs with distinct priority scores to keep the ranking fixed. Neither, either or both can use one scaffold setup. The three costs vary independently from zero to 1 million dollars. The contracts check the total and the setup charge.
 
 The budget example uses one mandatory job and one discretionary job. Each costs between zero and 1 million dollars. The budget ranges from zero to 2 million dollars. The contracts check feasibility, shortfall, total cost and which jobs qualify. The mandatory job stays above the line even when it exceeds the budget.
 
-These examples do not cover larger worklists, competing setups, forced selections or labor limits.
+These are test bounds, not input validation. For example, a cost of `10**309` raises `OverflowError` in the ranking calculation. These examples do not cover larger worklists, competing setups, forced selections or labor limits.
 
 ## 4. Formal specs (Quint)
 
