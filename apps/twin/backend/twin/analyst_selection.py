@@ -275,7 +275,8 @@ def schedule_selection(text):
     return selection
 
 
-MISSING_STATUS = re.compile(r"\b(?:expired|overdue|approved|approval|rejected|denied|cancelled|canceled|pending|waived)\b")
+REJECTED_MATCH = r"rejected (?:equipment |tag )?match(?:es)?"
+MISSING_STATUS = re.compile(rf"\b(?!(?:{REJECTED_MATCH})\b)(?:expired|overdue|approved|approval|rejected|denied|cancelled|canceled|pending|waived)\b")
 
 
 _INTAKE_WORDS = frozenset("""
@@ -331,10 +332,20 @@ def intake_filters(text, fields):
     text = apply("discretionary|optional", "mandatory", "no", "yes")
     text = apply("downtime|shutdown", "downtime", "yes", "no")
     text = apply("proposed match(?:es)?|(?:pending )?proposals?", "proposed", "yes", "no")
-    text = apply("unresolved|needs? review|pending review|unconfirmed|unmatched|"
-                 "(?:needs?|awaiting|waiting for) (?:an? )?(?:equipment |tag )?match|(?:awaiting|waiting for) review",
-                 "match", "needs_review", "accepted")
-    text = apply("confirmed (?:equipment|tags?|match(?:es)?)|matched", "match", "accepted", "needs_review")
+    def match_filter(pattern, value, *, negative=False):
+        def add(found):
+            if "match" not in fields:
+                raise InvalidRead
+            operator = "!=" if bool(found[1]) != negative else "="
+            clauses.append(f"match{operator}{value}")
+            return " "
+        return re.sub(_PREFIX + rf"(?:{pattern})\b", add, text)
+
+    text = match_filter(REJECTED_MATCH, "rejected")
+    text = match_filter("needs? review|needing review|pending review|(?:awaiting|waiting for) review", "needs_review")
+    text = match_filter("unresolved|unconfirmed|unmatched|(?:needs?|awaiting|waiting for) (?:an? )?(?:equipment |tag )?match",
+                        "accepted", negative=True)
+    text = match_filter("confirmed (?:equipment|tags?|match(?:es)?)|matched", "accepted")
 
     def risk(match):
         if "risk" not in fields:

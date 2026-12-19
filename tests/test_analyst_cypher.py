@@ -196,6 +196,8 @@ def test_unavailable_handback_stays_unavailable_for_one_question(monkeypatch):
 
 
 def test_active_work_disposition_and_proposal_changes():
+    from twin.analyst_guards import domain_impossibility_guard
+    from twin.analyst_selection import intake_filters
     from twin.analyst_plan import Context
     from twin.analyst_query import query
     from twin.analyst_schema import Filter, TypedRead, TypedTablePlan, validate_typed_plan
@@ -203,6 +205,12 @@ def test_active_work_disposition_and_proposal_changes():
     ev = _make_evidence()
     item = ev.active[0]
     item.update(status="accepted", work_type_label="LateScopeAdd", match_status="rejected")
+    rejected = "work requests with rejected equipment matches"
+    assert domain_impossibility_guard(rejected, source="work") is None
+    assert domain_impossibility_guard("rejected work requests", source="work") is not None
+    for phrase, clause in ((rejected, "match=rejected"), ("unmatched work requests", "match!=accepted"),
+                           ("work requests needing review", "match=needs_review")):
+        assert clause in intake_filters(phrase, FIELDS["work"].split())
     for field, value in (("status", "accepted"), ("kind", "LateScopeAdd"), ("match", "rejected")):
         typed = TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field=field, op="=", value=value)])])
         plan = validate_typed_plan(typed, "Count work requests", evidence=ev, last=Context(), tag=None)
@@ -215,7 +223,8 @@ def test_active_work_disposition_and_proposal_changes():
 
 def test_warm_graph_tracks_handback_lifecycle():
     from types import SimpleNamespace
-    from twin.analyst import _scope
+    from fastapi import HTTPException
+    from twin.analyst import Threads, _scope
     from twin.analyst_plan import Context, propose_local
     from twin.analyst_query import query
     from twin.analyst_schema import Filter, TypedRead, TypedTablePlan, validate_typed_plan
@@ -230,10 +239,18 @@ def test_warm_graph_tracks_handback_lifecycle():
     cache = CypherGraphCache(max_entries=6)
     member = SimpleNamespace(user_id="demo", effective_role="operations", is_admin=False)
     original_scope = _scope(ev, member)
+    threads = Threads()
+    previous = None
 
     def check(status):
-        nonlocal ev
+        nonlocal ev, previous
         ev = Evidence(ev.state, ev.q, ev.equipment, ev.adjacency)
+        scope = _scope(ev, member)
+        if previous:
+            with pytest.raises(HTTPException) as stale:
+                threads.load(previous, scope)
+            assert stale.value.status_code == 409
+        previous = threads.save(scope, Context())
         row = next(r for r in ev.dataset("handback").rows if r["id"] == envelope)
         assert row["status"] == status
         waiting = propose_local(ev.q.model_copy(update={"question": "Which systems are waiting for PSSR handback?"}), Context(), None)
@@ -250,6 +267,8 @@ def test_warm_graph_tracks_handback_lifecycle():
             **version, mechanical_completion_verified=True, punchlist_category_a_closed=True,
             blinds_removed_verified=True, moc_closures_verified=True, mechanical_completion_ref="MC-1",
             punchlist_ref="PL-1", blind_log_ref="BL-1", moc_closure_ref="MOC-1"))
+        assert ev.dataset("handback").rows[0]["status"] == "evidence_incomplete"
+        assert _scope(ev, member) == original_scope
         version = check("pssr_evidence_assembled")
         assert _scope(ev, member) != original_scope
         cow.accept_handback(**actor, payload=HandbackAcceptPayload(**version))
@@ -260,7 +279,8 @@ def test_warm_graph_tracks_handback_lifecycle():
         assert [r["id"] for r in query(Result(), plan.subject, ev.dataset("handback"))] == [envelope]
         cow.revoke_handback(**actor, payload=HandbackRevokePayload(**version, revocation_reason="Verify evidence again"))
         check("pssr_evidence_assembled")
-        check("pssr_evidence_assembled")
+        assert threads.load(previous, _scope(ev, member))
+        run_cypher(ev, "MATCH (h:Handback) RETURN h.id", question="List handbacks", cache=cache)
         assert cache.build_count == 4
         # Simulate a new epoch delivered by IMPACT Web after an exercise reset.
         ev.state.sync_engine._get_state(ev.q.exercise_id).epoch = epoch + 1

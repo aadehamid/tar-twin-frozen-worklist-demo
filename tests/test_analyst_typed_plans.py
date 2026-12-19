@@ -453,6 +453,9 @@ def test_schema_prompt_summary_lists_all_21_tables_with_no_row_data() -> None:
     from twin.analyst_sources import FIELDS
 
     summary = schema_prompt_summary()
+    assert "match=accepted" in summary and "status=accepted" in summary
+    assert "match!=accepted" in summary and "match=rejected" in summary
+    assert "status=operations_handback_accepted" in summary
     for tbl in FIELDS:
         assert f"- {tbl}:" in summary
     for forbidden in ("WR-5A-", "ACT-5A-", "PO-REF-A-", "E-5101B"):

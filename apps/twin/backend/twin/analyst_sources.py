@@ -213,6 +213,8 @@ class Evidence:
     @cached_property
     def handback(self):
         """Pin the ledger or its unavailability for this question, including graph construction."""
+        if self.month != "T-0":
+            return None
         try:
             return self.state.cow_client.preview_handback(self.q.exercise_id, self.snapshot["epoch"])
         except EvidenceUnavailable:
