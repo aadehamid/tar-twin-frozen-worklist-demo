@@ -52,6 +52,22 @@ The calculations get property tests that run on thousands of generated inputs:
 - **Baseline.** Scope growth equals the sum of the change events' hour deltas ([D10](decisions.md)).
 - **Sync.** Running the same sync twice gives the same graph ([D3](decisions.md), [D10](decisions.md)).
 
+### Optional cost checks with CrossHair
+
+Run these [D10](decisions.md) checks from the repository root in Bash when changing shared costs or the dollar cut line. [CrossHair](https://crosshair.readthedocs.io/en/latest/contracts.html) checks the [contracts](../scripts/crosshair_costs.py) against the production Python functions. This command runs separately from CI and the Hypothesis tests.
+
+```bash
+PYTHONPATH="$PWD/apps/twin/backend" uv run --no-project --python 3.12 --with crosshair-tool==0.0.118 crosshair check --report_all --per_condition_timeout 5 scripts/crosshair_costs.py
+```
+
+Look for six confirmations. A timeout or a missing confirmation leaves that condition unresolved, even if the command exits successfully. Reproduce any counterexample in Python and add a regression test before fixing it.
+
+Both examples call `evaluate_cut_line` with two candidate jobs. The shared setup example uses two mandatory jobs with distinct priority scores to keep the ranking fixed. Neither, either or both can use one scaffold setup. The three costs vary independently from zero to 1 million dollars. The contracts check the total and the setup charge.
+
+The budget example uses one mandatory job and one discretionary job. Each costs between zero and 1 million dollars. The budget ranges from zero to 2 million dollars. The contracts check feasibility, shortfall, total cost and which jobs qualify. The mandatory job stays above the line even when it exceeds the budget.
+
+These are test bounds, not input validation. For example, a cost of `10**309` raises `OverflowError` in the ranking calculation. These examples do not cover larger worklists, competing setups, forced selections or labor limits.
+
 ## 4. Formal specs (Quint)
 
 The workflow is where bugs would hurt credibility most: a change slipping past the log, a baseline that moves, or the twin writing to IMPACT Web outside its workflow. It is specified in Quint, which is built on TLA, the same logic as TLA+, and can be checked with the Apalache or TLC model checkers ([Quint FAQ](https://quint.sh/faq)).
