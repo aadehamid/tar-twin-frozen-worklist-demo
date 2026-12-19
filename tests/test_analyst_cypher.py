@@ -259,6 +259,12 @@ def test_parameter_readings_preserve_negation_and_operand_order():
     assert len(set(labels)) == len(labels)
     assert "prior tag IN tag" in labels[0] and "NOT" in labels[1]
     assert "NOT" in labels[3] and "prior area = area" in labels[4]
+    alias = "MATCH (w:Work) WITH w.area AS area WHERE area = $prior_area RETURN area"
+    assert "area = prior area" in render_cypher_reading(alias)
+    for condition in ("NOT (a.area = $prior_area AND a.trade = $prior_trade)",
+                      "NOT (a)-[:ON_EQUIPMENT]->(:Equipment {tag: $prior_tag})"):
+        reading = render_cypher_reading(f"MATCH (a:Activity) WHERE {condition} RETURN a.id")
+        assert "NOT (" in reading
 
 
 def test_stored_cypher_binds_prior_and_keeps_focus(evidence_t0):

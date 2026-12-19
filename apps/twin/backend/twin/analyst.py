@@ -777,8 +777,12 @@ def _live_read(
                     )
                 except (SizeMismatch, HardGuardError):
                     raise
-                except (InvalidRead, ValidationError, RuntimeError):
+                except (InvalidRead, ValidationError, RecursionError):
                     continue
+                except RuntimeError:
+                    out = Result()
+                    out.warn("Evidence for a clarification option is unavailable. Try again when the graph is available.")
+                    return None, out, "refused", "", None, {}
                 if compiled.label in seen_labels:
                     continue
                 seen_labels.add(compiled.label)

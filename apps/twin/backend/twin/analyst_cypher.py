@@ -884,7 +884,12 @@ def _cypher_filter_summary(validated_cypher: str) -> str:
     bits: list[str] = []
     # Keep the order and polarity of a comparison. Never substitute prior data into the query.
     skeleton = _STRING_LIT_RE.sub("''", body)
-    operand = r"(?:\$prior_\w+|\b\w+\.\w+)"
+    # Do not flatten a negated group into positive predicates or a negated first term.
+    if re.search(r"\bNOT\s*\(", skeleton, re.I) and re.search(r"\bAND\b|\)\s*(?:<-|-)", skeleton, re.I):
+        names = sorted({name.replace("_", " ") for name in re.findall(r"\$(prior_\w+)", skeleton)})
+        scope = "linked pattern" if re.search(r"\)\s*(?:<-|-)", skeleton) else "combined conditions"
+        return f"NOT ({scope})" + (" using " + ", ".join(names) if names else "")
+    operand = r"(?:\$prior_\w+|\b\w+(?:\.\w+)?)"
     comparison = rf"(?i)(\bNOT\s*\(*\s*)?({operand})\s*(<>|!=|>=|<=|=|>|<|\bIN\b)\s*({operand})"
 
     def describe(token):

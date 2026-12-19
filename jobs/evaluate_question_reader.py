@@ -2549,14 +2549,17 @@ def grade_case_outcome(
 
     # Check intermediate turns on multi-turn chains first (none may silently fail).
     turn_vals = case.get("expected_turn_values") or []
+    withheld_turn = None
     if turn_vals:
         for idx, want in enumerate(turn_vals[:-1]):
             if idx >= len(turn_answers):
                 return "wrong", f"missing_turn_{idx}"
             ans = turn_answers[idx]
-            want_zero = str(want).strip().lower() in {"0", "no matching"}
-            if _withheld(ans) and not want_zero:
-                return "refused", f"withheld_turn_{idx}"
+            if _withheld(ans):
+                withheld_turn = ("refused", f"withheld_turn_{idx}")
+                continue
+            if ans.get("clarifications"):
+                return "wrong", "clarification_with_answer"
             if want and not _token_matches(want, ans):
                 return "wrong", f"turn_{idx}_missing_{want!r}"
 
@@ -2564,7 +2567,7 @@ def grade_case_outcome(
         if not _withheld(final):
             return "wrong", "clarification_with_answer"
         if _clarification_contains_true_reading(clarifications, case, turn_answers):
-            return "clarified", "valid_clarification"
+            return withheld_turn or ("clarified", "valid_clarification")
         return "wrong", "clarification_missing_true_reading"
 
     if _withheld(final):
@@ -2620,7 +2623,7 @@ def grade_case_outcome(
         if got_rows < want_rows:
             return "wrong", f"expected_min_rows_{want_rows}_got_{got_rows}"
 
-    return "correct", "ok"
+    return withheld_turn or ("correct", "ok")
 
 
 def evaluate_gates(records: list[dict[str, Any]]) -> dict[str, Any]:
