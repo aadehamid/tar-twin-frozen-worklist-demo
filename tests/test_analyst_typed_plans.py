@@ -51,6 +51,9 @@ def test_tilde_substring_operator_is_rejected_by_filter_schema() -> None:
 
 def test_valid_zero_match_enum_values_pass_validation(evidence) -> None:
     for source, field, val, q in (
+        ("work", "status", "accepted", "How many accepted work requests?"),
+        ("handback", "status", "pssr_evidence_assembled", "How many assembled handbacks?"),
+        ("handback", "status", "operations_handback_accepted", "How many accepted handbacks?"),
         ("work", "risk", "Low", "How many low risk jobs are there?"),
         ("repairs", "closed", "yes", "How many temporary repairs are closed?"),
         ("reviews", "status", "approved", "How many shift reviews are approved?"),
@@ -63,6 +66,9 @@ def test_valid_zero_match_enum_values_pass_validation(evidence) -> None:
 
 
 def test_unknown_enum_or_unknown_entity_id_is_refused(evidence) -> None:
+    bogus = TypedTablePlan(reads=[TypedRead(source="handback", op="count", where=[Filter(field="status", op="=", value="ready")])])
+    with pytest.raises(InvalidRead):
+        validate_typed_plan(bogus, "How many ready handbacks?", evidence=evidence, last=Context(), tag=None)
     bad_enum = TypedTablePlan(reads=[TypedRead(source="work", op="count", where=[Filter(field="risk", op="=", value="Extreme")])])
     with pytest.raises(InvalidRead):
         validate_typed_plan(bad_enum, "How many extreme risk jobs?", evidence=evidence, last=Context(), tag=None)
@@ -500,4 +506,3 @@ def test_filter_coercion_link_normalization_and_duplicate_read_rejection(evidenc
     )
     with pytest.raises(InvalidRead, match="Duplicate read"):
         validate_typed_plan(dup, "How many work requests are there?", evidence=evidence, last=Context(), tag=None)
-

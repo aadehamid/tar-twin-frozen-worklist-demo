@@ -175,6 +175,54 @@ def test_valid_cypher_allows_in_list_and_activity_linked_permit_plus_work() -> N
     assert "w.hours - -1 > 0" in q_sub
 
 
+def test_warm_graph_tracks_handback_lifecycle():
+    from twin.analyst_plan import Context
+    from twin.analyst_query import query
+    from twin.analyst_schema import Filter, TypedRead, TypedTablePlan, validate_typed_plan
+    from twin.execution_handback import HandbackAcceptPayload, HandbackEvidencePayload, HandbackRevokePayload
+
+    ev = _make_evidence()
+    cow = ev.state.cow_client
+    epoch = ev.snapshot["epoch"]
+    envelope = ev.dataset("handback").rows[0]["id"]
+    actor = dict(envelope_id=envelope, exercise_epoch=epoch, exercise_id=ev.q.exercise_id,
+                 actor_name="Demo Operations", actor_user_id="demo", actor_role="operations")
+    cache = CypherGraphCache(max_entries=2)
+
+    def check(status):
+        row = next(r for r in ev.dataset("handback").rows if r["id"] == envelope)
+        assert row["status"] == status
+        _, rows, _ = run_cypher(ev, "MATCH (h:Handback) RETURN h.id AS id, h.status AS status, h.revision AS revision",
+                                question="Show handback status and revision", cache=cache)
+        assert next(r for r in rows if r["id"] == envelope) == {k: row[k] for k in ("id", "status", "revision")}
+        return dict(expected_epoch=epoch, expected_revision=row["revision"])
+
+    try:
+        version = check("evidence_incomplete")
+        cow.update_evidence(**actor, payload=HandbackEvidencePayload(
+            **version, mechanical_completion_verified=True, punchlist_category_a_closed=True,
+            blinds_removed_verified=True, moc_closures_verified=True, mechanical_completion_ref="MC-1",
+            punchlist_ref="PL-1", blind_log_ref="BL-1", moc_closure_ref="MOC-1"))
+        version = check("pssr_evidence_assembled")
+        cow.accept_handback(**actor, payload=HandbackAcceptPayload(**version))
+        version = check("operations_handback_accepted")
+        accepted = Filter(field="status", op="=", value="operations_handback_accepted")
+        typed = TypedTablePlan(reads=[TypedRead(source="handback", op="count", where=[accepted])])
+        plan = validate_typed_plan(typed, "How many accepted handbacks?", evidence=ev, last=Context(), tag=None)
+        assert [r["id"] for r in query(Result(), plan.subject, ev.dataset("handback"))] == [envelope]
+        cow.revoke_handback(**actor, payload=HandbackRevokePayload(**version, revocation_reason="Verify evidence again"))
+        check("pssr_evidence_assembled")
+        check("pssr_evidence_assembled")
+        assert cache.build_count == 4
+        # Simulate a new epoch delivered by IMPACT Web after an exercise reset.
+        ev.state.sync_engine._get_state(ev.q.exercise_id).epoch = epoch + 1
+        ev = Evidence(ev.state, ev.q, ev.equipment, ev.adjacency)
+        assert ev.snapshot["epoch"] != epoch
+        check("evidence_incomplete")
+    finally:
+        cache.close()
+
+
 def test_cross_table_cypher_uses_default_cache_key_and_handles_concurrent_builds(evidence_t0) -> None:
     cache = CypherGraphCache(max_entries=2)
     try:
@@ -515,5 +563,3 @@ def test_twin_docker_packaging_includes_relate_and_reason_effort() -> None:
         env_lines = [ln.strip() for ln in (ROOT / env_file).read_text(encoding="utf-8").splitlines()]
         idx = env_lines.index("REASON_MODEL=")
         assert env_lines[idx + 1] == "REASON_EFFORT=", f"{env_file} must place non-comment REASON_EFFORT= immediately after REASON_MODEL="
-
-

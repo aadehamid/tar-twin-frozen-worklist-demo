@@ -640,7 +640,14 @@ def default_cache_key(evidence: Any) -> tuple[Any, ...]:
         (r.get("request_id"), r.get("version"), r.get("match_status"), r.get("resolved_tag"), r.get("status"))
         for r in snap.get("items", [])
     ]
-    revision = hashlib.sha256(json.dumps(versions, separators=(",", ":")).encode()).hexdigest()
+    # The Operations ledger changes independently of work request versions.
+    handback = None
+    if q.as_of_month == "T-0":
+        try:
+            handback = evidence.dataset("handback").rows
+        except EvidenceUnavailable:
+            pass  # Match the unavailable label in build_graph_payload.
+    revision = hashlib.sha256(json.dumps((versions, handback), separators=(",", ":")).encode()).hexdigest()
     return (
         q.exercise_id,
         q.as_of_month,

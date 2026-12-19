@@ -57,7 +57,7 @@ SCHEMA_ENUMS: dict[str, dict[str, frozenset[str]]] = {
         "mandatory": _BOOL,
         "downtime": _BOOL,
         "critical": _BOOL,
-        "status": frozenset({"candidate"}),
+        "status": frozenset({"candidate", "accepted"}),
         "has_repair": _BOOL,
         "open_repair": _BOOL,
         "closed_repair": _BOOL,
@@ -146,7 +146,7 @@ SCHEMA_ENUMS: dict[str, dict[str, frozenset[str]]] = {
         "trade": _SCHED_TRADES,
     },
     "handback": {
-        "status": frozenset({"evidence_incomplete", "ready"}),
+        "status": frozenset({"evidence_incomplete", "pssr_evidence_assembled", "operations_handback_accepted"}),
         "mechanical": _BOOL,
         "punchlist": _BOOL,
         "blinds": _BOOL,
