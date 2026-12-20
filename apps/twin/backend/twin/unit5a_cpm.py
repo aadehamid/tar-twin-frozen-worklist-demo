@@ -88,12 +88,14 @@ def _staffing_trial(task, start, effort, lost, pattern):
 
 def _calculate(network: dict, activities: list[dict], *, basis: str = "current",
           delay: tuple[str, int] | None = None,
-          loss: tuple[str, int, str] | None = None) -> dict[str, Window]:
+          loss: tuple[str, int, str] | None = None,
+          starts: dict[str, int] | None = None) -> dict[str, Window]:
     """Use only durations from the issue. Rebuild every start from explicit constraints.
 
     A delay postpones one start by elapsed shifts. A loss removes equal-sized
     crews from one or both rotations until the assigned effort is complete.
-    Trials hold the rest of the plan fixed except where dependencies force moves.
+    A complete start vector requests exact placements. Reject the vector
+    if a dependency forces work outside the requested window.
     """
     rows = {r["activity_id"]: r for r in activities}
     tasks = {t["activity_id"]: t for t in network["tasks"]}
@@ -104,6 +106,11 @@ def _calculate(network: dict, activities: list[dict], *, basis: str = "current",
         raise ValueError("A delay needs a scheduled activity and whole elapsed shifts")
     if loss and (loss[0] not in tasks or delay):
         raise ValueError("Choose one assigned activity and one change")
+    if starts is not None and (
+        basis != "current" or delay is not None or loss is not None
+        or not isinstance(starts, dict) or starts.keys() != tasks.keys()
+    ):
+        raise ValueError("Supply all current starts without a second trial")
     order, before, after = _graph(network, tasks)
     plan = {}
     for key in order:
@@ -116,6 +123,13 @@ def _calculate(network: dict, activities: list[dict], *, basis: str = "current",
         start = max([task["not_before_shift"], *releases.values()])
         drivers = tuple(u for u in releases if releases[u] == start)
         start += -start % step
+        if starts is not None:
+            requested = starts[key]
+            if type(requested) is not int or requested < start or requested % step:
+                raise ValueError(f"Invalid start for {key}. Check the calendar and dependencies.")
+            if requested != start:
+                drivers = ()
+            start = requested
         if delay and delay[0] == key:
             if delay[1]:
                 drivers = ()
@@ -128,7 +142,7 @@ def _calculate(network: dict, activities: list[dict], *, basis: str = "current",
             load = dict.fromkeys(range(start, start + span + 1, step), people)
         plan[key] = Window(load, drivers)
 
-    if delay or loss:
+    if delay or loss or starts is not None:
         return plan
 
     # In the issued plan each release moves with its predecessor. Round
@@ -196,15 +210,20 @@ def capacity_gaps(plan: dict[str, Window], activities: list[dict], caps: dict[st
     return gaps
 
 
-def trial_input_digest(plan: dict) -> str:
-    """Bind the trial to the same activities, permits, logistics and dated review as the issue."""
+def trial_inputs(plan: dict) -> dict:
+    """Project just the schedule inputs bound to this planning trial."""
     columns = ("activity_id", "baseline_start_shift", "baseline_finish_shift", "current_start_shift",
                "current_finish_shift", "primary_craft", "headcount_per_shift", "boundary_review",
                "area", "is_critical", "equipment_tags", "hazard_flags", "total_float_hours")
     inputs = {k: plan[k] for k in ("baseline_id", "window_start_utc", "shift_hours", "total_shifts",
                                    "logistics_objects", "permits", "shift_reviews")}
     inputs["activities"] = [{k: a.get(k) for k in columns} for a in plan["activities"]]
-    return sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+    return inputs
+
+
+def trial_input_digest(plan: dict) -> str:
+    """Bind the trial to the same activities, permits, logistics and dated review as the issue."""
+    return sha256(json.dumps(trial_inputs(plan), sort_keys=True).encode()).hexdigest()
 
 
 @dataclass
@@ -215,10 +234,13 @@ class Trial:
 
 
 def simulate(network: dict, schedule: dict, *, basis: str = "current",
-             delay: tuple[str, int] | None = None, loss: tuple[str, int, str] | None = None) -> Trial:
+             delay: tuple[str, int] | None = None, loss: tuple[str, int, str] | None = None,
+             starts: dict[str, int] | None = None) -> Trial:
     """Move work, never permits or clearances. Always return the reviews alongside the times."""
     _verify_issue(network, schedule)
-    windows = _calculate(network, schedule["activities"], basis=basis, delay=delay, loss=loss)
+    windows = _calculate(network, schedule["activities"], basis=basis, delay=delay, loss=loss, starts=starts)
+    if starts is not None and any(w.last > schedule["total_shifts"] for w in windows.values()):
+        raise ValueError("The requested placements exceed the issued horizon")
     resources = {r["object_id"]: r for r in schedule["logistics_objects"]}
     holds = []
 
