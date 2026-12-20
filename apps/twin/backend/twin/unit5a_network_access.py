@@ -6,7 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from .unit5a_access import delivered
-from .unit5a_cpm import _reproduce, capacity_gaps, projection, trial_input_digest
+from .unit5a_cpm import _reproduce, capacity_gaps, projection, trial_input_digest, trial_inputs
 
 SOURCE_SHA256 = "d70af85c778bf8abba2f51b7c24142bec1425535a77472338b44dcda52d8ae51"
 ISSUED_SHA256 = "aa78c2508db1545fe00763a0f69abe2e3cfee2bcbf0ae0126e993930b11fbd0f"
@@ -121,8 +121,20 @@ def read_offline_network(path: Path, *, expected_sha256: str, source: Path, role
     return _read_verified(path, expected_sha256=expected_sha256, source=source, role=role, cutoff=cutoff)
 
 
+def read_offline_trial(path: Path, *, source: Path, cutoff: datetime) -> tuple[dict, dict]:
+    """Use the sealed offline Planner identity. Never use this route for a server session."""
+    return _read_inputs(path, expected_sha256=ISSUED_SHA256, source=source, role="Planner", cutoff=cutoff)
+
+
 def _read_verified(path: Path, *, expected_sha256: str, source: Path, role: str,
                    cutoff: datetime, session: tuple[str, dict] | None = None) -> dict:
+    network, _ = _read_inputs(path, expected_sha256=expected_sha256, source=source,
+                              role=role, cutoff=cutoff, session=session)
+    return network
+
+
+def _read_inputs(path: Path, *, expected_sha256: str, source: Path, role: str,
+                 cutoff: datetime, session: tuple[str, dict] | None = None) -> tuple[dict, dict]:
     """Require the consumer pin and the publisher's independent release catalog.
 
     The portable reader checks all four files against a fixed manifest. This
@@ -159,4 +171,4 @@ def _read_verified(path: Path, *, expected_sha256: str, source: Path, role: str,
                    ("activities", "permits", "logistics_objects", "shift_reviews") for row in plan[k])):
         raise PermissionError("The complete matching plan is unavailable")
     validate(doc, plan, trades)
-    return projection(doc)
+    return projection(doc), trial_inputs(plan)

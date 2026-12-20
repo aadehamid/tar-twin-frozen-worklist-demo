@@ -7,6 +7,7 @@ delivery applies only to that batch. No row can imply its own delivery.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import re
 from typing import Any
 
 REVISION = "U5A-REVIEW-01"
@@ -17,14 +18,20 @@ CONTEXT = {
     "branch": "baseline", "purpose": "turnaround-planning", "label": "synthetic-unit5a",
 }
 
+_STRICT_UTC_RE = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:[.,][0-9]{1,6})?)?"
+    r"(?:Z|[+-][0-9]{2}:?[0-5][0-9])"
+)
+
 
 def instant(raw: str) -> datetime:
-    if not isinstance(raw, str):
-        raise ValueError("Missing instant")
-    dt = datetime.fromisoformat(raw.removesuffix("Z") + "+00:00" if raw.endswith("Z") else raw)
-    if dt.tzinfo is None:
-        raise ValueError("Missing time zone")
-    return dt.astimezone(timezone.utc)
+    """Parse a timezone-aware ISO-8601 timestamp with at most microsecond precision (stdlib-only for offline use)."""
+    if not isinstance(raw, str) or not _STRICT_UTC_RE.fullmatch(raw.strip()):
+        raise ValueError("Expected a timezone-aware timestamp with at most six fractional digits")
+    try:
+        return datetime.fromisoformat(raw.strip().replace("Z", "+00:00")).astimezone(timezone.utc)
+    except OverflowError as exc:
+        raise ValueError("Timestamp outside UTC range") from exc
 
 
 def _authorized(history: Any, role: str, cutoff: datetime) -> bool:

@@ -8,7 +8,7 @@ from typing import Any, Callable
 
 import httpx
 
-from twin.unit5a_access import ERP_SECTIONS, SCHEDULE_SECTIONS, delivered
+from twin.unit5a_access import ERP_SECTIONS, SCHEDULE_SECTIONS, delivered, instant
 from twin.contracts import ConnectorEnvelope, UpstreamV2BundleLoader
 
 MONTH_PATTERN = r"^T-(?:[0-9]|1[012])$"
@@ -34,10 +34,9 @@ def _parse_aware_utc(raw: Any) -> datetime | None:
     if not isinstance(raw, str):
         return None
     try:
-        dt = datetime.fromisoformat(raw.strip().replace("z", "Z"))
+        return instant(raw.strip().replace("z", "Z"))
     except ValueError:
         return None
-    return dt.astimezone(timezone.utc) if dt.tzinfo is not None else None
 
 
 def _delivered_row(row: dict, dataset: str, issues: frozenset[str]) -> dict | None:
