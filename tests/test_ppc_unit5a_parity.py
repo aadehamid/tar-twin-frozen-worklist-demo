@@ -247,11 +247,20 @@ def test_simulate_with_exact_starts_vector_and_adversarial_rejections():
         shift + 2: people for shift, people in issued.windows["ACT-5A-210"].load.items()
     }
 
-    # Dependency checks: SS partial handoff (ACT-5A-080 -> ACT-5A-100) and FS link (ACT-5A-100 -> ACT-5A-110).
+    # Dependency checks:
+    # - SS-only link (ACT-5A-030 -> ACT-5A-080, lag 2) releases at shift 6.
+    # - FS link (ACT-5A-100 -> ACT-5A-110) releases at shift 23.
+    # - Unmask SS partial handoff (ACT-5A-080 -> ACT-5A-100, lag 2, required_person_shifts=32):
+    #   on the issued baseline ACT-5A-030 FS and ACT-5A-080 SS both release at 8, so shift
+    #   ACT-5A-080 to 7 (and ACT-5A-090 to 9) while holding ACT-5A-030 fixed; FS permits 8,
+    #   but SS demands 9.
+    assert starts["ACT-5A-080"] == 6
     assert starts["ACT-5A-100"] == 8
     assert starts["ACT-5A-110"] == 23
+    with pytest.raises(ValueError, match="Invalid start for ACT-5A-080"):
+        unit5a_cpm.simulate(network, plan, starts=starts | {"ACT-5A-080": 5})
     with pytest.raises(ValueError, match="Invalid start for ACT-5A-100"):
-        unit5a_cpm.simulate(network, plan, starts=starts | {"ACT-5A-100": 7})
+        unit5a_cpm.simulate(network, plan, starts=starts | {"ACT-5A-080": 7, "ACT-5A-090": 9})
     with pytest.raises(ValueError, match="Invalid start for ACT-5A-110"):
         unit5a_cpm.simulate(network, plan, starts=starts | {"ACT-5A-110": 22})
 
@@ -273,11 +282,13 @@ def test_simulate_with_exact_starts_vector_and_adversarial_rejections():
         with pytest.raises(ValueError, match="without a second trial"):
             unit5a_cpm.simulate(network, plan, starts=bad_starts)
 
-    # Combined with delay, loss, or non-current basis.
+    # Combined with valid delay, valid loss, or non-current basis.
+    valid_loss = ("ACT-5A-080", 1, "both")
+    assert unit5a_cpm.simulate(network, plan, loss=valid_loss).windows["ACT-5A-080"].last > issued.windows["ACT-5A-080"].last
     with pytest.raises(ValueError, match="without a second trial"):
         unit5a_cpm.simulate(network, plan, delay=("ACT-5A-010", 1), starts=starts)
     with pytest.raises(ValueError, match="without a second trial"):
-        unit5a_cpm.simulate(network, plan, loss=("ACT-5A-010", 1, "boilermaker"), starts=starts)
+        unit5a_cpm.simulate(network, plan, loss=valid_loss, starts=starts)
     with pytest.raises(ValueError, match="without a second trial"):
         unit5a_cpm.simulate(network, plan, basis="baseline", starts=starts)
 

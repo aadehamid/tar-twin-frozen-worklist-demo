@@ -76,12 +76,13 @@ Run these checks when refreshing `unit5a_access.py`, `unit5a_cpm.py`, or `unit5a
 PYTHONPATH="$PWD/apps/twin/backend" uv run --no-project --python 3.12 --with crosshair-tool==0.0.118 --with z3-solver==5.5.0.0 crosshair check --report_all --per_condition_timeout 15 scripts/crosshair_unit5a_parity.py
 ```
 
-Look for six confirmations. A timeout or missing confirmation leaves that check unresolved, even when the command exits 0. These are finite test bounds, not unbounded proofs:
+Look for six confirmations. A timeout or missing confirmation leaves that check unresolved, even when the command exits 0. These are finite test bounds, not unbounded proofs.
 
-- `instant_preserves_utc_second`, `instant_preserves_utc_hour`, and `instant_preserves_utc_minute` check single-field templates (`0..59`, `0..23`, `0..59`). A joint `(hour, minute)` check timed out at 15 seconds.
-- `instant_rejects_seven_fractional_digits` checks 10 fixed 7-digit dot-`Z` strings (`0..9`). It does not cover 8 or more digits, comma decimals, or non-`Z` offsets.
-- `instant_rejects_naive_hour` checks 24 fixed naive ISO strings (`0..23`). It does not cover space separators, `HH:MM`, fractional seconds, or date-only inputs.
-- `starts_rejects_early_or_off_grid` checks 17 integers (`-4..12`) against private `_calculate()` on one task with `CAL-NIGHT` (`step=2`, `not_before_shift=1`) and zero links. It does not cover dependency links, multi-shift spans, or `simulate()`'s horizon ceiling.
+The three UTC round-trip checks (`instant_preserves_utc_second`, `instant_preserves_utc_hour`, and `instant_preserves_utc_minute`) check single-field templates (`0..59`, `0..23`, `0..59`). A joint `(hour, minute)` check timed out at 15 seconds.
+
+`instant_rejects_seven_fractional_digits` checks 10 fixed 7-digit dot-`Z` strings (`0..9`). It does not cover 8 or more digits, comma decimals, or non-`Z` offsets. `instant_rejects_naive_hour` checks 24 fixed naive ISO strings (`0..23`). It does not cover space separators, `HH:MM`, fractional seconds, or date-only inputs.
+
+`starts_rejects_early_or_off_grid` checks 17 integers (`-4..12`) against private `_calculate()` on one task with `CAL-NIGHT` (`step=2`, `not_before_shift=1`) and zero links. It does not cover dependency links, multi-shift spans, or `simulate()`'s horizon ceiling.
 
 ## 4. Formal specs (Quint)
 
