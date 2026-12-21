@@ -704,3 +704,194 @@ def test_guide_names_the_visible_query_button_and_its_accessible_label():
         text = re.sub(r"<[^>]+>|[`*]", "", html_lib.unescape(body))
         assert "Ask AI (Ad-Hoc Cypher)" in text
         assert "Click Ask AI " in text and "Click Ask AI (Ad-Hoc Cypher)" not in text
+
+
+def _is_shot_anchor(href: str) -> bool:
+    import posixpath
+    from urllib.parse import unquote, urlsplit
+
+    norm = posixpath.normpath(unquote(urlsplit(href.strip()).path).lstrip("/"))
+    return norm == "assets/shots" or norm.startswith("assets/shots/")
+
+
+def _assert_gallery_links(html_text: str) -> None:
+    """Validate <div class="gallery"> figures, image src, live /twin/ URLs, and aria-labels."""
+    from html.parser import HTMLParser
+    from urllib.parse import parse_qsl, urlsplit
+
+    expected = {
+        "plot": (
+            "/assets/shots/unit5a-plot-plan.png",
+            {"exercise": "EX-DEMO", "view": "plot"},
+            "Open the live plot plan in the Digital Twin",
+        ),
+        "pid": (
+            "/assets/shots/unit5a-pid-envelope.png",
+            {"exercise": "EX-DEMO", "view": "pid", "tag": "E-5101B", "sheet": "510-PID-002"},
+            "Open the live P&ID for E-5101B on sheet 510-PID-002 in the Digital Twin",
+        ),
+        "graph": (
+            "/assets/shots/unit5a-relate-graph.png",
+            {"exercise": "EX-DEMO", "view": "graph", "tag": "E-5101B"},
+            "Open the live plant graph for E-5101B in the Digital Twin",
+        ),
+        "clusters": (
+            "/assets/shots/unit5a-clusters-cutline.png",
+            {"exercise": "EX-DEMO", "view": "clusters"},
+            "Open the live clusters and cut line view in the Digital Twin",
+        ),
+    }
+
+    class _GalleryParser(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__(convert_charrefs=True)
+            self.gallery_count = 0
+            self.gallery_depth = 0
+            self.current_figure: dict[str, object] | None = None
+            self.current_anchor: dict[str, object] | None = None
+            self.in_caption = False
+            self.figures: list[dict[str, object]] = []
+            self.shot_anchors: list[str] = []
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            ad: dict[str, str] = {}
+            for k, v in attrs:
+                assert k not in ad, f"Duplicate attribute {k!r} on <{tag}>"
+                ad[k] = v or ""
+            classes = ad.get("class", "").split()
+            if tag == "a" and _is_shot_anchor(ad.get("href", "")):
+                self.shot_anchors.append(ad["href"])
+            if self.gallery_depth > 0:
+                if tag == "div":
+                    self.gallery_depth += 1
+                elif tag == "figure":
+                    assert self.current_figure is None, "Nested <figure> inside gallery"
+                    self.current_figure = {"id": ad.get("id", ""), "anchors": []}
+                elif tag == "img":
+                    assert self.current_figure is not None and self.current_anchor is not None, (
+                        "Unwrapped <img> inside gallery"
+                    )
+                    assert not self.in_caption, f"<img> must not sit inside <figcaption> in #{self.current_figure['id']}"
+                    self.current_anchor["img_src"] = ad.get("src", "")
+                elif tag == "figcaption":
+                    assert self.current_figure is not None, "<figcaption> outside <figure>"
+                    assert self.current_anchor is None, f"Unclosed <a> before <figcaption> in #{self.current_figure['id']}"
+                    assert not self.in_caption, f"Nested <figcaption> in #{self.current_figure['id']}"
+                    self.in_caption = True
+                elif tag == "a":
+                    assert self.current_figure is not None, "Unexpected <a> inside gallery outside <figure>"
+                    assert self.current_anchor is None, f"Nested <a> inside figure #{self.current_figure['id']}"
+                    self.current_anchor = {
+                        "href": ad.get("href", ""),
+                        "aria_label": ad.get("aria-label"),
+                        "classes": classes,
+                        "in_caption": self.in_caption,
+                        "img_src": None,
+                    }
+            elif tag == "div" and "gallery" in classes:
+                self.gallery_count += 1
+                self.gallery_depth = 1
+
+        def handle_endtag(self, tag: str) -> None:
+            if self.gallery_depth == 0:
+                return
+            if tag == "a" and self.current_anchor is not None and self.current_figure is not None:
+                anchors = self.current_figure["anchors"]
+                assert isinstance(anchors, list)
+                anchors.append(self.current_anchor)
+                self.current_anchor = None
+            elif tag == "figcaption" and self.current_figure is not None:
+                assert self.in_caption, f"Unexpected </figcaption> in #{self.current_figure['id']}"
+                assert self.current_anchor is None, f"Unclosed <a> before </figcaption> in #{self.current_figure['id']}"
+                self.in_caption = False
+            elif tag == "figure" and self.current_figure is not None:
+                assert self.current_anchor is None, f"Unclosed <a> before </figure> in #{self.current_figure['id']}"
+                assert not self.in_caption, f"Unclosed <figcaption> before </figure> in #{self.current_figure['id']}"
+                self.figures.append(self.current_figure)
+                self.current_figure = None
+            elif tag == "div":
+                self.gallery_depth -= 1
+                if self.gallery_depth == 0:
+                    assert self.current_figure is None, "Unclosed <figure> before gallery </div>"
+
+    parser = _GalleryParser()
+    parser.feed(html_text)
+    parser.close()
+    assert parser.gallery_count == 1, f'Expected exactly one <div class="gallery">, got {parser.gallery_count}'
+    assert parser.gallery_depth == 0, 'Unclosed <div class="gallery">'
+    assert parser.shot_anchors == [], f"Unexpected static screenshot anchor(s): {parser.shot_anchors}"
+    assert [fig["id"] for fig in parser.figures] == list(expected.keys())
+
+    for fig in parser.figures:
+        fig_id = str(fig["id"])
+        exp_src, exp_query, exp_label = expected[fig_id]
+        anchors = fig["anchors"]
+        assert isinstance(anchors, list)
+        img_anchors = [a for a in anchors if a["img_src"] is not None and not a["in_caption"]]
+        cap_anchors = [a for a in anchors if a["in_caption"] and "text-link" in a["classes"] and a["img_src"] is None]
+        assert len(img_anchors) == 1, f"Figure #{fig_id} must have exactly one image anchor"
+        assert len(cap_anchors) == 1, f"Figure #{fig_id} must have exactly one caption .text-link anchor"
+        assert len(anchors) == 2, f"Figure #{fig_id} must contain no extra anchors"
+
+        img_a, cap_a = img_anchors[0], cap_anchors[0]
+        assert img_a["img_src"] == exp_src, f"Figure #{fig_id} img src {img_a['img_src']!r} != {exp_src!r}"
+        assert img_a["aria_label"] == exp_label, f"Figure #{fig_id} aria-label {img_a['aria_label']!r} != {exp_label!r}"
+        for role_name, anchor in (("image", img_a), ("caption", cap_a)):
+            parts = urlsplit(str(anchor["href"]))
+            assert parts.scheme == "" and parts.netloc == "" and parts.path == "/twin/" and parts.fragment == "", (
+                f"Figure #{fig_id} {role_name} link must point cleanly to /twin/, got {anchor['href']!r}"
+            )
+            pairs = parse_qsl(parts.query, keep_blank_values=True, strict_parsing=True)
+            keys = [k for k, _ in pairs]
+            assert len(keys) == len(set(keys)), f"Duplicate query key in #{fig_id} {role_name} link: {parts.query!r}"
+            assert dict(pairs) == exp_query, f"Figure #{fig_id} {role_name} query {parts.query!r} != {exp_query!r}"
+
+
+def test_landing_gallery_images_link_to_live_twin_views():
+    """Every workspace gallery image on the home page must open the pinned live Twin view with a matching aria-label."""
+    _assert_gallery_links(_read_lf_text(LANDING_HTML))
+
+
+def test_gallery_validator_rejects_malformed_markup():
+    """Negative cases proving _assert_gallery_links catches realistic markup and URL regressions."""
+    import pytest
+
+    base = _read_lf_text(LANDING_HTML)
+    cases = [
+        ("duplicate href", "Duplicate attribute 'href'", base.replace(
+            'href="/twin/?exercise=EX-DEMO&amp;view=plot"',
+            'href="/assets/shots/unit5a-plot-plan.png" href="/twin/?exercise=EX-DEMO&amp;view=plot"',
+            1,
+        )),
+        ("relative shot anchor", "Unexpected static screenshot anchor", base.replace(
+            'href="/twin/?exercise=EX-DEMO&amp;view=plot"',
+            'href="./assets/shots/unit5a-plot-plan.png"',
+            1,
+        )),
+        ("percent-encoded shot anchor", "Unexpected static screenshot anchor", base.replace(
+            'href="/twin/?exercise=EX-DEMO&amp;view=plot"',
+            'href="/%61ssets/shots/unit5a-plot-plan.png"',
+            1,
+        )),
+        ("duplicate query key", "Duplicate query key", base.replace(
+            'view=pid&amp;tag=E-5101B&amp;sheet=510-PID-002',
+            'view=pid&amp;tag=E-5101A&amp;tag=E-5101B&amp;sheet=510-PID-002',
+            1,
+        )),
+        ("url fragment", "must point cleanly to /twin/", base.replace(
+            'href="/twin/?exercise=EX-DEMO&amp;view=plot"',
+            'href="/twin/?exercise=EX-DEMO&amp;view=plot#top"',
+            1,
+        )),
+        ("unclosed anchor into figcaption", "Unclosed <a> before <figcaption>", base.replace("</a>\n            <figcaption", "\n            <figcaption", 1)),
+        ("swapped screenshot src", "img src", base.replace("unit5a-pid-envelope.png", "unit5a-relate-graph.png", 1)),
+        ("stale aria-label", "aria-label", base.replace("Open the live plot plan in the Digital Twin", "Enlarge the plot plan screenshot")),
+        ("unwrapped img", "Unwrapped <img>", base.replace(
+            '<a href="/twin/?exercise=EX-DEMO&amp;view=plot" aria-label="Open the live plot plan in the Digital Twin">',
+            "",
+            1,
+        ).replace("</a>\n            <figcaption", "\n            <figcaption", 1)),
+    ]
+    for name, expected_err, mutated in cases:
+        with pytest.raises((AssertionError, ValueError), match=expected_err):
+            _assert_gallery_links(mutated)
