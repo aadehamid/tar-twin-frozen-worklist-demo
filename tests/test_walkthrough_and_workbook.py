@@ -706,21 +706,122 @@ def test_guide_names_the_visible_query_button_and_its_accessible_label():
         assert "Click Ask AI " in text and "Click Ask AI (Ad-Hoc Cypher)" not in text
 
 
+def _parse_gallery_figures(html_text: str) -> tuple[list[dict[str, object]], list[str]]:
+    """Parse <div class="gallery"> figures and all /assets/shots/ anchor targets using HTMLParser."""
+    from html.parser import HTMLParser
+
+    class _GalleryParser(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__(convert_charrefs=True)
+            self.gallery_depth = 0
+            self.current_figure: dict[str, object] | None = None
+            self.current_anchor: dict[str, object] | None = None
+            self.in_caption = False
+            self.figures: list[dict[str, object]] = []
+            self.shot_anchors: list[str] = []
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            ad = {k: (v or "") for k, v in attrs}
+            classes = ad.get("class", "").split()
+            if tag == "a" and ad.get("href", "").startswith("/assets/shots/"):
+                self.shot_anchors.append(ad["href"])
+            if self.gallery_depth > 0:
+                if tag == "div":
+                    self.gallery_depth += 1
+                elif tag == "figure" and self.current_figure is None:
+                    self.current_figure = {"id": ad.get("id", ""), "anchors": []}
+                elif self.current_figure is not None:
+                    if tag == "figcaption":
+                        self.in_caption = True
+                    elif tag == "a":
+                        assert self.current_anchor is None, f"Nested <a> inside figure #{self.current_figure['id']}"
+                        self.current_anchor = {
+                            "href": ad.get("href", ""),
+                            "aria_label": ad.get("aria-label"),
+                            "classes": classes,
+                            "in_caption": self.in_caption,
+                            "has_img": False,
+                        }
+                    elif tag == "img" and self.current_anchor is not None:
+                        self.current_anchor["has_img"] = True
+            elif tag == "div" and "gallery" in classes:
+                self.gallery_depth = 1
+
+        def handle_endtag(self, tag: str) -> None:
+            if self.gallery_depth == 0:
+                return
+            if tag == "a" and self.current_anchor is not None and self.current_figure is not None:
+                anchors = self.current_figure["anchors"]
+                assert isinstance(anchors, list)
+                anchors.append(self.current_anchor)
+                self.current_anchor = None
+            elif tag == "figcaption" and self.current_figure is not None:
+                assert self.current_anchor is None, f"Unclosed <a> before </figcaption> in #{self.current_figure['id']}"
+                self.in_caption = False
+            elif tag == "figure" and self.current_figure is not None:
+                assert self.current_anchor is None, f"Unclosed <a> before </figure> in #{self.current_figure['id']}"
+                self.figures.append(self.current_figure)
+                self.current_figure = None
+                self.in_caption = False
+            elif tag == "div":
+                self.gallery_depth -= 1
+
+    parser = _GalleryParser()
+    parser.feed(html_text)
+    parser.close()
+    assert parser.gallery_depth == 0, 'Unclosed <div class="gallery">'
+    assert parser.current_figure is None, "Unclosed <figure> inside gallery"
+    return parser.figures, parser.shot_anchors
+
+
 def test_landing_gallery_images_link_to_live_twin_views():
-    """Every workspace gallery image on the home page must open the same live Twin view as its caption link."""
+    """Every workspace gallery image on the home page must open the pinned live Twin view with a matching aria-label."""
+    from urllib.parse import parse_qsl, urlsplit
+
+    expected = {
+        "plot": (
+            {"exercise": "EX-DEMO", "view": "plot"},
+            "Open the live plot plan in the Digital Twin",
+        ),
+        "pid": (
+            {"exercise": "EX-DEMO", "view": "pid", "tag": "E-5101B", "sheet": "510-PID-002"},
+            "Open the live P&ID for E-5101B on sheet 510-PID-002 in the Digital Twin",
+        ),
+        "graph": (
+            {"exercise": "EX-DEMO", "view": "graph", "tag": "E-5101B"},
+            "Open the live plant graph for E-5101B in the Digital Twin",
+        ),
+        "clusters": (
+            {"exercise": "EX-DEMO", "view": "clusters"},
+            "Open the live clusters and cut line view in the Digital Twin",
+        ),
+    }
+
     landing = _read_lf_text(LANDING_HTML)
-    gallery_match = re.search(r'<div class="gallery">(.*?)</div>', landing, re.DOTALL)
-    assert gallery_match, "Expected <div class=\"gallery\"> in deploy/caddy/index.html"
-    figures = re.findall(r'<figure id="([^"]+)"[^>]*>(.*?)</figure>', gallery_match.group(1), re.DOTALL)
-    assert [fig_id for fig_id, _ in figures] == ["plot", "pid", "graph", "clusters"]
-    for fig_id, body in figures:
-        img_href = re.search(r'<a href="([^"]+)"[^>]*>\s*<img\b', body, re.DOTALL)
-        caption_href = re.search(r'<a class="text-link" href="([^"]+)"', body)
-        assert img_href and caption_href, f"Figure #{fig_id} must wrap its image and caption in links"
-        assert not img_href.group(1).startswith("/assets/shots/"), (
-            f"Figure #{fig_id} image must not link to a static screenshot"
+    figures, shot_anchors = _parse_gallery_figures(landing)
+    assert shot_anchors == [], f"Unexpected static screenshot anchor(s): {shot_anchors}"
+    assert [fig["id"] for fig in figures] == list(expected.keys())
+
+    for fig in figures:
+        fig_id = str(fig["id"])
+        exp_query, exp_label = expected[fig_id]
+        anchors = fig["anchors"]
+        assert isinstance(anchors, list)
+        img_anchors = [a for a in anchors if a["has_img"] and not a["in_caption"]]
+        cap_anchors = [a for a in anchors if a["in_caption"] and "text-link" in a["classes"]]
+        assert len(img_anchors) == 1, f"Figure #{fig_id} must have exactly one image anchor"
+        assert len(cap_anchors) == 1, f"Figure #{fig_id} must have exactly one caption .text-link anchor"
+        assert len(anchors) == 2, f"Figure #{fig_id} must contain no extra anchors"
+
+        img_a, cap_a = img_anchors[0], cap_anchors[0]
+        assert img_a["aria_label"] == exp_label, (
+            f"Figure #{fig_id} aria-label {img_a['aria_label']!r} != {exp_label!r}"
         )
-        assert img_href.group(1).startswith("/twin/"), f"Figure #{fig_id} image must link to the live Twin"
-        assert img_href.group(1) == caption_href.group(1), (
-            f"Figure #{fig_id} image link {img_href.group(1)!r} must match caption link {caption_href.group(1)!r}"
-        )
+        for role_name, anchor in (("image", img_a), ("caption", cap_a)):
+            parts = urlsplit(str(anchor["href"]))
+            assert parts.scheme == "" and parts.netloc == "" and parts.path == "/twin/", (
+                f"Figure #{fig_id} {role_name} link must point to /twin/, got {anchor['href']!r}"
+            )
+            assert dict(parse_qsl(parts.query)) == exp_query, (
+                f"Figure #{fig_id} {role_name} query {parts.query!r} != {exp_query!r}"
+            )
