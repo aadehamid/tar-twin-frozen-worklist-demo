@@ -7,6 +7,7 @@ Cypher query, UI highlight directives, and one-click planning follow-up pivots.
 
 from __future__ import annotations
 
+import os
 import re
 from typing import Any
 
@@ -1344,7 +1345,7 @@ def generate_adhoc_cypher(
     if len(q_clean) < 3:
         raise ValueError("Question must be at least 3 characters.")
 
-    def _local_result(fallback_note: str | None = None) -> dict[str, Any]:
+    def _local_result(fallback_note: str | None = None, failed_reason: str | None = None) -> dict[str, Any]:
         local_cypher, local_err = translate_text_to_cypher_local(q_clean)
         if local_cypher:
             return {
@@ -1365,10 +1366,10 @@ def generate_adhoc_cypher(
             "validated": False,
             "ai_required": False,
             "source": None,
-            "fallback_note": fallback_note,
+            "fallback_note": None if failed_reason else fallback_note,
             "execution_target": "browser_relate_wasm",
             "model": None,
-            "rejected_reason": local_err or fallback_note,
+            "rejected_reason": failed_reason or local_err or fallback_note,
         }
 
     if not allow_external_ai:
@@ -1412,19 +1413,25 @@ def generate_adhoc_cypher(
         "3. Never use CREATE, MERGE, SET, DELETE, DETACH, REMOVE, DROP, CALL, LOAD, FOREACH, or semicolons.\n"
         "4. Prefer returning e.tag AS tag and s.request_id AS request_id when relevant so the UI can highlight equipment."
     )
+    effort = (os.getenv("REASON_EFFORT") or "").strip() or None
     raw_text, from_cache = call_live_ai_chat(
         cfg,
         cache_kind="adhoc_cypher",
         cache_payload=cache_payload,
         system_prompt=system_prompt,
         user_prompt=f"Write one read-only Cypher query to answer: {q_clean}",
-        max_tokens=1024,
-        timeout=20.0,
+        max_tokens=6144 if effort else 1024,
+        timeout=75.0 if effort else 20.0,
+        reasoning_effort=effort,
         cache_result=False,  # Only cache AFTER strict read-only validation succeeds!
     )
     if not raw_text:
+        no_reply_reason = "External AI did not return a query (transient error, rate limit, or output token limit)."
         if allow_local_fallback:
-            return _local_result("External AI was temporarily unavailable; used the local deterministic translator.")
+            return _local_result(
+                "External AI was temporarily unavailable; used the local deterministic translator.",
+                failed_reason=f"{no_reply_reason} Local Text-to-Cypher only translates standard single-filter Unit 5A patterns.",
+            )
         return {
             "question": q_clean,
             "cypher": None,
@@ -1434,7 +1441,7 @@ def generate_adhoc_cypher(
             "fallback_note": None,
             "execution_target": "browser_relate_wasm",
             "model": "external-chat-model",
-            "rejected_reason": "External AI did not return a query (transient error or rate limit).",
+            "rejected_reason": no_reply_reason,
         }
 
     try:

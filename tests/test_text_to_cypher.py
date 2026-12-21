@@ -477,3 +477,107 @@ def test_frontend_exposes_interactive_text_to_cypher_showcase() -> None:
     assert "Local Text-to-Cypher (fallback)" in graph_src
     assert "Read-only syntax checked" in graph_src
     assert "allow_local_fallback" in api_src
+
+
+def test_adhoc_cypher_passes_reason_effort_and_reports_live_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REASON_EFFORT enables reasoning-safe token/timeout caps; live failures do not claim AI is unconfigured."""
+    import twin.matcher as m
+
+    m.clear_ai_cache()
+    cfg = AiClientConfig(
+        api_key="test-key-not-real",
+        chat_url="https://ai.example.invalid/chat/completions",
+        reason_model="private-vendor/reasoning-model-v1",
+    )
+    captured: list[dict[str, object]] = []
+    reply_state: dict[str, object] = {
+        "status": 200,
+        "finish_reason": "stop",
+        "content": "MATCH (e:Equipment) RETURN e.tag AS tag LIMIT 10",
+    }
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        captured.append({"json": json, "timeout": timeout})
+        resp = MagicMock()
+        resp.status_code = reply_state["status"]
+        resp.json.return_value = {
+            "choices": [
+                {
+                    "finish_reason": reply_state["finish_reason"],
+                    "message": {"content": reply_state["content"]},
+                }
+            ]
+        }
+        return resp
+
+    monkeypatch.setattr(m.httpx, "post", fake_post)
+
+    # 1. REASON_EFFORT=low forwards reasoning effort and raises token/timeout caps
+    monkeypatch.setenv("REASON_EFFORT", "low")
+    res_low = generate_adhoc_cypher(
+        question="Which equipment has the highest total man-hours and shares a scaffold?",
+        allow_external_ai=True,
+        allow_local_fallback=True,
+        ai_cfg=cfg,
+    )
+    assert res_low["validated"] is True
+    assert res_low["source"] == "external_ai"
+    assert captured[-1]["json"]["reasoning"] == {"effort": "low", "exclude": True}
+    assert captured[-1]["json"]["max_tokens"] == 6144
+    assert captured[-1]["timeout"] == 75.0
+
+    # 2. Unset/blank REASON_EFFORT preserves non-reasoning defaults
+    m.clear_ai_cache()
+    monkeypatch.setenv("REASON_EFFORT", "   ")
+    res_default = generate_adhoc_cypher(
+        question="Which equipment has the highest total man-hours and shares a scaffold?",
+        allow_external_ai=True,
+        allow_local_fallback=True,
+        ai_cfg=cfg,
+    )
+    assert res_default["validated"] is True
+    assert "reasoning" not in captured[-1]["json"]
+    assert captured[-1]["json"]["max_tokens"] == 1024
+    assert captured[-1]["timeout"] == 20.0
+
+    # 3. Truncated reasoning reply (finish_reason=length) on a broad question must not blame missing config
+    m.clear_ai_cache()
+    monkeypatch.setenv("REASON_EFFORT", "low")
+    reply_state.update({"status": 200, "finish_reason": "length", "content": None})
+    res_len = generate_adhoc_cypher(
+        question="Which equipment has the highest total man-hours and shares a scaffold?",
+        allow_external_ai=True,
+        allow_local_fallback=True,
+        ai_cfg=cfg,
+    )
+    assert res_len["validated"] is False
+    assert res_len["cypher"] is None
+    assert "enable an external AI chat endpoint" not in (res_len["rejected_reason"] or "")
+    assert "did not return a query" in (res_len["rejected_reason"] or "")
+    assert res_len["fallback_note"] is None
+
+    # 4. Outage (503) on a broad question must likewise report the live failure accurately
+    reply_state.update({"status": 503, "finish_reason": "stop", "content": None})
+    res_503 = generate_adhoc_cypher(
+        question="Which equipment has the highest total man-hours and shares a scaffold?",
+        allow_external_ai=True,
+        allow_local_fallback=True,
+        ai_cfg=cfg,
+    )
+    assert res_503["validated"] is False
+    assert res_503["cypher"] is None
+    assert "enable an external AI chat endpoint" not in (res_503["rejected_reason"] or "")
+    assert "did not return a query" in (res_503["rejected_reason"] or "")
+
+    # 5. Unconfigured AI on a broad question still advises enabling the external endpoint
+    res_unconf = generate_adhoc_cypher(
+        question="Which equipment has the highest total man-hours and shares a scaffold?",
+        allow_external_ai=True,
+        allow_local_fallback=True,
+        ai_cfg=AiClientConfig(),
+    )
+    assert res_unconf["validated"] is False
+    assert res_unconf["cypher"] is None
+    assert "enable an external AI chat endpoint" in (res_unconf["rejected_reason"] or "")
