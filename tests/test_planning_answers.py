@@ -1074,3 +1074,76 @@ def test_view_context_fields_never_leak_raw_to_external_models(monkeypatch):
         assert "19,750,000" not in blob
         assert "37" not in blob
         assert "budget_usd" not in blob
+
+
+def test_http_live_planning_answer_never_leaks_view_context_fields(live_questions, monkeypatch):
+    clear_ai_cache()
+    http, _calls = live_questions
+    decider_payloads = []
+    chat_payloads = []
+
+    def fake_decider(cfg, payload, timeout=8.0):
+        decider_payloads.append(payload)
+        options = payload["questions"]["topic"]["criteria"]
+        target = "analysis" if "shared setups" in payload["state"].lower() else "capacity"
+        probs = {k: float(k == target) for k in options}
+        return {"answers": {"topic": {"choice": target, "type": "choice", "confidence": 1.0, "probabilities": probs}}}, "choice", 5
+
+    def fake_chat(cfg, **kw):
+        chat_payloads.append({
+            "cache_kind": kw.get("cache_kind"),
+            "user_prompt": kw.get("user_prompt", ""),
+            "cache_payload": json.dumps(kw.get("cache_payload"), ensure_ascii=False),
+            "system_prompt": kw.get("system_prompt", ""),
+        })
+        if kw.get("cache_kind") == "turnaround-d25-v1":
+            return json.dumps({
+                "action": "execute",
+                "route": "table",
+                "table_plan": {"reads": [{"source": "setups", "op": "count", "by": "kind"}]},
+            }), False
+        return '["capacity", "workload"]', False
+
+    monkeypatch.setattr("twin.planning_answers.call_live_decider", fake_decider)
+    monkeypatch.setattr("twin.planning_answers.call_live_ai_chat", fake_chat)
+
+    for payload_body in (
+        {
+            "view": "clusters",
+            "panel": "scope",
+            "tag": "E-5101C",
+            "shift": 37,
+            "budget_usd": 19_750_000,
+            "turn": "",
+            "question": "Show shared setups by kind for this equipment",
+            "use_live_ai": True,
+        },
+        {
+            "view": "clusters",
+            "panel": "scope",
+            "tag": "E-5101C",
+            "shift": 37,
+            "budget_usd": 19_750_000,
+            "question": "Can we free a crew?",
+            "use_live_ai": True,
+        },
+    ):
+        resp = http.post(PATH, json=payload_body)
+        assert resp.status_code == 200, resp.text
+
+    clear_ai_cache()
+    assert len(decider_payloads) == 2
+    assert {c["cache_kind"] for c in chat_payloads} >= {"turnaround-d25-v1"}
+    assert len(chat_payloads) == 2
+    for payload in decider_payloads:
+        blob = json.dumps(payload, ensure_ascii=False)
+        for forbidden in ("clusters", "E-5101C", "19750000", "19,750,000", "37", "budget_usd"):
+            assert forbidden not in blob
+    for call in chat_payloads:
+        for field in ("user_prompt", "cache_payload"):
+            blob = call[field]
+            for forbidden in ("clusters", "E-5101C", "19750000", "19,750,000", "37", "budget_usd"):
+                assert forbidden not in blob
+        # Static system prompt documents domain terms ("clusters") and the reprice tool schema ("budget_usd").
+        for forbidden in ('"view": "clusters"', "E-5101C", "19750000", "19,750,000"):
+            assert forbidden not in call["system_prompt"]

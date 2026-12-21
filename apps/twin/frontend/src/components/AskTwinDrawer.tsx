@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import type { PlannerLocation } from "../plannerLocation";
 import type { DecisionProps } from "./decisionParts";
-import { PlanningAnswerBody, type AskTwinView } from "./PlanningAnswer";
+import { normalizeBudgetUsd, PlanningAnswerBody, type AskTwinView } from "./PlanningAnswer";
 import "./planningAnswer.css";
 
 const CLUSTERS_STARTERS = [
@@ -13,13 +13,26 @@ const CLUSTERS_STARTERS = [
 
 export interface AskTwinDrawerProps extends DecisionProps {
   view: AskTwinView;
+  ready?: boolean;
+  sessionKey?: string;
   budgetUsd?: number;
   budgetMode?: "usd" | "hours";
   hoursTarget?: number;
 }
 
 export function AskTwinDrawer(props: AskTwinDrawerProps) {
-  const { location: loc, navigate, signedIn, onSignIn, view, budgetUsd, budgetMode, hoursTarget } = props;
+  const {
+    location: loc,
+    navigate,
+    signedIn,
+    ready = true,
+    sessionKey = "",
+    onSignIn,
+    view,
+    budgetUsd,
+    budgetMode,
+    hoursTarget,
+  } = props;
   const open = loc.ask;
   const setOpen = (ask: boolean) => navigate({ ask }, true);
   const button = useRef<HTMLButtonElement>(null);
@@ -29,23 +42,30 @@ export function AskTwinDrawer(props: AskTwinDrawerProps) {
   const contextTag = isClusters ? null : loc.tag || null;
   const contextRequestId = isClusters ? null : loc.request || null;
   const comparisonLocation: PlannerLocation = isClusters
-    ? { ...loc, panel: "scope", tag: "", request: "", cuts: null }
+    ? { ...loc, panel: "scope", tag: "", request: "", cuts: null, scenario: "hold", preset: "bay", bay: false }
     : loc;
-  const roundedBudget = isClusters && budgetUsd !== undefined ? Math.round(budgetUsd) : null;
+  const rawBudget =
+    isClusters && budgetUsd !== undefined && Number.isFinite(budgetUsd) ? Math.round(budgetUsd) : null;
+  const roundedBudget = isClusters ? normalizeBudgetUsd(budgetUsd) : null;
+  const budgetNote =
+    roundedBudget !== null
+      ? ` · $${(roundedBudget / 1_000_000).toFixed(2)}M target`
+      : rawBudget !== null
+        ? ` · $${(rawBudget / 1_000_000).toFixed(2)}M target (out of range)`
+        : "";
 
   const contextNote = isClusters
-    ? `Unit-wide · ${loc.month}${
-        roundedBudget !== null ? ` · $${(roundedBudget / 1_000_000).toFixed(2)}M target` : ""
-      }${
+    ? `Unit-wide · ${loc.month}${budgetNote}${
         budgetMode === "hours" && hoursTarget !== undefined
           ? ` (${hoursTarget.toLocaleString()} h mode)`
           : ""
       } · Read-only`
     : undefined;
 
-  // A changed selection cancels the old request and starts locally. Only an
-  // explicit button press may send a question outside the exercise.
+  // A changed selection, user identity, or acting role cancels the old request
+  // and starts locally. Only an explicit button press may send a question outside the exercise.
   const key = JSON.stringify([
+    sessionKey,
     loc.exercise,
     view,
     contextTag,
@@ -84,7 +104,11 @@ export function AskTwinDrawer(props: AskTwinDrawerProps) {
         <span aria-hidden="true">{open ? "−" : "+"}</span>
       </button>
       {open && (
-        signedIn ? (
+        !ready ? (
+          <section className="answer-body" aria-label="Planning answer">
+            <p role="status">Checking the work list…</p>
+          </section>
+        ) : signedIn ? (
           <PlanningAnswerBody
             key={key}
             {...props}

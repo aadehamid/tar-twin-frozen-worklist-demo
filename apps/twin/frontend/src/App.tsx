@@ -1000,6 +1000,8 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
             location={location}
             navigate={navigate}
             signedIn={Boolean(authMember)}
+            ready={ready}
+            sessionKey={`${authMember?.user_id ?? "guest"}:${actAsValue}`}
             onSignIn={() => setLoginModalOpen(true)}
             onSelectTag={setSelectedTag}
             onSelectRequest={setSelectedRequestId}

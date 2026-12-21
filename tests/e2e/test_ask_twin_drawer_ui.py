@@ -123,3 +123,176 @@ def test_shared_ask_twin_drawer_on_plot_and_clusters(tmp_path, monkeypatch, widt
             server.should_exit = True
         for thread in threads:
             thread.join(5)
+
+
+@pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Build the Twin first")
+def test_clusters_resets_hidden_plot_plan_state(tmp_path, monkeypatch):
+    from playwright.sync_api import expect, sync_playwright
+
+    monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
+    servers, threads, _, url = _start_servers(tmp_path)
+    try:
+        with sync_playwright() as pw:
+            browser = _launch_chromium(pw)
+            page = browser.new_page(viewport={"width": 1366, "height": 850})
+            errors, answer_requests, compare_requests, simops_paths = [], [], [], []
+            on_clusters = False
+
+            def on_request(r):
+                path = urlparse(r.url).path
+                if path.endswith("/planning/answer"):
+                    answer_requests.append(r.post_data_json)
+                elif on_clusters and path.endswith("/cut-line/compare"):
+                    compare_requests.append(r.post_data_json)
+                elif on_clusters and path.endswith("/schedule/simops"):
+                    simops_paths.append(path)
+
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("request", on_request)
+
+            page.goto(url + "/?view=plot&scenario=mandatory&preset=last_five&bay=1", wait_until="networkidle")
+            on_clusters = True
+            page.get_by_role("tab", name="Clusters & cut line", exact=True).click()
+            expect(page.get_by_role("heading", name="Clusters and cut line", exact=True)).to_be_visible(timeout=5000)
+
+            page.get_by_role("button", name="Ask the Twin", exact=True).click()
+            panel = page.get_by_role("region", name="Planning answer")
+            expect(panel).to_contain_text("No verified savings", timeout=5000)
+            panel.locator(".answer-questions").get_by_role("button", name="Compare the scope options", exact=True).click()
+            expect(panel.get_by_role("table", name="Scope options")).to_be_visible(timeout=6000)
+
+            assert not simops_paths
+            assert compare_requests and all(r["preset"] == "bay" for r in compare_requests)
+            assert answer_requests and all(
+                r["view"] == "clusters" and r["preset"] == "bay" and r["scenario"] == "hold"
+                for r in answer_requests
+            )
+            assert not errors
+            browser.close()
+    finally:
+        for server in servers:
+            server.should_exit = True
+        for thread in threads:
+            thread.join(5)
+
+
+@pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Build the Twin first")
+def test_clusters_admin_sign_in_for_ai_without_409(tmp_path, monkeypatch):
+    import json
+
+    from playwright.sync_api import expect, sync_playwright
+
+    from .test_twin_ui import TWIN_BACKEND_DIR
+
+    monkeypatch.syspath_prepend(str(TWIN_BACKEND_DIR))
+    from twin import planning_answers
+    from twin.matcher import AiClientConfig
+
+    monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
+    monkeypatch.setenv("FACILITATOR_PASSWORD", "example-for-test-only")
+    monkeypatch.setenv("TWIN_PLANNING_AI_ONLY", "true")
+    monkeypatch.setattr(AiClientConfig, "from_env", lambda: AiClientConfig(
+        api_key="test", chat_url="https://example.invalid", reason_model="planner",
+        decider_url="https://example.invalid", decider_model="bounded",
+    ))
+
+    def classify(cfg, payload, **kw):
+        options = payload["questions"]["topic"]["criteria"]
+        probs = {k: float(k == "analysis") for k in options}
+        return {"answers": {"topic": {"choice": "analysis", "type": "choice", "confidence": 1.0,
+                                       "probabilities": probs}}}, "bounded", 10
+
+    def compose(cfg, **kw):
+        return json.dumps({
+            "action": "execute",
+            "route": "table",
+            "table_plan": {"reads": [{"source": "setups", "op": "count", "by": "kind"}]},
+        }), False
+
+    monkeypatch.setattr(planning_answers, "call_live_decider", classify)
+    monkeypatch.setattr(planning_answers, "call_live_ai_chat", compose)
+    servers, threads, _, url = _start_servers(tmp_path)
+    try:
+        with sync_playwright() as pw:
+            browser = _launch_chromium(pw)
+            page = browser.new_page(viewport={"width": 1366, "height": 850})
+            errors, statuses = [], []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("response", lambda r: statuses.append(r.status)
+                    if urlparse(r.url).path.endswith("/planning/answer") else None)
+
+            page.goto(url + "/?view=clusters&ask=1", wait_until="networkidle")
+            panel = page.get_by_role("region", name="Planning answer")
+            expect(panel).to_contain_text("No verified savings", timeout=5000)
+            expect(panel).not_to_contain_text("Sync IMPACT Web")
+            expect(panel.get_by_role("button", name="Ask with AI")).to_have_count(0)
+
+            panel.get_by_role("button", name="Admin sign-in for AI").click()
+            login = page.get_by_role("dialog", name="Sign in to Twin")
+            login.get_by_role("combobox").select_option(value="facilitator@demo.local")
+            login.get_by_label("Password").fill("example-for-test-only")
+            login.get_by_role("button", name="Sign in").click()
+            expect(login).to_have_count(0)
+
+            live = panel.get_by_role("button", name="Ask with AI")
+            expect(live).to_be_visible(timeout=5000)
+            query = panel.get_by_role("textbox", name="Planning question")
+            query.fill("Show shared setups by kind")
+            live.click()
+            expect(panel).to_contain_text("Question · Live AI", timeout=5000)
+            expect(panel.get_by_role("table", name="Shared setups")).to_be_visible(timeout=5000)
+
+            assert statuses and all(s == 200 for s in statuses)
+            assert not errors
+            browser.close()
+    finally:
+        for server in servers:
+            server.should_exit = True
+        for thread in threads:
+            thread.join(5)
+
+
+@pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Build the Twin first")
+def test_clusters_out_of_range_budget_from_explore_does_not_422(tmp_path, monkeypatch):
+    from playwright.sync_api import expect, sync_playwright
+
+    monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
+    servers, threads, _, url = _start_servers(tmp_path)
+    try:
+        with sync_playwright() as pw:
+            browser = _launch_chromium(pw)
+            page = browser.new_page(viewport={"width": 1366, "height": 850})
+            errors, requests, statuses = [], [], []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("request", lambda r: requests.append(r.post_data_json)
+                    if urlparse(r.url).path.endswith("/planning/answer") else None)
+            page.on("response", lambda r: statuses.append(r.status)
+                    if urlparse(r.url).path.endswith("/planning/answer") else None)
+
+            page.goto(url + "/?view=clusters&ask=1", wait_until="networkidle")
+            panel = page.get_by_role("region", name="Planning answer")
+            expect(panel).to_contain_text("$22.00M target", timeout=5000)
+
+            explore_input = page.get_by_label("Explore Unit 5A in plain English")
+            explore_btn = page.get_by_role("button", name="Explore", exact=True)
+
+            explore_input.fill("What drops below a $0M cut line?")
+            explore_btn.click()
+            expect(panel).to_contain_text("$0.00M target (out of range)", timeout=5000)
+            expect(panel).to_contain_text("No verified savings", timeout=5000)
+            assert "budget_usd" not in requests[-1]
+
+            explore_input.fill("Test $600M budget cut line")
+            explore_btn.click()
+            expect(panel).to_contain_text("$600.00M target (out of range)", timeout=5000)
+            expect(panel).to_contain_text("No verified savings", timeout=5000)
+            assert "budget_usd" not in requests[-1]
+
+            assert statuses and all(s == 200 for s in statuses)
+            assert not errors
+            browser.close()
+    finally:
+        for server in servers:
+            server.should_exit = True
+        for thread in threads:
+            thread.join(5)

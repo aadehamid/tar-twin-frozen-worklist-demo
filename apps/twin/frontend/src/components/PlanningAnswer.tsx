@@ -7,6 +7,16 @@ import "./planningAnswer.css";
 
 export type AskTwinView = "plot" | "clusters";
 
+const MIN_BUDGET_USD = 1;
+const MAX_BUDGET_USD = 500_000_000;
+
+export function normalizeBudgetUsd(value?: number | null): number | null {
+  if (value === null || value === undefined || !Number.isFinite(value)) return null;
+  const rounded = Math.round(value);
+  if (rounded < MIN_BUDGET_USD || rounded > MAX_BUDGET_USD) return null;
+  return rounded;
+}
+
 export interface PlanningAnswerBodyProps extends DecisionProps {
   view?: AskTwinView;
   panel?: Panel;
@@ -157,7 +167,7 @@ export function PlanningAnswerBody({
   }, [submission.choiceId, pickedResult.revision, pickedResult.scopeKey, revision, scopeKey]);
   const usingChoice = choiceMatchesScope;
   const key = usingChoice || staleNotice || (defaultScope && !preview) || (loading && submission.question) ? null : String(submission.id);
-  const activeBudgetUsd = budgetUsd !== null && budgetUsd !== undefined ? Math.round(budgetUsd) : undefined;
+  const activeBudgetUsd = normalizeBudgetUsd(budgetUsd);
   const contextPayload = {
     ...comparisonBody(comparisonLocation),
     view,
@@ -166,7 +176,7 @@ export function PlanningAnswerBody({
     scenario: comparisonLocation.scenario,
     panel,
     shift: loc.shift,
-    ...(activeBudgetUsd !== undefined ? { budget_usd: activeBudgetUsd } : {}),
+    ...(activeBudgetUsd !== null ? { budget_usd: activeBudgetUsd } : {}),
   };
   const read = useRead(key, (signal) => apiFetch<Answer>("/api/v1/planning/answer", {
     method: "POST", signal, body: {

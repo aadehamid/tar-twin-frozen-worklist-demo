@@ -9,6 +9,8 @@ interface ClustersCutLineViewProps {
   location: PlannerLocation;
   navigate: Navigate;
   signedIn: boolean;
+  ready?: boolean;
+  sessionKey?: string;
   onSignIn: () => void;
   onSelectTag: (tag: string) => void;
   onSelectRequest: (request: string) => void;
@@ -54,6 +56,8 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
   location,
   navigate,
   signedIn,
+  ready = true,
+  sessionKey = "",
   onSignIn,
   onSelectTag,
   onSelectRequest,
@@ -85,10 +89,10 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
   const [validatingId, setValidatingId] = useState<string | null>(null);
   const [valErr, setValErr] = useState<string | null>(null);
   const unitLocation = useMemo<PlannerLocation>(
-    () => ({ ...location, panel: "scope", tag: "", request: "", cuts: null }),
+    () => ({ ...location, panel: "scope", tag: "", request: "", cuts: null, scenario: "hold", preset: "bay", bay: false }),
     [location],
   );
-  const reads = useDecisionData(unitLocation, signedIn && location.ask, scopeItems);
+  const reads = useDecisionData(unitLocation, signedIn && ready && location.ask, scopeItems);
 
   const itemById = useMemo(() => {
     const m = new Map<string, ScopeItem>();
@@ -135,6 +139,8 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
         navigate={navigate}
         reads={reads}
         signedIn={signedIn}
+        ready={ready}
+        sessionKey={sessionKey}
         onSignIn={onSignIn}
         onSelectTag={onSelectTag}
         onSelectRequest={onSelectRequest}
