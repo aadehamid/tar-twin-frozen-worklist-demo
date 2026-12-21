@@ -17,7 +17,8 @@ from twin.matcher import (
 from twin.planning_evidence import Brief, PlanningQuestion
 from twin.planning_materials import supply_limit
 from twin.planning_subject import (
-    CURRENT_RECORD, SELECTED_TAG, actual_spend, asset_mismatch, implicit_budget, outside_unit, past_event, observation_limit,
+    CURRENT_RECORD, NO_ENVELOPE_MSG, NO_SHEET_MSG, SELECTED_ENVELOPE, SELECTED_SHEET, SELECTED_TAG,
+    VALID_ENVELOPE_RE, VALID_SHEET_RE, actual_spend, asset_mismatch, implicit_budget, outside_unit, past_event, observation_limit,
     job_duration_limit, job_measure_limit, labor_price_limit, nested_rank_limit, prior_price, request_lookup, scope_cost_case, scope_cut_case,
     targeted_repairs, unresolved_asset, unresolved_cost, work_added,
 )
@@ -785,6 +786,10 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
         pack_limit = "Start a conversation to look up the selected work request."
     if q.tag is None and SELECTED_TAG.search(question):
         pack_limit = "No equipment tag is selected. Select an equipment tag or name one in the question."
+    elif q.sheet is None and SELECTED_SHEET.search(question) and not VALID_SHEET_RE.search(question):
+        pack_limit = NO_SHEET_MSG
+    elif q.envelope is None and SELECTED_ENVELOPE.search(question) and not VALID_ENVELOPE_RE.search(question):
+        pack_limit = NO_ENVELOPE_MSG
     elif asset_mismatch(question, equipment.get(q.tag)):
         pack_limit = "The selected equipment does not match that description. Name one equipment tag."
     pack_limit = (field_release_limit(question) or observation_limit(question) or nested_rank_limit(question)

@@ -1,6 +1,6 @@
 import { useRead } from "./decisionData";
 import { scopeTag, usePlannerLocation } from "./plannerLocation";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { TOKEN_KEY, ACT_AS_OPTIONS, getSavedActAs, setSavedActAs, twinApi } from "./api";
 import { BaselineKpisView } from "./components/BaselineKpisView";
 import { ClustersCutLineView } from "./components/ClustersCutLineView";
@@ -99,9 +99,15 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
   const [ready, setReady] = useState(false);
   const [authRefreshing, setAuthRefreshing] = useState(false);
   const [askLaunch, setAskLaunch] = useState<AskInitialQuestion | null>(null);
+  const askNonceRef = useRef(0);
   const consumeAskLaunch = useCallback((nonce: number) => {
     setAskLaunch((prev) => (prev?.nonce === nonce ? null : prev));
   }, []);
+  useEffect(() => {
+    if (askLaunch && (!location.ask || askLaunch.view !== location.view)) {
+      setAskLaunch(null);
+    }
+  }, [askLaunch, location.ask, location.view]);
   const [theme, toggleTheme] = useSuiteTheme();
   const [exercises, setExercises] = useState<ExerciseSummary[]>([]);
   const { exercise: exerciseId, tag: selectedTag, request: selectedRequestId, sheet: activeSheet,
@@ -635,7 +641,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
               onAdhocAiSubmit={(q) => {
                 if (ASK_TWIN_VIEWS.has(view)) {
                   setExploreError(null);
-                  setAskLaunch({ text: q, nonce: Date.now(), view: view as AskTwinView });
+                  setAskLaunch({ text: q, nonce: ++askNonceRef.current, view: view as AskTwinView });
                   navigate({ ask: true }, true);
                   return;
                 }

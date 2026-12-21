@@ -13,7 +13,8 @@ from twin.analyst_sources import FIELDS
 from twin.planning_answers import PRIOR_EVENT, opening_lesson
 from twin.planning_materials import BUNDLE_ITEM, ORDERS, has_order_condition, order_filters, selected_material
 from twin.planning_subject import (
-    ACTIVITY_SUBJECT, INSTRUMENT, PAST_JOB, SCAFFOLD_USE, SCOPE_START, SELECTED_REQUEST, SELECTED_TAG, activity_argument, prior_price, scope_cost_case,
+    ACTIVITY_SUBJECT, INSTRUMENT, PAST_JOB, SCAFFOLD_USE, SCOPE_START, SELECTED_REQUEST, SELECTED_TAG, activity_argument,
+    bind_plant_context_clauses, prior_price, scope_cost_case,
     event_subject, excursion_presence, question_boundaries, repeats_signal_count, scaffold_job_cost, scope_cut_case,
     scope_repair_case, targeted_repairs, unknown_margin, unresolved_asset, work_added,
 )
@@ -1149,6 +1150,7 @@ def _filters(text, source, tag, q):
                 raise InvalidRead
             remainder = SELECTED_TAG.sub(" ", remainder)
         where.extend(order_filters(_RANK.sub(" ", remainder), tag))
+    bind_plant_context_clauses(source, text, fields, where, q, error_cls=InvalidRead)
     return where
 
 
@@ -2150,11 +2152,17 @@ class MissingEnvelope(InvalidRead):
     """A question referred to the selected isolation envelope with no envelope bound."""
 
 
+def _whole_list(source: str, where: list[str]) -> Plan:
+    read = Read(source=source, op="list", where=where, limit=30)
+    read._all_rows = True
+    return Plan(reads=[read])
+
+
 def _plant_context_plan(q, text: str):
     """Resolve sheet-, envelope-, and plant-level lookups without leaking hidden context fields."""
     cleaned = " ".join(text.strip(" .?!").lower().split())
     sheet_match = re.fullmatch(
-        r"(?:which|what|list|show(?: me)?)?(?:\s+the)?\s+equipment(?:\s+tags?)?\s+(?:is\s+)?on\s+(?:sheet\s+)?(510-pid-00[1-5]|this\s+sheet|the\s+selected\s+sheet)",
+        r"(?:which|what|list|show(?: me)?)?(?:\s+(?:all|the))*\s+equipment(?:\s+tags?)?\s+(?:(?:is|are)\s+)?on\s+(?:sheet\s+)?(510-pid-00[1-5]|(?:this|current|active|the\s+selected)(?:\s+p&id)?\s+sheet)",
         cleaned,
     )
     if sheet_match:
@@ -2162,10 +2170,10 @@ def _plant_context_plan(q, text: str):
         sheet = ref.upper() if ref.startswith("510-pid-") else q.sheet
         if not sheet:
             raise MissingSheet
-        return Plan(reads=[Read(source="equipment", op="list", where=[f"sheet={sheet}"], limit=30)])
+        return _whole_list("equipment", [f"sheet={sheet}"])
 
     env_match = re.fullmatch(
-        r"(?:which|what|list|show(?: me)?)?(?:\s+the)?\s+equipment(?:\s+tags?)?\s+(?:is\s+)?(?:in|inside|on)\s+(?:envelope\s+)?(env-510-0[1-6]|this\s+envelope|the\s+selected\s+envelope)",
+        r"(?:which|what|list|show(?: me)?)?(?:\s+(?:all|the))*\s+equipment(?:\s+tags?)?\s+(?:(?:is|are)\s+)?(?:in|inside|on)\s+(?:envelope\s+)?(env-510-0[1-6]|(?:this|current|active|the\s+selected)(?:\s+isolation)?\s+envelope)",
         cleaned,
     )
     if env_match:
@@ -2173,10 +2181,10 @@ def _plant_context_plan(q, text: str):
         env = ref.upper() if ref.startswith("env-510-") else q.envelope
         if not env:
             raise MissingEnvelope
-        return Plan(reads=[Read(source="equipment", op="list", where=[f"envelope={env}"], limit=30)])
+        return _whole_list("equipment", [f"envelope={env}"])
 
     conn_match = re.fullmatch(
-        r"(?:list|show(?: me)?|which|what)?(?:\s+the)?\s+(?:process\s+)?(?:neighbours?|neighbors?|links?|connections?)\s+on\s+(?:sheet\s+)?(510-pid-00[1-5]|this\s+sheet|the\s+selected\s+sheet)",
+        r"(?:list|show(?: me)?|which|what)?(?:\s+(?:all|the))*\s+(?:process\s+)?(?:neighbours?|neighbors?|links?|connections?)\s+(?:(?:is|are)\s+)?on\s+(?:sheet\s+)?(510-pid-00[1-5]|(?:this|current|active|the\s+selected)(?:\s+p&id)?\s+sheet)",
         cleaned,
     )
     if conn_match:
@@ -2184,13 +2192,13 @@ def _plant_context_plan(q, text: str):
         sheet = ref.upper() if ref.startswith("510-pid-") else q.sheet
         if not sheet:
             raise MissingSheet
-        return Plan(reads=[Read(source="connections", op="list", where=[f"sheet={sheet}"], limit=30)])
+        return _whole_list("connections", [f"sheet={sheet}"])
 
-    if re.fullmatch(r"(?:list|show(?: me)?|which|what)?(?:\s+the)?\s+(?:relief\s+(?:links?|valves?)|psvs?)", cleaned):
-        return Plan(reads=[Read(source="relief", op="list", where=[], limit=30)])
+    if re.fullmatch(r"(?:list|show(?: me)?|which|what)?(?:\s+(?:all|the))*\s+(?:relief\s+(?:links?|valves?)|psvs?)", cleaned):
+        return _whole_list("relief", [])
 
-    if re.fullmatch(r"(?:list|show(?: me)?)\s+(?:the\s+)?equipment\s+tags?", cleaned):
-        return Plan(reads=[Read(source="equipment", op="list", where=[], limit=30)])
+    if re.fullmatch(r"(?:list|show(?: me)?)(?:\s+(?:all|the))*\s+equipment\s+tags?", cleaned):
+        return _whole_list("equipment", [])
 
     return None
 

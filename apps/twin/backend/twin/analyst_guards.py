@@ -38,8 +38,15 @@ from twin.planning_subject import (
     CURRENT_RECORD,
     INSTRUMENT,
     LIST_LIMIT,
+    NO_ENVELOPE_MSG,
+    NO_SHEET_MSG,
+    SELECTED_ENVELOPE,
+    SELECTED_SHEET,
     SELECTED_TAG,
+    VALID_ENVELOPE_RE,
+    VALID_SHEET_RE,
     asset_mismatch,
+    invalid_sheet_or_envelope,
     job_duration_limit,
     job_measure_limit,
     labor_price_limit,
@@ -161,7 +168,7 @@ def is_blocked(q, at, tags, *, allow_shift_range: bool = False) -> bool:
     multi_id = any(len(set(re.findall(rf"\b{pattern}\b", text))) > 1 for pattern in (
         r"ACT-5A-\d+", r"PTW-5A-\d+|LOTO-5A-ENV\d+", r"PO-REF-A-\d+-\d+", r"TR-510-\d+", r"ACT-2025-\d+",
         INSTRUMENT, r"SIMOPS-(?:5A-)?\d+"))
-    return bool(multi_id or outside_unit(text)
+    return bool(multi_id or outside_unit(text) or invalid_sheet_or_envelope(text)
             or multi_shift or re.search(r"(?<!\w)-\d+\s*(SHIFTS?|HOURS?|DAYS?|CREWS?|PEOPLE)\b", text)
             or simple.outside_date(text, q.as_of_month, at)
             or any(t not in tags for t in re.findall(r"(?<![\w-])[A-Z]{1,2}-\d{4}[A-Z]?\b", text)
@@ -495,6 +502,10 @@ def pre_model_guard(
         return GuardRefusal("multi_target", "Choose one equipment tag or request for a lookup. Name several requests only for a scope trial.")
     if q.tag is None and SELECTED_TAG.search(q.question):
         return GuardRefusal("no_selected_tag", "No equipment tag is selected. Select an equipment tag or name one in the question.")
+    if q.sheet is None and SELECTED_SHEET.search(q.question) and not VALID_SHEET_RE.search(q.question):
+        return GuardRefusal("no_sheet", NO_SHEET_MSG)
+    if q.envelope is None and SELECTED_ENVELOPE.search(q.question) and not VALID_ENVELOPE_RE.search(q.question):
+        return GuardRefusal("no_envelope", NO_ENVELOPE_MSG)
     if asset_mismatch(q.question, equipment.get(q.tag)):
         return GuardRefusal("asset_mismatch", "The selected equipment does not match that description. Name one equipment tag.")
     if reference_limit or pack_limit:

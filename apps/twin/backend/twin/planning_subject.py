@@ -671,3 +671,56 @@ def budget_statement(key: str, comparison: dict) -> str:
         return f"{label} is estimated at ${estimate:,}, {relation} the ${budget:,} budget."
 
     return amount(key) if key == "original" else f"{amount(key)} {amount('original')}"
+
+
+VALID_SHEET_RE = re.compile(r"\b510-PID-00[1-5]\b", re.I)
+ANY_SHEET_RE = re.compile(r"\b\d{3}-PID-\d{3}\b", re.I)
+VALID_ENVELOPE_RE = re.compile(r"\bENV-510-0[1-6]\b", re.I)
+ANY_ENVELOPE_RE = re.compile(r"\bENV-\d{3}-\d{2}\b", re.I)
+SELECTED_SHEET = re.compile(
+    r"\b(?:this|the\s+selected|selected|current|active|displayed)(?:\s+p&id)?\s+sheet\b", re.I
+)
+SELECTED_ENVELOPE = re.compile(
+    r"\b(?:this|the\s+selected|selected|current|active|displayed)(?:\s+isolation)?\s+envelope\b", re.I
+)
+NO_SHEET_MSG = "No P&ID sheet is selected. Select a sheet or name one in the question."
+NO_ENVELOPE_MSG = "No isolation envelope is selected. Select an envelope or name one in the question."
+
+
+def invalid_sheet_or_envelope(text: str) -> bool:
+    """Return True if the question names a P&ID sheet or isolation envelope outside Unit 5A."""
+    if any(not VALID_SHEET_RE.fullmatch(m) for m in ANY_SHEET_RE.findall(text)):
+        return True
+    if any(not VALID_ENVELOPE_RE.fullmatch(m) for m in ANY_ENVELOPE_RE.findall(text)):
+        return True
+    return False
+
+
+def bind_plant_context_clauses(source: str, q_low: str, allowed, clauses: list[str], q, *, error_cls=ValueError) -> None:
+    """Bind explicit or server-selected sheet/envelope filters deterministically without leaking values."""
+    if invalid_sheet_or_envelope(q_low):
+        raise error_cls("Select a P&ID sheet (510-PID-001 to 005) or isolation envelope (ENV-510-01 to 06) in Unit 5A.")
+
+    has_sheet_clause = any(c.split("=", 1)[0].split("!", 1)[0].strip() == "sheet" for c in clauses)
+    explicit_sheets = sorted({m.upper() for m in VALID_SHEET_RE.findall(q_low)})
+    if explicit_sheets:
+        if len(explicit_sheets) == 1 and "sheet" in allowed and not has_sheet_clause and source in {"equipment", "connections"}:
+            clauses.append(f"sheet={explicit_sheets[0]}")
+    elif SELECTED_SHEET.search(q_low):
+        bound_sheet = getattr(q, "sheet", None)
+        if not bound_sheet:
+            raise error_cls(NO_SHEET_MSG)
+        if "sheet" in allowed and not has_sheet_clause:
+            clauses.append(f"sheet={bound_sheet}")
+
+    has_env_clause = any(c.split("=", 1)[0].split("!", 1)[0].strip() == "envelope" for c in clauses)
+    explicit_envs = sorted({m.upper() for m in VALID_ENVELOPE_RE.findall(q_low)})
+    if explicit_envs:
+        if len(explicit_envs) == 1 and "envelope" in allowed and not has_env_clause:
+            clauses.append(f"envelope={explicit_envs[0]}")
+    elif SELECTED_ENVELOPE.search(q_low):
+        bound_env = getattr(q, "envelope", None)
+        if not bound_env:
+            raise error_cls(NO_ENVELOPE_MSG)
+        if "envelope" in allowed and not has_env_clause:
+            clauses.append(f"envelope={bound_env}")

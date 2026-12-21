@@ -19,7 +19,7 @@ from twin.analyst_query import (
     name as display_name,
 )
 from twin.analyst_sources import FIELDS
-from twin.planning_subject import SELECTED_TAG
+from twin.planning_subject import SELECTED_TAG, bind_plant_context_clauses
 
 # Closed categorical enums across all 21 FIELDS tables. Includes valid zero-match
 # values (for example work.risk="Low", repairs.closed="yes", reviews.status="approved")
@@ -615,6 +615,7 @@ def validate_typed_plan(
                 raise InvalidRead("No matching selected equipment tag is bound for this reference.")
             if tag_field in allowed and tr.by != tag_field and not any(condition(c)[0] == tag_field for c in clauses):
                 clauses.append(f"{tag_field}={tag}")
+        bind_plant_context_clauses(tr.source, q_low, allowed, clauses, getattr(evidence, "q", None), error_cls=InvalidRead)
 
         # Bind resolved shift server-side for relative shift questions ("this/current/next/previous shift")
         # so the panel shift ID is never sent to the external LLM.

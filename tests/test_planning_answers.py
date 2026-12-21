@@ -1336,18 +1336,81 @@ def test_planning_answer_sheet_and_envelope_validation_and_binding(client):
     }).json()
     assert relief.get("tables") and relief["tables"][0]["rows"]
 
+    # Explicit envelope overrides bound envelope.
+    exp_env = client.post(PATH, json={
+        "view": "graph", "panel": "scope", "envelope": "ENV-510-02", "turn": "",
+        "question": "Which equipment is in ENV-510-01?",
+    }).json()
+    exp_env_tags = {r[0] for t in exp_env.get("tables", []) for r in t.get("rows", [])}
+    assert exp_env_tags == e1_tags
 
-def test_live_pid_and_graph_never_leak_sheet_or_envelope(monkeypatch):
-    from twin import analyst, planning_answers
-    from twin.analyst_plan import Context
-    from twin.matcher import AiClientConfig
-    from twin.planning_evidence import PlanningQuestion
+    # Plural/paraphrased phrasings keep sheet/envelope filtering instead of returning all 32 items.
+    for q_text in (
+        "Which equipment tags are on 510-PID-002?",
+        "Show all equipment on 510-PID-002",
+        "Which equipment tags are on this sheet?",
+    ):
+        resp = client.post(PATH, json={"view": "pid", "panel": "pack", "sheet": "510-PID-002", "turn": "", "question": q_text}).json()
+        got = {r[0] for t in resp.get("tables", []) for r in t.get("rows", [])}
+        assert got == s2_tags, (q_text, got)
 
+    for q_text in ("Which equipment tags are in ENV-510-01?", "Count equipment in ENV-510-01"):
+        resp = client.post(PATH, json={"view": "graph", "panel": "scope", "turn": "", "question": q_text}).json()
+        if "Count" in q_text:
+            assert str(len(e1_tags)) in json.dumps(resp), resp
+        else:
+            got = {r[0] for t in resp.get("tables", []) for r in t.get("rows", [])}
+            assert got == e1_tags, (q_text, got)
+
+    paraphrase_conn = client.post(PATH, json={
+        "view": "pid", "panel": "pack", "sheet": "510-PID-002", "turn": "",
+        "question": "Which process neighbours are on 510-PID-002?",
+    }).json()
+    assert paraphrase_conn.get("tables") and paraphrase_conn["tables"][0]["rows"]
+
+    no_sheet_conn = client.post(PATH, json={
+        "view": "pid", "panel": "pack", "turn": "",
+        "question": "Which process neighbours are on this sheet?",
+    }).json()
+    assert "No P&ID sheet is selected" in no_sheet_conn["limit"]
+
+    # turn=None route enforces no_sheet / no_envelope too.
+    no_sheet_brief = client.post(PATH, json={
+        "view": "pid", "panel": "pack",
+        "question": "Which equipment is on this sheet?",
+    }).json()
+    assert "No P&ID sheet is selected" in no_sheet_brief["limit"]
+    no_env_brief = client.post(PATH, json={
+        "view": "graph", "panel": "scope",
+        "question": "Which equipment is in this envelope?",
+    }).json()
+    assert "No isolation envelope is selected" in no_env_brief["limit"]
+
+    # Invalid inline sheet/envelope IDs refuse instead of returning all 32 equipment tags.
+    bad_inline_sheet = client.post(PATH, json={
+        "view": "pid", "panel": "pack", "turn": "",
+        "question": "Which equipment is on 510-PID-009?",
+    }).json()
+    assert not bad_inline_sheet.get("tables")
+    bad_inline_env = client.post(PATH, json={
+        "view": "graph", "panel": "scope", "turn": "",
+        "question": "Which equipment is in ENV-510-99?",
+    }).json()
+    assert not bad_inline_env.get("tables")
+
+    # Whole-list equipment query returns all 32 Unit 5A tags without truncating R-5101 / R-5102.
+    all_eq = client.post(PATH, json={
+        "view": "graph", "panel": "scope", "turn": "",
+        "question": "List equipment tags",
+    }).json()
+    all_tags = {r[0] for t in all_eq.get("tables", []) for r in t.get("rows", [])}
+    assert len(all_tags) == 32
+    assert {"R-5101", "R-5102"} <= all_tags
+
+
+def test_live_pid_and_graph_never_leak_sheet_or_envelope_and_bind_server_side(live_questions, monkeypatch):
     clear_ai_cache()
-    cfg = AiClientConfig(
-        api_key="test", chat_url="https://example.invalid/chat", reason_model="chat",
-        decider_model="choice", decider_url="https://example.invalid/choice",
-    )
+    http, _calls = live_questions
     decider_payloads, chat_payloads = [], []
 
     def fake_decider(_cfg, payload, timeout=8.0):
@@ -1358,32 +1421,83 @@ def test_live_pid_and_graph_never_leak_sheet_or_envelope(monkeypatch):
         return {"answers": {"topic": {"choice": target, "type": "choice", "confidence": 1.0, "probabilities": probs}}}, "choice", 5
 
     def fake_chat(_cfg, **kw):
-        chat_payloads.append(kw["user_prompt"])
+        chat_payloads.append({
+            "cache_kind": kw.get("cache_kind"),
+            "user_prompt": kw.get("user_prompt", ""),
+            "cache_payload": json.dumps(kw.get("cache_payload"), ensure_ascii=False),
+            "system_prompt": kw.get("system_prompt", ""),
+        })
         return json.dumps({
             "action": "execute",
             "route": "table",
             "table_plan": {"reads": [{"source": "equipment", "op": "list"}]},
         }), False
 
-    monkeypatch.setattr(planning_answers, "call_live_decider", fake_decider)
-    monkeypatch.setattr(analyst, "simple", planning_answers)
-    monkeypatch.setattr(planning_answers, "call_live_ai_chat", fake_chat)
+    monkeypatch.setattr("twin.planning_answers.call_live_decider", fake_decider)
+    monkeypatch.setattr("twin.planning_answers.call_live_ai_chat", fake_chat)
 
-    q = PlanningQuestion(
-        view="pid", panel="pack", sheet="510-PID-002", envelope="ENV-510-02",
-        tag="E-5101C", shift=37, question="Which equipment is on this sheet?", use_live_ai=True,
-    )
-    planning_answers._choose(q, q.question, cfg, analytical=True, bound_pack=False)
-    analyst._plan_envelope(q, Context(), None, "analysis", cfg, q.tag)
+    # Local baseline tags for 510-PID-002 and ENV-510-01.
+    pid_local = http.post(PATH, json={
+        "view": "pid", "panel": "pack", "sheet": "510-PID-002", "turn": "",
+        "question": "Which equipment is on this sheet?",
+    }).json()
+    pid_expected = {r[0] for t in pid_local.get("tables", []) for r in t.get("rows", [])}
+    env_local = http.post(PATH, json={
+        "view": "graph", "panel": "scope", "envelope": "ENV-510-01", "turn": "",
+        "question": "Which equipment is in this envelope?",
+    }).json()
+    env_expected = {r[0] for t in env_local.get("tables", []) for r in t.get("rows", [])}
+    assert pid_expected and env_expected and len(pid_expected) < 32 and len(env_expected) < 32
 
-    assert len(decider_payloads) == 1
-    assert len(chat_payloads) == 1
-    for blob in (json.dumps(decider_payloads[0]), chat_payloads[0]):
-        assert "510-PID-002" not in blob
-        assert "ENV-510-02" not in blob
-        assert "E-5101C" not in blob
-        assert "37" not in blob
-        assert '"pid"' not in blob
+    # 1. Live P&ID binds sheet server-side even though model omits filter and never sees 510-PID-002.
+    pid_live = http.post(PATH, json={
+        "view": "pid", "panel": "pack", "sheet": "510-PID-002", "envelope": "ENV-510-02",
+        "tag": "E-5101C", "shift": 37, "turn": "",
+        "question": "Which equipment is on this sheet?", "use_live_ai": True,
+    })
+    assert pid_live.status_code == 200, pid_live.text
+    pid_body = pid_live.json()
+    pid_got = {r[0] for t in pid_body.get("tables", []) for r in t.get("rows", [])}
+    assert pid_got == pid_expected
+    # _compose must NOT run when sheet/envelope is bound.
+    assert not any(c["cache_kind"] == "planning-extract-v1" for c in chat_payloads)
+
+    # 2. Live Plant graph binds envelope server-side and never leaks raw context fields.
+    graph_live = http.post(PATH, json={
+        "view": "graph", "panel": "scope", "sheet": "510-PID-002", "envelope": "ENV-510-01",
+        "tag": "E-5101C", "shift": 37, "turn": "",
+        "question": "Which equipment is in this envelope?", "use_live_ai": True,
+    })
+    assert graph_live.status_code == 200, graph_live.text
+    graph_body = graph_live.json()
+    graph_got = {r[0] for t in graph_body.get("tables", []) for r in t.get("rows", [])}
+    assert graph_got == env_expected
+    assert not any(c["cache_kind"] == "planning-extract-v1" for c in chat_payloads)
+
+    assert len(decider_payloads) == 2
+    assert len(chat_payloads) == 2
+    for dp in decider_payloads:
+        blob = json.dumps(dp)
+        for secret in ("510-PID-002", "ENV-510-01", "ENV-510-02", "E-5101C", "37", '"pid"', '"graph"'):
+            assert secret not in blob
+    for cp in chat_payloads:
+        for field in ("user_prompt", "cache_payload"):
+            blob = cp[field]
+            for secret in ("510-PID-002", "ENV-510-01", "ENV-510-02", "E-5101C", "37", '"pid"', '"graph"'):
+                assert secret not in blob
+        # Static system_prompt lists sheet/envelope enums, never the selected panel state or view.
+        for secret in ("E-5101C", "37", '"pid"', '"graph"', "selected_sheet", "selected_envelope"):
+            assert secret not in cp["system_prompt"]
+
+    # 3. turn=None brief skips _compose when sheet/envelope is bound.
+    chat_payloads.clear()
+    brief_live = http.post(PATH, json={
+        "view": "pid", "panel": "pack", "sheet": "510-PID-002", "envelope": "ENV-510-02",
+        "tag": "E-5101C", "question": "What could block this work pack?", "use_live_ai": True,
+    })
+    assert brief_live.status_code == 200, brief_live.text
+    assert brief_live.json()["explanation"] == "local"
+    assert not chat_payloads
     clear_ai_cache()
 
 

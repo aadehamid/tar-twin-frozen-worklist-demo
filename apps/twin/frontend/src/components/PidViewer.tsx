@@ -165,6 +165,10 @@ export const PidViewer: React.FC<PidViewerProps> = ({
     const tagsOnSheet = new Set(sheetEquipment.map((e) => e.tag));
     return envelopes.filter((env) => env.equipment_tags.some((t) => tagsOnSheet.has(t)));
   }, [sheetEquipment, envelopes]);
+  const activeSheetEnvelopeId = useMemo(
+    () => (activeEnvelopeId && sheetEnvelopes.some((e) => e.id === activeEnvelopeId) ? activeEnvelopeId : null),
+    [activeEnvelopeId, sheetEnvelopes]
+  );
 
   return (
     <div>
@@ -204,7 +208,7 @@ export const PidViewer: React.FC<PidViewerProps> = ({
           onSelectRequest={onSelectRequest}
           scopeItems={scopeItems}
           sheet={activeSheet}
-          envelope={activeEnvelopeId}
+          envelope={activeSheetEnvelopeId}
           contextTag={selectedTag || null}
           initialQuestion={initialQuestion}
           onInitialQuestionConsumed={onInitialQuestionConsumed}

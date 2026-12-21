@@ -958,9 +958,14 @@ def record_prior_tags(out: Result, selected: list[dict[str, Any]] | None) -> Non
         out.assumptions["tags"] = sorted(tags)
 
 
-def extract_prior_cypher_params(last: Any) -> dict[str, Any]:
-    """Build server-side Cypher $prior_* parameters from Context (values never sent to the model)."""
+def extract_prior_cypher_params(last: Any, q: Any = None) -> dict[str, Any]:
+    """Build server-side Cypher $prior_* and $selected_* parameters (values never sent to the model)."""
     params: dict[str, Any] = {}
+    if q is not None:
+        if getattr(q, "sheet", None):
+            params["selected_sheet"] = q.sheet
+        if getattr(q, "envelope", None):
+            params["selected_envelope"] = q.envelope
     if not last:
         return params
     focus = getattr(last, "focus", "") or ""

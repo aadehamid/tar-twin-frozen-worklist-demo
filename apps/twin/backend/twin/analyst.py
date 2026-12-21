@@ -483,7 +483,7 @@ def _serialize_tool(call: ValidatedToolCall) -> dict[str, Any]:
 
 
 _CYPHER_ID_RE = re.compile(
-    r"\b(?:WR-5A-\d+|ACT-5A-\d+|PTW-5A-\d+|LOTO-5A-ENV\d+|ENV-510-\d+|PO-REF-A-\d+-\d+|"
+    r"\b(?:WR-5A-\d+|ACT-5A-\d+|PTW-5A-\d+|LOTO-5A-ENV\d+|ENV-510-\d+|510-PID-\d+|PO-REF-A-\d+-\d+|"
     r"TR-510-\d+|ACT-2025-\d+|PSV-\d+|SIMOPS-(?:5A-)?\d+|CR-5A-\d+|RT-ZONE-[A-Z0-9-]+|"
     r"IOW-5A-[A-Z0-9-]+|CL-[A-Z]+-\d{3}-[A-Z]-[A-Z0-9-]+|[A-Z]{1,2}-\d{4}[A-Z]?)\b"
 )
@@ -617,7 +617,7 @@ def _compile_clarification_option(
         if refusal := domain_impossibility_guard(q_text, source=None, allow_or_clarify=True):
             raise HardGuardError(refusal)
         validated = validate_turnaround_cypher(opt.cypher)
-        params = extract_prior_cypher_params(last)
+        params = extract_prior_cypher_params(last, e.q)
         with scoped_cypher(e, validated, params):
             label = render_cypher_reading(validated)
         return _ClarificationChoice(
@@ -662,7 +662,7 @@ def _record_tool_context(out: Result, call) -> None:
 
 def _run_contextual_cypher(e: Evidence, out: Result, cypher: str, question: str, last: Context) -> tuple[str, dict[str, Any]]:
     """Bind prior-turn values and preserve the same focus for direct and stored reads."""
-    cypher_params = extract_prior_cypher_params(last)
+    cypher_params = extract_prior_cypher_params(last, e.q)
     validated, rows, reading = run_cypher(e, cypher, question=question, params=cypher_params or None)
     render_cypher_result(out, validated, rows)
     emitted = {"route": "cypher", "cypher": validated, **({"params": cypher_params} if cypher_params else {})}
