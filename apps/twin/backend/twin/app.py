@@ -1341,7 +1341,6 @@ def create_app(
                     )
                 elif result.get("ai_required"):
                     result["rejected_reason"] = _GRAPH_QUERY_SIGN_IN_NOTE
-        return result
 
         if not result.get("validated"):
             q_mode = "refused"
