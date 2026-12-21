@@ -1227,6 +1227,7 @@ def test_issued_account_multiturn_all_four_views_and_graph_query(
                 "OPTIONAL MATCH (q)-[:FOLLOWS]->(prev:Question) "
                 "RETURN q.id AS id, u.id AS user_id, eq.tag AS tag, prev.id AS follows_id;",
             )
+            assert len(edges) == 7
             edge_by_id = {e["id"]: e for e in edges}
             assert len(edge_by_id) == 7
             assert edge_by_id[row_p1["id"]]["tag"] == "E-5101C"
