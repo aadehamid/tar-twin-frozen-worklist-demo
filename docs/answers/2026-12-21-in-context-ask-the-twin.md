@@ -72,4 +72,4 @@ Cross-model review of this record caught five factual or boundary gaps against t
 
 ## Status
 
-These decisions are approved for specification and ticketing (Spec #110, Tickets #111 to #117). Implementation is pending.
+These decisions were implemented under Spec #110 (Tickets #111 to #117; PRs #119, #120, #121, #122, #123, and #124).

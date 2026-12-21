@@ -1054,3 +1054,155 @@ def test_http_endpoints_live_blocked_and_safe_degradation_and_exe_auth(
                     headers=admin_hdr,
                 )
                 assert r_gq.status_code == 200
+
+
+def test_issued_account_multiturn_all_four_views_and_graph_query(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """End-to-end Ticket #117 verification across Plot, Clusters, P&ID, Plant graph, and Graph Query."""
+    db_dir = tmp_path / "question_log"
+    secret = "test-issued-jwt-secret"
+    monkeypatch.setenv("DEMO_OPEN_ACCESS", "false")
+    monkeypatch.setenv("DISABLE_DEMO_LOGINS", "true")
+    monkeypatch.delenv("PPC_OBSERVABLE_API_URL", raising=False)
+    monkeypatch.delenv("DECIDER_API_KEY", raising=False)
+
+    class FakeIW:
+        def list_memberships(self, exercise_id: str) -> list[dict]:
+            return [
+                {
+                    "user_id": "usr-facilitator",
+                    "email": "facilitator@demo.local",
+                    "full_name": "A. Facilitator",
+                    "role": "facilitator",
+                    "is_global_admin": True,
+                },
+                {
+                    "user_id": "usr-teammate-1",
+                    "email": "teammate1@demo.local",
+                    "full_name": "T. Teammate",
+                    "role": "planner",
+                    "is_global_admin": False,
+                },
+            ]
+
+        def get_exercise(self, exercise_id: str) -> dict:
+            return {"id": exercise_id, "allow_external_ai": False, "mode": "planning", "epoch": 1}
+
+    fake_iw = FakeIW()
+    app = create_app(
+        scenario_dir=REPO_ROOT / "data" / "scenario",
+        auth_mode="local",
+        jwt_secret=secret,
+        impactweb_client=fake_iw,
+        question_log_dir=db_dir,
+    )
+    app.state.sync_engine.impactweb_client = None
+    app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
+    app.state.sync_engine.impactweb_client = fake_iw
+
+    admin_hdr = {"Authorization": f"Bearer {_make_jwt('usr-facilitator', 'facilitator@demo.local', secret)}"}
+    issued_hdr = {"Authorization": f"Bearer {_make_jwt('usr-teammate-1', 'teammate1@demo.local', secret)}"}
+
+    with TestClient(app) as client:
+        # 1. Plot plan: multi-turn chain with tag E-5101C.
+        p1 = client.post(
+            PLANNING_PATH,
+            json={"exercise_id": "EX-DEMO", "view": "plot", "panel": "scope", "tag": "E-5101C", "turn": "", "question": "How many active work requests?"},
+            headers=issued_hdr,
+        )
+        assert p1.status_code == 200, p1.text
+        p1_turn = p1.json().get("turn")
+        assert p1_turn
+        p2 = client.post(
+            PLANNING_PATH,
+            json={"exercise_id": "EX-DEMO", "view": "plot", "panel": "scope", "tag": "E-5101C", "turn": p1_turn, "question": "How many are mandatory?"},
+            headers=issued_hdr,
+        )
+        assert p2.status_code == 200, p2.text
+
+        # 2. Clusters and cut line: unit-wide with budget_usd (no tag).
+        c1 = client.post(
+            PLANNING_PATH,
+            json={"exercise_id": "EX-DEMO", "view": "clusters", "panel": "scope", "budget_usd": 20_000_000, "turn": "", "question": "Show shared setups by kind"},
+            headers=issued_hdr,
+        )
+        assert c1.status_code == 200, c1.text
+
+        # 3. P&ID: sheet + envelope + optional tag.
+        pid1 = client.post(
+            PLANNING_PATH,
+            json={"exercise_id": "EX-DEMO", "view": "pid", "panel": "pack", "sheet": "510-PID-002", "envelope": "ENV-510-02", "tag": "E-5101B", "turn": "", "question": "Which equipment is on this sheet?"},
+            headers=issued_hdr,
+        )
+        assert pid1.status_code == 200, pid1.text
+
+        # 4. Plant graph: Ask the Twin with envelope context.
+        g1 = client.post(
+            PLANNING_PATH,
+            json={"exercise_id": "EX-DEMO", "view": "graph", "panel": "scope", "envelope": "ENV-510-01", "turn": "", "question": "Which equipment is in this envelope?"},
+            headers=issued_hdr,
+        )
+        assert g1.status_code == 200, g1.text
+
+        # 5. Graph Query run under the same Issued Account.
+        gq = client.post(
+            GRAPH_QUERY_PATH,
+            json={"exercise_id": "EX-DEMO", "question": "Show all boundary valves on ENV-510-02", "allow_local_fallback": True},
+            headers=issued_hdr,
+        )
+        assert gq.status_code == 200, gq.text
+
+        # 6. Non-synthetic blocked input redacted on disk.
+        blocked = client.post(
+            PLANNING_PATH,
+            json={"exercise_id": "EX-DEMO", "view": "plot", "panel": "scope", "tag": "E-5101C", "question": "Compare with ExxonMobil Baytown"},
+            headers=issued_hdr,
+        )
+        assert blocked.status_code == 200, blocked.text
+
+        # Non-admin Issued Account receives HTTP 403 on admin question log.
+        assert client.get(ADMIN_LOG_PATH, headers=issued_hdr).status_code == 403
+
+        # Admin sees all 7 entries attributed to the Issued Account.
+        log_resp = client.get(ADMIN_LOG_PATH, params={"user": "usr-teammate-1"}, headers=admin_hdr)
+        assert log_resp.status_code == 200, log_resp.text
+        rows = log_resp.json()["questions"]
+        assert len(rows) == 7
+        assert all(r["user_id"] == "usr-teammate-1" for r in rows)
+        assert all(r["user_email"] == "teammate1@demo.local" for r in rows)
+        assert all(r["mode"] in EXPECTED_MODES for r in rows)
+
+        # Verify all 4 views + graph_query route are represented.
+        views = {r["view"] for r in rows}
+        assert {"plot", "clusters", "pid", "graph"} <= views
+        assert any(r["route"] == "graph_query" for r in rows)
+
+        # Verify FOLLOWS chain edge between p1 and p2.
+        row_p1 = next(r for r in rows if r["question_text"] == "How many active work requests?")
+        row_p2 = next(r for r in rows if r["question_text"] == "How many are mandatory?")
+        assert row_p1["tag"] == "E-5101C"
+        assert row_p2["follows_id"] == row_p1["id"]
+
+        # Verify non-synthetic text is redacted both in API response and on disk.
+        blocked_rows = [r for r in rows if r["question_text"] == EXPECTED_BLOCKED_PLACEHOLDER]
+        assert len(blocked_rows) == 1
+        assert not _dir_contains_text(db_dir, "ExxonMobil")
+        assert not _dir_contains_text(db_dir, "Baytown")
+
+
+def test_lock_retry_exhaustion_returns_none_cleanly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Writer-lock exit 5 retries exactly 5 times then returns None without raising."""
+    from subprocess import CompletedProcess
+
+    qlog = QuestionLog(tmp_path / "question_log")
+    attempts: list[int] = []
+
+    def fake_run(*args, **kwargs):
+        attempts.append(1)
+        return CompletedProcess(args[0], returncode=5, stdout="", stderr="database locked")
+
+    monkeypatch.setattr("twin.question_log.subprocess.run", fake_run)
+    monkeypatch.setattr("twin.question_log.time.sleep", lambda _s: None)
+    assert qlog._run_relate("RETURN 1;", {}, read_only=False) is None
+    assert len(attempts) == 5
