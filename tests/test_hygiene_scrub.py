@@ -52,6 +52,7 @@ def _iter_checked_text_files() -> list[Path]:
     files: list[Path] = []
     for rel in (
         "README.md",
+        "GLOSSARY.md",
         "AGENTS.md",
         "CONTRIBUTING.md",
         "REVIEW_STANDARDS.md",
@@ -100,7 +101,7 @@ FORBIDDEN_VISITOR_COPY: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 def _iter_visitor_copy_files() -> list[Path]:
     files: list[Path] = []
-    for rel in ("README.md", "deploy/caddy/index.html"):
+    for rel in ("README.md", "GLOSSARY.md", "deploy/caddy/index.html"):
         p = REPO_ROOT / rel
         if p.is_file():
             files.append(p)
