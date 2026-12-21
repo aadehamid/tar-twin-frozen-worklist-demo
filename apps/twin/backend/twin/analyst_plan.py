@@ -1150,7 +1150,7 @@ def _filters(text, source, tag, q):
                 raise InvalidRead
             remainder = SELECTED_TAG.sub(" ", remainder)
         where.extend(order_filters(_RANK.sub(" ", remainder), tag))
-    bind_plant_context_clauses(source, text, fields, where, q, error_cls=InvalidRead)
+    bind_plant_context_clauses(source, text, fields, where, q, error_cls=InvalidRead, is_linked=False, condition_fn=condition)
     return where
 
 
@@ -2075,7 +2075,11 @@ def _combine_clauses(q, last, tag, parts, commands, comparison):
 
 
 def _asks_all(text, read):
-    if read.op != "list" or read.by or read.source not in {"history", "work", "activities"}:
+    if read.op != "list" or read.by:
+        return False
+    if read.source == "equipment":
+        return bool(re.search(r"\ball (?:the )?(?:[\w-]+ ){0,3}(?:equipment|tags?|assets?)\b", text))
+    if read.source not in {"history", "work", "activities"}:
         return False
     noun = _RECORD_NOUN["work" if read.source == "history" else read.source]
     return bool(re.search(rf"\ball (?:the )?(?:[\w-]+ ){{0,4}}(?:{noun})\b", text))
@@ -2161,8 +2165,10 @@ def _whole_list(source: str, where: list[str]) -> Plan:
 def _plant_context_plan(q, text: str):
     """Resolve sheet-, envelope-, and plant-level lookups without leaking hidden context fields."""
     cleaned = " ".join(text.strip(" .?!").lower().split())
+    sheet_ref = r"(510-pid-00[1-5]|(?:(?:the\s+)?(?:selected|current|active|displayed)|this)(?:\s+p&id)?\s+sheet)"
+    env_ref = r"(env-510-0[1-6]|(?:(?:the\s+)?(?:selected|current|active|displayed)|this)(?:\s+isolation)?\s+envelope)"
     sheet_match = re.fullmatch(
-        r"(?:which|what|list|show(?: me)?)?(?:\s+(?:all|the))*\s+equipment(?:\s+tags?)?\s+(?:(?:is|are)\s+)?on\s+(?:sheet\s+)?(510-pid-00[1-5]|(?:this|current|active|the\s+selected)(?:\s+p&id)?\s+sheet)",
+        rf"(?:which|what|list|show(?: me)?)?(?:\s+(?:all|the))*\s+equipment(?:\s+tags?)?\s+(?:(?:is|are)\s+)?on\s+(?:sheet\s+)?{sheet_ref}",
         cleaned,
     )
     if sheet_match:
@@ -2173,7 +2179,7 @@ def _plant_context_plan(q, text: str):
         return _whole_list("equipment", [f"sheet={sheet}"])
 
     env_match = re.fullmatch(
-        r"(?:which|what|list|show(?: me)?)?(?:\s+(?:all|the))*\s+equipment(?:\s+tags?)?\s+(?:(?:is|are)\s+)?(?:in|inside|on)\s+(?:envelope\s+)?(env-510-0[1-6]|(?:this|current|active|the\s+selected)(?:\s+isolation)?\s+envelope)",
+        rf"(?:which|what|list|show(?: me)?)?(?:\s+(?:all|the))*\s+equipment(?:\s+tags?)?\s+(?:(?:is|are)\s+)?(?:in|inside|on)\s+(?:envelope\s+)?{env_ref}",
         cleaned,
     )
     if env_match:
@@ -2184,7 +2190,7 @@ def _plant_context_plan(q, text: str):
         return _whole_list("equipment", [f"envelope={env}"])
 
     conn_match = re.fullmatch(
-        r"(?:list|show(?: me)?|which|what)?(?:\s+(?:all|the))*\s+(?:process\s+)?(?:neighbours?|neighbors?|links?|connections?)\s+(?:(?:is|are)\s+)?on\s+(?:sheet\s+)?(510-pid-00[1-5]|(?:this|current|active|the\s+selected)(?:\s+p&id)?\s+sheet)",
+        rf"(?:list|show(?: me)?|which|what)?(?:\s+(?:all|the))*\s+(?:process\s+)?(?:neighbours?|neighbors?|links?|connections?)\s+(?:(?:is|are)\s+)?on\s+(?:sheet\s+)?{sheet_ref}",
         cleaned,
     )
     if conn_match:
@@ -2197,7 +2203,7 @@ def _plant_context_plan(q, text: str):
     if re.fullmatch(r"(?:list|show(?: me)?|which|what)?(?:\s+(?:all|the))*\s+(?:relief\s+(?:links?|valves?)|psvs?)", cleaned):
         return _whole_list("relief", [])
 
-    if re.fullmatch(r"(?:list|show(?: me)?)(?:\s+(?:all|the))*\s+equipment\s+tags?", cleaned):
+    if re.fullmatch(r"(?:list|show(?: me)?)(?:\s+(?:all|the))*\s+equipment(?:\s+tags?)?", cleaned):
         return _whole_list("equipment", [])
 
     return None

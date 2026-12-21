@@ -320,11 +320,15 @@ def test_ask_twin_drawer_on_pid_and_graph_with_sheet_context(tmp_path, monkeypat
             assert env_rows and env_rows != s2_rows
             assert requests[-1]["envelope"] == "ENV-510-01"
 
-            # Switching to 510-PID-005 drops off-sheet envelopes (ENV-510-01/ENV-510-02) from the drawer.
+            # Switching to 510-PID-005 drops off-sheet envelopes (ENV-510-01/ENV-510-02) from the drawer and request.
             page.get_by_role("tab", name="510-PID-005").click()
             expect(panel).to_contain_text("510-PID-005", timeout=5000)
             expect(panel).not_to_contain_text("ENV-510-01")
             expect(panel).not_to_contain_text("ENV-510-02")
+            panel.get_by_role("button", name="Which equipment is on 510-PID-005?").click()
+            expect(eq_table).to_be_visible(timeout=5000)
+            assert requests[-1]["sheet"] == "510-PID-005"
+            assert "envelope" not in requests[-1]
 
             if width == 390:
                 overflow = page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
@@ -347,10 +351,13 @@ def test_ask_twin_drawer_on_pid_and_graph_with_sheet_context(tmp_path, monkeypat
             assert requests[-1]["view"] == "graph"
             assert requests[-1]["sheet"] == "510-PID-002"
 
-            # Switching sheet selector on Plant graph updates bound sheet context.
+            # Loading Plant graph with a different sheet updates starter prompt and bound request payload.
             page.goto(url + "/?view=graph&sheet=510-PID-001&tag=E-5101C&ask=1", wait_until="networkidle")
             expect(panel).to_contain_text("510-PID-001", timeout=8000)
-            expect(panel.get_by_role("button", name="Which equipment is on 510-PID-001?")).to_be_visible()
+            panel.get_by_role("button", name="Which equipment is on 510-PID-001?").click()
+            expect(panel.get_by_role("table", name="Equipment tags")).to_be_visible(timeout=5000)
+            assert requests[-1]["view"] == "graph"
+            assert requests[-1]["sheet"] == "510-PID-001"
 
             if width == 390:
                 overflow = page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
@@ -454,8 +461,9 @@ def test_explore_bar_ai_does_not_leak_stale_question_after_signed_out_close(tmp_
             expect(login).to_have_count(0)
 
             page.get_by_role("button", name="Ask the Twin", exact=True).click()
-            expect(panel).to_be_visible(timeout=5000)
-            # Should NOT auto-submit "Show relief links" from the earlier closed launch.
+            expect(panel).to_contain_text("Local evidence", timeout=5000)
+            # Default empty-question brief ran; stale "Show relief links" launch was cleared.
+            assert requests and requests[-1]["question"] == ""
             assert all(r.get("question") != "Show relief links" for r in requests)
             browser.close()
     finally:

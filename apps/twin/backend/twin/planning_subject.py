@@ -368,6 +368,8 @@ def unresolved_asset(text: str, *, tag: str | None = None, selected_tag: str | N
         if not tag or tag != selected_tag:
             return True
     rest = SELECTED_TAG.sub(" ", text)
+    rest = SELECTED_SHEET.sub(" ", rest)
+    rest = SELECTED_ENVELOPE.sub(" ", rest)
     if re.search(rf"\b(?:{_DESCRIPTION}|{_CLASS_NAMES})s?\b", rest, re.I):
         return True
     return bool(re.search(
@@ -674,14 +676,14 @@ def budget_statement(key: str, comparison: dict) -> str:
 
 
 VALID_SHEET_RE = re.compile(r"\b510-PID-00[1-5]\b", re.I)
-ANY_SHEET_RE = re.compile(r"\b\d{3}-PID-\d{3}\b", re.I)
+ANY_SHEET_RE = re.compile(r"\b\d{3}-PID-\d+\b", re.I)
 VALID_ENVELOPE_RE = re.compile(r"\bENV-510-0[1-6]\b", re.I)
-ANY_ENVELOPE_RE = re.compile(r"\bENV-\d{3}-\d{2}\b", re.I)
+ANY_ENVELOPE_RE = re.compile(r"\bENV-\d{3}-\d+\b", re.I)
 SELECTED_SHEET = re.compile(
-    r"\b(?:this|the\s+selected|selected|current|active|displayed)(?:\s+p&id)?\s+sheet\b", re.I
+    r"\b(?:(?:the\s+)?(?:selected|current|active|displayed)|this)(?:\s+p&id)?\s+sheet\b", re.I
 )
 SELECTED_ENVELOPE = re.compile(
-    r"\b(?:this|the\s+selected|selected|current|active|displayed)(?:\s+isolation)?\s+envelope\b", re.I
+    r"\b(?:(?:the\s+)?(?:selected|current|active|displayed)|this)(?:\s+isolation)?\s+envelope\b", re.I
 )
 NO_SHEET_MSG = "No P&ID sheet is selected. Select a sheet or name one in the question."
 NO_ENVELOPE_MSG = "No isolation envelope is selected. Select an envelope or name one in the question."
@@ -696,31 +698,82 @@ def invalid_sheet_or_envelope(text: str) -> bool:
     return False
 
 
-def bind_plant_context_clauses(source: str, q_low: str, allowed, clauses: list[str], q, *, error_cls=ValueError) -> None:
+def _clause_field_and_val(clause: str, condition_fn=None) -> tuple[str, str, str]:
+    if condition_fn is not None:
+        return condition_fn(clause)
+    if "=" in clause:
+        k, _, v = clause.partition("=")
+        return k.strip().rstrip("!"), "!=" if k.rstrip().endswith("!") else "=", v.strip()
+    return clause.split(" ", 1)[0].strip(), "", ""
+
+
+def bind_plant_context_clauses(
+    source: str,
+    q_low: str,
+    allowed,
+    clauses: list[str],
+    q,
+    *,
+    error_cls=ValueError,
+    is_linked: bool = False,
+    group_by: str = "",
+    condition_fn=None,
+) -> None:
     """Bind explicit or server-selected sheet/envelope filters deterministically without leaking values."""
     if invalid_sheet_or_envelope(q_low):
         raise error_cls("Select a P&ID sheet (510-PID-001 to 005) or isolation envelope (ENV-510-01 to 06) in Unit 5A.")
 
-    has_sheet_clause = any(c.split("=", 1)[0].split("!", 1)[0].strip() == "sheet" for c in clauses)
+    # Sheet binding.
     explicit_sheets = sorted({m.upper() for m in VALID_SHEET_RE.findall(q_low)})
-    if explicit_sheets:
-        if len(explicit_sheets) == 1 and "sheet" in allowed and not has_sheet_clause and source in {"equipment", "connections"}:
-            clauses.append(f"sheet={explicit_sheets[0]}")
-    elif SELECTED_SHEET.search(q_low):
-        bound_sheet = getattr(q, "sheet", None)
-        if not bound_sheet:
-            raise error_cls(NO_SHEET_MSG)
-        if "sheet" in allowed and not has_sheet_clause:
-            clauses.append(f"sheet={bound_sheet}")
+    has_sel_sheet = bool(SELECTED_SHEET.search(q_low))
+    if len(explicit_sheets) > 1 or (explicit_sheets and has_sel_sheet):
+        raise error_cls("Choose one P&ID sheet per question.")
+    target_sheet = explicit_sheets[0] if explicit_sheets else (getattr(q, "sheet", None) if has_sel_sheet else None)
+    if has_sel_sheet and not target_sheet:
+        raise error_cls(NO_SHEET_MSG)
+    if target_sheet:
+        if "sheet" in allowed:
+            if group_by != "sheet":
+                existing = [_clause_field_and_val(c, condition_fn) for c in clauses]
+                sheet_clauses = [e for e in existing if e[0] == "sheet"]
+                if sheet_clauses:
+                    if any(op != "=" or val.upper() != target_sheet for _, op, val in sheet_clauses):
+                        raise error_cls("The sheet filter does not match the requested P&ID sheet.")
+                else:
+                    clauses.append(f"sheet={target_sheet}")
+        elif not is_linked:
+            raise error_cls("Filter equipment or connections by P&ID sheet, or ask a cross-table question.")
 
-    has_env_clause = any(c.split("=", 1)[0].split("!", 1)[0].strip() == "envelope" for c in clauses)
+    # Envelope binding (handback.id holds ENV-510-0x).
     explicit_envs = sorted({m.upper() for m in VALID_ENVELOPE_RE.findall(q_low)})
-    if explicit_envs:
-        if len(explicit_envs) == 1 and "envelope" in allowed and not has_env_clause:
-            clauses.append(f"envelope={explicit_envs[0]}")
-    elif SELECTED_ENVELOPE.search(q_low):
-        bound_env = getattr(q, "envelope", None)
-        if not bound_env:
-            raise error_cls(NO_ENVELOPE_MSG)
-        if "envelope" in allowed and not has_env_clause:
-            clauses.append(f"envelope={bound_env}")
+    has_sel_env = bool(SELECTED_ENVELOPE.search(q_low))
+    if len(explicit_envs) > 1 or (explicit_envs and has_sel_env):
+        raise error_cls("Choose one isolation envelope per question.")
+    target_env = explicit_envs[0] if explicit_envs else (getattr(q, "envelope", None) if has_sel_env else None)
+    if has_sel_env and not target_env:
+        raise error_cls(NO_ENVELOPE_MSG)
+    if target_env:
+        env_field = "envelope" if "envelope" in allowed else ("id" if source == "handback" and "id" in allowed else None)
+        if env_field:
+            if group_by != env_field:
+                existing = [_clause_field_and_val(c, condition_fn) for c in clauses]
+                env_clauses = [e for e in existing if e[0] == env_field]
+                if env_clauses:
+                    if any(op != "=" or val.upper() != target_env for _, op, val in env_clauses):
+                        raise error_cls("The envelope filter does not match the requested isolation envelope.")
+                else:
+                    clauses.append(f"{env_field}={target_env}")
+        elif not is_linked:
+            raise error_cls("Filter equipment or handback by isolation envelope, or ask a cross-table question.")
+
+
+def enforce_cypher_plant_context(q_text: str, validated_cypher: str, params: dict | None, *, error_cls=ValueError) -> None:
+    """Reject live Cypher queries that omit $selected_sheet/$selected_envelope when requested."""
+    if not q_text:
+        return
+    if SELECTED_SHEET.search(q_text) and not VALID_SHEET_RE.search(q_text):
+        if "$selected_sheet" not in validated_cypher or not (params and params.get("selected_sheet")):
+            raise error_cls("Filter the query with $selected_sheet to stay scoped to the selected P&ID sheet.")
+    if SELECTED_ENVELOPE.search(q_text) and not VALID_ENVELOPE_RE.search(q_text):
+        if "$selected_envelope" not in validated_cypher or not (params and params.get("selected_envelope")):
+            raise error_cls("Filter the query with $selected_envelope to stay scoped to the selected isolation envelope.")

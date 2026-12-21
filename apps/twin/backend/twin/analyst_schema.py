@@ -615,7 +615,7 @@ def validate_typed_plan(
                 raise InvalidRead("No matching selected equipment tag is bound for this reference.")
             if tag_field in allowed and tr.by != tag_field and not any(condition(c)[0] == tag_field for c in clauses):
                 clauses.append(f"{tag_field}={tag}")
-        bind_plant_context_clauses(tr.source, q_low, allowed, clauses, getattr(evidence, "q", None), error_cls=InvalidRead)
+        bind_plant_context_clauses(tr.source, q_low, allowed, clauses, getattr(evidence, "q", None), error_cls=InvalidRead, is_linked=(idx > 0 and bool(tr.link)), group_by=tr.by, condition_fn=condition)
 
         # Bind resolved shift server-side for relative shift questions ("this/current/next/previous shift")
         # so the panel shift ID is never sent to the external LLM.

@@ -20,7 +20,9 @@ from twin.analyst_query import InvalidRead, Result, name as display_name, show a
 from twin.analyst_sources import FIELDS
 from twin.explorer import validate_readonly_cypher
 from twin.observable import EvidenceUnavailable
-from twin.planning_subject import INSTRUMENT
+from twin.planning_subject import (
+    INSTRUMENT, SELECTED_ENVELOPE, SELECTED_SHEET, enforce_cypher_plant_context,
+)
 
 TABLE_TO_LABEL: dict[str, str] = {
     "work": "Work",
@@ -81,7 +83,7 @@ _TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|\d+(?:\.\d+)?|\[|\]|\(|\)|\{|\}|
 
 _ENTITY_ID_LIT_RE = re.compile(
     r"\b(?:WR-5A-\d+|ACT-5A-\d+|ACT-2025-\d+|PO-REF-A-[\d-]+|PTW-5A-\d+|"
-    r"LOTO-5A-\w+|TR-510-\d+|ENV-510-\d+|SIMOPS-(?:5A-)?\d+|IOW-5A-[\w-]+|"
+    r"LOTO-5A-\w+|TR-510-\d+|ENV-510-\d+|510-PID-\d+|SIMOPS-(?:5A-)?\d+|IOW-5A-[\w-]+|"
     r"PSV-\d+[A-Z]?|[A-Z]{1,2}-\d{4}[A-Z]?)\b",
     re.I,
 )
@@ -528,7 +530,7 @@ def build_graph_payload(
         raw_tables[tbl] = rows
         payload[tbl] = [_sanitize_row(r) for r in rows]
         for r in rows:
-            for key in ("id", "tag", "request", "activity", "origin", "instrument", "permit", "envelope"):
+            for key in ("id", "tag", "request", "activity", "origin", "instrument", "permit", "envelope", "sheet"):
                 val = r.get(key)
                 if isinstance(val, str):
                     known_ids.add(val.upper())
@@ -902,7 +904,7 @@ def _cypher_filter_summary(validated_cypher: str) -> str:
     for m in re.finditer(comparison, skeleton):
         if "$" in m[0]:
             bits.append(f"{'NOT ' if m[1] else ''}{describe(m[2])} {m[3].upper()} {describe(m[4])}")
-    for field, param in re.findall(r"(\w+)\s*:\s*(\$prior_\w+)", skeleton):
+    for field, param in re.findall(r"(\w+)\s*:\s*(\$(?:prior|selected)_\w+)", skeleton):
         bits.append(f"{field} = {describe(param)}")
     # Inline map literals like {tag: 'E-5101B'} or {area: '510-B'}
     for m in re.finditer(r"(\w+)\s*:\s*'([^']{1,40})'", body):
@@ -958,13 +960,13 @@ def record_prior_tags(out: Result, selected: list[dict[str, Any]] | None) -> Non
         out.assumptions["tags"] = sorted(tags)
 
 
-def extract_prior_cypher_params(last: Any, q: Any = None) -> dict[str, Any]:
+def extract_prior_cypher_params(last: Any, q: Any = None, q_text: str | None = None) -> dict[str, Any]:
     """Build server-side Cypher $prior_* and $selected_* parameters (values never sent to the model)."""
     params: dict[str, Any] = {}
     if q is not None:
-        if getattr(q, "sheet", None):
+        if getattr(q, "sheet", None) and (q_text is None or SELECTED_SHEET.search(q_text)):
             params["selected_sheet"] = q.sheet
-        if getattr(q, "envelope", None):
+        if getattr(q, "envelope", None) and (q_text is None or SELECTED_ENVELOPE.search(q_text)):
             params["selected_envelope"] = q.envelope
     if not last:
         return params
@@ -1082,6 +1084,7 @@ def run_cypher(
             raise HardGuardError(refusal)
 
     validated = validate_turnaround_cypher(raw_cypher)
+    enforce_cypher_plant_context(question, validated, params, error_cls=InvalidRead)
     with scoped_cypher(evidence, validated, params, cache, cache_key) as (mgr, entry):
         rows = mgr.execute_raw_readonly(entry.db_path, validated, params=params)
     reading = render_cypher_reading(validated, len(rows))
@@ -1200,6 +1203,6 @@ def cypher_schema_prompt() -> str:
         "no UNWIND, EXISTS/COUNT/COLLECT subqueries, CASE, or comprehensions; every WITH and RETURN projection item MUST be only a bare variable, a property (e.g. w.id), or count/sum/avg/min/max/collect(...) — NEVER literals, arithmetic, size(), coalesce(), CASE, or any other function or expression; NEVER alias RETURN columns as 'start' or 'finish' or use inline {start: ...} (use a.start AS start_shift, a.finish AS finish_shift); max 3 hops on variable-length paths; "
         "for Setup joins ALWAYS traverse (s:Setup)-[:FOR_REQUEST]-(w:Work) and (s:Setup)-[:FOR_EQUIPMENT]-(e:Equipment) with lowercase s.kind in {'scaffold','isolation','access'} (NEVER compare w.id = s.request or e.tag = s.tag; when aggregating Setup cost/hours by area alongside linked Work counts in Cypher, ALWAYS use two-stage aggregation: WITH s, count(DISTINCT w) AS work_count RETURN s.area AS area, sum(s.cost) AS total_cost, sum(s.hours) AS total_hours, sum(work_count) AS linked_work — NEVER return un-summed per-Setup rows with s.id); "
         "never join Permit directly to Work or use Permit-[:ON_EQUIPMENT] in a Work query: ALWAYS join Permit to Work through Activity and Equipment via (p:Permit)-[:FOR_ACTIVITY]-(a:Activity)-[:ON_EQUIPMENT]-(e:Equipment)-[:ON_EQUIPMENT]-(w:Work); "
-        "on multi-turn cross-table follow-ups, you MAY reference ONLY the server-bound parameter names listed in prior_params (scalar: $prior_tag, $prior_area, $prior_activity, $prior_setup_id, $prior_order_id; list: $prior_tags via e.tag IN $prior_tags) — never invent unbound $params."
+        "on multi-turn cross-table follow-ups, you MAY reference ONLY the server-bound parameter names listed in prior_params (scalar: $prior_tag, $prior_area, $prior_activity, $prior_setup_id, $prior_order_id, $selected_sheet, $selected_envelope; list: $prior_tags via e.tag IN $prior_tags) — never invent unbound $params."
     )
     return "\n".join(lines)

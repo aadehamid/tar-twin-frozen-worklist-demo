@@ -18,7 +18,7 @@ from twin.planning_evidence import Brief, PlanningQuestion
 from twin.planning_materials import supply_limit
 from twin.planning_subject import (
     CURRENT_RECORD, NO_ENVELOPE_MSG, NO_SHEET_MSG, SELECTED_ENVELOPE, SELECTED_SHEET, SELECTED_TAG,
-    VALID_ENVELOPE_RE, VALID_SHEET_RE, actual_spend, asset_mismatch, implicit_budget, outside_unit, past_event, observation_limit,
+    VALID_ENVELOPE_RE, VALID_SHEET_RE, actual_spend, asset_mismatch, implicit_budget, invalid_sheet_or_envelope, outside_unit, past_event, observation_limit,
     job_duration_limit, job_measure_limit, labor_price_limit, nested_rank_limit, prior_price, request_lookup, scope_cost_case, scope_cut_case,
     targeted_repairs, unresolved_asset, unresolved_cost, work_added,
 )
@@ -646,7 +646,7 @@ def _outside_selection(q: PlanningQuestion, at: str, references: set[str], equip
     allowed = {q.shift + 1} if handover_question(text) else {q.shift}
     scenarios = {"REFILL": "refill", "MANDATORY ONLY": "mandatory", "LEAVE SPACE OPEN": "hold",
                  "KEEP REVIEW ITEMS": "protect"}
-    return (outside_unit(text) or work_added(text) or unresolved_cost(text) or actual_spend(text)
+    return (outside_unit(text) or invalid_sheet_or_envelope(text) or work_added(text) or unresolved_cost(text) or actual_spend(text)
             or outside_date(text, q.as_of_month, at)
             or unclear_shift(text) or unsupported_handover(q, at)
             or unbound_rotation(text) or resolve_relative_shift(q) != q
@@ -786,9 +786,9 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
         pack_limit = "Start a conversation to look up the selected work request."
     if q.tag is None and SELECTED_TAG.search(question):
         pack_limit = "No equipment tag is selected. Select an equipment tag or name one in the question."
-    elif q.sheet is None and SELECTED_SHEET.search(question) and not VALID_SHEET_RE.search(question):
+    elif q.sheet is None and SELECTED_SHEET.search(question):
         pack_limit = NO_SHEET_MSG
-    elif q.envelope is None and SELECTED_ENVELOPE.search(question) and not VALID_ENVELOPE_RE.search(question):
+    elif q.envelope is None and SELECTED_ENVELOPE.search(question):
         pack_limit = NO_ENVELOPE_MSG
     elif asset_mismatch(question, equipment.get(q.tag)):
         pack_limit = "The selected equipment does not match that description. Name one equipment tag."

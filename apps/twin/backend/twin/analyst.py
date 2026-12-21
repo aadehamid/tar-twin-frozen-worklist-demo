@@ -317,7 +317,7 @@ def _plan_envelope(
         "prior": _redacted_prior(last),
         "leading_group": last.focus.partition("=")[0] if "=" in last.focus else "",
     }
-    if prior_params := sorted(extract_prior_cypher_params(last)):
+    if prior_params := sorted(extract_prior_cypher_params(last, q, q_text)):
         request["prior_params"] = prior_params
     if tag and q.tag and tag == q.tag and SELECTED_TAG.search(q_text.lower()):
         request["selected_tag"] = True

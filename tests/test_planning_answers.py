@@ -1357,16 +1357,39 @@ def test_planning_answer_sheet_and_envelope_validation_and_binding(client):
     for q_text in ("Which equipment tags are in ENV-510-01?", "Count equipment in ENV-510-01"):
         resp = client.post(PATH, json={"view": "graph", "panel": "scope", "turn": "", "question": q_text}).json()
         if "Count" in q_text:
-            assert str(len(e1_tags)) in json.dumps(resp), resp
+            assert resp["topic"] == "analysis", resp
+            assert resp["tables"][0]["rows"] == [["Equipment tags", str(len(e1_tags))]], resp
         else:
             got = {r[0] for t in resp.get("tables", []) for r in t.get("rows", [])}
             assert got == e1_tags, (q_text, got)
+
+    # Bound-context count and alternate phrasings work instead of being rejected by unresolved_asset.
+    cnt_sheet = client.post(PATH, json={
+        "view": "pid", "panel": "pack", "sheet": "510-PID-002", "turn": "",
+        "question": "Count equipment on this sheet",
+    }).json()
+    assert cnt_sheet["tables"][0]["rows"] == [["Equipment tags", str(len(s2_tags))]], cnt_sheet
+    cnt_env = client.post(PATH, json={
+        "view": "graph", "panel": "scope", "envelope": "ENV-510-01", "turn": "",
+        "question": "Count equipment in this envelope",
+    }).json()
+    assert cnt_env["tables"][0]["rows"] == [["Equipment tags", str(len(e1_tags))]], cnt_env
+
+    # Active envelope ENV-510-02 has 11 equipment items; must not truncate to 8.
+    env2_resp = client.post(PATH, json={
+        "view": "graph", "panel": "scope", "envelope": "ENV-510-02", "turn": "",
+        "question": "Which equipment is in the active envelope?",
+    }).json()
+    env2_tags = {r[0] for t in env2_resp.get("tables", []) for r in t.get("rows", [])}
+    assert len(env2_tags) == 11, env2_tags
 
     paraphrase_conn = client.post(PATH, json={
         "view": "pid", "panel": "pack", "sheet": "510-PID-002", "turn": "",
         "question": "Which process neighbours are on 510-PID-002?",
     }).json()
-    assert paraphrase_conn.get("tables") and paraphrase_conn["tables"][0]["rows"]
+    conn_table = paraphrase_conn["tables"][0]
+    sheet_idx = conn_table["columns"].index("Sheet")
+    assert conn_table["rows"] and all(r[sheet_idx] == "510-PID-002" for r in conn_table["rows"])
 
     no_sheet_conn = client.post(PATH, json={
         "view": "pid", "panel": "pack", "turn": "",
@@ -1374,7 +1397,7 @@ def test_planning_answer_sheet_and_envelope_validation_and_binding(client):
     }).json()
     assert "No P&ID sheet is selected" in no_sheet_conn["limit"]
 
-    # turn=None route enforces no_sheet / no_envelope too.
+    # turn=None route enforces no_sheet / no_envelope and rejects invalid inline IDs.
     no_sheet_brief = client.post(PATH, json={
         "view": "pid", "panel": "pack",
         "question": "Which equipment is on this sheet?",
@@ -1385,27 +1408,30 @@ def test_planning_answer_sheet_and_envelope_validation_and_binding(client):
         "question": "Which equipment is in this envelope?",
     }).json()
     assert "No isolation envelope is selected" in no_env_brief["limit"]
+    bad_brief_env = client.post(PATH, json={
+        "view": "graph", "panel": "scope",
+        "question": "What about ENV-510-99?",
+    }).json()
+    assert bad_brief_env["topic"] == "unknown"
 
-    # Invalid inline sheet/envelope IDs refuse instead of returning all 32 equipment tags.
-    bad_inline_sheet = client.post(PATH, json={
-        "view": "pid", "panel": "pack", "turn": "",
-        "question": "Which equipment is on 510-PID-009?",
-    }).json()
-    assert not bad_inline_sheet.get("tables")
-    bad_inline_env = client.post(PATH, json={
-        "view": "graph", "panel": "scope", "turn": "",
-        "question": "Which equipment is in ENV-510-99?",
-    }).json()
-    assert not bad_inline_env.get("tables")
+    # Invalid inline sheet/envelope IDs (including non-3/2-digit variants) and multi-ID refuse cleanly.
+    for bad_q in (
+        "Which equipment is on 510-PID-009?",
+        "Which equipment is on 510-PID-99?",
+        "Which equipment is in ENV-510-99?",
+        "Which equipment is in ENV-510-999?",
+        "Count equipment on 510-PID-001 and 510-PID-002",
+        "Which relief valves are on 510-PID-002?",
+    ):
+        resp = client.post(PATH, json={"view": "pid", "panel": "pack", "sheet": "510-PID-002", "turn": "", "question": bad_q}).json()
+        assert not resp.get("tables"), (bad_q, resp)
 
-    # Whole-list equipment query returns all 32 Unit 5A tags without truncating R-5101 / R-5102.
-    all_eq = client.post(PATH, json={
-        "view": "graph", "panel": "scope", "turn": "",
-        "question": "List equipment tags",
-    }).json()
-    all_tags = {r[0] for t in all_eq.get("tables", []) for r in t.get("rows", [])}
-    assert len(all_tags) == 32
-    assert {"R-5101", "R-5102"} <= all_tags
+    # Whole-list equipment queries return all 32 Unit 5A tags without truncating R-5101 / R-5102.
+    for list_q in ("List equipment tags", "List all equipment"):
+        all_eq = client.post(PATH, json={"view": "graph", "panel": "scope", "turn": "", "question": list_q}).json()
+        all_tags = {r[0] for t in all_eq.get("tables", []) for r in t.get("rows", [])}
+        assert len(all_tags) == 32, (list_q, len(all_tags))
+        assert {"R-5101", "R-5102"} <= all_tags
 
 
 def test_live_pid_and_graph_never_leak_sheet_or_envelope_and_bind_server_side(live_questions, monkeypatch):
@@ -1457,6 +1483,7 @@ def test_live_pid_and_graph_never_leak_sheet_or_envelope_and_bind_server_side(li
     })
     assert pid_live.status_code == 200, pid_live.text
     pid_body = pid_live.json()
+    assert pid_body["explanation"] == "live"
     pid_got = {r[0] for t in pid_body.get("tables", []) for r in t.get("rows", [])}
     assert pid_got == pid_expected
     # _compose must NOT run when sheet/envelope is bound.
@@ -1470,6 +1497,7 @@ def test_live_pid_and_graph_never_leak_sheet_or_envelope_and_bind_server_side(li
     })
     assert graph_live.status_code == 200, graph_live.text
     graph_body = graph_live.json()
+    assert graph_body["explanation"] == "live"
     graph_got = {r[0] for t in graph_body.get("tables", []) for r in t.get("rows", [])}
     assert graph_got == env_expected
     assert not any(c["cache_kind"] == "planning-extract-v1" for c in chat_payloads)
@@ -1485,20 +1513,73 @@ def test_live_pid_and_graph_never_leak_sheet_or_envelope_and_bind_server_side(li
             blob = cp[field]
             for secret in ("510-PID-002", "ENV-510-01", "ENV-510-02", "E-5101C", "37", '"pid"', '"graph"'):
                 assert secret not in blob
-        # Static system_prompt lists sheet/envelope enums, never the selected panel state or view.
-        for secret in ("E-5101C", "37", '"pid"', '"graph"', "selected_sheet", "selected_envelope"):
+        for secret in ("E-5101C", "37", '"pid"', '"graph"'):
             assert secret not in cp["system_prompt"]
 
-    # 3. turn=None brief skips _compose when sheet/envelope is bound.
+    # Model guessing wrong sheet for "this sheet" is rejected instead of overriding bound q.sheet.
+    def fake_wrong_sheet(_cfg, **kw):
+        return json.dumps({
+            "action": "execute",
+            "route": "table",
+            "table_plan": {"reads": [{"source": "equipment", "op": "list", "where": [{"field": "sheet", "op": "=", "value": "510-PID-001"}]}]},
+        }), False
+
+    monkeypatch.setattr("twin.planning_answers.call_live_ai_chat", fake_wrong_sheet)
+    wrong_live = http.post(PATH, json={
+        "view": "pid", "panel": "pack", "sheet": "510-PID-002", "turn": "",
+        "question": "Which equipment is on this sheet?", "use_live_ai": True,
+    }).json()
+    wrong_tags = {r[0] for t in wrong_live.get("tables", []) for r in t.get("rows", [])}
+    assert wrong_tags == pid_expected or not wrong_tags
+
+    # 3. E-5101B has >= 2 work-pack facts; BOTH turn=None and turn="" brief routes must skip _compose.
     chat_payloads.clear()
+    monkeypatch.setattr("twin.planning_answers.call_live_ai_chat", fake_chat)
     brief_live = http.post(PATH, json={
         "view": "pid", "panel": "pack", "sheet": "510-PID-002", "envelope": "ENV-510-02",
-        "tag": "E-5101C", "question": "What could block this work pack?", "use_live_ai": True,
+        "tag": "E-5101B", "question": "What could block this work pack?", "use_live_ai": True,
     })
     assert brief_live.status_code == 200, brief_live.text
+    assert len(brief_live.json()["facts"]) >= 2
     assert brief_live.json()["explanation"] == "local"
     assert not chat_payloads
+
+    brief_conv = http.post(PATH, json={
+        "view": "pid", "panel": "pack", "sheet": "510-PID-002", "envelope": "ENV-510-02",
+        "tag": "E-5101B", "turn": "", "question": "What could block this work pack?", "use_live_ai": True,
+    })
+    assert brief_conv.status_code == 200, brief_conv.text
+    assert len(brief_conv.json()["facts"]) >= 2
+    assert brief_conv.json()["explanation"] == "local"
+    assert not chat_payloads
     clear_ai_cache()
+
+
+def test_cypher_enforces_selected_sheet_and_envelope_and_renders_reading():
+    from types import SimpleNamespace
+
+    from twin.analyst_cypher import extract_prior_cypher_params, render_cypher_reading
+    from twin.analyst_query import InvalidRead
+    from twin.planning_evidence import PlanningQuestion
+    from twin.planning_subject import enforce_cypher_plant_context
+
+    q = PlanningQuestion(view="pid", panel="pack", sheet="510-PID-002", envelope="ENV-510-01", question="List work")
+    # Parameter names are advertised only when question references selected sheet/envelope.
+    assert "selected_sheet" not in extract_prior_cypher_params(None, q, "List work")
+    assert "selected_sheet" in extract_prior_cypher_params(None, q, "Which work requests are on this sheet?")
+    assert "selected_envelope" in extract_prior_cypher_params(None, q, "Which work requests are in this envelope?")
+    # Unfiltered Cypher is rejected when selected sheet/envelope is requested.
+    with pytest.raises(InvalidRead):
+        enforce_cypher_plant_context(
+            "Which work requests are on this sheet?",
+            "MATCH (w:Work)-[:ON_EQUIPMENT]-(e:Equipment) RETURN w.id LIMIT 100",
+            {"selected_sheet": "510-PID-002"},
+            error_cls=InvalidRead,
+        )
+    # Filtered Cypher passes and reading describes $selected_sheet.
+    cypher = "MATCH (e:Equipment {sheet: $selected_sheet}) RETURN e.tag LIMIT 100"
+    enforce_cypher_plant_context("Which equipment is on this sheet?", cypher, {"selected_sheet": "510-PID-002"}, error_cls=InvalidRead)
+    assert "sheet" in render_cypher_reading(cypher, 3)
 
 
 def test_analyst_scope_isolates_sheet_and_envelope():
