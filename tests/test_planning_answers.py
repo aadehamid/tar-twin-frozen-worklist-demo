@@ -590,3 +590,112 @@ def test_ordinary_year_references_are_not_equipment(live_questions):
         calls.clear()
         ask(http, PACK, question=f"What changed since {date}?", use_live_ai=True)
         assert calls == ["decision"]
+
+
+@pytest.mark.parametrize("tag_fields", [{}, {"tag": None}, {"tag": ""}, {"tag": "   "}])
+def test_optional_tag_runs_unit_wide_briefs(client, tag_fields):
+    scope = ask(client, {"panel": "scope", **tag_fields})
+    assert scope["topic"] == "scope"
+    assert "4,932" in text(scope)
+
+    capacity = ask(client, {"panel": "scope", "scenario": "refill", "question": "Will we free a crew?", **tag_fields})
+    assert capacity["topic"] == "capacity"
+    assert "scaffolder" in text(capacity)
+
+    setups = ask(client, {"panel": "scope", "question": "Which jobs still need the scaffold?", **tag_fields})
+    assert setups["topic"] == "setups"
+    assert "16 shared setups" in text(setups)
+
+    value = ask(client, {"panel": "scope", "question": "Can Finance book any savings?", **tag_fields})
+    assert value["topic"] == "value"
+    assert "70,200" in text(value) and "Finance" in text(value)
+
+    shift = ask(client, {"panel": "shift", "shift": 25, **tag_fields})
+    assert shift["topic"] == "shift"
+    assert "SIMOPS-5A-01" in text(shift)
+    assert "None lists None" not in text(shift)
+    assert "no equipment tag selected." in text(shift).lower()
+    assert ".." not in text(shift)
+
+    pack = ask(client, {"panel": "pack", **tag_fields})
+    assert pack["topic"] == "pack"
+    assert not pack["facts"]
+    assert "no equipment tag" in pack["limit"].lower()
+
+    brief = ask(client, {"panel": "scope", "shift": 25, "question": "Brief the turnaround manager", **tag_fields})
+    assert brief["topic"] == "brief"
+    assert "4,932" in text(brief) and "SIMOPS-5A-01" in text(brief)
+    assert "no equipment tag" in brief["limit"].lower()
+    assert "None lists None" not in text(brief)
+
+
+@pytest.mark.parametrize("bad_tag", ["E-9999Z", "bad tag!", "e-5101b", 123])
+def test_invalid_or_unknown_tag_still_returns_422(client, bad_tag):
+    r = client.post(PATH, json={"panel": "scope", "tag": bad_tag})
+    assert r.status_code == 422
+
+
+def test_unit_wide_table_count_followup_and_tag_switch_invalidation(client):
+    first = ask(client, {"panel": "scope", "turn": "", "question": "How many work requests are mandatory?"})
+    assert first["topic"] == "analysis"
+    assert first["tables"]
+    assert first["turn"]
+
+    # Omitted, null, and empty tag normalize to the same unit-wide thread scope.
+    follow_null = ask(client, {
+        "panel": "scope", "tag": None, "turn": first["turn"], "question": "How many of those are in 510-C?",
+    })
+    assert follow_null["topic"] == "analysis"
+    assert follow_null["tables"]
+
+    follow_empty = ask(client, {
+        "panel": "scope", "tag": "", "turn": follow_null["turn"], "question": "How many of those are in 510-C?",
+    })
+    assert follow_empty["topic"] == "analysis"
+    assert follow_empty["tables"]
+
+    # Switching between tag=None and tag="E-5101B" invalidates the prior thread context.
+    to_tag = client.post(PATH, json={
+        "panel": "scope", "tag": "E-5101B", "turn": first["turn"], "question": "How many of those are in 510-C?",
+    })
+    assert to_tag.status_code == 409
+
+    tagged_first = ask(client, {"panel": "scope", "tag": "E-5101B", "turn": "", "question": "How many work requests are mandatory?"})
+    to_none = client.post(PATH, json={
+        "panel": "scope", "tag": None, "turn": tagged_first["turn"], "question": "How many of those are in 510-C?",
+    })
+    assert to_none.status_code == 409
+
+    # Valid tag selection behavior stays intact.
+    valid_pack = ask(client, PACK)
+    assert valid_pack["topic"] == "pack"
+    assert "WP-5A-E5101B-REV1" in text(valid_pack)
+
+
+def test_optional_tag_preserves_selected_tag_privacy(monkeypatch):
+    from twin import analyst, planning_answers as answers
+    from twin.analyst_plan import Context
+    from twin.planning_evidence import PlanningQuestion
+
+    prompts = []
+
+    def fake_chat(cfg, **kw):
+        prompts.append(json.loads(kw["user_prompt"]))
+        return json.dumps({
+            "action": "unsupported",
+            "route": "none",
+            "reason_code": "out_of_scope",
+        }), False
+
+    monkeypatch.setattr(answers, "call_live_ai_chat", fake_chat)
+    cfg = AiClientConfig(api_key="test", chat_url="https://example.invalid/chat", reason_model="planner")
+
+    q_none = PlanningQuestion(panel="scope", tag=None, question="What about this equipment?", use_live_ai=True)
+    analyst._plan_envelope(q_none, Context(), None, "analysis", cfg, None)
+    assert "selected_tag" not in prompts[-1]
+
+    q_tagged = PlanningQuestion(panel="scope", tag="E-5101B", question="What about this equipment?", use_live_ai=True)
+    analyst._plan_envelope(q_tagged, Context(), None, "analysis", cfg, "E-5101B")
+    assert prompts[-1]["selected_tag"] is True
+    assert "E-5101B" not in json.dumps(prompts[-1])
+

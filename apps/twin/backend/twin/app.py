@@ -878,7 +878,7 @@ def create_app(
         response.headers["Cache-Control"] = "no-store"
         plant = store.list_equipment()
         equipment = {eq["tag"]: eq for eq in plant}
-        if body.tag not in equipment:
+        if body.tag is not None and body.tag not in equipment:
             raise HTTPException(status_code=422, detail="Select an equipment tag on the map.")
         at, _ = erp_client.cutoff(body.as_of_month)
         configured = planning_ai.decision_ready or chat_ready(planning_ai)
@@ -915,10 +915,13 @@ def create_app(
 
             if snapshot["epoch"] != sync_engine.get_exercise_epoch(body.exercise_id):
                 raise HTTPException(status_code=409, detail="The exercise changed. Sync the work list first.")
-            pack = job_pack_registry.preview_package(
-                body.tag, exercise_id=body.exercise_id, epoch=snapshot["epoch"], as_of_month=month,
-                scope_items=snapshot["items"], erp_rows=rows,
-            )
+            if body.tag is None:
+                pack = None
+            else:
+                pack = job_pack_registry.preview_package(
+                    body.tag, exercise_id=body.exercise_id, epoch=snapshot["epoch"], as_of_month=month,
+                    scope_items=snapshot["items"], erp_rows=rows,
+                )
             schedule = {"schedule_available": False}
             if topic == "brief" or (pack and pack.get("planning_basis")):
                 try:

@@ -319,7 +319,7 @@ def _plan_envelope(
     }
     if prior_params := sorted(extract_prior_cypher_params(last)):
         request["prior_params"] = prior_params
-    if SELECTED_TAG.search(q_text.lower()):
+    if tag and q.tag and SELECTED_TAG.search(q_text.lower()):
         request["selected_tag"] = True
     if RELATIVE_SHIFT_RE.search(q_text):
         request["selected_shift"] = True
@@ -385,7 +385,7 @@ def _tool(e, out, key, tag, shift, last):
     elif key in {"pack", "scope"}:
         q = e.q if not tag or tag == e.q.tag else e.q.model_copy(update={"tag": tag, "request_id": None})
         if key == "pack":
-            section = pack_brief(q, e.package(q.tag), e.schedule, "pack", e.erp["historical_actuals_2025"])
+            section = pack_brief(q, e.package(q.tag) if q.tag else None, e.schedule, "pack", e.erp["historical_actuals_2025"])
         else:
             section = scope_brief(q, e.comparison, "scope", e.snapshot["items"])
         out.warn(section.limit)
@@ -1046,7 +1046,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
     # The panel supplies another reference, never a fallback for an
     # explicit one. Resolve the whole set before any reader or model runs.
     selected = refs & tags
-    if SELECTED_TAG.search(q.question):
+    if SELECTED_TAG.search(q.question) and q.tag:
         selected.add(q.tag)
     tag = next(iter(selected)) if len(selected) == 1 else None
     match = re.search(r"\bshift\s*#?\s*(\d+)", q.question.lower())
