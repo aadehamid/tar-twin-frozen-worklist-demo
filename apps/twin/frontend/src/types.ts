@@ -790,6 +790,8 @@ export interface ExploreResponse {
   };
   rows: Record<string, unknown>[];
   follow_ups: ExploreFollowUp[];
+  live_access?: "available" | "sign_in" | "off";
+  access_note?: string | null;
 }
 
 export interface AuthMember {
@@ -1292,6 +1294,8 @@ export interface SideQuestionsEvalResponse {
   flipped: boolean;
   ground_truth: string | null;
   breakdown: SideQuestionsBreakdownItem[];
+  live_access?: "available" | "sign_in" | "off";
+  access_note?: string | null;
 }
 
 export interface ErpPurchaseOrder {

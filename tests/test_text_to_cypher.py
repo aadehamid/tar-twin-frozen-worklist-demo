@@ -33,6 +33,7 @@ def _make_stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[TestCl
     from impactweb.auth import issue_jwt
 
     monkeypatch.setenv("AUTH_MODE", "local")
+    monkeypatch.setenv("DEMO_OPEN_ACCESS", "false")
     monkeypatch.setenv("JWT_SECRET", "jwt-t2c-test")
     db_path = tmp_path / "impactweb_t2c.db"
     iw_app = create_impactweb_app(

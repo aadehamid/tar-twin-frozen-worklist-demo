@@ -14,9 +14,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+IMPACTWEB_BACKEND = REPO_ROOT / "apps" / "impactweb" / "backend"
 TWIN_BACKEND = REPO_ROOT / "apps" / "twin" / "backend"
-if str(TWIN_BACKEND) not in sys.path:
-    sys.path.insert(0, str(TWIN_BACKEND))
+for backend in (IMPACTWEB_BACKEND, TWIN_BACKEND):
+    if str(backend) not in sys.path:
+        sys.path.insert(0, str(backend))
 
 from twin.app import create_app as create_twin_app  # noqa: E402
 from twin.matcher import AiClientConfig  # noqa: E402
@@ -262,6 +264,7 @@ def test_side_questions_api_fail_closed_governance_and_live_mock(monkeypatch) ->
     import twin.side_questions as sq_mod
 
     monkeypatch.setenv("JWT_SECRET", "jwt-sq-test")
+    monkeypatch.setenv("DEMO_OPEN_ACCESS", "false")
     from impactweb.auth import issue_jwt
 
     auth_hdr = {"Authorization": f"Bearer {issue_jwt('usr-planner', 'j.planner@demo.local', 'jwt-sq-test')}"}

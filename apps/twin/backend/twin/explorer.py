@@ -140,6 +140,7 @@ def run_explore_query(
     plant_store: Any,
     sync_engine: Any,
     allow_external_ai: bool = False,
+    meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Execute a safe, read-only natural-language exploration over the plant graph and synced scope."""
     if allow_external_ai:
@@ -184,6 +185,8 @@ def run_explore_query(
             tag = wr_obj["resolved_tag"]
 
     intent, confident = _classify_intent_deterministic(q_clean, env_id=env_id, tag=tag, area=area_code, budget=budget)
+    if meta is not None:
+        meta["confident"] = confident
     routed_by = "code"
     if not confident and allow_external_ai:
         ai_intent = _classify_intent_with_decider(q_clean, sync_engine.ai_config)

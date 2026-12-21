@@ -96,9 +96,10 @@ def main() -> int:
             ok += 1
 
     # 4. Graph narrative explanations (external AI)
+    live_skipped = False
     for mode, target, origin in STARTER_GRAPH_TARGETS:
         steps += 1
-        code, _ = _req(
+        code, body = _req(
             f"{base}/twin/api/v1/graph/explain",
             method="POST",
             payload={
@@ -112,11 +113,22 @@ def main() -> int:
             },
             headers=hdrs,
         )
-        print(f"  [graph/explain] HTTP {code}: {mode} ({target})")
-        if code == 200:
-            ok += 1
+        live_access = body.get("live_access") if isinstance(body, dict) else None
+        if code == 200 and live_access in {"sign_in", "off"}:
+            live_skipped = True
+            print(f"  [graph/explain] HTTP {code} (live_access={live_access}, skipped live warming): {mode} ({target})")
+        else:
+            print(f"  [graph/explain] HTTP {code}: {mode} ({target})")
+            if code == 200:
+                ok += 1
 
     print(f"Cache warm-up complete: {ok}/{steps} calls succeeded.")
+    if live_skipped:
+        print(
+            "Warning: Graph explanation live warming was skipped because live_access was 'sign_in' or 'off'. "
+            "Pass --token <ADMIN_JWT> in open-demo mode, or verify external AI configuration and exercise policy."
+        )
+        return 1
     return 0 if ok == steps else 1
 
 

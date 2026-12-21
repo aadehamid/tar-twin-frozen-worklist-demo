@@ -394,7 +394,7 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/impactweb/api/v1/exerc
 
 ### Step 2: Sync the Digital Twin and warm the AI cache
 
-Warmup uses recorded matching and local Explore routing by default. Add `--live-decisions` only if the exercise allows external AI and you intend to make billable decision requests. Graph explanations can still use the configured chat service.
+Warmup uses recorded matching and local Explore routing by default. Add `--live-decisions` only if the exercise allows external AI and you intend to make billable decision requests. Live graph explanations require `--token <ADMIN_JWT>` in open-demo mode (`DEMO_OPEN_ACCESS=true`) or a signed-in Issued Account token in private exercises; without it, the script warns and exits non-zero.
 
 - **Local laptop (`AUTH_MODE=local`):** Run [scripts/warmup_ai_cache.py](../scripts/warmup_ai_cache.py) to sync IMPACT Web into Neo4j and pre-fill the 512-entry LRU+TTL external AI response cache.
 
@@ -408,7 +408,7 @@ python3 scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-i
 python scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO
 ```
 
-If hardened sign-in (`DEMO_OPEN_ACCESS=false`) is enabled locally, pass `--token "${ADMIN_TOKEN}"` (bash) or `--token $ADMIN_TOKEN` (PowerShell). Look for `Cache warm-up complete: 9/9 calls succeeded.`
+Pass `--token "${ADMIN_TOKEN}"` (bash) or `--token $ADMIN_TOKEN` (PowerShell) whenever you want to warm live graph explanations in open-demo mode (`DEMO_OPEN_ACCESS=true`) or run against hardened sign-in (`DEMO_OPEN_ACCESS=false`). Look for `Cache warm-up complete: 9/9 calls succeeded.`
 
 - **Hosted exe.dev VM (`AUTH_MODE=exe`):** `scripts/warmup_ai_cache.py` uses local guest or bearer auth and does not send exe.dev SSO identity headers, so it does not run against `AUTH_MODE=exe`. Instead, open `https://tar-frozen-work-list.exe.xyz/twin/` while signed in through exe.dev SSO, click **Sync now** (or trigger sync over SSH on the VM with `TWIN_SYNC_TOKEN`), and click the starter Explore queries in the UI once to warm the external AI cache:
 

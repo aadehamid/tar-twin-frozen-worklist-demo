@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import hashlib
+import os
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -32,6 +32,11 @@ def _make_stack(
     disable_demo_logins: bool = False,
     name: str = "access_parity.db",
 ) -> tuple[TestClient, TestClient]:
+    for env_key in list(os.environ):
+        if env_key.startswith("DECISION_") or env_key.startswith("DECIDER_"):
+            monkeypatch.delenv(env_key, raising=False)
+    for env_key in ("TWIN_PLANNING_AI_ONLY", "PPC_OBSERVABLE_API_URL", "REASON_MODEL", "REASON_EFFORT"):
+        monkeypatch.delenv(env_key, raising=False)
     monkeypatch.setenv("AUTH_MODE", auth_mode)
     monkeypatch.setenv("JWT_SECRET", "jwt-access-parity-test")
     monkeypatch.setenv("EDGE_AUTH_SECRET", "edge-access-parity-test")
@@ -401,3 +406,253 @@ def test_exercise_policy_off_reports_off_with_zero_model_calls(
     assert d["cypher"] is None
     assert d["live_access"] == "off"
     assert calls["chat"] == [] and calls["decider"] == []
+
+
+def _login_demo_planner(iw: TestClient) -> dict[str, str]:
+    r = iw.post("/api/v1/auth/login", json={"email": "j.planner@demo.local", "password": "demo-pass-2028"})
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+def _stub_lab_compare(monkeypatch: pytest.MonkeyPatch, twin: TestClient) -> list[bool]:
+    seen: list[bool] = []
+    engine = twin.app.state.sync_engine
+
+    def fake_compare(exercise_id: str, *, live_ai: bool = False) -> dict:
+        seen.append(live_ai)
+        return {"exercise_id": exercise_id, "live_ai": live_ai, "modes": {}}
+
+    monkeypatch.setattr(engine, "matching_lab_compare", fake_compare)
+    return seen
+
+
+def test_matching_lab_compare_live_ai_access_parity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Open-demo mode: guest and non-admin demo account blocked (403); admin allowed (200)
+    iw_open, twin_open = _make_stack(
+        tmp_path, monkeypatch, auth_mode="local", demo_open_access=True, name="lab_open.db"
+    )
+    seen_open = _stub_lab_compare(monkeypatch, twin_open)
+    admin_hdr = _login_admin(iw_open)
+    planner_hdr = _login_demo_planner(iw_open)
+
+    r_guest = twin_open.get("/api/v1/matching/lab/compare?exercise_id=EX-DEMO&live_ai=true")
+    assert r_guest.status_code == 403, r_guest.text
+    assert "sign in" in r_guest.json()["detail"].lower()
+
+    r_planner = twin_open.get(
+        "/api/v1/matching/lab/compare?exercise_id=EX-DEMO&live_ai=true", headers=planner_hdr
+    )
+    assert r_planner.status_code == 403, r_planner.text
+    assert "sign in" in r_planner.json()["detail"].lower()
+    assert seen_open == []
+
+    r_admin = twin_open.get(
+        "/api/v1/matching/lab/compare?exercise_id=EX-DEMO&live_ai=true", headers=admin_hdr
+    )
+    assert r_admin.status_code == 200, r_admin.text
+    assert seen_open == [True]
+
+    # Exercise policy disabled returns 403 even for admin
+    assert iw_open.patch(
+        "/api/v1/exercises/EX-DEMO/settings",
+        json={"allow_external_ai": False},
+        headers=admin_hdr,
+    ).status_code == 200
+    r_off = twin_open.get(
+        "/api/v1/matching/lab/compare?exercise_id=EX-DEMO&live_ai=true", headers=admin_hdr
+    )
+    assert r_off.status_code == 403, r_off.text
+
+    # Private exercise: anon 401; non-admin Issued Account allowed (200)
+    iw_priv, twin_priv = _make_stack(
+        tmp_path,
+        monkeypatch,
+        auth_mode="local",
+        demo_open_access=False,
+        disable_demo_logins=True,
+        name="lab_priv.db",
+    )
+    seen_priv = _stub_lab_compare(monkeypatch, twin_priv)
+    priv_admin = _login_admin(iw_priv)
+    priv_member = _issue_non_admin_member(iw_priv, priv_admin)
+
+    assert twin_priv.get("/api/v1/matching/lab/compare?exercise_id=EX-DEMO&live_ai=true").status_code == 401
+    r_priv_ok = twin_priv.get(
+        "/api/v1/matching/lab/compare?exercise_id=EX-DEMO&live_ai=true", headers=priv_member
+    )
+    assert r_priv_ok.status_code == 200, r_priv_ok.text
+    assert seen_priv == [True]
+
+    # AUTH_MODE=exe: missing headers 401; valid edge header allowed (200)
+    _iw_exe, twin_exe = _make_stack(
+        tmp_path, monkeypatch, auth_mode="exe", demo_open_access=False, name="lab_exe.db"
+    )
+    seen_exe = _stub_lab_compare(monkeypatch, twin_exe)
+    assert twin_exe.get("/api/v1/matching/lab/compare?exercise_id=EX-DEMO&live_ai=true").status_code == 401
+    exe_hdr = {"X-Edge-Auth": "edge-access-parity-test", "X-ExeDev-Email": "j.planner@demo.local"}
+    r_exe_ok = twin_exe.get(
+        "/api/v1/matching/lab/compare?exercise_id=EX-DEMO&live_ai=true", headers=exe_hdr
+    )
+    assert r_exe_ok.status_code == 200, r_exe_ok.text
+    assert seen_exe == [True]
+
+
+def test_sync_chat_only_config_reports_off_and_preserves_recorded_proposals(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    iw, twin = _make_stack(tmp_path, monkeypatch, auth_mode="local", demo_open_access=True, name="sync_chat_only.db")
+    # Clear decision endpoint so only chat endpoint is configured (decision_ready=False, chat_ready=True).
+    ai_cfg = twin.app.state.sync_engine.ai_config
+    ai_cfg.decider_url = ""
+    ai_cfg.decider_model = ""
+    assert not ai_cfg.decision_ready
+    admin_hdr = _login_admin(iw)
+
+    for hdr in ({}, admin_hdr):
+        r = twin.post("/api/v1/sync?exercise_id=EX-DEMO&use_ai=true&live_ai=true", headers=hdr)
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["live_access"] == "off"
+        assert "access_note" not in body
+        assert body["live_decisions_ready"] is False
+        queue = twin.get("/api/v1/matching/review-queue?exercise_id=EX-DEMO").json()
+        assert queue
+        assert any(item.get("proposal") for item in queue)
+        assert all((item.get("mapping_trace") or {}).get("ai_error") is None for item in queue)
+
+
+def test_explore_query_standalone_ppc_url_blocks_non_demo_exercise(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for env_key in list(os.environ):
+        if env_key.startswith("DECISION_") or env_key.startswith("DECIDER_"):
+            monkeypatch.delenv(env_key, raising=False)
+    monkeypatch.delenv("TWIN_PLANNING_AI_ONLY", raising=False)
+    monkeypatch.setenv("PPC_OBSERVABLE_API_URL", "https://ppc.example.invalid")
+    monkeypatch.setenv("JWT_SECRET", "jwt-wave-b-explore")
+    monkeypatch.setenv("EDGE_AUTH_SECRET", "edge-wave-b-explore")
+    monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
+    monkeypatch.setenv("DECIDER_API_KEY", "test-key-not-real")
+    monkeypatch.setenv("DECIDER_URL", "https://ai.example.invalid/decisions")
+    monkeypatch.setenv("DECIDER_MODEL", "decision-model")
+
+    from impactweb.auth import issue_jwt
+
+    for auth_mode in ("local", "exe"):
+        monkeypatch.setenv("AUTH_MODE", auth_mode)
+        twin = TestClient(
+            create_twin_app(
+                scenario_dir=REPO_ROOT / "data" / "scenario",
+                shapes_path=REPO_ROOT / "specs" / "shapes.ttl",
+                auth_mode=auth_mode,
+                jwt_secret="jwt-wave-b-explore",
+                edge_auth_secret="edge-wave-b-explore",
+            )
+        )
+        hdrs = (
+            {"Authorization": f"Bearer {issue_jwt('usr-planner', 'j.planner@demo.local', 'jwt-wave-b-explore')}"}
+            if auth_mode == "local"
+            else {"X-Edge-Auth": "edge-wave-b-explore", "X-ExeDev-Email": "j.planner@demo.local"}
+        )
+        r = twin.post(
+            "/api/v1/explore/query",
+            json={"exercise_id": "EX-OTHER", "query": "Show all duplicates", "allow_external_ai": True},
+            headers=hdrs,
+        )
+        assert r.status_code == 403, f"mode={auth_mode}: {r.status_code} {r.text}"
+
+
+def test_adhoc_cypher_sign_in_preserves_safety_and_domain_refusals(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _iw, twin = _make_stack(tmp_path, monkeypatch, auth_mode="local", demo_open_access=True, name="safety_refusal.db")
+    calls = _stub_external_models(monkeypatch)
+
+    r_write = twin.post(
+        "/api/v1/explore/adhoc-cypher",
+        json={
+            "exercise_id": "EX-DEMO",
+            "question": "Delete all equipment nodes",
+            "allow_external_ai": True,
+            "allow_local_fallback": True,
+        },
+    )
+    assert r_write.status_code == 200, r_write.text
+    d_write = r_write.json()
+    assert d_write["cypher"] is None
+    assert d_write["live_access"] == "sign_in"
+    assert d_write["ai_required"] is False
+    assert "read-only" in (d_write["rejected_reason"] or "").lower()
+    assert "sign in" not in (d_write["rejected_reason"] or "").lower()
+
+    r_dom = twin.post(
+        "/api/v1/explore/adhoc-cypher",
+        json={
+            "exercise_id": "EX-DEMO",
+            "question": "Show control valves on ENV-510-02",
+            "allow_external_ai": True,
+            "allow_local_fallback": True,
+        },
+    )
+    assert r_dom.status_code == 200, r_dom.text
+    d_dom = r_dom.json()
+    assert d_dom["cypher"] is None
+    assert d_dom["live_access"] == "sign_in"
+    assert d_dom["ai_required"] is False
+    assert "block valves" in (d_dom["rejected_reason"] or "").lower()
+    assert calls["chat"] == [] and calls["decider"] == []
+
+
+def test_explore_query_access_note_only_when_routing_falls_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _iw, twin = _make_stack(tmp_path, monkeypatch, auth_mode="local", demo_open_access=True, name="explore_note.db")
+    calls = _stub_external_models(monkeypatch)
+
+    r_det = twin.post(
+        "/api/v1/explore/query",
+        json={
+            "exercise_id": "EX-DEMO",
+            "query": "Show all duplicate work requests",
+            "allow_external_ai": True,
+        },
+    )
+    assert r_det.status_code == 200, r_det.text
+    d_det = r_det.json()
+    assert d_det["live_access"] == "sign_in"
+    assert "access_note" not in d_det
+
+    r_fb = twin.post(
+        "/api/v1/explore/query",
+        json={
+            "exercise_id": "EX-DEMO",
+            "query": "Tell me something unusual about Unit 5A",
+            "allow_external_ai": True,
+        },
+    )
+    assert r_fb.status_code == 200, r_fb.text
+    d_fb = r_fb.json()
+    assert d_fb["live_access"] == "sign_in"
+    assert d_fb.get("access_note") and "sign in" in d_fb["access_note"].lower()
+    assert calls["decider"] == []
+
+
+def test_warmup_ai_cache_warns_and_exits_nonzero_when_graph_explain_skipped(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts import warmup_ai_cache as warmup
+
+    for access in ("sign_in", "off"):
+        def fake_req(url, **kwargs):
+            if "/graph/explain" in url:
+                return 200, {"live_access": access}
+            return 200, {}
+
+        monkeypatch.setattr(warmup, "_req", fake_req)
+        monkeypatch.setattr(sys, "argv", ["warmup_ai_cache.py"])
+        assert warmup.main() == 1
+        out = capsys.readouterr().out
+        assert "skipped" in out.lower()
+        assert access in out

@@ -681,7 +681,7 @@ def create_app(
                 )
             sync_cfg = sync_engine.ai_config
             sync_access = live_ai_access(
-                configured=(sync_cfg.decision_ready or chat_ready(sync_cfg)),
+                configured=sync_cfg.decision_ready,
                 exercise_allows_ai=_resolve_external_ai_allowed(exercise_id, True),
                 open_access=effective_open_access,
                 is_admin=member.is_admin,
@@ -800,10 +800,32 @@ def create_app(
         live_ai: bool = Query(default=False),
     ) -> dict:
         if live_ai or mode == "exe":
-            resolve_authenticated_member(request, exercise_id=exercise_id, auth_mode=mode, jwt_secret=j_secret,
-                                         edge_auth_secret=e_secret, impactweb_client=iw_cli)
-        if live_ai and not _resolve_external_ai_allowed(exercise_id, True):
-            raise HTTPException(status_code=403, detail="This exercise has not authorized live comparison.")
+            member = resolve_authenticated_member(
+                request,
+                exercise_id=exercise_id,
+                auth_mode=mode,
+                jwt_secret=j_secret,
+                edge_auth_secret=e_secret,
+                impactweb_client=iw_cli,
+                demo_open_access=effective_open_access,
+            )
+        if live_ai:
+            ex_allowed = _resolve_external_ai_allowed(exercise_id, True)
+            if not ex_allowed:
+                raise HTTPException(status_code=403, detail="This exercise has not authorized live comparison.")
+            access = live_ai_access(
+                configured=sync_engine.ai_config.decision_ready,
+                exercise_allows_ai=ex_allowed,
+                open_access=effective_open_access,
+                is_admin=member.is_admin,
+            )
+            if access == "sign_in":
+                raise HTTPException(
+                    status_code=403,
+                    detail="Sign in as an administrator to run live comparison in open-demo mode.",
+                )
+            if access == "off":
+                raise HTTPException(status_code=503, detail="Live comparison requires a configured decision service.")
         return sync_engine.matching_lab_compare(exercise_id, live_ai=live_ai)
 
     def _resolve_external_ai_allowed(exercise_id: str, requested: bool) -> bool:
@@ -1078,6 +1100,7 @@ def create_app(
 
     @api.post("/api/v1/explore/query")
     def post_explore_query(body: ExploreQueryPayload, request: Request) -> dict:
+        require_live_member(request, body.exercise_id)
         access = _check_live_ai(
             request,
             exercise_id=body.exercise_id,
@@ -1085,8 +1108,7 @@ def create_app(
             configured=sync_engine.ai_config.decision_ready,
             require_auth=(mode == "exe"),
         )
-        if mode != "exe" and not body.allow_external_ai:
-            require_live_member(request, body.exercise_id)
+        meta: dict[str, object] = {}
         try:
             result = run_explore_query(
                 query=body.query,
@@ -1094,12 +1116,13 @@ def create_app(
                 plant_store=store,
                 sync_engine=sync_engine,
                 allow_external_ai=(body.allow_external_ai and access == "available"),
+                meta=meta,
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         if access is not None:
             result["live_access"] = access
-            if access == "sign_in":
+            if access == "sign_in" and not meta.get("confident", True):
                 result["access_note"] = _SIGN_IN_FOR_AI_NOTE
         return result
 
@@ -1132,8 +1155,10 @@ def create_app(
                         "used the local deterministic translator."
                     )
                 else:
-                    result["ai_required"] = True
-                    result["rejected_reason"] = _GRAPH_QUERY_SIGN_IN_NOTE
+                    reason_text = str(result.get("rejected_reason") or "")
+                    if result.get("ai_required") or "external AI chat endpoint" in reason_text:
+                        result["ai_required"] = True
+                        result["rejected_reason"] = _GRAPH_QUERY_SIGN_IN_NOTE
         return result
 
     @api.post("/api/v1/graph/explain")
