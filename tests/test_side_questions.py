@@ -246,10 +246,25 @@ class _StubImpactWebClient:
             out["allow_external_ai"] = self.allow_ai
         return out
 
+    def list_memberships(self, exercise_id: str) -> list[dict]:
+        return [
+            {
+                "user_id": "usr-planner",
+                "email": "j.planner@demo.local",
+                "full_name": "J. Planner",
+                "role": "planner",
+                "exercise_id": exercise_id,
+            }
+        ]
+
 
 def test_side_questions_api_fail_closed_governance_and_live_mock(monkeypatch) -> None:
     import twin.side_questions as sq_mod
 
+    monkeypatch.setenv("JWT_SECRET", "jwt-sq-test")
+    from impactweb.auth import issue_jwt
+
+    auth_hdr = {"Authorization": f"Bearer {issue_jwt('usr-planner', 'j.planner@demo.local', 'jwt-sq-test')}"}
     live_calls: list[dict] = []
 
     def _spy_live(cfg, payload):
@@ -278,7 +293,7 @@ def test_side_questions_api_fail_closed_governance_and_live_mock(monkeypatch) ->
     # 1. Fail closed when iw_cli is None
     tc_none = TestClient(create_twin_app(scenario_dir=SCENARIO_DIR, shapes_path=REPO_ROOT / "specs" / "shapes.ttl", auth_mode="local"))
     assert tc_none.get("/api/v1/matching/side-questions?exercise_id=EX-PLAN-01").json()["exercise_allow_external_ai"] is False
-    r_none = tc_none.post("/api/v1/matching/side-questions/evaluate", json=sample_body)
+    r_none = tc_none.post("/api/v1/matching/side-questions/evaluate", json=sample_body, headers=auth_hdr)
     assert r_none.status_code == 200 and r_none.json()["source"] == "offline_heuristic_preview"
     assert len(live_calls) == 0
 
@@ -292,7 +307,7 @@ def test_side_questions_api_fail_closed_governance_and_live_mock(monkeypatch) ->
         )
     )
     assert tc_off.get("/api/v1/matching/side-questions?exercise_id=EX-PLAN-01").json()["exercise_allow_external_ai"] is False
-    r_off = tc_off.post("/api/v1/matching/side-questions/evaluate", json=sample_body)
+    r_off = tc_off.post("/api/v1/matching/side-questions/evaluate", json=sample_body, headers=auth_hdr)
     assert r_off.status_code == 200 and r_off.json()["source"] == "offline_heuristic_preview"
     assert len(live_calls) == 0
 
@@ -306,7 +321,7 @@ def test_side_questions_api_fail_closed_governance_and_live_mock(monkeypatch) ->
         )
     )
     assert tc_err.get("/api/v1/matching/side-questions?exercise_id=EX-MISSING").json()["exercise_allow_external_ai"] is False
-    r_err = tc_err.post("/api/v1/matching/side-questions/evaluate", json=sample_body)
+    r_err = tc_err.post("/api/v1/matching/side-questions/evaluate", json=sample_body, headers=auth_hdr)
     assert r_err.status_code == 200 and r_err.json()["source"] == "offline_heuristic_preview"
     assert len(live_calls) == 0
 
@@ -323,7 +338,7 @@ def test_side_questions_api_fail_closed_governance_and_live_mock(monkeypatch) ->
     artifact["provenance"]["served_model_sha256"] = hashlib.sha256(b"mock").hexdigest()
     sum_on = tc_on.get("/api/v1/matching/side-questions?exercise_id=EX-DEMO").json()
     assert sum_on["exercise_allow_external_ai"] is True
-    r_live = tc_on.post("/api/v1/matching/side-questions/evaluate", json=sample_body)
+    r_live = tc_on.post("/api/v1/matching/side-questions/evaluate", json=sample_body, headers=auth_hdr)
     assert r_live.status_code == 200 and r_live.json()["source"] == "live_ai_decision"
     assert r_live.json()["latency_ms"] == 180.5
     assert len(live_calls) == 1

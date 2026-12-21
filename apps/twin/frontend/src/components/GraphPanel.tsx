@@ -1395,6 +1395,11 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
                   <strong>AI turnaround note{explain.ai_cached ? " (cached)" : ""}:</strong> {explain.ai_narrative}
                 </div>
               )}
+              {!explain.ai_narrative && explain.access_note && (
+                <div className="notice" style={{ marginTop: "0.55rem", marginBottom: 0, fontSize: "var(--text-xs)" }}>
+                  {explain.access_note}
+                </div>
+              )}
             </div>
             <button
               type="button"
@@ -1425,10 +1430,10 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
         >
           <div style={{ marginBottom: "0.5rem" }}>
             <h2 className="panel-heading" style={{ margin: 0 }}>
-              Text-to-Cypher (English -&gt; Read-Only openCypher -&gt; Relate WASM)
+              Graph Query (Text-to-Cypher: English -&gt; Read-Only openCypher -&gt; Relate WASM)
             </h2>
             <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-secondary)", marginTop: 2 }}>
-              Ask a Unit 5A turnaround question in plain English. Uses the configured external AI chat endpoint when enabled, or translates supported Unit 5A patterns locally when external AI is disabled, unconfigured, or temporarily unavailable. Every query passes read-only syntax validation (LIMIT &lt;= 100) before running in your browser Relate WASM store; unsafe AI output fails closed.
+              Ask a Unit 5A turnaround question in plain English. Graph Query uses the configured external AI chat endpoint when enabled for an administrator in open-demo mode or a signed-in Issued Account in a private exercise. When live AI is unavailable, disabled, or unconfigured, it translates supported Unit 5A patterns locally. Every query passes read-only syntax validation (LIMIT &lt;= 100) before running in your browser Relate WASM store; unsafe AI output fails closed.
             </div>
           </div>
           <form

@@ -616,6 +616,7 @@ export interface AdhocCypherResponse {
   cached?: boolean;
   source?: "external_ai" | "local_deterministic" | null;
   fallback_note?: string | null;
+  live_access?: "available" | "sign_in" | "off";
   execution_target: string;
   model: string | null;
   rejected_reason: string | null;
@@ -629,6 +630,8 @@ export interface GraphExplainResponse {
   deterministic_summary: string;
   ai_narrative: string | null;
   ai_cached: boolean;
+  live_access?: "available" | "sign_in" | "off";
+  access_note?: string | null;
 }
 
 export interface TemporaryRepairRecord {

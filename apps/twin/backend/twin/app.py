@@ -25,7 +25,7 @@ from twin.asset_context import (
 )
 from twin.analyst import Threads, investigate
 from twin.analyst_sources import Evidence
-from twin.auth import resolve_authenticated_member
+from twin.auth import live_ai_access, resolve_authenticated_member
 from twin.planning_answers import answer
 from twin.planning_evidence import Brief, PlanningQuestion, manager_brief, pack_brief, scope_brief, shift_brief, shift_section
 from twin.scope_comparison import ComparisonRequest, InvalidSelection, compare_scope
@@ -621,6 +621,16 @@ def create_app(
             }
         ]
 
+    _SIGN_IN_FOR_AI_NOTE = (
+        "Sign in as an administrator to use live AI in open-demo mode. "
+        "In private exercises, signed-in Issued Accounts can use live AI without admin privileges. "
+        "Showing local deterministic behavior instead."
+    )
+    _GRAPH_QUERY_SIGN_IN_NOTE = (
+        "Sign in as an administrator to use live AI for Graph Query in open-demo mode. "
+        "In private exercises, signed-in Issued Accounts can run live Graph Query without admin privileges."
+    )
+
     @api.post("/api/v1/sync")
     def trigger_sync(
         request: Request,
@@ -629,38 +639,59 @@ def create_app(
         live_ai: bool = Query(default=False),
         expected_epoch: int | None = Query(default=None),
     ) -> dict:
+        hdr = request.headers.get("Authorization", "")
+        is_sync_token = (
+            hdr.startswith("Bearer ")
+            and bool(sync_tok)
+            and hmac.compare_digest(hdr[len("Bearer ") :].strip(), sync_tok)
+        )
+        member = None
         if iw_cli is not None:
             try:
                 live_ex = iw_cli.get_exercise(exercise_id)
             except Exception as exc:
                 raise HTTPException(status_code=502, detail=f"Failed to verify exercise metadata before sync: {exc}") from exc
-            if live_ex.get("mode") == "planning":
-                hdr = request.headers.get("Authorization", "")
-                is_sync_token = (
-                    hdr.startswith("Bearer ")
-                    and bool(sync_tok)
-                    and hmac.compare_digest(hdr[len("Bearer ") :].strip(), sync_tok)
+            if live_ex.get("mode") == "planning" and not is_sync_token:
+                member = resolve_authenticated_member(
+                    request,
+                    exercise_id=exercise_id,
+                    auth_mode=mode,
+                    jwt_secret=j_secret,
+                    edge_auth_secret=e_secret,
+                    impactweb_client=iw_cli,
+                    demo_open_access=effective_open_access,
                 )
-                if not is_sync_token:
-                    member = resolve_authenticated_member(
-                        request,
-                        exercise_id=exercise_id,
-                        auth_mode=mode,
-                        jwt_secret=j_secret,
-                        edge_auth_secret=e_secret,
-                        impactweb_client=iw_cli,
-                        demo_open_access=effective_open_access,
+                if member.effective_role not in {"admin_all", "facilitator", "ta_manager", "planner"}:
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Only facilitator, TAR manager, or planner roles may run sync now in planning mode",
                     )
-                    if member.effective_role not in {"admin_all", "facilitator", "ta_manager", "planner"}:
-                        raise HTTPException(
-                            status_code=403,
-                            detail="Only facilitator, TAR manager, or planner roles may run sync now in planning mode",
-                        )
+        sync_live_ai = live_ai
+        sync_access: str | None = None
+        if live_ai and not is_sync_token:
+            if member is None:
+                member = resolve_authenticated_member(
+                    request,
+                    exercise_id=exercise_id,
+                    auth_mode=mode,
+                    jwt_secret=j_secret,
+                    edge_auth_secret=e_secret,
+                    impactweb_client=iw_cli,
+                    demo_open_access=effective_open_access,
+                )
+            sync_cfg = sync_engine.ai_config
+            sync_access = live_ai_access(
+                configured=(sync_cfg.decision_ready or chat_ready(sync_cfg)),
+                exercise_allows_ai=_resolve_external_ai_allowed(exercise_id, True),
+                open_access=effective_open_access,
+                is_admin=member.is_admin,
+            )
+            sync_live_ai = sync_access == "available"
         try:
-            return sync_engine.sync_exercise(
+            result = sync_engine.sync_exercise(
                 exercise_id=exercise_id,
                 use_ai=use_ai,
-                live_ai=live_ai,
+                live_ai=sync_live_ai,
                 expected_epoch=expected_epoch,
             )
         except RuntimeError as exc:
@@ -669,6 +700,11 @@ def create_app(
             raise HTTPException(status_code=502, detail=f"Sync failed: {exc}") from exc
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"Sync failed: {exc}") from exc
+        if sync_access is not None:
+            result["live_access"] = sync_access
+            if sync_access == "sign_in":
+                result["access_note"] = _SIGN_IN_FOR_AI_NOTE
+        return result
 
     @api.get("/api/v1/scope-items")
     def list_scope_items(exercise_id: str = Query(default="EX-DEMO")) -> list[dict]:
@@ -790,21 +826,67 @@ def create_app(
         data["exercise_allow_external_ai"] = _resolve_external_ai_allowed(exercise_id, True)
         return data
 
+    def _check_live_ai(
+        request: Request,
+        *,
+        exercise_id: str,
+        requested: bool,
+        configured: bool,
+        require_auth: bool = False,
+    ) -> str | None:
+        if not require_auth and not requested:
+            return None
+        ex_allowed = _resolve_external_ai_allowed(exercise_id, True) if requested else False
+        if require_auth or not effective_open_access or (configured and ex_allowed):
+            member = resolve_authenticated_member(
+                request,
+                exercise_id=exercise_id,
+                auth_mode=mode,
+                jwt_secret=j_secret,
+                edge_auth_secret=e_secret,
+                impactweb_client=iw_cli,
+                demo_open_access=effective_open_access,
+            )
+            is_admin = member.is_admin
+        else:
+            is_admin = False
+        if not requested:
+            return None
+        return live_ai_access(
+            configured=configured,
+            exercise_allows_ai=ex_allowed,
+            open_access=effective_open_access,
+            is_admin=is_admin,
+        )
+
     @api.post("/api/v1/matching/side-questions/evaluate")
     def matching_side_questions_evaluate(
         body: SideQuestionsEvalPayload,
+        request: Request,
     ) -> dict:
         ai_cfg = sync_engine.ai_config
+        access = _check_live_ai(
+            request,
+            exercise_id=body.exercise_id,
+            requested=body.use_live_ai,
+            configured=sq_engine.can_score_live(ai_cfg),
+            require_auth=(mode == "exe"),
+        )
         try:
-            return sq_engine.evaluate(
+            result = sq_engine.evaluate(
                 task_id=body.task_id,
                 state=body.state,
                 example_id=body.example_id,
-                allow_external_ai=_resolve_external_ai_allowed(body.exercise_id, body.use_live_ai),
+                allow_external_ai=(body.use_live_ai and access == "available"),
                 ai_config=ai_cfg,
             )
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        if access is not None:
+            result["live_access"] = access
+            if access == "sign_in":
+                result["access_note"] = _SIGN_IN_FOR_AI_NOTE
+        return result
 
     @api.get("/api/v1/clusters")
     def get_clusters(exercise_id: str = Query(default="EX-DEMO")) -> dict:
@@ -884,11 +966,12 @@ def create_app(
         configured = planning_ai.decision_ready or chat_ready(planning_ai)
 
         def access() -> str:
-            if not configured or not _resolve_external_ai_allowed(body.exercise_id, True):
-                return "off"
-            if effective_open_access and not member.is_admin:
-                return "sign_in"
-            return "available"
+            return live_ai_access(
+                configured=configured,
+                exercise_allows_ai=_resolve_external_ai_allowed(body.exercise_id, True),
+                open_access=effective_open_access,
+                is_admin=member.is_admin,
+            )
 
         evidence = Evidence(app.state, body, plant, equipment_adjacency)
 
@@ -995,32 +1078,44 @@ def create_app(
 
     @api.post("/api/v1/explore/query")
     def post_explore_query(body: ExploreQueryPayload, request: Request) -> dict:
-        require_live_member(request, body.exercise_id)
+        access = _check_live_ai(
+            request,
+            exercise_id=body.exercise_id,
+            requested=body.allow_external_ai,
+            configured=sync_engine.ai_config.decision_ready,
+            require_auth=(mode == "exe"),
+        )
+        if mode != "exe" and not body.allow_external_ai:
+            require_live_member(request, body.exercise_id)
         try:
-            return run_explore_query(
+            result = run_explore_query(
                 query=body.query,
                 exercise_id=body.exercise_id,
                 plant_store=store,
                 sync_engine=sync_engine,
-                allow_external_ai=_resolve_external_ai_allowed(body.exercise_id, body.allow_external_ai),
+                allow_external_ai=(body.allow_external_ai and access == "available"),
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if access is not None:
+            result["live_access"] = access
+            if access == "sign_in":
+                result["access_note"] = _SIGN_IN_FOR_AI_NOTE
+        return result
 
     @api.post("/api/v1/explore/adhoc-cypher")
     def post_adhoc_cypher(body: AdhocCypherPayload, request: Request) -> dict:
-        if mode == "exe":
-            resolve_authenticated_member(
-                request,
-                exercise_id=body.exercise_id,
-                auth_mode=mode,
-                jwt_secret=j_secret,
-                edge_auth_secret=e_secret,
-                impactweb_client=iw_cli,
-            )
-        effective_ai = _resolve_external_ai_allowed(body.exercise_id, body.allow_external_ai)
+        ai_cfg = sync_engine.ai_config if planning_only else AiClientConfig.from_env()
+        access = _check_live_ai(
+            request,
+            exercise_id=body.exercise_id,
+            requested=body.allow_external_ai,
+            configured=chat_ready(ai_cfg),
+            require_auth=(mode == "exe"),
+        )
+        effective_ai = bool(body.allow_external_ai and access == "available")
         try:
-            return generate_adhoc_cypher(
+            result = generate_adhoc_cypher(
                 question=body.question,
                 allow_external_ai=effective_ai,
                 allow_local_fallback=body.allow_local_fallback,
@@ -1028,20 +1123,31 @@ def create_app(
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if access is not None:
+            result["live_access"] = access
+            if access == "sign_in":
+                if result.get("cypher"):
+                    result["fallback_note"] = (
+                        "Sign in as an administrator to use live AI for Graph Query; "
+                        "used the local deterministic translator."
+                    )
+                else:
+                    result["ai_required"] = True
+                    result["rejected_reason"] = _GRAPH_QUERY_SIGN_IN_NOTE
+        return result
 
     @api.post("/api/v1/graph/explain")
     def post_graph_explain(body: GraphExplainPayload, request: Request) -> dict:
-        if mode == "exe":
-            resolve_authenticated_member(
-                request,
-                exercise_id=body.exercise_id,
-                auth_mode=mode,
-                jwt_secret=j_secret,
-                edge_auth_secret=e_secret,
-                impactweb_client=iw_cli,
-            )
-        effective_use_ai = _resolve_external_ai_allowed(body.exercise_id, body.use_ai)
-        return explain_graph_view(
+        ai_cfg = sync_engine.ai_config if planning_only else AiClientConfig.from_env()
+        access = _check_live_ai(
+            request,
+            exercise_id=body.exercise_id,
+            requested=body.use_ai,
+            configured=chat_ready(ai_cfg),
+            require_auth=(mode == "exe"),
+        )
+        effective_use_ai = bool(body.use_ai and access == "available")
+        result = explain_graph_view(
             mode=body.mode,
             target_id=body.target_id,
             origin_view=body.origin_view,
@@ -1053,6 +1159,11 @@ def create_app(
             use_ai=effective_use_ai,
             ai_cfg=sync_engine.ai_config if planning_only else None,
         )
+        if access is not None:
+            result["live_access"] = access
+            if access == "sign_in":
+                result["access_note"] = _SIGN_IN_FOR_AI_NOTE
+        return result
 
     # --- Baseline, KPIs, Value Panel, and Delegated Write-Through (Phase 6) ---
 

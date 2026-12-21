@@ -12,6 +12,7 @@ from typing import Any
 
 from fastapi import HTTPException, Request, status
 
+from twin.ai_access import live_ai_access as live_ai_access
 from twin.clients import ImpactWebClient
 
 # Fallback demo membership directory used ONLY when Twin runs standalone without an IMPACT Web client.
