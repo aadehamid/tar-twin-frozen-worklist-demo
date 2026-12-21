@@ -71,6 +71,7 @@ def _make_stack(
         twin_sync_token="sync-t2c",
         auth_mode="local",
         jwt_secret="jwt-t2c-test",
+        wave_b_db_path=tmp_path / "wave_b.db",
     )
     twin = TestClient(twin_app)
     assert twin.post("/api/v1/sync?exercise_id=EX-DEMO&use_ai=true").status_code == 200
@@ -316,14 +317,25 @@ def _parse_schema_prompt(schema_text: str) -> dict[str, object]:
         if not allow_unlabeled:
             assert src_labels is not None and dst_labels is not None
         documented_props: set[str] = set()
-        if note_raw and note_raw.startswith("props:"):
-            props_part = note_raw.removeprefix("props:").partition(";")[0].strip()
-            for item in _split_top_level_commas(props_part):
-                assert re.fullmatch(r"[a-z_][a-z0-9_]*", item), (
-                    f"Invalid relationship property {item!r} on {rtype!r}"
+        if note_raw:
+            saw_props_clause = False
+            for raw_clause in note_raw.split(";"):
+                clause = raw_clause.strip()
+                m_props = re.match(r"^(props|properties)(\s*:)(.*)$", clause, re.IGNORECASE)
+                if not m_props:
+                    continue
+                keyword, colon, props_part = m_props.groups()
+                assert not saw_props_clause, f"Duplicate relationship props clause on {rtype!r}: {note_raw!r}"
+                assert keyword == "props" and colon == ":", (
+                    f"Non-canonical relationship props clause on {rtype!r}: {clause!r}"
                 )
-                assert item not in documented_props, f"Duplicate relationship property {item!r} on {rtype!r}"
-                documented_props.add(item)
+                saw_props_clause = True
+                for item in _split_top_level_commas(props_part.strip()):
+                    assert re.fullmatch(r"[a-z_][a-z0-9_]*", item), (
+                        f"Invalid relationship property {item!r} on {rtype!r}"
+                    )
+                    assert item not in documented_props, f"Duplicate relationship property {item!r} on {rtype!r}"
+                    documented_props.add(item)
         rel_specs[rtype] = {
             "src_labels": src_labels,
             "dst_labels": dst_labels,
@@ -658,10 +670,39 @@ def test_schema_parity_validator_rejects_drift_and_bypasses(
     with pytest.raises(AssertionError, match="POSITIONED_AT schema src"):
         _assert_schema_parity(narrowed_rel, graph)
 
-    # 12. Missing relationship property on CONNECTS_TO_SHEET
+    # 12. Missing and phantom relationship properties (including semicolon-smuggled and variant clauses)
     missing_rel_prop = UNIT5A_RELATE_SCHEMA.replace(" (props: direction, via_opc)", "")
     with pytest.raises(AssertionError, match="Relationship property mismatch on CONNECTS_TO_SHEET"):
         _assert_schema_parity(missing_rel_prop, graph)
+
+    phantom_rel_prop = UNIT5A_RELATE_SCHEMA.replace(
+        "(act:Activity)-[:SCHEDULED_FOR]->(e:Equipment)",
+        "(act:Activity)-[:SCHEDULED_FOR]->(e:Equipment) (props: bogus_prop)",
+    )
+    with pytest.raises(AssertionError, match="Relationship property mismatch on SCHEDULED_FOR"):
+        _assert_schema_parity(phantom_rel_prop, graph)
+
+    smuggled_rel_prop = UNIT5A_RELATE_SCHEMA.replace(
+        "(e:Equipment)-[:SUCTION_VALVE]->(v:BlockValve) (on PumpingOrCompression)",
+        "(e:Equipment)-[:SUCTION_VALVE]->(v:BlockValve) (on PumpingOrCompression; props: bogus_prop)",
+    )
+    with pytest.raises(AssertionError, match="Relationship property mismatch on SUCTION_VALVE"):
+        _assert_schema_parity(smuggled_rel_prop, graph)
+
+    second_props_clause = UNIT5A_RELATE_SCHEMA.replace(
+        "(props: direction, via_opc)",
+        "(props: direction, via_opc; props: bogus_prop)",
+    )
+    with pytest.raises(AssertionError, match="Duplicate relationship props clause on 'CONNECTS_TO_SHEET'"):
+        _assert_schema_parity(second_props_clause, graph)
+
+    for variant in ("Props: bogus_prop", "props : bogus_prop", "properties: bogus_prop"):
+        variant_schema = UNIT5A_RELATE_SCHEMA.replace(
+            "(act:Activity)-[:SCHEDULED_FOR]->(e:Equipment)",
+            f"(act:Activity)-[:SCHEDULED_FOR]->(e:Equipment) ({variant})",
+        )
+        with pytest.raises(AssertionError, match="Non-canonical relationship props clause on 'SCHEDULED_FOR'"):
+            _assert_schema_parity(variant_schema, graph)
 
     # 13. String-literal property decoy must not pollute props_by_label
     decoy_script = 'CREATE (:Equipment {key: "eq:D-1", name: "Inspect flange, step: 1", flag: true});\n'
