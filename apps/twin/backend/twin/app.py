@@ -7,7 +7,8 @@ import hmac
 import json
 import os
 from pathlib import Path
-from typing import Literal
+import time
+from typing import Any, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
@@ -15,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from twin.observable import EvidenceUnavailable, MONTH_PATTERN
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from twin.asset_context import (
     build_asset_context,
@@ -26,7 +27,7 @@ from twin.asset_context import (
 from twin.analyst import Threads, investigate
 from twin.analyst_sources import Evidence
 from twin.auth import live_ai_access, resolve_authenticated_member
-from twin.planning_answers import answer
+from twin.planning_answers import DEFAULTS, answer
 from twin.planning_evidence import Brief, PlanningQuestion, manager_brief, pack_brief, scope_brief, shift_brief, shift_section
 from twin.scope_comparison import ComparisonRequest, InvalidSelection, compare_scope
 from twin.clients import CmmsClient, ImpactWebClient
@@ -62,6 +63,7 @@ from twin.job_packs_erp import (
 from twin.matcher import AiClientConfig, chat_ready
 from twin.lifecycle_ledgers import build_lifecycle_ledgers
 from twin.plant_loader import build_plant_graph
+from twin.question_log import QuestionLog, classify_planning_mode, normalize_mode
 from twin.schedule_simops import CutLineOptimizeRequest, P6ScheduleClient, optimize_schedule_cutline
 from twin.side_questions import SideQuestionsEngine
 from twin.synthetic_input import UnsafeModelInput
@@ -158,10 +160,17 @@ class RaiseFromTwinPayload(BaseModel):
 class AdhocCypherPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    exercise_id: str = "EX-DEMO"
+    exercise_id: str = Field(default="EX-DEMO", min_length=1, max_length=80)
     question: str = Field(min_length=3, max_length=400)
     allow_external_ai: bool = False
     allow_local_fallback: bool = False
+
+    @field_validator("exercise_id", mode="before")
+    @classmethod
+    def _strip_exercise_id(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return value.strip()
+        return value
 
 
 class GraphExplainPayload(BaseModel):
@@ -209,6 +218,7 @@ def create_app(
     cmms_client: CmmsClient | None = None,
     frontend_dist_dir: Path | None = None,
     wave_b_db_path: Path | None = None,
+    question_log_dir: Path | None = None,
 ) -> FastAPI:
     repo_root = Path(__file__).resolve().parents[4]
     scen_dir = scenario_dir or Path(os.environ.get("SCENARIO_DIR", str(repo_root / "data" / "scenario")))
@@ -297,6 +307,8 @@ def create_app(
     app.state.store = store
     app.state.sync_engine = sync_engine
     app.state.scenario_dir = scen_dir
+    question_log = QuestionLog(db_dir=question_log_dir)
+    app.state.question_log = question_log
     sq_engine = SideQuestionsEngine(scen_dir, native=sync_engine.ai_config.native)
     app.state.side_questions_engine = sq_engine
 
@@ -976,8 +988,15 @@ def create_app(
     planning_threads = Threads()
     app.state.planning_threads = planning_threads
 
+    def _safe_log_question(**kwargs) -> None:
+        try:
+            question_log.record(**kwargs)
+        except Exception:  # noqa: BLE001 - Question logging must never fail API requests.
+            pass
+
     @api.post("/api/v1/planning/answer")
     def planning_answer(body: PlanningQuestion, request: Request, response: Response) -> dict:
+        started_at = time.monotonic()
         member = _resolve_wave_b_member(request, body.exercise_id)
         response.headers["Cache-Control"] = "no-store"
         plant = store.list_equipment()
@@ -1040,13 +1059,116 @@ def create_app(
                 return manager_brief(scope, shift_section(evidence.q, schedule), work)
             return work
 
+        logged_question = body.question or DEFAULTS.get(body.panel, "")
+        logged_view = getattr(body, "view", None) or "plot"
+        cached_comparison = evidence.__dict__.get("comparison") if hasattr(evidence, "__dict__") else None
+        logged_budget = (
+            getattr(body, "budget_usd", None)
+            if getattr(body, "budget_usd", None) is not None
+            else (cached_comparison.get("budget_usd") if isinstance(cached_comparison, dict) else None)
+        )
+
+        ran_conversation = body.turn is not None and bool(body.question)
         try:
-            if body.turn is not None and body.question:
-                return investigate(evidence, threads=planning_threads, member=member, access=access,
-                                   cfg=planning_ai, at=at, read=read)
-            return answer(body, at=at, cfg=planning_ai, access=access, read=read, equipment=equipment)
+            if ran_conversation:
+                result = investigate(evidence, threads=planning_threads, member=member, access=access,
+                                     cfg=planning_ai, at=at, read=read)
+            else:
+                result = answer(body, at=at, cfg=planning_ai, access=access, read=read, equipment=equipment)
+        except UnsafeModelInput:
+            _safe_log_question(
+                exercise_id=body.exercise_id,
+                view=logged_view,
+                panel=body.panel,
+                as_of_month=body.as_of_month,
+                shift=body.shift,
+                budget_usd=logged_budget,
+                route="topic",
+                mode="refused",
+                row_count=0,
+                latency_ms=int((time.monotonic() - started_at) * 1000),
+                rejected_reason="non-synthetic input",
+                question_text=logged_question,
+                user_id=member.user_id,
+                user_email=member.email,
+                user_name=member.full_name,
+                tag=body.tag,
+                prev_turn_token=None,
+            )
+            raise
         except InvalidSelection as exc:
+            _safe_log_question(
+                exercise_id=body.exercise_id,
+                view=logged_view,
+                panel=body.panel,
+                as_of_month=body.as_of_month,
+                shift=body.shift,
+                budget_usd=logged_budget,
+                route="topic",
+                mode="refused",
+                row_count=0,
+                latency_ms=int((time.monotonic() - started_at) * 1000),
+                rejected_reason=str(exc),
+                question_text=logged_question,
+                user_id=member.user_id,
+                user_email=member.email,
+                user_name=member.full_name,
+                tag=body.tag,
+                prev_turn_token=None,
+            )
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        cached_comparison = evidence.__dict__.get("comparison") if hasattr(evidence, "__dict__") else None
+        if logged_budget is None and isinstance(cached_comparison, dict):
+            logged_budget = cached_comparison.get("budget_usd")
+        validated_plan = result.get("validated_plan")
+        plan_route = validated_plan.get("route") if isinstance(validated_plan, dict) else None
+        tables = result.get("tables") or []
+        facts = result.get("facts") or []
+        clarifications = result.get("clarifications") or []
+        if plan_route in {"table", "cypher", "tool"}:
+            route = plan_route
+        elif ran_conversation and tables:
+            route = "table"
+        else:
+            route = "topic"
+
+        q_mode = normalize_mode(
+            classify_planning_mode(
+                explanation=result.get("explanation"),
+                decision=result.get("decision"),
+                has_facts=bool(facts),
+                has_tables=bool(tables),
+                has_clarifications=bool(clarifications),
+            )
+        )
+
+        row_count = (
+            sum(len(t.get("rows", [])) for t in tables if isinstance(t, dict))
+            if tables
+            else len(facts)
+        )
+        _safe_log_question(
+            exercise_id=body.exercise_id,
+            view=logged_view,
+            panel=body.panel,
+            as_of_month=body.as_of_month,
+            shift=body.shift,
+            budget_usd=logged_budget,
+            route=route,
+            mode=q_mode,
+            row_count=row_count,
+            latency_ms=int((time.monotonic() - started_at) * 1000),
+            rejected_reason=(result.get("limit") or "no matching evidence") if q_mode == "refused" else None,
+            question_text=logged_question,
+            user_id=member.user_id,
+            user_email=member.email,
+            user_name=member.full_name,
+            tag=body.tag,
+            prev_turn_token=(body.turn or None) if ran_conversation else None,
+            new_turn_token=result.get("turn"),
+        )
+        return result
 
     @api.post("/api/v1/cut-line/evaluate")
     def post_cut_line(body: CutLineEvaluatePayload, request: Request) -> dict:
@@ -1131,6 +1253,33 @@ def create_app(
 
     @api.post("/api/v1/explore/adhoc-cypher")
     def post_adhoc_cypher(body: AdhocCypherPayload, request: Request) -> dict:
+        started_at = time.monotonic()
+        member = None
+        if mode == "exe":
+            member = resolve_authenticated_member(
+                request,
+                exercise_id=body.exercise_id,
+                auth_mode=mode,
+                jwt_secret=j_secret,
+                edge_auth_secret=e_secret,
+                impactweb_client=iw_cli,
+            )
+        else:
+            try:
+                member = resolve_authenticated_member(
+                    request,
+                    exercise_id=body.exercise_id,
+                    auth_mode=mode,
+                    jwt_secret=j_secret,
+                    edge_auth_secret=e_secret,
+                    impactweb_client=iw_cli,
+                    demo_open_access=effective_open_access,
+                )
+            except HTTPException:
+                member = None
+        user_id = member.user_id if member else "guest"
+        user_email = member.email if member else "guest@local"
+        user_name = member.full_name if member else "Guest"
         ai_cfg = sync_engine.ai_config if planning_only else AiClientConfig.from_env()
         access = _check_live_ai(
             request,
@@ -1147,7 +1296,43 @@ def create_app(
                 allow_local_fallback=body.allow_local_fallback,
                 ai_cfg=sync_engine.ai_config if planning_only else None,
             )
+        except UnsafeModelInput:
+            _safe_log_question(
+                exercise_id=body.exercise_id,
+                view="graph",
+                panel=None,
+                as_of_month=None,
+                shift=None,
+                budget_usd=None,
+                route="graph_query",
+                mode="refused",
+                row_count=0,
+                latency_ms=int((time.monotonic() - started_at) * 1000),
+                rejected_reason="non-synthetic input",
+                question_text=body.question,
+                user_id=user_id,
+                user_email=user_email,
+                user_name=user_name,
+            )
+            raise
         except ValueError as exc:
+            _safe_log_question(
+                exercise_id=body.exercise_id,
+                view="graph",
+                panel=None,
+                as_of_month=None,
+                shift=None,
+                budget_usd=None,
+                route="graph_query",
+                mode="refused",
+                row_count=0,
+                latency_ms=int((time.monotonic() - started_at) * 1000),
+                rejected_reason=str(exc),
+                question_text=body.question,
+                user_id=user_id,
+                user_email=user_email,
+                user_name=user_name,
+            )
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         if access is not None:
             result["live_access"] = access
@@ -1159,7 +1344,62 @@ def create_app(
                     )
                 elif result.get("ai_required"):
                     result["rejected_reason"] = _GRAPH_QUERY_SIGN_IN_NOTE
+
+        if not result.get("validated"):
+            q_mode = "refused"
+        elif result.get("cached"):
+            q_mode = "cached"
+        elif result.get("source") == "external_ai":
+            q_mode = "live"
+        elif result.get("fallback_note"):
+            q_mode = "fallback"
+        else:
+            q_mode = "local"
+        _safe_log_question(
+            exercise_id=body.exercise_id,
+            view="graph",
+            panel=None,
+            as_of_month=None,
+            shift=None,
+            budget_usd=None,
+            route="graph_query",
+            mode=normalize_mode(q_mode),
+            row_count=1 if result.get("validated") and result.get("cypher") else 0,
+            latency_ms=int((time.monotonic() - started_at) * 1000),
+            rejected_reason=result.get("rejected_reason"),
+            question_text=body.question,
+            user_id=user_id,
+            user_email=user_email,
+            user_name=user_name,
+        )
         return result
+
+    @api.get("/api/v1/admin/question-log")
+    def get_admin_question_log(
+        request: Request,
+        exercise_id: str | None = Query(default=None),
+        view: str | None = Query(default=None),
+        user: str | None = Query(default=None),
+        limit: int = Query(default=100, ge=1, le=500),
+    ) -> dict:
+        member = resolve_authenticated_member(
+            request,
+            exercise_id="EX-DEMO",
+            auth_mode=mode,
+            jwt_secret=j_secret,
+            edge_auth_secret=e_secret,
+            impactweb_client=iw_cli,
+            demo_open_access=effective_open_access,
+        )
+        if not member.is_admin:
+            raise HTTPException(status_code=403, detail="Admin access is required to read the Question Log.")
+        questions = question_log.list_questions(
+            exercise_id=exercise_id,
+            view=view,
+            user=user,
+            limit=limit,
+        )
+        return {"questions": questions, "count": len(questions)}
 
     @api.post("/api/v1/graph/explain")
     def post_graph_explain(body: GraphExplainPayload, request: Request) -> dict:
