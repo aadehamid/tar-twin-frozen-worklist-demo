@@ -99,12 +99,16 @@ def test_shared_ask_twin_drawer_on_plot_and_clusters(tmp_path, monkeypatch, widt
             page.get_by_role("radio", name="Dollar budget ($)").click()
             page.get_by_role("button", name="Reset set (1 kept, 0 cut)").click()
 
-            # 4. Changing the budget slider updates the context sent on the next question.
+            # 4. Changing the budget slider updates the context sent and drives the answer basis.
             page.get_by_role("button", name="$20M", exact=True).click()
             expect(slider).to_have_value("20000000")
             expect(panel).to_contain_text("$20.00M target", timeout=5000)
             expect(panel).to_contain_text("No verified savings", timeout=5000)
             assert requests[-1]["view"] == "clusters"
+            assert requests[-1]["budget_usd"] == 20_000_000
+            panel.locator(".answer-questions").get_by_role("button", name="Compare the scope options", exact=True).click()
+            expect(panel).to_contain_text("Budget $20,000,000.", timeout=6000)
+            expect(panel).not_to_contain_text("Budget $22,000,000.")
             assert requests[-1]["budget_usd"] == 20_000_000
 
             # Ensure no horizontal overflow at either viewport width.

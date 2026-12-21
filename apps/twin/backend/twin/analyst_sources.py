@@ -173,7 +173,7 @@ class Evidence:
     @cached_property
     def comparison(self):
         return compare_scope(self.q, scenario_dir=self.state.scenario_dir, records=self.erp["review_records"],
-                             **self.snapshot)
+                             budget_usd=self.q.budget_usd, **self.snapshot)
 
     @cached_property
     def active(self):

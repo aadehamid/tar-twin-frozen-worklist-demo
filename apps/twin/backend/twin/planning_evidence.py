@@ -162,7 +162,8 @@ def scope_brief(q: PlanningQuestion, data: dict, topic: str, items: list[dict]) 
     board = data["register"]
     if board and board["estimate_usd"] is not None:
         diff = board["estimate_usd"] - board["allocation_usd"]
-        margin = basis["budget_usd"] - original["cost_usd"]
+        target_budget = data["budget_usd"] if data.get("budget_usd") is not None else basis["budget_usd"]
+        margin = target_budget - original["cost_usd"]
         brief.add("basis", f"Setup estimates differ by ${abs(diff):,}. The original is ${abs(margin):,} "
                   f"{'under' if margin >= 0 else 'over'} budget. Reconcile the two bases before booking savings.",
                   f"{board['source_id']} · {_ref(board)} · {_ref(basis)}", document=board["source_id"],

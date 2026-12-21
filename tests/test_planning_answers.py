@@ -1147,3 +1147,40 @@ def test_http_live_planning_answer_never_leaks_view_context_fields(live_question
         # Static system prompt documents domain terms ("clusters") and the reprice tool schema ("budget_usd").
         for forbidden in ('"view": "clusters"', "E-5101C", "19750000", "19,750,000"):
             assert forbidden not in call["system_prompt"]
+
+
+def test_clusters_budget_usd_drives_answers_and_matches_preview_snapshot(client):
+    # Fetch the issued ($22M) preview snapshot the frontend sends as expected_snapshot.
+    preview = client.post("/api/v1/cut-line/compare", json={"exercise_id": "EX-DEMO", "as_of_month": "T-0"})
+    assert preview.status_code == 200, preview.text
+    preview_data = preview.json()
+    assert preview_data["budget_usd"] == 22_000_000
+    snapshot = preview_data["snapshot"]
+
+    # Brief at $16M accepts the issued snapshot (no false 409) and computes budget margin against $16M.
+    brief_16 = client.post(PATH, json={
+        "view": "clusters", "panel": "scope", "tag": None, "budget_usd": 16_000_000,
+        "expected_snapshot": snapshot,
+    })
+    assert brief_16.status_code == 200, brief_16.text
+    basis_16 = next(f["text"] for f in brief_16.json()["facts"] if f["key"] == "basis")
+
+    brief_22 = client.post(PATH, json={
+        "view": "clusters", "panel": "scope", "tag": None, "budget_usd": 22_000_000,
+        "expected_snapshot": snapshot,
+    })
+    assert brief_22.status_code == 200, brief_22.text
+    basis_22 = next(f["text"] for f in brief_22.json()["facts"] if f["key"] == "basis")
+    assert basis_16 != basis_22
+
+    # Conversational "Compare the scope options" with NO dollar amount in the question uses bound $16M.
+    compared = client.post(PATH, json={
+        "view": "clusters", "panel": "scope", "tag": None, "budget_usd": 16_000_000,
+        "expected_snapshot": snapshot, "turn": "", "question": "Compare the scope options",
+    })
+    assert compared.status_code == 200, compared.text
+    body = compared.json()
+    assert body["topic"] == "analysis"
+    assert body["tables"] and "Budget $16,000,000." in body["tables"][0]["basis"]
+    assert "Budget $22,000,000." not in body["tables"][0]["basis"]
+

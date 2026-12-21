@@ -115,7 +115,7 @@ def _case(result: dict, original: dict, *, source: dict, snapshot: str, groups: 
 
 
 def compare_scope(payload: ComparisonRequest, *, scenario_dir: Path, records: list[dict],
-                  items: list[dict], epoch: int, frozen: bool) -> dict:
+                  items: list[dict], epoch: int, frozen: bool, budget_usd: int | None = None) -> dict:
     by_kind = {r["kind"]: r for r in records}
     if len(by_kind) != len(records):
         raise EvidenceUnavailable("Ambiguous PPC planning issue")
@@ -125,9 +125,10 @@ def compare_scope(payload: ComparisonRequest, *, scenario_dir: Path, records: li
     if payload.remove_ids and payload.as_of_month != "T-0":
         raise InvalidSelection("Historical observations cannot apply cuts from the current intake.")
     repairs = list_temporary_repairs(items or None, records=records) if basis else []
+    effective_budget = budget_usd if budget_usd is not None else (basis["budget_usd"] if basis else None)
     doc = {
         "exercise_id": payload.exercise_id, "as_of_month": payload.as_of_month,
-        "basis": basis, "calendar": by_kind.get("calendar"), "budget_usd": basis["budget_usd"] if basis else None,
+        "basis": basis, "calendar": by_kind.get("calendar"), "budget_usd": effective_budget,
         "challenge": challenge, "repairs": repairs, "drills": by_kind.get("drills"),
         "inactive_mandatory": [],
         "register": _register(board), "cases": {}, "selected_ids": [], "candidate_ids": [], "candidate_count": 0,
@@ -160,7 +161,7 @@ def compare_scope(payload: ComparisonRequest, *, scenario_dir: Path, records: li
     mandatory = {i["request_id"] for i in active if i.get("mandatory")}
     direct = {i["request_id"]: i["estimate_hours"] for i in active}
 
-    evaluate = prepare_cut_line(scope_items=active, clusters_payload=clusters, budget_usd=basis["budget_usd"])
+    evaluate = prepare_cut_line(scope_items=active, clusters_payload=clusters, budget_usd=effective_budget)
     original = evaluate()
 
     def rank(*, keep: set[str] | None = None, remove: set[str] | None = None) -> dict:
@@ -193,7 +194,14 @@ def compare_scope(payload: ComparisonRequest, *, scenario_dir: Path, records: li
             "protect": fixed(frozenset(held | (protect & direct.keys()))), "mandatory": fixed(frozenset(mandatory))}
     # Two views of the same outcome receive the same key. A change to input versions,
     # grouping, workload, allocation or exercise must not inherit a previous estimate.
-    identity = [payload.exercise_id, epoch, basis, original["item_breakdowns"], groups,
+    # Keep the snapshot anchored to the issued basis budget so a slider budget_usd
+    # override on Clusters answers matches the preview snapshot without false 409s.
+    snapshot_breakdowns = (
+        original["item_breakdowns"]
+        if effective_budget == basis["budget_usd"]
+        else prepare_cut_line(scope_items=active, clusters_payload=clusters, budget_usd=basis["budget_usd"])()["item_breakdowns"]
+    )
+    identity = [payload.exercise_id, epoch, basis, snapshot_breakdowns, groups,
                 sorted((i["request_id"], i.get("version"), i.get("estimate_hours_by_craft")) for i in active)]
     snapshot = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
     return {
