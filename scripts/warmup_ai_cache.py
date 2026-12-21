@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Pre-warm the Twin's bounded external AI response cache before a workshop or shared demo.
 
-Sync the Twin and warm the walkthrough, graph and Explore views. Only --live-decisions
-requests live matching and Explore decisions. Graph explanations may still use chat.
+Sync the Twin and warm the walkthrough, graph, and Explore views. Only --live-decisions
+requests live matching and Explore decisions. Live graph explanations require --token with
+an admin JWT in open-demo mode (DEMO_OPEN_ACCESS=true) or a signed-in Issued Account token
+in private exercises; without authorization, live_access="sign_in" exits 1. Offline stacks
+without external AI return live_access="off" and exit 0.
 
 Usage:
-    python3 scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO
+    python3 scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO [--token <JWT>]
 """
 
 from __future__ import annotations
@@ -95,10 +98,12 @@ def main() -> int:
         if code == 200:
             ok += 1
 
-    # 4. Graph narrative explanations (external AI)
+    # 4. Graph narrative explanations (external AI when configured and authorized)
+    live_skipped = False
+    live_off = False
     for mode, target, origin in STARTER_GRAPH_TARGETS:
         steps += 1
-        code, _ = _req(
+        code, body = _req(
             f"{base}/twin/api/v1/graph/explain",
             method="POST",
             payload={
@@ -112,11 +117,28 @@ def main() -> int:
             },
             headers=hdrs,
         )
-        print(f"  [graph/explain] HTTP {code}: {mode} ({target})")
-        if code == 200:
+        live_access = body.get("live_access") if isinstance(body, dict) else None
+        if code == 200 and live_access == "sign_in":
+            live_skipped = True
+            print(f"  [graph/explain] HTTP {code} (live_access=sign_in, skipped live warming): {mode} ({target})")
+        elif code == 200 and live_access == "off":
+            live_off = True
             ok += 1
+            print(f"  [graph/explain] HTTP {code} (live_access=off, external AI unconfigured or off; offline mode): {mode} ({target})")
+        else:
+            print(f"  [graph/explain] HTTP {code}: {mode} ({target})")
+            if code == 200:
+                ok += 1
 
     print(f"Cache warm-up complete: {ok}/{steps} calls succeeded.")
+    if live_off:
+        print("Note: External AI is unconfigured or off (live_access=off). Completed in offline mode.")
+    if live_skipped:
+        print(
+            "Warning: Graph explanation live warming was skipped because live_access was 'sign_in'. "
+            "Pass --token <ADMIN_JWT> in open-demo mode, or verify external AI configuration and exercise policy."
+        )
+        return 1
     return 0 if ok == steps else 1
 
 

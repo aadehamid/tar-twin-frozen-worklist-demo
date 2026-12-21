@@ -394,21 +394,21 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/impactweb/api/v1/exerc
 
 ### Step 2: Sync the Digital Twin and warm the AI cache
 
-Warmup uses recorded matching and local Explore routing by default. Add `--live-decisions` only if the exercise allows external AI and you intend to make billable decision requests. Graph explanations can still use the configured chat service.
+Warmup uses recorded matching and local Explore routing by default. Add `--live-decisions` only if the exercise allows external AI and you intend to make billable decision requests. When external AI is configured, live graph explanations require `--token <ADMIN_JWT>` in open-demo mode (`DEMO_OPEN_ACCESS=true`) or a signed-in Issued Account token in private exercises; without it, `live_access="sign_in"` warns and exits 1. Offline stacks with `DECIDER_API_KEY` blank return `live_access="off"` and exit 0, with or without `--token`.
 
 - **Local laptop (`AUTH_MODE=local`):** Run [scripts/warmup_ai_cache.py](../scripts/warmup_ai_cache.py) to sync IMPACT Web into Neo4j and pre-fill the 512-entry LRU+TTL external AI response cache.
 
 **macOS / Linux (bash, local mode):**
 ```bash
-python3 scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO
+python3 scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO --token "${ADMIN_TOKEN}"
 ```
 
 **Windows PowerShell (local mode):**
 ```powershell
-python scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO
+python scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO --token $ADMIN_TOKEN
 ```
 
-If hardened sign-in (`DEMO_OPEN_ACCESS=false`) is enabled locally, pass `--token "${ADMIN_TOKEN}"` (bash) or `--token $ADMIN_TOKEN` (PowerShell). Look for `Cache warm-up complete: 9/9 calls succeeded.`
+Omit `--token` on offline stacks (blank `DECIDER_API_KEY`), which report `live_access=off` and exit 0. Look for `Cache warm-up complete: 9/9 calls succeeded.`
 
 - **Hosted exe.dev VM (`AUTH_MODE=exe`):** `scripts/warmup_ai_cache.py` uses local guest or bearer auth and does not send exe.dev SSO identity headers, so it does not run against `AUTH_MODE=exe`. Instead, open `https://tar-frozen-work-list.exe.xyz/twin/` while signed in through exe.dev SSO, click **Sync now** (or trigger sync over SSH on the VM with `TWIN_SYNC_TOKEN`), and click the starter Explore queries in the UI once to warm the external AI cache:
 
@@ -508,7 +508,7 @@ ENV_FILE=.env.local bash scripts/restore.sh ./backups/<timestamp>
 | Caddy fails on Windows with syntax error on `Caddyfile.laptop` | Repository cloned before `.gitattributes` or with CRLF conversion | Run `git add --renormalize .` or re-clone on current `main`, verify no `\r` in `deploy/caddy/Caddyfile.laptop`, and restart `edge`. |
 | Docker Desktop on Windows refuses Linux images | Docker Desktop switched to Windows containers | Right-click the Docker tray icon and select **Switch to Linux containers** (WSL2 backend). |
 | Sign-in returns HTTP 429 (Too Many Requests) | Five consecutive wrong passwords locked an ordinary account for 15 minutes, or progressive cooldown (5s to 30s) triggered on an admin account | Unlock via `POST /api/v1/admin/local-users/<user_id>/unlock`, or clear in-memory throttles immediately on a laptop with `docker compose -f compose.yml -f compose.local.yml restart impactweb`. |
-| Twin shows zero or stale work requests after reset | Initial sync has not completed yet | Click **Sync now** in the Twin header. On a local laptop (`AUTH_MODE=local`), you can also run `python3 scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO` (use `python` on Windows). On exe.dev (`AUTH_MODE=exe`), trigger sync over SSH using `TWIN_SYNC_TOKEN` against `http://127.0.0.1:18002/api/v1/sync?exercise_id=EX-DEMO&use_ai=true`. |
+| Twin shows zero or stale work requests after reset | Initial sync has not completed yet | Click **Sync now** in the Twin header. On a local laptop (`AUTH_MODE=local`), you can also run `python3 scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO --token "${ADMIN_TOKEN}"` (use `python` and `--token $ADMIN_TOKEN` on Windows; omit `--token` on offline stacks, which return `live_access=off` and exit 0). On exe.dev (`AUTH_MODE=exe`), trigger sync over SSH using `TWIN_SYNC_TOKEN` against `http://127.0.0.1:18002/api/v1/sync?exercise_id=EX-DEMO&use_ai=true`. |
 | Cloudflare Quick Tunnel fails to connect on corporate Wi-Fi | Corporate firewall blocks UDP/QUIC | Re-run with `--protocol http2`: `cloudflared tunnel --no-autoupdate --protocol http2 --url http://127.0.0.1:8000`, or use Microsoft Dev Tunnels (`devtunnel host -p 8000 --allow-anonymous`). |
 | Need a complete factory wipe on a laptop | Corrupted local volumes or changed DB passwords in `.env.local` | Warning: deletes all local Postgres and Neo4j data. Run `docker compose -f compose.yml -f compose.local.yml --env-file .env.local down -v`, then start fresh with `up -d --build`. |
 

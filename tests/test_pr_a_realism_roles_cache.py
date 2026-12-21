@@ -327,6 +327,7 @@ def test_featured_walkthrough_and_actionable_explorer_recommendations(tmp_path: 
     exp = twin.post(
         "/api/v1/explore/query",
         json={"exercise_id": "EX-DEMO", "query": "Show all duplicate work requests and overlap hours"},
+        headers=admin_all,
     )
     assert exp.status_code == 200
     exp_json = exp.json()

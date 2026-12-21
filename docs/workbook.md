@@ -375,13 +375,13 @@ Effect: Log note
 
 Click **Ask AI** in the Explore bar to try a live query. Screen readers announce `Ask AI (Ad-Hoc Cypher)`.
 
-- **Goal:** Query Unit `5A`'s plant graph in plain English using deterministic quick queries, interactive **Text-to-Cypher** examples on the **Graph** tab, and **`Ask AI`** executed locally in the browser's **Relate WASM** graph (using the configured external AI chat endpoint when `DECIDER_API_KEY`, `DECIDER_CHAT_URL`, and `REASON_MODEL` are set, or the local deterministic Text-to-Cypher translator offline), plus **`Explain with AI`**.
+- **Goal:** Query Unit `5A`'s plant graph in plain English using deterministic quick queries, interactive **Text-to-Cypher** examples on the **Graph** tab, and **`Ask AI`** executed locally in the browser's **Relate WASM** graph (using the configured external AI chat endpoint when `DECIDER_API_KEY`, `DECIDER_CHAT_URL`, and `REASON_MODEL` are set and the caller is authorized with an admin sign-in in open-demo mode or a signed-in Issued Account in private exercises, or the local deterministic Text-to-Cypher translator otherwise), plus **`Explain with AI`**.
 
 ### Steps
 1. In the **Digital Twin**, press `Cmd+K` (or `/`) to focus the **Explore** bar.
 2. First click a deterministic **Quick query** (for example, `What shares isolation envelope ENV-510-02 with E-5101B?`) and click **Explore**. Notice it runs instantly offline via a named read-only template with zero AI calls and displays the Cypher query.
-3. Paste **Sample 5** (or a fresh question from **Prompt 5**) into the **Explore** bar and click **`Ask AI`**, or open the **Graph** tab and click a one-click example in the **Text-to-Cypher** panel. Watch the translator (the configured external AI chat endpoint when set, or the local deterministic translator for supported Unit `5A` patterns when external AI is disabled, unconfigured, or temporarily unavailable) generate one read-only openCypher query, verify the `Read-only syntax checked` badge and `LIMIT <= 100` cap (`50` default), and see **Relate WASM** execute it in-browser with clickable Unit `5A` result cells.
-4. On the **Graph** tab, inspect the instant deterministic summary banner; when external AI is configured, click **`Explain with AI`** (then **`Refresh AI note`**) to read the plain-English narration of the active subgraph. Click **Explore in Neo4j** -> **Copy Cypher** to inspect the exact query in Neo4j Browser.
+3. Paste **Sample 5** (or a fresh question from **Prompt 5**) into the **Explore** bar and click **`Ask AI`**, or open the **Graph** tab and click a one-click example in the **Text-to-Cypher** panel. Watch the translator (the configured external AI chat endpoint when enabled and authorized for the caller, or the local deterministic translator for supported Unit `5A` patterns otherwise) generate one read-only openCypher query, verify the `Read-only syntax checked` badge and `LIMIT <= 100` cap (`50` default), and see **Relate WASM** execute it in-browser with clickable Unit `5A` result cells.
+4. On the **Graph** tab, inspect the instant deterministic summary banner; when external AI is configured and the caller is authorized (admin sign-in in open-demo mode, or a signed-in Issued Account in private exercises), click **`Explain with AI`** (then **`Refresh AI note`**) to read the plain-English narration of the active subgraph. Click **Explore in Neo4j** -> **Copy Cypher** to inspect the exact query in Neo4j Browser.
 
 #### Prompt 5 (Copy for any AI agent)
 ```text
@@ -394,5 +394,5 @@ Keep each question concise (one sentence) and focused on read-only discovery.
 Which Unit 5A equipment tags in isolation envelope ENV-510-02 have mandatory work requests with RIPT score 20 or higher?
 ```
 
-- **What just happened:** Deterministic Quick queries answered common turnaround graph questions offline with zero AI calls, while (when configured) the non-decision language model translated broader English questions into validated read-only Cypher (`LIMIT <= 100`, default `50`) executed safely inside browser Relate WASM.
+- **What just happened:** Deterministic Quick queries answered common turnaround graph questions offline with zero AI calls. When external AI is configured and the caller is authorized (admin sign-in in open-demo mode, or a signed-in Issued Account in private exercises), the non-decision language model translated broader English questions into validated read-only Cypher (`LIMIT <= 100`, default `50`) executed safely inside browser Relate WASM.
 - **Workshop gap closed:** Solves `31-d1`..`31-d4` ad-hoc scope investigation without requiring turnaround planners to memorize Cypher syntax.

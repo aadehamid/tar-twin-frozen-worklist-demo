@@ -338,6 +338,11 @@ export const SideQuestionsPanel: React.FC<SideQuestionsPanelProps> = ({ exercise
               {evalError}
             </div>
           )}
+          {evalResult?.access_note && (
+            <div className="notice" style={{ marginTop: "0.6rem", marginBottom: 0, fontSize: "var(--text-xs)" }}>
+              {evalResult.access_note}
+            </div>
+          )}
         </form>
 
         <div className="sq-subpanel">

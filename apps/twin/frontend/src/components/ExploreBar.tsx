@@ -195,6 +195,11 @@ export const ExploreDrawer: React.FC<ExploreDrawerProps> = ({
                   {result.recommended_action}
                 </p>
               )}
+              {result.access_note && (
+                <div className="notice" style={{ marginTop: "0.45rem", marginBottom: 0, fontSize: "var(--text-xs)" }}>
+                  {result.access_note}
+                </div>
+              )}
               {!collapsed && (
                 <div className="explore-meta">
                   Named query <span className="mono tone-code">{result.cypher_name}</span> via{" "}

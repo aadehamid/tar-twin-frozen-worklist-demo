@@ -18,8 +18,12 @@ from twin.app import create_app as create_twin_app  # noqa: E402
 from twin.clients import CmmsClient, ImpactWebClient  # noqa: E402
 
 
-def _make_stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+def _make_stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, dict[str, str]]:
+    from impactweb.auth import issue_jwt
+
+    monkeypatch.delenv("TWIN_PLANNING_AI_ONLY", raising=False)
     monkeypatch.setenv("AUTH_MODE", "local")
+    monkeypatch.setenv("DEMO_OPEN_ACCESS", "false")
     monkeypatch.setenv("JWT_SECRET", "jwt-pr-c-test")
     db_path = tmp_path / "impactweb_pr_c.db"
     iw_app = create_impactweb_app(
@@ -49,7 +53,8 @@ def _make_stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     )
     twin = TestClient(twin_app)
     assert twin.post("/api/v1/sync?exercise_id=EX-DEMO&use_ai=true").status_code == 200
-    return twin
+    auth_hdr = {"Authorization": f"Bearer {issue_jwt('usr-planner', 'j.planner@demo.local', 'jwt-pr-c-test')}"}
+    return twin, auth_hdr
 
 
 def test_validate_readonly_cypher_blocks_writes_and_normalizes_limits():
@@ -107,7 +112,7 @@ def test_adhoc_english_to_cypher_uses_ai_cache_and_fails_closed_on_writes(
     monkeypatch.setenv("DECIDER_API_KEY", "test-key-not-real")
     monkeypatch.setenv("DECIDER_CHAT_URL", "https://ai.example.invalid/chat/completions")
     monkeypatch.setenv("REASON_MODEL", "explanation-model")
-    twin = _make_stack(tmp_path, monkeypatch)
+    twin, auth_hdr = _make_stack(tmp_path, monkeypatch)
 
     # 1. With allow_external_ai=False, returns ai_required=True and zero external calls
     call_count = {"n": 0}
@@ -136,6 +141,7 @@ def test_adhoc_english_to_cypher_uses_ai_cache_and_fails_closed_on_writes(
     r_on = twin.post(
         "/api/v1/explore/adhoc-cypher",
         json={"exercise_id": "EX-DEMO", "question": "Which equipment has RIPT 18 or higher?", "allow_external_ai": True},
+        headers=auth_hdr,
     )
     assert r_on.status_code == 200, r_on.text
     d_on = r_on.json()
@@ -148,6 +154,7 @@ def test_adhoc_english_to_cypher_uses_ai_cache_and_fails_closed_on_writes(
     r_cached = twin.post(
         "/api/v1/explore/adhoc-cypher",
         json={"exercise_id": "EX-DEMO", "question": "Which equipment has RIPT 18 or higher?", "allow_external_ai": True},
+        headers=auth_hdr,
     )
     assert r_cached.status_code == 200
     assert r_cached.json()["cypher"] == d_on["cypher"]
@@ -158,6 +165,7 @@ def test_adhoc_english_to_cypher_uses_ai_cache_and_fails_closed_on_writes(
     r_unsafe = twin.post(
         "/api/v1/explore/adhoc-cypher",
         json={"exercise_id": "EX-DEMO", "question": "Delete all equipment nodes", "allow_external_ai": True},
+        headers=auth_hdr,
     )
     assert r_unsafe.status_code == 200
     d_unsafe = r_unsafe.json()
@@ -176,7 +184,7 @@ def test_graph_explain_returns_deterministic_context_and_cached_ai_narrative(
     monkeypatch.setenv("DECIDER_API_KEY", "test-key-not-real")
     monkeypatch.setenv("DECIDER_CHAT_URL", "https://ai.example.invalid/chat/completions")
     monkeypatch.setenv("REASON_MODEL", "explanation-model")
-    twin = _make_stack(tmp_path, monkeypatch)
+    twin, auth_hdr = _make_stack(tmp_path, monkeypatch)
 
     calls = {"n": 0}
 
@@ -223,6 +231,7 @@ def test_graph_explain_returns_deterministic_context_and_cached_ai_narrative(
             "edge_count": 18,
             "use_ai": True,
         },
+        headers=auth_hdr,
     )
     assert r_ai1.status_code == 200
     ai1 = r_ai1.json()
@@ -240,6 +249,7 @@ def test_graph_explain_returns_deterministic_context_and_cached_ai_narrative(
             "edge_count": 18,
             "use_ai": True,
         },
+        headers=auth_hdr,
     )
     assert r_ai2.status_code == 200
     assert r_ai2.json()["ai_narrative"] == ai1["ai_narrative"]
@@ -265,6 +275,11 @@ def test_ai_endpoints_fail_closed_when_exercise_policy_unavailable(tmp_path: Pat
         jwt_secret="jwt-pr-c-closed",
     )
     twin = TestClient(twin_app)
+    from impactweb.auth import issue_jwt
+
+    admin_hdr = {
+        "Authorization": f"Bearer {issue_jwt('usr-facilitator', 'facilitator@demo.local', 'jwt-pr-c-closed')}"
+    }
 
     calls = {"n": 0}
 
@@ -277,6 +292,7 @@ def test_ai_endpoints_fail_closed_when_exercise_policy_unavailable(tmp_path: Pat
     r_adhoc = twin.post(
         "/api/v1/explore/adhoc-cypher",
         json={"exercise_id": "EX-DEMO", "question": "List exchangers in 510-C", "allow_external_ai": True},
+        headers=admin_hdr,
     )
     assert r_adhoc.status_code == 200
     assert r_adhoc.json()["cypher"] is None
@@ -293,6 +309,7 @@ def test_ai_endpoints_fail_closed_when_exercise_policy_unavailable(tmp_path: Pat
             "edge_count": 12,
             "use_ai": True,
         },
+        headers=admin_hdr,
     )
     assert r_exp.status_code == 200
     assert r_exp.json()["ai_narrative"] is None

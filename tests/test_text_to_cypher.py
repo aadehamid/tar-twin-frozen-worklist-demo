@@ -29,8 +29,12 @@ from twin.explorer import (  # noqa: E402
 from twin.matcher import AiClientConfig  # noqa: E402
 
 
-def _make_stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+def _make_stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, dict[str, str]]:
+    from impactweb.auth import issue_jwt
+
+    monkeypatch.delenv("TWIN_PLANNING_AI_ONLY", raising=False)
     monkeypatch.setenv("AUTH_MODE", "local")
+    monkeypatch.setenv("DEMO_OPEN_ACCESS", "false")
     monkeypatch.setenv("JWT_SECRET", "jwt-t2c-test")
     db_path = tmp_path / "impactweb_t2c.db"
     iw_app = create_impactweb_app(
@@ -60,7 +64,8 @@ def _make_stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     )
     twin = TestClient(twin_app)
     assert twin.post("/api/v1/sync?exercise_id=EX-DEMO&use_ai=true").status_code == 200
-    return twin
+    auth_hdr = {"Authorization": f"Bearer {issue_jwt('usr-planner', 'j.planner@demo.local', 'jwt-t2c-test')}"}
+    return twin, auth_hdr
 
 
 def _run_relate(relate_bin: str, db_file: Path, cypher: str) -> list[dict]:
@@ -88,7 +93,7 @@ def test_schema_prompt_matches_scenario_data_and_exported_relate_graph(
     ript_max = max(int(r["ript_score"]) for r in work_requests)
     assert f"ript (int {ript_min}..{ript_max})" in UNIT5A_RELATE_SCHEMA
 
-    twin = _make_stack(tmp_path, monkeypatch)
+    twin, _ = _make_stack(tmp_path, monkeypatch)
     export_script = twin.get("/api/v1/graph/export.cypher?exercise_id=EX-DEMO").text
     assert "mandatory: true" in export_script and "mandatory: false" in export_script
     for rel_type in ("CONNECTS_TO_SHEET", "DOCUMENTS_SHEET", "SPANS_SHEET", "BOUNDED_BY", "PROTECTS", "MEASURES"):
@@ -167,7 +172,7 @@ def test_local_text_to_cypher_executes_and_matches_scenario_ground_truth_in_rela
     if not relate_bin:
         pytest.skip("relate binary not installed on this host")
 
-    twin = _make_stack(tmp_path, monkeypatch)
+    twin, _ = _make_stack(tmp_path, monkeypatch)
     export_script = twin.get("/api/v1/graph/export.cypher?exercise_id=EX-DEMO").text
     db_file = tmp_path / "unit5a_t2c.relate"
     load_res = subprocess.run(
@@ -353,7 +358,7 @@ def test_adhoc_cypher_priority_external_ai_offline_fallback_and_no_model_leak(
     import twin.matcher as m
 
     m.clear_ai_cache()
-    twin = _make_stack(tmp_path, monkeypatch)
+    twin, auth_hdr = _make_stack(tmp_path, monkeypatch)
 
     # 1. Unconfigured external AI + allow_local_fallback=True runs local translator with 0 HTTP calls
     monkeypatch.delenv("DECIDER_API_KEY", raising=False)
@@ -376,6 +381,7 @@ def test_adhoc_cypher_priority_external_ai_offline_fallback_and_no_model_leak(
             "allow_external_ai": True,
             "allow_local_fallback": True,
         },
+        headers=auth_hdr,
     )
     assert r_local.status_code == 200, r_local.text
     d_local = r_local.json()
@@ -417,6 +423,7 @@ def test_adhoc_cypher_priority_external_ai_offline_fallback_and_no_model_leak(
             "allow_external_ai": True,
             "allow_local_fallback": True,
         },
+        headers=auth_hdr,
     )
     assert r_ext.status_code == 200
     d_ext = r_ext.json()
@@ -440,6 +447,7 @@ def test_adhoc_cypher_priority_external_ai_offline_fallback_and_no_model_leak(
             "allow_external_ai": True,
             "allow_local_fallback": True,
         },
+        headers=auth_hdr,
     )
     assert r_fb.status_code == 200
     d_fb = r_fb.json()

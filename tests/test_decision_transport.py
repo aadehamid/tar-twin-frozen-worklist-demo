@@ -373,6 +373,8 @@ def test_warmup_uses_recorded_decisions_by_default(monkeypatch):
         urls.append(url)
         if "/explore/query" in url:
             explore.append(kwargs["payload"]["allow_external_ai"])
+        if "/graph/explain" in url:
+            return 200, {"live_access": "off"}
         return 200, {}
     monkeypatch.setattr(warmup, "_req", request)
     monkeypatch.setattr(sys, "argv", ["warmup_ai_cache.py"])
@@ -387,6 +389,8 @@ def test_warmup_uses_recorded_decisions_by_default(monkeypatch):
     explore.clear()
     def accepted(url, **kwargs):
         request(url, **kwargs)
+        if "/graph/explain" in url:
+            return 200, {"live_access": "available"}
         return 200, {"live_decisions_ready": True}
     monkeypatch.setattr(warmup, "_req", accepted)
     assert warmup.main() == 0
