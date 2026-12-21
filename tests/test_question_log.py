@@ -356,6 +356,179 @@ def test_non_synthetic_metadata_redaction_and_adhoc_exercise_id(
     assert logged[0]["exercise_id"] == EXPECTED_BLOCKED_PLACEHOLDER
 
 
+def test_adhoc_cypher_exercise_id_boundaries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    http_db = tmp_path / "http_boundary_log"
+    monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
+    monkeypatch.delenv("PPC_OBSERVABLE_API_URL", raising=False)
+    monkeypatch.delenv("DECIDER_API_KEY", raising=False)
+    app = create_app(
+        scenario_dir=REPO_ROOT / "data" / "scenario",
+        auth_mode="local",
+        jwt_secret="test-jwt-secret",
+        question_log_dir=http_db,
+    )
+    with TestClient(app) as client:
+        for bad_exercise_id in ("", "   ", "A" * 81):
+            res = client.post(
+                GRAPH_QUERY_PATH,
+                json={
+                    "exercise_id": bad_exercise_id,
+                    "question": "List valves",
+                    "allow_local_fallback": True,
+                },
+            )
+            assert res.status_code == 422, (bad_exercise_id, res.text)
+        res_ok = client.post(
+            GRAPH_QUERY_PATH,
+            json={
+                "exercise_id": "  EX-DEMO  ",
+                "question": "List valves",
+                "allow_local_fallback": True,
+            },
+        )
+        assert res_ok.status_code == 200, res_ok.text
+    logged = QuestionLog(db_dir=http_db).list_questions(limit=10)
+    assert len(logged) == 1
+    assert logged[0]["exercise_id"] == "EX-DEMO"
+
+
+def test_redacted_and_blank_user_ids_do_not_collide(tmp_path: Path) -> None:
+    db_dir = tmp_path / "question_log"
+    qlog = QuestionLog(db_dir=db_dir)
+
+    # Two distinct callers whose user_id values match NON_SYNTHETIC_TAG_PATTERN and collapse to the placeholder.
+    q_alice = qlog.record(
+        exercise_id="EX-DEMO",
+        view="plot",
+        panel="scope",
+        as_of_month="T-0",
+        shift=24,
+        budget_usd=None,
+        route="table",
+        mode="local",
+        row_count=1,
+        latency_ms=4,
+        rejected_reason=None,
+        question_text="Alice question",
+        user_id="USR-10001",
+        user_email="alice@demo.local",
+        user_name="Alice",
+    )
+    q_bob = qlog.record(
+        exercise_id="EX-DEMO",
+        view="plot",
+        panel="scope",
+        as_of_month="T-0",
+        shift=24,
+        budget_usd=None,
+        route="table",
+        mode="local",
+        row_count=1,
+        latency_ms=4,
+        rejected_reason=None,
+        question_text="Bob question",
+        user_id="USR-10002",
+        user_email="bob@demo.local",
+        user_name="Bob",
+    )
+    # Two distinct callers with blank user_id values defaulting to "guest".
+    q_carol = qlog.record(
+        exercise_id="EX-DEMO",
+        view="plot",
+        panel="scope",
+        as_of_month="T-0",
+        shift=24,
+        budget_usd=None,
+        route="table",
+        mode="local",
+        row_count=1,
+        latency_ms=4,
+        rejected_reason=None,
+        question_text="Carol question",
+        user_id="",
+        user_email="carol@demo.local",
+        user_name="Carol",
+    )
+    q_dave = qlog.record(
+        exercise_id="EX-DEMO",
+        view="plot",
+        panel="scope",
+        as_of_month="T-0",
+        shift=24,
+        budget_usd=None,
+        route="table",
+        mode="local",
+        row_count=1,
+        latency_ms=4,
+        rejected_reason=None,
+        question_text="Dave question",
+        user_id="",
+        user_email="dave@demo.local",
+        user_name="Dave",
+    )
+    # Two callers with both user_id and user_email redacted must not overwrite each other's full_name.
+    q_safe_name = qlog.record(
+        exercise_id="EX-DEMO",
+        view="plot",
+        panel="scope",
+        as_of_month="T-0",
+        shift=24,
+        budget_usd=None,
+        route="table",
+        mode="local",
+        row_count=1,
+        latency_ms=4,
+        rejected_reason=None,
+        question_text="Safe name question",
+        user_id="USR-10003",
+        user_email="ops1@aramco.example",
+        user_name="Safe Name",
+    )
+    q_redacted_name = qlog.record(
+        exercise_id="EX-DEMO",
+        view="plot",
+        panel="scope",
+        as_of_month="T-0",
+        shift=24,
+        budget_usd=None,
+        route="table",
+        mode="local",
+        row_count=1,
+        latency_ms=4,
+        rejected_reason=None,
+        question_text="Redacted name question",
+        user_id="USR-10004",
+        user_email="ops2@aramco.example",
+        user_name="BP Engineer",
+    )
+    assert all((q_alice, q_bob, q_carol, q_dave, q_safe_name, q_redacted_name))
+
+    by_id = {r["id"]: r for r in qlog.list_questions(limit=20)}
+    assert by_id[q_alice]["user_id"] == EXPECTED_BLOCKED_PLACEHOLDER
+    assert by_id[q_alice]["user_email"] == "alice@demo.local"
+    assert by_id[q_alice]["user_name"] == "Alice"
+    assert by_id[q_bob]["user_id"] == EXPECTED_BLOCKED_PLACEHOLDER
+    assert by_id[q_bob]["user_email"] == "bob@demo.local"
+    assert by_id[q_bob]["user_name"] == "Bob"
+    assert by_id[q_carol]["user_id"] == "guest"
+    assert by_id[q_carol]["user_email"] == "carol@demo.local"
+    assert by_id[q_carol]["user_name"] == "Carol"
+    assert by_id[q_dave]["user_id"] == "guest"
+    assert by_id[q_dave]["user_email"] == "dave@demo.local"
+    assert by_id[q_dave]["user_name"] == "Dave"
+    assert by_id[q_safe_name]["user_email"] == EXPECTED_BLOCKED_PLACEHOLDER
+    assert by_id[q_safe_name]["user_name"] == "Safe Name"
+    assert by_id[q_redacted_name]["user_email"] == EXPECTED_BLOCKED_PLACEHOLDER
+    assert by_id[q_redacted_name]["user_name"] == EXPECTED_BLOCKED_PLACEHOLDER
+
+    assert [r["id"] for r in qlog.list_questions(user="alice@demo.local")] == [q_alice]
+    assert [r["id"] for r in qlog.list_questions(user="bob@demo.local")] == [q_bob]
+    assert [r["id"] for r in qlog.list_questions(user="carol@demo.local")] == [q_carol]
+    assert [r["id"] for r in qlog.list_questions(user="dave@demo.local")] == [q_dave]
+    for token in ("USR-10001", "USR-10002", "USR-10003", "USR-10004", "aramco", "BP Engineer"):
+        assert not _dir_contains_text(db_dir, token)
+
+
 def test_refused_planning_mode_classification_all_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # 1. Local or fallback unsupported plan (zero facts/tables, topic="analysis").
     assert (

@@ -8,7 +8,7 @@ import json
 import os
 from pathlib import Path
 import time
-from typing import Literal
+from typing import Any, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from twin.observable import EvidenceUnavailable, MONTH_PATTERN
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from twin.asset_context import (
     build_asset_context,
@@ -164,6 +164,13 @@ class AdhocCypherPayload(BaseModel):
     question: str = Field(min_length=3, max_length=400)
     allow_external_ai: bool = False
     allow_local_fallback: bool = False
+
+    @field_validator("exercise_id", mode="before")
+    @classmethod
+    def _strip_exercise_id(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return value.strip()
+        return value
 
 
 class GraphExplainPayload(BaseModel):

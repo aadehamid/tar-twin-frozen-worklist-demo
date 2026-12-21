@@ -2,6 +2,8 @@
 
 Expected vocabularies and placeholder strings are stated independently of
 twin.question_log so seeded mutations cannot pass by drifting with production.
+Finite input domains use module-level tuples indexed by bounded integers so
+CrossHair explores every case rather than aborting while guessing strings.
 """
 
 from twin.question_log import (
@@ -17,61 +19,91 @@ _EXPECTED_ROUTES = frozenset({"table", "cypher", "tool", "topic", "graph_query"}
 _EXPECTED_BLOCKED_PLACEHOLDER = "[blocked: non-synthetic input]"
 _EXPECTED_BLOCKED_REASON = "non-synthetic input"
 
+_MODE_INPUTS = (
+    "live",
+    "cached",
+    "local",
+    "fallback",
+    "clarified",
+    "refused",
+    "declined",
+    "DECLINED",
+    " clarified ",
+    "blocked",
+    "rejected",
+    "error",
+    "unsupported",
+    "denied",
+    "clarify",
+    "external_ai",
+    "local_deterministic",
+    "other",
+    "",
+)
+_ROUTE_INPUTS = ("table", "cypher", "tool", "topic", "graph_query", " TABLE ", "other", "")
+_PLANNING_TOKENS = ("", "live", "cached", "local", "fallback", "clarified", "refused", "other")
+_METADATA_VALUES = ("", " ", "\t\n", "a", " a ", "EX-DEMO", "ExxonMobil")
+_METADATA_DEFAULTS = ("", "EX-DEMO", "plot")
 
-def check_normalize_mode(mode: str) -> str:
+
+def check_normalize_mode(mode_idx: int) -> str:
     """Mode normalization always emits an allowed mode and never emits 'declined'.
 
-    pre: mode in ('live', 'cached', 'local', 'fallback', 'clarified', 'refused', 'declined', 'DECLINED', ' clarified ', 'blocked', 'rejected', 'error', 'unsupported', 'denied', 'clarify', 'external_ai', 'local_deterministic', 'other', '')
+    pre: 0 <= mode_idx < len(_MODE_INPUTS)
     post: __return__ in _EXPECTED_MODES
     post: __return__ != 'declined'
-    post: (mode.strip().lower() != 'declined') or (__return__ == 'refused')
+    post: (_MODE_INPUTS[mode_idx].strip().lower() != 'declined') or (__return__ == 'refused')
     """
-    return normalize_mode(mode)
+    return normalize_mode(_MODE_INPUTS[mode_idx])
 
 
-def check_normalize_route(route: str) -> str:
+def check_normalize_route(route_idx: int) -> str:
     """Route normalization always emits an allowed route.
 
-    pre: route in ('table', 'cypher', 'tool', 'topic', 'graph_query', ' TABLE ', 'other', '')
+    pre: 0 <= route_idx < len(_ROUTE_INPUTS)
     post: __return__ in _EXPECTED_ROUTES
     """
-    return normalize_route(route)
+    return normalize_route(_ROUTE_INPUTS[route_idx])
 
 
 def check_classify_planning_mode(
-    explanation: str,
-    decision: str,
+    explanation_idx: int,
+    decision_idx: int,
     has_facts: bool,
     has_tables: bool,
     has_clarifications: bool,
 ) -> str:
     """Empty answers without clarifications are always classified as refused.
 
-    pre: explanation in ('', 'live', 'cached', 'local', 'fallback', 'clarified', 'refused', 'other') and decision in ('', 'live', 'cached', 'local', 'fallback', 'refused', 'other')
+    pre: 0 <= explanation_idx < len(_PLANNING_TOKENS) and 0 <= decision_idx < len(_PLANNING_TOKENS)
     post: __return__ in _EXPECTED_MODES
     post: __return__ != 'declined'
     post: (has_facts or has_tables or has_clarifications) or (__return__ == 'refused')
-    post: (explanation != 'refused') or (__return__ == 'refused')
-    post: (not has_clarifications or explanation == 'refused') or (__return__ == 'clarified')
+    post: (_PLANNING_TOKENS[explanation_idx] != 'refused') or (__return__ == 'refused')
+    post: (not has_clarifications or _PLANNING_TOKENS[explanation_idx] == 'refused') or (__return__ == 'clarified')
     """
     return classify_planning_mode(
-        explanation=explanation or None,
-        decision=decision or None,
+        explanation=_PLANNING_TOKENS[explanation_idx] or None,
+        decision=_PLANNING_TOKENS[decision_idx] or None,
         has_facts=has_facts,
         has_tables=has_tables,
         has_clarifications=has_clarifications,
     )
 
 
-def check_redact_metadata_field(value: str, is_synthetic: bool, default: str) -> str | None:
+def check_redact_metadata_field(value_idx: int, is_synthetic: bool, default_idx: int) -> str | None:
     """Non-empty unsafe metadata strings always collapse to the blocked placeholder.
 
-    pre: value in ('', ' ', '\t\n', 'a', ' a ', 'EX-DEMO', 'ExxonMobil') and default in ('', 'EX-DEMO', 'plot')
-    post: is_synthetic or (not value.strip()) or (__return__ == _EXPECTED_BLOCKED_PLACEHOLDER)
-    post: (not is_synthetic) or (not value.strip()) or (__return__ == value.strip())
-    post: bool(value.strip()) or (__return__ == default)
+    pre: 0 <= value_idx < len(_METADATA_VALUES) and 0 <= default_idx < len(_METADATA_DEFAULTS)
+    post: is_synthetic or (not _METADATA_VALUES[value_idx].strip()) or (__return__ == _EXPECTED_BLOCKED_PLACEHOLDER)
+    post: (not is_synthetic) or (not _METADATA_VALUES[value_idx].strip()) or (__return__ == _METADATA_VALUES[value_idx].strip())
+    post: bool(_METADATA_VALUES[value_idx].strip()) or (__return__ == _METADATA_DEFAULTS[default_idx])
     """
-    return redact_metadata_field(value, is_synthetic=is_synthetic, default=default)
+    return redact_metadata_field(
+        _METADATA_VALUES[value_idx],
+        is_synthetic=is_synthetic,
+        default=_METADATA_DEFAULTS[default_idx],
+    )
 
 
 def check_redact_question_and_reason(

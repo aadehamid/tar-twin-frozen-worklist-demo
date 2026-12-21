@@ -29,8 +29,13 @@ ALLOWED_ROUTES: frozenset[str] = frozenset({"table", "cypher", "tool", "topic", 
 ALLOWED_MODES: frozenset[str] = frozenset({"live", "cached", "local", "fallback", "clarified", "refused"})
 
 _WRITE_CYPHER = """
-MERGE (u:User {id: $p.user_id})
-SET u.email = $p.user_email, u.full_name = $p.user_name
+MERGE (u:User {key: $p.user_key})
+ON CREATE SET u.id = $p.user_id, u.email = $p.user_email, u.full_name = $p.user_name
+WITH u
+FOREACH (_ IN CASE WHEN $p.update_user THEN [1] ELSE [] END |
+  SET u.id = $p.user_id, u.email = $p.user_email, u.full_name = $p.user_name
+)
+WITH u
 CREATE (q:Question {
   id: $p.id,
   asked_at: $p.asked_at,
@@ -344,14 +349,26 @@ class QuestionLog:
         safe_month = redact_metadata_field(month_raw, is_synthetic=_is_synthetic_safe(month_raw), default=None)
 
         uid_raw = str(user_id) if user_id is not None else None
-        safe_user_id = redact_metadata_field(uid_raw, is_synthetic=_is_synthetic_safe(uid_raw), default="guest") or "guest"
+        uid_ok = _is_synthetic_safe(uid_raw)
+        uid_clean = (uid_raw or "").strip()
+        safe_user_id = redact_metadata_field(uid_raw, is_synthetic=uid_ok, default="guest") or "guest"
 
         email_raw = str(user_email) if user_email is not None else None
         email_ok = _is_synthetic_safe(email_raw)
         safe_user_email = redact_metadata_field(email_raw, is_synthetic=email_ok, default="guest@local") or "guest@local"
 
         name_raw = str(user_name) if user_name is not None else None
-        safe_user_name = redact_metadata_field(name_raw, is_synthetic=_is_synthetic_safe(name_raw), default="Guest") or "Guest"
+        name_ok = _is_synthetic_safe(name_raw)
+        safe_user_name = redact_metadata_field(name_raw, is_synthetic=name_ok, default="Guest") or "Guest"
+
+        is_identified = bool(uid_ok and uid_clean and safe_user_id != "guest")
+        if is_identified:
+            user_key = f"id:{safe_user_id}"
+            update_user = bool(email_ok and name_ok)
+        else:
+            prefix = "redacted" if not uid_ok else "guest"
+            user_key = f"{prefix}:{safe_user_email.lower()}:{safe_user_name.lower()}"
+            update_user = False
 
         tag_raw = (str(tag) if tag is not None else "").strip() or None
         clean_tag = tag_raw if (tag_raw is not None and _is_synthetic_safe(tag_raw)) else None
@@ -382,6 +399,8 @@ class QuestionLog:
                 "latency_ms": max(0, int(latency_ms)),
                 "rejected_reason": safe_reason,
                 "question_text": safe_question,
+                "user_key": user_key,
+                "update_user": update_user,
                 "user_id": safe_user_id,
                 "user_email": safe_user_email,
                 "user_name": safe_user_name,
