@@ -704,3 +704,23 @@ def test_guide_names_the_visible_query_button_and_its_accessible_label():
         text = re.sub(r"<[^>]+>|[`*]", "", html_lib.unescape(body))
         assert "Ask AI (Ad-Hoc Cypher)" in text
         assert "Click Ask AI " in text and "Click Ask AI (Ad-Hoc Cypher)" not in text
+
+
+def test_landing_gallery_images_link_to_live_twin_views():
+    """Every workspace gallery image on the home page must open the same live Twin view as its caption link."""
+    landing = _read_lf_text(LANDING_HTML)
+    gallery_match = re.search(r'<div class="gallery">(.*?)</div>', landing, re.DOTALL)
+    assert gallery_match, "Expected <div class=\"gallery\"> in deploy/caddy/index.html"
+    figures = re.findall(r'<figure id="([^"]+)"[^>]*>(.*?)</figure>', gallery_match.group(1), re.DOTALL)
+    assert [fig_id for fig_id, _ in figures] == ["plot", "pid", "graph", "clusters"]
+    for fig_id, body in figures:
+        img_href = re.search(r'<a href="([^"]+)"[^>]*>\s*<img\b', body, re.DOTALL)
+        caption_href = re.search(r'<a class="text-link" href="([^"]+)"', body)
+        assert img_href and caption_href, f"Figure #{fig_id} must wrap its image and caption in links"
+        assert not img_href.group(1).startswith("/assets/shots/"), (
+            f"Figure #{fig_id} image must not link to a static screenshot"
+        )
+        assert img_href.group(1).startswith("/twin/"), f"Figure #{fig_id} image must link to the live Twin"
+        assert img_href.group(1) == caption_href.group(1), (
+            f"Figure #{fig_id} image link {img_href.group(1)!r} must match caption link {caption_href.group(1)!r}"
+        )
