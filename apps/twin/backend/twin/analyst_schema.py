@@ -609,14 +609,12 @@ def validate_typed_plan(
 
         # Bind selected equipment tag server-side so panel selection never leaks to external models.
         tag_field = "origin" if tr.source == "connections" else "tag"
-        if (
-            tag
-            and tag_field in allowed
-            and SELECTED_TAG.search(q_low)
-            and not any(condition(c)[0] == tag_field for c in clauses)
-            and tr.by != tag_field
-        ):
-            clauses.append(f"{tag_field}={tag}")
+        sel_tag = getattr(getattr(evidence, "q", None), "tag", None)
+        if SELECTED_TAG.search(q_low):
+            if not tag or tag != sel_tag:
+                raise InvalidRead("No matching selected equipment tag is bound for this reference.")
+            if tag_field in allowed and tr.by != tag_field and not any(condition(c)[0] == tag_field for c in clauses):
+                clauses.append(f"{tag_field}={tag}")
 
         # Bind resolved shift server-side for relative shift questions ("this/current/next/previous shift")
         # so the panel shift ID is never sent to the external LLM.

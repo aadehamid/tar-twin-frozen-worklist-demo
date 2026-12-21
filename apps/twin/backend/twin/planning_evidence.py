@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, field_validator
 
 from twin.observable import EvidenceUnavailable, _parse_aware_utc
 from twin.scope_comparison import ComparisonRequest
@@ -17,7 +17,7 @@ class PlanningQuestion(ComparisonRequest):
     model_config = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
     exercise_id: str = Field(default="EX-DEMO", pattern=r"^[A-Za-z0-9_.-]{1,80}$")
     panel: Literal["scope", "shift", "pack"]
-    tag: str = Field(pattern=r"^[A-Z0-9_.-]{1,80}$")
+    tag: str | None = Field(default=None, pattern=r"^[A-Z0-9_.-]{1,80}$")
     request_id: str | None = Field(default=None, pattern=r"^WR-[A-Za-z0-9-]{1,60}$")
     scenario: Literal["hold", "refill", "protect", "mandatory"] = "hold"
     shift: int = Field(default=24, ge=1, le=56)
@@ -27,6 +27,13 @@ class PlanningQuestion(ComparisonRequest):
     turn: str | None = Field(default=None, pattern=r"^(?:[0-9a-f]{32})?$")
     choice_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,32}$")
     expected_snapshot: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+    @field_validator("tag", mode="before")
+    @classmethod
+    def _empty_tag_to_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
 
 @dataclass
@@ -102,7 +109,9 @@ def scope_brief(q: PlanningQuestion, data: dict, topic: str, items: list[dict]) 
         linked = item and (item["resolved_tag"] or (
             (item.get("proposal") or {}).get("tag") if item["match_status"] == "needs_review" else None
         ))
-        if linked != q.tag:
+        if not item:
+            return Brief("The selected request is not in the current work list.")
+        if q.tag is not None and linked != q.tag:
             return Brief("The selected request does not match this equipment. Check its tag in Review.")
         if not item["active"]:
             brief.limit = "The selected request is outside active scope. " + brief.limit
@@ -223,6 +232,8 @@ def _materials(brief: Brief, basis: dict):
 
 
 def pack_brief(q: PlanningQuestion, pack: dict | None, schedule: dict, topic: str, history: list[dict]) -> Brief:
+    if not q.tag:
+        return Brief("No equipment tag is selected. Select an equipment tag to review its work pack, materials or prior opening.")
     if not pack or not pack["current_revision"]:
         return Brief("No issued work pack is visible for this equipment and date.")
     rev, basis = pack["current_revision"], pack["planning_basis"]
@@ -340,12 +351,15 @@ def shift_brief(q: PlanningQuestion, schedule: dict, topic: str) -> Brief:
         overlaps = [a["activity_id"] for a in r["overlaps"] if a["start_shift"] <= shift <= a["end_shift"]]
         if any(key not in tasks for key in overlaps):
             raise EvidenceUnavailable("The area review references a missing activity. Check the schedule baseline.")
-        related = [key for key in overlaps if q.tag in tasks[key]["equipment_tags"]]
+        if q.tag:
+            related = [key for key in overlaps if q.tag in tasks[key]["equipment_tags"]]
+            status = f"{', '.join(related)} involves {q.tag}" if related else f"None lists {q.tag}"
+        else:
+            status = "No equipment tag selected"
         hazards = [key for key in overlaps if "radiography" in tasks[key]["hazard_flags"]]
         if hazards:
             brief.add(f"hazards_{r['record_id']}", f"{', '.join(hazards)} still lists radiography as a hazard. "
                       "A gap in the sweep schedule cannot resolve that review.", baseline, required=True)
-        status = f"{', '.join(related)} involves {q.tag}" if related else f"None lists {q.tag}"
         brief.add(f"overlap_{r['record_id']}", f"Shift {shift} has {len(overlaps)} listed overlaps. {status}. "
                   f"Permit {r['permit_id']} · {state}.",
                   f"{baseline} · {_ref(r)}")

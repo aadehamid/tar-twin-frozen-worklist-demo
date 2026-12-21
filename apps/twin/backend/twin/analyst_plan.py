@@ -1014,8 +1014,11 @@ _PROJECTION_WORDS = frozenset("""
 """.split())
 
 
-def _projection_scope(rest, tag):
-    rest = SELECTED_TAG.sub(" ", rest)
+def _projection_scope(rest, tag, selected_tag=None):
+    if SELECTED_TAG.search(rest):
+        if not tag or tag != selected_tag:
+            raise InvalidRead
+        rest = SELECTED_TAG.sub(" ", rest)
     if tag:
         rest = re.sub(rf"\b{re.escape(tag.lower())}\b", " ", rest)
     rest = re.sub(rf"\b(?:{INSTRUMENT.lower()}|iow-5a-[a-z0-9-]+|t-\d+|5a)\b", " ", rest)
@@ -1050,7 +1053,9 @@ def _signal_filter(rest, where):
 
 def _filters(text, source, tag, q):
     fields = FIELDS[source].split()
-    if source in {"signals", "risk", "equipment"} and unresolved_asset(text):
+    if SELECTED_TAG.search(text) and (not tag or tag != q.tag):
+        raise InvalidRead
+    if source in {"signals", "risk", "equipment"} and unresolved_asset(text, tag=tag, selected_tag=q.tag):
         raise InvalidRead
     if source in {"signals", "risk"} and has_order_condition(text):
         raise InvalidRead
@@ -1078,7 +1083,7 @@ def _filters(text, source, tag, q):
         if source == "signals":
             rest = _signal_filter(rest, where)
         if source in {"signals", "risk"}:
-            _projection_scope(rest, tag)
+            _projection_scope(rest, tag, q.tag)
         if source == "activities":
             rest = re.sub(r"\bno (?:listed )?float\b", "", rest)
             if not _PERMIT.search(rest):
@@ -1140,7 +1145,7 @@ def _filters(text, source, tag, q):
         # Check only the words still unaccounted for. The cutoff, ranking
         # and selected asset are each validated independently.
         if SELECTED_TAG.search(remainder):
-            if tag != q.tag:
+            if not tag or tag != q.tag:
                 raise InvalidRead
             remainder = SELECTED_TAG.sub(" ", remainder)
         where.extend(order_filters(_RANK.sub(" ", remainder), tag))
@@ -1605,7 +1610,7 @@ def _prior_event(q, text, last, tag):
     return _history_plan(q, text, last, tag)
 
 
-def _register_clauses(text, sources, tag):
+def _register_clauses(text, sources, tag, selected_tag=None):
     """Bind any order predicate to its own noun before interpreting the other tables."""
     if "orders" not in sources or len(sources) == 1:
         return dict.fromkeys(sources, text)
@@ -1620,7 +1625,10 @@ def _register_clauses(text, sources, tag):
     if count:
         text = re.sub(ending, "", text)
     if tag:
-        text = SELECTED_TAG.sub(tag.lower(), text)
+        if SELECTED_TAG.search(text):
+            if not selected_tag or tag != selected_tag:
+                raise InvalidRead
+            text = SELECTED_TAG.sub(tag.lower(), text)
         asset = re.escape(tag.lower())
         text, scoped = re.subn(rf"^(?:for|on) {asset},? | (?:for|on) {asset}$", "", text)
         if not scoped or re.search(rf"\b{asset}\b", text):
@@ -2335,7 +2343,7 @@ def propose_local(q, last: Context, tag: str | None):
         return _history_plan(q, text, last, tag)
     if tag and (not sources or sources == ["equipment"]) and re.search(
             r"\b(tell me about|overview|profile|brief|summary|summarize|summarise|what do we know|status of|problem with|concerns? (?:about|with))\b", text):
-        if unresolved_asset(text):
+        if unresolved_asset(text, tag=tag, selected_tag=q.tag):
             raise InvalidRead
         return _one("asset")
     if not sources and follow:
@@ -2380,7 +2388,7 @@ def propose_local(q, last: Context, tag: str | None):
             return Plan(reads=[*last.plan.reads, lines])
         sources = ["labor"]
     reads = []
-    clauses = _register_clauses(text, sources, tag)
+    clauses = _register_clauses(text, sources, tag, q.tag)
     for source in sources[:5]:
         read, prev = _table_read(q, clauses[source], source, tag, last)
         if prev and prev.link:
