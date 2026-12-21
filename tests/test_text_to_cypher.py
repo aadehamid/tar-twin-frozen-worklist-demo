@@ -101,6 +101,220 @@ def test_schema_prompt_matches_scenario_data_and_exported_relate_graph(
         assert rel_type in UNIT5A_RELATE_SCHEMA
 
 
+def _parse_exported_cypher_graph(export_script: str) -> dict[str, object]:
+    """Parse exported Relate Cypher statements into label combos, properties, and typed edges."""
+    import re
+    from collections import defaultdict
+
+    key_to_labels: dict[str, tuple[str, ...]] = {}
+    key_to_props: dict[str, dict[str, object]] = {}
+    props_by_label: dict[str, set[str]] = defaultdict(set)
+    label_combos: set[tuple[str, ...]] = set()
+    edges: list[tuple[tuple[str, ...], str, tuple[str, ...], str, str]] = []
+    rel_props: dict[str, set[str]] = defaultdict(set)
+
+    node_re = re.compile(r"CREATE \(:([A-Za-z0-9_:]+)\s*\{(.*)\}\);$")
+    rel_re = re.compile(
+        r'MATCH \(a \{key: ("(?:\\.|[^"\\])*")\}\), \(b \{key: ("(?:\\.|[^"\\])*")\}\)\s+'
+        r"CREATE \(a\)-\[:([A-Za-z0-9_]+)(?:\s*\{(.*)\})?\]->\(b\);$"
+    )
+    prop_key_re = re.compile(r"(?:^|,\s*)([A-Za-z_][A-Za-z0-9_]*):\s*(?=\"|-?\d|true|false|null)")
+    str_prop_re = re.compile(r'(?:^|,\s*)([A-Za-z_][A-Za-z0-9_]*):\s*("(?:\\.|[^"\\])*")')
+
+    for raw_line in export_script.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith("CREATE (:"):
+            m = node_re.match(line)
+            assert m, f"Could not parse exported node line: {line[:160]}"
+            labels = tuple(m.group(1).split(":"))
+            props_str = m.group(2)
+            prop_keys = prop_key_re.findall(props_str)
+            parsed_str_props = {k: json.loads(v) for k, v in str_prop_re.findall(props_str)}
+            key = str(parsed_str_props["key"])
+            key_to_labels[key] = labels
+            key_to_props[key] = parsed_str_props
+            label_combos.add(labels)
+            for lbl in labels:
+                props_by_label[lbl].update(prop_keys)
+        elif line.startswith("MATCH (a {key: "):
+            m = rel_re.match(line)
+            assert m, f"Could not parse exported rel line: {line[:180]}"
+            fk = str(json.loads(m.group(1)))
+            tk = str(json.loads(m.group(2)))
+            rtype = m.group(3)
+            rprops = m.group(4) or ""
+            edges.append((key_to_labels[fk], rtype, key_to_labels[tk], fk, tk))
+            if rprops:
+                rel_props[rtype].update(prop_key_re.findall(rprops))
+        else:
+            raise AssertionError(f"Unexpected exported Cypher statement: {line[:160]}")
+
+    return {
+        "key_to_labels": key_to_labels,
+        "key_to_props": key_to_props,
+        "props_by_label": dict(props_by_label),
+        "label_combos": label_combos,
+        "edges": edges,
+        "rel_props": dict(rel_props),
+    }
+
+
+def _parse_schema_prompt(schema_text: str) -> tuple[dict[str, str], dict[str, list[str]]]:
+    """Extract node bullet descriptions and relationship lines from UNIT5A_RELATE_SCHEMA."""
+    import re
+
+    node_section, sep, rel_section = schema_text.partition("Relationships:")
+    assert sep, "UNIT5A_RELATE_SCHEMA must contain a 'Relationships:' section"
+
+    node_lines: dict[str, str] = {}
+    for line in node_section.splitlines():
+        m = re.match(r"^\s*-\s*([A-Za-z][A-Za-z0-9_]*)\b(.*)$", line)
+        if m:
+            node_lines[m.group(1)] = line
+
+    rel_lines: dict[str, list[str]] = {}
+    for line in rel_section.splitlines():
+        for rtype in re.findall(r"\[:([A-Z0-9_]+)\]", line):
+            rel_lines.setdefault(rtype, []).append(line)
+
+    return node_lines, rel_lines
+
+
+def test_unit5a_relate_schema_parity_with_exported_graph(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """UNIT5A_RELATE_SCHEMA stays in parity with the live exported Unit 5A Relate graph."""
+    import re
+
+    twin = _make_stack(tmp_path, monkeypatch)
+    export_script = twin.get("/api/v1/graph/export.cypher?exercise_id=EX-DEMO").text
+    graph = _parse_exported_cypher_graph(export_script)
+    props_by_label: dict[str, set[str]] = graph["props_by_label"]  # type: ignore[assignment]
+    label_combos: set[tuple[str, ...]] = graph["label_combos"]  # type: ignore[assignment]
+    edges: list[tuple[tuple[str, ...], str, tuple[str, ...], str, str]] = graph["edges"]  # type: ignore[assignment]
+    key_to_props: dict[str, dict[str, object]] = graph["key_to_props"]  # type: ignore[assignment]
+
+    node_lines, rel_lines = _parse_schema_prompt(UNIT5A_RELATE_SCHEMA)
+
+    # 1. Low-value geometry labels stay omitted from the LLM schema prompt
+    omitted_geometry_labels = {"PipeTee", "PlotPlanMeta"}
+    for omitted in omitted_geometry_labels:
+        assert omitted in props_by_label, f"Expected {omitted} in live export for test validity"
+        assert omitted not in UNIT5A_RELATE_SCHEMA, f"Low-value label {omitted} must stay omitted"
+
+    # 2. All core + 4.2 labels appear as documented bullets, and new labels list every exported property
+    required_node_labels = {
+        "Equipment",
+        "Nozzle",
+        "IsolationEnvelope",
+        "Valve",
+        "Instrument",
+        "PipingSegment",
+        "OffPageConnector",
+        "Document",
+        "ScopeItem",
+        "PidSheet",
+        "Area",
+        "Activity",
+        "LogisticsObject",
+        "Permit",
+        "PlotPosition",
+    }
+    for label in sorted(required_node_labels):
+        assert label in props_by_label, f"Missing {label} from live export"
+        assert label in node_lines, f"Label {label} missing from UNIT5A_RELATE_SCHEMA node bullets"
+
+    for new_label in ("Activity", "LogisticsObject", "Permit", "PlotPosition"):
+        expected_props = {p for p in props_by_label[new_label] if p != "key"}
+        documented_tokens = set(re.findall(r"\b[a-z_][a-z0-9_]*\b", node_lines[new_label]))
+        missing_props = sorted(expected_props - documented_tokens)
+        assert not missing_props, (
+            f"UNIT5A_RELATE_SCHEMA line for {new_label} is missing exported properties: {missing_props}"
+        )
+
+    # 3. Every emitted Equipment, Valve, and ScopeItem sub-label is documented
+    sublabels_by_parent: dict[str, set[str]] = {"Equipment": set(), "Valve": set(), "ScopeItem": set()}
+    for combo in label_combos:
+        for parent in sublabels_by_parent:
+            if parent in combo:
+                sublabels_by_parent[parent].update(l for l in combo if l not in {parent, "Asset"})
+
+    for parent, subs in sorted(sublabels_by_parent.items()):
+        assert subs, f"Expected emitted sub-labels for {parent}"
+        # Match tokens in the whole schema section so sub-labels may live on a sub-bullet under the parent
+        node_section = UNIT5A_RELATE_SCHEMA.partition("Relationships:")[0]
+        documented_labels = set(re.findall(r"\b[A-Z][A-Za-z0-9_]*\b", node_section))
+        missing_subs = sorted(subs - documented_labels)
+        assert not missing_subs, (
+            f"UNIT5A_RELATE_SCHEMA is missing emitted {parent} sub-labels: {missing_subs}"
+        )
+
+    # Verify control valves really lack BlockValve/ReliefValve in the live export
+    control_valves = [
+        k for k, lbls in graph["key_to_labels"].items()  # type: ignore[union-attr]
+        if "Valve" in lbls and key_to_props[k].get("role") == "control"
+    ]
+    assert len(control_valves) == 8
+    for cv_key in control_valves:
+        cv_labels = graph["key_to_labels"][cv_key]  # type: ignore[index]
+        assert "BlockValve" not in cv_labels and "ReliefValve" not in cv_labels
+    assert "control" in node_lines["Valve"] or "role='control'" in UNIT5A_RELATE_SCHEMA.partition("Relationships:")[0]
+
+    # 4. Every exported relationship type is documented with accurate endpoints
+    exported_rel_types = {rt for _, rt, _, _, _ in edges}
+    missing_rels = sorted(exported_rel_types - set(rel_lines))
+    assert not missing_rels, f"UNIT5A_RELATE_SCHEMA is missing exported relationship types: {missing_rels}"
+
+    expected_shapes = {
+        "SCHEDULED_FOR": ("Activity", "Equipment"),
+        "PERMITTED_FOR": ("Permit", "Equipment"),
+        "OCCUPIES_ZONE": ("LogisticsObject", "Area"),
+        "POSITIONED_AT": ("Equipment", "PlotPosition"),
+        "SUCTION_VALVE": ("Equipment", "BlockValve"),
+        "DISCHARGE_VALVE": ("Equipment", "BlockValve"),
+    }
+    for rtype, (src, dst) in expected_shapes.items():
+        # Confirm live export matches the shape
+        assert any(src in fl and dst in tl for fl, rt, tl, _, _ in edges if rt == rtype), (
+            f"Live export does not contain ({src})-[:{rtype}]->({dst})"
+        )
+        # Confirm schema line names both endpoints around the relationship
+        matched = False
+        for line in rel_lines[rtype]:
+            m = re.search(rf"\(([^)]+)\)-\[:{rtype}\]->\(([^)]+)\)", line)
+            if m and src in m.group(1) and dst in m.group(2):
+                matched = True
+                break
+        assert matched, f"UNIT5A_RELATE_SCHEMA missing ({src})-[:{rtype}]->({dst}) shape"
+
+    # 5. RESOLVES_TO must include Equipment, parent Valve (not just BlockValve/ReliefValve), Instrument, and PipingSegment
+    control_wr_targets: dict[str, tuple[str, ...]] = {}
+    for fl, rt, tl, fk, _tk in edges:
+        if rt == "RESOLVES_TO":
+            req_id = str(key_to_props[fk].get("request_id", ""))
+            if req_id in {"WR-5A-0130", "WR-5A-0131", "WR-5A-0132"}:
+                control_wr_targets[req_id] = tl
+    assert set(control_wr_targets) == {"WR-5A-0130", "WR-5A-0131", "WR-5A-0132"}
+    for req_id, tl in control_wr_targets.items():
+        assert "Valve" in tl and "BlockValve" not in tl and "ReliefValve" not in tl, (
+            f"Expected {req_id} to resolve to bare Valve:Asset, got {tl}"
+        )
+
+    resolves_targets: set[str] = set()
+    for line in rel_lines["RESOLVES_TO"]:
+        m = re.search(r"-\[:RESOLVES_TO\]->\(([^)]+)\)", line)
+        assert m, f"Could not parse RESOLVES_TO target in line: {line!r}"
+        # Extract label tokens after ':' (e.g. 't:Equipment|Valve|Instrument|PipingSegment')
+        target_spec = m.group(1).split(":", 1)[1] if ":" in m.group(1) else m.group(1)
+        resolves_targets.update(re.findall(r"\b[A-Z][A-Za-z0-9_]*\b", target_spec))
+    required_resolves_targets = {"Equipment", "Valve", "Instrument", "PipingSegment"}
+    assert required_resolves_targets.issubset(resolves_targets), (
+        f"RESOLVES_TO targets must include {sorted(required_resolves_targets)}, got {sorted(resolves_targets)}"
+    )
+
+
 def test_local_text_to_cypher_translation_rules_and_negations() -> None:
     """Supported Unit 5A prompts translate cleanly and honor negations, comparators, and specific tags."""
     prompts: list[tuple[str, list[str]]] = [

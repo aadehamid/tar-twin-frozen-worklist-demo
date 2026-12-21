@@ -664,31 +664,44 @@ def run_explore_query(
 UNIT5A_RELATE_SCHEMA = """Unit 5A Relate WASM graph schema (read-only):
 Node labels and key properties:
 - Equipment: tag, description, area (510-A..510-G), sheet (510-PID-001..005), equipment_class
-- Nozzle: sub_tag, chamber
-- IsolationEnvelope: id (ENV-510-01..06), name
-- Valve / ReliefValve: tag, role, area, sheet
-- Instrument: tag, instrument_type, area, sheet
-- PipingSegment: line_number, fluid_code, area, sheet
-- OffPageConnector: number, sheet, ref_sheet, direction
-- Document: id, filename, title, doc_type, category
-- ScopeItem: request_id (WR-5A-xxxx), title, area, source_group, driver, ript (int 8..25), mandatory (bool), estimate_hours (int), estimate_cost_usd (int), status, match_status
+  Sub-labels: AirCooler, Column, Exchanger, Filter, FiredHeater, Reactor, RotatingEquipment, PumpingOrCompression, Vessel
+- Nozzle: sub_tag, chamber, equipment_tag
+- IsolationEnvelope: id (ENV-510-01..06), name, boundary_valve_count, blind_estimate, closed
+- Valve: tag, role (block|control|relief), area, sheet, valve_type, set_pressure_barg
+  Sub-labels: BlockValve (role='block'), ReliefValve (role='relief'); control valves (role='control') carry Valve only (no sub-label)
+- Instrument: tag, instrument_type, area, sheet, unit
+- PipingSegment: line_number, fluid_code, area, sheet, size_in, spec
+- OffPageConnector: number, sheet, ref_sheet, direction, canonical_key
+- Document: id, filename, title, doc_type, category, stage
+- ScopeItem: request_id (WR-5A-xxxx), title, area, source_group, driver, ript (int 8..25), mandatory (bool), estimate_hours (int), estimate_cost_usd (int), status, match_status, resolved_tag
+  Sub-labels: AirCoolerClean, BundlePull, CapitalTieIn, CatalystChangeout, GeneralCleanup, HeaterDecoke, InstrumentWork, PipingInspection, PsvRecertification, Retube, RotatingOverhaul, TrayInspection, ValveOverhaul, VesselInspection
 - PidSheet: number, title
-- Area: code
+- Area: code, name
+- Activity: activity_id, name, area, primary_craft, current_start_shift, current_finish_shift, is_critical
+- LogisticsObject: object_id, name, area, hazard_type, active_start_shift, active_end_shift, radius_m
+- Permit: permit_id, permit_type, area, start_shift, end_shift, status
+- PlotPosition: tag, area, x, y, width_m, depth_m, elevation
 
 Relationships:
-- (s:ScopeItem)-[:RESOLVES_TO]->(e:Equipment)
+- (s:ScopeItem)-[:RESOLVES_TO]->(t:Equipment|Valve|Instrument|PipingSegment) (props: confidence, method, status; Valve covers BlockValve, control valves with role='control', and ReliefValve)
 - (env:IsolationEnvelope)-[:CONTAINS]->(e:Equipment)
 - (env:IsolationEnvelope)-[:BOUNDED_BY]->(v:Valve)
 - (env:IsolationEnvelope)-[:SPANS_SHEET]->(sh:PidSheet)
 - (e:Equipment)-[:HAS_NOZZLE]->(nz:Nozzle)
+- (e:Equipment)-[:POSITIONED_AT]->(pp:PlotPosition)
+- (e:Equipment)-[:SUCTION_VALVE]->(v:BlockValve) (on PumpingOrCompression)
+- (e:Equipment)-[:DISCHARGE_VALVE]->(v:BlockValve) (on PumpingOrCompression)
 - (e:Equipment|Valve|ReliefValve|Instrument|PipingSegment|OffPageConnector)-[:ON_SHEET]->(sh:PidSheet)
 - (opc:OffPageConnector)-[:CONTINUES_ON_SHEET]->(sh:PidSheet)
-- (sh1:PidSheet)-[:CONNECTS_TO_SHEET]->(sh2:PidSheet)
-- (d:Document)-[:DOCUMENTS_ASSET]->(a:Asset)
+- (sh1:PidSheet)-[:CONNECTS_TO_SHEET]->(sh2:PidSheet) (props: direction, via_opc)
+- (d:Document)-[:DOCUMENTS_ASSET]->(a:Asset) (covers Equipment, Valve, ReliefValve, Instrument, PipingSegment)
 - (d:Document)-[:DOCUMENTS_SHEET]->(sh:PidSheet)
 - (p:ReliefValve)-[:PROTECTS]->(e:Equipment)
 - (i:Instrument)-[:MEASURES]->(e:Equipment)
 - (e:Equipment)-[:LOCATED_IN]->(a:Area)
+- (act:Activity)-[:SCHEDULED_FOR]->(e:Equipment)
+- (p:Permit)-[:PERMITTED_FOR]->(e:Equipment)
+- (lo:LogisticsObject)-[:OCCUPIES_ZONE]->(a:Area)
 - (a)-[:CONNECTED_TO]->(b)
 """
 UNIT200_RELATE_SCHEMA = UNIT5A_RELATE_SCHEMA
