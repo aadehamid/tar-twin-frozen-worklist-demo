@@ -114,3 +114,7 @@ The [phase 0 spike](spikes/bend-cost.md) proved the cluster rule for a single sh
 ## What formal methods don't cover
 
 The proofs and model checks show the software follows its rules. They don't show the rules match a real refinery. That part comes from the engineering rule set, the scenario spec and human review, which is why the human review gate stays in the plan.
+
+## Formal verification skills (pstack, optional)
+
+Where a bug is costly and ordinary tests rarely reach the failing case, agents may also use `pstack`'s optional formal-verification workflow skills (`create-formal-verification-skill`, `maintain-formal-verification-skill`, and `statechart` when TLA+/TLC or Lean 4 is used) alongside Pydantic, SHACL/n10s, Hypothesis, CrossHair, and Quint/Apalache. Follow the reusable rule in the `way-of-working` skill (`references/guardrails.md`, "Formal verification skills (pstack, optional)"). `pstack` is installed on operator workstations, not bundled in this repository or CI; hosts without it keep running `scripts/check.sh` and the documented checks above.
