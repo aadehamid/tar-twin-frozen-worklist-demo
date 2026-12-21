@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import tempfile
 from threading import Lock
+import time
 from typing import Any
 import uuid
 
@@ -100,23 +101,6 @@ def resolve_question_log_dir(explicit: Path | None = None) -> Path:
     return DEFAULT_QUESTION_LOG_DIR
 
 
-def escape_cypher_string(value: str) -> str:
-    """Escape a value for safe embedding in a single-quoted Cypher string literal."""
-    cleaned = value.replace("\x00", "")
-    cleaned = cleaned.replace("\\", "\\\\")
-    cleaned = cleaned.replace("'", "\\'")
-    cleaned = cleaned.replace('"', '\\"')
-    cleaned = cleaned.replace("\r", "\\r")
-    cleaned = cleaned.replace("\n", "\\n")
-    cleaned = cleaned.replace("\t", "\\t")
-    return cleaned
-
-
-def cypher_string_literal(value: str) -> str:
-    """Return a quoted and escaped Cypher string literal."""
-    return f"'{escape_cypher_string(value)}'"
-
-
 def normalize_mode(mode: str | None) -> str:
     """Map raw mode values into the allowed Question Log mode vocabulary."""
     raw = (mode or "").strip().lower()
@@ -139,6 +123,48 @@ def normalize_route(route: str | None) -> str:
     if raw in ALLOWED_ROUTES:
         return raw
     return "topic"
+
+
+def classify_planning_mode(
+    *,
+    explanation: str | None,
+    decision: str | None,
+    has_facts: bool,
+    has_tables: bool,
+    has_clarifications: bool,
+) -> str:
+    """Classify an Ask the Twin response into the allowed mode vocabulary.
+
+    Responses with no facts, no tables, and no clarifications are refusals.
+    """
+    if explanation == "refused":
+        return "refused"
+    if has_clarifications:
+        return "clarified"
+    if not has_facts and not has_tables:
+        return "refused"
+    if explanation == "clarified":
+        return "clarified"
+    if explanation in {"live", "cached", "fallback"}:
+        return explanation
+    if decision in {"live", "cached", "fallback", "refused"}:
+        return decision
+    return "local"
+
+
+def redact_metadata_field(
+    value: str | None,
+    *,
+    is_synthetic: bool,
+    default: str | None = None,
+) -> str | None:
+    """Redact unsafe metadata text before persisting it to the Question Log."""
+    raw = (value or "").strip()
+    if not raw:
+        return default
+    if not is_synthetic:
+        return BLOCKED_PLACEHOLDER
+    return raw
 
 
 def redact_question_and_reason(
@@ -192,7 +218,7 @@ class QuestionLog:
     def __init__(self, db_dir: Path | None = None) -> None:
         self.db_dir = resolve_question_log_dir(db_dir)
         self._lock = Lock()
-        self._turn_to_question_id: OrderedDict[str, str] = OrderedDict()
+        self._turn_to_question_id: OrderedDict[tuple[str, str, str], str] = OrderedDict()
 
     def _relate_bin(self) -> str | None:
         found = shutil.which("relate")
@@ -212,15 +238,15 @@ class QuestionLog:
         relate_bin = self._relate_bin()
         if relate_bin is None:
             return None
-        if not read_only:
-            self.db_dir.parent.mkdir(parents=True, exist_ok=True)
         tmp_path: Path | None = None
         try:
+            if not read_only:
+                self.db_dir.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(
                 mode="w", suffix=".json", prefix="twin-qlog-", delete=False, encoding="utf-8"
             ) as fh:
-                json.dump(payload, fh, ensure_ascii=False)
                 tmp_path = Path(fh.name)
+                json.dump(payload, fh, ensure_ascii=False)
             cmd = [
                 relate_bin,
                 "query",
@@ -239,15 +265,23 @@ class QuestionLog:
             if extra_params:
                 for key, val in extra_params.items():
                     cmd.extend(["--param", f"{key}={val}"])
-            proc = subprocess.run(
-                cmd,
-                input=cypher,
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=8,
-                env=_relate_env(),
-            )
+            max_attempts = 1 if read_only else 5
+            proc: subprocess.CompletedProcess[str] | None = None
+            for attempt in range(1, max_attempts + 1):
+                proc = subprocess.run(
+                    cmd,
+                    input=cypher,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=8,
+                    env=_relate_env(),
+                )
+                if proc.returncode != 5 or attempt == max_attempts:
+                    break
+                time.sleep(0.1 * attempt)
+            if proc is None:
+                return None
             if proc.returncode != 0:
                 logger.warning(
                     "Question Log Relate query failed (exit %s): %s",
@@ -287,7 +321,7 @@ class QuestionLog:
         follows_question_id: str | None = None,
     ) -> str | None:
         """Append one Question node and its relationships, redacting non-synthetic input unconditionally."""
-        # Always run synthetic check on both local and live inputs before touching disk.
+        # Always run synthetic check on every persisted string field before touching disk.
         q_ok = _is_synthetic_safe(question_text)
         r_ok = _is_synthetic_safe(rejected_reason) if rejected_reason else True
         safe_question, safe_reason = redact_question_and_reason(
@@ -296,23 +330,50 @@ class QuestionLog:
             question_is_synthetic=q_ok,
             reason_is_synthetic=r_ok,
         )
+        ex_raw = str(exercise_id) if exercise_id is not None else None
+        ex_ok = _is_synthetic_safe(ex_raw)
+        safe_exercise_id = redact_metadata_field(ex_raw, is_synthetic=ex_ok, default="EX-DEMO") or "EX-DEMO"
+
+        view_raw = str(view) if view is not None else None
+        safe_view = redact_metadata_field(view_raw, is_synthetic=_is_synthetic_safe(view_raw), default="plot") or "plot"
+
+        panel_raw = str(panel) if panel is not None else None
+        safe_panel = redact_metadata_field(panel_raw, is_synthetic=_is_synthetic_safe(panel_raw), default=None)
+
+        month_raw = str(as_of_month) if as_of_month is not None else None
+        safe_month = redact_metadata_field(month_raw, is_synthetic=_is_synthetic_safe(month_raw), default=None)
+
+        uid_raw = str(user_id) if user_id is not None else None
+        safe_user_id = redact_metadata_field(uid_raw, is_synthetic=_is_synthetic_safe(uid_raw), default="guest") or "guest"
+
+        email_raw = str(user_email) if user_email is not None else None
+        email_ok = _is_synthetic_safe(email_raw)
+        safe_user_email = redact_metadata_field(email_raw, is_synthetic=email_ok, default="guest@local") or "guest@local"
+
+        name_raw = str(user_name) if user_name is not None else None
+        safe_user_name = redact_metadata_field(name_raw, is_synthetic=_is_synthetic_safe(name_raw), default="Guest") or "Guest"
+
+        tag_raw = (str(tag) if tag is not None else "").strip() or None
+        clean_tag = tag_raw if (tag_raw is not None and _is_synthetic_safe(tag_raw)) else None
+
         safe_route = normalize_route(route)
         safe_mode = normalize_mode(mode)
         qid = f"q-{uuid.uuid4().hex}"
         asked_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-        clean_tag = (tag or "").strip() or None
+        scope_ok = ex_ok and email_ok
+        scope_key = (safe_user_email.lower(), safe_exercise_id)
 
         with self._lock:
             prev_id = follows_question_id
-            if not prev_id and prev_turn_token:
-                prev_id = self._turn_to_question_id.get(prev_turn_token)
+            if not prev_id and prev_turn_token and scope_ok:
+                prev_id = self._turn_to_question_id.get((scope_key[0], scope_key[1], prev_turn_token))
             payload = {
                 "id": qid,
                 "asked_at": asked_at,
-                "exercise_id": str(exercise_id or "EX-DEMO"),
-                "view": str(view or "plot"),
-                "panel": str(panel) if panel else None,
-                "as_of_month": str(as_of_month) if as_of_month else None,
+                "exercise_id": safe_exercise_id,
+                "view": safe_view,
+                "panel": safe_panel,
+                "as_of_month": safe_month,
                 "shift": int(shift) if shift is not None else None,
                 "budget_usd": int(budget_usd) if budget_usd is not None else None,
                 "route": safe_route,
@@ -321,9 +382,9 @@ class QuestionLog:
                 "latency_ms": max(0, int(latency_ms)),
                 "rejected_reason": safe_reason,
                 "question_text": safe_question,
-                "user_id": str(user_id or "guest"),
-                "user_email": str(user_email or "guest@local"),
-                "user_name": str(user_name or "Guest"),
+                "user_id": safe_user_id,
+                "user_email": safe_user_email,
+                "user_name": safe_user_name,
                 "tag": clean_tag,
                 "prev_id": prev_id,
             }
@@ -334,10 +395,10 @@ class QuestionLog:
                 return None
             if proc is None:
                 return None
-            if new_turn_token:
+            if new_turn_token and scope_ok:
                 while len(self._turn_to_question_id) >= MAX_TURN_MAP_SIZE:
                     self._turn_to_question_id.popitem(last=False)
-                self._turn_to_question_id[new_turn_token] = qid
+                self._turn_to_question_id[(scope_key[0], scope_key[1], new_turn_token)] = qid
             return qid
 
     def list_questions(

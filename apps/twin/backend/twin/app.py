@@ -63,7 +63,7 @@ from twin.job_packs_erp import (
 from twin.matcher import AiClientConfig, chat_ready
 from twin.lifecycle_ledgers import build_lifecycle_ledgers
 from twin.plant_loader import build_plant_graph
-from twin.question_log import QuestionLog, normalize_mode
+from twin.question_log import QuestionLog, classify_planning_mode, normalize_mode
 from twin.schedule_simops import CutLineOptimizeRequest, P6ScheduleClient, optimize_schedule_cutline
 from twin.side_questions import SideQuestionsEngine
 from twin.synthetic_input import UnsafeModelInput
@@ -160,7 +160,7 @@ class RaiseFromTwinPayload(BaseModel):
 class AdhocCypherPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    exercise_id: str = "EX-DEMO"
+    exercise_id: str = Field(default="EX-DEMO", min_length=1, max_length=80)
     question: str = Field(min_length=3, max_length=400)
     allow_external_ai: bool = False
     allow_local_fallback: bool = False
@@ -1058,8 +1058,9 @@ def create_app(
             else (cached_comparison.get("budget_usd") if isinstance(cached_comparison, dict) else None)
         )
 
+        ran_conversation = body.turn is not None and bool(body.question)
         try:
-            if body.turn is not None and body.question:
+            if ran_conversation:
                 result = investigate(evidence, threads=planning_threads, member=member, access=access,
                                      cfg=planning_ai, at=at, read=read)
             else:
@@ -1082,7 +1083,7 @@ def create_app(
                 user_email=member.email,
                 user_name=member.full_name,
                 tag=body.tag,
-                prev_turn_token=body.turn or None,
+                prev_turn_token=None,
             )
             raise
         except InvalidSelection as exc:
@@ -1103,7 +1104,7 @@ def create_app(
                 user_email=member.email,
                 user_name=member.full_name,
                 tag=body.tag,
-                prev_turn_token=body.turn or None,
+                prev_turn_token=None,
             )
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -1113,33 +1114,29 @@ def create_app(
         validated_plan = result.get("validated_plan")
         plan_route = validated_plan.get("route") if isinstance(validated_plan, dict) else None
         tables = result.get("tables") or []
+        facts = result.get("facts") or []
+        clarifications = result.get("clarifications") or []
         if plan_route in {"table", "cypher", "tool"}:
             route = plan_route
-        elif body.turn is not None and tables:
+        elif ran_conversation and tables:
             route = "table"
         else:
             route = "topic"
 
-        explanation = result.get("explanation")
-        decision = result.get("decision")
-        if explanation == "refused":
-            q_mode = "refused"
-        elif explanation == "clarified" or result.get("clarifications"):
-            q_mode = "clarified"
-        elif explanation in {"live", "cached", "fallback"}:
-            q_mode = explanation
-        elif decision in {"live", "cached", "fallback", "refused"}:
-            q_mode = decision
-        elif not result.get("facts") and not tables and result.get("topic") == "unknown":
-            q_mode = "refused"
-        else:
-            q_mode = "local"
-        q_mode = normalize_mode(q_mode)
+        q_mode = normalize_mode(
+            classify_planning_mode(
+                explanation=result.get("explanation"),
+                decision=result.get("decision"),
+                has_facts=bool(facts),
+                has_tables=bool(tables),
+                has_clarifications=bool(clarifications),
+            )
+        )
 
         row_count = (
             sum(len(t.get("rows", [])) for t in tables if isinstance(t, dict))
             if tables
-            else len(result.get("facts") or [])
+            else len(facts)
         )
         _safe_log_question(
             exercise_id=body.exercise_id,
@@ -1152,13 +1149,13 @@ def create_app(
             mode=q_mode,
             row_count=row_count,
             latency_ms=int((time.monotonic() - started_at) * 1000),
-            rejected_reason=(result.get("limit") or None) if q_mode == "refused" else None,
+            rejected_reason=(result.get("limit") or "no matching evidence") if q_mode == "refused" else None,
             question_text=logged_question,
             user_id=member.user_id,
             user_email=member.email,
             user_name=member.full_name,
             tag=body.tag,
-            prev_turn_token=body.turn or None,
+            prev_turn_token=(body.turn or None) if ran_conversation else None,
             new_turn_token=result.get("turn"),
         )
         return result

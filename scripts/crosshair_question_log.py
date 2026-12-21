@@ -1,52 +1,28 @@
-"""CrossHair contracts for pure Question Log escaping, mode, and redaction helpers."""
+"""CrossHair contracts for pure Question Log mode, route, and redaction helpers.
+
+Expected vocabularies and placeholder strings are stated independently of
+twin.question_log so seeded mutations cannot pass by drifting with production.
+"""
 
 from twin.question_log import (
-    ALLOWED_MODES,
-    ALLOWED_ROUTES,
-    BLOCKED_PLACEHOLDER,
-    BLOCKED_REASON,
-    escape_cypher_string,
+    classify_planning_mode,
     normalize_mode,
     normalize_route,
+    redact_metadata_field,
     redact_question_and_reason,
 )
 
-_ESCAPE_ALPHABET = (chr(0), chr(10), chr(13), chr(9), "'", '"', "\\", "a")
-
-
-def _quotes_are_escaped(text: str) -> bool:
-    """Return True iff every single quote is preceded by an odd number of backslashes."""
-    backslashes = 0
-    for ch in text:
-        if ch == "\\":
-            backslashes += 1
-        elif ch == "'":
-            if backslashes % 2 != 1:
-                return False
-            backslashes = 0
-        else:
-            backslashes = 0
-    return backslashes % 2 == 0
-
-
-def check_escape_cypher_string(value: str) -> str:
-    """Escaped Cypher literal body never holds raw control chars or unescaped quotes.
-
-    pre: len(value) <= 2 and all(ch in _ESCAPE_ALPHABET for ch in value)
-    post: chr(0) not in __return__
-    post: chr(10) not in __return__
-    post: chr(13) not in __return__
-    post: chr(9) not in __return__
-    post: _quotes_are_escaped(__return__)
-    """
-    return escape_cypher_string(value)
+_EXPECTED_MODES = frozenset({"live", "cached", "local", "fallback", "clarified", "refused"})
+_EXPECTED_ROUTES = frozenset({"table", "cypher", "tool", "topic", "graph_query"})
+_EXPECTED_BLOCKED_PLACEHOLDER = "[blocked: non-synthetic input]"
+_EXPECTED_BLOCKED_REASON = "non-synthetic input"
 
 
 def check_normalize_mode(mode: str) -> str:
     """Mode normalization always emits an allowed mode and never emits 'declined'.
 
     pre: mode in ('live', 'cached', 'local', 'fallback', 'clarified', 'refused', 'declined', 'DECLINED', ' clarified ', 'blocked', 'rejected', 'error', 'unsupported', 'denied', 'clarify', 'external_ai', 'local_deterministic', 'other', '')
-    post: __return__ in ALLOWED_MODES
+    post: __return__ in _EXPECTED_MODES
     post: __return__ != 'declined'
     post: (mode.strip().lower() != 'declined') or (__return__ == 'refused')
     """
@@ -57,9 +33,45 @@ def check_normalize_route(route: str) -> str:
     """Route normalization always emits an allowed route.
 
     pre: route in ('table', 'cypher', 'tool', 'topic', 'graph_query', ' TABLE ', 'other', '')
-    post: __return__ in ALLOWED_ROUTES
+    post: __return__ in _EXPECTED_ROUTES
     """
     return normalize_route(route)
+
+
+def check_classify_planning_mode(
+    explanation: str,
+    decision: str,
+    has_facts: bool,
+    has_tables: bool,
+    has_clarifications: bool,
+) -> str:
+    """Empty answers without clarifications are always classified as refused.
+
+    pre: explanation in ('', 'live', 'cached', 'local', 'fallback', 'clarified', 'refused', 'other') and decision in ('', 'live', 'cached', 'local', 'fallback', 'refused', 'other')
+    post: __return__ in _EXPECTED_MODES
+    post: __return__ != 'declined'
+    post: (has_facts or has_tables or has_clarifications) or (__return__ == 'refused')
+    post: (explanation != 'refused') or (__return__ == 'refused')
+    post: (not has_clarifications or explanation == 'refused') or (__return__ == 'clarified')
+    """
+    return classify_planning_mode(
+        explanation=explanation or None,
+        decision=decision or None,
+        has_facts=has_facts,
+        has_tables=has_tables,
+        has_clarifications=has_clarifications,
+    )
+
+
+def check_redact_metadata_field(value: str, is_synthetic: bool, default: str) -> str | None:
+    """Non-empty unsafe metadata strings always collapse to the blocked placeholder.
+
+    pre: value in ('', ' ', '\t\n', 'a', ' a ', 'EX-DEMO', 'ExxonMobil') and default in ('', 'EX-DEMO', 'plot')
+    post: is_synthetic or (not value.strip()) or (__return__ == _EXPECTED_BLOCKED_PLACEHOLDER)
+    post: (not is_synthetic) or (not value.strip()) or (__return__ == value.strip())
+    post: bool(value.strip()) or (__return__ == default)
+    """
+    return redact_metadata_field(value, is_synthetic=is_synthetic, default=default)
 
 
 def check_redact_question_and_reason(
@@ -71,8 +83,8 @@ def check_redact_question_and_reason(
     """Blocked inputs always redact both question text and rejection reason.
 
     pre: len(question_text) <= 24 and len(rejected_reason) <= 24
-    post: question_is_synthetic or (__return__[0] == BLOCKED_PLACEHOLDER and __return__[1] == BLOCKED_REASON)
-    post: (not question_is_synthetic) or reason_is_synthetic or (__return__[1] == BLOCKED_REASON)
+    post: question_is_synthetic or (__return__[0] == _EXPECTED_BLOCKED_PLACEHOLDER and __return__[1] == _EXPECTED_BLOCKED_REASON)
+    post: (not question_is_synthetic) or reason_is_synthetic or (__return__[1] == _EXPECTED_BLOCKED_REASON)
     post: (not question_is_synthetic) or (__return__[0] == question_text)
     """
     return redact_question_and_reason(

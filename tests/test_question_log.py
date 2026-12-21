@@ -9,6 +9,7 @@ import json
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from unittest.mock import patch
@@ -23,14 +24,21 @@ sys.path.insert(0, str(REPO_ROOT / "apps" / "twin" / "backend"))
 from twin.app import create_app  # noqa: E402
 from twin.matcher import AiClientConfig  # noqa: E402
 from twin.question_log import (  # noqa: E402
-    ALLOWED_MODES,
-    BLOCKED_PLACEHOLDER,
-    BLOCKED_REASON,
     QuestionLog,
-    escape_cypher_string,
+    classify_planning_mode,
     normalize_mode,
+    normalize_route,
+    redact_metadata_field,
     redact_question_and_reason,
+    resolve_question_log_dir,
 )
+
+# Independent expected vocabularies and placeholders (do not import from twin.question_log).
+EXPECTED_MODES = frozenset({"live", "cached", "local", "fallback", "clarified", "refused"})
+EXPECTED_ROUTES = frozenset({"table", "cypher", "tool", "topic", "graph_query"})
+EXPECTED_BLOCKED_PLACEHOLDER = "[blocked: non-synthetic input]"
+EXPECTED_BLOCKED_REASON = "non-synthetic input"
+EXPECTED_DEFAULT_DIR = Path("/var/lib/twin/question_log")
 
 PLANNING_PATH = "/api/v1/planning/answer"
 GRAPH_QUERY_PATH = "/api/v1/explore/adhoc-cypher"
@@ -59,7 +67,15 @@ def _read_relate_jsonl(db_dir: Path, cypher: str) -> list[dict]:
         text=True,
         check=True,
     )
-    return [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+    rows: list[dict] = []
+    for line in proc.stdout.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        obj = json.loads(line)
+        if isinstance(obj, dict) and not ("rows" in obj and "elapsedMs" in obj and len(obj) <= 3):
+            rows.append(obj)
+    return rows
 
 
 def _dir_contains_text(root: Path, needle: str) -> bool:
@@ -71,33 +87,26 @@ def _dir_contains_text(root: Path, needle: str) -> bool:
     return False
 
 
-def test_escape_cypher_string_and_mode_normalization() -> None:
-    raw = "it's a \"test\" with \\backslash\nline2\r\t\x00end\\"
-    escaped = escape_cypher_string(raw)
-    assert "\x00" not in escaped
-    assert "\n" not in escaped
-    assert "\r" not in escaped
-    assert "\t" not in escaped
-    # Every single quote must be preceded by an odd number of backslashes.
-    for idx, ch in enumerate(escaped):
-        if ch == "'":
-            bs = 0
-            j = idx - 1
-            while j >= 0 and escaped[j] == "\\":
-                bs += 1
-                j -= 1
-            assert bs % 2 == 1
-    # Must never end with an odd number of backslashes.
-    trailing_bs = len(escaped) - len(escaped.rstrip("\\"))
-    assert trailing_bs % 2 == 0
-
+def test_mode_route_and_dir_resolution(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     assert normalize_mode("declined") == "refused"
     assert normalize_mode("DECLINED") == "refused"
     assert normalize_mode("clarify") == "clarified"
     assert normalize_mode("external_ai") == "live"
-    assert normalize_mode("something_unexpected") in ALLOWED_MODES
-    for m in ALLOWED_MODES:
+    assert normalize_mode("something_unexpected") in EXPECTED_MODES
+    for m in EXPECTED_MODES:
         assert normalize_mode(m) == m
+
+    assert normalize_route("graph_query") == "graph_query"
+    assert normalize_route(" TABLE ") == "table"
+    assert normalize_route("unknown_route") in EXPECTED_ROUTES
+
+    monkeypatch.delenv("TWIN_QUESTION_LOG_DIR", raising=False)
+    assert resolve_question_log_dir() == EXPECTED_DEFAULT_DIR
+    env_dir = tmp_path / "env_qlog"
+    monkeypatch.setenv("TWIN_QUESTION_LOG_DIR", str(env_dir))
+    assert resolve_question_log_dir() == env_dir
+    explicit_dir = tmp_path / "explicit_qlog"
+    assert resolve_question_log_dir(explicit_dir) == explicit_dir
 
 
 def test_relate_persistence_links_and_injection_safety(tmp_path: Path) -> None:
@@ -187,12 +196,15 @@ def test_non_synthetic_redaction_local_live_and_filter_failure(tmp_path: Path) -
     db_dir = tmp_path / "question_log"
     qlog = QuestionLog(db_dir=db_dir)
 
-    # Pure helper check.
+    # Pure helper checks.
     qt, rr = redact_question_and_reason(
         "secret text", "echoed secret text", question_is_synthetic=False, reason_is_synthetic=False
     )
-    assert qt == BLOCKED_PLACEHOLDER
-    assert rr == BLOCKED_REASON
+    assert qt == EXPECTED_BLOCKED_PLACEHOLDER
+    assert rr == EXPECTED_BLOCKED_REASON
+    assert redact_metadata_field("ExxonMobil", is_synthetic=False, default="EX-DEMO") == EXPECTED_BLOCKED_PLACEHOLDER
+    assert redact_metadata_field("  ", is_synthetic=False, default="EX-DEMO") == "EX-DEMO"
+    assert redact_metadata_field(" EX-DEMO ", is_synthetic=True, default="fallback") == "EX-DEMO"
 
     # Local mode blocked company/site.
     local_id = qlog.record(
@@ -257,13 +269,411 @@ def test_non_synthetic_redaction_local_live_and_filter_failure(tmp_path: Path) -
 
     rows = {r["id"]: r for r in qlog.list_questions(limit=10)}
     for qid in (local_id, live_id, fail_id):
-        assert rows[qid]["question_text"] == BLOCKED_PLACEHOLDER
-        assert rows[qid]["rejected_reason"] == BLOCKED_REASON
+        assert rows[qid]["question_text"] == EXPECTED_BLOCKED_PLACEHOLDER
+        assert rows[qid]["rejected_reason"] == EXPECTED_BLOCKED_REASON
 
     assert not _dir_contains_text(db_dir, "ExxonMobil")
     assert not _dir_contains_text(db_dir, "Baytown")
     assert not _dir_contains_text(db_dir, "123-45-6789")
     assert not _dir_contains_text(db_dir, "CanaryTokenValue")
+
+
+def test_non_synthetic_metadata_redaction_and_adhoc_exercise_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_dir = tmp_path / "question_log"
+    qlog = QuestionLog(db_dir=db_dir)
+
+    # Every persisted string metadata field must redact unsafe input, and unsafe tag must omit ABOUT_TAG.
+    qid = qlog.record(
+        exercise_id="ExxonMobil-EX1",
+        view="Baytown-view",
+        panel="Chevron-panel",
+        as_of_month="123-45-6789",
+        shift=12,
+        budget_usd=None,
+        route="graph_query",
+        mode="local",
+        row_count=0,
+        latency_ms=3,
+        rejected_reason="Refused Valero input",
+        question_text="Show summary",
+        user_id="usr-Halliburton",
+        user_email="ops@aramco.example",
+        user_name="BP Engineer",
+        tag="CDU-101",
+    )
+    assert qid is not None
+
+    rows = qlog.list_questions(limit=10)
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["exercise_id"] == EXPECTED_BLOCKED_PLACEHOLDER
+    assert row["view"] == EXPECTED_BLOCKED_PLACEHOLDER
+    assert row["panel"] == EXPECTED_BLOCKED_PLACEHOLDER
+    assert row["as_of_month"] == EXPECTED_BLOCKED_PLACEHOLDER
+    assert row["user_id"] == EXPECTED_BLOCKED_PLACEHOLDER
+    assert row["user_email"] == EXPECTED_BLOCKED_PLACEHOLDER
+    assert row["user_name"] == EXPECTED_BLOCKED_PLACEHOLDER
+    assert row["rejected_reason"] == EXPECTED_BLOCKED_REASON
+    assert row["tag"] is None
+
+    # Verify no ABOUT_TAG edge was created for the unsafe tag.
+    tag_edges = _read_relate_jsonl(
+        db_dir,
+        "MATCH (:Question {id: '" + qid + "'})-[:ABOUT_TAG]->(eq:Equipment) RETURN eq.tag AS tag;",
+    )
+    assert tag_edges == []
+
+    for token in ("ExxonMobil", "Baytown", "Chevron", "123-45-6789", "Valero", "Halliburton", "aramco", "CDU-101"):
+        assert not _dir_contains_text(db_dir, token)
+
+    # HTTP regression test: non-synthetic exercise_id posted to adhoc-cypher in local mode.
+    http_db = tmp_path / "http_question_log"
+    monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
+    monkeypatch.delenv("PPC_OBSERVABLE_API_URL", raising=False)
+    monkeypatch.delenv("DECIDER_API_KEY", raising=False)
+    app = create_app(
+        scenario_dir=REPO_ROOT / "data" / "scenario",
+        auth_mode="local",
+        jwt_secret="test-jwt-secret",
+        question_log_dir=http_db,
+    )
+    with TestClient(app) as client:
+        res = client.post(
+            GRAPH_QUERY_PATH,
+            json={
+                "exercise_id": "ExxonMobil Baytown CDU-101",
+                "question": "List valves",
+                "allow_local_fallback": True,
+            },
+        )
+        assert res.status_code == 200, res.text
+    for token in ("ExxonMobil", "Baytown", "CDU-101"):
+        assert not _dir_contains_text(http_db, token)
+    logged = QuestionLog(db_dir=http_db).list_questions(limit=10)
+    assert len(logged) == 1
+    assert logged[0]["exercise_id"] == EXPECTED_BLOCKED_PLACEHOLDER
+
+
+def test_refused_planning_mode_classification_all_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 1. Local or fallback unsupported plan (zero facts/tables, topic="analysis").
+    assert (
+        classify_planning_mode(
+            explanation="local", decision="local", has_facts=False, has_tables=False, has_clarifications=False
+        )
+        == "refused"
+    )
+    # 2. Live or cached decider rejecting as unknown (decision="live"/"cached", zero facts/tables).
+    assert (
+        classify_planning_mode(
+            explanation="local", decision="live", has_facts=False, has_tables=False, has_clarifications=False
+        )
+        == "refused"
+    )
+    assert (
+        classify_planning_mode(
+            explanation="local", decision="cached", has_facts=False, has_tables=False, has_clarifications=False
+        )
+        == "refused"
+    )
+    # 3. Live planner fallback with plan=None (explanation="fallback", zero facts/tables).
+    assert (
+        classify_planning_mode(
+            explanation="fallback", decision="local", has_facts=False, has_tables=False, has_clarifications=False
+        )
+        == "refused"
+    )
+    # 4. Failed stored clarification choice (explanation="clarified", zero facts/tables/clarifications).
+    assert (
+        classify_planning_mode(
+            explanation="clarified", decision="local", has_facts=False, has_tables=False, has_clarifications=False
+        )
+        == "refused"
+    )
+    # 5. Valid clarification prompt still logs as clarified; valid local/live answers keep their modes.
+    assert (
+        classify_planning_mode(
+            explanation="local", decision="local", has_facts=False, has_tables=False, has_clarifications=True
+        )
+        == "clarified"
+    )
+    assert (
+        classify_planning_mode(
+            explanation="live", decision="live", has_facts=True, has_tables=False, has_clarifications=False
+        )
+        == "live"
+    )
+    assert (
+        classify_planning_mode(
+            explanation="local", decision="local", has_facts=False, has_tables=True, has_clarifications=False
+        )
+        == "local"
+    )
+
+    # HTTP checks for refused Ask the Twin responses logging mode="refused" and non-empty rejected_reason.
+    db_dir = tmp_path / "question_log"
+    monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
+    monkeypatch.delenv("PPC_OBSERVABLE_API_URL", raising=False)
+    monkeypatch.delenv("DECIDER_API_KEY", raising=False)
+    app = create_app(
+        scenario_dir=REPO_ROOT / "data" / "scenario",
+        auth_mode="local",
+        jwt_secret="test-jwt-secret",
+        question_log_dir=db_dir,
+    )
+    app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
+
+    fake_refusals = [
+        {
+            "topic": "analysis",
+            "turn": "t-unsup",
+            "decision": "local",
+            "explanation": "local",
+            "limit": "Unsupported read.",
+            "facts": [],
+            "tables": [],
+            "clarifications": [],
+        },
+        {
+            "topic": "unknown",
+            "turn": "t-decider",
+            "decision": "live",
+            "explanation": "local",
+            "limit": "Decider declined.",
+            "facts": [],
+            "tables": [],
+            "clarifications": [],
+        },
+        {
+            "topic": "unknown",
+            "turn": "t-fb",
+            "decision": "local",
+            "explanation": "fallback",
+            "limit": "Planner fallback had no evidence.",
+            "facts": [],
+            "tables": [],
+            "clarifications": [],
+        },
+        {
+            "topic": "unknown",
+            "turn": "t-clar",
+            "decision": "local",
+            "explanation": "clarified",
+            "limit": "I could not run that stored option on the current plan.",
+            "facts": [],
+            "tables": [],
+            "clarifications": [],
+        },
+        {
+            "topic": "scope",
+            "decision": "local",
+            "explanation": "local",
+            "limit": "No estimate basis is available for this role and date.",
+            "facts": [],
+        },
+    ]
+
+    with TestClient(app) as client:
+        for idx, payload in enumerate(fake_refusals):
+            target = "twin.app.investigate" if "turn" in payload else "twin.app.answer"
+            body = {**BAY, "question": f"Refusal case {idx}"}
+            if "turn" in payload:
+                body["turn"] = ""
+            with patch(target, return_value=payload):
+                resp = client.post(PLANNING_PATH, json=body)
+                assert resp.status_code == 200, resp.text
+
+    rows = QuestionLog(db_dir=db_dir).list_questions(limit=20)
+    assert len(rows) == 5
+    for row in rows:
+        assert row["mode"] == "refused"
+        assert row["rejected_reason"]
+
+
+def test_follows_edges_scoped_and_require_validated_turn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    db_dir = tmp_path / "question_log"
+    qlog = QuestionLog(db_dir=db_dir)
+
+    q_alice = qlog.record(
+        exercise_id="EX-1",
+        view="plot",
+        panel="scope",
+        as_of_month="T-0",
+        shift=24,
+        budget_usd=None,
+        route="table",
+        mode="local",
+        row_count=1,
+        latency_ms=5,
+        rejected_reason=None,
+        question_text="Alice first question",
+        user_id="usr-alice",
+        user_email="alice@demo.local",
+        user_name="Alice",
+        new_turn_token="turn-shared",
+    )
+    assert q_alice is not None
+
+    # Different user with same turn token must NOT link to Alice's question.
+    q_bob = qlog.record(
+        exercise_id="EX-1",
+        view="plot",
+        panel="scope",
+        as_of_month="T-0",
+        shift=24,
+        budget_usd=None,
+        route="table",
+        mode="local",
+        row_count=1,
+        latency_ms=5,
+        rejected_reason=None,
+        question_text="Bob question with Alice token",
+        user_id="usr-bob",
+        user_email="bob@demo.local",
+        user_name="Bob",
+        prev_turn_token="turn-shared",
+    )
+    # Same user, different exercise_id must NOT link either.
+    q_other_ex = qlog.record(
+        exercise_id="EX-2",
+        view="plot",
+        panel="scope",
+        as_of_month="T-0",
+        shift=24,
+        budget_usd=None,
+        route="table",
+        mode="local",
+        row_count=1,
+        latency_ms=5,
+        rejected_reason=None,
+        question_text="Alice question in other exercise",
+        user_id="usr-alice",
+        user_email="alice@demo.local",
+        user_name="Alice",
+        prev_turn_token="turn-shared",
+    )
+    # Same user and exercise_id MUST link.
+    q_alice_2 = qlog.record(
+        exercise_id="EX-1",
+        view="plot",
+        panel="scope",
+        as_of_month="T-0",
+        shift=24,
+        budget_usd=None,
+        route="table",
+        mode="local",
+        row_count=1,
+        latency_ms=5,
+        rejected_reason=None,
+        question_text="Alice valid follow-up",
+        user_id="usr-alice",
+        user_email="alice@demo.local",
+        user_name="Alice",
+        prev_turn_token="turn-shared",
+    )
+    assert q_bob and q_other_ex and q_alice_2
+    by_id = {r["id"]: r for r in qlog.list_questions(limit=10)}
+    assert by_id[q_bob]["follows_id"] is None
+    assert by_id[q_other_ex]["follows_id"] is None
+    assert by_id[q_alice_2]["follows_id"] == q_alice
+
+    # HTTP test: selection-only brief (question="") carrying body.turn must NOT create a FOLLOWS edge,
+    # and UnsafeModelInput raised before Threads.load must NOT create a FOLLOWS edge.
+    http_db = tmp_path / "http_follows_log"
+    secret = "test-jwt-secret"
+    edge_secret = "test-edge-secret"
+    monkeypatch.delenv("PPC_OBSERVABLE_API_URL", raising=False)
+
+    class FakeIW:
+        def list_memberships(self, exercise_id: str) -> list[dict]:
+            return [
+                {
+                    "user_id": "usr-facilitator",
+                    "email": "facilitator@demo.local",
+                    "full_name": "A. Facilitator",
+                    "role": "facilitator",
+                    "is_global_admin": True,
+                }
+            ]
+
+        def get_exercise(self, exercise_id: str) -> dict:
+            return {"id": exercise_id, "allow_external_ai": True, "mode": "demo", "epoch": 1}
+
+    live_cfg = AiClientConfig(
+        api_key="fake-key",
+        decider_url="https://ai.example.invalid/decisions",
+        decider_model="fake-decider",
+        chat_url="https://ai.example.invalid/chat",
+        reason_model="fake-reason",
+    )
+    admin_hdr = {"X-Edge-Auth": edge_secret, "X-ExeDev-Email": "facilitator@demo.local"}
+    with patch.object(AiClientConfig, "from_env", return_value=live_cfg):
+        fake_iw = FakeIW()
+        app = create_app(
+            scenario_dir=REPO_ROOT / "data" / "scenario",
+            auth_mode="exe",
+            edge_auth_secret=edge_secret,
+            impactweb_client=fake_iw,
+            jwt_secret=secret,
+            question_log_dir=http_db,
+        )
+        app.state.sync_engine.impactweb_client = None
+        app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
+        app.state.sync_engine.impactweb_client = fake_iw
+        with TestClient(app) as client:
+            r1 = client.post(
+                PLANNING_PATH,
+                json={**BAY, "turn": "", "question": "How many active work requests?"},
+                headers=admin_hdr,
+            )
+            assert r1.status_code == 200, r1.text
+            turn1 = r1.json()["turn"]
+            assert turn1
+
+            # Selection-only brief with question="" carrying turn1.
+            r_brief = client.post(PLANNING_PATH, json={**BAY, "turn": turn1, "question": ""}, headers=admin_hdr)
+            assert r_brief.status_code == 200, r_brief.text
+
+            # Live UnsafeModelInput raised before Threads.load carrying turn1.
+            r_block = client.post(
+                PLANNING_PATH,
+                json={**BAY, "turn": turn1, "question": "Check ExxonMobil records", "use_live_ai": True},
+                headers=admin_hdr,
+            )
+            assert r_block.status_code == 422
+
+            rows = client.get(ADMIN_LOG_PATH, headers=admin_hdr).json()["questions"]
+            assert len(rows) == 3
+            assert all(r["follows_id"] is None for r in rows)
+
+
+def test_run_relate_temp_file_cleanup_mkdir_guard_and_lock_retry(tmp_path: Path) -> None:
+    db_dir = tmp_path / "nested" / "question_log"
+    qlog = QuestionLog(db_dir=db_dir)
+
+    tmp_root = Path(tempfile.gettempdir())
+    before = set(tmp_root.glob("twin-qlog-*.json"))
+    with patch("twin.question_log.json.dump", side_effect=OSError("ENOSPC")):
+        res = qlog._run_relate("RETURN 1;", {"k": "v"}, read_only=False)
+    after = set(tmp_root.glob("twin-qlog-*.json"))
+    assert res is None
+    assert after == before
+
+    # mkdir failure inside _run_relate must degrade safely and return None.
+    with patch.object(Path, "mkdir", side_effect=PermissionError("read-only fs")):
+        res_mkdir = qlog._run_relate("RETURN 1;", {"k": "v"}, read_only=False)
+    assert res_mkdir is None
+
+    # Writer-lock exit code 5 retries and succeeds on next attempt.
+    locked = subprocess.CompletedProcess(args=["relate"], returncode=5, stdout="", stderr="store locked")
+    ok = subprocess.CompletedProcess(args=["relate"], returncode=0, stdout='{"ok": true}\n', stderr="")
+    with patch("twin.question_log.subprocess.run", side_effect=[locked, ok]) as mock_run:
+        with patch("twin.question_log.time.sleep"):
+            proc = qlog._run_relate("RETURN true AS ok;", {"k": "v"}, read_only=False)
+    assert proc is not None
+    assert proc.returncode == 0
+    assert mock_run.call_count == 2
 
 
 def test_missing_relate_binary_degrades_safely(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
@@ -353,7 +763,7 @@ def test_http_endpoints_log_and_admin_auth_local(tmp_path: Path, monkeypatch: py
         body = res_all.json()
         rows = body["questions"]
         assert len(rows) == 5
-        assert all(r["mode"] in ALLOWED_MODES for r in rows)
+        assert all(r["mode"] in EXPECTED_MODES for r in rows)
 
         # Follow-up link persisted between r1 and r2.
         q_r1 = next(r for r in rows if r["question_text"] == "How many active work requests?")
@@ -364,7 +774,7 @@ def test_http_endpoints_log_and_admin_auth_local(tmp_path: Path, monkeypatch: py
         # Both blocked questions redacted on disk.
         assert not _dir_contains_text(db_dir, "ExxonMobil")
         assert not _dir_contains_text(db_dir, "Baytown")
-        blocked_rows = [r for r in rows if r["question_text"] == BLOCKED_PLACEHOLDER]
+        blocked_rows = [r for r in rows if r["question_text"] == EXPECTED_BLOCKED_PLACEHOLDER]
         assert len(blocked_rows) == 2
 
         # Filters: view, user, exercise_id, limit.
@@ -457,8 +867,8 @@ def test_http_endpoints_live_blocked_and_safe_degradation_and_exe_auth(
             rows = res.json()["questions"]
             assert len(rows) == 1
             assert rows[0]["mode"] == "refused"
-            assert rows[0]["question_text"] == BLOCKED_PLACEHOLDER
-            assert rows[0]["rejected_reason"] == BLOCKED_REASON
+            assert rows[0]["question_text"] == EXPECTED_BLOCKED_PLACEHOLDER
+            assert rows[0]["rejected_reason"] == EXPECTED_BLOCKED_REASON
             assert not _dir_contains_text(db_dir, "ExxonMobil")
 
             # Safe degradation: if QuestionLog.record raises, API still succeeds.
