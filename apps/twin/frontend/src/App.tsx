@@ -94,6 +94,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
   const { mode, plotPlan, equipment, activeTags, sheets, envelopes, exploreSuggestions } = plant;
   const authMode = mode.auth_mode;
   const [ready, setReady] = useState(false);
+  const [authRefreshing, setAuthRefreshing] = useState(false);
   const [theme, toggleTheme] = useSuiteTheme();
   const [exercises, setExercises] = useState<ExerciseSummary[]>([]);
   const { exercise: exerciseId, tag: selectedTag, request: selectedRequestId, sheet: activeSheet,
@@ -246,7 +247,10 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
       } catch (err) {
         if (!cancelled) setBootError(err instanceof Error ? err.message : String(err));
       } finally {
-        if (!cancelled) setReady(true);
+        if (!cancelled) {
+          setReady(true);
+          setAuthRefreshing(false);
+        }
       }
     })();
 
@@ -321,9 +325,10 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
   const performLogin = async (email: string, password: string) => {
     setLoginError(null);
     const res = await twinApi.authLogin(email, password);
-    window.sessionStorage.setItem(TOKEN_KEY, res.access_token);
-    setToken(res.access_token);
     const member = await twinApi.authMe(res.access_token, exerciseId);
+    window.sessionStorage.setItem(TOKEN_KEY, res.access_token);
+    setAuthRefreshing(true);
+    setToken(res.access_token);
     setAuthMember(member);
     setLoginModalOpen(false);
   };
@@ -753,7 +758,8 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
         {view === "plot" && !ready && <div className="plan-loading" role="status">Checking the work list…</div>}
         {view === "plot" && ready && (
           <PlotPlanView
-            key={`${authMember?.user_id ?? "guest"}:${actAsValue}`}
+            key={`${authMember?.user_id ?? "guest"}:${authMember?.effective_role ?? ""}:${authMember?.is_admin ? "1" : "0"}:${actAsValue}`}
+            askReady={!authRefreshing}
             location={location}
             navigate={navigate}
             signedIn={Boolean(authMember)}
@@ -997,6 +1003,14 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
 
         {view === "clusters" && (
           <ClustersCutLineView
+            location={location}
+            navigate={navigate}
+            signedIn={Boolean(authMember)}
+            ready={ready && !authRefreshing}
+            sessionKey={`${authMember?.user_id ?? "guest"}:${authMember?.effective_role ?? ""}:${authMember?.is_admin ? "1" : "0"}:${actAsValue}`}
+            onSignIn={() => setLoginModalOpen(true)}
+            onSelectTag={setSelectedTag}
+            onSelectRequest={setSelectedRequestId}
             clusters={clusters}
             cutLine={cutLine}
             savedRuns={savedCutLineRuns}

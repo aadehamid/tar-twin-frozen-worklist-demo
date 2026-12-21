@@ -24,6 +24,7 @@ interface PlotPlanViewProps {
   location: PlannerLocation;
   navigate: Navigate;
   signedIn: boolean;
+  askReady?: boolean;
   onSignIn: () => void;
   onSelectRequest: (request: string) => void;
   exerciseId: string;
@@ -46,7 +47,7 @@ interface PlotPlanViewProps {
 
 
 export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
-  exerciseId, location, navigate, signedIn, onSignIn, onSelectRequest,
+  exerciseId, location, navigate, signedIn, askReady = true, onSignIn, onSelectRequest,
   plotPlan,
   equipment,
   scopeItems,
@@ -348,7 +349,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
 
           </div>)}
         </div>
-        <DecisionInspector {...actions} stacked={stacked} asset={activeEq} jobs={activeJobs}
+        <DecisionInspector {...actions} askReady={askReady} stacked={stacked} asset={activeEq} jobs={activeJobs}
           onOpenPid={onOpenPid} onOpenGraph={onOpenGraph} onRaise={onRaiseChangeRequest}
           onOpenDocuments={onOpenDocuments}>
           {activeEq && (

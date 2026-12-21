@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { DecisionData } from "../decisionData";
 import { scopeTag, type Navigate, type Panel } from "../plannerLocation";
 import type { EquipmentDetail, ScopeItem } from "../types";
-import { PlanningAnswer } from "./PlanningAnswer";
+import { AskTwinDrawer } from "./AskTwinDrawer";
 import { RepairRegister, ScopeBrief, ScopeChoices } from "./ScopeDecision";
 import { PackBrief, PackSummary, ShiftBrief, ShiftSummary } from "./FieldDecision";
 import { day, number, Source, type DecisionProps } from "./decisionParts";
@@ -90,6 +90,7 @@ export function DecisionTabs({ panel, navigate }: { panel: Panel; navigate: Navi
 
 type InspectorProps = DecisionProps & {
   stacked: boolean;
+  askReady?: boolean;
   asset: EquipmentDetail | null;
   jobs: ScopeItem[];
   children: ReactNode;
@@ -165,7 +166,7 @@ export function DecisionInspector(props: InspectorProps) {
             <span>{current ? `${confirmed} confirmed · ${proposed} proposed` : "Earlier evidence"}</span>
           </div>
         </div>
-        {signedIn && <PlanningAnswer {...props} />}
+        {signedIn && <AskTwinDrawer {...props} ready={props.askReady ?? true} view="plot" />}
         {selected && !selected.active && <div className="attention">
           {selected.status[0].toUpperCase() + selected.status.slice(1).replaceAll("_", " ")} in IMPACT Web · Outside active scope
         </div>}

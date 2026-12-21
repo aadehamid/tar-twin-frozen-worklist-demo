@@ -984,3 +984,275 @@ def test_optional_tag_brief_route_no_tag_wording_outside_selected_tag(client, qu
     assert not out["facts"]
     assert "no equipment tag is selected" in out["limit"].lower()
     assert "selected equipment" not in out["limit"].lower()
+
+
+@pytest.mark.parametrize("bad_payload", [
+    {"panel": "scope", "view": "review"},
+    {"panel": "scope", "view": "invalid"},
+    {"panel": "scope", "view": "clusters", "budget_usd": 0},
+    {"panel": "scope", "view": "clusters", "budget_usd": -100},
+    {"panel": "scope", "view": "clusters", "budget_usd": 22_000_000.5},
+    {"panel": "scope", "view": "clusters", "budget_usd": True},
+    {"panel": "scope", "view": "clusters", "budget_usd": 500_000_001},
+])
+def test_view_and_budget_usd_validation_rejects_bad_inputs(client, bad_payload):
+    r = client.post(PATH, json=bad_payload)
+    assert r.status_code == 422, f"{bad_payload!r} -> {r.status_code}: {r.text}"
+
+
+def test_clusters_view_and_budget_usd_bind_turn_scope_server_side(client):
+    first = ask(client, {
+        "view": "clusters", "panel": "scope", "tag": None, "budget_usd": 22_000_000,
+        "turn": "", "question": "Show shared setups by kind",
+    })
+    assert first["topic"] == "analysis"
+    assert first["tables"] and first["tables"][0]["title"] == "Shared setups"
+    assert first["turn"]
+
+    # Reusing the same turn token on the same view and budget succeeds.
+    same = ask(client, {
+        "view": "clusters", "panel": "scope", "tag": None, "budget_usd": 22_000_000,
+        "turn": first["turn"], "question": "Which trades exceed capacity?",
+    })
+    assert same["topic"] == "analysis"
+
+    # Changing budget_usd or view invalidates the prior turn token server-side (409).
+    changed_budget = client.post(PATH, json={
+        "view": "clusters", "panel": "scope", "tag": None, "budget_usd": 16_000_000,
+        "turn": first["turn"], "question": "Which trades exceed capacity?",
+    })
+    assert changed_budget.status_code == 409
+
+    changed_view = client.post(PATH, json={
+        "view": "plot", "panel": "scope", "tag": None, "budget_usd": 22_000_000,
+        "turn": first["turn"], "question": "Which trades exceed capacity?",
+    })
+    assert changed_view.status_code == 409
+
+
+def test_view_context_fields_never_leak_raw_to_external_models(monkeypatch):
+    from twin import analyst, planning_answers
+    from twin.analyst_plan import Context
+    from twin.planning_evidence import PlanningQuestion
+
+    decider_payloads = []
+    chat_payloads = []
+
+    def fake_decider(cfg, payload, timeout=8.0):
+        decider_payloads.append(payload)
+        probs = {k: float(k == "scope") for k in planning_answers.TOPICS}
+        return {"answers": {"topic": {"choice": "scope", "type": "choice", "confidence": 1, "probabilities": probs}}}, "choice", 5
+
+    def fake_chat(cfg, **kw):
+        chat_payloads.append(kw["user_prompt"])
+        return json.dumps({
+            "action": "execute",
+            "route": "table",
+            "table_plan": {"reads": [{"source": "setups", "op": "count", "by": "kind"}]},
+        }), False
+
+    monkeypatch.setattr(planning_answers, "call_live_decider", fake_decider)
+    monkeypatch.setattr(planning_answers, "call_live_ai_chat", fake_chat)
+
+    cfg = AiClientConfig(
+        api_key="test", chat_url="https://example.invalid/chat", reason_model="chat",
+        decider_model="choice", decider_url="https://example.invalid/choice",
+    )
+    q = PlanningQuestion(
+        view="clusters", panel="scope", tag="E-5101C", shift=37, budget_usd=19_750_000,
+        question="Show shared setups by kind", use_live_ai=True,
+    )
+    planning_answers._choose(q, q.question, cfg, analytical=True, bound_pack=False)
+    analyst._plan_envelope(q, Context(), None, "analysis", cfg, q.tag)
+
+    assert len(decider_payloads) == 1
+    assert len(chat_payloads) == 1
+    for blob in (json.dumps(decider_payloads[0]), chat_payloads[0]):
+        assert "clusters" not in blob
+        assert "E-5101C" not in blob
+        assert "19750000" not in blob
+        assert "19,750,000" not in blob
+        assert "37" not in blob
+        assert "budget_usd" not in blob
+
+
+def test_http_live_planning_answer_never_leaks_view_context_fields(live_questions, monkeypatch):
+    clear_ai_cache()
+    http, _calls = live_questions
+    decider_payloads = []
+    chat_payloads = []
+
+    def fake_decider(cfg, payload, timeout=8.0):
+        decider_payloads.append(payload)
+        options = payload["questions"]["topic"]["criteria"]
+        target = "analysis" if "shared setups" in payload["state"].lower() else "capacity"
+        probs = {k: float(k == target) for k in options}
+        return {"answers": {"topic": {"choice": target, "type": "choice", "confidence": 1.0, "probabilities": probs}}}, "choice", 5
+
+    def fake_chat(cfg, **kw):
+        chat_payloads.append({
+            "cache_kind": kw.get("cache_kind"),
+            "user_prompt": kw.get("user_prompt", ""),
+            "cache_payload": json.dumps(kw.get("cache_payload"), ensure_ascii=False),
+            "system_prompt": kw.get("system_prompt", ""),
+        })
+        if kw.get("cache_kind") == "turnaround-d25-v1":
+            return json.dumps({
+                "action": "execute",
+                "route": "table",
+                "table_plan": {"reads": [{"source": "setups", "op": "count", "by": "kind"}]},
+            }), False
+        return '["capacity", "workload"]', False
+
+    monkeypatch.setattr("twin.planning_answers.call_live_decider", fake_decider)
+    monkeypatch.setattr("twin.planning_answers.call_live_ai_chat", fake_chat)
+
+    for payload_body in (
+        {
+            "view": "clusters",
+            "panel": "scope",
+            "tag": "E-5101C",
+            "shift": 37,
+            "budget_usd": 19_750_000,
+            "turn": "",
+            "question": "Show shared setups by kind for this equipment",
+            "use_live_ai": True,
+        },
+        {
+            "view": "clusters",
+            "panel": "scope",
+            "tag": "E-5101C",
+            "shift": 37,
+            "budget_usd": 19_750_000,
+            "question": "Can we free a crew?",
+            "use_live_ai": True,
+        },
+    ):
+        resp = http.post(PATH, json=payload_body)
+        assert resp.status_code == 200, resp.text
+
+    clear_ai_cache()
+    assert len(decider_payloads) == 2
+    assert {c["cache_kind"] for c in chat_payloads} == {"turnaround-d25-v1"}
+    # Brief _compose is skipped when q.budget_usd is bound so derived budget margins never reach chat models.
+    assert len(chat_payloads) == 1
+    for payload in decider_payloads:
+        blob = json.dumps(payload, ensure_ascii=False)
+        for forbidden in ("clusters", "E-5101C", "19750000", "19,750,000", "37", "budget_usd"):
+            assert forbidden not in blob
+    for call in chat_payloads:
+        for field in ("user_prompt", "cache_payload"):
+            blob = call[field]
+            for forbidden in ("clusters", "E-5101C", "19750000", "19,750,000", "37", "budget_usd"):
+                assert forbidden not in blob
+        # Static system prompt documents domain terms ("clusters") and the reprice tool schema ("budget_usd").
+        for forbidden in ('"view": "clusters"', "E-5101C", "19750000", "19,750,000"):
+            assert forbidden not in call["system_prompt"]
+
+
+def test_clusters_budget_usd_drives_answers_and_matches_preview_snapshot(client):
+    # Fetch the issued ($22M) preview snapshot the frontend sends as expected_snapshot.
+    preview = client.post("/api/v1/cut-line/compare", json={"exercise_id": "EX-DEMO", "as_of_month": "T-0"})
+    assert preview.status_code == 200, preview.text
+    preview_data = preview.json()
+    assert preview_data["budget_usd"] == 22_000_000
+    snapshot = preview_data["snapshot"]
+
+    # Brief at $16M accepts the issued snapshot (no false 409) and computes budget margin against $16M.
+    brief_16 = client.post(PATH, json={
+        "view": "clusters", "panel": "scope", "tag": None, "budget_usd": 16_000_000,
+        "expected_snapshot": snapshot,
+    })
+    assert brief_16.status_code == 200, brief_16.text
+    basis_16 = next(f["text"] for f in brief_16.json()["facts"] if f["key"] == "basis")
+
+    brief_22 = client.post(PATH, json={
+        "view": "clusters", "panel": "scope", "tag": None, "budget_usd": 22_000_000,
+        "expected_snapshot": snapshot,
+    })
+    assert brief_22.status_code == 200, brief_22.text
+    basis_22 = next(f["text"] for f in brief_22.json()["facts"] if f["key"] == "basis")
+    assert basis_16 != basis_22
+
+    # Conversational "Compare the scope options" with NO dollar amount in the question uses bound $16M
+    # and produces genuinely different option rows (not just a changed caption).
+    compared_16 = client.post(PATH, json={
+        "view": "clusters", "panel": "scope", "tag": None, "budget_usd": 16_000_000,
+        "expected_snapshot": snapshot, "turn": "", "question": "Compare the scope options",
+    })
+    compared_22 = client.post(PATH, json={
+        "view": "clusters", "panel": "scope", "tag": None, "budget_usd": 22_000_000,
+        "expected_snapshot": snapshot, "turn": "", "question": "Compare the scope options",
+    })
+    assert compared_16.status_code == 200, compared_16.text
+    assert compared_22.status_code == 200, compared_22.text
+    t16 = compared_16.json()["tables"][0]
+    t22 = compared_22.json()["tables"][0]
+    assert "Budget $16,000,000." in t16["basis"]
+    assert "Budget $22,000,000." not in t16["basis"]
+    assert t16["rows"] != t22["rows"]
+
+
+def test_compare_scope_no_basis_ignores_caller_budget_usd(tmp_path):
+    from twin.scope_comparison import ComparisonRequest, compare_scope
+
+    doc = compare_scope(
+        ComparisonRequest(exercise_id="EX-DEMO", as_of_month="T-0"),
+        scenario_dir=Path("data/scenario"),
+        records=[],
+        items=[],
+        epoch=1,
+        frozen=False,
+        budget_usd=16_000_000,
+    )
+    assert doc["snapshot_status"] == "no_basis"
+    assert doc["budget_usd"] is None
+
+
+def test_cypher_cache_key_separates_budget_usd():
+    from types import SimpleNamespace
+
+    from twin.analyst_cypher import default_cache_key
+    from twin.planning_evidence import PlanningQuestion
+
+    def _ev(budget):
+        q = PlanningQuestion(view="clusters", panel="scope", budget_usd=budget, question="Show trades")
+        client_stub = SimpleNamespace(ppc_role="Planner")
+        state = SimpleNamespace(erp_client=client_stub, schedule_client=client_stub, ot_client=client_stub)
+        return SimpleNamespace(q=q, snapshot={"items": [], "epoch": 1, "frozen": False}, handback=None, state=state)
+
+    assert default_cache_key(_ev(16_000_000)) != default_cache_key(_ev(22_000_000))
+    assert default_cache_key(_ev(None)) != default_cache_key(_ev(22_000_000))
+
+
+def test_live_cost_brief_with_bound_budget_usd_never_sends_budget_to_chat(live_questions, monkeypatch):
+    clear_ai_cache()
+    http, _calls = live_questions
+    chat_calls = []
+
+    def fake_decider(cfg, payload, timeout=8.0):
+        options = payload["questions"]["topic"]["criteria"]
+        probs = {k: float(k == "value") for k in options}
+        return {"answers": {"topic": {"choice": "value", "type": "choice", "confidence": 1.0, "probabilities": probs}}}, "choice", 5
+
+    def fake_chat(cfg, **kw):
+        chat_calls.append(kw.get("user_prompt", ""))
+        return '["estimate", "basis"]', False
+
+    monkeypatch.setattr("twin.planning_answers.call_live_decider", fake_decider)
+    monkeypatch.setattr("twin.planning_answers.call_live_ai_chat", fake_chat)
+
+    resp = http.post(PATH, json={
+        "view": "clusters",
+        "panel": "scope",
+        "tag": None,
+        "budget_usd": 19_750_000,
+        "question": "How much under budget are we?",
+        "use_live_ai": True,
+    })
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["explanation"] == "local"
+    assert not any("19,750,000" in p or "19750000" in p for p in chat_calls)
+    clear_ai_cache()
+
