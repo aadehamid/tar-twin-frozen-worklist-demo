@@ -90,6 +90,7 @@ export function DecisionTabs({ panel, navigate }: { panel: Panel; navigate: Navi
 
 type InspectorProps = DecisionProps & {
   stacked: boolean;
+  askReady?: boolean;
   asset: EquipmentDetail | null;
   jobs: ScopeItem[];
   children: ReactNode;
@@ -165,7 +166,7 @@ export function DecisionInspector(props: InspectorProps) {
             <span>{current ? `${confirmed} confirmed · ${proposed} proposed` : "Earlier evidence"}</span>
           </div>
         </div>
-        {signedIn && <AskTwinDrawer {...props} view="plot" />}
+        {signedIn && <AskTwinDrawer {...props} ready={props.askReady ?? true} view="plot" />}
         {selected && !selected.active && <div className="attention">
           {selected.status[0].toUpperCase() + selected.status.slice(1).replaceAll("_", " ")} in IMPACT Web · Outside active scope
         </div>}

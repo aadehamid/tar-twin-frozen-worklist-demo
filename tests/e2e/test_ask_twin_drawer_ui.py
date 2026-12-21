@@ -227,6 +227,10 @@ def test_clusters_admin_sign_in_for_ai_without_409(tmp_path, monkeypatch):
             expect(panel).not_to_contain_text("Sync IMPACT Web")
             expect(panel.get_by_role("button", name="Ask with AI")).to_have_count(0)
 
+            # Issue a real guest conversation turn token before signing in as admin.
+            panel.locator(".answer-questions").get_by_role("button", name="Show shared setups by kind").click()
+            expect(panel.get_by_role("table", name="Shared setups")).to_be_visible(timeout=5000)
+
             panel.get_by_role("button", name="Admin sign-in for AI").click()
             login = page.get_by_role("dialog", name="Sign in to Twin")
             login.get_by_role("combobox").select_option(value="facilitator@demo.local")
@@ -282,10 +286,13 @@ def test_clusters_out_of_range_budget_from_explore_does_not_422(tmp_path, monkey
             expect(panel).to_contain_text("No verified savings", timeout=5000)
             assert "budget_usd" not in requests[-1]
 
+            count_before_600 = len(requests)
             explore_input.fill("Test $600M budget cut line")
             explore_btn.click()
             expect(panel).to_contain_text("$600.00M target (out of range)", timeout=5000)
-            expect(panel).to_contain_text("No verified savings", timeout=5000)
+            panel.locator(".answer-questions").get_by_role("button", name="Show shared setups by kind").click()
+            expect(panel.get_by_role("table", name="Shared setups")).to_be_visible(timeout=5000)
+            assert len(requests) > count_before_600
             assert "budget_usd" not in requests[-1]
 
             assert statuses and all(s == 200 for s in statuses)
