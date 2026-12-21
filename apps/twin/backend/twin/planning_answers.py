@@ -779,7 +779,9 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
         pack_limit = "Start a conversation to compare shared setups, trade hours or direct estimates."
     if request_lookup(question):
         pack_limit = "Start a conversation to look up the selected work request."
-    if asset_mismatch(question, equipment.get(q.tag)):
+    if q.tag is None and SELECTED_TAG.search(question):
+        pack_limit = "No equipment tag is selected. Select an equipment tag or name one in the question."
+    elif asset_mismatch(question, equipment.get(q.tag)):
         pack_limit = "The selected equipment does not match that description. Name one equipment tag."
     pack_limit = (field_release_limit(question) or observation_limit(question) or nested_rank_limit(question)
                   or job_measure_limit(question) or job_duration_limit(question)

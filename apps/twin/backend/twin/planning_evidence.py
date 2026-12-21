@@ -109,7 +109,9 @@ def scope_brief(q: PlanningQuestion, data: dict, topic: str, items: list[dict]) 
         linked = item and (item["resolved_tag"] or (
             (item.get("proposal") or {}).get("tag") if item["match_status"] == "needs_review" else None
         ))
-        if not item or (q.tag is not None and linked != q.tag):
+        if not item:
+            return Brief("The selected request is not in the current work list.")
+        if q.tag is not None and linked != q.tag:
             return Brief("The selected request does not match this equipment. Check its tag in Review.")
         if not item["active"]:
             brief.limit = "The selected request is outside active scope. " + brief.limit

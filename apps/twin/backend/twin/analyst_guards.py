@@ -36,6 +36,7 @@ from twin.planning_subject import (
     CURRENT_RECORD,
     INSTRUMENT,
     LIST_LIMIT,
+    SELECTED_TAG,
     asset_mismatch,
     job_duration_limit,
     job_measure_limit,
@@ -490,6 +491,8 @@ def pre_model_guard(
         q.question.lower(),
     ):
         return GuardRefusal("multi_target", "Choose one equipment tag or request for a lookup. Name several requests only for a scope trial.")
+    if q.tag is None and SELECTED_TAG.search(q.question):
+        return GuardRefusal("no_selected_tag", "No equipment tag is selected. Select an equipment tag or name one in the question.")
     if asset_mismatch(q.question, equipment.get(q.tag)):
         return GuardRefusal("asset_mismatch", "The selected equipment does not match that description. Name one equipment tag.")
     if reference_limit or pack_limit:

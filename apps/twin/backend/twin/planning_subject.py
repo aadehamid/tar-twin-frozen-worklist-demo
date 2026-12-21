@@ -20,12 +20,12 @@ _ASSET_KINDS = {
 }
 # Several vessels share a class. Their descriptions distinguish a drum
 # from a separator. Check these words against the issued row as well.
-_DESCRIPTION = r"(?:(?:knockout|surge|overhead) )?drum|separator|scrubber|stripper|condenser|cooler"
+_DESCRIPTION = r"(?:(?:knockout|surge|overhead)\s+)?drum|separator|scrubber|stripper|condenser|cooler"
 _CLASS_NAMES = "|".join(_ASSET_KINDS.values())
-_ASSET = rf"(?:(?:piece of )?equipment|asset|unit tag|tag|{_CLASS_NAMES}|{_DESCRIPTION})"
+_ASSET = rf"(?:(?:piece\s+of\s+)?equipment|asset|unit\s+tag|tag|{_CLASS_NAMES}|{_DESCRIPTION})"
 SELECTED_TAG = re.compile(
-    rf"\b(?:the )?(?:(?:this(?: selected)?|current|selected|displayed|on[ -]screen) ({_ASSET})"
-    rf"(?: on (?:the )?screen| shown here)?|({_ASSET}) (?:on (?:the )?screen|shown here|displayed))\b", re.I)
+    rf"\b(?:the\s+)?(?:(?:this(?:\s+selected)?|current|selected|displayed|on[\s-]screen)\s+({_ASSET})"
+    rf"(?:\s+on\s+(?:the\s+)?screen|\s+shown\s+here)?|({_ASSET})\s+(?:on\s+(?:the\s+)?screen|shown\s+here|displayed))\b", re.I)
 
 TABLE_LIMIT = "Name the table field or repeat the condition to apply. For equipment, use its tag."
 EQUIPMENT_LIMIT = "A planning record cannot confirm equipment readiness. Ask about the work pack or its blockers."
@@ -358,17 +358,20 @@ def asset_mismatch(text: str, selected: dict | None) -> bool:
     return False
 
 
-def unresolved_asset(text: str) -> bool:
+def unresolved_asset(text: str, *, tag: str | None = None, selected_tag: str | None = None) -> bool:
     """Only asset readers require an equipment pointer to be resolved."""
+    if SELECTED_TAG.search(text):
+        if not tag or tag != selected_tag:
+            return True
     rest = SELECTED_TAG.sub(" ", text)
     if re.search(rf"\b(?:{_DESCRIPTION}|{_CLASS_NAMES})s?\b", rest, re.I):
         return True
     return bool(re.search(
-        r"\b(?:for|of|on|about|with|at|in|and) (?:the )?current "
+        r"\b(?:for|of|on|about|with|at|in|and)\s+(?:the\s+)?current\s+"
         r"(?!(?:operating|signals?|discovery|risk|iow|readings?|conditions?|status|value|shift|unit|year)\b)\w+"
-        r"|\b(?:this|selected|displayed|on[ -]screen) "
+        r"|\b(?:this|selected|displayed|on[\s-]screen)\s+"
         r"(?!(?:shift|turnaround|event|year|month|week|cycle|outage|plan|option|unit)\b)\w+"
-        r"|\b(?:shown here|in view|on (?:the )?screen|i selected|selected|displayed)\b", rest, re.I))
+        r"|\b(?:shown\s+here|in\s+view|on\s+(?:the\s+)?screen|i\s+selected|selected|displayed)\b", rest, re.I))
 
 
 # "That task" carries the subject into another shift. "The task on

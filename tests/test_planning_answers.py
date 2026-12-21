@@ -699,3 +699,86 @@ def test_optional_tag_preserves_selected_tag_privacy(monkeypatch):
     assert prompts[-1]["selected_tag"] is True
     assert "E-5101B" not in json.dumps(prompts[-1])
 
+
+@pytest.mark.parametrize("question", [
+    "Show purchase orders for this  equipment",
+    "Show work requests for this  equipment",
+    "Show discovery risk for this  equipment",
+    "Show purchase orders for this\tequipment",
+    "What about this equipment?",
+])
+def test_optional_tag_refuses_unbound_selected_tag_references(client, question):
+    # Conversation route (pre_model_guard / investigate)
+    conv = ask(client, {"panel": "scope", "tag": None, "turn": "", "question": question})
+    assert conv["topic"] == "unknown"
+    assert not conv["facts"]
+    assert not conv.get("tables")
+    assert "no equipment tag is selected" in conv["limit"].lower()
+    assert "does not match" not in conv["limit"].lower()
+
+    # Brief route (turn omitted)
+    brief = ask(client, {"panel": "scope", "tag": None, "question": question})
+    assert brief["topic"] == "unknown"
+    assert not brief["facts"]
+    assert "no equipment tag is selected" in brief["limit"].lower()
+    assert "does not match" not in brief["limit"].lower()
+
+
+def test_optional_tag_missing_request_id_reports_not_in_work_list(client):
+    out = ask(client, {"panel": "scope", "tag": None, "request_id": "WR-5A-9999"})
+    assert out["topic"] == "scope"
+    assert not out["facts"]
+    assert "not in the current work list" in out["limit"].lower()
+    assert "does not match" not in out["limit"].lower()
+
+
+def test_optional_tag_preserves_valid_tag_mismatch_and_multi_whitespace_binding(client):
+    mismatch = ask(client, {"panel": "scope", "tag": "E-5101B", "turn": "", "question": "What about this pump?"})
+    assert mismatch["topic"] == "unknown"
+    assert "does not match" in mismatch["limit"].lower()
+
+    bound = ask(client, {"panel": "scope", "tag": "E-5101B", "turn": "", "question": "Show purchase orders for this  equipment"})
+    assert bound["topic"] == "analysis"
+    assert bound["tables"]
+    assert "E-5101B" in json.dumps(bound["tables"])
+
+
+def test_optional_tag_live_pack_unsupported_is_respected(live_questions, monkeypatch):
+    clear_ai_cache()
+    http, _calls = live_questions
+    seen = []
+
+    def fake_decider(cfg, payload, **kw):
+        options = payload["questions"]["topic"]["criteria"]
+        weights = {k: float(k == "analysis") for k in options}
+        return {
+            "answers": {
+                "topic": {"choice": "analysis", "type": "choice", "probabilities": weights, "confidence": 1.0}
+            }
+        }, "choice", 1
+
+    def fake_chat(cfg, **kw):
+        seen.append(kw["cache_kind"])
+        return json.dumps({
+            "action": "unsupported",
+            "route": "none",
+            "reason_code": "out_of_scope",
+        }), False
+
+    monkeypatch.setattr("twin.planning_answers.call_live_decider", fake_decider)
+    monkeypatch.setattr("twin.planning_answers.call_live_ai_chat", fake_chat)
+
+    out = ask(http, {
+        "panel": "pack",
+        "tag": None,
+        "request_id": "WR-5A-0147",
+        "turn": "",
+        "question": "What if the tube bundle arrives 5 days late?",
+        "use_live_ai": True,
+    })
+    clear_ai_cache()
+    assert len(seen) == 1
+    assert out["topic"] == "unknown"
+    assert out["explanation"] == "refused"
+    assert not out["facts"]
+    assert not out.get("tables")
