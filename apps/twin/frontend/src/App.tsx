@@ -6,6 +6,7 @@ import { BaselineKpisView } from "./components/BaselineKpisView";
 import { ClustersCutLineView } from "./components/ClustersCutLineView";
 import { DebriefView } from "./components/DebriefView";
 import { ExploreBar, ExploreDrawer } from "./components/ExploreBar";
+import type { AskInitialQuestion, AskTwinView } from "./components/PlanningAnswer";
 import { MappingTraceView } from "./components/MappingTraceView";
 import { MatchingLabView } from "./components/MatchingLabView";
 import { MatchReviewView } from "./components/MatchReviewView";
@@ -90,11 +91,17 @@ export default function App() {
 
 type WorkspaceProps = ReturnType<typeof usePlannerLocation> & { plant: Awaited<ReturnType<typeof loadPlant>> };
 
+const ASK_TWIN_VIEWS = new Set<TwinView>(["plot", "clusters", "pid", "graph"]);
+
 function Workspace({ location, navigate, plant }: WorkspaceProps) {
   const { mode, plotPlan, equipment, activeTags, sheets, envelopes, exploreSuggestions } = plant;
   const authMode = mode.auth_mode;
   const [ready, setReady] = useState(false);
   const [authRefreshing, setAuthRefreshing] = useState(false);
+  const [askLaunch, setAskLaunch] = useState<AskInitialQuestion | null>(null);
+  const consumeAskLaunch = useCallback((nonce: number) => {
+    setAskLaunch((prev) => (prev?.nonce === nonce ? null : prev));
+  }, []);
   const [theme, toggleTheme] = useSuiteTheme();
   const [exercises, setExercises] = useState<ExerciseSummary[]>([]);
   const { exercise: exerciseId, tag: selectedTag, request: selectedRequestId, sheet: activeSheet,
@@ -625,7 +632,21 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
               query={exploreQuery}
               onQueryChange={setExploreQuery}
               onSubmit={handleExploreSubmit}
-              onAdhocAiSubmit={(q) => void handleAdhocAiExplore(q)}
+              onAdhocAiSubmit={(q) => {
+                if (ASK_TWIN_VIEWS.has(view)) {
+                  setExploreError(null);
+                  setAskLaunch({ text: q, nonce: Date.now(), view: view as AskTwinView });
+                  navigate({ ask: true }, true);
+                  return;
+                }
+                void handleAdhocAiExplore(q);
+              }}
+              adhocAiLabel={ASK_TWIN_VIEWS.has(view) ? "Ask AI (in place)" : "Ask AI (Ad-Hoc Cypher)"}
+              adhocAiTitle={
+                ASK_TWIN_VIEWS.has(view)
+                  ? "Open Ask the Twin in place with this question"
+                  : "Translate broader English questions into a read-only Cypher query and execute locally in the browser Relate WASM graph"
+              }
               adhocLoading={adhocLoading}
               loading={exploreLoading}
               hasSuggestions={exploreSuggestions.length > 0}
@@ -760,6 +781,8 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
           <PlotPlanView
             key={`${authMember?.user_id ?? "guest"}:${authMember?.effective_role ?? ""}:${authMember?.is_admin ? "1" : "0"}:${actAsValue}`}
             askReady={!authRefreshing}
+            askInitialQuestion={askLaunch}
+            onAskInitialQuestionConsumed={consumeAskLaunch}
             location={location}
             navigate={navigate}
             signedIn={Boolean(authMember)}
@@ -827,6 +850,18 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
               setGraphOrigin("pid");
               setView("graph");
             }}
+            location={location}
+            navigate={navigate}
+            signedIn={Boolean(authMember)}
+            ready={ready && !authRefreshing}
+            sessionKey={`${authMember?.user_id ?? "guest"}:${authMember?.effective_role ?? ""}:${authMember?.is_admin ? "1" : "0"}:${actAsValue}`}
+            onSignIn={() => setLoginModalOpen(true)}
+            scopeItems={scopeItems}
+            selectedTag={selectedTag}
+            onSelectTag={setSelectedTag}
+            onSelectRequest={setSelectedRequestId}
+            initialQuestion={askLaunch}
+            onInitialQuestionConsumed={consumeAskLaunch}
           />
         )}
 
@@ -935,6 +970,14 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
                 setDocsInitDocId(docId ?? "");
                 setDocsOpen(true);
               }}
+              location={location}
+              navigate={navigate}
+              signedIn={Boolean(authMember)}
+              ready={ready && !authRefreshing}
+              sessionKey={`${authMember?.user_id ?? "guest"}:${authMember?.effective_role ?? ""}:${authMember?.is_admin ? "1" : "0"}:${actAsValue}`}
+              onSignIn={() => setLoginModalOpen(true)}
+              initialQuestion={askLaunch}
+              onInitialQuestionConsumed={consumeAskLaunch}
             />
           </React.Suspense>
         )}
@@ -1008,6 +1051,8 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
             signedIn={Boolean(authMember)}
             ready={ready && !authRefreshing}
             sessionKey={`${authMember?.user_id ?? "guest"}:${authMember?.effective_role ?? ""}:${authMember?.is_admin ? "1" : "0"}:${actAsValue}`}
+            initialQuestion={askLaunch}
+            onInitialQuestionConsumed={consumeAskLaunch}
             onSignIn={() => setLoginModalOpen(true)}
             onSelectTag={setSelectedTag}
             onSelectRequest={setSelectedRequestId}

@@ -19,6 +19,8 @@ class PlanningQuestion(ComparisonRequest):
     view: Literal["plot", "clusters", "pid", "graph"] | None = None
     panel: Literal["scope", "shift", "pack"]
     tag: str | None = Field(default=None, pattern=r"^[A-Z0-9_.-]{1,80}$")
+    sheet: str | None = Field(default=None, pattern=r"^510-PID-00[1-5]$")
+    envelope: str | None = Field(default=None, pattern=r"^ENV-510-0[1-6]$")
     request_id: str | None = Field(default=None, pattern=r"^WR-[A-Za-z0-9-]{1,60}$")
     scenario: Literal["hold", "refill", "protect", "mandatory"] = "hold"
     shift: int = Field(default=24, ge=1, le=56)
@@ -30,9 +32,9 @@ class PlanningQuestion(ComparisonRequest):
     choice_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,32}$")
     expected_snapshot: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
-    @field_validator("tag", mode="before")
+    @field_validator("tag", "sheet", "envelope", mode="before")
     @classmethod
-    def _empty_tag_to_none(cls, value: object) -> object:
+    def _empty_context_to_none(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
             return None
         return value

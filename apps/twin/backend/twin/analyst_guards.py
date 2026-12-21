@@ -21,6 +21,8 @@ from twin import (
 from twin.analyst_plan import (
     AmbiguousSelection,
     Context,
+    MissingEnvelope,
+    MissingSheet,
     equipment_charge,
     multiple_dimensions,
     needs_group,
@@ -722,6 +724,18 @@ def propose_local_result(q, last: Context, tag: str | None, *, live: bool = Fals
         return LocalParseResult(
             plan=None,
             refusal=GuardRefusal("ambiguous_selection", LIST_LIMIT),
+            parse_miss=False,
+        )
+    except MissingSheet:
+        return LocalParseResult(
+            plan=None,
+            refusal=GuardRefusal("no_sheet", "No P&ID sheet is selected. Select a sheet or name one in the question."),
+            parse_miss=False,
+        )
+    except MissingEnvelope:
+        return LocalParseResult(
+            plan=None,
+            refusal=GuardRefusal("no_envelope", "No isolation envelope is selected. Select an envelope or name one in the question."),
             parse_miss=False,
         )
     except HardGuardError as exc:

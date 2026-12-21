@@ -11,7 +11,11 @@ import {
 } from "../graphInteraction";
 import type { NamedQueryId, NodeNeighborRow, NodePropertiesResult } from "../relateQueries";
 import type { EquipmentDetail, GraphExplainResponse, IsolationEnvelope, PidSheet, ScopeItem } from "../types";
+import { useDecisionData } from "../decisionData";
+import type { Navigate, PlannerLocation } from "../plannerLocation";
+import { AskTwinDrawer } from "./AskTwinDrawer";
 import { GraphNodeInspector } from "./GraphNodeInspector";
+import type { AskInitialQuestion } from "./PlanningAnswer";
 
 interface AdhocCypherPayload {
   question: string;
@@ -48,6 +52,14 @@ interface GraphPanelProps {
   onNavigateToPid: (sheetNo: string, tag?: string) => void;
   onNavigateToClusters?: () => void;
   onOpenDocuments: (docId?: string) => void;
+  location?: PlannerLocation;
+  navigate?: Navigate;
+  signedIn?: boolean;
+  ready?: boolean;
+  sessionKey?: string;
+  onSignIn?: () => void;
+  initialQuestion?: AskInitialQuestion | null;
+  onInitialQuestionConsumed?: (nonce: number) => void;
 }
 
 interface WorkerStats {
@@ -385,7 +397,52 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
   onNavigateToPid,
   onNavigateToClusters,
   onOpenDocuments,
+  location,
+  navigate,
+  signedIn = false,
+  ready = true,
+  sessionKey = "",
+  onSignIn,
+  initialQuestion = null,
+  onInitialQuestionConsumed,
 }) => {
+  const graphLocation = useMemo<PlannerLocation | null>(
+    () =>
+      location
+        ? {
+            ...location,
+            panel: "scope",
+            tag: selectedTag || "",
+            request: "",
+            cuts: null,
+            scenario: "hold",
+            preset: "bay",
+            bay: false,
+            sheet: selectedSheet,
+          }
+        : null,
+    [location, selectedTag, selectedSheet]
+  );
+  const reads = useDecisionData(
+    graphLocation ?? {
+      exercise: exerciseId,
+      view: "graph",
+      panel: "scope",
+      month: "T-0",
+      shift: 24,
+      tag: "",
+      bay: false,
+      ask: false,
+      request: "",
+      layer: "match_status",
+      sheet: selectedSheet,
+      scenario: "hold",
+      preset: "bay",
+      cuts: null,
+    },
+    Boolean(graphLocation && signedIn && ready && graphLocation.ask),
+    scopeItems
+  );
   const [mode, setMode] = useState<NamedQueryId>(initialMode);
   const [stats, setStats] = useState<WorkerStats | null>(null);
   const [workerError, setWorkerError] = useState<string | null>(null);
@@ -1378,6 +1435,27 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
           </button>
         </div>
       </div>
+
+      {location && navigate && onSignIn && (
+        <AskTwinDrawer
+          view="graph"
+          location={location}
+          navigate={navigate}
+          reads={reads}
+          signedIn={signedIn}
+          ready={ready}
+          sessionKey={sessionKey}
+          onSignIn={onSignIn}
+          onSelectTag={onSelectTag}
+          onSelectRequest={onSelectRequest}
+          scopeItems={scopeItems}
+          sheet={selectedSheet || null}
+          envelope={selectedEnvelopeId || null}
+          contextTag={selectedTag || null}
+          initialQuestion={initialQuestion}
+          onInitialQuestionConsumed={onInitialQuestionConsumed}
+        />
+      )}
 
       {/* Instant deterministic "What you are seeing" banner + optional cached AI explanation */}
       {explain && (

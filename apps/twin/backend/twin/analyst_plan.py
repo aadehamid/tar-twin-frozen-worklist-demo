@@ -2142,9 +2142,64 @@ def _sized_read(q, text, ref, last, tag):
     return plan
 
 
+class MissingSheet(InvalidRead):
+    """A question referred to the selected P&ID sheet with no sheet bound."""
+
+
+class MissingEnvelope(InvalidRead):
+    """A question referred to the selected isolation envelope with no envelope bound."""
+
+
+def _plant_context_plan(q, text: str):
+    """Resolve sheet-, envelope-, and plant-level lookups without leaking hidden context fields."""
+    cleaned = " ".join(text.strip(" .?!").lower().split())
+    sheet_match = re.fullmatch(
+        r"(?:which|what|list|show(?: me)?)?(?:\s+the)?\s+equipment(?:\s+tags?)?\s+(?:is\s+)?on\s+(?:sheet\s+)?(510-pid-00[1-5]|this\s+sheet|the\s+selected\s+sheet)",
+        cleaned,
+    )
+    if sheet_match:
+        ref = sheet_match[1]
+        sheet = ref.upper() if ref.startswith("510-pid-") else q.sheet
+        if not sheet:
+            raise MissingSheet
+        return Plan(reads=[Read(source="equipment", op="list", where=[f"sheet={sheet}"], limit=30)])
+
+    env_match = re.fullmatch(
+        r"(?:which|what|list|show(?: me)?)?(?:\s+the)?\s+equipment(?:\s+tags?)?\s+(?:is\s+)?(?:in|inside|on)\s+(?:envelope\s+)?(env-510-0[1-6]|this\s+envelope|the\s+selected\s+envelope)",
+        cleaned,
+    )
+    if env_match:
+        ref = env_match[1]
+        env = ref.upper() if ref.startswith("env-510-") else q.envelope
+        if not env:
+            raise MissingEnvelope
+        return Plan(reads=[Read(source="equipment", op="list", where=[f"envelope={env}"], limit=30)])
+
+    conn_match = re.fullmatch(
+        r"(?:list|show(?: me)?|which|what)?(?:\s+the)?\s+(?:process\s+)?(?:neighbours?|neighbors?|links?|connections?)\s+on\s+(?:sheet\s+)?(510-pid-00[1-5]|this\s+sheet|the\s+selected\s+sheet)",
+        cleaned,
+    )
+    if conn_match:
+        ref = conn_match[1]
+        sheet = ref.upper() if ref.startswith("510-pid-") else q.sheet
+        if not sheet:
+            raise MissingSheet
+        return Plan(reads=[Read(source="connections", op="list", where=[f"sheet={sheet}"], limit=30)])
+
+    if re.fullmatch(r"(?:list|show(?: me)?|which|what)?(?:\s+the)?\s+(?:relief\s+(?:links?|valves?)|psvs?)", cleaned):
+        return Plan(reads=[Read(source="relief", op="list", where=[], limit=30)])
+
+    if re.fullmatch(r"(?:list|show(?: me)?)\s+(?:the\s+)?equipment\s+tags?", cleaned):
+        return Plan(reads=[Read(source="equipment", op="list", where=[], limit=30)])
+
+    return None
+
+
 def propose_local(q, last: Context, tag: str | None):
     text = excursion_presence(_job_subject(question_boundaries(normalized(q.question))))
     text = scaffold_job_cost(text)
+    if plant_plan := _plant_context_plan(q, text):
+        return plant_plan
     if shown := _ALL_SHOWN.search(text):
         # "All 3" names the displayed rows when no job or task noun follows.
         if not (last.plan and last.shown == int(shown["number"])):

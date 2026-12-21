@@ -1,7 +1,12 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import type { PlannerLocation } from "../plannerLocation";
 import type { DecisionProps } from "./decisionParts";
-import { normalizeBudgetUsd, PlanningAnswerBody, type AskTwinView } from "./PlanningAnswer";
+import {
+  normalizeBudgetUsd,
+  PlanningAnswerBody,
+  type AskInitialQuestion,
+  type AskTwinView,
+} from "./PlanningAnswer";
 import "./planningAnswer.css";
 
 const CLUSTERS_STARTERS = [
@@ -11,13 +16,22 @@ const CLUSTERS_STARTERS = [
   "What if the budget is $20M?",
 ];
 
+function uniquePrompts(prompts: string[]): string[] {
+  return prompts.filter((p, i) => prompts.indexOf(p) === i);
+}
+
 export interface AskTwinDrawerProps extends DecisionProps {
   view: AskTwinView;
   ready?: boolean;
   sessionKey?: string;
+  sheet?: string | null;
+  envelope?: string | null;
+  contextTag?: string | null;
   budgetUsd?: number;
   budgetMode?: "usd" | "hours";
   hoursTarget?: number;
+  initialQuestion?: AskInitialQuestion | null;
+  onInitialQuestionConsumed?: (nonce: number) => void;
 }
 
 export function AskTwinDrawer(props: AskTwinDrawerProps) {
@@ -29,20 +43,45 @@ export function AskTwinDrawer(props: AskTwinDrawerProps) {
     sessionKey = "",
     onSignIn,
     view,
+    sheet,
+    envelope,
+    contextTag: contextTagProp,
     budgetUsd,
     budgetMode,
     hoursTarget,
+    initialQuestion = null,
+    onInitialQuestionConsumed,
   } = props;
   const open = loc.ask;
   const setOpen = (ask: boolean) => navigate({ ask }, true);
   const button = useRef<HTMLButtonElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
   const isClusters = view === "clusters";
+  const isPid = view === "pid";
+  const isGraph = view === "graph";
+  const isPanelView = isClusters || isPid || isGraph;
 
-  const panel = isClusters ? "scope" : loc.panel;
-  const contextTag = isClusters ? null : loc.tag || null;
-  const contextRequestId = isClusters ? null : loc.request || null;
-  const comparisonLocation: PlannerLocation = isClusters
-    ? { ...loc, panel: "scope", tag: "", request: "", cuts: null, scenario: "hold", preset: "bay", bay: false }
+  const panel = isClusters || isGraph ? "scope" : isPid ? "pack" : loc.panel;
+  const resolvedSheet = sheet?.trim() || (isPid || isGraph ? loc.sheet : null);
+  const resolvedEnvelope = envelope?.trim() || null;
+  const contextTag = isClusters
+    ? null
+    : contextTagProp !== undefined
+      ? contextTagProp?.trim() || null
+      : loc.tag || null;
+  const contextRequestId = view === "plot" ? loc.request || null : null;
+  const comparisonLocation: PlannerLocation = isPanelView
+    ? {
+        ...loc,
+        panel,
+        tag: contextTag ?? "",
+        request: "",
+        cuts: null,
+        scenario: "hold",
+        preset: "bay",
+        bay: false,
+        ...(resolvedSheet ? { sheet: resolvedSheet } : {}),
+      }
     : loc;
   const rawBudget =
     isClusters && budgetUsd !== undefined && Number.isFinite(budgetUsd) ? Math.round(budgetUsd) : null;
@@ -60,7 +99,50 @@ export function AskTwinDrawer(props: AskTwinDrawerProps) {
           ? ` (${hoursTarget.toLocaleString()} h mode)`
           : ""
       } · Read-only`
-    : undefined;
+    : isPid
+      ? `${resolvedSheet ?? "Unit 5A"}${resolvedEnvelope ? ` · ${resolvedEnvelope}` : ""}${
+          contextTag ? ` · ${contextTag}` : ""
+        } · ${loc.month} · Read-only`
+      : isGraph
+        ? `Graph context${resolvedSheet ? ` · ${resolvedSheet}` : ""}${
+            resolvedEnvelope ? ` · ${resolvedEnvelope}` : ""
+          }${contextTag ? ` · ${contextTag}` : ""} · ${loc.month} · Read-only`
+        : undefined;
+
+  const starterQuestions = isClusters
+    ? CLUSTERS_STARTERS
+    : isPid
+      ? uniquePrompts([
+          `Which equipment is on ${resolvedSheet ?? "this sheet"}?`,
+          `List process neighbours on ${resolvedSheet ?? "this sheet"}`,
+          resolvedEnvelope ? `Which equipment is in ${resolvedEnvelope}?` : "Show relief links",
+          contextTag ? "What could block this work pack?" : "Show relief links",
+        ])
+      : isGraph
+        ? uniquePrompts([
+            `Which equipment is in ${resolvedEnvelope ?? "ENV-510-02"}?`,
+            `Which equipment is on ${resolvedSheet ?? "510-PID-002"}?`,
+            "Show relief links",
+            "List handback envelopes",
+          ])
+        : undefined;
+
+  const placeholder = isClusters
+    ? "Ask about shared setups, budget options or craft limits…"
+    : isPid
+      ? "Ask about equipment, links or the selected work pack…"
+      : isGraph
+        ? "Ask about equipment, envelopes, relief links or scope…"
+        : "Ask about scope, shifts or a change…";
+
+  const activeInitialQuestion =
+    initialQuestion && initialQuestion.view === view ? initialQuestion : null;
+
+  useEffect(() => {
+    if (open && activeInitialQuestion) {
+      containerRef.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [open, activeInitialQuestion?.nonce]);
 
   // A changed selection, user identity, or acting role cancels the old request
   // and starts locally. Only an explicit button press may send a question outside the exercise.
@@ -70,6 +152,8 @@ export function AskTwinDrawer(props: AskTwinDrawerProps) {
     view,
     contextTag,
     contextRequestId,
+    resolvedSheet,
+    resolvedEnvelope,
     panel,
     loc.shift,
     loc.month,
@@ -81,7 +165,8 @@ export function AskTwinDrawer(props: AskTwinDrawerProps) {
 
   return (
     <div
-      className={isClusters ? "planning-answer ask-twin-drawer ask-twin-drawer--panel" : "planning-answer ask-twin-drawer"}
+      ref={containerRef}
+      className={isPanelView ? "planning-answer ask-twin-drawer ask-twin-drawer--panel" : "planning-answer ask-twin-drawer"}
       onKeyDown={(event) => {
         if (open && event.key === "Escape") {
           event.stopPropagation();
@@ -116,15 +201,15 @@ export function AskTwinDrawer(props: AskTwinDrawerProps) {
             panel={panel}
             contextTag={contextTag}
             contextRequestId={contextRequestId}
+            sheet={resolvedSheet}
+            envelope={resolvedEnvelope}
             budgetUsd={roundedBudget}
             comparisonLocation={comparisonLocation}
-            starterQuestions={isClusters ? CLUSTERS_STARTERS : undefined}
-            placeholder={
-              isClusters
-                ? "Ask about shared setups, budget options or craft limits…"
-                : "Ask about scope, shifts or a change…"
-            }
+            starterQuestions={starterQuestions}
+            placeholder={placeholder}
             contextNote={contextNote}
+            initialQuestion={activeInitialQuestion}
+            onInitialQuestionConsumed={onInitialQuestionConsumed}
           />
         ) : (
           <section className="answer-body" aria-label="Planning answer">

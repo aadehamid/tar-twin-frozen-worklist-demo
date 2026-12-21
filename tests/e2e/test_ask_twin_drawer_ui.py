@@ -266,6 +266,136 @@ def test_clusters_admin_sign_in_for_ai_without_409(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Build the Twin first")
+@pytest.mark.parametrize("width", [1366, 390])
+def test_ask_twin_drawer_on_pid_and_graph_with_sheet_context(tmp_path, monkeypatch, width):
+    from playwright.sync_api import expect, sync_playwright
+
+    monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
+    servers, threads, _, url = _start_servers(tmp_path)
+    try:
+        with sync_playwright() as pw:
+            browser = _launch_chromium(pw)
+            page = browser.new_page(viewport={"width": width, "height": 850})
+            errors, requests = [], []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("request", lambda r: requests.append(r.post_data_json)
+                    if urlparse(r.url).path.endswith("/planning/answer") else None)
+
+            # 1. P&ID shows active sheet/envelope/tag and sheet-specific starter prompts.
+            page.goto(url + "/?view=pid&sheet=510-PID-002&tag=E-5101C", wait_until="networkidle")
+            launch = page.get_by_role("button", name="Ask the Twin", exact=True)
+            panel = page.get_by_role("region", name="Planning answer")
+            expect(launch).to_be_visible(timeout=5000)
+            launch.click()
+            expect(panel).to_contain_text("510-PID-002", timeout=5000)
+            expect(panel).to_contain_text("E-5101C", timeout=5000)
+            expect(panel.get_by_role("button", name="Which equipment is on 510-PID-002?")).to_be_visible()
+
+            panel.get_by_role("button", name="Which equipment is on 510-PID-002?").click()
+            expect(panel.get_by_role("table", name="Equipment tags")).to_be_visible(timeout=5000)
+            assert requests[-1]["view"] == "pid"
+            assert requests[-1]["sheet"] == "510-PID-002"
+            assert requests[-1]["tag"] == "E-5101C"
+
+            # Switching P&ID sheet updates starter prompt and bound sheet context.
+            page.get_by_role("tab", name="510-PID-001").click()
+            expect(panel.get_by_role("button", name="Which equipment is on 510-PID-001?")).to_be_visible(timeout=5000)
+            panel.get_by_role("button", name="Which equipment is on 510-PID-001?").click()
+            expect(panel.get_by_role("table", name="Equipment tags")).to_be_visible(timeout=5000)
+            assert requests[-1]["sheet"] == "510-PID-001"
+
+            # Highlight an isolation envelope and confirm it binds into the drawer payload.
+            env_card = page.get_by_text("ENV-510-01").locator("..")
+            env_card.get_by_role("button", name="Highlight").click()
+            expect(panel).to_contain_text("ENV-510-01", timeout=5000)
+            expect(panel.get_by_role("button", name="Which equipment is in ENV-510-01?")).to_be_visible()
+            panel.get_by_role("button", name="Which equipment is in ENV-510-01?").click()
+            expect(panel.get_by_role("table", name="Equipment tags")).to_be_visible(timeout=5000)
+            assert requests[-1]["envelope"] == "ENV-510-01"
+
+            # Escape collapses the drawer and restores focus.
+            panel.get_by_role("textbox", name="Planning question").press("Escape")
+            expect(launch).to_be_focused()
+            expect(panel).to_have_count(0)
+
+            # 2. Plant graph mounts Ask the Twin separately above Graph Query workbench.
+            page.goto(url + "/?view=graph&sheet=510-PID-002&tag=E-5101C", wait_until="networkidle")
+            g_launch = page.get_by_role("button", name="Ask the Twin", exact=True)
+            expect(g_launch).to_be_visible(timeout=8000)
+            expect(page.get_by_role("region", name="Text-to-Cypher showcase")).to_be_visible(timeout=8000)
+            g_launch.click()
+            expect(panel).to_contain_text("Graph context", timeout=5000)
+            panel.get_by_role("button", name="Show relief links").click()
+            expect(panel.get_by_role("table", name="Relief links")).to_be_visible(timeout=5000)
+            assert requests[-1]["view"] == "graph"
+            assert requests[-1]["sheet"] == "510-PID-002"
+
+            assert not errors
+            browser.close()
+    finally:
+        for server in servers:
+            server.should_exit = True
+        for thread in threads:
+            thread.join(5)
+
+
+@pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Build the Twin first")
+def test_explore_bar_ai_opens_ask_twin_in_place_across_four_views(tmp_path, monkeypatch):
+    from playwright.sync_api import expect, sync_playwright
+
+    monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
+    servers, threads, _, url = _start_servers(tmp_path)
+    try:
+        with sync_playwright() as pw:
+            browser = _launch_chromium(pw)
+            page = browser.new_page(viewport={"width": 1366, "height": 850})
+            errors, requests, adhoc_requests = [], [], []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("request", lambda r: (
+                requests.append(r.post_data_json)
+                if urlparse(r.url).path.endswith("/planning/answer")
+                else adhoc_requests.append(r.url)
+                if urlparse(r.url).path.endswith("/explore/adhoc-cypher")
+                else None
+            ))
+
+            for view, query_text, expected_marker in [
+                ("plot", "What needs review before we defer work?", "Scope challenge"),
+                ("clusters", "Show shared setups by kind", "Shared setups"),
+                ("pid", "Which equipment is on 510-PID-002?", "Equipment tags"),
+                ("graph", "Show relief links", "Relief links"),
+            ]:
+                before = len(requests)
+                page.goto(f"{url}/?view={view}&sheet=510-PID-002", wait_until="networkidle")
+                explore_input = page.get_by_label("Explore Unit 5A in plain English")
+                explore_input.fill(query_text)
+                page.get_by_role("button", name="Ask AI (in place)").click()
+
+                panel = page.get_by_role("region", name="Planning answer")
+                expect(panel).to_be_visible(timeout=5000)
+                expect(panel).to_contain_text(expected_marker, timeout=5000)
+                assert f"view={view}" in page.url
+                assert len(requests) > before
+                assert requests[-1]["view"] == view
+                assert requests[-1]["question"] == query_text
+                assert not adhoc_requests
+
+            # Out-of-scope views keep no Ask the Twin drawer and keep Graph Query routing label.
+            for out_view in ("trace", "review", "lab", "kpis", "debrief", "telemetry", "jobpacks", "execution"):
+                page.goto(f"{url}/?view={out_view}", wait_until="networkidle")
+                expect(page.get_by_role("button", name="Ask the Twin", exact=True)).to_have_count(0)
+                expect(page.get_by_role("button", name="Ask AI (Ad-Hoc Cypher)")).to_be_visible()
+
+            assert not errors
+            browser.close()
+    finally:
+        for server in servers:
+            server.should_exit = True
+        for thread in threads:
+            thread.join(5)
+
+
+@pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Build the Twin first")
 def test_clusters_out_of_range_budget_from_explore_does_not_422(tmp_path, monkeypatch):
     from playwright.sync_api import expect, sync_playwright
 
@@ -312,3 +442,5 @@ def test_clusters_out_of_range_budget_from_explore_does_not_422(tmp_path, monkey
             server.should_exit = True
         for thread in threads:
             thread.join(5)
+
+

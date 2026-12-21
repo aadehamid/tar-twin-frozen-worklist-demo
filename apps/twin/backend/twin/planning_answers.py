@@ -816,7 +816,7 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
         if not _pin_sources(brief, references):
             topic = "unknown"
             brief = Brief("No matching reference in the evidence for this selection and date. Check the ID and the view.")
-        if live and decision != "fallback" and q.budget_usd is None and len(brief.facts) >= 2 and chat_ready(cfg):
+        if live and decision != "fallback" and q.budget_usd is None and q.sheet is None and q.envelope is None and len(brief.facts) >= 2 and chat_ready(cfg):
             # Consent can be withdrawn while the first call is in flight.
             live_access = access()
             if live_access == "available":

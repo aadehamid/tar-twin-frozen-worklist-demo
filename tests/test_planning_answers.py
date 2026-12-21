@@ -1256,3 +1256,152 @@ def test_live_cost_brief_with_bound_budget_usd_never_sends_budget_to_chat(live_q
     assert not any("19,750,000" in p or "19750000" in p for p in chat_calls)
     clear_ai_cache()
 
+
+def test_planning_answer_sheet_and_envelope_validation_and_binding(client):
+    # Blank strings normalize to None.
+    blank = client.post(PATH, json={
+        "view": "pid",
+        "panel": "pack",
+        "sheet": "   ",
+        "envelope": "",
+        "tag": "E-5101C",
+        "question": "",
+    })
+    assert blank.status_code == 200, blank.text
+
+    # Invalid patterns return HTTP 422.
+    bad_sheet = client.post(PATH, json={"view": "pid", "panel": "pack", "sheet": "999-PID-999"})
+    assert bad_sheet.status_code == 422
+    bad_env = client.post(PATH, json={"view": "pid", "panel": "pack", "envelope": "ENV-999-99"})
+    assert bad_env.status_code == 422
+
+    # Missing selection refuses clearly instead of silently returning all equipment.
+    no_sheet = client.post(PATH, json={
+        "view": "pid", "panel": "pack", "turn": "",
+        "question": "Which equipment is on this sheet?",
+    })
+    assert no_sheet.status_code == 200, no_sheet.text
+    assert "No P&ID sheet is selected" in no_sheet.json()["limit"]
+
+    no_env = client.post(PATH, json={
+        "view": "graph", "panel": "scope", "turn": "",
+        "question": "Which equipment is in this envelope?",
+    })
+    assert no_env.status_code == 200, no_env.text
+    assert "No isolation envelope is selected" in no_env.json()["limit"]
+
+    # Bound sheet returns different rows for different sheets.
+    s1 = client.post(PATH, json={
+        "view": "pid", "panel": "pack", "sheet": "510-PID-001", "turn": "",
+        "question": "Which equipment is on this sheet?",
+    }).json()
+    s2 = client.post(PATH, json={
+        "view": "pid", "panel": "pack", "sheet": "510-PID-002", "turn": "",
+        "question": "Which equipment is on this sheet?",
+    }).json()
+    s1_tags = {r[0] for t in s1.get("tables", []) for r in t.get("rows", [])}
+    s2_tags = {r[0] for t in s2.get("tables", []) for r in t.get("rows", [])}
+    assert s1_tags and s2_tags and s1_tags != s2_tags
+
+    # Explicit sheet in question overrides bound sheet.
+    explicit = client.post(PATH, json={
+        "view": "pid", "panel": "pack", "sheet": "510-PID-002", "turn": "",
+        "question": "Which equipment is on 510-PID-001?",
+    }).json()
+    explicit_tags = {r[0] for t in explicit.get("tables", []) for r in t.get("rows", [])}
+    assert explicit_tags == s1_tags
+
+    # Bound envelope returns different rows for different envelopes.
+    e1 = client.post(PATH, json={
+        "view": "graph", "panel": "scope", "envelope": "ENV-510-01", "turn": "",
+        "question": "Which equipment is in this envelope?",
+    }).json()
+    e2 = client.post(PATH, json={
+        "view": "graph", "panel": "scope", "envelope": "ENV-510-02", "turn": "",
+        "question": "Which equipment is in this envelope?",
+    }).json()
+    e1_tags = {r[0] for t in e1.get("tables", []) for r in t.get("rows", [])}
+    e2_tags = {r[0] for t in e2.get("tables", []) for r in t.get("rows", [])}
+    assert e1_tags and e2_tags and e1_tags != e2_tags
+
+    # Process neighbours on bound sheet and relief links return grounded rows.
+    conn = client.post(PATH, json={
+        "view": "pid", "panel": "pack", "sheet": "510-PID-002", "turn": "",
+        "question": "List process neighbours on this sheet",
+    }).json()
+    assert conn.get("tables") and conn["tables"][0]["rows"]
+    relief = client.post(PATH, json={
+        "view": "graph", "panel": "scope", "turn": "",
+        "question": "Show relief links",
+    }).json()
+    assert relief.get("tables") and relief["tables"][0]["rows"]
+
+
+def test_live_pid_and_graph_never_leak_sheet_or_envelope(monkeypatch):
+    from twin import analyst, planning_answers
+    from twin.analyst_plan import Context
+    from twin.matcher import AiClientConfig
+    from twin.planning_evidence import PlanningQuestion
+
+    clear_ai_cache()
+    cfg = AiClientConfig(
+        api_key="test", chat_url="https://example.invalid/chat", reason_model="chat",
+        decider_model="choice", decider_url="https://example.invalid/choice",
+    )
+    decider_payloads, chat_payloads = [], []
+
+    def fake_decider(_cfg, payload, timeout=8.0):
+        decider_payloads.append(payload)
+        options = payload["questions"]["topic"]["criteria"]
+        target = "analysis" if "analysis" in options else "pack"
+        probs = {k: float(k == target) for k in options}
+        return {"answers": {"topic": {"choice": target, "type": "choice", "confidence": 1.0, "probabilities": probs}}}, "choice", 5
+
+    def fake_chat(_cfg, **kw):
+        chat_payloads.append(kw["user_prompt"])
+        return json.dumps({
+            "action": "execute",
+            "route": "table",
+            "table_plan": {"reads": [{"source": "equipment", "op": "list"}]},
+        }), False
+
+    monkeypatch.setattr(planning_answers, "call_live_decider", fake_decider)
+    monkeypatch.setattr(analyst, "simple", planning_answers)
+    monkeypatch.setattr(planning_answers, "call_live_ai_chat", fake_chat)
+
+    q = PlanningQuestion(
+        view="pid", panel="pack", sheet="510-PID-002", envelope="ENV-510-02",
+        tag="E-5101C", shift=37, question="Which equipment is on this sheet?", use_live_ai=True,
+    )
+    planning_answers._choose(q, q.question, cfg, analytical=True, bound_pack=False)
+    analyst._plan_envelope(q, Context(), None, "analysis", cfg, q.tag)
+
+    assert len(decider_payloads) == 1
+    assert len(chat_payloads) == 1
+    for blob in (json.dumps(decider_payloads[0]), chat_payloads[0]):
+        assert "510-PID-002" not in blob
+        assert "ENV-510-02" not in blob
+        assert "E-5101C" not in blob
+        assert "37" not in blob
+        assert '"pid"' not in blob
+    clear_ai_cache()
+
+
+def test_analyst_scope_isolates_sheet_and_envelope():
+    from types import SimpleNamespace
+
+    from twin.analyst import _scope
+    from twin.planning_evidence import PlanningQuestion
+
+    member = SimpleNamespace(user_id="u1", effective_role="planner", is_admin=False)
+    client_stub = SimpleNamespace(ppc_role="Planner")
+    state = SimpleNamespace(erp_client=client_stub, schedule_client=client_stub, ot_client=client_stub)
+
+    def _ev(sheet, env):
+        q = PlanningQuestion(view="pid", panel="pack", sheet=sheet, envelope=env, question="List equipment")
+        return SimpleNamespace(q=q, snapshot={"items": [], "epoch": 1, "frozen": False}, handback=None, state=state)
+
+    assert _scope(_ev("510-PID-001", "ENV-510-01"), member) != _scope(_ev("510-PID-002", "ENV-510-01"), member)
+    assert _scope(_ev("510-PID-002", "ENV-510-01"), member) != _scope(_ev("510-PID-002", "ENV-510-02"), member)
+
+
