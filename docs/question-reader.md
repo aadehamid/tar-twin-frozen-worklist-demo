@@ -157,3 +157,14 @@ PR 89 stays open and unmerged. The redesign arrives as small PRs stacked on the 
 ## Hosting
 
 The Cypher route needs the Relate engine in the backend. The hosted VM has a 4 GB memory budget ([hosting](hosting.md)). PR 5 measures the per-request graph's memory and time on the full Unit 5A issue and caches one graph per role, date, scenario and epoch: seeding all 21 tables takes ~286 ms and 87 KB on disk, cached read-only queries take ~22 ms, and peak process RSS stays around 178 MB.
+
+## In-context drawer, access parity, and Question Log (2026-12-21 amendment)
+
+Pending implementation from the 2026-12-21 design session ([answers/2026-12-21-in-context-ask-the-twin.md](answers/2026-12-21-in-context-ask-the-twin.md); terms in [GLOSSARY.md](../GLOSSARY.md)):
+
+- **Three distinct tools.** Keep **Explore** for fixed-rule navigation and highlighting, **Ask the Twin** as the single D25 plain-language assistant, and **Graph Query** as the read-only openCypher workbench inside **Plant graph**.
+- **Shared in-context drawer.** Offer **Ask the Twin** in a collapsible drawer across **Plot plan**, **Clusters and cut line**, **P&ID**, and **Plant graph**. Pass active view context (`view`, `panel`, `as_of_month`, `shift`, `tag`, `sheet`, `envelope`, `budget_usd`), show 3 to 4 view-specific starter prompts, and keep answers read-only (no automatic edits to sliders, freeze state, or work lists). Make the top bar AI button open **Ask the Twin** in place instead of jumping to **Plant graph**.
+- **Optional equipment tag.** Allow `POST /api/v1/planning/answer` to omit `tag` for unit-wide questions (such as **Clusters and cut line** or sheet-level **P&ID** questions), binding `selected_tag` only when a tag is present.
+- **Access parity.** Apply the same live AI access gate used by **Ask the Twin** to **Graph Query** so unauthenticated callers cannot trigger paid model calls. Use **Issued Accounts** (`DEMO_OPEN_ACCESS=false`, `DISABLE_DEMO_LOGINS=true`) when teammates need live **Ask with AI** access.
+- **Relate Question Log.** Append each question sent to **Ask the Twin** or **Graph Query** to a persisted Relate store at `/var/lib/twin/question_log` inside the `twin_state` volume (outside Git), redacting non-synthetic blocked text to `"[blocked: non-synthetic input]"`, linking `User`, `Equipment`, and follow-up `Question` nodes, and exposing reads only to admins via `GET /api/v1/admin/question-log` (or direct `relate query`).
+- **Graph Query schema parity.** Expand `UNIT5A_RELATE_SCHEMA` to include `Activity`, `LogisticsObject`, `Permit`, `PlotPosition`, the `Equipment`/`Valve`/`ScopeItem` sub-labels, `SCHEDULED_FOR`, `PERMITTED_FOR`, `OCCUPIES_ZONE`, `POSITIONED_AT`, `SUCTION_VALVE`, `DISCHARGE_VALVE`, and the full `RESOLVES_TO` target set (`Equipment`, `BlockValve`, `ReliefValve`, `Instrument`, `PipingSegment`), omitting `PipeTee` and `PlotPlanMeta`.
