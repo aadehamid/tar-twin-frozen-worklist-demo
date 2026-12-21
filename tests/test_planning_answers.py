@@ -782,3 +782,205 @@ def test_optional_tag_live_pack_unsupported_is_respected(live_questions, monkeyp
     assert out["explanation"] == "refused"
     assert not out["facts"]
     assert not out.get("tables")
+
+
+@pytest.mark.parametrize(("tag", "question"), [
+    ("D-5101", "Show work requests for this surge  drum"),
+    ("D-5104", "Show work requests for this knockout\tdrum"),
+    ("D-5105", "Show work requests for this overhead  drum"),
+])
+def test_optional_tag_drum_multi_whitespace_matches_equipment_description(client, tag, question):
+    conv = ask(client, {"panel": "scope", "tag": tag, "turn": "", "question": question})
+    assert "does not match" not in conv["limit"].lower()
+    assert conv["topic"] == "analysis"
+
+    brief = ask(client, {"panel": "scope", "tag": tag, "question": question.replace("Show work requests for", "What about")})
+    assert "does not match" not in brief["limit"].lower()
+
+
+@pytest.mark.parametrize("question", [
+    "Can we defer this heat  exchanger?",
+    "Can we defer the on  screen equipment?",
+    "Show shared setups for this heat  exchanger",
+    "Show shared setups for the on  screen equipment",
+    "List temporary repairs for this heat  exchanger",
+    "Which PSVs protect this heat  exchanger?",
+    "Show discovery risk for this heat  exchanger",
+])
+def test_optional_tag_multi_whitespace_asset_kinds_and_on_screen_refused(client, question):
+    from twin.planning_subject import unresolved_asset
+
+    assert unresolved_asset("Show discovery risk for the fin  fan")
+
+    conv = ask(client, {"panel": "scope", "tag": None, "turn": "", "question": question})
+    assert conv["topic"] == "unknown"
+    assert not conv["facts"]
+    assert not conv.get("tables")
+    assert "no equipment tag is selected" in conv["limit"].lower()
+
+    brief = ask(client, {"panel": "scope", "tag": None, "question": question})
+    assert brief["topic"] == "unknown"
+    assert not brief["facts"]
+    assert "no equipment tag is selected" in brief["limit"].lower()
+
+    if "heat" in question:
+        mismatch = ask(client, {"panel": "scope", "tag": "P-5101A", "turn": "", "question": question})
+        assert mismatch["topic"] == "unknown"
+        assert not mismatch["facts"]
+        assert not mismatch.get("tables")
+        assert "does not match" in mismatch["limit"].lower()
+
+
+def test_optional_tag_multi_whitespace_valid_binding_and_observation_limit(client):
+    for q in (
+        "Show purchase orders for this heat  exchanger",
+        "Show purchase orders for the on  screen equipment",
+    ):
+        bound = ask(client, {"panel": "scope", "tag": "E-5101B", "turn": "", "question": q})
+        assert bound["topic"] == "analysis"
+        assert bound["tables"]
+        assert "E-5101B" in json.dumps(bound["tables"])
+
+    obs = ask(client, {"panel": "scope", "tag": "E-5101B", "question": "Is this equipment  ready?"})
+    assert obs["topic"] == "unknown"
+    assert "cannot confirm equipment readiness" in obs["limit"].lower()
+
+
+def test_optional_tag_central_selected_tag_guards_direct(client, monkeypatch):
+    from types import SimpleNamespace
+
+    from twin import analyst
+    from twin.analyst_plan import Context, InvalidRead, _register_clauses, propose_local
+    from twin.analyst_schema import TypedRead, TypedTablePlan, validate_typed_plan
+    from twin.planning_answers import PlanningQuestion
+
+    with pytest.raises(InvalidRead):
+        _register_clauses(
+            "show purchase orders and discovery risk for this equipment",
+            ["orders", "risk"],
+            "E-5101B",
+            None,
+        )
+
+    q_none = PlanningQuestion(panel="scope", tag=None, question="Show work requests for this equipment")
+    for text in (
+        "Show work requests for this equipment",
+        "List temporary repairs for this equipment",
+        "Show shared setups for this equipment",
+        "List relief valves for this equipment",
+    ):
+        with pytest.raises(InvalidRead):
+            propose_local(q_none.model_copy(update={"question": text}), Context(), None)
+
+    fake_ev = SimpleNamespace(
+        q=SimpleNamespace(tag=None, shift=None),
+        dataset=lambda _src: SimpleNamespace(rows=[], numeric=[]),
+    )
+    tp = TypedTablePlan(reads=[TypedRead(source="work", op="list")])
+    for bound_tag in (None, "E-5101B"):
+        with pytest.raises(InvalidRead):
+            validate_typed_plan(
+                tp,
+                "Show work requests for this equipment",
+                evidence=fake_ev,
+                last=Context(),
+                tag=bound_tag,
+            )
+
+    prompts = []
+
+    def fake_chat(_cfg, **kw):
+        prompts.append(json.loads(kw["user_prompt"]))
+        return json.dumps({"action": "unsupported", "route": "none", "reason_code": "out_of_scope"}), False
+
+    monkeypatch.setattr("twin.planning_answers.call_live_ai_chat", fake_chat)
+    cfg = AiClientConfig(api_key="test", chat_url="https://example.invalid/chat", reason_model="planner")
+    q_mismatch = PlanningQuestion(panel="scope", tag="P-5101A", question="What about this equipment?", use_live_ai=True)
+    analyst._plan_envelope(q_mismatch, Context(), None, "analysis", cfg, "E-5101B")
+    assert "selected_tag" not in prompts[-1]
+
+
+def test_optional_tag_live_unsupported_respected_for_lessons_and_supplier_cases(live_questions, monkeypatch):
+    clear_ai_cache()
+    http, _calls = live_questions
+    seen = []
+
+    def fake_decider(cfg, payload, **kw):
+        options = payload["questions"]["topic"]["criteria"]
+        weights = {k: float(k == "analysis") for k in options}
+        return {
+            "answers": {
+                "topic": {"choice": "analysis", "type": "choice", "probabilities": weights, "confidence": 1.0}
+            }
+        }, "choice", 1
+
+    def fake_chat(cfg, **kw):
+        seen.append(kw["cache_kind"])
+        return json.dumps({
+            "action": "unsupported",
+            "route": "none",
+            "reason_code": "out_of_scope",
+        }), False
+
+    monkeypatch.setattr("twin.planning_answers.call_live_decider", fake_decider)
+    monkeypatch.setattr("twin.planning_answers.call_live_ai_chat", fake_chat)
+
+    # 1. lessons with tag=None
+    lessons_out = ask(http, {
+        "panel": "scope",
+        "tag": None,
+        "turn": "",
+        "question": "Did we fix the problem from 2025?",
+        "use_live_ai": True,
+    })
+    assert len(seen) == 1
+    assert lessons_out["topic"] == "unknown"
+    assert lessons_out["explanation"] == "refused"
+    assert not lessons_out["facts"]
+    assert not lessons_out.get("tables")
+
+    # 2. supplier follow-up with tag=None after an orders turn (previous_tool != "supplier")
+    seen.clear()
+    prior = ask(http, {"panel": "scope", "tag": None, "turn": "", "question": "Show purchase orders for E-5101B"})
+    assert prior["topic"] == "analysis"
+    fu = ask(http, {
+        "panel": "scope",
+        "tag": None,
+        "turn": prior["turn"],
+        "question": "What if the tube bundle arrives 5 days late?",
+        "use_live_ai": True,
+    })
+    assert len(seen) == 1
+    assert fu["topic"] == "unknown"
+    assert fu["explanation"] == "refused"
+    assert not fu["facts"]
+    assert not fu.get("tables")
+
+    # 3. supplier on panel="pack" with mismatched tag
+    seen.clear()
+    mismatch = ask(http, {
+        "panel": "pack",
+        "tag": "E-5101C",
+        "request_id": "WR-5A-0147",
+        "turn": "",
+        "question": "What if the tube bundle arrives 5 days late?",
+        "use_live_ai": True,
+    })
+    clear_ai_cache()
+    assert len(seen) == 1
+    assert mismatch["topic"] == "unknown"
+    assert mismatch["explanation"] == "refused"
+    assert not mismatch["facts"]
+    assert not mismatch.get("tables")
+
+
+@pytest.mark.parametrize("question", [
+    "Show discovery risk for the item on screen",
+    "Show IOW signals for the asset in view",
+])
+def test_optional_tag_brief_route_no_tag_wording_outside_selected_tag(client, question):
+    out = ask(client, {"panel": "scope", "tag": None, "question": question})
+    assert out["topic"] == "unknown"
+    assert not out["facts"]
+    assert "no equipment tag is selected" in out["limit"].lower()
+    assert "selected equipment" not in out["limit"].lower()

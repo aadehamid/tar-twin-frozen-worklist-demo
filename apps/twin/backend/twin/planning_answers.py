@@ -767,7 +767,11 @@ def answer(q: PlanningQuestion, *, at: str, read: Callable[[str], Brief], equipm
     if not bound_pack and (SELECTED_TAG.search(question) or unresolved_asset(question)) and re.search(
             r"\b(?:discovery|iow|signals?|excursions?|profile|overview|telemetry|operating (?:conditions?|windows?|limits?)|"
             r"likelihood of (?:finding )?(?:additional|extra) work)\b", question, re.I):
-        pack_limit = "Start a conversation to look up records for the selected equipment."
+        pack_limit = (
+            "No equipment tag is selected. Select an equipment tag or name one in the question."
+            if q.tag is None
+            else "Start a conversation to look up records for the selected equipment."
+        )
     if not bound_pack and not shift_summary and re.search(
             r"\b(?:permits?|rosters?|assignments?|pos|that shift)\b|"
             r"\b(?:list|which|show|count|all|each)\b.*\b(?:crews?|reviews?|orders?)\b", question, re.I):

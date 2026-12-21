@@ -1053,6 +1053,8 @@ def _signal_filter(rest, where):
 
 def _filters(text, source, tag, q):
     fields = FIELDS[source].split()
+    if SELECTED_TAG.search(text) and (not tag or tag != q.tag):
+        raise InvalidRead
     if source in {"signals", "risk", "equipment"} and unresolved_asset(text, tag=tag, selected_tag=q.tag):
         raise InvalidRead
     if source in {"signals", "risk"} and has_order_condition(text):
@@ -1608,7 +1610,7 @@ def _prior_event(q, text, last, tag):
     return _history_plan(q, text, last, tag)
 
 
-def _register_clauses(text, sources, tag):
+def _register_clauses(text, sources, tag, selected_tag=None):
     """Bind any order predicate to its own noun before interpreting the other tables."""
     if "orders" not in sources or len(sources) == 1:
         return dict.fromkeys(sources, text)
@@ -1623,7 +1625,10 @@ def _register_clauses(text, sources, tag):
     if count:
         text = re.sub(ending, "", text)
     if tag:
-        text = SELECTED_TAG.sub(tag.lower(), text)
+        if SELECTED_TAG.search(text):
+            if not selected_tag or tag != selected_tag:
+                raise InvalidRead
+            text = SELECTED_TAG.sub(tag.lower(), text)
         asset = re.escape(tag.lower())
         text, scoped = re.subn(rf"^(?:for|on) {asset},? | (?:for|on) {asset}$", "", text)
         if not scoped or re.search(rf"\b{asset}\b", text):
@@ -2383,7 +2388,7 @@ def propose_local(q, last: Context, tag: str | None):
             return Plan(reads=[*last.plan.reads, lines])
         sources = ["labor"]
     reads = []
-    clauses = _register_clauses(text, sources, tag)
+    clauses = _register_clauses(text, sources, tag, q.tag)
     for source in sources[:5]:
         read, prev = _table_read(q, clauses[source], source, tag, last)
         if prev and prev.link:

@@ -11,10 +11,10 @@ PAST_JOB = re.compile(r"\bact-2025-\d+\b", re.I)
 # Match the whole equipment reference, including the two-word names people
 # use for an issued class. "This shift" and "this job" are different subjects.
 _ASSET_KINDS = {
-    "exchanger": r"(?:heat[ -])?exchanger|hx",
-    "vessel": r"(?:pressure[ -])?vessel",
-    "air_cooler": r"air[ -]cooler|fin[ -]fan",
-    "heater": r"(?:(?:charge|fired)[ -])?heater",
+    "exchanger": r"(?:heat[\s-]+)?exchanger|hx",
+    "vessel": r"(?:pressure[\s-]+)?vessel",
+    "air_cooler": r"air[\s-]+cooler|fin[\s-]+fan",
+    "heater": r"(?:(?:charge|fired)[\s-]+)?heater",
     "pump": r"pump", "reactor": r"reactor", "compressor": r"compressor",
     "column": r"column", "filter": r"filter", "turbine": r"turbine",
 }
@@ -24,7 +24,7 @@ _DESCRIPTION = r"(?:(?:knockout|surge|overhead)\s+)?drum|separator|scrubber|stri
 _CLASS_NAMES = "|".join(_ASSET_KINDS.values())
 _ASSET = rf"(?:(?:piece\s+of\s+)?equipment|asset|unit\s+tag|tag|{_CLASS_NAMES}|{_DESCRIPTION})"
 SELECTED_TAG = re.compile(
-    rf"\b(?:the\s+)?(?:(?:this(?:\s+selected)?|current|selected|displayed|on[\s-]screen)\s+({_ASSET})"
+    rf"\b(?:the\s+)?(?:(?:this(?:\s+selected)?|current|selected|displayed|on[\s-]+screen)\s+({_ASSET})"
     rf"(?:\s+on\s+(?:the\s+)?screen|\s+shown\s+here)?|({_ASSET})\s+(?:on\s+(?:the\s+)?screen|shown\s+here|displayed))\b", re.I)
 
 TABLE_LIMIT = "Name the table field or repeat the condition to apply. For equipment, use its tag."
@@ -308,8 +308,9 @@ def observation_limit(text: str, *, follow=False, previous_events=False, previou
         return "Name one equipment tag to check its records. This view cannot filter the unit by equipment class."
     if re.search(r"\bactive (?:filter|column)\b", text, re.I):
         return TABLE_LIMIT
-    for ref in SELECTED_TAG.finditer(text):
-        left, right = text[:ref.start()], text[ref.end():]
+    norm = re.sub(r"\s+", " ", text)
+    for ref in SELECTED_TAG.finditer(norm):
+        left, right = norm[:ref.start()], norm[ref.end():]
         if re.match(r" (?:ready|blocked|safe|cleared)\b", right, re.I):
             return EQUIPMENT_LIMIT
         if (ref[1] or ref[2]).lower() not in {"column", "filter"}:
@@ -321,7 +322,7 @@ def observation_limit(text: str, *, follow=False, previous_events=False, previou
         # Only a clear asset reference can select a filter or column.
         if not (re.search(r"\b(?:for|on|about|of|to|at) $", left, re.I)
                 or re.match(r"['’]s\b", right)
-                or re.search(r"\b(?:equipment|asset|tag|on[ -](?:the )?screen|shown here)\b", text, re.I)):
+                or re.search(r"\b(?:equipment|asset|tag|on[\s-]+(?:the )?screen|shown here)\b", norm, re.I)):
             return TABLE_LIMIT
     return ""
 
@@ -346,20 +347,23 @@ def outside_unit(text: str) -> bool:
 
 def asset_mismatch(text: str, selected: dict | None) -> bool:
     """A recognized equipment noun must agree with the same PPC record as its tag."""
-    for match in SELECTED_TAG.finditer(text):
-        name = match[1] or match[2]
+    norm_text = re.sub(r"\s+", " ", text).strip()
+    norm_desc = re.sub(r"\s+", " ", selected.get("description", "")).strip() if selected else ""
+    for match in SELECTED_TAG.finditer(norm_text):
+        name = re.sub(r"\s+", " ", match[1] or match[2]).strip()
         if not selected or any(
                 k != selected["equipment_class"] and re.fullmatch(pattern, name, re.I)
                 for k, pattern in _ASSET_KINDS.items()):
             return True
         if re.fullmatch(_DESCRIPTION, name, re.I) and not re.search(
-                rf"\b{re.escape(name)}\b", selected.get("description", ""), re.I):
+                rf"\b{re.escape(name)}\b", norm_desc, re.I):
             return True
     return False
 
 
 def unresolved_asset(text: str, *, tag: str | None = None, selected_tag: str | None = None) -> bool:
     """Only asset readers require an equipment pointer to be resolved."""
+    text = re.sub(r"\s+", " ", text)
     if SELECTED_TAG.search(text):
         if not tag or tag != selected_tag:
             return True
@@ -369,7 +373,7 @@ def unresolved_asset(text: str, *, tag: str | None = None, selected_tag: str | N
     return bool(re.search(
         r"\b(?:for|of|on|about|with|at|in|and)\s+(?:the\s+)?current\s+"
         r"(?!(?:operating|signals?|discovery|risk|iow|readings?|conditions?|status|value|shift|unit|year)\b)\w+"
-        r"|\b(?:this|selected|displayed|on[\s-]screen)\s+"
+        r"|\b(?:this|selected|displayed|on[\s-]+screen)\s+"
         r"(?!(?:shift|turnaround|event|year|month|week|cycle|outage|plan|option|unit)\b)\w+"
         r"|\b(?:shown\s+here|in\s+view|on\s+(?:the\s+)?screen|i\s+selected|selected|displayed)\b", rest, re.I))
 

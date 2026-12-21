@@ -319,7 +319,7 @@ def _plan_envelope(
     }
     if prior_params := sorted(extract_prior_cypher_params(last)):
         request["prior_params"] = prior_params
-    if tag and q.tag and SELECTED_TAG.search(q_text.lower()):
+    if tag and q.tag and tag == q.tag and SELECTED_TAG.search(q_text.lower()):
         request["selected_tag"] = True
     if RELATIVE_SHIFT_RE.search(q_text):
         request["selected_shift"] = True
@@ -752,9 +752,20 @@ def _live_read(
         prev_raw = raw
 
         if envelope.action == "unsupported":
-            sup_toks = [t for t in re.findall(r"\b[A-Za-z]+-[A-Za-z0-9-]*\d[A-Za-z0-9-]*\b", q_model) if not (t.upper().startswith("T-") and t[2:].isdigit())]
-            sup_ok = all(t.upper() in {r["tag"].upper() for r in e.equipment} or re.fullmatch(r"PO-REF-A-\d+-\d+", t, re.I) for t in sup_toks) and bool(sup_toks or (tag and SELECTED_TAG.search(q_model.lower())) or (e.q.panel == "pack" and e.q.tag and e.q.request_id) or last.assumptions.get("order_id") or last.focus.startswith("tag=") or (extract_prior_cypher_params(last).keys() & {"prior_order_id", "prior_tag"}))
-            local_ok = (local and local.reads and not all(r.source == "unsupported" for r in local.reads) and not (any(r.source == "supplier" for r in local.reads) and not sup_ok) and not any(r.op in {"sum", "avg", "min", "max"} and (not r.measure or r.measure in {"shift", "day", "start", "finish", "revision"}) for r in local.reads))
+            local_ok = bool(local and local.reads and not all(r.source == "unsupported" for r in local.reads))
+            for r in (local.reads if local_ok else ()):
+                if r.op in {"sum", "avg", "min", "max"} and (not r.measure or r.measure in {"shift", "day", "start", "finish", "revision"}):
+                    local_ok = False
+                elif r.source in {"supplier", "lessons"}:
+                    toks = [t for t in re.findall(r"\b[A-Za-z]+-[A-Za-z0-9-]*\d[A-Za-z0-9-]*\b", q_model) if not (t.upper().startswith("T-") and t[2:].isdigit())] if r.source == "supplier" else []
+                    local_ok = all(t.upper() in {row["tag"].upper() for row in e.equipment} or re.fullmatch(r"PO-REF-A-\d+-\d+", t, re.I) for t in toks)
+                    if local_ok:
+                        try:
+                            _tool(e, Result(), r.source, tag, shift, last)
+                        except (EvidenceUnavailable, InvalidRead, KeyError, ValueError):
+                            local_ok = False
+                if not local_ok:
+                    break
             if local_ok and "emit action='unsupported'" not in (retry_error or ""):
                 if attempt < 2 and not cached and not repeated_raw and "emit action='execute'" not in (retry_error or ""):
                     retry_error = ((retry_error + " ") if retry_error else "") + "A valid read-only execute plan exists on the issued Unit 5A schema; emit action='execute' (not unsupported or clarify)."
