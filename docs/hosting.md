@@ -156,9 +156,9 @@ When you want to run the full Unit 5A demo on a laptop (Windows Docker Desktop, 
    After the first `--build`, the images live in Docker Desktop's local cache. With `DECIDER_API_KEY` left blank, the stack starts and runs completely offline (rules-only matching plus the in-browser Relate WASM graph) using `docker compose -f compose.yml -f compose.local.yml --env-file .env.local up -d`.
 4. Optional: pre-warm the bounded external AI cache before sharing the link so repeated visitor clicks return instantly without hitting upstream rate limits (use `python` instead of `python3` on Windows PowerShell):
    ```bash
-   python3 scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO
+   python3 scripts/warmup_ai_cache.py --base-url http://127.0.0.1:8000 --exercise-id EX-DEMO --token "${ADMIN_TOKEN}"
    ```
-   Warmup does not request live decisions for matching or Explore unless you add `--live-decisions`. Live graph explanations require `--token <ADMIN_JWT>` in open-demo mode (or a signed-in Issued Account in private exercises); without it, `warmup_ai_cache.py` warns and exits non-zero because live warming is skipped.
+   Warmup does not request live decisions for matching or Explore unless you add `--live-decisions`. When external AI is configured, live graph explanations require `--token <ADMIN_JWT>` in open-demo mode (or a signed-in Issued Account token in private exercises); without it, `live_access="sign_in"` warns and exits 1. Offline stacks with `DECIDER_API_KEY` blank return `live_access="off"` and exit 0, with or without `--token`.
 
 ### Frictionless sharing vs hardened per-person sign-in
 

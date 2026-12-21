@@ -1154,11 +1154,8 @@ def create_app(
                         "Sign in as an administrator to use live AI for Graph Query; "
                         "used the local deterministic translator."
                     )
-                else:
-                    reason_text = str(result.get("rejected_reason") or "")
-                    if result.get("ai_required") or "external AI chat endpoint" in reason_text:
-                        result["ai_required"] = True
-                        result["rejected_reason"] = _GRAPH_QUERY_SIGN_IN_NOTE
+                elif result.get("ai_required"):
+                    result["rejected_reason"] = _GRAPH_QUERY_SIGN_IN_NOTE
         return result
 
     @api.post("/api/v1/graph/explain")

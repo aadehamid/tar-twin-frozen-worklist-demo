@@ -21,6 +21,7 @@ from twin.clients import CmmsClient, ImpactWebClient  # noqa: E402
 def _make_stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, dict[str, str]]:
     from impactweb.auth import issue_jwt
 
+    monkeypatch.delenv("TWIN_PLANNING_AI_ONLY", raising=False)
     monkeypatch.setenv("AUTH_MODE", "local")
     monkeypatch.setenv("DEMO_OPEN_ACCESS", "false")
     monkeypatch.setenv("JWT_SECRET", "jwt-pr-c-test")

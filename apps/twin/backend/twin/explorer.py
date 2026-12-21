@@ -983,17 +983,19 @@ def _parse_ript_clause(clause: str | None) -> tuple[str, int] | None:
     return None
 
 
-def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | None]:
+def _translate_text_to_cypher_local_detailed(question: str) -> tuple[str | None, str | None, bool]:
     """Deterministically translate supported Unit 5A TAR English questions into read-only openCypher.
 
+    Returns ``(cypher, error, needs_external_ai)``. ``needs_external_ai`` is True only when
+    the prompt fails due to a local grammar limitation (not a safety, input, or domain refusal).
     Uses strict full-string anchored grammars so every word in the question is accounted for;
     any mutation request, unsupported qualifier, negation, or compound phrasing fails closed.
     """
     q = (question or "").strip()
     if len(q) < 3:
-        return None, "Question must be at least 3 characters."
+        return None, "Question must be at least 3 characters.", False
     if _UNSAFE_ENGLISH_RE.search(q):
-        return None, "Write or mutation requests are blocked. Text-to-Cypher only runs read-only queries."
+        return None, "Write or mutation requests are blocked. Text-to-Cypher only runs read-only queries.", False
 
     norm = re.sub(r"\s+", " ", q).rstrip("?.!").strip()
     cypher: str | None = None
@@ -1124,7 +1126,7 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
         env = m.group("env").upper() if m.group("env") else None
         if env:
             if vrole == "control":
-                return None, "Isolation envelopes are bounded by block valves, not control valves."
+                return None, "Isolation envelopes are bounded by block valves, not control valves.", False
             v_label = "BlockValve" if vrole == "block" else "Valve"
             cypher = (
                 f'MATCH (env:IsolationEnvelope {{id: "{env}"}})-[:BOUNDED_BY]->(v:{v_label}) '
@@ -1200,10 +1202,10 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
         gd = m.groupdict()
         mand_tokens = [v for k in ("mand_pre", "mand_post", "mand_without", "mand_mid") if (v := gd.get(k))]
         if len(mand_tokens) > 1:
-            return None, "Local Text-to-Cypher supports at most one mandatory/discretionary qualifier per query."
+            return None, "Local Text-to-Cypher supports at most one mandatory/discretionary qualifier per query.", True
         ript_tokens = [v for k in ("ript1", "ript2") if (v := gd.get(k))]
         if len(ript_tokens) > 1:
-            return None, "Compound RIPT ranges require an external AI chat endpoint."
+            return None, "Compound RIPT ranges require an external AI chat endpoint.", True
 
         preds: list[str] = []
         if mand_tokens:
@@ -1215,7 +1217,7 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
         if ript_tokens:
             parsed_ript = _parse_ript_clause(ript_tokens[0])
             if parsed_ript is None:
-                return None, "Could not parse the RIPT filter locally. Use a phrasing such as 'RIPT >= 20'."
+                return None, "Could not parse the RIPT filter locally. Use a phrasing such as 'RIPT >= 20'.", True
             op, val = parsed_ript
             preds.append(f"s.ript {op} {val}")
 
@@ -1322,16 +1324,26 @@ def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | Non
             )
 
     if cypher is None:
-        return None, (
-            "Local Text-to-Cypher only translates standard single-filter Unit 5A patterns "
-            "(for example, boundary valves on ENV-510-02, PSVs or documents on 510-PID-002, "
-            "or mandatory/RIPT work requests in an envelope or area). "
-            "For broader free-form questions, enable an external AI chat endpoint."
+        return (
+            None,
+            (
+                "Local Text-to-Cypher only translates standard single-filter Unit 5A patterns "
+                "(for example, boundary valves on ENV-510-02, PSVs or documents on 510-PID-002, "
+                "or mandatory/RIPT work requests in an envelope or area). "
+                "For broader free-form questions, enable an external AI chat endpoint."
+            ),
+            True,
         )
     try:
-        return validate_readonly_cypher(cypher), None
+        return validate_readonly_cypher(cypher), None, False
     except ValueError as exc:
-        return None, f"Generated query failed read-only safety validation: {exc}"
+        return None, f"Generated query failed read-only safety validation: {exc}", False
+
+
+def translate_text_to_cypher_local(question: str) -> tuple[str | None, str | None]:
+    """Deterministically translate supported Unit 5A TAR English questions into read-only openCypher."""
+    cypher, err, _needs_ai = _translate_text_to_cypher_local_detailed(question)
+    return cypher, err
 
 
 def generate_adhoc_cypher(
@@ -1349,7 +1361,7 @@ def generate_adhoc_cypher(
         raise ValueError("Question must be at least 3 characters.")
 
     def _local_result(fallback_note: str | None = None, failed_reason: str | None = None) -> dict[str, Any]:
-        local_cypher, local_err = translate_text_to_cypher_local(q_clean)
+        local_cypher, local_err, local_needs_ai = _translate_text_to_cypher_local_detailed(q_clean)
         if local_cypher:
             return {
                 "question": q_clean,
@@ -1367,7 +1379,7 @@ def generate_adhoc_cypher(
             "question": q_clean,
             "cypher": None,
             "validated": False,
-            "ai_required": False,
+            "ai_required": bool(local_needs_ai and not failed_reason),
             "source": None,
             "fallback_note": None if failed_reason else fallback_note,
             "execution_target": "browser_relate_wasm",
@@ -1376,6 +1388,18 @@ def generate_adhoc_cypher(
         }
 
     if not allow_external_ai:
+        if _UNSAFE_ENGLISH_RE.search(q_clean):
+            return {
+                "question": q_clean,
+                "cypher": None,
+                "validated": False,
+                "ai_required": False,
+                "source": None,
+                "fallback_note": None,
+                "execution_target": "browser_relate_wasm",
+                "model": None,
+                "rejected_reason": "Write or mutation requests are blocked. Text-to-Cypher only runs read-only queries.",
+            }
         if allow_local_fallback:
             return _local_result()
         return {

@@ -263,6 +263,7 @@ class _StubImpactWebClient:
 def test_side_questions_api_fail_closed_governance_and_live_mock(monkeypatch) -> None:
     import twin.side_questions as sq_mod
 
+    monkeypatch.delenv("TWIN_PLANNING_AI_ONLY", raising=False)
     monkeypatch.setenv("JWT_SECRET", "jwt-sq-test")
     monkeypatch.setenv("DEMO_OPEN_ACCESS", "false")
     from impactweb.auth import issue_jwt

@@ -394,5 +394,5 @@ Keep each question concise (one sentence) and focused on read-only discovery.
 Which Unit 5A equipment tags in isolation envelope ENV-510-02 have mandatory work requests with RIPT score 20 or higher?
 ```
 
-- **What just happened:** Deterministic Quick queries answered common turnaround graph questions offline with zero AI calls, while (when configured) the non-decision language model translated broader English questions into validated read-only Cypher (`LIMIT <= 100`, default `50`) executed safely inside browser Relate WASM.
+- **What just happened:** Deterministic Quick queries answered common turnaround graph questions offline with zero AI calls. When external AI is configured and the caller is authorized (admin sign-in in open-demo mode, or a signed-in Issued Account in private exercises), the non-decision language model translated broader English questions into validated read-only Cypher (`LIMIT <= 100`, default `50`) executed safely inside browser Relate WASM.
 - **Workshop gap closed:** Solves `31-d1`..`31-d4` ad-hoc scope investigation without requiring turnaround planners to memorize Cypher syntax.

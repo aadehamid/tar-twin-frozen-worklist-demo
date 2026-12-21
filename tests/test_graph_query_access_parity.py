@@ -35,9 +35,10 @@ def _make_stack(
     for env_key in list(os.environ):
         if env_key.startswith("DECISION_") or env_key.startswith("DECIDER_"):
             monkeypatch.delenv(env_key, raising=False)
-    for env_key in ("TWIN_PLANNING_AI_ONLY", "PPC_OBSERVABLE_API_URL", "REASON_MODEL", "REASON_EFFORT"):
+    for env_key in ("TWIN_PLANNING_AI_ONLY", "TWIN_WAVE_B_DB", "PPC_OBSERVABLE_API_URL", "REASON_MODEL", "REASON_EFFORT"):
         monkeypatch.delenv(env_key, raising=False)
     monkeypatch.setenv("AUTH_MODE", auth_mode)
+    monkeypatch.setenv("FACILITATOR_EMAILS", "facilitator@demo.local")
     monkeypatch.setenv("JWT_SECRET", "jwt-access-parity-test")
     monkeypatch.setenv("EDGE_AUTH_SECRET", "edge-access-parity-test")
     monkeypatch.setenv("DEMO_OPEN_ACCESS", "true" if demo_open_access else "false")
@@ -465,6 +466,43 @@ def test_matching_lab_compare_live_ai_access_parity(
     )
     assert r_off.status_code == 403, r_off.text
 
+    # Re-enable exercise policy, then confirm authorized-but-unconfigured returns 503
+    assert iw_open.patch(
+        "/api/v1/exercises/EX-DEMO/settings",
+        json={"allow_external_ai": True},
+        headers=admin_hdr,
+    ).status_code == 200
+    seen_open.clear()
+    ai_cfg = twin_open.app.state.sync_engine.ai_config
+    saved_decider_url = ai_cfg.decider_url
+    saved_decider_model = ai_cfg.decider_model
+    saved_chat_url = ai_cfg.chat_url
+    saved_reason_model = ai_cfg.reason_model
+    saved_api_key = ai_cfg.api_key
+    # Chat-only configuration (decision_ready=False, chat_ready=True) -> 503
+    ai_cfg.decider_url = ""
+    ai_cfg.decider_model = ""
+    assert not ai_cfg.decision_ready and ai_cfg.chat_url and ai_cfg.reason_model
+    r_chat_only = twin_open.get(
+        "/api/v1/matching/lab/compare?exercise_id=EX-DEMO&live_ai=true", headers=admin_hdr
+    )
+    assert r_chat_only.status_code == 503, r_chat_only.text
+    assert seen_open == []
+    # Fully unconfigured -> 503
+    ai_cfg.api_key = ""
+    ai_cfg.chat_url = ""
+    ai_cfg.reason_model = ""
+    r_unconf = twin_open.get(
+        "/api/v1/matching/lab/compare?exercise_id=EX-DEMO&live_ai=true", headers=admin_hdr
+    )
+    assert r_unconf.status_code == 503, r_unconf.text
+    assert seen_open == []
+    ai_cfg.decider_url = saved_decider_url
+    ai_cfg.decider_model = saved_decider_model
+    ai_cfg.chat_url = saved_chat_url
+    ai_cfg.reason_model = saved_reason_model
+    ai_cfg.api_key = saved_api_key
+
     # Private exercise: anon 401; non-admin Issued Account allowed (200)
     iw_priv, twin_priv = _make_stack(
         tmp_path,
@@ -529,7 +567,9 @@ def test_explore_query_standalone_ppc_url_blocks_non_demo_exercise(
     for env_key in list(os.environ):
         if env_key.startswith("DECISION_") or env_key.startswith("DECIDER_"):
             monkeypatch.delenv(env_key, raising=False)
-    monkeypatch.delenv("TWIN_PLANNING_AI_ONLY", raising=False)
+    for env_key in ("TWIN_PLANNING_AI_ONLY", "TWIN_WAVE_B_DB"):
+        monkeypatch.delenv(env_key, raising=False)
+    monkeypatch.setenv("FACILITATOR_EMAILS", "facilitator@demo.local")
     monkeypatch.setenv("PPC_OBSERVABLE_API_URL", "https://ppc.example.invalid")
     monkeypatch.setenv("JWT_SECRET", "jwt-wave-b-explore")
     monkeypatch.setenv("EDGE_AUTH_SECRET", "edge-wave-b-explore")
@@ -587,6 +627,39 @@ def test_adhoc_cypher_sign_in_preserves_safety_and_domain_refusals(
     assert "read-only" in (d_write["rejected_reason"] or "").lower()
     assert "sign in" not in (d_write["rejected_reason"] or "").lower()
 
+    r_write_no_fb = twin.post(
+        "/api/v1/explore/adhoc-cypher",
+        json={
+            "exercise_id": "EX-DEMO",
+            "question": "Delete all equipment nodes",
+            "allow_external_ai": True,
+            "allow_local_fallback": False,
+        },
+    )
+    assert r_write_no_fb.status_code == 200, r_write_no_fb.text
+    d_write_no_fb = r_write_no_fb.json()
+    assert d_write_no_fb["cypher"] is None
+    assert d_write_no_fb["live_access"] == "sign_in"
+    assert d_write_no_fb["ai_required"] is False
+    assert "read-only" in (d_write_no_fb["rejected_reason"] or "").lower()
+    assert "sign in" not in (d_write_no_fb["rejected_reason"] or "").lower()
+
+    r_dual_mand = twin.post(
+        "/api/v1/explore/adhoc-cypher",
+        json={
+            "exercise_id": "EX-DEMO",
+            "question": "Show discretionary work requests without the mandatory flag in ENV-510-02",
+            "allow_external_ai": True,
+            "allow_local_fallback": True,
+        },
+    )
+    assert r_dual_mand.status_code == 200, r_dual_mand.text
+    d_dual_mand = r_dual_mand.json()
+    assert d_dual_mand["cypher"] is None
+    assert d_dual_mand["live_access"] == "sign_in"
+    assert d_dual_mand["ai_required"] is True
+    assert d_dual_mand["rejected_reason"] and "sign in" in d_dual_mand["rejected_reason"].lower()
+
     r_dom = twin.post(
         "/api/v1/explore/adhoc-cypher",
         json={
@@ -639,20 +712,32 @@ def test_explore_query_access_note_only_when_routing_falls_back(
     assert calls["decider"] == []
 
 
-def test_warmup_ai_cache_warns_and_exits_nonzero_when_graph_explain_skipped(
+def test_warmup_ai_cache_sign_in_exits_nonzero_and_off_exits_zero(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from scripts import warmup_ai_cache as warmup
 
-    for access in ("sign_in", "off"):
-        def fake_req(url, **kwargs):
-            if "/graph/explain" in url:
-                return 200, {"live_access": access}
-            return 200, {}
+    def fake_sign_in(url, **kwargs):
+        if "/graph/explain" in url:
+            return 200, {"live_access": "sign_in"}
+        return 200, {}
 
-        monkeypatch.setattr(warmup, "_req", fake_req)
-        monkeypatch.setattr(sys, "argv", ["warmup_ai_cache.py"])
-        assert warmup.main() == 1
-        out = capsys.readouterr().out
-        assert "skipped" in out.lower()
-        assert access in out
+    monkeypatch.setattr(warmup, "_req", fake_sign_in)
+    monkeypatch.setattr(sys, "argv", ["warmup_ai_cache.py"])
+    assert warmup.main() == 1
+    out_sign_in = capsys.readouterr().out
+    assert "skipped" in out_sign_in.lower()
+    assert "sign_in" in out_sign_in
+
+    def fake_off(url, **kwargs):
+        if "/graph/explain" in url:
+            return 200, {"live_access": "off"}
+        return 200, {}
+
+    monkeypatch.setattr(warmup, "_req", fake_off)
+    monkeypatch.setattr(sys, "argv", ["warmup_ai_cache.py"])
+    assert warmup.main() == 0
+    out_off = capsys.readouterr().out
+    assert "live_access=off" in out_off
+    assert "offline mode" in out_off.lower()
+    assert "warning:" not in out_off.lower()
