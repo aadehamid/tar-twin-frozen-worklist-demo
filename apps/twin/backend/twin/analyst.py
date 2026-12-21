@@ -1315,7 +1315,7 @@ def investigate(e: Evidence, *, threads, member, access, cfg, at, read):
                 live
                 and decision != "fallback"
                 and len(out.brief.facts) >= 2
-                and simple.chat_ready(cfg)
+                and q.budget_usd is None and simple.chat_ready(cfg)
                 and not RELATIVE_SHIFT_RE.search(model_question)
                 and not simple.handover_question(model_question)
             ):

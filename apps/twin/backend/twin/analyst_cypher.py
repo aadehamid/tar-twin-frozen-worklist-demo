@@ -654,6 +654,7 @@ def default_cache_key(evidence: Any) -> tuple[Any, ...]:
         evidence.state.ot_client.ppc_role,
         q.scenario,
         q.preset,
+        q.budget_usd,
         tuple(q.remove_ids or ()),
         q.remove_ids is None,
         snap.get("epoch", 0),
