@@ -1,8 +1,17 @@
 import { targetLabel } from "../cutLineTarget";
 import React, { useMemo, useState } from "react";
+import { useDecisionData } from "../decisionData";
+import type { Navigate, PlannerLocation } from "../plannerLocation";
 import type { ClustersPayload, CutLineResult, CutLineRunRecord, ScopeItem } from "../types";
+import { AskTwinDrawer } from "./AskTwinDrawer";
 
 interface ClustersCutLineViewProps {
+  location: PlannerLocation;
+  navigate: Navigate;
+  signedIn: boolean;
+  onSignIn: () => void;
+  onSelectTag: (tag: string) => void;
+  onSelectRequest: (request: string) => void;
   clusters: ClustersPayload | null;
   cutLine: CutLineResult | null;
   savedRuns: CutLineRunRecord[];
@@ -42,6 +51,12 @@ const HOURS_PRESETS = [
 ];
 
 export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
+  location,
+  navigate,
+  signedIn,
+  onSignIn,
+  onSelectTag,
+  onSelectRequest,
   clusters,
   cutLine,
   savedRuns,
@@ -69,6 +84,11 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
   const [whatIfFilter, setWhatIfFilter] = useState<string>("");
   const [validatingId, setValidatingId] = useState<string | null>(null);
   const [valErr, setValErr] = useState<string | null>(null);
+  const unitLocation = useMemo<PlannerLocation>(
+    () => ({ ...location, panel: "scope", tag: "", request: "", cuts: null }),
+    [location],
+  );
+  const reads = useDecisionData(unitLocation, signedIn && location.ask, scopeItems);
 
   const itemById = useMemo(() => {
     const m = new Map<string, ScopeItem>();
@@ -108,6 +128,21 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
           Color cut line on plot plan
         </button>
       </div>
+
+      <AskTwinDrawer
+        view="clusters"
+        location={location}
+        navigate={navigate}
+        reads={reads}
+        signedIn={signedIn}
+        onSignIn={onSignIn}
+        onSelectTag={onSelectTag}
+        onSelectRequest={onSelectRequest}
+        scopeItems={scopeItems}
+        budgetUsd={budgetUsd}
+        budgetMode={budgetMode}
+        hoursTarget={hoursTarget}
+      />
 
       {clusters && clusters.duplicate_pairs.length > 0 && (
         <div className="notice ok" style={{ marginBottom: "1rem" }}>

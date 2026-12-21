@@ -1,8 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "../api";
 import { comparisonBody, useRead } from "../decisionData";
+import type { Panel, PlannerLocation } from "../plannerLocation";
 import { day, Source, type DecisionProps } from "./decisionParts";
 import "./planningAnswer.css";
+
+export type AskTwinView = "plot" | "clusters";
+
+export interface PlanningAnswerBodyProps extends DecisionProps {
+  view?: AskTwinView;
+  panel?: Panel;
+  contextTag?: string | null;
+  contextRequestId?: string | null;
+  budgetUsd?: number | null;
+  comparisonLocation?: PlannerLocation;
+  starterQuestions?: string[];
+  placeholder?: string;
+  contextNote?: string;
+}
 
 type Fact = {
   key: string; text: string; source: string;
@@ -86,7 +101,22 @@ function AnswerTable({ table, secondary }: { table: Table; secondary: boolean })
   </details> : content;
 }
 
-function Question({ location: loc, reads, navigate, onSignIn, scopeItems }: DecisionProps) {
+export function PlanningAnswerBody({
+  location: loc,
+  reads,
+  navigate,
+  onSignIn,
+  scopeItems,
+  view = "plot",
+  panel = loc.panel,
+  contextTag = loc.tag || null,
+  contextRequestId = loc.request || null,
+  budgetUsd = null,
+  comparisonLocation = loc,
+  starterQuestions,
+  placeholder = "Ask about scope, shifts or a change…",
+  contextNote,
+}: PlanningAnswerBodyProps) {
   const [draft, setDraft] = useState("");
   const [showSources, setShowSources] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -110,7 +140,7 @@ function Question({ location: loc, reads, navigate, onSignIn, scopeItems }: Deci
   const samePlan = submission.revision === revision;
   const earlier = samePlan ? submission.earlier : [];
   // A stale shared cut list must not hide an independent shift or pack review.
-  const defaultScope = loc.panel === "scope" && !submission.question;
+  const defaultScope = panel === "scope" && !submission.question;
   // Never re-run a consumed one-time clarification choice_id via useRead when scopeItems refresh,
   // and clear any clarified answer immediately if the selection revision or scope changes.
   const choiceMatchesScope = Boolean(
@@ -127,10 +157,20 @@ function Question({ location: loc, reads, navigate, onSignIn, scopeItems }: Deci
   }, [submission.choiceId, pickedResult.revision, pickedResult.scopeKey, revision, scopeKey]);
   const usingChoice = choiceMatchesScope;
   const key = usingChoice || staleNotice || (defaultScope && !preview) || (loading && submission.question) ? null : String(submission.id);
+  const activeBudgetUsd = budgetUsd !== null && budgetUsd !== undefined ? Math.round(budgetUsd) : undefined;
+  const contextPayload = {
+    ...comparisonBody(comparisonLocation),
+    view,
+    tag: contextTag,
+    request_id: contextRequestId,
+    scenario: comparisonLocation.scenario,
+    panel,
+    shift: loc.shift,
+    ...(activeBudgetUsd !== undefined ? { budget_usd: activeBudgetUsd } : {}),
+  };
   const read = useRead(key, (signal) => apiFetch<Answer>("/api/v1/planning/answer", {
     method: "POST", signal, body: {
-      ...comparisonBody(loc), tag: loc.tag, request_id: loc.request || null,
-      scenario: loc.scenario, panel: loc.panel, shift: loc.shift,
+      ...contextPayload,
       turn: submission.question ? (samePlan ? submission.turn : "") : undefined,
       expected_snapshot: preview?.snapshot, question: submission.question,
       use_live_ai: live,
@@ -143,9 +183,12 @@ function Question({ location: loc, reads, navigate, onSignIn, scopeItems }: Deci
   const askingAI = Boolean(live && !usingChoice && requestLoading);
   const canAskLive = askingAI || data?.live_access === "available";
   const error = (defaultScope && previewError) || (usingChoice ? pickedResult.error : staleNotice ? null : read.error);
-  const examples = [...questions[loc.panel], "Brief the turnaround manager"];
-  if (reads.schedule.data?.network && loc.panel !== "pack") {
-    examples.push(loc.panel === "shift" ? "What if ACT-5A-140 slips by 2 shifts?" : "What if we lose two scaffolding crews?");
+  const baseStarters = starterQuestions ?? questions[panel];
+  const examples = starterQuestions
+    ? [...starterQuestions]
+    : [...questions[panel], "Brief the turnaround manager"];
+  if (!starterQuestions && reads.schedule.data?.network && panel !== "pack") {
+    examples.push(panel === "shift" ? "What if ACT-5A-140 slips by 2 shifts?" : "What if we lose two scaffolding crews?");
   }
   function submit(raw: string, withAI = false, reset = false) {
     choiceAbort.current?.abort();
@@ -188,8 +231,7 @@ function Question({ location: loc, reads, navigate, onSignIn, scopeItems }: Deci
       method: "POST",
       signal: controller.signal,
       body: {
-        ...comparisonBody(loc), tag: loc.tag, request_id: loc.request || null,
-        scenario: loc.scenario, panel: loc.panel, shift: loc.shift,
+        ...contextPayload,
         turn: turnToken, choice_id: opt.choice_id,
         expected_snapshot: preview?.snapshot, question: submission.question,
         use_live_ai: false,
@@ -205,9 +247,10 @@ function Question({ location: loc, reads, navigate, onSignIn, scopeItems }: Deci
   }
 
   return <section className="answer-body" aria-label="Planning answer">
+    {contextNote && <p className="answer-context">{contextNote}</p>}
     <form onSubmit={(e) => { e.preventDefault(); submit(draft); }}>
       <textarea ref={input} rows={2} aria-label="Planning question" maxLength={400}
-        placeholder="Ask about scope, shifts or a change…" autoComplete="off" value={draft}
+        placeholder={placeholder} autoComplete="off" value={draft}
         onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
@@ -236,11 +279,11 @@ function Question({ location: loc, reads, navigate, onSignIn, scopeItems }: Deci
         {earlier.map((row, i) => <div key={i}><strong>{row.question}</strong><p>{row.summary}</p></div>)}
       </details>}
     </div>}
-    {(!submission.question || questions[loc.panel].includes(submission.question)) && <div className="answer-questions">
+    {(!submission.question || baseStarters.includes(submission.question)) && <div className="answer-questions">
       {examples.map(q => <button className="bare" key={q} type="button"
         disabled={askingAI} onClick={() => submit(q, false, true)}>{q}</button>)}
     </div>}
-    {previewError && loc.cuts && <p role="alert">
+    {previewError && comparisonLocation.cuts && <p role="alert">
       Scope preview unavailable. <button type="button" className="bare" onClick={() => navigate({ cuts: null })}>Use preset cuts</button>
     </p>}
     {((loading && !key && !usingChoice) || requestLoading) && <p role="status">{live && !usingChoice ? "Checking the evidence with AI…" : "Checking the evidence…"}</p>}
@@ -316,6 +359,6 @@ export function PlanningAnswer(props: DecisionProps) {
       Ask the Twin
       <span aria-hidden="true">{open ? "−" : "+"}</span>
     </button>
-    {open && <Question key={key} {...props} />}
+    {open && <PlanningAnswerBody key={key} {...props} />}
   </div>;
 }

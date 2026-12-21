@@ -16,11 +16,13 @@ from twin.planning_subject import OPTIONS, budget_statement, scope_cost_case
 class PlanningQuestion(ComparisonRequest):
     model_config = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
     exercise_id: str = Field(default="EX-DEMO", pattern=r"^[A-Za-z0-9_.-]{1,80}$")
+    view: Literal["plot", "clusters", "pid", "graph"] | None = None
     panel: Literal["scope", "shift", "pack"]
     tag: str | None = Field(default=None, pattern=r"^[A-Z0-9_.-]{1,80}$")
     request_id: str | None = Field(default=None, pattern=r"^WR-[A-Za-z0-9-]{1,60}$")
     scenario: Literal["hold", "refill", "protect", "mandatory"] = "hold"
     shift: int = Field(default=24, ge=1, le=56)
+    budget_usd: int | None = Field(default=None, ge=1, le=500_000_000)
     question: str = Field(default="", max_length=400)
     use_live_ai: bool = False
     # Omitted keeps the original, selection-only contract. Empty starts a fresh analysis.

@@ -997,6 +997,12 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
 
         {view === "clusters" && (
           <ClustersCutLineView
+            location={location}
+            navigate={navigate}
+            signedIn={Boolean(authMember)}
+            onSignIn={() => setLoginModalOpen(true)}
+            onSelectTag={setSelectedTag}
+            onSelectRequest={setSelectedRequestId}
             clusters={clusters}
             cutLine={cutLine}
             savedRuns={savedCutLineRuns}

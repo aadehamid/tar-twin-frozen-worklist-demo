@@ -984,3 +984,93 @@ def test_optional_tag_brief_route_no_tag_wording_outside_selected_tag(client, qu
     assert not out["facts"]
     assert "no equipment tag is selected" in out["limit"].lower()
     assert "selected equipment" not in out["limit"].lower()
+
+
+@pytest.mark.parametrize("bad_payload", [
+    {"panel": "scope", "view": "review"},
+    {"panel": "scope", "view": "invalid"},
+    {"panel": "scope", "view": "clusters", "budget_usd": 0},
+    {"panel": "scope", "view": "clusters", "budget_usd": -100},
+    {"panel": "scope", "view": "clusters", "budget_usd": 22_000_000.5},
+    {"panel": "scope", "view": "clusters", "budget_usd": True},
+    {"panel": "scope", "view": "clusters", "budget_usd": 500_000_001},
+])
+def test_view_and_budget_usd_validation_rejects_bad_inputs(client, bad_payload):
+    r = client.post(PATH, json=bad_payload)
+    assert r.status_code == 422, f"{bad_payload!r} -> {r.status_code}: {r.text}"
+
+
+def test_clusters_view_and_budget_usd_bind_turn_scope_server_side(client):
+    first = ask(client, {
+        "view": "clusters", "panel": "scope", "tag": None, "budget_usd": 22_000_000,
+        "turn": "", "question": "Show shared setups by kind",
+    })
+    assert first["topic"] == "analysis"
+    assert first["tables"] and first["tables"][0]["title"] == "Shared setups"
+    assert first["turn"]
+
+    # Reusing the same turn token on the same view and budget succeeds.
+    same = ask(client, {
+        "view": "clusters", "panel": "scope", "tag": None, "budget_usd": 22_000_000,
+        "turn": first["turn"], "question": "Which trades exceed capacity?",
+    })
+    assert same["topic"] == "analysis"
+
+    # Changing budget_usd or view invalidates the prior turn token server-side (409).
+    changed_budget = client.post(PATH, json={
+        "view": "clusters", "panel": "scope", "tag": None, "budget_usd": 16_000_000,
+        "turn": first["turn"], "question": "Which trades exceed capacity?",
+    })
+    assert changed_budget.status_code == 409
+
+    changed_view = client.post(PATH, json={
+        "view": "plot", "panel": "scope", "tag": None, "budget_usd": 22_000_000,
+        "turn": first["turn"], "question": "Which trades exceed capacity?",
+    })
+    assert changed_view.status_code == 409
+
+
+def test_view_context_fields_never_leak_raw_to_external_models(monkeypatch):
+    from twin import analyst, planning_answers
+    from twin.analyst_plan import Context
+    from twin.planning_evidence import PlanningQuestion
+
+    decider_payloads = []
+    chat_payloads = []
+
+    def fake_decider(cfg, payload, timeout=8.0):
+        decider_payloads.append(payload)
+        probs = {k: float(k == "scope") for k in planning_answers.TOPICS}
+        return {"answers": {"topic": {"choice": "scope", "type": "choice", "confidence": 1, "probabilities": probs}}}, "choice", 5
+
+    def fake_chat(cfg, **kw):
+        chat_payloads.append(kw["user_prompt"])
+        return json.dumps({
+            "action": "execute",
+            "route": "table",
+            "table_plan": {"reads": [{"source": "setups", "op": "count", "by": "kind"}]},
+        }), False
+
+    monkeypatch.setattr(planning_answers, "call_live_decider", fake_decider)
+    monkeypatch.setattr(planning_answers, "call_live_ai_chat", fake_chat)
+
+    cfg = AiClientConfig(
+        api_key="test", chat_url="https://example.invalid/chat", reason_model="chat",
+        decider_model="choice", decider_url="https://example.invalid/choice",
+    )
+    q = PlanningQuestion(
+        view="clusters", panel="scope", tag="E-5101C", shift=37, budget_usd=19_750_000,
+        question="Show shared setups by kind", use_live_ai=True,
+    )
+    planning_answers._choose(q, q.question, cfg, analytical=True, bound_pack=False)
+    analyst._plan_envelope(q, Context(), None, "analysis", cfg, q.tag)
+
+    assert len(decider_payloads) == 1
+    assert len(chat_payloads) == 1
+    for blob in (json.dumps(decider_payloads[0]), chat_payloads[0]):
+        assert "clusters" not in blob
+        assert "E-5101C" not in blob
+        assert "19750000" not in blob
+        assert "19,750,000" not in blob
+        assert "37" not in blob
+        assert "budget_usd" not in blob
