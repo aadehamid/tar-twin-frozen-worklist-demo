@@ -2,7 +2,7 @@
 
 Shared vocabulary for planning the synthetic Unit 5A diesel hydrotreater turnaround (`TAR-5A-2028`) and asking questions across the Digital Twin views.
 
-Note: These entries reflect the implemented vocabulary from the 2026-12-21 design session ([docs/answers/2026-12-21-in-context-ask-the-twin.md](docs/answers/2026-12-21-in-context-ask-the-twin.md)), landed under Spec #110 (PRs #119 through #124).
+Note: These entries reflect the implemented vocabulary from the 2026-12-21 design session ([docs/answers/2026-12-21-in-context-ask-the-twin.md](docs/answers/2026-12-21-in-context-ask-the-twin.md)), landed under Spec #110 (Tickets #111 to #116 in PRs #119 through #124, plus Ticket #117 verification and docs).
 
 ## Language
 
@@ -11,7 +11,7 @@ The top navigation and highlight bar that matches plain-English lookups against 
 _Avoid_: AI chat, search chatbot
 
 **Ask the Twin**:
-The planned primary plain-language turnaround assistant that reads a planner's question against the issued planning records, schedule trials, and scoped plant data, verifies every calculation locally, and returns a cited answer with follow-up options.
+The primary plain-language turnaround assistant that reads a planner's question against the issued planning records, schedule trials, and scoped plant data, verifies every calculation locally, and returns a cited answer with follow-up options.
 _Avoid_: Graph AI, ad-hoc Cypher chat, side chatbot
 
 **Graph Query**:

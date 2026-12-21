@@ -1087,122 +1087,188 @@ def test_issued_account_multiturn_all_four_views_and_graph_query(
             ]
 
         def get_exercise(self, exercise_id: str) -> dict:
-            return {"id": exercise_id, "allow_external_ai": False, "mode": "planning", "epoch": 1}
+            return {"id": exercise_id, "allow_external_ai": True, "mode": "planning", "epoch": 1}
 
-    fake_iw = FakeIW()
-    app = create_app(
-        scenario_dir=REPO_ROOT / "data" / "scenario",
-        auth_mode="local",
-        jwt_secret=secret,
-        impactweb_client=fake_iw,
-        question_log_dir=db_dir,
+    live_cfg = AiClientConfig(
+        api_key="fake-key",
+        decider_url="https://ai.example.invalid/decisions",
+        decider_model="fake-decider",
+        chat_url="https://ai.example.invalid/chat",
+        reason_model="fake-reason",
     )
-    app.state.sync_engine.impactweb_client = None
-    app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
-    app.state.sync_engine.impactweb_client = fake_iw
-
-    admin_hdr = {"Authorization": f"Bearer {_make_jwt('usr-facilitator', 'facilitator@demo.local', secret)}"}
-    issued_hdr = {"Authorization": f"Bearer {_make_jwt('usr-teammate-1', 'teammate1@demo.local', secret)}"}
-
-    with TestClient(app) as client:
-        # 1. Plot plan: multi-turn chain with tag E-5101C.
-        p1 = client.post(
-            PLANNING_PATH,
-            json={"exercise_id": "EX-DEMO", "view": "plot", "panel": "scope", "tag": "E-5101C", "turn": "", "question": "How many active work requests?"},
-            headers=issued_hdr,
+    fake_iw = FakeIW()
+    with patch.object(AiClientConfig, "from_env", return_value=live_cfg):
+        app = create_app(
+            scenario_dir=REPO_ROOT / "data" / "scenario",
+            auth_mode="local",
+            jwt_secret=secret,
+            impactweb_client=fake_iw,
+            question_log_dir=db_dir,
         )
-        assert p1.status_code == 200, p1.text
-        p1_turn = p1.json().get("turn")
-        assert p1_turn
-        p2 = client.post(
-            PLANNING_PATH,
-            json={"exercise_id": "EX-DEMO", "view": "plot", "panel": "scope", "tag": "E-5101C", "turn": p1_turn, "question": "How many are mandatory?"},
-            headers=issued_hdr,
-        )
-        assert p2.status_code == 200, p2.text
+        app.state.sync_engine.impactweb_client = None
+        app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
+        app.state.sync_engine.impactweb_client = fake_iw
 
-        # 2. Clusters and cut line: unit-wide with budget_usd (no tag).
-        c1 = client.post(
-            PLANNING_PATH,
-            json={"exercise_id": "EX-DEMO", "view": "clusters", "panel": "scope", "budget_usd": 20_000_000, "turn": "", "question": "Show shared setups by kind"},
-            headers=issued_hdr,
-        )
-        assert c1.status_code == 200, c1.text
+        admin_hdr = {"Authorization": f"Bearer {_make_jwt('usr-facilitator', 'facilitator@demo.local', secret)}"}
+        issued_hdr = {"Authorization": f"Bearer {_make_jwt('usr-teammate-1', 'teammate1@demo.local', secret)}"}
 
-        # 3. P&ID: sheet + envelope + optional tag.
-        pid1 = client.post(
-            PLANNING_PATH,
-            json={"exercise_id": "EX-DEMO", "view": "pid", "panel": "pack", "sheet": "510-PID-002", "envelope": "ENV-510-02", "tag": "E-5101B", "turn": "", "question": "Which equipment is on this sheet?"},
-            headers=issued_hdr,
-        )
-        assert pid1.status_code == 200, pid1.text
+        with TestClient(app) as client:
+            # Anonymous caller is rejected in private Issued Account mode.
+            anon = client.post(
+                PLANNING_PATH,
+                json={"exercise_id": "EX-DEMO", "view": "plot", "panel": "scope", "question": "How many active work requests?"},
+            )
+            assert anon.status_code == 401
 
-        # 4. Plant graph: Ask the Twin with envelope context.
-        g1 = client.post(
-            PLANNING_PATH,
-            json={"exercise_id": "EX-DEMO", "view": "graph", "panel": "scope", "envelope": "ENV-510-01", "turn": "", "question": "Which equipment is in this envelope?"},
-            headers=issued_hdr,
-        )
-        assert g1.status_code == 200, g1.text
+            # 1. Plot plan: multi-turn chain with tag E-5101C; verify non-admin Issued Account gets live_access='available'.
+            p1 = client.post(
+                PLANNING_PATH,
+                json={"exercise_id": "EX-DEMO", "view": "plot", "panel": "scope", "tag": "E-5101C", "turn": "", "question": "How many active work requests?"},
+                headers=issued_hdr,
+            )
+            assert p1.status_code == 200, p1.text
+            assert p1.json()["live_access"] == "available"
+            p1_turn = p1.json().get("turn")
+            assert p1_turn
+            p2 = client.post(
+                PLANNING_PATH,
+                json={"exercise_id": "EX-DEMO", "view": "plot", "panel": "scope", "tag": "E-5101C", "turn": p1_turn, "question": "How many are mandatory?"},
+                headers=issued_hdr,
+            )
+            assert p2.status_code == 200, p2.text
+            assert p2.json()["tables"][0]["rows"]
 
-        # 5. Graph Query run under the same Issued Account.
-        gq = client.post(
-            GRAPH_QUERY_PATH,
-            json={"exercise_id": "EX-DEMO", "question": "Show all boundary valves on ENV-510-02", "allow_local_fallback": True},
-            headers=issued_hdr,
-        )
-        assert gq.status_code == 200, gq.text
+            # 2. Clusters and cut line: unit-wide with budget_usd (no tag).
+            c1 = client.post(
+                PLANNING_PATH,
+                json={"exercise_id": "EX-DEMO", "view": "clusters", "panel": "scope", "budget_usd": 20_000_000, "turn": "", "question": "Show shared setups by kind"},
+                headers=issued_hdr,
+            )
+            assert c1.status_code == 200, c1.text
 
-        # 6. Non-synthetic blocked input redacted on disk.
-        blocked = client.post(
-            PLANNING_PATH,
-            json={"exercise_id": "EX-DEMO", "view": "plot", "panel": "scope", "tag": "E-5101C", "question": "Compare with ExxonMobil Baytown"},
-            headers=issued_hdr,
-        )
-        assert blocked.status_code == 200, blocked.text
+            # 3. P&ID: sheet + envelope + optional tag.
+            pid1 = client.post(
+                PLANNING_PATH,
+                json={"exercise_id": "EX-DEMO", "view": "pid", "panel": "pack", "sheet": "510-PID-002", "envelope": "ENV-510-02", "tag": "E-5101B", "turn": "", "question": "Which equipment is on this sheet?"},
+                headers=issued_hdr,
+            )
+            assert pid1.status_code == 200, pid1.text
 
-        # Non-admin Issued Account receives HTTP 403 on admin question log.
-        assert client.get(ADMIN_LOG_PATH, headers=issued_hdr).status_code == 403
+            # 4. Plant graph: Ask the Twin with envelope context.
+            g1 = client.post(
+                PLANNING_PATH,
+                json={"exercise_id": "EX-DEMO", "view": "graph", "panel": "scope", "envelope": "ENV-510-01", "turn": "", "question": "Which equipment is in this envelope?"},
+                headers=issued_hdr,
+            )
+            assert g1.status_code == 200, g1.text
 
-        # Admin sees all 7 entries attributed to the Issued Account.
-        log_resp = client.get(ADMIN_LOG_PATH, params={"user": "usr-teammate-1"}, headers=admin_hdr)
-        assert log_resp.status_code == 200, log_resp.text
-        rows = log_resp.json()["questions"]
-        assert len(rows) == 7
-        assert all(r["user_id"] == "usr-teammate-1" for r in rows)
-        assert all(r["user_email"] == "teammate1@demo.local" for r in rows)
-        assert all(r["mode"] in EXPECTED_MODES for r in rows)
+            # 5. Graph Query run under the same Issued Account.
+            gq = client.post(
+                GRAPH_QUERY_PATH,
+                json={"exercise_id": "EX-DEMO", "question": "Show all boundary valves on ENV-510-02", "allow_external_ai": False, "allow_local_fallback": True},
+                headers=issued_hdr,
+            )
+            assert gq.status_code == 200, gq.text
+            assert gq.json()["validated"] is True
 
-        # Verify all 4 views + graph_query route are represented.
-        views = {r["view"] for r in rows}
-        assert {"plot", "clusters", "pid", "graph"} <= views
-        assert any(r["route"] == "graph_query" for r in rows)
+            # 6. Non-synthetic blocked input redacted on disk.
+            blocked = client.post(
+                PLANNING_PATH,
+                json={"exercise_id": "EX-DEMO", "view": "plot", "panel": "scope", "tag": "E-5101C", "question": "Compare with ExxonMobil Baytown"},
+                headers=issued_hdr,
+            )
+            assert blocked.status_code == 200, blocked.text
 
-        # Verify FOLLOWS chain edge between p1 and p2.
-        row_p1 = next(r for r in rows if r["question_text"] == "How many active work requests?")
-        row_p2 = next(r for r in rows if r["question_text"] == "How many are mandatory?")
-        assert row_p1["tag"] == "E-5101C"
-        assert row_p2["follows_id"] == row_p1["id"]
+            # Non-admin Issued Account receives HTTP 403 on admin question log.
+            assert client.get(ADMIN_LOG_PATH, headers=issued_hdr).status_code == 403
 
-        # Verify non-synthetic text is redacted both in API response and on disk.
-        blocked_rows = [r for r in rows if r["question_text"] == EXPECTED_BLOCKED_PLACEHOLDER]
-        assert len(blocked_rows) == 1
-        assert not _dir_contains_text(db_dir, "ExxonMobil")
-        assert not _dir_contains_text(db_dir, "Baytown")
+            # Admin sees all 7 entries attributed to the Issued Account.
+            log_resp = client.get(ADMIN_LOG_PATH, params={"user": "usr-teammate-1"}, headers=admin_hdr)
+            assert log_resp.status_code == 200, log_resp.text
+            rows = log_resp.json()["questions"]
+            assert len(rows) == 7
+            assert all(r["user_id"] == "usr-teammate-1" for r in rows)
+            assert all(r["user_email"] == "teammate1@demo.local" for r in rows)
+
+            by_text = {r["question_text"]: r for r in rows}
+            row_p1 = by_text["How many active work requests?"]
+            row_p2 = by_text["How many are mandatory?"]
+            row_c1 = by_text["Show shared setups by kind"]
+            row_pid1 = by_text["Which equipment is on this sheet?"]
+            row_g1 = by_text["Which equipment is in this envelope?"]
+            row_gq = by_text["Show all boundary valves on ENV-510-02"]
+            row_blocked = by_text[EXPECTED_BLOCKED_PLACEHOLDER]
+
+            # Every legitimate turn succeeded locally with non-zero rows/facts (not HTTP 200 refusals).
+            for rec in (row_p1, row_p2, row_c1, row_pid1, row_g1, row_gq):
+                assert rec["mode"] == "local", rec
+                assert rec["row_count"] > 0, rec
+
+            # Per-row view attribution (g1 is NOT masked by graph_query).
+            assert row_p1["view"] == "plot" and row_p1["tag"] == "E-5101C"
+            assert row_p2["view"] == "plot" and row_p2["tag"] == "E-5101C"
+            assert row_p2["follows_id"] == row_p1["id"]
+            assert row_c1["view"] == "clusters" and row_c1["tag"] is None and row_c1["budget_usd"] == 20_000_000
+            assert row_pid1["view"] == "pid" and row_pid1["tag"] == "E-5101B"
+            assert row_g1["view"] == "graph" and row_g1["route"] != "graph_query" and row_g1["tag"] is None
+            assert row_gq["view"] == "graph" and row_gq["route"] == "graph_query"
+
+            # Verify non-synthetic text and reason are redacted both in API response and on disk.
+            assert row_blocked["mode"] == "refused"
+            assert row_blocked["rejected_reason"] == EXPECTED_BLOCKED_REASON
+            assert not _dir_contains_text(db_dir, "ExxonMobil")
+            assert not _dir_contains_text(db_dir, "Baytown")
+
+            # Verify actual graph edges directly in the Relate store.
+            edges = _read_relate_jsonl(
+                db_dir,
+                "MATCH (u:User)-[:ASKED]->(q:Question) "
+                "OPTIONAL MATCH (q)-[:ABOUT_TAG]->(eq:Equipment) "
+                "OPTIONAL MATCH (q)-[:FOLLOWS]->(prev:Question) "
+                "RETURN q.id AS id, u.id AS user_id, eq.tag AS tag, prev.id AS follows_id;",
+            )
+            edge_by_id = {e["id"]: e for e in edges}
+            assert len(edge_by_id) == 7
+            assert edge_by_id[row_p1["id"]]["tag"] == "E-5101C"
+            assert edge_by_id[row_p2["id"]]["follows_id"] == row_p1["id"]
+            assert edge_by_id[row_pid1["id"]]["tag"] == "E-5101B"
+            assert all(e["user_id"] == "usr-teammate-1" for e in edge_by_id.values())
 
 
 def test_lock_retry_exhaustion_returns_none_cleanly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Writer-lock exit 5 retries exactly 5 times then returns None without raising."""
+    """Writer-lock exit 5 retries exactly 5 times with backoff then returns None without caching turn."""
     from subprocess import CompletedProcess
 
     qlog = QuestionLog(tmp_path / "question_log")
     attempts: list[int] = []
+    sleeps: list[float] = []
 
     def fake_run(*args, **kwargs):
         attempts.append(1)
         return CompletedProcess(args[0], returncode=5, stdout="", stderr="database locked")
 
+    monkeypatch.setattr("twin.question_log.shutil.which", lambda _name: "/usr/local/bin/relate")
     monkeypatch.setattr("twin.question_log.subprocess.run", fake_run)
-    monkeypatch.setattr("twin.question_log.time.sleep", lambda _s: None)
-    assert qlog._run_relate("RETURN 1;", {}, read_only=False) is None
+    monkeypatch.setattr("twin.question_log.time.sleep", lambda s: sleeps.append(round(s, 2)))
+    result = qlog.record(
+        exercise_id="EX-DEMO",
+        view="plot",
+        panel="scope",
+        as_of_month="T-0",
+        shift=24,
+        budget_usd=None,
+        route="table",
+        mode="local",
+        row_count=1,
+        latency_ms=5,
+        rejected_reason=None,
+        question_text="How many active work requests?",
+        user_id="usr-1",
+        user_email="u1@demo.local",
+        user_name="U One",
+        new_turn_token="turn-exhaust",
+    )
+    assert result is None
     assert len(attempts) == 5
+    assert sleeps == [0.1, 0.2, 0.3, 0.4]
+    assert not qlog._turn_to_question_id
