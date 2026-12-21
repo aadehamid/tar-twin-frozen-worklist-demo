@@ -674,7 +674,7 @@ Node labels and key properties:
 - OffPageConnector: number, sheet, ref_sheet, direction, canonical_key
 - Document: id, filename, title, doc_type, category, stage
 - ScopeItem: request_id (WR-5A-xxxx), title, area, source_group, driver, ript (int 8..25), mandatory (bool), estimate_hours (int), estimate_cost_usd (int), status, match_status, resolved_tag
-  Sub-labels: AirCoolerClean, BundlePull, CapitalTieIn, CatalystChangeout, GeneralCleanup, HeaterDecoke, InstrumentWork, PipingInspection, PsvRecertification, Retube, RotatingOverhaul, TrayInspection, ValveOverhaul, VesselInspection
+  Sub-labels: AirCoolerClean, BundlePull, CapitalTieIn, CatalystChangeout, GeneralCleanup, HeaterDecoke, InstrumentWork, LateScopeAdd, PipingInspection, PsvRecertification, Retube, RotatingOverhaul, TrayInspection, ValveOverhaul, VesselInspection; LateScopeAdd emitted on post-freeze approved add change requests
 - PidSheet: number, title
 - Area: code, name
 - Activity: activity_id, name, area, primary_craft, current_start_shift, current_finish_shift, is_critical
