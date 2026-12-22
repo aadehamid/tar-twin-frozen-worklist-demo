@@ -23,8 +23,8 @@ export const ExploreBar: React.FC<ExploreBarProps> = ({
   onQueryChange,
   onSubmit,
   onAdhocAiSubmit,
-  adhocAiLabel = "Ask AI (Ad-Hoc Cypher)",
-  adhocAiTitle = "Translate broader English questions into a read-only Cypher query and execute locally in the browser Relate WASM graph",
+  adhocAiLabel = "Query graph",
+  adhocAiTitle = "Jump to Plant graph and translate English into read-only Cypher for the browser Relate WASM graph",
   adhocLoading = false,
   loading,
   hasSuggestions,
@@ -101,7 +101,7 @@ export const ExploreBar: React.FC<ExploreBarProps> = ({
             aria-label={adhocAiLabel}
             title={adhocAiTitle}
           >
-            {adhocLoading ? "Generating Cypher..." : "Ask AI"}
+            {adhocLoading ? "Generating Cypher..." : adhocAiLabel}
           </button>
         )}
         {hasSuggestions && (

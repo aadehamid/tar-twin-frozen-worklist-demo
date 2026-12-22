@@ -706,9 +706,9 @@ def _execute_clarification_choice(
 
 def _parse_miss_message(live_access: str) -> str:
     if live_access == "available":
-        return "I could not parse that wording locally. Try Ask with AI for this wording."
+        return "I could not parse that wording locally. Try Ask external AI for this wording."
     if live_access == "sign_in":
-        return "I could not parse that wording locally. Sign in as an administrator to use Ask with AI."
+        return "I could not parse that wording locally. Sign in as an administrator to use Ask external AI."
     return "I could not parse that wording locally. Rephrase with a named measure, area, trade or record."
 
 

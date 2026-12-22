@@ -300,7 +300,7 @@ export function PlanningAnswerBody({
             if (!askingAI) submit(draft);
           }
         }} />
-      <button type="submit" disabled={askingAI}>Ask</button>
+      <button type="submit" disabled={askingAI}>Ask (no AI)</button>
     </form>
     {(data || askingAI) && <div className="answer-method">
       {!data ? <small>Waiting for AI</small>
@@ -308,10 +308,10 @@ export function PlanningAnswerBody({
         : <small>Question · {mode[data.decision]}<br />{data.topic === "analysis" ? "Read plan" : "Brief"} · {mode[data.explanation]}</small>}
       {data?.live_access === "sign_in" && <button type="button" className="bare" onClick={onSignIn}>Admin sign-in for AI</button>}
       {canAskLive && <button type="button" className="answer-live" disabled={loading || askingAI}
-        onClick={() => submit(draft, true)}>Ask with AI</button>}
+        onClick={() => submit(draft, true)}>Ask external AI</button>}
     </div>}
     {canAskLive && <small className="answer-consent">
-      Ask with AI sends your question and planning context to external models. Use synthetic data only.
+      Ask external AI sends your question and planning context to external models. Use synthetic data only.
     </small>}
     {submission.question && <div className="answer-thread">
       <button type="button" className="bare" onClick={() => {

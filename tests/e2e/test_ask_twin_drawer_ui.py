@@ -234,7 +234,7 @@ def test_clusters_admin_sign_in_for_ai_without_409(tmp_path, monkeypatch):
             panel = page.get_by_role("region", name="Planning answer")
             expect(panel).to_contain_text("No verified savings", timeout=5000)
             expect(panel).not_to_contain_text("Sync IMPACT Web")
-            expect(panel.get_by_role("button", name="Ask with AI")).to_have_count(0)
+            expect(panel.get_by_role("button", name="Ask external AI")).to_have_count(0)
 
             # Issue a real guest conversation turn token before signing in as admin.
             panel.locator(".answer-questions").get_by_role("button", name="Show shared setups by kind").click()
@@ -247,7 +247,7 @@ def test_clusters_admin_sign_in_for_ai_without_409(tmp_path, monkeypatch):
             login.get_by_role("button", name="Sign in").click()
             expect(login).to_have_count(0)
 
-            live = panel.get_by_role("button", name="Ask with AI")
+            live = panel.get_by_role("button", name="Ask external AI")
             expect(live).to_be_visible(timeout=5000)
             query = panel.get_by_role("textbox", name="Planning question")
             query.fill("Show shared setups by kind")
@@ -402,7 +402,9 @@ def test_explore_bar_ai_opens_ask_twin_in_place_across_four_views(tmp_path, monk
                 page.goto(f"{url}/?view={view}&sheet=510-PID-002", wait_until="networkidle")
                 explore_input = page.get_by_label("Explore Unit 5A in plain English")
                 explore_input.fill(query_text)
-                page.get_by_role("button", name="Ask AI (in place)").click()
+                ask_btn = page.get_by_role("button", name="Ask this page")
+                expect(ask_btn).to_have_text("Ask this page")
+                ask_btn.click()
 
                 panel = page.get_by_role("region", name="Planning answer")
                 expect(panel).to_be_visible(timeout=5000)
@@ -411,13 +413,53 @@ def test_explore_bar_ai_opens_ask_twin_in_place_across_four_views(tmp_path, monk
                 assert len(requests) == before + 1
                 assert requests[-1]["view"] == view
                 assert requests[-1]["question"] == query_text
+                assert requests[-1].get("use_live_ai") is False
                 assert not adhoc_requests
 
             # Out-of-scope views keep no Ask the Twin drawer and keep Graph Query routing label.
             for out_view in ("trace", "review", "lab", "kpis", "debrief", "telemetry", "jobpacks", "execution"):
                 page.goto(f"{url}/?view={out_view}", wait_until="networkidle")
                 expect(page.get_by_role("button", name="Ask the Twin", exact=True)).to_have_count(0)
-                expect(page.get_by_role("button", name="Ask AI (Ad-Hoc Cypher)")).to_be_visible()
+                qg_btn = page.get_by_role("button", name="Query graph")
+                expect(qg_btn).to_be_visible()
+                expect(qg_btn).to_have_text("Query graph")
+
+            # Verify Query graph actually posts to adhoc-cypher and jumps to view=graph.
+            page.goto(f"{url}/?view=review", wait_until="networkidle")
+            page.get_by_label("Explore Unit 5A in plain English").fill("Show all boundary valves on ENV-510-02")
+            page.get_by_role("button", name="Query graph").click()
+            page.wait_for_function("() => window.location.search.includes('view=graph')", timeout=5000)
+            assert len(adhoc_requests) == 1
+
+            # Holding adhoc-cypher in flight on view=graph must not overwrite, clobber, or disable "Ask this page".
+            held_routes = []
+            page.route("**/api/v1/explore/adhoc-cypher", lambda route: held_routes.append(route))
+            try:
+                page.goto(f"{url}/?view=graph", wait_until="networkidle")
+                explore_input = page.get_by_label("Explore Unit 5A in plain English")
+                explore_input.fill("Show relief links")
+                cypher_input = page.get_by_label("Ask Unit 5A graph in plain English")
+                cypher_input.fill("Show all boundary valves on ENV-510-02")
+                with page.expect_request("**/api/v1/explore/adhoc-cypher"):
+                    page.get_by_role("button", name="Run Text-to-Cypher").click()
+                expect(page.get_by_role("button", name="Translating...")).to_be_visible(timeout=5000)
+                expect(explore_input).to_have_value("Show relief links")
+                ask_btn = page.get_by_role("button", name="Ask this page")
+                expect(ask_btn).to_have_text("Ask this page")
+                expect(ask_btn).to_be_enabled()
+                before_inflight = len(requests)
+                ask_btn.click()
+                panel = page.get_by_role("region", name="Planning answer")
+                expect(panel).to_contain_text("Relief links", timeout=5000)
+                assert len(requests) == before_inflight + 1
+                assert requests[-1]["question"] == "Show relief links"
+                assert requests[-1].get("use_live_ai") is False
+                assert held_routes
+            finally:
+                while held_routes:
+                    held_routes.pop().continue_()
+                page.unroute("**/api/v1/explore/adhoc-cypher")
+            expect(page.get_by_role("button", name="Run Text-to-Cypher")).to_be_visible(timeout=5000)
 
             assert not errors
             browser.close()
@@ -445,7 +487,7 @@ def test_explore_bar_ai_does_not_leak_stale_question_after_signed_out_close(tmp_
 
             page.goto(url + "/?view=pid&sheet=510-PID-002", wait_until="networkidle")
             page.get_by_label("Explore Unit 5A in plain English").fill("Show relief links")
-            page.get_by_role("button", name="Ask AI (in place)").click()
+            page.get_by_role("button", name="Ask this page").click()
 
             panel = page.get_by_role("region", name="Planning answer")
             expect(panel).to_contain_text("Sign in", timeout=5000)

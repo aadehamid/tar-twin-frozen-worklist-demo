@@ -162,6 +162,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
   const [exploreStartersOpen, setExploreStartersOpen] = useState<boolean>(false);
   const [exploreLoading, setExploreLoading] = useState<boolean>(false);
   const [exploreError, setExploreError] = useState<string | null>(null);
+  const [adhocError, setAdhocError] = useState<string | null>(null);
 
   // Auth & sync state
   const [token, setToken] = useState<string | null>(() => window.sessionStorage.getItem(TOKEN_KEY));
@@ -396,15 +397,18 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
     }
   };
 
-  const handleAdhocAiExplore = async (q: string) => {
+  const handleAdhocAiExplore = async (q: string, fromExploreBar = true) => {
     setAdhocLoading(true);
-    setExploreError(null);
+    setAdhocError(null);
+    if (fromExploreBar) setExploreError(null);
     try {
       const activeEx = exercises.find((e) => e.id === exerciseId);
       const exAi = activeEx ? Boolean(activeEx.allow_external_ai) : true;
       const res = await twinApi.adhocCypher(q, exerciseId, exAi, true);
       if (!res.validated || !res.cypher) {
-        setExploreError(res.rejected_reason ?? "Could not generate a validated read-only Cypher query for that question.");
+        const msg = res.rejected_reason ?? "Could not generate a validated read-only Cypher query for that question.";
+        setAdhocError(msg);
+        if (fromExploreBar) setExploreError(msg);
         return;
       }
       setAdhocCypher({
@@ -418,7 +422,9 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
       setGraphOrigin("explore");
       setView("graph");
     } catch (err) {
-      setExploreError(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setAdhocError(msg);
+      if (fromExploreBar) setExploreError(msg);
     } finally {
       setAdhocLoading(false);
     }
@@ -647,13 +653,13 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
                 }
                 void handleAdhocAiExplore(q);
               }}
-              adhocAiLabel={ASK_TWIN_VIEWS.has(view) ? "Ask AI (in place)" : "Ask AI (Ad-Hoc Cypher)"}
+              adhocAiLabel={ASK_TWIN_VIEWS.has(view) ? "Ask this page" : "Query graph"}
               adhocAiTitle={
                 ASK_TWIN_VIEWS.has(view)
-                  ? "Open Ask the Twin in place with this question"
-                  : "Translate broader English questions into a read-only Cypher query and execute locally in the browser Relate WASM graph"
+                  ? "Ask this page locally inside Ask the Twin (no external AI call)"
+                  : "Jump to Plant graph and translate English into read-only Cypher for the browser Relate WASM graph"
               }
-              adhocLoading={adhocLoading}
+              adhocLoading={ASK_TWIN_VIEWS.has(view) ? false : adhocLoading}
               loading={exploreLoading}
               hasSuggestions={exploreSuggestions.length > 0}
               startersOpen={exploreStartersOpen}
@@ -937,10 +943,9 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
               selectedSheet={activeSheet}
               adhocCypher={adhocCypher}
               adhocLoading={adhocLoading}
-              adhocError={exploreError}
+              adhocError={adhocError}
               onRunTextToCypher={(q) => {
-                setExploreQuery(q);
-                void handleAdhocAiExplore(q);
+                void handleAdhocAiExplore(q, false);
               }}
               onAdhocTagsFound={(tags) => {
                 setHighlightedTags(tags);
