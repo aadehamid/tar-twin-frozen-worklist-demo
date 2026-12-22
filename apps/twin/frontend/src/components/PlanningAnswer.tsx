@@ -5,7 +5,13 @@ import type { Panel, PlannerLocation } from "../plannerLocation";
 import { day, Source, type DecisionProps } from "./decisionParts";
 import "./planningAnswer.css";
 
-export type AskTwinView = "plot" | "clusters";
+export type AskTwinView = "plot" | "clusters" | "pid" | "graph";
+
+export interface AskInitialQuestion {
+  text: string;
+  nonce: number;
+  view: AskTwinView;
+}
 
 const MIN_BUDGET_USD = 1;
 const MAX_BUDGET_USD = 500_000_000;
@@ -22,11 +28,15 @@ export interface PlanningAnswerBodyProps extends DecisionProps {
   panel?: Panel;
   contextTag?: string | null;
   contextRequestId?: string | null;
+  sheet?: string | null;
+  envelope?: string | null;
   budgetUsd?: number | null;
   comparisonLocation?: PlannerLocation;
   starterQuestions?: string[];
   placeholder?: string;
   contextNote?: string;
+  initialQuestion?: AskInitialQuestion | null;
+  onInitialQuestionConsumed?: (nonce: number) => void;
 }
 
 type Fact = {
@@ -121,11 +131,15 @@ export function PlanningAnswerBody({
   panel = loc.panel,
   contextTag = loc.tag || null,
   contextRequestId = loc.request || null,
+  sheet = null,
+  envelope = null,
   budgetUsd = null,
   comparisonLocation = loc,
   starterQuestions,
   placeholder = "Ask about scope, shifts or a change…",
   contextNote,
+  initialQuestion = null,
+  onInitialQuestionConsumed,
 }: PlanningAnswerBodyProps) {
   const [draft, setDraft] = useState("");
   const [showSources, setShowSources] = useState(false);
@@ -141,6 +155,7 @@ export function PlanningAnswerBody({
     revision?: Version; scopeKey: string;
   }>({ id: 0, data: null, loading: false, error: null, scopeKey: "" });
   const [staleNotice, setStaleNotice] = useState(false);
+  const consumedNonceRef = useRef<number | null>(null);
   const choiceAbort = useRef<AbortController | null>(null);
   useEffect(() => () => { choiceAbort.current?.abort(); }, []);
   // The user's explicit request applies to this preview only, even if the
@@ -166,7 +181,10 @@ export function PlanningAnswerBody({
     }
   }, [submission.choiceId, pickedResult.revision, pickedResult.scopeKey, revision, scopeKey]);
   const usingChoice = choiceMatchesScope;
-  const key = usingChoice || staleNotice || (defaultScope && !preview) || (loading && submission.question) ? null : String(submission.id);
+  const pendingLaunch = Boolean(
+    initialQuestion && initialQuestion.view === view && consumedNonceRef.current !== initialQuestion.nonce
+  );
+  const key = pendingLaunch || usingChoice || staleNotice || (defaultScope && !preview) || (loading && submission.question) ? null : String(submission.id);
   const activeBudgetUsd = normalizeBudgetUsd(budgetUsd);
   const contextPayload = {
     ...comparisonBody(comparisonLocation),
@@ -176,6 +194,8 @@ export function PlanningAnswerBody({
     scenario: comparisonLocation.scenario,
     panel,
     shift: loc.shift,
+    ...(sheet ? { sheet } : {}),
+    ...(envelope ? { envelope } : {}),
     ...(activeBudgetUsd !== null ? { budget_usd: activeBudgetUsd } : {}),
   };
   const read = useRead(key, (signal) => apiFetch<Answer>("/api/v1/planning/answer", {
@@ -218,6 +238,19 @@ export function PlanningAnswerBody({
       choiceId: undefined,
     });
   }
+  const submitRef = useRef(submit);
+  submitRef.current = submit;
+  useEffect(() => {
+    if (!initialQuestion || initialQuestion.view !== view) return;
+    if (consumedNonceRef.current === initialQuestion.nonce) return;
+    consumedNonceRef.current = initialQuestion.nonce;
+    const text = initialQuestion.text.trim();
+    if (text) {
+      submitRef.current(text, false, true);
+    }
+    onInitialQuestionConsumed?.(initialQuestion.nonce);
+  }, [initialQuestion, view, onInitialQuestionConsumed]);
+
   function chooseClarification(opt: ClarificationOption) {
     if (!data?.turn) return;
     choiceAbort.current?.abort();

@@ -4,6 +4,7 @@ import { useDecisionData } from "../decisionData";
 import type { Navigate, PlannerLocation } from "../plannerLocation";
 import type { ClustersPayload, CutLineResult, CutLineRunRecord, ScopeItem } from "../types";
 import { AskTwinDrawer } from "./AskTwinDrawer";
+import type { AskInitialQuestion } from "./PlanningAnswer";
 
 interface ClustersCutLineViewProps {
   location: PlannerLocation;
@@ -11,6 +12,8 @@ interface ClustersCutLineViewProps {
   signedIn: boolean;
   ready?: boolean;
   sessionKey?: string;
+  initialQuestion?: AskInitialQuestion | null;
+  onInitialQuestionConsumed?: (nonce: number) => void;
   onSignIn: () => void;
   onSelectTag: (tag: string) => void;
   onSelectRequest: (request: string) => void;
@@ -58,6 +61,8 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
   signedIn,
   ready = true,
   sessionKey = "",
+  initialQuestion = null,
+  onInitialQuestionConsumed,
   onSignIn,
   onSelectTag,
   onSelectRequest,
@@ -141,6 +146,8 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
         signedIn={signedIn}
         ready={ready}
         sessionKey={sessionKey}
+        initialQuestion={initialQuestion}
+        onInitialQuestionConsumed={onInitialQuestionConsumed}
         onSignIn={onSignIn}
         onSelectTag={onSelectTag}
         onSelectRequest={onSelectRequest}

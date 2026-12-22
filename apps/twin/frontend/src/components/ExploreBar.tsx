@@ -6,6 +6,8 @@ interface ExploreBarProps {
   onQueryChange: (q: string) => void;
   onSubmit: (q: string) => void;
   onAdhocAiSubmit?: (q: string) => void;
+  adhocAiLabel?: string;
+  adhocAiTitle?: string;
   adhocLoading?: boolean;
   loading: boolean;
   hasSuggestions: boolean;
@@ -21,6 +23,8 @@ export const ExploreBar: React.FC<ExploreBarProps> = ({
   onQueryChange,
   onSubmit,
   onAdhocAiSubmit,
+  adhocAiLabel = "Ask AI (Ad-Hoc Cypher)",
+  adhocAiTitle = "Translate broader English questions into a read-only Cypher query and execute locally in the browser Relate WASM graph",
   adhocLoading = false,
   loading,
   hasSuggestions,
@@ -94,8 +98,8 @@ export const ExploreBar: React.FC<ExploreBarProps> = ({
               onCloseStarters();
               onAdhocAiSubmit(query.trim());
             }}
-            aria-label="Ask AI (Ad-Hoc Cypher)"
-            title="Translate broader English questions into a read-only Cypher query and execute locally in the browser Relate WASM graph"
+            aria-label={adhocAiLabel}
+            title={adhocAiTitle}
           >
             {adhocLoading ? "Generating Cypher..." : "Ask AI"}
           </button>

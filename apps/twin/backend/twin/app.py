@@ -1003,6 +1003,10 @@ def create_app(
         equipment = {eq["tag"]: eq for eq in plant}
         if body.tag is not None and body.tag not in equipment:
             raise HTTPException(status_code=422, detail="Select an equipment tag on the map.")
+        if body.sheet is not None and body.sheet not in {s["number"] for s in store.list_sheets()}:
+            raise HTTPException(status_code=422, detail="Select a P&ID sheet in Unit 5A.")
+        if body.envelope is not None and body.envelope not in {env["id"] for env in store.list_envelopes()}:
+            raise HTTPException(status_code=422, detail="Select an isolation envelope in Unit 5A.")
         at, _ = erp_client.cutoff(body.as_of_month)
         configured = planning_ai.decision_ready or chat_ready(planning_ai)
 

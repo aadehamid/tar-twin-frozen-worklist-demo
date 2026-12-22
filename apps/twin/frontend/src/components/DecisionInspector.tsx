@@ -3,6 +3,7 @@ import type { DecisionData } from "../decisionData";
 import { scopeTag, type Navigate, type Panel } from "../plannerLocation";
 import type { EquipmentDetail, ScopeItem } from "../types";
 import { AskTwinDrawer } from "./AskTwinDrawer";
+import type { AskInitialQuestion } from "./PlanningAnswer";
 import { RepairRegister, ScopeBrief, ScopeChoices } from "./ScopeDecision";
 import { PackBrief, PackSummary, ShiftBrief, ShiftSummary } from "./FieldDecision";
 import { day, number, Source, type DecisionProps } from "./decisionParts";
@@ -91,6 +92,8 @@ export function DecisionTabs({ panel, navigate }: { panel: Panel; navigate: Navi
 type InspectorProps = DecisionProps & {
   stacked: boolean;
   askReady?: boolean;
+  askInitialQuestion?: AskInitialQuestion | null;
+  onAskInitialQuestionConsumed?: (nonce: number) => void;
   asset: EquipmentDetail | null;
   jobs: ScopeItem[];
   children: ReactNode;
@@ -166,7 +169,13 @@ export function DecisionInspector(props: InspectorProps) {
             <span>{current ? `${confirmed} confirmed · ${proposed} proposed` : "Earlier evidence"}</span>
           </div>
         </div>
-        {signedIn && <AskTwinDrawer {...props} ready={props.askReady ?? true} view="plot" />}
+        <AskTwinDrawer
+          {...props}
+          ready={props.askReady ?? true}
+          view="plot"
+          initialQuestion={props.askInitialQuestion}
+          onInitialQuestionConsumed={props.onAskInitialQuestionConsumed}
+        />
         {selected && !selected.active && <div className="attention">
           {selected.status[0].toUpperCase() + selected.status.slice(1).replaceAll("_", " ")} in IMPACT Web · Outside active scope
         </div>}

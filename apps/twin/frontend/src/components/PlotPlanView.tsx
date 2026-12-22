@@ -17,6 +17,7 @@ import type {
 import { bayCandidate, scopeTag, type Navigate, type PlannerLocation } from "../plannerLocation";
 import { shiftWindow, useDecisionData, useRead } from "../decisionData";
 import { DecisionInspector, DecisionTabs, MeetingHeader, PlanningStrip } from "./DecisionInspector";
+import type { AskInitialQuestion } from "./PlanningAnswer";
 
 const BayViewer = React.lazy(() => import("./BayViewer"));
 
@@ -25,6 +26,8 @@ interface PlotPlanViewProps {
   navigate: Navigate;
   signedIn: boolean;
   askReady?: boolean;
+  askInitialQuestion?: AskInitialQuestion | null;
+  onAskInitialQuestionConsumed?: (nonce: number) => void;
   onSignIn: () => void;
   onSelectRequest: (request: string) => void;
   exerciseId: string;
@@ -47,7 +50,7 @@ interface PlotPlanViewProps {
 
 
 export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
-  exerciseId, location, navigate, signedIn, askReady = true, onSignIn, onSelectRequest,
+  exerciseId, location, navigate, signedIn, askReady = true, askInitialQuestion = null, onAskInitialQuestionConsumed, onSignIn, onSelectRequest,
   plotPlan,
   equipment,
   scopeItems,
@@ -349,7 +352,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
 
           </div>)}
         </div>
-        <DecisionInspector {...actions} askReady={askReady} stacked={stacked} asset={activeEq} jobs={activeJobs}
+        <DecisionInspector {...actions} askReady={askReady} askInitialQuestion={askInitialQuestion} onAskInitialQuestionConsumed={onAskInitialQuestionConsumed} stacked={stacked} asset={activeEq} jobs={activeJobs}
           onOpenPid={onOpenPid} onOpenGraph={onOpenGraph} onRaise={onRaiseChangeRequest}
           onOpenDocuments={onOpenDocuments}>
           {activeEq && (

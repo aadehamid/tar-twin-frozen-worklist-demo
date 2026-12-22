@@ -1,6 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { fetchSvgText } from "../api";
-import type { EquipmentDetail, IsolationEnvelope, PidSheet } from "../types";
+import { useDecisionData } from "../decisionData";
+import type { Navigate, PlannerLocation } from "../plannerLocation";
+import type { EquipmentDetail, IsolationEnvelope, PidSheet, ScopeItem } from "../types";
+import { AskTwinDrawer } from "./AskTwinDrawer";
+import type { AskInitialQuestion } from "./PlanningAnswer";
 
 interface PidViewerProps {
   sheets: PidSheet[];
@@ -14,6 +18,18 @@ interface PidViewerProps {
   onSelectEnvelope: (envId: string | null) => void;
   onOpenGraphForEnvelope: (envId: string) => void;
   onOpenGraphForSheet: (sheetNo: string) => void;
+  location?: PlannerLocation;
+  navigate?: Navigate;
+  signedIn?: boolean;
+  ready?: boolean;
+  sessionKey?: string;
+  onSignIn?: () => void;
+  scopeItems?: ScopeItem[];
+  selectedTag?: string;
+  onSelectTag?: (tag: string) => void;
+  onSelectRequest?: (request: string) => void;
+  initialQuestion?: AskInitialQuestion | null;
+  onInitialQuestionConsumed?: (nonce: number) => void;
 }
 
 function tagToSvgId(tag: string): string {
@@ -32,7 +48,56 @@ export const PidViewer: React.FC<PidViewerProps> = ({
   onSelectEnvelope,
   onOpenGraphForEnvelope,
   onOpenGraphForSheet,
+  location,
+  navigate,
+  signedIn = false,
+  ready = true,
+  sessionKey = "",
+  onSignIn,
+  scopeItems = [],
+  selectedTag = "",
+  onSelectTag,
+  onSelectRequest,
+  initialQuestion = null,
+  onInitialQuestionConsumed,
 }) => {
+  const pidLocation = useMemo<PlannerLocation | null>(
+    () =>
+      location
+        ? {
+            ...location,
+            panel: "pack",
+            tag: selectedTag || "",
+            request: "",
+            cuts: null,
+            scenario: "hold",
+            preset: "bay",
+            bay: false,
+            sheet: activeSheet,
+          }
+        : null,
+    [location, selectedTag, activeSheet]
+  );
+  const reads = useDecisionData(
+    pidLocation ?? {
+      exercise: "EX-DEMO",
+      view: "pid",
+      panel: "pack",
+      month: "T-0",
+      shift: 24,
+      tag: "",
+      bay: false,
+      ask: false,
+      request: "",
+      layer: "match_status",
+      sheet: activeSheet,
+      scenario: "hold",
+      preset: "bay",
+      cuts: null,
+    },
+    Boolean(pidLocation && signedIn && ready && pidLocation.ask),
+    scopeItems
+  );
   const [svgMarkup, setSvgMarkup] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -100,6 +165,10 @@ export const PidViewer: React.FC<PidViewerProps> = ({
     const tagsOnSheet = new Set(sheetEquipment.map((e) => e.tag));
     return envelopes.filter((env) => env.equipment_tags.some((t) => tagsOnSheet.has(t)));
   }, [sheetEquipment, envelopes]);
+  const activeSheetEnvelopeId = useMemo(
+    () => (activeEnvelopeId && sheetEnvelopes.some((e) => e.id === activeEnvelopeId) ? activeEnvelopeId : null),
+    [activeEnvelopeId, sheetEnvelopes]
+  );
 
   return (
     <div>
@@ -124,6 +193,27 @@ export const PidViewer: React.FC<PidViewerProps> = ({
           ))}
         </div>
       </div>
+
+      {location && navigate && onSignIn && onSelectTag && onSelectRequest && (
+        <AskTwinDrawer
+          view="pid"
+          location={location}
+          navigate={navigate}
+          reads={reads}
+          signedIn={signedIn}
+          ready={ready}
+          sessionKey={sessionKey}
+          onSignIn={onSignIn}
+          onSelectTag={onSelectTag}
+          onSelectRequest={onSelectRequest}
+          scopeItems={scopeItems}
+          sheet={activeSheet}
+          envelope={activeSheetEnvelopeId}
+          contextTag={selectedTag || null}
+          initialQuestion={initialQuestion}
+          onInitialQuestionConsumed={onInitialQuestionConsumed}
+        />
+      )}
 
       <div className="split-workspace">
         <div>
