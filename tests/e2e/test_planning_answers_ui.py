@@ -36,7 +36,9 @@ def test_planning_answers_follow_the_map(tmp_path, monkeypatch):
             )
             query = panel.get_by_role("textbox", name="Planning question")
             query.fill("Which crews are over capacity?")
-            query.press("Enter")
+            local_btn = panel.get_by_role("button", name="Ask (no AI)", exact=True)
+            expect(local_btn).to_have_text("Ask (no AI)")
+            local_btn.click()
             expect(panel).to_contain_text("scaffolder")
             page.route("**/planning/answer", lambda route: route.fulfill(
                 status=409, json={"detail": "The work list changed."}

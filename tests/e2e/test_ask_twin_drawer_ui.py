@@ -402,7 +402,9 @@ def test_explore_bar_ai_opens_ask_twin_in_place_across_four_views(tmp_path, monk
                 page.goto(f"{url}/?view={view}&sheet=510-PID-002", wait_until="networkidle")
                 explore_input = page.get_by_label("Explore Unit 5A in plain English")
                 explore_input.fill(query_text)
-                page.get_by_role("button", name="Ask this page").click()
+                ask_btn = page.get_by_role("button", name="Ask this page")
+                expect(ask_btn).to_have_text("Ask this page")
+                ask_btn.click()
 
                 panel = page.get_by_role("region", name="Planning answer")
                 expect(panel).to_be_visible(timeout=5000)
@@ -411,13 +413,41 @@ def test_explore_bar_ai_opens_ask_twin_in_place_across_four_views(tmp_path, monk
                 assert len(requests) == before + 1
                 assert requests[-1]["view"] == view
                 assert requests[-1]["question"] == query_text
+                assert requests[-1].get("use_live_ai") is False
                 assert not adhoc_requests
 
             # Out-of-scope views keep no Ask the Twin drawer and keep Graph Query routing label.
             for out_view in ("trace", "review", "lab", "kpis", "debrief", "telemetry", "jobpacks", "execution"):
                 page.goto(f"{url}/?view={out_view}", wait_until="networkidle")
                 expect(page.get_by_role("button", name="Ask the Twin", exact=True)).to_have_count(0)
-                expect(page.get_by_role("button", name="Query graph")).to_be_visible()
+                qg_btn = page.get_by_role("button", name="Query graph")
+                expect(qg_btn).to_be_visible()
+                expect(qg_btn).to_have_text("Query graph")
+
+            # Verify Query graph actually posts to adhoc-cypher and jumps to view=graph.
+            page.goto(f"{url}/?view=review", wait_until="networkidle")
+            page.get_by_label("Explore Unit 5A in plain English").fill("Show all boundary valves on ENV-510-02")
+            page.get_by_role("button", name="Query graph").click()
+            page.wait_for_function("() => window.location.search.includes('view=graph')", timeout=5000)
+            assert len(adhoc_requests) == 1
+
+            # Holding adhoc-cypher in flight on view=graph must not overwrite or disable "Ask this page".
+            held_routes = []
+            page.route("**/api/v1/explore/adhoc-cypher", lambda route: held_routes.append(route))
+            page.goto(f"{url}/?view=graph", wait_until="networkidle")
+            page.get_by_label("Explore Unit 5A in plain English").fill("Show relief links")
+            cypher_input = page.get_by_label("Ask Unit 5A graph in plain English")
+            cypher_input.fill("Show all boundary valves on ENV-510-02")
+            page.get_by_role("button", name="Run Text-to-Cypher").click()
+            expect(page.get_by_role("button", name="Translating...")).to_be_visible(timeout=5000)
+            ask_btn = page.get_by_role("button", name="Ask this page")
+            expect(ask_btn).to_have_text("Ask this page")
+            expect(ask_btn).to_be_enabled()
+            assert held_routes
+            while held_routes:
+                held_routes.pop().continue_()
+            expect(page.get_by_role("button", name="Run Text-to-Cypher")).to_be_visible(timeout=5000)
+            page.unroute("**/api/v1/explore/adhoc-cypher")
 
             assert not errors
             browser.close()

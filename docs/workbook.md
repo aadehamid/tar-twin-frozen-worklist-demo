@@ -385,11 +385,11 @@ On **Plot plan**, **Clusters and cut line**, **P&ID**, and **Plant graph**, clic
 
 #### Prompt 5 (Copy for any AI agent)
 ```text
-Using the Unit 5A World-Model Context Card, write 3 plain-English turnaround planning questions I can paste directly into the Digital Twin's "Query graph" bar to query equipment, isolation envelopes (ENV-510-01 to ENV-510-06), high-RIPT work requests (RIPT >= 20), or connected boundary valves across Unit 5A.
+Using the Unit 5A World-Model Context Card, write 3 plain-English turnaround planning questions I can paste directly into the Digital Twin's Explore bar (Query graph button) or Graph Query panel to query equipment, isolation envelopes (ENV-510-01 to ENV-510-06), high-RIPT work requests (RIPT >= 20), or connected boundary valves across Unit 5A.
 Keep each question concise (one sentence) and focused on read-only discovery.
 ```
 
-#### Sample 5 (Ready to paste into `Query graph`)
+#### Sample 5 (Ready to paste into the Explore bar (`Query graph`) or **Graph Query** panel)
 ```text
 Which Unit 5A equipment tags in isolation envelope ENV-510-02 have mandatory work requests with RIPT score 20 or higher?
 ```

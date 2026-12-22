@@ -653,7 +653,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
                   ? "Ask this page locally inside Ask the Twin (no external AI call)"
                   : "Jump to Plant graph and translate English into read-only Cypher for the browser Relate WASM graph"
               }
-              adhocLoading={adhocLoading}
+              adhocLoading={ASK_TWIN_VIEWS.has(view) ? false : adhocLoading}
               loading={exploreLoading}
               hasSuggestions={exploreSuggestions.length > 0}
               startersOpen={exploreStartersOpen}

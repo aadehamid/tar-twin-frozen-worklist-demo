@@ -701,12 +701,14 @@ def test_presenter_guides_keep_the_three_planning_decisions_and_their_limits():
 
 
 def test_guide_names_the_visible_query_button_and_its_accessible_label():
-    for file in (WALKTHROUGH_MD, WORKBOOK_MD, WALKTHROUGH_HTML, WORKBOOK_HTML):
+    for file in (WALKTHROUGH_MD, WORKBOOK_MD, WALKTHROUGH_HTML, WORKBOOK_HTML, REPO_ROOT / "README.md", REPO_ROOT / "docs" / "question-reader.md"):
         body = _read_lf_text(file)
         text = re.sub(r"<[^>]+>|[`*]", "", html_lib.unescape(body))
-        assert "Ask this page" in text and "Query graph" in text
-        assert "Ask AI (Ad-Hoc Cypher)" not in text
-        assert "Ask with AI" not in text
+        for stale in ("Ask AI (Ad-Hoc Cypher)", "Ask AI (in place)", "Ask with AI"):
+            assert stale not in text, f"{file.name} still contains stale label {stale!r}"
+        assert not re.search(r"\bAsk AI\b", text), f"{file.name} still contains standalone 'Ask AI'"
+        if file in (WALKTHROUGH_MD, WORKBOOK_MD, WALKTHROUGH_HTML, WORKBOOK_HTML):
+            assert "Ask this page" in text and "Query graph" in text
 
 
 def _is_shot_anchor(href: str) -> bool:

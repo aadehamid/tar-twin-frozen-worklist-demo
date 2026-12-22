@@ -102,7 +102,7 @@ These run on every route. They come after the hard guards and before any computa
 
 ## The reading in plain words
 
-Code writes one sentence from the validated plan, query or tool call, for example "Counted the 113 optional jobs among the 200 active work requests." Clarification options use the same writer. The planner's pick runs the stored plan with no second model call. The frontend sends that pick back. Today a follow-up button resubmits without live AI.
+Code writes one sentence from the validated plan, query or tool call, for example "Counted the 113 optional jobs among the 200 active work requests." Clarification options use the same writer. The planner's pick runs the stored plan with no second model call. The frontend sends that pick back. Follow-up buttons keep live mode when started with **Ask external AI** (`submit(q, live)`).
 
 ## Privacy
 
