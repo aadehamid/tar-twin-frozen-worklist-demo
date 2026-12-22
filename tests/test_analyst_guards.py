@@ -171,7 +171,7 @@ def test_none_return_with_guard_match_emits_domain_refusal_in_investigate() -> N
             ans = ask(client, "How many electricians work on shift 26?", **PACK)
             assert not ans["facts"] and not ans.get("tables")
             assert "not in the issued shift schedule" in ans["limit"].lower()
-            assert "Try Ask with AI" not in ans["limit"]
+            assert "Try Ask external AI" not in ans["limit"]
 
 
 @pytest.mark.parametrize(

@@ -647,11 +647,11 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
                 }
                 void handleAdhocAiExplore(q);
               }}
-              adhocAiLabel={ASK_TWIN_VIEWS.has(view) ? "Ask AI (in place)" : "Ask AI (Ad-Hoc Cypher)"}
+              adhocAiLabel={ASK_TWIN_VIEWS.has(view) ? "Ask this page" : "Query graph"}
               adhocAiTitle={
                 ASK_TWIN_VIEWS.has(view)
-                  ? "Open Ask the Twin in place with this question"
-                  : "Translate broader English questions into a read-only Cypher query and execute locally in the browser Relate WASM graph"
+                  ? "Ask this page locally inside Ask the Twin (no external AI call)"
+                  : "Jump to Plant graph and translate English into read-only Cypher for the browser Relate WASM graph"
               }
               adhocLoading={adhocLoading}
               loading={exploreLoading}

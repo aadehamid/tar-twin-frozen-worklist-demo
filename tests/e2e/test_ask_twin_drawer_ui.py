@@ -234,7 +234,7 @@ def test_clusters_admin_sign_in_for_ai_without_409(tmp_path, monkeypatch):
             panel = page.get_by_role("region", name="Planning answer")
             expect(panel).to_contain_text("No verified savings", timeout=5000)
             expect(panel).not_to_contain_text("Sync IMPACT Web")
-            expect(panel.get_by_role("button", name="Ask with AI")).to_have_count(0)
+            expect(panel.get_by_role("button", name="Ask external AI")).to_have_count(0)
 
             # Issue a real guest conversation turn token before signing in as admin.
             panel.locator(".answer-questions").get_by_role("button", name="Show shared setups by kind").click()
@@ -247,7 +247,7 @@ def test_clusters_admin_sign_in_for_ai_without_409(tmp_path, monkeypatch):
             login.get_by_role("button", name="Sign in").click()
             expect(login).to_have_count(0)
 
-            live = panel.get_by_role("button", name="Ask with AI")
+            live = panel.get_by_role("button", name="Ask external AI")
             expect(live).to_be_visible(timeout=5000)
             query = panel.get_by_role("textbox", name="Planning question")
             query.fill("Show shared setups by kind")
@@ -402,7 +402,7 @@ def test_explore_bar_ai_opens_ask_twin_in_place_across_four_views(tmp_path, monk
                 page.goto(f"{url}/?view={view}&sheet=510-PID-002", wait_until="networkidle")
                 explore_input = page.get_by_label("Explore Unit 5A in plain English")
                 explore_input.fill(query_text)
-                page.get_by_role("button", name="Ask AI (in place)").click()
+                page.get_by_role("button", name="Ask this page").click()
 
                 panel = page.get_by_role("region", name="Planning answer")
                 expect(panel).to_be_visible(timeout=5000)
@@ -417,7 +417,7 @@ def test_explore_bar_ai_opens_ask_twin_in_place_across_four_views(tmp_path, monk
             for out_view in ("trace", "review", "lab", "kpis", "debrief", "telemetry", "jobpacks", "execution"):
                 page.goto(f"{url}/?view={out_view}", wait_until="networkidle")
                 expect(page.get_by_role("button", name="Ask the Twin", exact=True)).to_have_count(0)
-                expect(page.get_by_role("button", name="Ask AI (Ad-Hoc Cypher)")).to_be_visible()
+                expect(page.get_by_role("button", name="Query graph")).to_be_visible()
 
             assert not errors
             browser.close()
@@ -445,7 +445,7 @@ def test_explore_bar_ai_does_not_leak_stale_question_after_signed_out_close(tmp_
 
             page.goto(url + "/?view=pid&sheet=510-PID-002", wait_until="networkidle")
             page.get_by_label("Explore Unit 5A in plain English").fill("Show relief links")
-            page.get_by_role("button", name="Ask AI (in place)").click()
+            page.get_by_role("button", name="Ask this page").click()
 
             panel = page.get_by_role("region", name="Planning answer")
             expect(panel).to_contain_text("Sign in", timeout=5000)

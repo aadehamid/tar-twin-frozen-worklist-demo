@@ -529,13 +529,13 @@ def test_offline_parse_miss_message_varies_by_live_access_and_never_replaces_har
     state["admin"] = True
     r_avail = _ask(client, unparseable, use_live_ai=False)
     assert not r_avail["facts"]
-    assert "Try Ask with AI for this wording" in r_avail["limit"]
+    assert "Try Ask external AI for this wording" in r_avail["limit"]
 
     # live_access == "sign_in" (non-admin when AI is enabled)
     state["admin"] = False
     r_signin = _ask(client, unparseable, use_live_ai=False)
     assert not r_signin["facts"]
-    assert "Sign in as an administrator to use Ask with AI" in r_signin["limit"]
+    assert "Sign in as an administrator to use Ask external AI" in r_signin["limit"]
 
     # live_access == "off"
     state["allow_ai"] = False
@@ -543,17 +543,17 @@ def test_offline_parse_miss_message_varies_by_live_access_and_never_replaces_har
     assert not r_off["facts"]
     assert "Rephrase with a named measure, area, trade or record" in r_off["limit"]
 
-    # Hard refusal NEVER shows "Try Ask with AI" even when live_access == "available".
+    # Hard refusal NEVER shows "Try Ask external AI" even when live_access == "available".
     state["allow_ai"] = True
     state["admin"] = True
     r_eur = _ask(client, "Which jobs cost more than 100 EUR?", use_live_ai=False)
     assert not r_eur["facts"]
-    assert "Try Ask with AI" not in r_eur["limit"]
+    assert "Try Ask external AI" not in r_eur["limit"]
     assert "USD" in r_eur["limit"]
 
     r_elec = _ask(client, "How many electricians work on shift 26?", use_live_ai=False)
     assert not r_elec["facts"]
-    assert "Try Ask with AI" not in r_elec["limit"]
+    assert "Try Ask external AI" not in r_elec["limit"]
     assert "not in the issued shift schedule" in r_elec["limit"].lower()
 
 

@@ -12,7 +12,7 @@ Start with the original 200 requests in EX-DEMO on April 1, 2028 (T-0). Use the 
 
 Open **Ask the Twin** below the equipment name. Try “Which jobs still need the scaffold?” in **Scope**. On E-5101B at shift 25, choose **Brief the turnaround manager** and **Show sources**. Identify the inspection conflict, the missing spare and the open area review. The work list estimate does not change the shift plan.
 
-**Ask** uses local rules. **Ask with AI** can send your question and planning context to external models if your exercise allows it. Use synthetic data only. The Twin checks the proposal and calculates results locally. Check the sources and any stated limits. A copied link opens the selection without your question or AI response.
+**Ask (no AI)** uses local rules. **Ask external AI** can send your question and planning context to external models if your exercise allows it. Use synthetic data only. The Twin checks the proposal and calculates results locally. Check the sources and any stated limits. A copied link opens the selection without your question or AI response.
 
 **Test a change without editing the plan**
 
@@ -373,23 +373,23 @@ Effect: Log note
 
 - **Role to switch to:** Any role / Planner / Analyst
 
-Click **Ask AI** in the Explore bar to try a live query. Screen readers announce `Ask AI (Ad-Hoc Cypher)`.
+On **Plot plan**, **Clusters and cut line**, **P&ID**, and **Plant graph**, click **Ask this page** in the Explore bar to open **Ask the Twin** locally on that view (no external AI call). On the other eight views, click **Query graph** in the Explore bar to jump to **Plant graph** and run a live Text-to-Cypher query.
 
-- **Goal:** Query Unit `5A`'s plant graph in plain English using deterministic quick queries, interactive **Text-to-Cypher** examples on the **Graph** tab, and **`Ask AI`** executed locally in the browser's **Relate WASM** graph (using the configured external AI chat endpoint when `DECIDER_API_KEY`, `DECIDER_CHAT_URL`, and `REASON_MODEL` are set and the caller is authorized with an admin sign-in in open-demo mode or a signed-in Issued Account in private exercises, or the local deterministic Text-to-Cypher translator otherwise), plus **`Explain with AI`**.
+- **Goal:** Query Unit `5A`'s plant graph in plain English using deterministic quick queries, interactive **Text-to-Cypher** examples on the **Graph** tab, and **`Query graph`** executed locally in the browser's **Relate WASM** graph (using the configured external AI chat endpoint when `DECIDER_API_KEY`, `DECIDER_CHAT_URL`, and `REASON_MODEL` are set and the caller is authorized with an admin sign-in in open-demo mode or a signed-in Issued Account in private exercises, or the local deterministic Text-to-Cypher translator otherwise), plus **`Explain with AI`**.
 
 ### Steps
 1. In the **Digital Twin**, press `Cmd+K` (or `/`) to focus the **Explore** bar.
 2. First click a deterministic **Quick query** (for example, `What shares isolation envelope ENV-510-02 with E-5101B?`) and click **Explore**. Notice it runs instantly offline via a named read-only template with zero AI calls and displays the Cypher query.
-3. Paste **Sample 5** (or a fresh question from **Prompt 5**) into the **Explore** bar and click **`Ask AI`**, or open the **Graph** tab and click a one-click example in the **Text-to-Cypher** panel. Watch the translator (the configured external AI chat endpoint when enabled and authorized for the caller, or the local deterministic translator for supported Unit `5A` patterns otherwise) generate one read-only openCypher query, verify the `Read-only syntax checked` badge and `LIMIT <= 100` cap (`50` default), and see **Relate WASM** execute it in-browser with clickable Unit `5A` result cells.
+3. From a view outside the **Ask the Twin** drawer (such as **Review** or **Trace**), paste **Sample 5** (or a fresh question from **Prompt 5**) into the **Explore** bar and click **`Query graph`**, or open the **Graph** tab and click a one-click example in the **Text-to-Cypher** panel. Watch the translator (the configured external AI chat endpoint when enabled and authorized for the caller, or the local deterministic translator for supported Unit `5A` patterns otherwise) generate one read-only openCypher query, verify the `Read-only syntax checked` badge and `LIMIT <= 100` cap (`50` default), and see **Relate WASM** execute it in-browser with clickable Unit `5A` result cells.
 4. On the **Graph** tab, inspect the instant deterministic summary banner; when external AI is configured and the caller is authorized (admin sign-in in open-demo mode, or a signed-in Issued Account in private exercises), click **`Explain with AI`** (then **`Refresh AI note`**) to read the plain-English narration of the active subgraph. Click **Explore in Neo4j** -> **Copy Cypher** to inspect the exact query in Neo4j Browser.
 
 #### Prompt 5 (Copy for any AI agent)
 ```text
-Using the Unit 5A World-Model Context Card, write 3 plain-English turnaround planning questions I can paste directly into the Digital Twin's "Ask AI" bar to query equipment, isolation envelopes (ENV-510-01 to ENV-510-06), high-RIPT work requests (RIPT >= 20), or connected boundary valves across Unit 5A.
+Using the Unit 5A World-Model Context Card, write 3 plain-English turnaround planning questions I can paste directly into the Digital Twin's "Query graph" bar to query equipment, isolation envelopes (ENV-510-01 to ENV-510-06), high-RIPT work requests (RIPT >= 20), or connected boundary valves across Unit 5A.
 Keep each question concise (one sentence) and focused on read-only discovery.
 ```
 
-#### Sample 5 (Ready to paste into `Ask AI`)
+#### Sample 5 (Ready to paste into `Query graph`)
 ```text
 Which Unit 5A equipment tags in isolation envelope ENV-510-02 have mandatory work requests with RIPT score 20 or higher?
 ```

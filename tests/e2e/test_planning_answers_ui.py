@@ -147,7 +147,7 @@ def test_live_planning_requires_an_explicit_signed_in_request(tmp_path, monkeypa
             page.goto(url, wait_until="networkidle")
             page.get_by_role("button", name="Ask the Twin").click()
             panel = page.get_by_role("region", name="Planning answer")
-            live = panel.get_by_role("button", name="Ask with AI")
+            live = panel.get_by_role("button", name="Ask external AI")
             expect(live).to_have_count(0)
             panel.get_by_role("button", name="Admin sign-in for AI").click()
             login = page.get_by_role("dialog", name="Sign in to Twin")
@@ -276,7 +276,7 @@ def test_clarification_choice_executes_without_llm_and_followups_preserve_live(t
 
             query = panel.get_by_role("textbox", name="Planning question")
             query.fill("How many jobs are over 500 hours or high risk?")
-            panel.get_by_role("button", name="Ask with AI").click()
+            panel.get_by_role("button", name="Ask external AI").click()
             group = panel.get_by_role("group", name="Clarification options")
             expect(group).to_be_visible(timeout=5000)
             assert len(llm_calls) == 1
@@ -295,7 +295,7 @@ def test_clarification_choice_executes_without_llm_and_followups_preserve_live(t
 
             # Ask a live area count that returns a follow-up button, then click the follow-up.
             query.fill("How many active work requests by area?")
-            panel.get_by_role("button", name="Ask with AI").click()
+            panel.get_by_role("button", name="Ask external AI").click()
             followup = panel.get_by_role("button", name="Show the top 3 jobs there by hours")
             expect(followup).to_be_visible(timeout=5000)
             assert len(llm_calls) == 2

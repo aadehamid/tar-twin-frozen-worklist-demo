@@ -201,7 +201,8 @@ def test_walkthrough_covers_all_eight_chapters_and_verified_facts() -> None:
         "200/200",
         "decision model",
         "explanation model",
-        "Ask AI (Ad-Hoc Cypher)",
+        "Ask this page",
+        "Query graph",
         "Explain with AI",
         "Save cut-line option",
         "Color cut line on plot plan",
@@ -262,7 +263,8 @@ def test_workbook_covers_all_eight_labs_valid_samples_and_tar_controls() -> None
         "deterministic",
         "decision model",
         "explanation model",
-        "Ask AI (Ad-Hoc Cypher)",
+        "Ask this page",
+        "Query graph",
         "Relate WASM",
         "DUP-01",
         "E-5101B",
@@ -681,7 +683,7 @@ def test_presenter_guides_keep_the_three_planning_decisions_and_their_limits():
                       "24, 26 and 28", "25 and 27", "3D bay", "510-D", "May 14", "May 17", "T-3",
                       "ACT-2025-04", "320", "590", "IRIS", "WR-5A-0147", "146", "147", "420",
                       "Identified", "Estimated", "Approved", "Realized",
-                      "Ask the Twin", "Show sources", "Brief the turnaround manager", "Ask with AI",
+                      "Ask the Twin", "Show sources", "Brief the turnaround manager", "Ask (no AI)", "Ask external AI",
                       "How many direct hours there?", "26,464", "Start over", "ACT-5A-140", "PTW-5A-001",
                       "shift 58", "both rotations", "Crews and dependencies"):
             assert token in text, f"{path.name} lacks {token!r}"
@@ -702,8 +704,9 @@ def test_guide_names_the_visible_query_button_and_its_accessible_label():
     for file in (WALKTHROUGH_MD, WORKBOOK_MD, WALKTHROUGH_HTML, WORKBOOK_HTML):
         body = _read_lf_text(file)
         text = re.sub(r"<[^>]+>|[`*]", "", html_lib.unescape(body))
-        assert "Ask AI (Ad-Hoc Cypher)" in text
-        assert "Click Ask AI " in text and "Click Ask AI (Ad-Hoc Cypher)" not in text
+        assert "Ask this page" in text and "Query graph" in text
+        assert "Ask AI (Ad-Hoc Cypher)" not in text
+        assert "Ask with AI" not in text
 
 
 def _is_shot_anchor(href: str) -> bool:
