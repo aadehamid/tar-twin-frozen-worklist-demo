@@ -8,6 +8,7 @@ import re
 import sys
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -700,15 +701,45 @@ def test_presenter_guides_keep_the_three_planning_decisions_and_their_limits():
     assert "Ask the Twin" in readme and "TWIN_PLANNING_AI_ONLY" in readme
 
 
+def _normalize_guide_text(body: str) -> str:
+    text = re.sub(r"<[^>]+>", " ", html_lib.unescape(body))
+    text = re.sub(r"[`*_]+", "", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _find_stale_ask_labels(body: str) -> list[str]:
+    text = _normalize_guide_text(body)
+    folded = text.casefold()
+    found = [s for s in ("ask ai (ad-hoc cypher)", "ask ai (in place)", "ask with ai") if s in folded]
+    if re.search(r"\bask\s+ai\b", folded):
+        found.append("ask ai")
+    return found
+
+
 def test_guide_names_the_visible_query_button_and_its_accessible_label():
     for file in (WALKTHROUGH_MD, WORKBOOK_MD, WALKTHROUGH_HTML, WORKBOOK_HTML, REPO_ROOT / "README.md", REPO_ROOT / "docs" / "question-reader.md"):
         body = _read_lf_text(file)
-        text = re.sub(r"<[^>]+>|[`*]", "", html_lib.unescape(body))
-        for stale in ("Ask AI (Ad-Hoc Cypher)", "Ask AI (in place)", "Ask with AI"):
-            assert stale not in text, f"{file.name} still contains stale label {stale!r}"
-        assert not re.search(r"\bAsk AI\b", text), f"{file.name} still contains standalone 'Ask AI'"
+        stale = _find_stale_ask_labels(body)
+        assert not stale, f"{file.name} still contains stale label(s): {stale}"
         if file in (WALKTHROUGH_MD, WORKBOOK_MD, WALKTHROUGH_HTML, WORKBOOK_HTML):
-            assert "Ask this page" in text and "Query graph" in text
+            norm = _normalize_guide_text(body)
+            assert "Ask this page" in norm and "Query graph" in norm
+
+
+@pytest.mark.parametrize(
+    "sample",
+    [
+        "Click Ask\nAI now",
+        "Try _Ask AI_ here",
+        "Use __Ask AI__ here",
+        "try ask with ai",
+        "<span>Ask</span><span>AI</span>",
+        "Old Ask AI (Ad-Hoc Cypher) label",
+        "Old Ask AI (in place) label",
+    ],
+)
+def test_stale_ask_label_detector_catches_obfuscated_forms(sample: str):
+    assert _find_stale_ask_labels(sample), f"Detector missed stale label in {sample!r}"
 
 
 def _is_shot_anchor(href: str) -> bool:

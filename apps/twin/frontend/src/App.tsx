@@ -162,6 +162,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
   const [exploreStartersOpen, setExploreStartersOpen] = useState<boolean>(false);
   const [exploreLoading, setExploreLoading] = useState<boolean>(false);
   const [exploreError, setExploreError] = useState<string | null>(null);
+  const [adhocError, setAdhocError] = useState<string | null>(null);
 
   // Auth & sync state
   const [token, setToken] = useState<string | null>(() => window.sessionStorage.getItem(TOKEN_KEY));
@@ -396,15 +397,18 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
     }
   };
 
-  const handleAdhocAiExplore = async (q: string) => {
+  const handleAdhocAiExplore = async (q: string, fromExploreBar = true) => {
     setAdhocLoading(true);
-    setExploreError(null);
+    setAdhocError(null);
+    if (fromExploreBar) setExploreError(null);
     try {
       const activeEx = exercises.find((e) => e.id === exerciseId);
       const exAi = activeEx ? Boolean(activeEx.allow_external_ai) : true;
       const res = await twinApi.adhocCypher(q, exerciseId, exAi, true);
       if (!res.validated || !res.cypher) {
-        setExploreError(res.rejected_reason ?? "Could not generate a validated read-only Cypher query for that question.");
+        const msg = res.rejected_reason ?? "Could not generate a validated read-only Cypher query for that question.";
+        setAdhocError(msg);
+        if (fromExploreBar) setExploreError(msg);
         return;
       }
       setAdhocCypher({
@@ -418,7 +422,9 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
       setGraphOrigin("explore");
       setView("graph");
     } catch (err) {
-      setExploreError(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setAdhocError(msg);
+      if (fromExploreBar) setExploreError(msg);
     } finally {
       setAdhocLoading(false);
     }
@@ -937,10 +943,9 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
               selectedSheet={activeSheet}
               adhocCypher={adhocCypher}
               adhocLoading={adhocLoading}
-              adhocError={exploreError}
+              adhocError={adhocError}
               onRunTextToCypher={(q) => {
-                setExploreQuery(q);
-                void handleAdhocAiExplore(q);
+                void handleAdhocAiExplore(q, false);
               }}
               onAdhocTagsFound={(tags) => {
                 setHighlightedTags(tags);
