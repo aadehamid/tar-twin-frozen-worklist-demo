@@ -115,6 +115,7 @@ export interface ScenarioConfig {
   budget_target_usd: number;
   ppc_lp_lpo_usd_per_day: number;
   workshop_default_lpo_usd_per_day: number;
+  workshop_default_lpo_provenance: "SCENARIO_ASSUMPTION";
   areas: string[];
   sheets: string[];
 }

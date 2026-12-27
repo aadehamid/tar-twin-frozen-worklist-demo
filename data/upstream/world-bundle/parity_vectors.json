@@ -1,0 +1,1863 @@
+{
+ "schema_version": "ppc-parity-vectors/1",
+ "about": "Cases that every adapter of a WorldExportBundle v2 answers before it bumps its lockfile (ADR-0097). The people, grants and tags are made up for the cases.",
+ "provenance_class": "SYNTHETIC",
+ "cases": [
+  {
+   "id": "VIS-01",
+   "kind": "visibility",
+   "why": "Delivered and ingested before the cutoff",
+   "given": {
+    "delivered_at_utc": "2026-07-15T16:58:00.000000Z",
+    "ingested_at_utc": "2026-07-15T16:59:00.000000Z",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "VISIBLE"
+  },
+  {
+   "id": "VIS-02",
+   "kind": "visibility",
+   "why": "Ingested at the very cutoff",
+   "given": {
+    "delivered_at_utc": "2026-07-15T16:59:00.000000Z",
+    "ingested_at_utc": "2026-07-15T17:00:00.000000Z",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "VISIBLE"
+  },
+  {
+   "id": "VIS-03",
+   "kind": "visibility",
+   "why": "Ingested one microsecond after the cutoff",
+   "given": {
+    "delivered_at_utc": "2026-07-15T16:59:00.000001Z",
+    "ingested_at_utc": "2026-07-15T17:00:00.000001Z",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "DELIVERED_NOT_INGESTED"
+  },
+  {
+   "id": "VIS-04",
+   "kind": "visibility",
+   "why": "Inside the 60 seconds between delivery and ingestion",
+   "given": {
+    "delivered_at_utc": "2026-07-15T16:59:30.000000Z",
+    "ingested_at_utc": "2026-07-15T17:00:30.000000Z",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "DELIVERED_NOT_INGESTED"
+  },
+  {
+   "id": "VIS-05",
+   "kind": "visibility",
+   "why": "Delivered at the very cutoff and ingested 60 seconds later",
+   "given": {
+    "delivered_at_utc": "2026-07-15T17:00:00.000000Z",
+    "ingested_at_utc": "2026-07-15T17:01:00.000000Z",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "DELIVERED_NOT_INGESTED"
+  },
+  {
+   "id": "VIS-06",
+   "kind": "visibility",
+   "why": "Delivered one microsecond after the cutoff",
+   "given": {
+    "delivered_at_utc": "2026-07-15T17:00:00.000001Z",
+    "ingested_at_utc": "2026-07-15T17:01:00.000001Z",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "NOT_DELIVERED"
+  },
+  {
+   "id": "VIS-07",
+   "kind": "visibility",
+   "why": "Delivered and not ingested yet",
+   "given": {
+    "delivered_at_utc": "2026-07-15T16:00:00.000000Z",
+    "ingested_at_utc": null,
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "DELIVERED_NOT_INGESTED"
+  },
+  {
+   "id": "VIS-08",
+   "kind": "visibility",
+   "why": "Never delivered",
+   "given": {
+    "delivered_at_utc": null,
+    "ingested_at_utc": null,
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "NOT_DELIVERED"
+  },
+  {
+   "id": "ACC-01",
+   "kind": "access",
+   "why": "A grant in force for the role",
+   "given": {
+    "grants": [
+     {
+      "record_kind": "ACCESS_GRANT",
+      "grant_id": "G-1",
+      "principal": {
+       "kind": "ROLE",
+       "id": "Laboratory Chemist"
+      },
+      "action": "READ",
+      "resource": "R12",
+      "channel": "API",
+      "effect": "ALLOW",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_until_utc": null,
+      "recorded_at_utc": "2026-01-01T06:00:00.000000Z",
+      "revocation": null,
+      "issuer_role": "Data Steward",
+      "provenance_class": "SYNTHETIC"
+     }
+    ],
+    "person": "PER-901",
+    "roles": [
+     "Laboratory Chemist"
+    ],
+    "action": "READ",
+    "resource": "R12",
+    "channel": "API",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "ALLOW"
+  },
+  {
+   "id": "ACC-02",
+   "kind": "access",
+   "why": "No grant at all",
+   "given": {
+    "grants": [],
+    "person": "PER-901",
+    "roles": [
+     "Laboratory Chemist"
+    ],
+    "action": "READ",
+    "resource": "R12",
+    "channel": "API",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "DENY"
+  },
+  {
+   "id": "ACC-03",
+   "kind": "access",
+   "why": "A grant for another role",
+   "given": {
+    "grants": [
+     {
+      "record_kind": "ACCESS_GRANT",
+      "grant_id": "G-1",
+      "principal": {
+       "kind": "ROLE",
+       "id": "Trader"
+      },
+      "action": "READ",
+      "resource": "R12",
+      "channel": "API",
+      "effect": "ALLOW",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_until_utc": null,
+      "recorded_at_utc": "2026-01-01T06:00:00.000000Z",
+      "revocation": null,
+      "issuer_role": "Data Steward",
+      "provenance_class": "SYNTHETIC"
+     }
+    ],
+    "person": "PER-901",
+    "roles": [
+     "Laboratory Chemist"
+    ],
+    "action": "READ",
+    "resource": "R12",
+    "channel": "API",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "DENY"
+  },
+  {
+   "id": "ACC-04",
+   "kind": "access",
+   "why": "A contractor holds no role of the plant",
+   "given": {
+    "grants": [
+     {
+      "record_kind": "ACCESS_GRANT",
+      "grant_id": "G-1",
+      "principal": {
+       "kind": "ROLE",
+       "id": "Laboratory Chemist"
+      },
+      "action": "READ",
+      "resource": "R12",
+      "channel": "API",
+      "effect": "ALLOW",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_until_utc": null,
+      "recorded_at_utc": "2026-01-01T06:00:00.000000Z",
+      "revocation": null,
+      "issuer_role": "Data Steward",
+      "provenance_class": "SYNTHETIC"
+     }
+    ],
+    "person": "PER-950",
+    "roles": [
+     "Contractor Reviewer"
+    ],
+    "action": "READ",
+    "resource": "R12",
+    "channel": "API",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "DENY"
+  },
+  {
+   "id": "ACC-05",
+   "kind": "access",
+   "why": "DENY for the person wins over ALLOW for the role",
+   "given": {
+    "grants": [
+     {
+      "record_kind": "ACCESS_GRANT",
+      "grant_id": "G-1",
+      "principal": {
+       "kind": "ROLE",
+       "id": "Laboratory Chemist"
+      },
+      "action": "READ",
+      "resource": "R12",
+      "channel": "API",
+      "effect": "ALLOW",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_until_utc": null,
+      "recorded_at_utc": "2026-01-01T06:00:00.000000Z",
+      "revocation": null,
+      "issuer_role": "Data Steward",
+      "provenance_class": "SYNTHETIC"
+     },
+     {
+      "record_kind": "ACCESS_GRANT",
+      "grant_id": "G-2",
+      "principal": {
+       "kind": "PERSON",
+       "id": "PER-901"
+      },
+      "action": "READ",
+      "resource": "R12",
+      "channel": "API",
+      "effect": "DENY",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_until_utc": null,
+      "recorded_at_utc": "2026-01-01T06:00:00.000000Z",
+      "revocation": null,
+      "issuer_role": "Data Steward",
+      "provenance_class": "SYNTHETIC"
+     }
+    ],
+    "person": "PER-901",
+    "roles": [
+     "Laboratory Chemist"
+    ],
+    "action": "READ",
+    "resource": "R12",
+    "channel": "API",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "DENY"
+  },
+  {
+   "id": "ACC-06",
+   "kind": "access",
+   "why": "DENY wins in the other order too",
+   "given": {
+    "grants": [
+     {
+      "record_kind": "ACCESS_GRANT",
+      "grant_id": "G-2",
+      "principal": {
+       "kind": "PERSON",
+       "id": "PER-901"
+      },
+      "action": "READ",
+      "resource": "R12",
+      "channel": "API",
+      "effect": "DENY",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_until_utc": null,
+      "recorded_at_utc": "2026-01-01T06:00:00.000000Z",
+      "revocation": null,
+      "issuer_role": "Data Steward",
+      "provenance_class": "SYNTHETIC"
+     },
+     {
+      "record_kind": "ACCESS_GRANT",
+      "grant_id": "G-1",
+      "principal": {
+       "kind": "ROLE",
+       "id": "Laboratory Chemist"
+      },
+      "action": "READ",
+      "resource": "R12",
+      "channel": "API",
+      "effect": "ALLOW",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_until_utc": null,
+      "recorded_at_utc": "2026-01-01T06:00:00.000000Z",
+      "revocation": null,
+      "issuer_role": "Data Steward",
+      "provenance_class": "SYNTHETIC"
+     }
+    ],
+    "person": "PER-901",
+    "roles": [
+     "Laboratory Chemist"
+    ],
+    "action": "READ",
+    "resource": "R12",
+    "channel": "API",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "DENY"
+  },
+  {
+   "id": "ACC-07",
+   "kind": "access",
+   "why": "DENY for another person binds nobody else",
+   "given": {
+    "grants": [
+     {
+      "record_kind": "ACCESS_GRANT",
+      "grant_id": "G-1",
+      "principal": {
+       "kind": "ROLE",
+       "id": "Laboratory Chemist"
+      },
+      "action": "READ",
+      "resource": "R12",
+      "channel": "API",
+      "effect": "ALLOW",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_until_utc": null,
+      "recorded_at_utc": "2026-01-01T06:00:00.000000Z",
+      "revocation": null,
+      "issuer_role": "Data Steward",
+      "provenance_class": "SYNTHETIC"
+     },
+     {
+      "record_kind": "ACCESS_GRANT",
+      "grant_id": "G-2",
+      "principal": {
+       "kind": "PERSON",
+       "id": "PER-902"
+      },
+      "action": "READ",
+      "resource": "R12",
+      "channel": "API",
+      "effect": "DENY",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_until_utc": null,
+      "recorded_at_utc": "2026-01-01T06:00:00.000000Z",
+      "revocation": null,
+      "issuer_role": "Data Steward",
+      "provenance_class": "SYNTHETIC"
+     }
+    ],
+    "person": "PER-901",
+    "roles": [
+     "Laboratory Chemist"
+    ],
+    "action": "READ",
+    "resource": "R12",
+    "channel": "API",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "ALLOW"
+  },
+  {
+   "id": "ACC-08",
+   "kind": "access",
+   "why": "The grant ends at the very cutoff",
+   "given": {
+    "grants": [
+     {
+      "record_kind": "ACCESS_GRANT",
+      "grant_id": "G-1",
+      "principal": {
+       "kind": "ROLE",
+       "id": "Laboratory Chemist"
+      },
+      "action": "READ",
+      "resource": "R12",
+      "channel": "API",
+      "effect": "ALLOW",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_until_utc": "2026-07-15T17:00:00.000000Z",
+      "recorded_at_utc": "2026-01-01T06:00:00.000000Z",
+      "revocation": null,
+      "issuer_role": "Data Steward",
+      "provenance_class": "SYNTHETIC"
+     }
+    ],
+    "person": "PER-901",
+    "roles": [
+     "Laboratory Chemist"
+    ],
+    "action": "READ",
+    "resource": "R12",
+    "channel": "API",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "DENY"
+  },
+  {
+   "id": "ACC-09",
+   "kind": "access",
+   "why": "The grant ends one microsecond after the cutoff",
+   "given": {
+    "grants": [
+     {
+      "record_kind": "ACCESS_GRANT",
+      "grant_id": "G-1",
+      "principal": {
+       "kind": "ROLE",
+       "id": "Laboratory Chemist"
+      },
+      "action": "READ",
+      "resource": "R12",
+      "channel": "API",
+      "effect": "ALLOW",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_until_utc": "2026-07-15T17:00:00.000001Z",
+      "recorded_at_utc": "2026-01-01T06:00:00.000000Z",
+      "revocation": null,
+      "issuer_role": "Data Steward",
+      "provenance_class": "SYNTHETIC"
+     }
+    ],
+    "person": "PER-901",
+    "roles": [
+     "Laboratory Chemist"
+    ],
+    "action": "READ",
+    "resource": "R12",
+    "channel": "API",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "ALLOW"
+  },
+  {
+   "id": "ACC-10",
+   "kind": "access",
+   "why": "The grant starts at the very cutoff",
+   "given": {
+    "grants": [
+     {
+      "record_kind": "ACCESS_GRANT",
+      "grant_id": "G-1",
+      "principal": {
+       "kind": "ROLE",
+       "id": "Laboratory Chemist"
+      },
+      "action": "READ",
+      "resource": "R12",
+      "channel": "API",
+      "effect": "ALLOW",
+      "valid_from_utc": "2026-07-15T17:00:00.000000Z",
+      "valid_until_utc": null,
+      "recorded_at_utc": "2026-01-01T06:00:00.000000Z",
+      "revocation": null,
+      "issuer_role": "Data Steward",
+      "provenance_class": "SYNTHETIC"
+     }
+    ],
+    "person": "PER-901",
+    "roles": [
+     "Laboratory Chemist"
+    ],
+    "action": "READ",
+    "resource": "R12",
+    "channel": "API",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "ALLOW"
+  },
+  {
+   "id": "ACC-11",
+   "kind": "access",
+   "why": "The grant starts one microsecond after the cutoff",
+   "given": {
+    "grants": [
+     {
+      "record_kind": "ACCESS_GRANT",
+      "grant_id": "G-1",
+      "principal": {
+       "kind": "ROLE",
+       "id": "Laboratory Chemist"
+      },
+      "action": "READ",
+      "resource": "R12",
+      "channel": "API",
+      "effect": "ALLOW",
+      "valid_from_utc": "2026-07-15T17:00:00.000001Z",
+      "valid_until_utc": null,
+      "recorded_at_utc": "2026-01-01T06:00:00.000000Z",
+      "revocation": null,
+      "issuer_role": "Data Steward",
+      "provenance_class": "SYNTHETIC"
+     }
+    ],
+    "person": "PER-901",
+    "roles": [
+     "Laboratory Chemist"
+    ],
+    "action": "READ",
+    "resource": "R12",
+    "channel": "API",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "DENY"
+  },
+  {
+   "id": "ACC-12",
+   "kind": "access",
+   "why": "A backdated grant: it says January and was recorded after the cutoff",
+   "given": {
+    "grants": [
+     {
+      "record_kind": "ACCESS_GRANT",
+      "grant_id": "G-1",
+      "principal": {
+       "kind": "ROLE",
+       "id": "Laboratory Chemist"
+      },
+      "action": "READ",
+      "resource": "R12",
+      "channel": "API",
+      "effect": "ALLOW",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_until_utc": null,
+      "recorded_at_utc": "2026-07-15T17:00:00.000001Z",
+      "revocation": null,
+      "issuer_role": "Data Steward",
+      "provenance_class": "SYNTHETIC"
+     }
+    ],
+    "person": "PER-901",
+    "roles": [
+     "Laboratory Chemist"
+    ],
+    "action": "READ",
+    "resource": "R12",
+    "channel": "API",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "DENY"
+  },
+  {
+   "id": "ACC-13",
+   "kind": "access",
+   "why": "Revoked before the cutoff",
+   "given": {
+    "grants": [
+     {
+      "record_kind": "ACCESS_GRANT",
+      "grant_id": "G-1",
+      "principal": {
+       "kind": "ROLE",
+       "id": "Laboratory Chemist"
+      },
+      "action": "READ",
+      "resource": "R12",
+      "channel": "API",
+      "effect": "ALLOW",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_until_utc": null,
+      "recorded_at_utc": "2026-01-01T06:00:00.000000Z",
+      "revocation": {
+       "recorded_at_utc": "2026-07-15T12:00:00.000000Z",
+       "effective_at_utc": "2026-07-15T13:00:00.000000Z"
+      },
+      "issuer_role": "Data Steward",
+      "provenance_class": "SYNTHETIC"
+     }
+    ],
+    "person": "PER-901",
+    "roles": [
+     "Laboratory Chemist"
+    ],
+    "action": "READ",
+    "resource": "R12",
+    "channel": "API",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "DENY"
+  },
+  {
+   "id": "ACC-14",
+   "kind": "access",
+   "why": "A revocation that says noon and was recorded after the cutoff changes nothing in the past",
+   "given": {
+    "grants": [
+     {
+      "record_kind": "ACCESS_GRANT",
+      "grant_id": "G-1",
+      "principal": {
+       "kind": "ROLE",
+       "id": "Laboratory Chemist"
+      },
+      "action": "READ",
+      "resource": "R12",
+      "channel": "API",
+      "effect": "ALLOW",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_until_utc": null,
+      "recorded_at_utc": "2026-01-01T06:00:00.000000Z",
+      "revocation": {
+       "recorded_at_utc": "2026-07-15T18:00:00.000000Z",
+       "effective_at_utc": "2026-07-15T12:00:00.000000Z"
+      },
+      "issuer_role": "Data Steward",
+      "provenance_class": "SYNTHETIC"
+     }
+    ],
+    "person": "PER-901",
+    "roles": [
+     "Laboratory Chemist"
+    ],
+    "action": "READ",
+    "resource": "R12",
+    "channel": "API",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "ALLOW"
+  },
+  {
+   "id": "ACC-15",
+   "kind": "access",
+   "why": "A revocation that was recorded before the cutoff and starts after it",
+   "given": {
+    "grants": [
+     {
+      "record_kind": "ACCESS_GRANT",
+      "grant_id": "G-1",
+      "principal": {
+       "kind": "ROLE",
+       "id": "Laboratory Chemist"
+      },
+      "action": "READ",
+      "resource": "R12",
+      "channel": "API",
+      "effect": "ALLOW",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_until_utc": null,
+      "recorded_at_utc": "2026-01-01T06:00:00.000000Z",
+      "revocation": {
+       "recorded_at_utc": "2026-07-15T12:00:00.000000Z",
+       "effective_at_utc": "2026-07-15T18:00:00.000000Z"
+      },
+      "issuer_role": "Data Steward",
+      "provenance_class": "SYNTHETIC"
+     }
+    ],
+    "person": "PER-901",
+    "roles": [
+     "Laboratory Chemist"
+    ],
+    "action": "READ",
+    "resource": "R12",
+    "channel": "API",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "ALLOW"
+  },
+  {
+   "id": "ACC-16",
+   "kind": "access",
+   "why": "Revoked at the very cutoff",
+   "given": {
+    "grants": [
+     {
+      "record_kind": "ACCESS_GRANT",
+      "grant_id": "G-1",
+      "principal": {
+       "kind": "ROLE",
+       "id": "Laboratory Chemist"
+      },
+      "action": "READ",
+      "resource": "R12",
+      "channel": "API",
+      "effect": "ALLOW",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_until_utc": null,
+      "recorded_at_utc": "2026-01-01T06:00:00.000000Z",
+      "revocation": {
+       "recorded_at_utc": "2026-07-15T12:00:00.000000Z",
+       "effective_at_utc": "2026-07-15T17:00:00.000000Z"
+      },
+      "issuer_role": "Data Steward",
+      "provenance_class": "SYNTHETIC"
+     }
+    ],
+    "person": "PER-901",
+    "roles": [
+     "Laboratory Chemist"
+    ],
+    "action": "READ",
+    "resource": "R12",
+    "channel": "API",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "DENY"
+  },
+  {
+   "id": "ACC-17",
+   "kind": "access",
+   "why": "An expired DENY no longer binds",
+   "given": {
+    "grants": [
+     {
+      "record_kind": "ACCESS_GRANT",
+      "grant_id": "G-1",
+      "principal": {
+       "kind": "ROLE",
+       "id": "Laboratory Chemist"
+      },
+      "action": "READ",
+      "resource": "R12",
+      "channel": "API",
+      "effect": "ALLOW",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_until_utc": null,
+      "recorded_at_utc": "2026-01-01T06:00:00.000000Z",
+      "revocation": null,
+      "issuer_role": "Data Steward",
+      "provenance_class": "SYNTHETIC"
+     },
+     {
+      "record_kind": "ACCESS_GRANT",
+      "grant_id": "G-2",
+      "principal": {
+       "kind": "ROLE",
+       "id": "Laboratory Chemist"
+      },
+      "action": "READ",
+      "resource": "R12",
+      "channel": "API",
+      "effect": "DENY",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_until_utc": "2026-07-15T12:00:00.000000Z",
+      "recorded_at_utc": "2026-01-01T06:00:00.000000Z",
+      "revocation": null,
+      "issuer_role": "Data Steward",
+      "provenance_class": "SYNTHETIC"
+     }
+    ],
+    "person": "PER-901",
+    "roles": [
+     "Laboratory Chemist"
+    ],
+    "action": "READ",
+    "resource": "R12",
+    "channel": "API",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "ALLOW"
+  },
+  {
+   "id": "ACC-18",
+   "kind": "access",
+   "why": "A Release Authorization gives no access",
+   "given": {
+    "grants": [
+     {
+      "record_kind": "RELEASE_AUTHORIZATION",
+      "grant_id": "G-1",
+      "principal": {
+       "kind": "ROLE",
+       "id": "Laboratory Chemist"
+      },
+      "action": "READ",
+      "resource": "R12",
+      "channel": "API",
+      "effect": "ALLOW",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_until_utc": null,
+      "recorded_at_utc": "2026-01-01T06:00:00.000000Z",
+      "revocation": null,
+      "issuer_role": "Data Steward",
+      "provenance_class": "SYNTHETIC"
+     }
+    ],
+    "person": "PER-901",
+    "roles": [
+     "Laboratory Chemist"
+    ],
+    "action": "READ",
+    "resource": "R12",
+    "channel": "API",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "DENY"
+  },
+  {
+   "id": "ACC-19",
+   "kind": "access",
+   "why": "An Operational Permit gives no access",
+   "given": {
+    "grants": [
+     {
+      "record_kind": "OPERATIONAL_PERMIT",
+      "grant_id": "G-1",
+      "principal": {
+       "kind": "ROLE",
+       "id": "Laboratory Chemist"
+      },
+      "action": "READ",
+      "resource": "R12",
+      "channel": "API",
+      "effect": "ALLOW",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_until_utc": null,
+      "recorded_at_utc": "2026-01-01T06:00:00.000000Z",
+      "revocation": null,
+      "issuer_role": "Data Steward",
+      "provenance_class": "SYNTHETIC"
+     }
+    ],
+    "person": "PER-901",
+    "roles": [
+     "Laboratory Chemist"
+    ],
+    "action": "READ",
+    "resource": "R12",
+    "channel": "API",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "DENY"
+  },
+  {
+   "id": "ACC-20",
+   "kind": "access",
+   "why": "Another channel",
+   "given": {
+    "grants": [
+     {
+      "record_kind": "ACCESS_GRANT",
+      "grant_id": "G-1",
+      "principal": {
+       "kind": "ROLE",
+       "id": "Laboratory Chemist"
+      },
+      "action": "READ",
+      "resource": "R12",
+      "channel": "API",
+      "effect": "ALLOW",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_until_utc": null,
+      "recorded_at_utc": "2026-01-01T06:00:00.000000Z",
+      "revocation": null,
+      "issuer_role": "Data Steward",
+      "provenance_class": "SYNTHETIC"
+     }
+    ],
+    "person": "PER-901",
+    "roles": [
+     "Laboratory Chemist"
+    ],
+    "action": "READ",
+    "resource": "R12",
+    "channel": "EXPORT",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "DENY"
+  },
+  {
+   "id": "ACC-21",
+   "kind": "access",
+   "why": "Another resource",
+   "given": {
+    "grants": [
+     {
+      "record_kind": "ACCESS_GRANT",
+      "grant_id": "G-1",
+      "principal": {
+       "kind": "ROLE",
+       "id": "Laboratory Chemist"
+      },
+      "action": "READ",
+      "resource": "R12",
+      "channel": "API",
+      "effect": "ALLOW",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_until_utc": null,
+      "recorded_at_utc": "2026-01-01T06:00:00.000000Z",
+      "revocation": null,
+      "issuer_role": "Data Steward",
+      "provenance_class": "SYNTHETIC"
+     }
+    ],
+    "person": "PER-901",
+    "roles": [
+     "Laboratory Chemist"
+    ],
+    "action": "READ",
+    "resource": "R18",
+    "channel": "API",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "DENY"
+  },
+  {
+   "id": "ACC-22",
+   "kind": "access",
+   "why": "Another action",
+   "given": {
+    "grants": [
+     {
+      "record_kind": "ACCESS_GRANT",
+      "grant_id": "G-1",
+      "principal": {
+       "kind": "ROLE",
+       "id": "Laboratory Chemist"
+      },
+      "action": "READ",
+      "resource": "R12",
+      "channel": "API",
+      "effect": "ALLOW",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_until_utc": null,
+      "recorded_at_utc": "2026-01-01T06:00:00.000000Z",
+      "revocation": null,
+      "issuer_role": "Data Steward",
+      "provenance_class": "SYNTHETIC"
+     }
+    ],
+    "person": "PER-901",
+    "roles": [
+     "Laboratory Chemist"
+    ],
+    "action": "WRITE",
+    "resource": "R12",
+    "channel": "API",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "DENY"
+  },
+  {
+   "id": "ACC-23",
+   "kind": "access",
+   "why": "A person who could not be identified",
+   "given": {
+    "grants": [
+     {
+      "record_kind": "ACCESS_GRANT",
+      "grant_id": "G-1",
+      "principal": {
+       "kind": "ROLE",
+       "id": "Laboratory Chemist"
+      },
+      "action": "READ",
+      "resource": "R12",
+      "channel": "API",
+      "effect": "ALLOW",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_until_utc": null,
+      "recorded_at_utc": "2026-01-01T06:00:00.000000Z",
+      "revocation": null,
+      "issuer_role": "Data Steward",
+      "provenance_class": "SYNTHETIC"
+     }
+    ],
+    "person": "UNRESOLVED",
+    "roles": [
+     "Laboratory Chemist"
+    ],
+    "action": "READ",
+    "resource": "R12",
+    "channel": "API",
+    "cutoff_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "DENY"
+  },
+  {
+   "id": "ACC-24",
+   "kind": "access",
+   "why": "The cutoff has no time zone mark",
+   "given": {
+    "grants": [
+     {
+      "record_kind": "ACCESS_GRANT",
+      "grant_id": "G-1",
+      "principal": {
+       "kind": "ROLE",
+       "id": "Laboratory Chemist"
+      },
+      "action": "READ",
+      "resource": "R12",
+      "channel": "API",
+      "effect": "ALLOW",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_until_utc": null,
+      "recorded_at_utc": "2026-01-01T06:00:00.000000Z",
+      "revocation": null,
+      "issuer_role": "Data Steward",
+      "provenance_class": "SYNTHETIC"
+     }
+    ],
+    "person": "PER-901",
+    "roles": [
+     "Laboratory Chemist"
+    ],
+    "action": "READ",
+    "resource": "R12",
+    "channel": "API",
+    "cutoff_utc": "2026-07-15T17:00:00.000000"
+   },
+   "expected": "DENY"
+  },
+  {
+   "id": "TAG-01",
+   "kind": "tag",
+   "why": "One accepted meaning",
+   "given": {
+    "assertions": [
+     {
+      "assertion_id": "X-1",
+      "source_system": "ot_historian",
+      "source_namespace": "tag",
+      "native_id": "5A:FI5101.PV",
+      "canonical_ref": "ppc:tag/5A-FI-5101",
+      "mapping_relation": "ppcb:identifies",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_to_utc": null,
+      "status": "ACCEPTED",
+      "steward_ref": "IDENTITY_STEWARD",
+      "decision_ref": "IDS-DEC-0900",
+      "provenance_class": "SYNTHETIC",
+      "evidence_ref": "conformance case"
+     }
+    ],
+    "source_system": "ot_historian",
+    "source_namespace": "tag",
+    "native_id": "5A:FI5101.PV",
+    "at_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "ppc:tag/5A-FI-5101"
+  },
+  {
+   "id": "TAG-02",
+   "kind": "tag",
+   "why": "Nobody mapped the name",
+   "given": {
+    "assertions": [
+     {
+      "assertion_id": "X-1",
+      "source_system": "ot_historian",
+      "source_namespace": "tag",
+      "native_id": "5A:FI5101.PV",
+      "canonical_ref": "ppc:tag/5A-FI-5101",
+      "mapping_relation": "ppcb:identifies",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_to_utc": null,
+      "status": "ACCEPTED",
+      "steward_ref": "IDENTITY_STEWARD",
+      "decision_ref": "IDS-DEC-0900",
+      "provenance_class": "SYNTHETIC",
+      "evidence_ref": "conformance case"
+     }
+    ],
+    "source_system": "ot_historian",
+    "source_namespace": "tag",
+    "native_id": "5A:FI5102.PV",
+    "at_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "UNRESOLVED"
+  },
+  {
+   "id": "TAG-03",
+   "kind": "tag",
+   "why": "Another letter case is another name",
+   "given": {
+    "assertions": [
+     {
+      "assertion_id": "X-1",
+      "source_system": "ot_historian",
+      "source_namespace": "tag",
+      "native_id": "5A:FI5101.PV",
+      "canonical_ref": "ppc:tag/5A-FI-5101",
+      "mapping_relation": "ppcb:identifies",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_to_utc": null,
+      "status": "ACCEPTED",
+      "steward_ref": "IDENTITY_STEWARD",
+      "decision_ref": "IDS-DEC-0900",
+      "provenance_class": "SYNTHETIC",
+      "evidence_ref": "conformance case"
+     }
+    ],
+    "source_system": "ot_historian",
+    "source_namespace": "tag",
+    "native_id": "5A:fi5101.pv",
+    "at_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "UNRESOLVED"
+  },
+  {
+   "id": "TAG-04",
+   "kind": "tag",
+   "why": "A retired name: the mapping ended before the reading",
+   "given": {
+    "assertions": [
+     {
+      "assertion_id": "X-1",
+      "source_system": "ot_historian",
+      "source_namespace": "tag",
+      "native_id": "5A:FI5101.PV",
+      "canonical_ref": "ppc:tag/5A-FI-5101",
+      "mapping_relation": "ppcb:identifies",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_to_utc": "2026-07-15T12:00:00.000000Z",
+      "status": "ACCEPTED",
+      "steward_ref": "IDENTITY_STEWARD",
+      "decision_ref": "IDS-DEC-0900",
+      "provenance_class": "SYNTHETIC",
+      "evidence_ref": "conformance case"
+     }
+    ],
+    "source_system": "ot_historian",
+    "source_namespace": "tag",
+    "native_id": "5A:FI5101.PV",
+    "at_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "UNRESOLVED"
+  },
+  {
+   "id": "TAG-05",
+   "kind": "tag",
+   "why": "The mapping ends at the very reading",
+   "given": {
+    "assertions": [
+     {
+      "assertion_id": "X-1",
+      "source_system": "ot_historian",
+      "source_namespace": "tag",
+      "native_id": "5A:FI5101.PV",
+      "canonical_ref": "ppc:tag/5A-FI-5101",
+      "mapping_relation": "ppcb:identifies",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_to_utc": "2026-07-15T17:00:00.000000Z",
+      "status": "ACCEPTED",
+      "steward_ref": "IDENTITY_STEWARD",
+      "decision_ref": "IDS-DEC-0900",
+      "provenance_class": "SYNTHETIC",
+      "evidence_ref": "conformance case"
+     }
+    ],
+    "source_system": "ot_historian",
+    "source_namespace": "tag",
+    "native_id": "5A:FI5101.PV",
+    "at_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "UNRESOLVED"
+  },
+  {
+   "id": "TAG-06",
+   "kind": "tag",
+   "why": "Two accepted meanings at one time",
+   "given": {
+    "assertions": [
+     {
+      "assertion_id": "X-1",
+      "source_system": "ot_historian",
+      "source_namespace": "tag",
+      "native_id": "5A:FI5101.PV",
+      "canonical_ref": "ppc:tag/5A-FI-5101",
+      "mapping_relation": "ppcb:identifies",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_to_utc": null,
+      "status": "ACCEPTED",
+      "steward_ref": "IDENTITY_STEWARD",
+      "decision_ref": "IDS-DEC-0900",
+      "provenance_class": "SYNTHETIC",
+      "evidence_ref": "conformance case"
+     },
+     {
+      "assertion_id": "X-2",
+      "source_system": "ot_historian",
+      "source_namespace": "tag",
+      "native_id": "5A:FI5101.PV",
+      "canonical_ref": "ppc:tag/5A-FI-9999",
+      "mapping_relation": "ppcb:identifies",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_to_utc": null,
+      "status": "ACCEPTED",
+      "steward_ref": "IDENTITY_STEWARD",
+      "decision_ref": "IDS-DEC-0900",
+      "provenance_class": "SYNTHETIC",
+      "evidence_ref": "conformance case"
+     }
+    ],
+    "source_system": "ot_historian",
+    "source_namespace": "tag",
+    "native_id": "5A:FI5101.PV",
+    "at_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "UNRESOLVED"
+  },
+  {
+   "id": "TAG-07",
+   "kind": "tag",
+   "why": "Two assertions that agree",
+   "given": {
+    "assertions": [
+     {
+      "assertion_id": "X-1",
+      "source_system": "ot_historian",
+      "source_namespace": "tag",
+      "native_id": "5A:FI5101.PV",
+      "canonical_ref": "ppc:tag/5A-FI-5101",
+      "mapping_relation": "ppcb:identifies",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_to_utc": null,
+      "status": "ACCEPTED",
+      "steward_ref": "IDENTITY_STEWARD",
+      "decision_ref": "IDS-DEC-0900",
+      "provenance_class": "SYNTHETIC",
+      "evidence_ref": "conformance case"
+     },
+     {
+      "assertion_id": "X-2",
+      "source_system": "ot_historian",
+      "source_namespace": "tag",
+      "native_id": "5A:FI5101.PV",
+      "canonical_ref": "ppc:tag/5A-FI-5101",
+      "mapping_relation": "skos:exactMatch",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_to_utc": null,
+      "status": "ACCEPTED",
+      "steward_ref": "IDENTITY_STEWARD",
+      "decision_ref": "IDS-DEC-0900",
+      "provenance_class": "SYNTHETIC",
+      "evidence_ref": "conformance case"
+     }
+    ],
+    "source_system": "ot_historian",
+    "source_namespace": "tag",
+    "native_id": "5A:FI5101.PV",
+    "at_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "ppc:tag/5A-FI-5101"
+  },
+  {
+   "id": "TAG-08",
+   "kind": "tag",
+   "why": "An open conflict wins over an accepted meaning",
+   "given": {
+    "assertions": [
+     {
+      "assertion_id": "X-1",
+      "source_system": "ot_historian",
+      "source_namespace": "tag",
+      "native_id": "5A:FI5101.PV",
+      "canonical_ref": "ppc:tag/5A-FI-5101",
+      "mapping_relation": "ppcb:identifies",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_to_utc": null,
+      "status": "ACCEPTED",
+      "steward_ref": "IDENTITY_STEWARD",
+      "decision_ref": "IDS-DEC-0900",
+      "provenance_class": "SYNTHETIC",
+      "evidence_ref": "conformance case"
+     },
+     {
+      "assertion_id": "X-2",
+      "source_system": "ot_historian",
+      "source_namespace": "tag",
+      "native_id": "5A:FI5101.PV",
+      "canonical_ref": "ppc:tag/5A-FI-9999",
+      "mapping_relation": "ppcb:identifies",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_to_utc": null,
+      "status": "CONFLICT",
+      "steward_ref": "IDENTITY_STEWARD",
+      "decision_ref": "IDS-DEC-0900",
+      "provenance_class": "SYNTHETIC",
+      "evidence_ref": "conformance case"
+     }
+    ],
+    "source_system": "ot_historian",
+    "source_namespace": "tag",
+    "native_id": "5A:FI5101.PV",
+    "at_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "UNRESOLVED"
+  },
+  {
+   "id": "TAG-09",
+   "kind": "tag",
+   "why": "A proposed mapping is no answer",
+   "given": {
+    "assertions": [
+     {
+      "assertion_id": "X-1",
+      "source_system": "ot_historian",
+      "source_namespace": "tag",
+      "native_id": "5A:FI5101.PV",
+      "canonical_ref": "ppc:tag/5A-FI-5101",
+      "mapping_relation": "ppcb:identifies",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_to_utc": null,
+      "status": "PROPOSED",
+      "steward_ref": "IDENTITY_STEWARD",
+      "decision_ref": "IDS-DEC-0900",
+      "provenance_class": "SYNTHETIC",
+      "evidence_ref": "conformance case"
+     }
+    ],
+    "source_system": "ot_historian",
+    "source_namespace": "tag",
+    "native_id": "5A:FI5101.PV",
+    "at_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "UNRESOLVED"
+  },
+  {
+   "id": "TAG-10",
+   "kind": "tag",
+   "why": "A close match is no identity",
+   "given": {
+    "assertions": [
+     {
+      "assertion_id": "X-1",
+      "source_system": "ot_historian",
+      "source_namespace": "tag",
+      "native_id": "5A:FI5101.PV",
+      "canonical_ref": "ppc:tag/5A-FI-5101",
+      "mapping_relation": "skos:closeMatch",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_to_utc": null,
+      "status": "ACCEPTED",
+      "steward_ref": "IDENTITY_STEWARD",
+      "decision_ref": "IDS-DEC-0900",
+      "provenance_class": "SYNTHETIC",
+      "evidence_ref": "conformance case"
+     }
+    ],
+    "source_system": "ot_historian",
+    "source_namespace": "tag",
+    "native_id": "5A:FI5101.PV",
+    "at_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "UNRESOLVED"
+  },
+  {
+   "id": "TAG-11",
+   "kind": "tag",
+   "why": "The same name in another system",
+   "given": {
+    "assertions": [
+     {
+      "assertion_id": "X-1",
+      "source_system": "ot_historian",
+      "source_namespace": "tag",
+      "native_id": "5A:FI5101.PV",
+      "canonical_ref": "ppc:tag/5A-FI-5101",
+      "mapping_relation": "ppcb:identifies",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_to_utc": null,
+      "status": "ACCEPTED",
+      "steward_ref": "IDENTITY_STEWARD",
+      "decision_ref": "IDS-DEC-0900",
+      "provenance_class": "SYNTHETIC",
+      "evidence_ref": "conformance case"
+     }
+    ],
+    "source_system": "cmms",
+    "source_namespace": "tag",
+    "native_id": "5A:FI5101.PV",
+    "at_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "UNRESOLVED"
+  },
+  {
+   "id": "TAG-12",
+   "kind": "tag",
+   "why": "A name that was reused: the meaning of the time of the reading counts",
+   "given": {
+    "assertions": [
+     {
+      "assertion_id": "X-1",
+      "source_system": "ot_historian",
+      "source_namespace": "tag",
+      "native_id": "5A:FI5101.PV",
+      "canonical_ref": "ppc:tag/5A-FI-9999",
+      "mapping_relation": "ppcb:identifies",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_to_utc": "2026-07-15T12:00:00.000000Z",
+      "status": "ACCEPTED",
+      "steward_ref": "IDENTITY_STEWARD",
+      "decision_ref": "IDS-DEC-0900",
+      "provenance_class": "SYNTHETIC",
+      "evidence_ref": "conformance case"
+     },
+     {
+      "assertion_id": "X-2",
+      "source_system": "ot_historian",
+      "source_namespace": "tag",
+      "native_id": "5A:FI5101.PV",
+      "canonical_ref": "ppc:tag/5A-FI-5101",
+      "mapping_relation": "ppcb:identifies",
+      "valid_from_utc": "2026-07-15T12:00:00.000000Z",
+      "valid_to_utc": null,
+      "status": "ACCEPTED",
+      "steward_ref": "IDENTITY_STEWARD",
+      "decision_ref": "IDS-DEC-0900",
+      "provenance_class": "SYNTHETIC",
+      "evidence_ref": "conformance case"
+     }
+    ],
+    "source_system": "ot_historian",
+    "source_namespace": "tag",
+    "native_id": "5A:FI5101.PV",
+    "at_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "ppc:tag/5A-FI-5101"
+  },
+  {
+   "id": "TAG-13",
+   "kind": "tag",
+   "why": "An open conflict that names the same meaning still leaves the doubt",
+   "given": {
+    "assertions": [
+     {
+      "assertion_id": "X-1",
+      "source_system": "ot_historian",
+      "source_namespace": "tag",
+      "native_id": "5A:FI5101.PV",
+      "canonical_ref": "ppc:tag/5A-FI-5101",
+      "mapping_relation": "ppcb:identifies",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_to_utc": null,
+      "status": "ACCEPTED",
+      "steward_ref": "IDENTITY_STEWARD",
+      "decision_ref": "IDS-DEC-0900",
+      "provenance_class": "SYNTHETIC",
+      "evidence_ref": "conformance case"
+     },
+     {
+      "assertion_id": "X-2",
+      "source_system": "ot_historian",
+      "source_namespace": "tag",
+      "native_id": "5A:FI5101.PV",
+      "canonical_ref": "ppc:tag/5A-FI-5101",
+      "mapping_relation": "ppcb:identifies",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_to_utc": null,
+      "status": "CONFLICT",
+      "steward_ref": "IDENTITY_STEWARD",
+      "decision_ref": "IDS-DEC-0900",
+      "provenance_class": "SYNTHETIC",
+      "evidence_ref": "conformance case"
+     }
+    ],
+    "source_system": "ot_historian",
+    "source_namespace": "tag",
+    "native_id": "5A:FI5101.PV",
+    "at_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "UNRESOLVED"
+  },
+  {
+   "id": "TAG-14",
+   "kind": "tag",
+   "why": "A conflict alone",
+   "given": {
+    "assertions": [
+     {
+      "assertion_id": "X-1",
+      "source_system": "ot_historian",
+      "source_namespace": "tag",
+      "native_id": "5A:FI5101.PV",
+      "canonical_ref": "ppc:tag/5A-FI-5101",
+      "mapping_relation": "ppcb:identifies",
+      "valid_from_utc": "2026-01-01T06:00:00.000000Z",
+      "valid_to_utc": null,
+      "status": "CONFLICT",
+      "steward_ref": "IDENTITY_STEWARD",
+      "decision_ref": "IDS-DEC-0900",
+      "provenance_class": "SYNTHETIC",
+      "evidence_ref": "conformance case"
+     }
+    ],
+    "source_system": "ot_historian",
+    "source_namespace": "tag",
+    "native_id": "5A:FI5101.PV",
+    "at_utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": "UNRESOLVED"
+  },
+  {
+   "id": "SPL-01",
+   "kind": "split",
+   "why": "The open months",
+   "given": {
+    "splits": [
+     "development",
+     "validation"
+    ]
+   },
+   "expected": "ALLOW"
+  },
+  {
+   "id": "SPL-02",
+   "kind": "split",
+   "why": "The holdout without the flag",
+   "given": {
+    "splits": [
+     "r25_holdout"
+    ]
+   },
+   "expected": "REFUSED"
+  },
+  {
+   "id": "SPL-03",
+   "kind": "split",
+   "why": "The holdout beside the open months without the flag",
+   "given": {
+    "splits": [
+     "development",
+     "validation",
+     "r25_holdout"
+    ]
+   },
+   "expected": "REFUSED"
+  },
+  {
+   "id": "SPL-04",
+   "kind": "split",
+   "why": "The flag is false",
+   "given": {
+    "splits": [
+     "r25_holdout"
+    ],
+    "evaluation": false
+   },
+   "expected": "REFUSED"
+  },
+  {
+   "id": "SPL-05",
+   "kind": "split",
+   "why": "The flag is true",
+   "given": {
+    "splits": [
+     "r25_holdout"
+    ],
+    "evaluation": true
+   },
+   "expected": "ALLOW"
+  },
+  {
+   "id": "SPL-06",
+   "kind": "split",
+   "why": "The text true is not the flag",
+   "given": {
+    "splits": [
+     "r25_holdout"
+    ],
+    "evaluation": "true"
+   },
+   "expected": "REFUSED"
+  },
+  {
+   "id": "SPL-07",
+   "kind": "split",
+   "why": "The number 1 is not the flag",
+   "given": {
+    "splits": [
+     "r25_holdout"
+    ],
+    "evaluation": 1
+   },
+   "expected": "REFUSED"
+  },
+  {
+   "id": "SPL-08",
+   "kind": "split",
+   "why": "A split that nobody knows",
+   "given": {
+    "splits": [
+     "test"
+    ],
+    "evaluation": true
+   },
+   "expected": "REFUSED"
+  },
+  {
+   "id": "SPL-09",
+   "kind": "split",
+   "why": "No split at all",
+   "given": {
+    "splits": []
+   },
+   "expected": "REFUSED"
+  },
+  {
+   "id": "CTS-01",
+   "kind": "cents",
+   "why": "180 bbl at $97.31",
+   "given": {
+    "millibbl": 180000,
+    "cents_per_bbl": 9731
+   },
+   "expected": 1751580
+  },
+  {
+   "id": "CTS-02",
+   "kind": "cents",
+   "why": "Half a cent goes down to an even cent",
+   "given": {
+    "millibbl": 500,
+    "cents_per_bbl": 1
+   },
+   "expected": 0
+  },
+  {
+   "id": "CTS-03",
+   "kind": "cents",
+   "why": "Half a cent goes up to an even cent",
+   "given": {
+    "millibbl": 1500,
+    "cents_per_bbl": 1
+   },
+   "expected": 2
+  },
+  {
+   "id": "CTS-04",
+   "kind": "cents",
+   "why": "Half a cent goes down to an even cent above it",
+   "given": {
+    "millibbl": 2500,
+    "cents_per_bbl": 1
+   },
+   "expected": 2
+  },
+  {
+   "id": "CTS-05",
+   "kind": "cents",
+   "why": "Just over half a cent goes up",
+   "given": {
+    "millibbl": 501,
+    "cents_per_bbl": 1
+   },
+   "expected": 1
+  },
+  {
+   "id": "CTS-06",
+   "kind": "cents",
+   "why": "A negative half goes to an even cent",
+   "given": {
+    "millibbl": -1500,
+    "cents_per_bbl": 1
+   },
+   "expected": -2
+  },
+  {
+   "id": "CTS-07",
+   "kind": "cents",
+   "why": "More than 2 to the 53: a float would lose the last cent",
+   "given": {
+    "millibbl": 9007199254740993,
+    "cents_per_bbl": 1000
+   },
+   "expected": 9007199254740993
+  },
+  {
+   "id": "CTS-08",
+   "kind": "cents",
+   "why": "A quantity with a decimal point is refused",
+   "given": {
+    "millibbl": 180000.0,
+    "cents_per_bbl": 9731
+   },
+   "expected": "REFUSED"
+  },
+  {
+   "id": "CTS-09",
+   "kind": "cents",
+   "why": "A price as text is refused",
+   "given": {
+    "millibbl": 180000,
+    "cents_per_bbl": "9731"
+   },
+   "expected": "REFUSED"
+  },
+  {
+   "id": "CTS-10",
+   "kind": "cents",
+   "why": "A boolean is no quantity",
+   "given": {
+    "millibbl": true,
+    "cents_per_bbl": 9731
+   },
+   "expected": "REFUSED"
+  },
+  {
+   "id": "CHI-01",
+   "kind": "chicago",
+   "why": "Summer",
+   "given": {
+    "utc": "2026-07-15T17:00:00.000000Z"
+   },
+   "expected": [
+    "2026-07-15T12:00:00.000000-05:00",
+    0
+   ]
+  },
+  {
+   "id": "CHI-02",
+   "kind": "chicago",
+   "why": "Winter",
+   "given": {
+    "utc": "2026-01-15T18:00:00.000000Z"
+   },
+   "expected": [
+    "2026-01-15T12:00:00.000000-06:00",
+    0
+   ]
+  },
+  {
+   "id": "CHI-03",
+   "kind": "chicago",
+   "why": "The last microsecond before the clocks go forward",
+   "given": {
+    "utc": "2026-03-08T07:59:59.999999Z"
+   },
+   "expected": [
+    "2026-03-08T01:59:59.999999-06:00",
+    0
+   ]
+  },
+  {
+   "id": "CHI-04",
+   "kind": "chicago",
+   "why": "The clocks go forward from 02:00 to 03:00",
+   "given": {
+    "utc": "2026-03-08T08:00:00.000000Z"
+   },
+   "expected": [
+    "2026-03-08T03:00:00.000000-05:00",
+    0
+   ]
+  },
+  {
+   "id": "CHI-05",
+   "kind": "chicago",
+   "why": "01:30 for the first time on the day the clocks go back",
+   "given": {
+    "utc": "2026-11-01T06:30:00.000000Z"
+   },
+   "expected": [
+    "2026-11-01T01:30:00.000000-05:00",
+    0
+   ]
+  },
+  {
+   "id": "CHI-06",
+   "kind": "chicago",
+   "why": "01:30 for the second time",
+   "given": {
+    "utc": "2026-11-01T07:30:00.000000Z"
+   },
+   "expected": [
+    "2026-11-01T01:30:00.000000-06:00",
+    1
+   ]
+  },
+  {
+   "id": "CHI-07",
+   "kind": "chicago",
+   "why": "The second hour starts",
+   "given": {
+    "utc": "2026-11-01T07:00:00.000000Z"
+   },
+   "expected": [
+    "2026-11-01T01:00:00.000000-06:00",
+    1
+   ]
+  },
+  {
+   "id": "CHI-08",
+   "kind": "chicago",
+   "why": "The second hour is over",
+   "given": {
+    "utc": "2026-11-01T08:00:00.000000Z"
+   },
+   "expected": [
+    "2026-11-01T02:00:00.000000-06:00",
+    0
+   ]
+  },
+  {
+   "id": "CHI-09",
+   "kind": "chicago",
+   "why": "The second 01:30 of 2025",
+   "given": {
+    "utc": "2025-11-02T07:30:00.000000Z"
+   },
+   "expected": [
+    "2025-11-02T01:30:00.000000-06:00",
+    1
+   ]
+  },
+  {
+   "id": "CHI-10",
+   "kind": "chicago",
+   "why": "The second 01:30 of 2027",
+   "given": {
+    "utc": "2027-11-07T07:30:00.000000Z"
+   },
+   "expected": [
+    "2027-11-07T01:30:00.000000-06:00",
+    1
+   ]
+  },
+  {
+   "id": "CHI-11",
+   "kind": "chicago",
+   "why": "The clocks go forward in 2027",
+   "given": {
+    "utc": "2027-03-14T08:00:00.000000Z"
+   },
+   "expected": [
+    "2027-03-14T03:00:00.000000-05:00",
+    0
+   ]
+  },
+  {
+   "id": "CHI-12",
+   "kind": "chicago",
+   "why": "The clocks go forward in 2028",
+   "given": {
+    "utc": "2028-03-12T08:00:00.000000Z"
+   },
+   "expected": [
+    "2028-03-12T03:00:00.000000-05:00",
+    0
+   ]
+  },
+  {
+   "id": "CHI-13",
+   "kind": "chicago",
+   "why": "No time zone mark",
+   "given": {
+    "utc": "2026-07-15T17:00:00.000000"
+   },
+   "expected": "REFUSED"
+  }
+ ]
+}

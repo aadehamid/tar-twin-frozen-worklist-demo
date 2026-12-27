@@ -60,6 +60,14 @@ to a local file. The application withholds local model predictions and
 offline schedule graph links in live mode. It uses the local item dictionary
 only to describe items on visible purchase orders with matching equipment.
 
+The Twin can also check its Unit 5A against a pinned bundle of the PPC world.
+Set `WORLD_BUNDLE_DIR` to a folder, or `WORLD_BUNDLE_URL` and
+`PPC_SESSION_TOKEN` to a read-only PPC address. A bundle that fails a check
+stops the start. The compose file passes the address only, because a folder on
+the host is not in the container. No bundle is released yet, so leave the
+settings empty. The
+[bundle README](data/upstream/world-bundle/README.md) lists the checks.
+
 PPC grants purchase order access to the TAR Manager role. The supporting
 documents have a narrower grant. A manager principal can also request the
 Planner role where authorized. If a role cannot read the register, repair

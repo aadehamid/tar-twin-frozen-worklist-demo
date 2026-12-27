@@ -18,6 +18,7 @@
   "budget_target_usd": 22000000,
   "ppc_lp_lpo_usd_per_day": 1979059,
   "workshop_default_lpo_usd_per_day": 2000000,
+  "workshop_default_lpo_provenance": "SCENARIO_ASSUMPTION",
   "ap_networks_benchmarks": {
     "industry_avg_scope_growth_pct": 19.0,
     "top_quartile_scope_growth_pct": 7.0,
@@ -47,7 +48,7 @@
     "510-G"
   ],
   "data_generation_split": {
-    "structured_deterministic": "Python (jobs/scenario/): process physics, PPC EQ-07/WM-3/LP parameters, equipment master, plot plan, 6 isolation envelopes (112 boundary valves), 200 work requests, 29 late changes, 5 pyDEXPI 2.0.1 XML sheets, Master Blinds List CSV, fixtures, and SHA-256 manifest.json.",
+    "structured_deterministic": "PPC owns the plant, its readings, schedule, orders and economics (data/upstream/). Python (jobs/scenario/) packages the workshop: plot plan, 6 isolation envelopes (112 boundary valves), 200 work requests, 29 late changes, fixtures, and SHA-256 manifest.json.",
     "unstructured_and_visual": "AI-assisted authoring: 5 interactive ISA 5.1 / ISO 10628-2 P&ID SVGs (510-PID-001.svg..005.svg) preserving exact <g id> highlight wrappers, 4 Outlook .eml emails, and 5 engineering/inspection/lookback PDFs grounded in the deterministic JSON facts."
   },
   "provenance": "SYNTHETIC"

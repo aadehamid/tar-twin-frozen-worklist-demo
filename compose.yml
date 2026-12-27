@@ -112,6 +112,7 @@ services:
       TWIN_WAVE_B_DB: /var/lib/twin/wave_b.db
       PPC_OBSERVABLE_API_URL: ${PPC_OBSERVABLE_API_URL:-}
       PPC_SESSION_TOKEN: ${PPC_SESSION_TOKEN:-}
+      WORLD_BUNDLE_URL: ${WORLD_BUNDLE_URL:-}
       PPC_ROLE: ${PPC_ROLE:-Planner}
     secrets:
       - decision_env

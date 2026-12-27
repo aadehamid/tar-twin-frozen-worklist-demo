@@ -18,6 +18,7 @@ from twin.clusters import compute_clusters_and_duplicates, evaluate_cut_line, in
 from twin.matcher import ALLOWED_WORK_TYPE_LABELS, AiClientConfig, MatchingPipeline, ai_cache_stats
 from twin.upstream_paths import resolve_equipment_master_path, resolve_process_basis_path
 from twin.scope_comparison import ComparisonRequest, compare_scope
+from twin.world_bundle import DERIVED, workshop_value
 
 
 class ExerciseSyncState:
@@ -1611,7 +1612,7 @@ class SyncEngine:
         active_items = state.active_planning_items()
         lpo_econ = self._process_basis.get("lpo_economics") or {}
         ppc_lp_lpo = int(lpo_econ.get("ppc_lp_lpo_usd_per_day", self._scenario_config.get("ppc_lp_lpo_usd_per_day", 1_979_059)))
-        workshop_lpo = int(lpo_econ.get("workshop_default_lpo_usd_per_day", self._scenario_config.get("workshop_default_lpo_usd_per_day", 2_000_000)))
+        workshop = workshop_value(self._scenario_config)
         ap_bench = self._scenario_config.get("ap_networks_benchmarks") or {}
         ap_avg = float(ap_bench.get("industry_avg_scope_growth_pct", 19.0))
         ap_top = float(ap_bench.get("top_quartile_scope_growth_pct", 7.0))
@@ -1623,7 +1624,9 @@ class SyncEngine:
             "quartile_band": None,
             "comparison_status": "requires_freeze" if growth_pct is None else "no_comparable_period",
             "ppc_lp_lpo_usd_per_day": ppc_lp_lpo,
-            "workshop_default_lpo_usd_per_day": workshop_lpo,
+            "ppc_lp_lpo_provenance": DERIVED,
+            "workshop_default_lpo_usd_per_day": workshop.cents_per_day // 100,
+            "workshop_default_lpo_provenance": workshop.provenance,
             "planned_duration_days": int(lpo_econ.get("planned_duration_days", 28)),
             "planned_outage_lpo_usd": int(lpo_econ.get("planned_outage_lpo_usd", ppc_lp_lpo * 28)),
         }
@@ -1869,7 +1872,8 @@ class SyncEngine:
         ]
         lpo_econ = self._process_basis.get("lpo_economics") or {}
         ppc_lp_lpo = int(lpo_econ.get("ppc_lp_lpo_usd_per_day", 1_979_059))
-        workshop_lpo = int(lpo_econ.get("workshop_default_lpo_usd_per_day", 2_000_000))
+        workshop = workshop_value(self._scenario_config)
+        workshop_lpo = workshop.cents_per_day // 100
         return {
             "exercise_id": exercise_id,
             "unvalidated_assumption": True,
@@ -1883,7 +1887,9 @@ class SyncEngine:
             "total_display": "about $2.5M",
             "ppc_lp_economics": {
                 "ppc_lp_lpo_usd_per_day": ppc_lp_lpo,
+                "ppc_lp_lpo_provenance": DERIVED,
                 "workshop_default_lpo_usd_per_day": workshop_lpo,
+                "workshop_default_lpo_provenance": workshop.provenance,
                 "duration_0_3_day_ppc_usd": int(round(ppc_lp_lpo * 0.3)),
                 "duration_0_3_day_workshop_usd": int(round(workshop_lpo * 0.3)),
                 "planned_duration_days": int(lpo_econ.get("planned_duration_days", 28)),

@@ -69,6 +69,7 @@ from twin.side_questions import SideQuestionsEngine
 from twin.synthetic_input import UnsafeModelInput
 from twin.sync import SyncEngine
 from twin.telemetry_iow import OtHistorianClient, VALID_MONTH_LABELS
+from twin.world_bundle import from_environment
 from twin.upstream_paths import (
     load_supporting_documents_index,
     resolve_dexpi_svg_dir,
@@ -237,6 +238,9 @@ def create_app(
     effective_open_access = bool(mode == "local" and open_access_raw and not live_url)
     dist_dir = frontend_dist_dir or (Path(__file__).resolve().parent / "frontend")
 
+    # A world bundle that fails a check stops the start, so nobody sees a second Unit 5A.
+    world_mode, world = from_environment(os.environ)
+
     if n_uri:
         from twin.neo4j_store import Neo4jPlantStore
 
@@ -304,6 +308,7 @@ def create_app(
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.state.world_mode, app.state.world = world_mode, world
     app.state.store = store
     app.state.sync_engine = sync_engine
     app.state.scenario_dir = scen_dir
@@ -376,6 +381,15 @@ def create_app(
     @api.get("/api/v1/utils/health-check/")
     def health_check() -> bool:
         return True
+
+    @api.get("/api/v1/world-bundle")
+    def world_bundle_info() -> dict:
+        """Say which PPC bundle this instance has checked. It names versions only."""
+        return {
+            "mode": world_mode,
+            "bundle_version": world.bundle_version if world else None,
+            "world_version": world.world_version if world else None,
+        }
 
     @api.get("/api/v1/auth/mode")
     def auth_mode_info() -> dict:

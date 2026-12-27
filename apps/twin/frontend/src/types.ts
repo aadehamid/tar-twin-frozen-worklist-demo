@@ -477,6 +477,7 @@ export interface ScenarioConfig {
   budget_target_usd: number;
   ppc_lp_lpo_usd_per_day: number;
   workshop_default_lpo_usd_per_day: number;
+  workshop_default_lpo_provenance: "SCENARIO_ASSUMPTION";
 }
 
 export interface CriticalPathWarning {
@@ -883,6 +884,7 @@ export interface KpisSummary {
     comparison_status: "requires_freeze" | "no_comparable_period";
     ppc_lp_lpo_usd_per_day: number;
     workshop_default_lpo_usd_per_day: number;
+    workshop_default_lpo_provenance: "SCENARIO_ASSUMPTION";
     planned_duration_days: number;
     planned_outage_lpo_usd: number;
   };
@@ -1121,6 +1123,7 @@ export interface ValuePanelData {
   ppc_lp_economics?: {
     ppc_lp_lpo_usd_per_day: number;
     workshop_default_lpo_usd_per_day: number;
+    workshop_default_lpo_provenance: "SCENARIO_ASSUMPTION";
     duration_0_3_day_ppc_usd: number;
     duration_0_3_day_workshop_usd: number;
     planned_duration_days: number;
